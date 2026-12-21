@@ -103,6 +103,20 @@ interface TokenLimits {
   readonly paths: readonly string[] | null;
 }
 
+/**
+ * What a way into a person's machine was opened with, where the call names it: a browser's session by its
+ * hash, or a token by its id (credential/opened-with-ops.ts).
+ */
+type OpenedWith = { readonly session: string } | { readonly token: string };
+
+/** POST /tokens/stands: the id of what was named, while it stands; else null. */
+interface CredentialStanding {
+  readonly token: string | null;
+}
+
+/** The header a page's call into a machine names its browser's session in, by its hash (hashToken). */
+const SESSION_HEADER = "x-githost-session";
+
 /** The kind of credential a token's maker presented. */
 type MadeWith = Claims.Credential["kind"];
 
@@ -863,12 +877,15 @@ export type {
   VerifiedTokenKind as VerifiedKind,
   ParsedToken as Parsed,
   TokenRef as Ref,
+  OpenedWith,
+  CredentialStanding as Standing,
   TokenLimits as Limits,
   TokenDef as Def,
   TokenVal as Val,
   TokenRow as Row,
 };
 export {
+  SESSION_HEADER,
   fromTokenRow as fromRow,
   hashToken as hash,
   verifiable,
