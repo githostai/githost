@@ -2680,7 +2680,7 @@ async function modStart(
   if (mark !== undefined)
     throw refusedByMod(
       entity.login +
-        " is stopped, and a mod doesn't lift a stop: whoever may can start it by hand",
+        " is stopped, and a mod doesn't lift a stop: whoever could start it by hand can",
     );
   const budget = await BudgetSpendOps.standing(context, access.rid, 2);
   if (budget.state.budget === null)
@@ -3855,12 +3855,15 @@ function lineDelivery(
   line: Session.Line,
 ): InboxClient.Delivery {
   const page = agentPage(agent.login);
-  const byAgent = isAgentId(line.by);
-  const actor: InboxClient.ActorRef = {
-    accountId: line.by,
-    kind: byAgent ? "Bot" : "User",
-    ownerId: byAgent ? agent.ownerId : null,
-  };
+  // A look is githost's own: no one did it, so a wake for it names no one.
+  const actor: InboxClient.ActorRef | null =
+    line.kind === "look"
+      ? null
+      : {
+          accountId: line.by,
+          kind: isAgentId(line.by) ? "Bot" : "User",
+          ownerId: isAgentId(line.by) ? agent.ownerId : null,
+        };
   const common = {
     repo: null,
     reason: "goal" as const,
