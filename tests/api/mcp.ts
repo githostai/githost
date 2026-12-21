@@ -59,6 +59,7 @@ const TOOLS = [
   "wiki_pages",
   "archived_refs",
   "remove_archived",
+  "ask_for_key",
   "promote",
   "projects",
   "project_view",
