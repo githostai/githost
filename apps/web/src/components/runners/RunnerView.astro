@@ -199,7 +199,7 @@ const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
               {offerWords(offering.repo)}
             </Confirm>
           ) : !r.mayAllow ? (
-            <p class="set-empty">Only {r.createdBy ?? "whoever registered it"} can offer it to a repository: jobs run here as them.</p>
+            <p class="set-empty">Only {r.createdBy ?? "whoever added it"} can offer it to a repository: jobs run here as them.</p>
           ) : full ? (
             <p class="set-empty">This computer runs workflows for {MAX_WORKFLOW_REPOS} repositories, its most. Take one off to add another.</p>
           ) : (
