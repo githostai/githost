@@ -1404,7 +1404,6 @@ async function verifyConnector(
     viewer: null,
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
-  const acts = ConnectorOps.actsOf(stands.grant);
   const key = await importSigningKey(context.env.PRINCIPAL_KEYS, {
     iss: "auth",
     ring: "principal",
@@ -1422,8 +1421,6 @@ async function verifyConnector(
         credential: {
           kind: "connector",
           app: appLabel(stands.grant),
-          // Absent when there are none, as every seal was before acts were named.
-          ...(acts.length === 0 ? {} : { acts }),
         },
         session: null,
         grantVersion: null,

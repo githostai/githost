@@ -7783,6 +7783,10 @@ async function tellAsleep(
   const agent = context.entity;
   if (agent.type !== "Bot") return;
   const attempt = message.attempt ?? 0;
+  const runner = SessionSql.select(context.sql, {
+    accountId: agent.accountId,
+    id: message.session,
+  })?.runner;
   let done: boolean;
   try {
     const token = await signService({
@@ -7798,6 +7802,9 @@ async function tellAsleep(
       {
         sessionId: message.session,
         at: message.at,
+        // Where it ran: the Inbox asks that runner's queue whether a session it holds asleep is running
+        // again before it refuses its takes (githost#229).
+        ...(runner === undefined ? {} : { runner }),
         ...(message.again === true ? { again: true } : {}),
         ...(message.ended === true ? { ended: true } : {}),
       },
