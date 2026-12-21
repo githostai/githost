@@ -4182,22 +4182,32 @@ function runnerMachine(
   });
 }
 
-/** What a machine call records on the agent's stream: arriving, a shell, a file taken out or put in. */
+/** What a machine call records on the agent's stream: arriving, a shell, a file taken out, put in or changed. */
 function machineActOf(
   op: string,
   request: Request,
-): "open" | "shell" | "take" | "put" | null {
+): "open" | "shell" | "take" | "put" | "change" | null {
   const url = new URL(request.url);
   if (op === "shell" || op === "tunnel") return "shell";
-  if (op === "file" && request.method === "PUT") return "put";
+  // A save of what was opened, and a folder made or something moved or deleted, is work on what's there.
+  if (op === "file" && request.method === "PUT")
+    return request.headers.has("if-match") || url.searchParams.has("act")
+      ? "change"
+      : "put";
   if (op === "tar" || (op === "file" && url.searchParams.get("take") === "1"))
     return "take";
-  if (op === "ls" && (url.searchParams.get("path") ?? "") === "") return "open";
+  // Listed again by the page itself, on news that something in it changed, it's no arrival.
+  if (
+    op === "ls" &&
+    (url.searchParams.get("path") ?? "") === "" &&
+    url.searchParams.get("auto") !== "1"
+  )
+    return "open";
   return null;
 }
 
 /**
- * GET /machine/:op, PUT /machine/file: a person in the agent's machine (program#394, journey 1), carried
+ * GET /machine/:op, PUT /machine/:op: a person in the agent's machine (program#394, journey 1), carried
  * to its container through its runner's queue (1). Who may: its person owner, or a person in its chain
  * (mayRun without its site-administrator branch), by their own hand. An agent whose sessions run on someone's Claude login (Remote Control) has that
  * login on its disk, and since githost#111 a shell there can read it, so its machine opens only for that
@@ -4305,7 +4315,7 @@ async function carryMachine(
   const act = machineActOf(op, request);
   if (act !== null && (res.ok || res.status === 101)) record(act, now);
   if (
-    (op !== "shell" && op !== "tunnel") ||
+    (op !== "shell" && op !== "tunnel" && op !== "watch") ||
     res.status !== 101 ||
     res.webSocket === null
   )
@@ -4327,7 +4337,8 @@ async function carryMachine(
     res.webSocket,
     stillMay,
     () => {
-      record("closed", Date.now());
+      // Hearing of changes to what's open is no visit, so its end isn't one's either.
+      if (op !== "watch") record("closed", Date.now());
     },
     protocol,
   );

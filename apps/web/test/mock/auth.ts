@@ -1186,6 +1186,33 @@ const SETTINGS = {
   providers: [],
 };
 
+/** Two releases on: the older of the two fixes a fault this one has. A PUT keeps whether it looks. */
+const VERSION = {
+  commit: "0123456789ab",
+  deployedAt: Date.UTC(2026, 11, 1),
+  release: "1.2.0",
+  exact: false,
+  reading: true,
+  newer: [
+    {
+      version: "1.4.0",
+      date: "2026-12-19",
+      changes: "Pull requests can be merged from the API.",
+      before: "Make a new R2 token first.",
+      securitySince: null,
+      urgent: false,
+    },
+    {
+      version: "1.3.0",
+      date: "2026-12-12",
+      changes: "Anybody signed in could read a branch's <name>.",
+      before: null,
+      securitySince: "1.0.0",
+      urgent: true,
+    },
+  ],
+};
+
 /** auth's service routes: sign-in info (joining closed), and OAuth consent's request and answer. */
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -1228,6 +1255,15 @@ export default {
     }
     if (request.method === "DELETE" && path === "/service/signin/links/grace")
       return new Response(null, { status: 204 });
+    if (request.method === "GET" && path === "/service/version")
+      return json(
+        JSON.stringify({ ...VERSION, heardAt: Date.now() - 3_600_000 }),
+      );
+    if (request.method === "PUT" && path === "/service/version") {
+      const { reading } = (await request.json()) as { reading: boolean };
+      VERSION.reading = reading;
+      return json(JSON.stringify({ reading }));
+    }
     if (request.method === "PUT" && path === "/service/signin/instance")
       return json(await request.text());
     // A new organization (/organizations/new): lab is made (120), taken is taken, settings reserved.

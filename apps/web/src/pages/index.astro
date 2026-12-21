@@ -9,6 +9,7 @@
 // "Since" counts from the start of their visit before this one (lib/inbox/read.ts visitSince), with nothing to press.
 import Button from "../components/Button.astro";
 import CouldntRead from "../components/CouldntRead.astro";
+import Flash from "../components/Flash.astro";
 import Steps from "../components/Steps.astro";
 import Step from "../components/Step.astro";
 import { AGENT_IS } from "../lib/start";
@@ -33,7 +34,7 @@ const note = flash(Astro.url);
 // lib/home/read.ts: the open pull requests across every repository the viewer reads, held to
 // lib/ready-list.ts's rule; what the agents they answer for said last, what stopped them and what they
 // spent; the top of the order; and the people and repositories these name.
-const home = await readHome(services, Astro.locals.me?.name ?? null);
+const home = await readHome(services, Astro.locals.me?.name ?? null, Astro.locals.me?.admin === true);
 
 // Ready for you: what someone asked of them by name, from their Inbox (lib/home/ready.ts, githost#386).
 // A few; the rest are on Notifications, one press away, never counted. With nothing waiting the section
@@ -143,6 +144,8 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
     {past.length > 0 && <p class="hint ink-links">Not counted here: {past.map((o, i) => <>{i > 0 && ", "}<a href={`/agents/tree?org=${encodeURIComponent(o)}`}>{o}'s agents</a></>)}.</p>}
   </header>
   {note && <div class:list={["notice", note.kind, "flash"]} role={note.kind === "bad" ? "alert" : "status"} tabindex="-1" data-focus-on-load><strong>{note.kind === "ok" ? "Done." : "Not done."}</strong> {note.text}</div>}
+  {/* No way to put it away: updating is what ends it (githost#664). */}
+  {home.fix !== null && <Flash variant="danger" title={`githost ${home.fix} fixes a security fault in the version you run.`} live={false}><a href="/settings/instance/version">See how to update</a></Flash>}
   {firstRun ? (
     <section aria-labelledby="start-h" class="sheet hm-start">
       <h2 id="start-h">Get started</h2>
