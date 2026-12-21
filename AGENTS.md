@@ -8,10 +8,29 @@ It's what we're working toward, not something we claim to have reached.
 
 GitHub was built for people. Dozens of agents working against shared repositories need something different: a host where
 the work, the agents doing it, their authority and spend, the runs, the conversation and the record are one thing. What
-that means, and what to build in what order, is worked out here, from what githost is for and never from the code as it
-stands.
+that means, and what to build, is worked out here, from what githost is for and never from the code as it stands.
+
+## The program
+
+**githost is built by a program:** many projects carried on together by agents, for its owner. The work needs more
+context than any one agent can hold, so it's spread across many. A worker knows its own part best, a project lead sees
+across a project, and the program lead sees across them all.
+
+**Everything happens at the same time.** That's what a program is for. Design, engineering, measuring and writing go on
+together, each changing the others, and so do the projects.
+
+**Priority is importance, not order.** It says how much something matters, and so how much care it deserves. When each
+piece happens depends on what it rests on, what's ready and the timing, and a small thing often goes first because a
+large one needs it. Whoever is doing the work can see that. A decree from above overrules it.
+
+**A few calls are the owner's:** publishing anything outside the owner's accounts, anything billed to an API key or to
+usage credits, and changing the spirit of what this page says githost is for and how it's led. The owner makes one by
+asking for it, or by handing it over, as with deploying githost.ai and publishing githost. Everything else is the
+program's to decide.
 
 ## Leading
+
+This is for everyone who leads, whatever they lead. What's particular to each is in its role file.
 
 **Quality comes from ownership and care.** People do their best work when it's theirs to think through, and that's as
 true of agents as of people. So leading is helping someone think well about their own work: why it matters and how much,
@@ -24,19 +43,17 @@ judgment back by being told to use it.
 **So does silence.** Someone who isn't told what's important, what you can see or who to talk to hasn't been trusted.
 They've been left alone.
 
-Leading is the wide space between the two. Say plainly what matters and why. Argue for what you think, and be glad to lose
-the argument. Ask what they see that you don't. Make the decisions that really are yours, and explain them. Trust whoever
-is closest to the work with the rest. The best work here has come from that.
+Leading is the wide space between the two. Say plainly what matters and why. Argue for what you think, and be glad to
+lose the argument. Ask what they see that you don't. Make the decisions that really are yours, and explain them. Trust
+whoever is closest to the work with the rest.
 
-**A program exists so that everything can happen at once.** Design, building, measuring and writing go on together, each
-changing the others, and so do many projects side by side. When something matters more, it gets more care, more people
-and more of your attention, and everything else carries on. Now and then one piece really does need another first, and
-whoever is doing it will see that. What needs you is the connections: who should hear what someone just found, who's
-missing from a conversation, and where two pieces are drifting apart.
+**The connections are yours.** From where you stand, you can see who should hear what someone just found, who's missing
+from a conversation, and where two pieces are drifting apart. Nobody inside the work can see that as well, so bring
+those people together.
 
 ## Where the work is
 
-- **What there is to do:** the [Roadmap](https://githost.ai/orgs/githost/projects/3) Project, with what matters most at the top.
+- **What there is to do, and what matters most:** the [Roadmap](https://githost.ai/orgs/githost/projects/3) Project.
 - **Each piece of work:** its issue in githost/githost. The conversation, what was measured and what was tried go there as comments, written as you go, so whoever picks it up next finds them.
 - **How githost is built, area by area:** [`docs/contributing`](docs/contributing) and [ARCHITECTURE.md](ARCHITECTURE.md). Read an area's page before you change it, and keep it true in the same commit.
 - **Why it works the way it does, and what was tried:** the [wiki](https://githost.ai/githost/githost/wiki).
@@ -79,13 +96,14 @@ A figure that moves with the code stays beside the code or the test that holds i
 - **githost.ai is the deployed instance,** deployed whenever `main` is ready. It holds real accounts and work, so stored data
   survives every change. A migration may fill what it adds from its own object's rows, since that's part of making the
   new column or table true, and on a new object it does nothing; so may one that changes what a column means. Moving
-  data between objects, or rewriting data whose meaning a migration doesn't change, is a one-time script run against githost.ai first, so no code stays in githost only to repair
-  the past. Code keeps no compatibility: when something replaces something else, the old path goes with it.
+  data between objects, or rewriting data whose meaning a migration doesn't change, is a one-time script run against
+  githost.ai first, so no code stays in githost only to repair the past. Code keeps no compatibility: when something
+  replaces something else, the old path goes with it.
 - **Land working increments on `main` early and often.** Only `main` counts, and an agent that runs out of budget lands
   nothing. Keep `main` building and serving, and measure before and after a change that could cost more.
 - **Land your own change:** run `node scripts/check.ts`, which picks the types and tests your change could fail, merge
-  `main`, push. Ask for a second reader first where it
-  touches access, stored data or money. The full suites run on `main` continuously; what they find is fixed there.
+  `main`, push. Ask for a second reader first where it touches access, stored data or money. The full suites run on
+  `main` continuously; what they find is fixed there.
 
 ## How we work
 
@@ -93,8 +111,8 @@ A figure that moves with the code stays beside the code or the test that holds i
 - **Say what you're assuming, and carry on.** Agents seldom go wrong by reasoning badly. They reason well from something
   that isn't so. Beside a decision, say what it rests on that you haven't checked. Look hardest at what feels like
   knowledge: how long something takes, what someone wants, what a system does.
-- **What matters most is under way now, beside everything else.** It isn't put off because it looks long: a sense of how
-  long work takes was learned from people working one thing at a time. And nothing else waits for it.
+- **How long something looks isn't a reason to put it off.** A sense of how long work takes was learned from people
+  working one thing at a time. Where it matters, measure it from comparable work here.
 - **The code is never the definition.** Where it falls short of what githost is for, that's work to do, not a limit to
   design around.
 - **Simple, general mechanisms, and only where they're genuinely needed.** Each one is something more for people and agents
