@@ -17,6 +17,7 @@ import { CLAIMS_MS } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import { HttpError } from "@githost/lib/http-error";
 import * as AccountClient from "../account/account-client.ts";
+import * as Audit from "@githost/lib/audit";
 import * as AccountOps from "../account/account-ops.ts";
 import type { Env } from "../cloudflare.ts";
 import {
@@ -28,6 +29,7 @@ import {
 import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
 import { randomToken, sha256b64url } from "./seal.ts";
+import * as SignInActs from "./signin-acts.ts";
 import * as SignInOps from "./signin-ops.ts";
 import * as Providers from "./providers.ts";
 
@@ -68,6 +70,20 @@ function forOf(caller: Caller): number {
     throw new HttpError({ status: 403, message: "Forbidden" });
   return id;
 }
+
+/** A site administrator's act, for the audit log: the person their claim acts for. */
+const adminAct = (
+  access: SignInAccess,
+  now: number,
+  why: Audit.Why | null = null,
+): SignInActs.SignInAct =>
+  SignInActs.byAdmin(
+    access.caller.kind === "claims"
+      ? Audit.actorOf(access.caller.opened)
+      : Audit.NOBODY,
+    now,
+    why,
+  );
 
 /** The person the claim acts for, when they're a site administrator; 403 otherwise (1 subrequest). */
 async function requireSiteAdmin(access: SignInAccess): Promise<number> {
@@ -284,13 +300,17 @@ async function postLink(
   const person = await personByLogin(access, body.login);
   const code = randomToken();
   const now = Date.now();
-  const link = await SignInOps.issueLink(access.signin, {
-    hash: await sha256b64url(code),
-    account_id: person.id,
-    created_by: admin,
-    created_at: now,
-    expires_at: now + body.hours * 3_600_000,
-  });
+  const link = await SignInOps.issueLink(
+    access.signin,
+    {
+      hash: await sha256b64url(code),
+      account_id: person.id,
+      created_by: admin,
+      created_at: now,
+      expires_at: now + body.hours * 3_600_000,
+    },
+    adminAct(access, now),
+  );
   const answer: Service.SignInLink = {
     login: person.login,
     url:
@@ -309,7 +329,13 @@ async function deleteLink(
 ): Promise<Response> {
   await requireSiteAdmin(access);
   const person = await personByLogin(access, login);
-  if (!(await SignInOps.revokeLink(access.signin, person.id)))
+  if (
+    !(await SignInOps.revokeLink(
+      access.signin,
+      person.id,
+      adminAct(access, Date.now()),
+    ))
+  )
     throw new HttpError({
       status: 404,
       type: "not-found",
@@ -341,7 +367,7 @@ async function postAccountIdentity(
   );
   const person = await personByLogin(access, login);
   const now = Date.now();
-  const refused = await SignInOps.linkAs(access.signin, {
+  const identity = {
     provider: body.provider,
     issuer: body.issuer,
     subject: body.subject,
@@ -349,7 +375,12 @@ async function postAccountIdentity(
     email: body.email,
     createdAt: body.createdAt ?? now,
     lastUsedAt: body.lastUsedAt ?? null,
-  });
+  };
+  const refused = await SignInOps.linkAs(
+    access.signin,
+    identity,
+    adminAct(access, now, "restored"),
+  );
   if (refused === "linked_other")
     throw new HttpError({
       status: 409,
@@ -411,6 +442,7 @@ async function deleteIdentity(
       accountId,
       { provider, subject },
       enabledIssuers(access.env),
+      Date.now(),
     );
   } catch (error) {
     if (isUpgrading(error)) throw error;

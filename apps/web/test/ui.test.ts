@@ -4823,18 +4823,12 @@ void describe("server rendering", () => {
           }),
         ),
     );
-    // A new capacity is the queue's too, so lowering it bites.
-    const sized = await post("/settings/runners/r1", {
-      action: "capacity",
-      id: "r1",
-      capacity: "2",
-    });
-    assert.equal(sized.status, 303);
+    // How many at once is set on the computer, and the page says where.
     assert.match(
-      sized.headers.get("location") ?? "",
-      /done=laptop\+runs\+up\+to\+2/,
+      one,
+      /<dt[^>]*>Agents at once<\/dt><dd[^>]*>\d+\. To change it, edit <code[^>]*>capacity<\/code>/,
     );
-    assert.equal(sized.headers.get("x-githost-web-subrequests"), "4");
+    assert.doesNotMatch(one, /value="capacity"/);
     // Who may start agents on it: whoever registered it adds and takes off, by name and by id.
     assert.match(one, /Who can start agents on it/);
     assert.match(
@@ -7940,7 +7934,14 @@ void describe("server rendering", () => {
       await (await as(page, SESSION)).text(),
       /Not looking for newer versions\./,
     );
+    // Back on after days off, nothing heard since: it says it may be missing one, never "nothing newer".
     await save({ look_was: "off", look: "on" });
+    const stale = await (await as(page, SESSION)).text();
+    assert.match(
+      stale,
+      /hasn(?:'|&#39;)t been able to read the list of releases from GitHub since <time[^>]*>[^<]+<\/time>, so there may be a newer version\./,
+    );
+    assert.doesNotMatch(stale, /Nothing newer|Not looking for newer/);
   });
 
   void test("an administrator names an owner of an organization nobody can run", async () => {

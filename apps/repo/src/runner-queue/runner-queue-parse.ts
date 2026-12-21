@@ -130,10 +130,6 @@ function parseDef(body: Json): Def {
   };
 }
 
-function parseCapacity(body: Json): number {
-  return capacityOf(body.capacity);
-}
-
 function goalOf(v: unknown): Goal | undefined {
   if (v === undefined) return undefined;
   if (!isObject(v)) return contract("goal must be an object");
@@ -574,6 +570,13 @@ function parseReport(body: Json): Report {
       typeof body.claude_signed_in === "boolean"
         ? body.claude_signed_in
         : undefined,
+    // Never refused: a number out of range leaves it as it is.
+    capacity:
+      isInt(body.capacity) &&
+      body.capacity >= 1 &&
+      body.capacity <= MAX_CAPACITY
+        ? body.capacity
+        : undefined,
   };
 }
 
@@ -650,7 +653,6 @@ export {
   workflowJobSpec,
   parseRan,
   keptOf,
-  parseCapacity,
   parseDef,
   parseEnded,
   parseEnqueue,

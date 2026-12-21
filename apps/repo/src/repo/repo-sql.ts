@@ -6,6 +6,7 @@ import migration0003 from "../../migrations/repo/0003-tables.sql";
 import migration0004 from "../../migrations/repo/0004-deletion-told.sql";
 import migration0005 from "../../migrations/repo/0005-epoch-base.sql";
 import migration0006 from "../../migrations/repo/0006-archived-at.sql";
+import migration0007 from "../../migrations/repo/0007-stored-total.sql";
 import topics0001 from "../../migrations/repo-topics/0001-topics.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -19,6 +20,7 @@ const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 4, name: "deletion-told", sql: migration0004 },
   { aspect: "repo", version: 5, name: "epoch-base", sql: migration0005 },
   { aspect: "repo", version: 6, name: "archived-at", sql: migration0006 },
+  { aspect: "repo", version: 7, name: "stored-total", sql: migration0007 },
   // Its own aspect, starting at 1, so it waits on no other change to the repo aspect's numbers.
   { aspect: "repo-topics", version: 1, name: "topics", sql: topics0001 },
 ];
@@ -219,34 +221,49 @@ function updateRepo(
 
 /**
  * A push moved a ref: pushed_at, which GitHub's `pushed` order reads. Not the version: a push isn't
- * an edit, and mustn't fail an edit's If-Match. `bytes`: what it stored that nothing settles
- * (selectPushedBytes).
+ * an edit, and mustn't fail an edit's If-Match.
  */
-function setPushedAt(sql: SqlStorage, now: number, bytes = 0): void {
-  sql
-    .exec(
-      "UPDATE repo SET pushed_at = ?, pushed_bytes = pushed_bytes + ? RETURNING pushed_at",
-      now,
-      bytes,
-    )
-    .toArray();
+function setPushedAt(sql: SqlStorage, now: number): void {
+  sql.exec("UPDATE repo SET pushed_at = ? RETURNING pushed_at", now).toArray();
 }
 
-/** A push that moved no ref of its own stored `bytes`: one that only opened a pull request. */
-function addPushedBytes(sql: SqlStorage, bytes: number): void {
-  sql
-    .exec(
-      "UPDATE repo SET pushed_bytes = pushed_bytes + ? RETURNING repo_id",
-      bytes,
-    )
-    .toArray();
+const ADD_STORED =
+  "UPDATE repo SET stored_bytes = stored_bytes + ?1, stored_at = MAX(stored_at + 1, ?2)";
+
+/**
+ * Add `delta` bytes (negative: freed) to what the repository stores that its payer pays for, in the
+ * transaction that stored or freed them. The payer is told by whoever calls (stored/stored-sql.ts).
+ */
+function addStored(sql: SqlStorage, delta: number): void {
+  if (!Number.isSafeInteger(delta))
+    throw new Error("stored bytes must change by an integer");
+  if (delta !== 0) sql.exec(ADD_STORED, delta, Date.now());
 }
 
-/** The bytes pushes stored that nothing settles, since the count began: the Tenant adds what's new in it. */
-function selectPushedBytes(sql: SqlStorage): number {
+/**
+ * The same for the pack `key`, if it's this repository's own: a pack a fork borrows is under another
+ * repository's prefix (git-fetch.ts storageKey), and that one's payer pays for it.
+ */
+function addStoredPack(sql: SqlStorage, key: string, delta: number): void {
+  if (delta !== 0)
+    sql.exec(
+      ADD_STORED + " WHERE ?3 LIKE 'r' || repo_id || '/%'",
+      delta,
+      Date.now(),
+      key,
+    );
+}
+
+/** What the repository stores that its payer pays for, and when that last changed. */
+function selectStored(sql: SqlStorage): {
+  readonly bytes: number;
+  readonly at: number;
+} {
   return sql
-    .exec<{ bytes: number }>("SELECT pushed_bytes AS bytes FROM repo LIMIT 1")
-    .one().bytes;
+    .exec<{ bytes: number; at: number }>(
+      "SELECT stored_bytes AS bytes, stored_at AS at FROM repo LIMIT 1",
+    )
+    .one();
 }
 
 /** Change the owner and payer, bumping the generation to the transfer's. */
@@ -271,7 +288,8 @@ function updateRepoOwner(
 
 /**
  * After a point-in-time recovery (pitr-ops.ts): the name the directory holds, the epoch its streams
- * go on under, and a version past every one it had, which its wiki and whoever kept an answer go by.
+ * go on under, a version past every one it had, which its wiki and whoever kept an answer go by, and its stored
+ * total as of now, so its payer takes it over what it was told since.
  */
 function recoverRepo(
   sql: SqlStorage,
@@ -283,10 +301,11 @@ function recoverRepo(
   now: number,
 ): Repo.Val {
   sql.exec(
-    "UPDATE repo SET name = ?, epoch_base = ? - generation, version = ?",
+    "UPDATE repo SET name = ?, epoch_base = ? - generation, version = ?, stored_at = MAX(stored_at + 1, ?)",
     to.name,
     to.epoch,
     to.version,
+    now,
   );
   const after = selectRepo(sql);
   if (after === undefined) throw new Error("repo row missing after recovery");
@@ -603,7 +622,6 @@ interface RepoTransferDef {
   readonly toTenant: number;
   /** The new payer's reservation, or null within one payer: nothing to settle. */
   readonly reservationId: string | null;
-  readonly bytes: number;
 }
 
 /** The transfer saga's job row, as its receiver reads it. */
@@ -612,7 +630,6 @@ interface RepoTransfer {
   readonly toTenant: number;
   /** Empty within one payer, whose settling is marked done from the start. */
   readonly reservationId: string;
-  readonly bytes: number;
   readonly uncounted: boolean;
   readonly relisted: boolean;
   readonly settled: boolean;
@@ -623,7 +640,6 @@ type RepoTransferRow = {
   readonly fromTenant: number;
   readonly toTenant: number;
   readonly reservationId: string;
-  readonly bytes: number;
   readonly uncounted: number;
   readonly relisted: number;
   readonly settled: number;
@@ -638,15 +654,14 @@ function insertRepoTransfer(
 ): void {
   const settles = t.reservationId === null ? 1 : 0;
   sql.exec(
-    "INSERT INTO repo_transfer (generation, from_id, from_tenant, to_id, to_tenant, reservation_id, bytes, " +
-      "uncounted, settled, started_at, cause) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (generation) DO NOTHING",
+    "INSERT INTO repo_transfer (generation, from_id, from_tenant, to_id, to_tenant, reservation_id, " +
+      "uncounted, settled, started_at, cause) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (generation) DO NOTHING",
     t.generation,
     t.fromId,
     t.fromTenant,
     t.toId,
     t.toTenant,
     t.reservationId ?? "",
-    t.bytes,
     settles,
     settles,
     now,
@@ -661,7 +676,7 @@ function selectRepoTransfer(
   const row = sql
     .exec<RepoTransferRow>(
       "SELECT from_tenant AS fromTenant, to_tenant AS toTenant, reservation_id AS reservationId, " +
-        "bytes, uncounted, relisted, settled, cause FROM repo_transfer WHERE generation = ?",
+        "uncounted, relisted, settled, cause FROM repo_transfer WHERE generation = ?",
       generation,
     )
     .toArray()[0];
@@ -733,8 +748,9 @@ export {
   insertRepo as insert,
   updateRepo as update,
   setPushedAt,
-  addPushedBytes,
-  selectPushedBytes,
+  addStored,
+  addStoredPack,
+  selectStored,
   updateRepoOwner as updateOwner,
   setRepoState as setState,
   setRepoWikiId as setWikiId,

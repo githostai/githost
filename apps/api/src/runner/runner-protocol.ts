@@ -667,6 +667,8 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       typeof b["claude_signed_in"] === "boolean"
         ? b["claude_signed_in"]
         : undefined,
+    // How many it runs at once, from its own config file; its queue checks the range.
+    capacity: typeof b["capacity"] === "number" ? b["capacity"] : undefined,
   };
 }
 

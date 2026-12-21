@@ -2,7 +2,8 @@
 // GitHub has these on its settings pages only.
 // - `GET /user/deleted-repos`, `GET /orgs/:org/deleted-repos`: those still restorable, for the
 //   owner, or an organization's owners.
-// - `POST /deleted-repos/:id/restore`: one live again. By id: its name is hidden while it's deleted.
+// - `POST /deleted-repos/:id/restore`: one live again. By the list's id.
+// - `POST /repos/:owner/:repo/restore`: the same by the name it was deleted under, which it keeps.
 // - `DELETE /deleted-repos/:id`: gone for good, by an owner signed in. The Repo decides, on the
 //   caller's own seal.
 // Subrequests: the caller (CALLER_CALLS), then rest's (its BOUNDS).
@@ -67,6 +68,16 @@ async function postRestore(call: RestCall, id: string): Promise<Response> {
   return json(await Deleted.restoreDeletedRepo(deps, idOf(id)));
 }
 
+/** @route POST /api/v3/repos/:owner/:repo/restore */
+async function postRestoreNamed(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const deps = await depsOf(call, WRITE_METER);
+  return json(await Deleted.restoreRepoNamed(deps, owner, name));
+}
+
 /** @route DELETE /api/v3/deleted-repos/:id */
 async function deleteForGood(call: RestCall, id: string): Promise<Response> {
   const deps = await depsOf(call, WRITE_METER);
@@ -74,4 +85,10 @@ async function deleteForGood(call: RestCall, id: string): Promise<Response> {
   return new Response(null, { status: 202 });
 }
 
-export { deleteForGood, getOrgDeletedRepos, getUserDeletedRepos, postRestore };
+export {
+  deleteForGood,
+  getOrgDeletedRepos,
+  getUserDeletedRepos,
+  postRestore,
+  postRestoreNamed,
+};

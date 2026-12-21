@@ -696,10 +696,8 @@ async function routeCi(
       if (step === "part")
         return json(CiCachesOps.part(access.context, jobId, cacheId, body));
       if (step === "complete")
-        return json(
-          CiCachesOps.complete(access.context, jobId, cacheId, body, now),
-        );
-      return json(CiCachesOps.abort(access.context, jobId, cacheId, now));
+        return json(CiCachesOps.complete(access.context, jobId, cacheId, body));
+      return json(CiCachesOps.abort(access.context, jobId, cacheId));
     }
     case "GET /ci/caches": {
       await allows(access, "actions:read");

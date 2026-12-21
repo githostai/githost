@@ -50,16 +50,6 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     rows: { read: 15000, written: 3500 },
   },
   {
-    aspect: "runner-queue",
-    method: "PUT",
-    path: "/capacity",
-    accepts: [principal],
-    subrequests: 1,
-    summary: "Set capacity (1 to MAX_CAPACITY).",
-    // Its row, and what a raised capacity lets it hand a socket at once (PUSH_BURST, as an ack).
-    rows: { read: 950, written: 80 },
-  },
-  {
     aspect: "jobs",
     method: "POST",
     path: "/sessions/stop",
@@ -132,11 +122,11 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
   {
     aspect: "machine",
     method: "PUT",
-    path: "/machine/file",
+    path: "/machine/:op",
     accepts: [service(["auth"], "machine")],
     subrequests: 1,
     summary:
-      "A file put into a container runner's agent's machine: its body streamed to its ContainerDomain (1).",
+      "A file put into a container runner's agent's machine, or unsaved words kept there: its body streamed to its ContainerDomain (1).",
     // No SQL of its own: the runner is the object's entity, held in memory.
     rows: { read: 10, written: 0 },
   },

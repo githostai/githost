@@ -306,7 +306,7 @@ function moved(
  * started writes (the runner row and its folders), unless the computer's socket is open: between an idle
  * one's reports this object sleeps, so each is the first since it started, and it's held to what's
  * stored, written once that's SEEN_STEP_MS old. Past that only a change: whether it keeps
- * budgets, what stands on it (its conditions), what it runs (its versions; left out, none is known), whether Claude Code is signed in there, its platform and its word on workflow jobs (the same), its disk free by DISK_STEP, its folders' set or one's size by FOLDER_STEP. A report
+ * budgets, what stands on it (its conditions), how many it runs at once (its capacity), what it runs (its versions; left out, none is known), whether Claude Code is signed in there, its platform and its word on workflow jobs (the same), its disk free by DISK_STEP, its folders' set or one's size by FOLDER_STEP. A report
  * that changes nothing writes nothing.
  */
 function noteHeard(
@@ -359,6 +359,18 @@ function noteHeard(
     if (entity !== undefined) context.entity = entity;
     SaidActor.queueSaid(context, now);
     storedDiskFree = diskFree;
+  }
+  // A person's computer is sized by its own config file: what it says it runs at once is its capacity
+  // (1 W, only when that changes), and its owner hears.
+  const capacity = report.capacity;
+  if (
+    context.entity.kind === "local" &&
+    capacity !== undefined &&
+    capacity !== context.entity.capacity
+  ) {
+    const entity = RunnerSql.setCapacity(sql, capacity);
+    if (entity !== undefined) context.entity = entity;
+    SaidActor.queueSaid(context, now);
   }
   let storedFolders =
     before?.storedFolders ??

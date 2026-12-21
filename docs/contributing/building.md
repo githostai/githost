@@ -67,4 +67,11 @@ commit calls itself by the release's name.
 - **`security`**, only when it fixes a security fault: the first release that has the fault. Whoever runs one from there on is
   notified, and Home says so until they update. Nobody else is.
 
+**A security entry says what somebody could have reached, and who could, and to update to close it. Never how.** It goes
+in the release that carries the fix, and that release is published once githost.ai runs the fix. The fix's commit is
+public from the moment it lands, so the sentence adds little for an attacker, and it's what tells whoever runs a githost
+to update. A fix kept private because it was urgent follows the same rule once it ships. Ask architect first only when
+updating doesn't close the fault by itself, such as data to put right or a step to take by hand. Then the entry's
+`before` says what to do, and that wording gets a second read.
+
 Every githost already running reads this file, however old it is, so never rename or remove a field.
