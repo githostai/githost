@@ -40,6 +40,7 @@ import * as CapsOps from "../caps/caps-ops.ts";
 import * as CodespaceActOps from "../codespace/codespace-act-ops.ts";
 import * as CodespaceOps from "../codespace/codespace-ops.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
+import * as Codespace from "../codespace/codespace.ts";
 import * as Credential from "../credential/credential.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
@@ -280,8 +281,8 @@ function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
     .toSorted((a, b) => a.runner.name.localeCompare(b.runner.name))
     .flatMap(({ runner, live }) => {
       const c = records.get(runner.id);
-      // One whose person's access to its repository has ended doesn't open, so nothing starts there.
-      return c === undefined || c.accessEndedAt !== null
+      // One that doesn't open, even for its person: nothing starts there.
+      return c === undefined || Codespace.shutBy(c) !== undefined
         ? []
         : [
             {
@@ -1503,15 +1504,15 @@ function startLoads(context: Account.Context): {
   readonly loads: readonly Runner.Load[];
 } {
   const { sql, entity } = context;
-  // One whose person's access to its repository has ended isn't a place: it doesn't open, and doesn't
-  // come up (program#474).
+  // One whose person's access to its repository has ended, or that's held, isn't a place: it doesn't open, and
+  // doesn't come up (program#474).
   const records = new Map(
     RunnerSql.selectCodespaceLoads(sql, entity.accountId).map(
       (load) => [load, CodespaceSql.selectById(sql, load.runner.id)] as const,
     ),
   );
   const codespaces = [...records]
-    .filter(([, c]) => c !== undefined && c.accessEndedAt === null)
+    .filter(([, c]) => c !== undefined && Codespace.shutBy(c) === undefined)
     .map(([load]) => load);
   const offered = codespaces.filter(
     (load) => records.get(load)?.standingBy === true,

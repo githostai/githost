@@ -233,6 +233,13 @@ interface CodespaceSettings {
   readonly retentionMinutes: number;
 }
 
+/** Why one stays stopped until its person starts it: the token that made it was revoked, `at`. */
+interface CodespaceHold {
+  readonly at: number;
+  /** That token's name. */
+  readonly token: string;
+}
+
 /** A codespace, as its person reads it. */
 interface CodespaceVal extends CodespaceSettings {
   /** Its runner's id. */
@@ -270,6 +277,11 @@ interface CodespaceVal extends CodespaceSettings {
   readonly seq: number;
   /** Since when its person may not use codespaces on its repository; null while they may. */
   readonly accessEndedAt: number | null;
+  /**
+   * Since when it's stopped until its person starts it, and the name of the token that made it, whose revoke
+   * did that; null: it isn't.
+   */
+  readonly held: CodespaceHold | null;
   /** Where its unpushed work was kept once its person's access ended (CodespaceKeep); null: nowhere, or not yet. */
   readonly savedAs: string | null;
   /**
@@ -353,6 +365,17 @@ function heldOf(
   };
 }
 
+/**
+ * Why nobody may be in it now, its person included, by any way in: its person's access to its repository ended, or
+ * it's held. Undefined: its person may.
+ */
+function shutBy(
+  c: Pick<CodespaceVal, "accessEndedAt" | "held">,
+): "access-ended" | "held" | undefined {
+  if (c.accessEndedAt !== null) return "access-ended";
+  return c.held === null ? undefined : "held";
+}
+
 /** What an organization's owner is told of one they stopped. */
 interface CodespaceStopped {
   readonly state: MachineState;
@@ -365,6 +388,8 @@ type CodespaceActed = { readonly name: string } & (
   | { readonly done: false; readonly why: "not-found" }
   // Its person's access to its repository ended: it doesn't come up again, as it doesn't open.
   | { readonly done: false; readonly why: "access-ended" }
+  // It's held, and this wasn't its person saying to start it all the same.
+  | { readonly done: false; readonly why: "held" }
 );
 
 /**
@@ -487,6 +512,8 @@ type CodespaceRow = {
   readonly gitAt: number | null;
   readonly seq: number;
   readonly accessEndedAt: number | null;
+  readonly heldAt: number | null;
+  readonly heldWith: string | null;
   readonly savedAs: string | null;
   readonly keepId: string | null;
   readonly keepFailed: string | null;
@@ -551,6 +578,10 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     agents: row.agents,
     seq: row.seq,
     accessEndedAt: row.accessEndedAt,
+    held:
+      row.heldAt === null || row.heldWith === null
+        ? null
+        : { at: row.heldAt, token: row.heldWith },
     savedAs: row.savedAs,
     save:
       row.keepId === null
@@ -653,6 +684,7 @@ export type {
   CodespaceCredential as Credential,
   CodespaceGit as Git,
   CodespaceHeld as Held,
+  CodespaceHold as Hold,
   CodespaceHeldWhy as HeldWhy,
   CodespaceOn as On,
   CodespaceOpened as Opened,
@@ -695,4 +727,5 @@ export {
   nameOf,
   newNumber,
   parseCursor,
+  shutBy,
 };

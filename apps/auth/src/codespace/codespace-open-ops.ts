@@ -28,8 +28,8 @@ const REFUSED = new Set(["down", "tunnel"]);
 /**
  * Who may be in a codespace of a person's own, by any way in (its page, its apps' ports): its person alone,
  * live, and a full credential of theirs or a front's for them; and not once their access to its repository
- * has ended, whoever pays for it, since its owner took the code back (program#474, 1296). 404 to anyone
- * else, as for one that isn't there. Answers the codespace, and its person.
+ * has ended, whoever pays for it, since its owner took the code back (program#474, 1296), nor while it's held
+ * (Codespace.shutBy). 404 to anyone else, as for one that isn't there. Answers the codespace, and its person.
  */
 function requireOpener(
   access: Account.ContextAccess,
@@ -37,17 +37,19 @@ function requireOpener(
 ): { readonly codespace: Codespace.Val; readonly person: Account.Val } {
   const codespace = CodespaceOps.requireOwn(access, name);
   const person = CodespaceOps.requireLivePerson(access.context);
-  if (codespace.accessEndedAt !== null) throw notFound();
+  if (Codespace.shutBy(codespace) !== undefined) throw notFound();
   return { codespace, person };
 }
 
 /**
  * Whether codespace `id` is still its person's to be in, as requireOpener decides: it isn't deleted,
- * their access to its repository hasn't ended, and their account hasn't.
+ * their access to its repository hasn't ended, it isn't held, and their account hasn't ended.
  */
 function stillOpens(context: Account.Context, id: string): boolean {
+  const codespace = CodespaceSql.selectById(context.sql, id);
   return (
-    CodespaceSql.selectById(context.sql, id)?.accessEndedAt === null &&
+    codespace !== undefined &&
+    Codespace.shutBy(codespace) === undefined &&
     CodespaceOps.livePerson(context) !== undefined
   );
 }
@@ -65,7 +67,8 @@ function opensFor(
   if (by !== context.entity.accountId || !Codespace.isName(name))
     return undefined;
   const codespace = CodespaceSql.select(context.sql, name);
-  return codespace?.accessEndedAt === null &&
+  return codespace !== undefined &&
+    Codespace.shutBy(codespace) === undefined &&
     CodespaceOps.livePerson(context) !== undefined
     ? codespace
     : undefined;
@@ -244,7 +247,7 @@ async function tunnelOpener(
     person === undefined ||
     opened.by !== person.accountId ||
     !OpenedWithOps.stands(context, opened.openedWith, now) ||
-    codespace.accessEndedAt !== null
+    Codespace.shutBy(codespace) !== undefined
   )
     throw notFound();
   return { codespace, person, tokenId: opened.openedWith };

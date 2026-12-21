@@ -27,6 +27,7 @@ void test("one that agents may start on says so, asleep too, and asks for a sign
         signedIn,
         agents,
         accessEndedAt: null,
+        held: null,
       }),
       standing,
     );
@@ -49,6 +50,7 @@ void test("one between the two, or that failed, says only that", () => {
         signedIn: true,
         agents: 1,
         accessEndedAt: null,
+        held: null,
       }),
       standing,
     );
@@ -65,6 +67,7 @@ void test("one whose person's access to its repository ended says that, whatever
         signedIn: true,
         agents: 2,
         accessEndedAt: 1,
+        held: null,
       }),
       "access_ended",
     );

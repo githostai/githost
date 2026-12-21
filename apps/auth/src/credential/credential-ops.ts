@@ -42,6 +42,7 @@ import * as RateLimitOps from "../ratelimit/ratelimit-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as StopOps from "../stop/stop-ops.ts";
+import * as CodespaceActOps from "../codespace/codespace-act-ops.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Codespace from "../codespace/codespace.ts";
 import * as Credential from "./credential.ts";
@@ -549,7 +550,7 @@ async function verifyCodespaceToken(
     found === undefined ||
     found.expiresAt <= params.now ||
     found.codespace.on === null ||
-    found.codespace.accessEndedAt !== null
+    Codespace.shutBy(found.codespace) !== undefined
   )
     throw badCredentials();
   const { expiresAt, codespace } = found;
@@ -2378,7 +2379,10 @@ function revokeToken(
  */
 const MADE_WITH_PAGE = 20;
 
-/** What goes with each ended token: the web sessions it opened, and the computers it added hear of it. */
+/**
+ * What goes with each ended token: the web sessions it opened, the codespaces it made, which are held, and the
+ * computers it added hear of it.
+ */
 function endWithTokens(
   context: Account.Context,
   tokenIds: readonly string[],
@@ -2391,6 +2395,7 @@ function endWithTokens(
     });
     TokenRunnersOps.queueRunnersEnd(context, tokenId, now);
   }
+  CodespaceActOps.hold(context, tokenIds, now);
 }
 
 /** The next page of what `tokenId`, revoked at `at` by the press `act`, made, from the queue. */
@@ -2857,7 +2862,7 @@ export type {
 };
 /**
  * End every credential of a person, the account staying live: personal tokens revoked, web
- * sessions deleted, the apps they connected cut off. How many tokens and sessions ended. They sign
+ * sessions deleted, the apps they connected cut off, the codespaces their tokens made held. How many tokens and sessions ended. They sign
  * in again through their identity; a seal already minted lasts its minute.
  */
 function endCredentials(
@@ -2873,6 +2878,7 @@ function endCredentials(
     );
     ConnectorSql.revokeAll(context.sql, now);
     TokenRunnersOps.queueRunnersEnd(context, null, now);
+    CodespaceActOps.hold(context, ended, now);
     return ended.length;
   });
 }
@@ -2948,7 +2954,7 @@ function standsByHash(
       !retired &&
       codespace.expiresAt > now &&
       codespace.codespace.on !== null &&
-      codespace.codespace.accessEndedAt === null
+      Codespace.shutBy(codespace.codespace) === undefined
     );
   return (
     !retired &&

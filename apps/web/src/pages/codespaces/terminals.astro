@@ -78,11 +78,12 @@ const RANK: Record<OwnCodespace["standing"], number> = {
   asleep: 3,
   failed: 4,
   access_ended: 5,
+  held: 5,
 };
 const byName = new Intl.Collator("en", { numeric: true });
-/** One whose access to its repository ended doesn't open, so it isn't here; the list says why. */
+/** One whose access to its repository ended, or that's held, doesn't open, so it isn't here; the list says why. */
 const shown = page.rows
-  .filter((c) => c.accessEnded === null)
+  .filter((c) => c.accessEnded === null && c.held === null)
   .toSorted((a, b) => RANK[a.standing] - RANK[b.standing] || byName.compare(a.displayName, b.displayName));
 /** Whether there's a terminal to join, or one on its way. */
 const live = (c: OwnCodespace) => c.state === "Available" || c.state === "Starting" || c.state === "Queued";

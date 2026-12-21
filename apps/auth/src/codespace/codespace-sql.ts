@@ -41,7 +41,7 @@ const migrations: readonly Migration[] = [
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup, unpushed, sandboxRefused, savedAs, " +
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, heldAt, heldWith, orgSecrets, setup, unpushed, sandboxRefused, savedAs, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
   "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones";
@@ -231,11 +231,14 @@ function setExpiry(sql: SqlStorage, id: string): void {
   );
 }
 
-/** When one asleep goes, as its person keeps it ([?1, ?2]: KEPT_LEAST_MS, KEPT_MS); null while it's up. */
+/**
+ * When one asleep goes, as its person keeps it ([?1, ?2]: KEPT_LEAST_MS, KEPT_MS), and no sooner than KEPT_LEAST_MS
+ * after it was held; null while it's up.
+ */
 const ASLEEP_EXPIRY =
-  "CASE WHEN state IN ('Shutdown', 'Failed') THEN min(stateAt + " +
+  "CASE WHEN state IN ('Shutdown', 'Failed') THEN min(max(coalesce(heldAt + ?1, 0), stateAt + " +
   "max(retentionMinutes * 60000, CASE WHEN state = 'Failed' OR stoppedBy IS NOT NULL OR limited = 1 " +
-  "OR stateAt - wantedAt < idleMinutes * 60000 THEN ?1 ELSE 0 END), upAt + ?2) END";
+  "OR stateAt - wantedAt < idleMinutes * 60000 THEN ?1 ELSE 0 END)), upAt + ?2) END";
 
 /** What its person changed. One asleep goes when the new time says, counted from when it fell asleep. */
 function setSettings(
@@ -444,6 +447,40 @@ function setAccess(
     id,
   );
   setExpiry(sql, id);
+}
+
+/**
+ * Every codespace the tokens `tokenIds` made is held since `now`, but one that already is; answers their ids. The
+ * credentials of their terminals end with it. As many as the person has at most (their cap), by index.
+ */
+function hold(
+  sql: SqlStorage,
+  accountId: number,
+  tokenIds: readonly string[],
+  now: number,
+): readonly string[] {
+  const ids = sql
+    .exec<{ readonly id: string }>(
+      "UPDATE Codespace SET heldAt = ?1, heldWith = coalesce((SELECT name FROM Token " +
+        "WHERE accountId = ?2 AND tokenId = Codespace.madeWithId), '') " +
+        "WHERE madeWithId IN (SELECT value FROM json_each(?3)) AND heldAt IS NULL RETURNING id",
+      now,
+      accountId,
+      JSON.stringify(tokenIds),
+    )
+    .toArray()
+    .map((r) => r.id);
+  for (const id of ids)
+    sql.exec("DELETE FROM CodespaceToken WHERE codespaceId = ?", id);
+  return ids;
+}
+
+/** Its person starts it: it isn't held any more. */
+function release(sql: SqlStorage, id: string): void {
+  sql.exec(
+    "UPDATE Codespace SET heldAt = NULL, heldWith = NULL WHERE id = ?",
+    id,
+  );
 }
 
 /** It has been given these of its repository's organization's secrets too, by name. */
@@ -805,6 +842,7 @@ export {
   countTo,
   displayNamesTaken,
   heard,
+  hold,
   insert,
   insertToken,
   isWanted,
@@ -812,6 +850,7 @@ export {
   listExpired,
   migrations,
   nextExpiry,
+  release,
   remove,
   removeToken,
   removeTold,

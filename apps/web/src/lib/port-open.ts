@@ -7,6 +7,7 @@
 // Bounds, in subrequests: 3 for the page (the agent's machine; its name, when there's a page to show; the
 // code), 2 for a codespace of the viewer's own (it, and the code), 1 for a wake.
 import type { AccountAccess } from "@githost/auth/client";
+import * as Codespace from "@githost/auth/codespace";
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as PortClient from "@githost/auth/port-client";
 import * as SessionClient from "@githost/auth/session-client";
@@ -126,8 +127,9 @@ async function machineOf(
       { accountId: viewerId },
       at.codespace,
     );
-    // Its page lets nobody in once their access to its repository has ended, and neither does this.
-    if (own.accessEndedAt !== null)
+    // Its page lets nobody in once their access to its repository has ended, or while it's held, and neither
+    // does this.
+    if (Codespace.shutBy(own) !== undefined)
       throw new HttpError({
         status: 404,
         type: "not-found",

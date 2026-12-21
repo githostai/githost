@@ -40,7 +40,7 @@ function each(
   access: Account.ContextAccess,
   names: readonly string[],
   // Why it wasn't done to this one, if it wasn't.
-  act: (c: Codespace.Val) => "access-ended" | undefined,
+  act: (c: Codespace.Val) => "access-ended" | "held" | undefined,
 ): readonly Codespace.Acted[] {
   const { sql } = access.context;
   return [...new Set(names)].map((name): Codespace.Acted => {
@@ -72,11 +72,13 @@ function askUp(
 
 /**
  * POST /codespaces/start: up, each that isn't, but one whose person's access to its repository ended, which
- * can't be opened. 403 `machine-limit` for all of them (1 call).
+ * can't be opened, and one that's held unless `evenIfHeld`: its person was shown that it is, and said to start it.
+ * 403 `machine-limit` for all of them (1 call).
  */
 async function start(
   access: Account.ContextAccess,
   names: readonly string[],
+  evenIfHeld: boolean,
 ): Promise<readonly Codespace.Acted[]> {
   const { context, rid } = access;
   CodespaceOps.requirePerson(access);
@@ -84,7 +86,10 @@ async function start(
   const now = Date.now();
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
-      if (c.accessEndedAt !== null) return "access-ended";
+      const shut = Codespace.shutBy(c);
+      if (shut === "access-ended" || (shut === "held" && !evenIfHeld))
+        return shut;
+      if (shut === "held") CodespaceSql.release(context.sql, c.id);
       askUp(context.sql, c, {}, now);
       return undefined;
     }),
@@ -127,6 +132,27 @@ function stop(
       stopOne(context, c, null, now);
     }),
   );
+}
+
+/**
+ * What the tokens `tokenIds`, revoked now, made is held: each stops, its agents may not work there, its terminals'
+ * credentials end, and nobody is in it until its person starts it (`start`). In the revoke's own act. One whose
+ * person's access has ended is only marked: nobody is in it already, and it may be up to have its work kept.
+ */
+function hold(
+  context: Account.Context,
+  tokenIds: readonly string[],
+  now: number,
+): void {
+  const { sql, entity } = context;
+  for (const id of CodespaceSql.hold(sql, entity.accountId, tokenIds, now)) {
+    const c = CodespaceSql.selectById(sql, id);
+    if (c === undefined || c.accessEndedAt !== null) continue;
+    CodespaceActor.ask(sql, id, { standing: false }, now);
+    stopOne(context, c, null, now);
+    CodespaceSql.setExpiry(sql, id);
+  }
+  CodespaceActor.queueExpiry(sql);
 }
 
 /** One that isn't there, or that the claim's organization has no say over: the same to whoever asked. */
@@ -172,7 +198,7 @@ function ownerStop(access: Account.ContextAccess): Codespace.Stopped {
   });
 }
 
-/** POST /codespaces/standing: whether their agents may work there, as they pressed. */
+/** POST /codespaces/standing: whether their agents may work there, as they pressed; not in one that's held. */
 function stand(
   access: Account.ContextAccess,
   names: readonly string[],
@@ -183,7 +209,9 @@ function stand(
   const now = Date.now();
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
+      if (on && c.held !== null) return "held";
       CodespaceActor.ask(context.sql, c.id, { standing: on }, now);
+      return undefined;
     }),
   );
 }
@@ -285,6 +313,10 @@ function told(context: Account.Context, said: Codespace.Told): void {
             : (machineUnpushedOf(said.unpushed) ?? null),
         );
       CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
+      // Up after all, as one is whose machine was already on its way: it's stopped again.
+      const c = CodespaceSql.selectById(sql, said.runner);
+      if (c !== undefined && Codespace.shutBy(c) === "held")
+        stopOne(context, c, null, said.at);
     }
     CodespaceSql.setStandingBy(sql, said.runner, {
       standingBy: said.standing.on,
@@ -527,6 +559,7 @@ export {
   change,
   expire,
   hear,
+  hold,
   ownerStop,
   remove,
   stand,

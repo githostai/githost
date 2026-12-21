@@ -181,7 +181,7 @@ export const POST: APIRoute = async ({ params, url, request, locals }) => {
     return refuse(400, "codespace is its name");
   try {
     if (codespace === null) await wakeMachine(locals.services, agent);
-    else await startCodespace(locals.services, codespace);
+    else await startCodespace(locals.services, codespace, url.searchParams.get("held") === "start");
     return new Response(null, {
       status: 202,
       headers: { "cache-control": "no-store" },

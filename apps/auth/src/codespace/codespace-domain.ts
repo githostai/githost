@@ -239,7 +239,7 @@ function parseNames(fields: Fields): readonly string[] {
   return names;
 }
 
-/** POST /codespaces/start, /stop, /delete {names} and /standing {names, on}. */
+/** POST /codespaces/start {names, evenIfHeld}, /stop, /delete {names} and /standing {names, on}. */
 async function postAct(
   access: Account.ContextAccess,
   key:
@@ -253,7 +253,12 @@ async function postAct(
   const names = parseNames(fields);
   switch (key) {
     case "POST /codespaces/start":
-      return AccountOps.json(await CodespaceActOps.start(access, names));
+      return AccountOps.json(await CodespaceActOps.start(
+          access,
+          names,
+          fields["evenIfHeld"] === true,
+        ),
+      );
     case "POST /codespaces/stop":
       return AccountOps.json(CodespaceActOps.stop(access, names));
     case "POST /codespaces/delete":

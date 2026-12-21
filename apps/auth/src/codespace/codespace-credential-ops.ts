@@ -54,9 +54,9 @@ async function give(
   const hash = await Credential.hash(token);
   const expiresAt = Date.now() + Codespace.TOKEN_MS;
   return context.storage.transactionSync(() => {
-    // Read again: it may have been deleted, or its access ended, while the repository was asked.
+    // Read again: it may have been deleted, held, or its access ended, while the repository was asked.
     const c = requireRunnerOf(access);
-    if (c.accessEndedAt !== null) return { token: null, why: "no-access" };
+    if (Codespace.shutBy(c) !== undefined) return { token: null, why: "no-access" };
     CodespaceSql.insertToken(context.sql, {
       hash,
       codespaceId: c.id,

@@ -96,6 +96,7 @@ function ownCodespaces(
       standingBy: false,
       seq: 1,
       accessEndedAt: null,
+      held: null,
       savedAs: null,
       save: null,
       git: null,

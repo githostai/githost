@@ -119,8 +119,15 @@ export async function wakeMachine(s: Services, login: string): Promise<void> {
   });
 }
 
-/** Start the viewer's own codespace `name`, opened while it's stopped or failed: auth's `POST /codespaces/start`. */
-export async function startCodespace(s: Services, name: string): Promise<void> {
+/**
+ * Start the viewer's own codespace `name`, opened while it's stopped or failed: auth's `POST /codespaces/start`.
+ * `evenIfHeld`: they pressed Start where the page says it's held.
+ */
+export async function startCodespace(
+  s: Services,
+  name: string,
+  evenIfHeld: boolean,
+): Promise<void> {
   const person = s.viewerId;
   if (person === null)
     throw new HttpError({ status: 401, message: "Sign in first" });
@@ -132,6 +139,7 @@ export async function startCodespace(s: Services, name: string): Promise<void> {
       { accountId: person },
       "start",
       [name],
+      evenIfHeld,
     );
   });
   // Started, or asked to be; else why not, as the page says it (lib/machine-view.ts refusalOf).
@@ -142,6 +150,13 @@ export async function startCodespace(s: Services, name: string): Promise<void> {
       type: "access-ended",
       message:
         "Your access to this codespace's repository has ended, so it can't be started",
+    });
+  if (acted.why === "held")
+    throw new HttpError({
+      status: 409,
+      type: "held",
+      message:
+        "The token that made this codespace was revoked, so it's stopped until you start it",
     });
   throw new HttpError({ status: 404, message: "Not found" });
 }

@@ -29,6 +29,7 @@ import {
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
+import { Ago } from "./Ago.tsx";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
 import { ImageLine } from "./workspace/ImageLine.tsx";
@@ -53,6 +54,8 @@ interface Props {
   standIn?: StandIn | undefined;
   /** One's own codespace whose person's access to its repository ended: it says so, and nothing is asked of it. */
   ended?: boolean | undefined;
+  /** One's own codespace that's stopped until they start it: since when, and the name of the token that made it. */
+  held?: { readonly at: number; readonly token: string } | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageMissing | undefined;
 }
@@ -85,7 +88,9 @@ export default function Machine(props: Props): ReactNode {
   >(
     props.ended === true
       ? { kind: "refused", refusal: { kind: "access-ended" } }
-      : { kind: "arriving" },
+      : props.held !== undefined
+        ? { kind: "refused", refusal: { kind: "held" } }
+        : { kind: "arriving" },
   );
   const [tick, setTick] = useState(0);
 
@@ -117,14 +122,14 @@ export default function Machine(props: Props): ReactNode {
     };
   }, [whose]);
 
-  const wake = useCallback(async () => {
+  const wake = useCallback(async (evenIfHeld: boolean) => {
     // Said at once: the request is on its way, and a press that shows nothing reads as broken.
     setTick(0);
     setState({ kind: "waking", since: Date.now() });
-    const res = await fetch(machineUrl(whose, "wake"), {
-      method: "POST",
-      credentials: "same-origin",
-    }).catch(() => null);
+    const res = await fetch(
+      machineUrl(whose, "wake", evenIfHeld ? { held: "start" } : {}),
+      { method: "POST", credentials: "same-origin" },
+    ).catch(() => null);
     if (res === null)
       setState({
         kind: "refused",
@@ -142,8 +147,8 @@ export default function Machine(props: Props): ReactNode {
   // A person's own codespace that isn't running: its page is opened to use it, so opening it starts it, as on
   // GitHub. auth answers one that's stopped or failed as no machine to open (404), and the page opens only for
   // its person (pages/codespaces/[name].astro), so that means down, never someone else's.
-  const onEnded = useCallback(() => {
-    setState({ kind: "refused", refusal: { kind: "access-ended" } });
+  const onShut = useCallback((kind: "access-ended" | "held") => {
+    setState({ kind: "refused", refusal: { kind } });
   }, []);
 
   const down = (r: MachineRefusal): boolean =>
@@ -152,7 +157,7 @@ export default function Machine(props: Props): ReactNode {
   // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away, and
   // a person's own codespace whenever it's down.
   useEffect(() => {
-    if (props.ended === true) return;
+    if (props.ended === true || props.held !== undefined) return;
     void (async () => {
       const r = await arrive();
       if (
@@ -161,7 +166,7 @@ export default function Machine(props: Props): ReactNode {
           (r.kind === "asleep" &&
             new URLSearchParams(window.location.search).has("wake")))
       ) {
-        await wake();
+        await wake(false);
         return;
       }
       setState(
@@ -229,7 +234,7 @@ export default function Machine(props: Props): ReactNode {
   }, [waits, arrive]);
 
   if (state.kind === "open")
-    return <Open {...props} {...state.opened} onEnded={onEnded} />;
+    return <Open {...props} {...state.opened} onShut={onShut} />;
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
   const own = whose.agent === undefined;
   const backTo = props.backTo ?? (own ? "your codespaces" : short);
@@ -285,7 +290,7 @@ export default function Machine(props: Props): ReactNode {
                 : 0
             }
             down={state.kind === "refused"}
-            onStart={() => void wake()}
+            onStart={() => void wake(false)}
           />
         </div>
       </div>
@@ -349,6 +354,7 @@ export default function Machine(props: Props): ReactNode {
     );
   }
   const r = state.refusal;
+  const held = props.held;
   const computerName =
     r.kind === "offline" && r.computer !== undefined
       ? r.computer.name
@@ -399,7 +405,7 @@ export default function Machine(props: Props): ReactNode {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => void wake()}
+              onClick={() => void wake(false)}
             >
               {own ? `Start ${short}` : "Wake its machine"}
             </button>
@@ -536,7 +542,7 @@ export default function Machine(props: Props): ReactNode {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => void wake()}
+                  onClick={() => void wake(false)}
                 >
                   Start {short}
                 </button>
@@ -581,6 +587,40 @@ export default function Machine(props: Props): ReactNode {
             again. Your codespaces says what becomes of its work.
           </p>
           <div className="mc-acts">
+            <a className="btn" href={back}>
+              Back to {backTo}
+            </a>
+          </div>
+        </>
+      )}
+      {r.kind === "held" && (
+        <>
+          <h1 id="mc-refused-h">{short} is stopped</h1>
+          <p>
+            The token that made it
+            {held !== undefined && held.token !== "" && (
+              <>
+                , <strong>{held.token}</strong>,
+              </>
+            )}{" "}
+            was revoked
+            {held !== undefined && (
+              <>
+                {" "}
+                <Ago at={held.at} />
+              </>
+            )}
+            , so it was stopped with everything running in it. Its files are as
+            they were, and nothing runs there until you start it.
+          </p>
+          <div className="mc-acts">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void wake(true)}
+            >
+              Start {short}
+            </button>
             <a className="btn" href={back}>
               Back to {backTo}
             </a>
@@ -729,7 +769,7 @@ const START_MS = 180_000;
 function useStanding(
   whose: Whose,
   first: number | null,
-  onEnded: () => void,
+  onShut: (kind: "access-ended" | "held") => void,
 ): {
   readonly up: Up;
   /** How many times it has come back since the page opened. */
@@ -765,7 +805,7 @@ function useStanding(
           setUp({ kind: "up" });
         }
       } else if (r !== undefined) {
-        if (r.kind === "access-ended") onEnded();
+        if (r.kind === "access-ended") onShut(r.kind);
         else if (isDown(whose, r))
           setUp((had) =>
             had.kind === "down" ||
@@ -793,7 +833,7 @@ function useStanding(
       window.clearTimeout(t);
       document.removeEventListener("visibilitychange", seen);
     };
-  }, [whose, at, looked, up.kind, onEnded]);
+  }, [whose, at, looked, up.kind, onShut]);
   const start = useCallback(() => {
     setUp({ kind: "starting", since: Date.now() });
     void (async () => {
@@ -802,10 +842,15 @@ function useStanding(
         credentials: "same-origin",
       }).catch(() => null);
       if (res?.ok === true) return;
-      const said = res === null ? undefined : (await refusalBody(res)).message;
-      setUp({ kind: "down", failed: said ?? "githost didn't answer" });
+      const said = res === null ? undefined : await refusalBody(res);
+      if (said?.type === "held") onShut("held");
+      else
+        setUp({
+          kind: "down",
+          failed: said?.message ?? "githost didn't answer",
+        });
     })();
-  }, [whose]);
+  }, [whose, onShut]);
   return {
     up,
     starts,
@@ -888,12 +933,12 @@ function Open({
   pushes,
   imageMissing,
   limitedAt: limitedAtFirst,
-  onEnded,
-}: Props & Opened & { onEnded: () => void }): ReactNode {
+  onShut,
+}: Props & Opened & { onShut: (kind: "access-ended" | "held") => void }): ReactNode {
   const { up, starts, limit, start } = useStanding(
     whose,
     limitedAtFirst,
-    onEnded,
+    onShut,
   );
   const workspace = useRef<WorkspaceHandle>(null);
   const root = useRef<HTMLDivElement>(null);
