@@ -4,13 +4,17 @@
 // auth). A push is refused by the engine as it decodes the pack (git-receive.ts); a merge, a
 // suggestion or an object made over the git database API by the engine's store (422 with `tokens`);
 // a commit made here from files by the Repo itself, over the request's own bytes, before anything
-// is reserved.
+// is reserved. Another service's key in such a commit is refused too (refuseOutside), as a push's is, under the
+// same bypass: githost can't end one, so nothing is sent anywhere.
 
 import type { TokensFound } from "@githost/engine/contract";
 import { credentialHash } from "@githost/lib/claims-cache";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Inbound from "@githost/lib/inbound";
 import { findLeaks, MAX_LEAKS } from "@githost/lib/leaked";
+import { findOutside, kindOf } from "@githost/lib/outside-tokens";
+import * as SecretScanningSql from "../secret-scanning/secret-scanning-sql.ts";
+import { placeholderId } from "../secret-scanning/secret-scanning.ts";
 import { subjectOf } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 
@@ -207,5 +211,137 @@ async function refusal(
   return refusedFor(found, await send(access, found.tokens, what, true), what);
 }
 
-export { foundIn, inFiles, places, refusal, refusedFor, send, WHAT_ENDS };
+/** Another service's key in a commit's own bytes: its type, its hash, and its file and line (none: its message). */
+interface OutsideFound {
+  readonly type: string;
+  readonly hash: string;
+  readonly path: string | null;
+  readonly line: number;
+}
+
+const latin1 = new TextDecoder("latin1");
+
+/**
+ * Other services' keys in a commit's message and each file's new content (lib's outside-tokens.ts), at most
+ * MAX_LEAKS distinct, each where it was first seen; and whether there were more.
+ */
+async function outsideInFiles(
+  message: string,
+  files: readonly {
+    readonly path: string;
+    readonly content: Uint8Array | null;
+  }[],
+): Promise<{ found: OutsideFound[]; more: boolean }> {
+  const seen = new Map<string, OutsideFound>();
+  let more = false;
+  const look = async (bytes: Uint8Array, path: string | null) => {
+    for (const k of findOutside(bytes)) {
+      const hash = await credentialHash(
+        latin1.decode(bytes.subarray(k.start, k.end)),
+      );
+      if (seen.has(hash)) continue;
+      if (seen.size === MAX_LEAKS) {
+        more = true;
+        return;
+      }
+      let line = 1;
+      for (let i = 0; i < k.start; i++) if (bytes[i] === 0x0a) line += 1;
+      seen.set(hash, { type: k.type, hash, path, line });
+    }
+  };
+  await look(new TextEncoder().encode(message), null);
+  for (const f of files) if (f.content !== null) await look(f.content, f.path);
+  return { found: [...seen.values()], more };
+}
+
+/**
+ * A commit made here from files, refused when it holds another service's key that its writer took no bypass for, as a
+ * push is (git-receive.ts): githost can't end one, so it's kept out. With push protection off, nothing is refused.
+ * Each key gets a placeholder its writer may take a bypass for, at the same unblock page as a push's, and the same
+ * request sent again then goes in; past MAX_LEAKS none is offered. A writer with no account (a job, a mod) gets none.
+ * The owner's login for the page's address (1 call), only when it refuses.
+ */
+async function refuseOutside(
+  access: Repo.ContextAccess,
+  message: string,
+  files: readonly {
+    readonly path: string;
+    readonly content: Uint8Array | null;
+  }[],
+  /** Its writer's account, whose bypasses count; null for a writer with none. */
+  writer: number | null,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  const repo = context.entity;
+  const { sql } = context;
+  if (!repo.settings.secretScanningPushProtection) return;
+  const scanned = await outsideInFiles(message, files);
+  const allowed =
+    writer === null
+      ? new Set<string>()
+      : new Set(SecretScanningSql.allowedFor(sql, writer, now));
+  const found = scanned.found.filter((k) => !allowed.has(k.hash));
+  if (found.length === 0 && !scanned.more) return;
+  const pusher = scanned.more ? null : writer;
+  const placed = found.map((k) => ({
+    ...k,
+    placeholder: pusher === null ? null : placeholderId(),
+  }));
+  if (pusher !== null) {
+    SecretScanningSql.prune(sql, now);
+    SecretScanningSql.insertPlaceholders(
+      sql,
+      placed.flatMap((k) =>
+        k.placeholder === null
+          ? []
+          : [
+              {
+                placeholder: k.placeholder,
+                hash: k.hash,
+                type: k.type,
+                pusher,
+                commit: null,
+                path: k.path,
+                line: k.line,
+              },
+            ],
+      ),
+      now,
+    );
+  }
+  const owner = (await context.ports.directory.logins([repo.ownerId])).get(
+    repo.ownerId,
+  );
+  const origin = context.env.PUBLIC_ORIGIN.replace(/\/+$/, "");
+  const page = (placeholder: string) =>
+    owner === undefined
+      ? `placeholder_id ${placeholder} (POST /repos/{owner}/{repo}/secret-scanning/push-protection-bypasses)`
+      : `${origin}/${owner}/${repo.name}/security/secret-scanning/unblock-secret/${placeholder}`;
+  const each = placed.map((k) => {
+    const kind = kindOf(k.type);
+    const where =
+      k.path === null ? "in its message" : `in ${k.path} line ${k.line}`;
+    return (
+      `a ${kind?.name ?? k.type} ${where}` +
+      (k.placeholder === null ? "" : ` (to allow it: ${page(k.placeholder)})`)
+    );
+  });
+  const ends = [...new Set(placed.map((k) => kindOf(k.type)?.end))].flatMap(
+    (end) => (end === undefined ? [] : [end]),
+  );
+  throw new HttpError({
+    status: 422,
+    type: "credential-found",
+    message:
+      `Push protection refused this commit, and none of it was kept: it holds another service's key: ${each.join("; ")}` +
+      (scanned.more ? "; and more beyond these, so none can be allowed" : "") +
+      ". Remove it, or allow it and send the same request again. " +
+      (ends.length === 0
+        ? ""
+        : `If it's live, end it where it was made, since it has left where it was kept: ${ends.join(", ")}.`),
+  });
+}
+
+export { foundIn, inFiles, outsideInFiles, refuseOutside, places, refusal, refusedFor, send, WHAT_ENDS };
 export type { Found };

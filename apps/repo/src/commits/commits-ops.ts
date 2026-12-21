@@ -445,6 +445,14 @@ async function commitFiles(
   // refusal 2 subrequests, and nothing else is called).
   const leaked = await Leaked.inFiles(req.message, req.edits);
   if (leaked !== null) throw await Leaked.refusal(access, leaked, "a commit");
+  // Another service's key, kept out as a push's is, unless its writer took a bypass for it (≤1 call to refuse).
+  await Leaked.refuseOutside(
+    access,
+    req.message,
+    req.edits,
+    answer.subject.accountId,
+    Date.now(),
+  );
   const ref = onto === null ? branchRef : onto.ref;
   const before = PushHooksSql.selectRegistration(sql);
   const tipNow = (): Repo.Oid | null =>

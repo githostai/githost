@@ -73,7 +73,11 @@ import * as RefsSql from "../refs/refs-sql.ts";
 import * as Leaked from "../repo/leaked.ts";
 import * as SecretScanningSql from "../secret-scanning/secret-scanning-sql.ts";
 import { kindOf } from "@githost/lib/outside-tokens";
-import { TOKEN_TYPE, typeName } from "../secret-scanning/secret-scanning.ts";
+import {
+  placeholderId,
+  TOKEN_TYPE,
+  typeName,
+} from "../secret-scanning/secret-scanning.ts";
 import * as ObjectsSql from "../objects/objects-sql.ts";
 import { readPrefixes, storageKey } from "./git-fetch.ts";
 import {
@@ -365,13 +369,6 @@ function tokensWords(
 const TOKENS_UNSENT =
   "githost: this push holds a githost token, which couldn't be sent to be revoked just now, so none of the push was kept. Push again.";
 
-/** A placeholder's id, as GitHub's: 27 random base62 characters. */
-function placeholderId(): string {
-  const alphabet =
-    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-  const bytes = crypto.getRandomValues(new Uint8Array(27));
-  return Array.from(bytes, (b) => alphabet[b % 62]).join("");
-}
 
 /** What opening a receive answers: as git's push is told, but a plan's refusal as the Tenant gave it. */
 type ReceiveOpened =
