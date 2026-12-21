@@ -10758,7 +10758,7 @@ jobs:
       const asks = `${page}?confirm=revoke&id=${pageId}`;
       const confirm = await me.get(asks);
       expect(
-        /It made 1 agent/.test(confirm.html) &&
+        /It made, or gave access to, 1 agent/.test(confirm.html) &&
           confirm.html.includes("/docs/using/access#if-a-token-leaks"),
         "revoking it doesn't say what it made, or what to look at",
       );

@@ -30,6 +30,19 @@ void test("a pull request's two tabs share a box, and nothing else's does", () =
   assert.notEqual(Box.boxAt("/harbor/host/pull/12", "comment"), AT);
 });
 
+void test("a page's boxes hold what was sent only when every text of it is there, whatever its line breaks", () => {
+  const s = store();
+  const at = (name: string) => Box.boxAt("/harbor/host/issues/new", name);
+  Box.keep(s, at("title"), { ...draft("ada"), text: "Slow list" });
+  Box.keep(s, at("body"), { ...draft("ada"), text: "One\nTwo" });
+  const has = (path: string, ...texts: string[]) =>
+    Box.holdsAll(s, path, texts);
+  assert.equal(has("/harbor/host/issues/new", "Slow list", "One\r\nTwo"), true);
+  assert.equal(has("/harbor/host/issues/new", "Slow list", "Three"), false);
+  assert.equal(has("/harbor/host/issues", "Slow list"), false);
+  assert.equal(has("/harbor/host/issues/new"), false);
+});
+
 void test("what's typed is its writer's: nobody else is given it, and their page removes it", () => {
   const s = store();
   Box.keep(s, AT, draft("ada"));
