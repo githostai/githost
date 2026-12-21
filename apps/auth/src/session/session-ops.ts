@@ -58,6 +58,10 @@ import * as GoalToldOps from "../goal/goal-told-ops.ts";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
 import * as QueueSql from "@githost/lib/queue-sql";
+import type {
+  RemoteControlCause,
+  RemoteControlLink,
+} from "@githost/lib/remote-control";
 import * as Queue from "@githost/lib/queue";
 import * as ChainSince from "@githost/lib/chain-since";
 import type { Principal } from "@githost/lib/claims";
@@ -632,6 +636,9 @@ function recompact(
   const stopped = stoppedOf(context, heldAt, open, marked);
   const said = stopped === null ? null : JSON.stringify(stopped);
   tellWaitsIfChanged(context, row, stopped, marked, always === true);
+  // Nothing holds a Remote Control link open now: the line that said it was down is over.
+  if (row.linkTold !== null && open?.state !== "running")
+    lookAtLink(context, null, Date.now());
   const moved =
     before.state !== next.state ||
     before.since !== next.since ||
@@ -6071,7 +6078,8 @@ async function machineLimited(
  */
 interface Fold {
   readonly incident: string;
-  readonly many: string;
+  /** Absent, it's one agent's own line: said again in place, and marked done when it's over. */
+  readonly many?: string;
   /** The same without how many, for a phone, where the number can't go on counting. */
   readonly uncounted?: string;
 }
@@ -6333,6 +6341,8 @@ async function deliverAbout(
   fold?: Fold,
   /** What tells this event from another of its kind: when it's said again, the same one. */
   key: number = now,
+  /** What its line said is over: the line is marked done, and none is made where there was none. */
+  settled: boolean = false,
 ): Promise<void> {
   const { context } = access;
   const toAgent = isAgentId(to);
@@ -6362,13 +6372,17 @@ async function deliverAbout(
                 id: fold.incident,
                 title,
                 url,
-                many: {
-                  title: fold.many,
-                  url: AGENTS_PAGE,
-                  ...(fold.uncounted === undefined
-                    ? {}
-                    : { uncounted: fold.uncounted }),
-                },
+                ...(fold.many === undefined
+                  ? {}
+                  : {
+                      many: {
+                        title: fold.many,
+                        url: AGENTS_PAGE,
+                        ...(fold.uncounted === undefined
+                          ? {}
+                          : { uncounted: fold.uncounted }),
+                      },
+                    }),
               },
         // A failure is ready for the person who answers for it; being back at work, or waiting on
         // a limit it carries on from by itself, is only for their information (program#393).
@@ -6400,6 +6414,7 @@ async function deliverAbout(
             }
           : null,
         look: false,
+        settled,
         admin: false,
         at: now,
       },
@@ -6852,7 +6867,7 @@ async function sessionMoved(
       SessionSql.setRan(context.sql, ref, body.ran);
     // Whether its link is live, likewise.
     if (body.remoteControlLink !== undefined && body.remoteControlLink !== null)
-      SessionSql.setRemoteControlLink(context.sql, ref, body.remoteControlLink);
+      noteLink(context, ref, body.remoteControlLink, now);
     // Its link, which only the login's person reads (withLink), likewise.
     if (typeof body.remoteControlUrl === "string")
       SessionSql.setRemoteControlUrl(context.sql, ref, body.remoteControlUrl);
@@ -7699,6 +7714,137 @@ async function tellUnheard(
   }
 }
 
+/** Queue a look at the agent's Remote Control link (tellLink), in the caller's transaction. */
+function lookAtLink(
+  context: Account.Context,
+  since: number | null,
+  scheduled: number,
+): void {
+  QueueSql.ensure(
+    context.sql,
+    { type: "session/link", since },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled },
+  );
+}
+
+/**
+ * In sessionMoved's transaction: whether the session's link is live, as its runner says it. Newly down,
+ * it's looked at again in LINK_TOLD_MS; live again after its person was told, they hear it's over.
+ */
+function noteLink(
+  context: Account.Context,
+  ref: Session.Ref,
+  link: RemoteControlLink,
+  now: number,
+): void {
+  if (!SessionSql.setRemoteControlLink(context.sql, ref, link)) return;
+  if (!link.live) lookAtLink(context, link.since, now + Session.LINK_TOLD_MS);
+  else if (
+    typeof SessionSql.selectState(context.sql, ref.accountId)?.linkTold ===
+    "number"
+  )
+    lookAtLink(context, null, now);
+}
+
+/** The causes a new session doesn't mend: Claude isn't signed in there, or not as someone it lets. */
+const LINK_SIGN_IN: ReadonlySet<RemoteControlCause> = new Set([
+  "signed-out",
+  "other-account",
+  "no-login",
+]);
+
+/**
+ * The session/link message (githost#280): the agent's Remote Control link as it stands, told to the
+ * person whose Claude login it runs on, who alone can use it (1 call). Still down as it was at `since`,
+ * they hear so, with its one act, starting it again. One they were told of, and live now or its session
+ * no longer running: the line is marked done. One line an agent, however often its link drops. The mark
+ * is kept before the line is sent, so a link that comes back meanwhile is told as over. Never throws: a
+ * send that may pass later queues its own successor.
+ */
+async function tellLink(
+  context: Account.Context,
+  message: {
+    readonly since: number | null;
+    readonly attempt?: number | undefined;
+  },
+): Promise<void> {
+  const { sql, entity: agent } = context;
+  if (agent.type !== "Bot") return;
+  const { accountId } = agent;
+  const told = SessionSql.selectState(sql, accountId)?.linkTold ?? null;
+  // Null unless it's running.
+  const link = SessionSql.selectLive(sql, accountId)?.remoteControlLink ?? null;
+  const down = link !== null && !link.live ? link : undefined;
+  const to = loginPersonOf(context);
+  if (to === undefined) return;
+  const access = { context, rid: crypto.randomUUID() };
+  const line = { incident: "remote-control:" + String(accountId) };
+  try {
+    if (down === undefined) {
+      if (told === null) return;
+      await deliverAbout(
+        access,
+        agent,
+        to,
+        link === null
+          ? agent.login + " isn't running now"
+          : agent.login + "'s Remote Control link is back",
+        "link-over",
+        Date.now(),
+        line,
+        told,
+        true,
+      );
+      SessionSql.setLinkTold(sql, accountId, null);
+      return;
+    }
+    // Another drop since, with a look of its own; or its person has the line already.
+    if (down.since !== message.since || (told ?? down.since) !== down.since)
+      return;
+    // Being stopped: its end says what there is to say.
+    if (StopOps.markOf(context) !== undefined) return;
+    if (told === null) SessionSql.setLinkTold(sql, accountId, down.since);
+    const signIn = LINK_SIGN_IN.has(down.cause);
+    await deliverAbout(
+      access,
+      agent,
+      to,
+      {
+        title:
+          agent.login +
+          "'s Remote Control link is down: " +
+          (signIn
+            ? "Claude Code isn't signed in to your Claude account there, so the Claude app can't reach it"
+            : "the Claude app can't reach it"),
+        url: signIn
+          ? claudeSignInPage(context, agent)
+          : agentPage(agent.login) + "?tab=sessions&confirm=renew#renew",
+      },
+      "link-down",
+      Date.now(),
+      line,
+      down.since,
+    );
+  } catch (error) {
+    const refused = isFinalRefusal(error);
+    console.error("session/link: " + (refused ? "refused" : "failed"), error);
+    if (refused) {
+      // Nothing more to say of a line that can't be sent: not asked again at each move.
+      if (down === undefined) SessionSql.setLinkTold(sql, accountId, null);
+      return;
+    }
+    const attempt = (message.attempt ?? 0) + 1;
+    QueueSql.enqueue(
+      sql,
+      { type: "session/link", since: message.since, attempt },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: Date.now() + Session.listedRetryMs(attempt),
+      },
+    );
+  }
+}
+
 /**
  * Its stop was asked for and its runner never said it stopped, so it may still be working and
  * spending: whoever can act on it hears, found as tellUnheard finds them (at most 2). A courtesy: its
@@ -8407,6 +8553,7 @@ export {
   setRest,
   tellRested,
   tellUnheard,
+  tellLink,
   isFinalRefusal,
   refreshAgent,
   requireMayDescribe,

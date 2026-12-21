@@ -29,6 +29,7 @@ import state0001 from "../../migrations/session-state/0001-no-compact.sql";
 import stops0001 from "../../migrations/session-stops/0001-stops-by.sql";
 import resting0001 from "../../migrations/session-resting/0001-told.sql";
 import machineAsk0001 from "../../migrations/session-machine-ask/0001-ask.sql";
+import linkTold0001 from "../../migrations/session-link-told/0001-told.sql";
 import stopCause0001 from "../../migrations/session-stop-cause/0001-stop-cause.sql";
 import moments0001 from "../../migrations/session-moments/0001-gone.sql";
 import told0001 from "../../migrations/session-told/0001-told.sql";
@@ -130,6 +131,8 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-waits", version: 1, name: "waits", sql: waits0001 },
   // No session moments any more (githost#373): Session's momentToldAt goes, after everything that made it.
   { aspect: "session-moments", version: 1, name: "gone", sql: moments0001 },
+  // That its person was told its Remote Control link is down: a column of SessionState, after session-waits.
+  { aspect: "session-link-told", version: 1, name: "told", sql: linkTold0001 },
 ];
 
 /**
@@ -180,7 +183,7 @@ const SELECT =
 
 const STATE_COLUMNS =
   "accountId, heardAt, prunedBefore, listedGeneration, listedDirty, stopped, heldAt, restingSince, " +
-  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits";
+  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits, linkTold";
 
 const LIVE = "('starting', 'running', 'asleep')";
 /**
@@ -1597,7 +1600,7 @@ function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
     .exec<Session.StateRow>(
       "INSERT INTO SessionState (" +
         STATE_COLUMNS +
-        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
+        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
         STATE_COLUMNS,
       accountId,
     )
@@ -1688,6 +1691,21 @@ function setToldWaits(
     .exec(
       "UPDATE SessionState SET toldWaits = ? WHERE accountId = ? RETURNING accountId",
       waits,
+      accountId,
+    )
+    .toArray();
+}
+
+/** Note the down link its person is told of, by its `since`; null once they're told it's over. */
+function setLinkTold(
+  sql: SqlStorage,
+  accountId: number,
+  since: number | null,
+): void {
+  sql
+    .exec(
+      "UPDATE SessionState SET linkTold = ? WHERE accountId = ? RETURNING accountId",
+      since,
       accountId,
     )
     .toArray();
@@ -2005,6 +2023,7 @@ export {
   selectRunsOn,
   setModelChoice,
   setRan,
+  setLinkTold,
   setRemoteControlLink,
   setRemoteControlUrl,
   deletePrepare,

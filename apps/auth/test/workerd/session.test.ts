@@ -4986,6 +4986,124 @@ describe("whether a session's Remote Control link is live", () => {
     await move(moveOf(id, 5, "asleep", { remoteControlLink: down }));
     expect(await read()).toBeNull();
   });
+
+  describe("told to the person whose Claude login it runs on (githost#280)", () => {
+    const drop = (
+      since: number,
+      cause: "disconnected" | "signed-out" = "disconnected",
+    ) => ({ live: false, since, cause }) as const;
+    const said = async (): Promise<unknown[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .map((s) => s.body)
+        .filter((b) => JSON.stringify(b).includes("remote-control:"));
+    const waiting = async (): Promise<
+      { since: number | null; scheduled: number }[]
+    > =>
+      await inAccount(AGENT, (c) =>
+        c.sql
+          .exec<{ payload: string; scheduled: number }>(
+            "SELECT payload, scheduled FROM actor_queue WHERE type = 'session/link' ORDER BY scheduled",
+          )
+          .toArray()
+          .map((r) => ({
+            since: (JSON.parse(r.payload) as { since: number | null }).since,
+            scheduled: r.scheduled,
+          })),
+      );
+    const look = async (since: number | null): Promise<void> => {
+      await inAccount(AGENT, (c) => SessionOps.tellLink(c, { since }));
+    };
+
+    it("hears once it has stayed down, and the line is done when it's back", async () => {
+      await world();
+      const id = await started();
+      const before = Date.now();
+      await move(moveOf(id, 1, "running", { remoteControlLink: drop(2_000) }));
+      const [first] = await waiting();
+      expect(first?.since).toBe(2_000);
+      expect(first?.scheduled).toBeGreaterThanOrEqual(
+        before + Session.LINK_TOLD_MS,
+      );
+      await look(2_000);
+      await look(2_000);
+      const line = {
+        event: "link-down:" + String(AGENT) + ":2000",
+        reason: "account",
+        settled: false,
+        subject: {
+          type: "AccountNotice",
+          id: "remote-control:" + String(AGENT),
+          title:
+            "mona/scout's Remote Control link is down: the Claude app can't reach it",
+          url: "/agents/mona/scout?tab=sessions&confirm=renew#renew",
+        },
+      };
+      // Looked at twice, it's the same event, which its Inbox takes once.
+      expect(await said()).toMatchObject([line, line]);
+      await move(
+        moveOf(id, 2, "running", {
+          remoteControlLink: { live: true, since: 3_000 },
+        }),
+      );
+      expect((await waiting()).some((w) => w.since === null)).toBe(true);
+      await look(null);
+      await look(null);
+      expect((await said()).slice(2)).toMatchObject([
+        {
+          event: "link-over:" + String(AGENT) + ":2000",
+          settled: true,
+          subject: {
+            id: "remote-control:" + String(AGENT),
+            title: "mona/scout's Remote Control link is back",
+          },
+        },
+      ]);
+    });
+
+    it("hears nothing of one that came back, or of an earlier drop", async () => {
+      await world();
+      const id = await started();
+      await move(moveOf(id, 1, "running", { remoteControlLink: drop(2_000) }));
+      await move(
+        moveOf(id, 2, "running", {
+          remoteControlLink: { live: true, since: 3_000 },
+        }),
+      );
+      await look(2_000);
+      expect((await waiting()).some((w) => w.since === null)).toBe(false);
+      await move(moveOf(id, 3, "running", { remoteControlLink: drop(4_000) }));
+      await look(2_000);
+      expect(await said()).toEqual([]);
+    });
+
+    it("is sent to sign in when that's why, and the line is done when the session sleeps", async () => {
+      await world();
+      const id = await started();
+      await move(
+        moveOf(id, 1, "running", {
+          remoteControlLink: drop(2_000, "signed-out"),
+        }),
+      );
+      await look(2_000);
+      expect(await said()).toMatchObject([
+        {
+          subject: {
+            title:
+              "mona/scout's Remote Control link is down: Claude Code isn't signed in to your Claude account there, so the Claude app can't reach it",
+          },
+        },
+      ]);
+      await move(moveOf(id, 2, "asleep"));
+      await inAccount(AGENT, (c) => {
+        SessionOps.tellMoved(c, Date.now());
+      });
+      expect((await waiting()).some((w) => w.since === null)).toBe(true);
+      await look(null);
+      expect((await said()).slice(1)).toMatchObject([
+        { settled: true, subject: { title: "mona/scout isn't running now" } },
+      ]);
+    });
+  });
 });
 
 describe("a session's run, for its supervisors", () => {

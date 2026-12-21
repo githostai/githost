@@ -1587,6 +1587,8 @@ type SessionStateRow = {
   readonly toldComputer: string | null;
   /** Why a message would wait, as its Inbox was last told (githost#200): a cause, or null. */
   readonly toldWaits: string | null;
+  /** The `since` of the down Remote Control link its person was told of, until they hear it's over. */
+  readonly linkTold: number | null;
 };
 
 /**
@@ -1656,6 +1658,12 @@ function mayBrowse(
  * until "session/unheard: cleared" (session-sql.ts logUnheard) has measured how long these last.
  */
 const UNHEARD_TOLD_MS = 10 * 60_000;
+
+/**
+ * How long a running session's Remote Control link stays down before its person hears: a guess, past
+ * the minute or so between its runner's looks, so a link that comes back by itself says nothing.
+ */
+const LINK_TOLD_MS = 5 * 60_000;
 
 /**
  * How long a session has from coming up until nothing taking its messages counts against it: its plugin
@@ -1814,6 +1822,7 @@ export {
   listedRetryMs,
   COMING_UP_MS,
   UNHEARD_TOLD_MS,
+  LINK_TOLD_MS,
   RESTING_TOLD_MS,
   readGoal,
   viewOfSession as viewOf,
