@@ -453,6 +453,11 @@ interface TreeRetireBody {
   readonly reason: string | null;
 }
 
+/** POST /retire's answer: whether the agent was retired before this call, so a repeat can say so. */
+interface TreeRetireAnswer {
+  readonly already: boolean;
+}
+
 /** POST /tree/rechain, at a child whose creator retired or handed it on: it moves to `to`, heading `chain`. */
 interface TreeRechainBody {
   readonly to: number;
@@ -856,6 +861,7 @@ export type {
   AgentsInTree as InTree,
   AgentsTreePage as TreePage,
   TreeRetireBody as RetireBody,
+  TreeRetireAnswer as RetireAnswer,
   TreeCreatorBody as CreatorBody,
   TreeAdopted as Adopted,
   AgentsMadeMessage as MadeMessage,

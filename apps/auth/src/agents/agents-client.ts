@@ -267,13 +267,16 @@ async function replaceAgentTokens(
   return response.json<Agents.Replaced>();
 }
 
-/** `POST /retire`: retire an agent; the hand-back runs after. */
+/** `POST /retire`: retire an agent, and whether it was already; the hand-back runs after. */
 async function retireAgent(
   access: Client.AccountAccess,
   ref: Account.Ref,
   body: Agents.RetireBody,
-): Promise<void> {
-  await Client.callAccount(access, ref, "POST", "/retire", { json: body });
+): Promise<Agents.RetireAnswer> {
+  const response = await Client.callAccount(access, ref, "POST", "/retire", {
+    json: body,
+  });
+  return response.json<Agents.RetireAnswer>();
 }
 
 /** `PUT /creator`: adopt an agent; its new creator and chain. */
