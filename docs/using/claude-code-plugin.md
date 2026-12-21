@@ -275,8 +275,12 @@ start yourself, writes nothing.
 - **`waiting_since`:** a request went to the model, and nothing of its answer has come.
 - **`thinking_since`:** the model is thinking, and hasn't said a word or made a call yet. The file says
   that it is, never what.
-- **`running`:** the commands and edits running now, several when they run at once. `helper` names the
-  subagent that made one. An input over 64 KB comes without its long arguments, with `"cut": true`
+- **`writing`:** the call the model is writing now, with its `id`, `tool` and `since`, and the `path` of
+  the file it's for as soon as that's written, which is before the text. It hasn't been made yet, and
+  may never be. Once written it can wait its turn, and is then in neither `writing` nor `running`.
+- **`running`:** the commands and edits running now, several when they run at once. One with
+  `"background": true` went on in the background: its result came at once, and it's here until it ends.
+  `helper` names the subagent that made one. An input over 64 KB comes without its long arguments, with `"cut": true`
   beside it.
 
 Each time is in the computer's own milliseconds, and absent when it isn't so. A call waiting for
