@@ -168,6 +168,30 @@ export default async function walk(w: Walk): Promise<void> {
     });
   });
 
+  await part("Claude Code using gh and githost", () =>
+    cut("features-tools", "/agents/harbor/lead/sessions/{session:lead}", {
+      el: "[data-features-pick]",
+      // The newest turn where lead ran a gh command and used one of githost's tools over MCP, opened
+      // with the command's answer showing.
+      ready: async (p) => {
+        await p.waitForSelector(".tx-steps", { timeout: 30_000 });
+        // A string, as scripts/cuts.ts does: scripts are checked without the DOM's types.
+        const found = await p.evaluate<boolean>(`(() => {
+          const turn = [...document.querySelectorAll(".tx-steps")]
+            .filter((t) => t.textContent.includes("gh pr checks") && t.textContent.includes("send"))
+            .at(-1);
+          if (turn === undefined) return false;
+          turn.setAttribute("data-features-pick", "");
+          turn.querySelector(":scope > details")?.setAttribute("open", "");
+          for (const step of turn.querySelectorAll(".tx-step"))
+            if (step.textContent.includes("gh pr checks")) step.querySelector("details")?.setAttribute("open", "");
+          return true;
+        })()`);
+        check("a turn with gh and githost's tools", found);
+      },
+    }),
+  );
+
   await part("a token's permissions", () =>
     cut("features-token", "/settings/tokens?new=1", {
       el: ".token-perms-set legend, .token-perms > li:nth-child(-n+4)",
