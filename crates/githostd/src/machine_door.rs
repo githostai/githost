@@ -2037,13 +2037,10 @@ mod tests {
         assert!(text.contains("postgres://s3cret"), "{text}");
         assert!(text.contains(d.to_str().unwrap()), "{text}");
         // Halfway through answering a question, as someone signing in is, the page goes.
-        w.types("read -p 'Paste the code: ' c; echo \"got $c\"\r");
-        w.until("the question", |w| {
-            String::from_utf8_lossy(&w.seen)
-                .matches("Paste the code: ")
-                .count()
-                > 1
-        });
+        // The quotes keep the command's own echo from reading as the question: what's typed before it's
+        // asked shows ahead of it.
+        w.types("read -p 'Paste the c''ode: ' c; echo \"got $c\"\r");
+        w.shows("Paste the code: ");
         w.types("made-");
         w.shows("Paste the code: made-");
         drop(w);
