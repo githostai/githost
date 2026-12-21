@@ -24,6 +24,8 @@ import type * as Protection from "@githost/repo/protection";
 import { readRules } from "@githost/repo/protection-client";
 import type * as Pulls from "@githost/repo/pulls";
 import * as PullsClient from "@githost/repo/pulls-client";
+import type * as Refs from "@githost/repo/refs";
+import * as RefsClient from "@githost/repo/refs-client";
 import type * as Repo from "@githost/repo/repo";
 import { LINKS_ELSEWHERE } from "./graphql-sources.ts";
 import {
@@ -276,6 +278,7 @@ class GraphqlData {
     readonly fail: (error: unknown) => void;
   }[] = [];
   private readonly labelPages = new Memo<Repo.Page<Issues.LabelVal>>();
+  private readonly refPages = new Memo<Refs.ListPage>();
   private readonly assignablePages = new Memo<Repo.Page<Account>>();
   private readonly labelPicks = new Memo<Issues.Picker<Issues.LabelVal>>();
   private readonly milestonePages = new Memo<Repo.Page<Issues.MilestoneVal>>();
@@ -598,6 +601,17 @@ class GraphqlData {
       "labels " + r.dir.id + " " + JSON.stringify([q, limit]),
       async () =>
         await IssuesClient.pickLabels(this.deps.collab, r.dir.id, q, limit),
+    );
+  }
+
+  /**
+   * `refList` source: a page of the repository's refs under `q.prefix` by name, from past `q.after`,
+   * those whose name holds `q.contains`; with `q.count`, how many there are in all (1).
+   */
+  refs(r: GraphqlRepo, q: Refs.ListQuery): Promise<Refs.ListPage> {
+    return this.refPages.once(
+      "refs " + r.dir.id + " " + JSON.stringify(q),
+      async () => await RefsClient.list(this.deps.collab, r.dir.id, q),
     );
   }
 
