@@ -8134,11 +8134,19 @@ mod tests {
             if k != "GITHOST_SESSION" {
                 assert_eq!(value(&agents, k), v, "{k}");
             }
-            // The machine's own, which an agent's settings repeat.
-            if k != "PATH" {
-                assert!(value(&mine, k).is_none() || value(&mine, k) != v, "{k}");
-            }
+            // Only what the machine itself has, some of which (PATH, HOME) an agent's settings repeat.
+            assert_eq!(value(&mine, k), value(&launch, k), "{k}");
         }
+        assert!(
+            value(&agents, "GIT_AUTHOR_NAME")
+                .or(value(&agents, "GIT_CONFIG_GLOBAL"))
+                .is_some()
+        );
+        assert!(
+            value(&mine, "GIT_AUTHOR_NAME")
+                .or(value(&mine, "GIT_CONFIG_GLOBAL"))
+                .is_none()
+        );
         for env in [&mine, &agents] {
             assert_eq!(value(env, "DB_URL").as_deref(), Some("postgres://s3cret"));
             assert_eq!(value(env, "ANTHROPIC_API_KEY"), None);
