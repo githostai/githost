@@ -2558,8 +2558,13 @@ export class Courier {
     return kept;
   }
 
-  /** Into the inbox, to go in with what piled up. */
+  /**
+   * Into the inbox, to go in with what piled up. One held already (waiting here, on its way in, or
+   * in and not yet acknowledged) is a re-offer of the same lines: merged again, it would outlast the
+   * pile that carries its id, and go in a second time under none.
+   */
   private keep(d: Delivery, lines: readonly Line[]): void {
+    if (this.ids.has(d.id) || this.unacked.has(d.id)) return;
     for (const l of lines) {
       const w = this.inbox.get(l.thread);
       this.inbox.set(

@@ -4,7 +4,7 @@ import type { Migration } from "@githost/lib/migrate";
 import * as KeyPlace from "@githost/lib/key-place";
 import migration0014 from "../../migrations/keys/0014-tables.sql";
 import migration0015 from "../../migrations/keys/0015-users-count.sql";
-import { UNKNOWN_SHAPE, type Shape } from "@githost/lib/known-keys";
+import type { Shape } from "@githost/lib/known-keys";
 import type * as Keys from "./keys.ts";
 
 /** Append only. */
@@ -54,7 +54,7 @@ function fromKeyRow(row: KeyRow): Keys.Val {
   return {
     ...row,
     place,
-    shape: row.shape === "" ? UNKNOWN_SHAPE : (JSON.parse(row.shape) as Shape),
+    shape: JSON.parse(row.shape) as Shape,
     sealedAs: row.sealedAs ?? undefined,
   };
 }
