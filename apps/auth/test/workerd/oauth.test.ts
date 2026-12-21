@@ -373,13 +373,15 @@ describe("a connected app in its person's audit log", () => {
     const { entries } = await appEntries();
     const [made, started] = entries;
     expect(entries).toHaveLength(2);
+    // Recorded before a connection named its acts (connector/0004-acts), so the start has none.
+    const { acts: _acts, ...before } = made?.after ?? {};
     expect(started).toMatchObject({
       by: null,
       from: { act: null, why: "already-there" },
       before: null,
-      // Recorded before a connection named its acts (connector/0004-acts), so the start has none.
-      after: { ...made?.after, acts: undefined },
+      after: before,
     });
+    expect(started?.after).not.toHaveProperty("acts");
   });
 });
 

@@ -59,6 +59,8 @@ const create = {
         ownHands: false,
       },
     },
+    notGiven: [],
+    takesPart: [],
   },
   match: [],
 } satisfies Fixture<Agents.CreateBody, Agents.Created>;
@@ -376,6 +378,19 @@ const staleGrant = {
   match: ["type"],
 } satisfies Fixture<Agents.GrantBody, Agents.GrantView>;
 
+const addGrantRepository = {
+  name: "an agent's person owner adds one repository to the list its grant keeps it to",
+  method: "POST",
+  route: "/grant/repositories",
+  path: "/grant/repositories",
+  account: "agent",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: { repoId: 8 },
+  status: 200,
+  answer: { grant: { ...narrowed, repos: [7, 8] }, version: 1 },
+  match: ["grant", "version"],
+} satisfies Fixture<{ repoId: number }, Agents.GrantView>;
+
 const treeNear = {
   name: "an agent's tree, to its person owner: its chain, and its grant because the owner is near",
   method: "GET",
@@ -554,6 +569,7 @@ const AGENTS_FIXTURES = {
   treeNear,
   treeFar,
   narrowGrant,
+  addGrantRepository,
   staleGrant,
   create,
   createTaken,

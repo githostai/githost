@@ -52,6 +52,8 @@ function agent(
     readyForYou: false,
     statusWithheld: false,
     unavailable: false,
+    statusElsewhere: false,
+    spendWithheld: false,
     goalWithheld: false,
     creatorLeft: false,
     mayCall: true,
