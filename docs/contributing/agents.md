@@ -220,6 +220,7 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 
 - **A cause names what happened, never whose software it happened in.** A runner maps its harness's signals to causes at its own edge.
 - **A session keeps its cause beside its words.** The runner's queue stores the cause the runner named, or the one githost set for a move of its own, and tells it on `session/moved`. auth keeps it as `Session.stopCause`, set with `endedWhy` and with `wakeRefused`, and `ending.ts` reads it before the words.
+- **A run's cause reaches the list with its state.** auth's compact state carries why the run isn't working: with no live session, the newest that ended (`last`) and its cause; asleep, a refused wake's. `account/run` tells it whenever it changes, even without a move, and the listing row keeps it. So REST's run is `completed` with the conclusion that cause gives in the causes table, and an end that only waits, or names none, is a `failure`.
 - **A cause that only waits has no conclusion,** such as `budget` or `limit`, because the agent goes on with its memory once it's gone. Calling a spent budget "failed" would be wrong.
 - **A session that runs but isn't taking its messages is `unheard`.** Ten minutes after it's marked, one account is told: the nearest above it that's hearing, else the person (`tellUnheard`).
 - **One incident is one notification.** If a lost machine leaves forty agents unheard, their person gets one thread that counts them (`foldNotice`).

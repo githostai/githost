@@ -26,7 +26,14 @@ function agent(
     created: 0,
     revokedAt: null,
     retiredAt: null,
-    run: { state: "asleep", since: 1, session: "s", resting: null },
+    run: {
+      state: "asleep",
+      since: 1,
+      session: "s",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     goal: null,
     held: {
       state: "says_done",

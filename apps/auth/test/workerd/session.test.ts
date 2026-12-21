@@ -7013,6 +7013,33 @@ describe("the owner's list", () => {
     expect(await lastRun()).toMatchObject({ state: "running", asks: null });
   });
 
+  it("is told why its run isn't working: a refused wake's cause, and with none live, the run that ended and its cause (#209)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    expect(await lastRun()).toMatchObject({ state: "asleep", cause: null });
+    // Asleep still, but now refused a wake: the list hears why, though the state didn't move.
+    await move(
+      moveOf(id, 3, "asleep", {
+        why: "failed: there's no model by that name",
+        cause: "no-model",
+      }),
+    );
+    expect(await lastRun()).toMatchObject({
+      state: "asleep",
+      cause: "no-model",
+      last: null,
+    });
+    await move(moveOf(id, 4, "ended", { why: "stopped", cause: "stopped" }));
+    expect(await lastRun()).toMatchObject({
+      state: "none",
+      session: null,
+      cause: "stopped",
+      last: id,
+    });
+  });
+
   it("is told a running agent is between turns once that has lasted, and at once that it's in a turn again", async () => {
     await world();
     const id = await started();

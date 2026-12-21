@@ -224,6 +224,8 @@ describe("the owner's listing row", () => {
         since: 12,
         session: "s1",
         resting: null,
+        cause: null,
+        last: null,
         asks: null,
         asksAt: null,
         asksOn: null,
@@ -482,7 +484,14 @@ describe("the owner's listing row", () => {
       ListingSql.setRun(
         run.sql,
         id,
-        { state: "running", since: 6, session: "s9", resting: null },
+        {
+          state: "running",
+          since: 6,
+          session: "s9",
+          resting: null,
+          cause: null,
+          last: null,
+        },
         null,
         {
           account: null,
@@ -533,6 +542,8 @@ describe("the owner's listing row", () => {
       since: seq,
       session: "s" + String(accountId),
       resting: null,
+      cause: null,
+      last: null,
       asks: null,
       asksAt: null,
       asksOn: null,
@@ -1029,7 +1040,14 @@ describe("the owner's listing row", () => {
           ListingSql.setRun(
             on,
             id,
-            { state: "asleep", since: 5, session: "s", resting: null },
+            {
+              state: "asleep",
+              since: 5,
+              session: "s",
+              resting: null,
+              cause: null,
+              last: null,
+            },
             null,
             {
               account: null,
@@ -1614,7 +1632,14 @@ describe("the owner's listing row", () => {
       ListingSql.setRun(
         sql,
         made(1),
-        { state: "running", since: 90, session: "s", resting: null },
+        {
+          state: "running",
+          since: 90,
+          session: "s",
+          resting: null,
+          cause: null,
+          last: null,
+        },
         null,
         {
           account: null,
@@ -2123,6 +2148,61 @@ describe("the owner's listing row", () => {
     });
   });
 
+  it("keeps why its run isn't working, and with none live the run that ended (#209)", async () => {
+    const run = (
+      seq: number,
+      state: "asleep" | "none",
+      cause: "no-model" | "stopped" | null,
+      last: string | null,
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: seq * 10,
+      accountId: AGENT,
+      state,
+      since: 20,
+      session: state === "none" ? null : "s1",
+      resting: null,
+      cause,
+      last,
+      asks: null,
+      asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
+      goal: null,
+      stopped: null,
+    });
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 10,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+      run(2, "asleep", "no-model", null),
+    ]);
+    const row = () => within((sql) => ListingSql.select(sql, AGENT));
+    expect((await row())?.run).toMatchObject({
+      state: "asleep",
+      cause: "no-model",
+      last: null,
+    });
+    await deliver(AGENT, [run(3, "none", "stopped", "s1")]);
+    expect((await row())?.run).toMatchObject({
+      state: "none",
+      session: null,
+      cause: "stopped",
+      last: "s1",
+    });
+  });
+
   it("keeps since when a running agent has been between turns without moving the order, and none for another state", async () => {
     const run = (
       seq: number,
@@ -2137,6 +2217,8 @@ describe("the owner's listing row", () => {
       since: 20,
       session: "s1",
       resting,
+      cause: null,
+      last: null,
       asks: null,
       asksAt: null,
       asksOn: null,
@@ -2162,7 +2244,14 @@ describe("the owner's listing row", () => {
     ]);
     const row = () => within((sql) => ListingSql.select(sql, AGENT));
     expect(await row()).toMatchObject({
-      run: { state: "running", since: 20, session: "s1", resting: null },
+      run: {
+        state: "running",
+        since: 20,
+        session: "s1",
+        resting: null,
+        cause: null,
+        last: null,
+      },
       changedAt: 20,
     });
     // Its turn ended at 25, told once that lasted: the row says so, and the order stays.
@@ -2197,6 +2286,8 @@ describe("the owner's listing row", () => {
       since: 20,
       session: "s1",
       resting,
+      cause: null,
+      last: null,
       asks,
       asksAt: asks === null ? null : 22,
       asksOn: asks === null ? null : "message",
@@ -2266,6 +2357,8 @@ describe("the owner's listing row", () => {
             since: 20,
             session: "s1",
             resting: null,
+            cause: null,
+            last: null,
             goal: null,
             stopped: null,
           },
@@ -2290,6 +2383,8 @@ describe("the owner's listing row", () => {
       since: 20,
       session: "s1",
       resting: null,
+      cause: null,
+      last: null,
       asks: reason === null ? null : account,
       asksAt: reason === null ? null : 24,
       asksOn: reason === null ? null : "codespace",
@@ -2403,6 +2498,96 @@ describe("the owner's listing row", () => {
     ).toEqual({ left: 25, limited: 2, unlimited: 1 });
   });
 
+  it("fills the run that ended, and its cause, for an agent with none live before the run's cause was kept (#209)", async () => {
+    await within((sql) => {
+      sql.exec(
+        "DELETE FROM _migrations WHERE aspect = 'listing-run-cause' AND version = 2",
+      );
+      sql.exec("DELETE FROM agent_listing");
+      for (const [id, run] of [
+        [AGENT + 1, "none"],
+        [AGENT + 2, "running"],
+        [AGENT + 3, "none"],
+        [AGENT + 4, "none"],
+        [AGENT + 5, "none"],
+        [AGENT + 6, "none"],
+        [AGENT + 7, "none"],
+      ] as const)
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, path, changed_at, run_state) VALUES (?, ?, '', '', 0, ?)",
+          id,
+          "a" + String(id),
+          run,
+        );
+      const moment = (
+        id: number,
+        session: string,
+        moment: string,
+        why: string | null,
+        detail: string | null,
+        at: number,
+      ) =>
+        sql.exec(
+          "INSERT INTO timeline_session (account_id, session, moment, why, detail, at) VALUES (?, ?, ?, ?, ?, ?)",
+          id,
+          session,
+          moment,
+          why,
+          detail,
+          at,
+        );
+      moment(AGENT + 1, "s1", "ended", "stopped", "stopped", 5);
+      moment(AGENT + 1, "s2", "started", null, null, 6);
+      moment(AGENT + 1, "s2", "ended", "runner-lost", "lost: gone", 7);
+      moment(AGENT + 2, "s3", "ended", "stopped", "stopped", 3);
+      moment(
+        AGENT + 3,
+        "s4",
+        "ended",
+        "stopped",
+        "stopped, not confirmed: x",
+        2,
+      );
+      // Told by its Account already, between the two deploys: that stands.
+      moment(AGENT + 5, "s5", "ended", "stopped", "stopped", 2);
+      sql.exec(
+        "UPDATE agent_listing SET run_last = 's6', run_cause = 'disk-full' WHERE account_id = ?",
+        AGENT + 5,
+      );
+      // Its newest session failed to start, with no end after.
+      moment(AGENT + 6, "s7", "ended", "stopped", "stopped", 2);
+      moment(AGENT + 6, "s8", "failed", "start", "no machine", 3);
+      // Its newest moment is a start, which none disagrees with: left for its Account to tell.
+      moment(AGENT + 7, "s9", "ended", "stopped", "stopped", 2);
+      moment(AGENT + 7, "s10", "started", null, null, 3);
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        applyAspectMigrations(state.storage, ListingSql.migrations),
+    );
+    expect(
+      await within((sql) =>
+        sql
+          .exec<{ id: number; cause: string | null; last: string | null }>(
+            "SELECT account_id AS id, run_cause AS cause, run_last AS last FROM agent_listing ORDER BY account_id",
+          )
+          .toArray(),
+      ),
+    ).toEqual([
+      // Its newest end, not an earlier one.
+      { id: AGENT + 1, cause: "machine-lost", last: "s2" },
+      // Live: its run is its session, and nothing ended is said of it.
+      { id: AGENT + 2, cause: null, last: null },
+      { id: AGENT + 3, cause: "stop-unconfirmed", last: "s4" },
+      // Never ran: nothing to fill.
+      { id: AGENT + 4, cause: null, last: null },
+      { id: AGENT + 5, cause: "disk-full", last: "s6" },
+      { id: AGENT + 6, cause: "start-failed", last: "s8" },
+      { id: AGENT + 7, cause: null, last: null },
+    ]);
+  });
+
   it("counts what deleting it stops from a listing built before the counts, the revoked left out", async () => {
     await within((sql) => {
       sql.exec("DROP TABLE agent_listing_counts");
@@ -2471,7 +2656,14 @@ describe("the owner's listing row", () => {
       ListingSql.setRun(
         sql,
         AGENT,
-        { state: "asleep", since: 20, session: "s1", resting: null },
+        {
+          state: "asleep",
+          since: 20,
+          session: "s1",
+          resting: null,
+          cause: null,
+          last: null,
+        },
         null,
         {
           account: A.person,
