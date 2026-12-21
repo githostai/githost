@@ -54,7 +54,8 @@ interface AuthEnv {
   readonly AGENT_CONTAINERS: string;
   /**
    * "open": people make codespaces of their own here (program#474). Anything else makes none, and so
-   * none opens by any way in, until agents in one are walled off from its person's credential.
+   * none opens by any way in. Don't open it on an instance until the walls walk
+   * (`an_agent_in_a_persons_codespace_cant_act_as_its_person`, tests/walls.rs) passes on that instance's own image.
    */
   readonly PEOPLES_CODESPACES: string;
   /** Sign-in providers, each on when both of its pair are set (providers.ts). */

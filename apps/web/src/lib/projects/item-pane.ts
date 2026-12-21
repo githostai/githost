@@ -22,7 +22,9 @@ import { HttpError } from "@githost/lib/http-error";
 import {
   accountsByLogins,
   agentsByLogins,
+  assignable as directoryAssignable,
   repoByName,
+  type Assignable,
 } from "@githost/directory/read";
 import type * as Projects from "@githost/repo/projects";
 import * as ProjectsClient from "@githost/repo/projects-client";
@@ -37,6 +39,7 @@ import { repoIssueWrites } from "../repo/collab-writes";
 import { titleAndBody } from "../edit-conflict";
 import type { Services } from "../services/request";
 import { listed, ownOf, postedOf, saveItemFields } from "./item-fields";
+import { memberIds, orgMemberIds } from "../account/orgs";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
@@ -60,7 +63,7 @@ export function paneHref(href: ViewHref, itemId: number): string {
 /** The address with the panel's parameters and a Load more's cell dropped: what a view draws beside the panel. */
 export function withoutPane(url: URL): URL {
   const u = new URL(url);
-  for (const k of ["pane", "itemId", "more"]) u.searchParams.delete(k);
+  for (const k of ["pane", "itemId", "more", WHO_Q]) u.searchParams.delete(k);
   return u;
 }
 
@@ -244,19 +247,62 @@ export interface Typed {
   readonly title: string;
   readonly body: string;
   readonly repo: string;
-  /** A draft's assignees as typed: logins, an agent's as owner/name, by commas or spaces. */
-  readonly assignees: string;
 }
 
-/** The logins typed for a draft's assignees, once each, in the order typed. */
-export function loginsTyped(typed: string): string[] {
-  const seen = new Map<string, string>();
-  for (const l of typed.split(/[\s,]+/)) {
-    const login = l.replace(/^@/, "");
-    if (login !== "" && !seen.has(login.toLowerCase()))
-      seen.set(login.toLowerCase(), login);
+/** The address's filter of the people a draft's Assignees offers (components/MenuFilter.astro). */
+export const WHO_Q = "who_q";
+
+/** The most people a draft has, as an issue's assignees on GitHub (Projects.MAX_DRAFT_ASSIGNEES). */
+const MAX_DRAFT_ASSIGNEES = 10;
+
+/** Whom a draft's Assignees offers its writer, and whether some were left out. */
+export interface Offered {
+  readonly people: readonly Assignable[];
+  /** Listed to the menu's bound, or an organization's members past their first page. */
+  readonly more: boolean;
+}
+
+/**
+ * Whom a writer may assign a draft to, whose login starts with `q`: a person's Project's owner, the
+ * people and agents with a role on it, and an organization's members (their first page by login),
+ * named by the directory, which leaves out whoever is gone. Undefined for someone who can't write it.
+ * Bounds, in subrequests: the Project (1), the organization's members (1, an organization's Project,
+ * as a member reads them; none for anyone else) and the directory (1).
+ */
+export async function draftOffered(
+  s: Services,
+  projectId: number,
+  q: string,
+): Promise<Offered | undefined> {
+  let got: Projects.AssignableAnswer;
+  try {
+    got = await onProject(s, "project assignable", (a) =>
+      ProjectsClient.assignable(a, projectId),
+    );
+  } catch (e) {
+    if (e instanceof HttpError && e.status < 500) return undefined;
+    throw e;
   }
-  return [...seen.values()];
+  let more = false;
+  const ids = [...got.ids];
+  if (got.ownerType === "Organization") {
+    const members = await orgMemberIds(
+      s,
+      { id: got.ownerId, login: "" },
+      null,
+    ).catch((e: unknown) => {
+      // Someone given a role who isn't a member doesn't see the members: the Project's own are offered.
+      if (e instanceof HttpError && e.status < 500) return undefined;
+      throw e;
+    });
+    if (members !== undefined) {
+      ids.push(...memberIds(members));
+      more = members.cursor !== null;
+    }
+  }
+  s.budget.spend("directory assignable");
+  const people = await directoryAssignable(await s.directory(), ids, q.trim());
+  return { people, more: more || people.length === 100 };
 }
 
 /**
@@ -342,7 +388,6 @@ async function saveDraft(
   typed: Typed,
   was: string,
   expect: number | null,
-  assignees: readonly Projects.ProjectPerson[] | null,
 ): Promise<"saved" | "theirs" | "issue"> {
   const patch = (at: number | null) =>
     onProject(s, "project draft", (a) =>
@@ -350,7 +395,7 @@ async function saveDraft(
         values: [],
         named: [],
         archived: null,
-        draft: { title: typed.title, body: typed.body, assignees },
+        draft: { title: typed.title, body: typed.body, assignees: null },
         position: null,
         expect: at,
       }),
@@ -393,7 +438,6 @@ export async function paneWrite(
     title: get("title").trim(),
     body: get("body"),
     repo: get("repo").trim(),
-    assignees: get("assignees"),
   };
   const was = get("was");
   const expect = ID.test(get("expect")) ? Number(get("expect")) : null;
@@ -522,6 +566,44 @@ export async function paneWrite(
       }
       return { to: said(back, "done", "Saved.") };
     }
+    // A draft's assignees, the whole set ticked (components/projects/ItemPane.astro), as an issue's
+    // sidebar sets them: only whom the picker offered can be ticked, so a name nobody has is stale.
+    if (op === "assignees") {
+      const ticked = new Map<string, string>();
+      for (const v of form.getAll("assignee"))
+        if (typeof v === "string" && v !== "") ticked.set(v.toLowerCase(), v);
+      const logins = [...ticked.values()];
+      if (logins.length > MAX_DRAFT_ASSIGNEES)
+        return refused(
+          422,
+          `A draft has at most ${String(MAX_DRAFT_ASSIGNEES)} assignees. Nothing was changed.`,
+        );
+      const who = await assigneesNamed(s, logins);
+      if ("unknown" in who)
+        return refused(
+          422,
+          `${who.unknown} can't be assigned any more. Nothing was changed.`,
+        );
+      await onProject(s, "project draft", (a) =>
+        ProjectsClient.patchItem(a, found.id, itemId, {
+          values: [],
+          named: [],
+          archived: null,
+          draft: { title: null, body: null, assignees: who },
+          position: null,
+          expect: null,
+        }),
+      );
+      return {
+        to: said(
+          back,
+          "done",
+          who.length === 0
+            ? "Nobody is assigned now."
+            : `Assigned ${listed(who.map((p) => p.login))}.`,
+        ),
+      };
+    }
     if (op !== "draft" && op !== "convert")
       return refused(422, "Nothing was changed.");
     if (typed.title === "")
@@ -536,26 +618,9 @@ export async function paneWrite(
         422,
         `A body is at most ${MAX_BODY.toLocaleString("en-US")} characters, and this is ${typed.body.length.toLocaleString("en-US")}. Nothing was changed.`,
       );
-    // The assignees as typed, when they're not what the form was drawn with: the whole set.
-    const logins = loginsTyped(typed.assignees);
-    const changedWho =
-      op === "draft" &&
-      logins.join(",").toLowerCase() !==
-        loginsTyped(get("assignees_was")).join(",").toLowerCase();
-    if (logins.length > 10)
-      return refused(
-        422,
-        "A draft has at most 10 assignees. Nothing was changed.",
-      );
-    const who = changedWho ? await assigneesNamed(s, logins) : null;
-    if (who !== null && "unknown" in who)
-      return refused(
-        422,
-        `No person or agent here is named ${who.unknown}. Nothing was changed.`,
-      );
     // Converting saves what's typed above it first, so the issue opens with it.
     if (op === "draft" || (await draftMark(typed)) !== was) {
-      const how = await saveDraft(s, found.id, itemId, typed, was, expect, who);
+      const how = await saveDraft(s, found.id, itemId, typed, was, expect);
       if (how === "issue")
         return refused(
           409,

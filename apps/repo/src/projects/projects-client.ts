@@ -815,6 +815,16 @@ async function accessOf(
   ).json<Projects.FramedAccess>();
 }
 
+/** GET /assignable: whom a draft may be assigned to, by id (a writer's). */
+async function assignableOf(
+  access: Projects.ProjectAccess,
+  projectId: number,
+): Promise<Projects.AssignableAnswer> {
+  return (
+    await callProject(access, projectId, "GET", "/assignable")
+  ).json<Projects.AssignableAnswer>();
+}
+
 /** PUT /base-role: what every member of the organization may do here. */
 async function setBaseRole(
   access: Projects.ProjectAccess,
@@ -1004,6 +1014,7 @@ export {
   deleteStatusUpdate,
   pageOf as page,
   accessOf as access,
+  assignableOf as assignable,
   setBaseRole,
   updateCollaborators,
   updateTeamCollaborators,
