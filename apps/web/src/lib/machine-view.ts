@@ -69,22 +69,6 @@ export function heldInOf(body: unknown): HeldIn | undefined {
   };
 }
 
-/**
- * Whether a call was sent to sign in, as a session that ended is: fetch follows the redirect and gets
- * the sign-in page, not the call's answer.
- */
-export function wentToSignIn(res: {
-  readonly redirected: boolean;
-  readonly url: string;
-}): boolean {
-  if (!res.redirected) return false;
-  try {
-    return new URL(res.url).pathname === "/signin";
-  } catch {
-    return false;
-  }
-}
-
 /** Why a machine didn't open, as the page says it. */
 export type MachineRefusal =
   | { readonly kind: "asleep" }
