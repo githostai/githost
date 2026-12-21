@@ -4433,6 +4433,11 @@ void describe("server rendering", () => {
     );
     const joinPath = `/settings/runners/join/101-${"0".repeat(31)}1`;
     assert.match(madeHtml, new RegExp(`href="${joinPath}"`));
+    // The three words are compared before the yes at the computer, not after it.
+    assert.match(
+      madeHtml,
+      /shows three words too\. If they(?:'|&#39;)re the same, answer yes there\. If not, answer no\./,
+    );
     // How to take it off again, and the page moves on by itself once the computer answers.
     assert.match(
       madeHtml,
