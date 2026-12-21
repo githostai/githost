@@ -2795,7 +2795,7 @@ describe("who reads what a mod's run said", () => {
           ...by,
           act: {
             ...by.act,
-            credential: { ...by.act.credential, kind: "connector" },
+            credential: { ...by.act.credential, kind: "job" },
           },
         });
         if (role !== undefined) w.roles.set(STRANGER, role);
@@ -2988,7 +2988,7 @@ describe("who reads what a mod's run said", () => {
       [false, null],
     ]);
     expect(JSON.stringify(got)).not.toContain("budget");
-    expect(got.landed?.startProblem).toContain("connected app");
+    expect(got.landed?.startProblem).toContain("no one's own credential");
     // Asked of octo's home, as a mod the reader put in place would be.
     expect(asked).toEqual([
       {
@@ -3322,7 +3322,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
         ...by,
         act: {
           ...by.act,
-          credential: { ...by.act.credential, kind: "connector" },
+          credential: { ...by.act.credential, kind: "job" },
         },
       });
       const [m] = landed(w);
@@ -3330,7 +3330,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
       const asked: TenantListing.StartableBody[] = [];
       await PushHooksLanded.receiveLanded(answering(w, STATES, asked), m);
       expect(noticed(w)[0]?.delivery.subject.title).toMatch(
-        /^3 of register\.ts's hooks won't start their agents: register\.ts was put in place through a connected app/,
+        /^3 of register\.ts's hooks won't start their agents: register\.ts was put in place with no one's own credential/,
       );
       expect(asked).toEqual([]);
     });
