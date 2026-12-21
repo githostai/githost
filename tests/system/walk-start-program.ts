@@ -208,7 +208,11 @@ const said = (html: string): string =>
       .join(" | "),
   );
 
-const shoot = async (name: string, path: string): Promise<void> => {
+const shoot = async (
+  name: string,
+  path: string,
+  typed?: string,
+): Promise<void> => {
   const endpoint = process.env.PROGRAM_BROWSER;
   if (SHOTS === undefined || endpoint === undefined) return;
   mkdirSync(SHOTS, { recursive: true });
@@ -225,6 +229,8 @@ const shoot = async (name: string, path: string): Promise<void> => {
         ]);
         const p = await context.newPage();
         await p.goto(BASE + path, { waitUntil: "load" });
+        // Typed as a person does, so the name it suggests is the page's own script's.
+        if (typed !== undefined) await p.fill("#sp-words", typed);
         const height = await p.evaluate<number>(
           "document.documentElement.scrollHeight",
         );
@@ -309,6 +315,7 @@ try {
   const blank = await page("/new/program");
   ok(!blank.html.includes("needs a Claude API key"), "the key is seen");
   await shoot("2-form", "/new/program");
+  await shoot("2-form-filled", "/new/program", WORDS);
   const send = filled(blank.html, { words: WORDS, name: "lisbon-streets" });
   const at = Date.now();
   const both = await Promise.all([

@@ -85,7 +85,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
           {why("words") !== undefined && <span class="sp-why" id="sp-words-why">{why("words")}</span>}
           <span class="hint" id="sp-words-hint">
             {p.client === null
-              ? "However you'd say it to a person. Who it's for and what must not go wrong help most. The lead reads it exactly as you write it."
+              ? "However you'd say it to a person, such as “A field guide to our valley's birds, for my walking group. It has to work on a phone with no signal.” Who it's for helps most, and what must not go wrong."
               : `From ${p.client}. Read them through and change whatever isn't what you meant: the lead works from these.`}
           </span>
         </div>
@@ -207,6 +207,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
           <li><Icon name="issue-opened" /><span>An issue with your words. It's the lead's goal, and where you answer it.</span></li>
           <li><Icon name="cpu" /><span><strong data-sp-lead-name>{leadShown}</strong>, an agent. It can change code, issues and pull requests in <strong data-sp-repo>{repoShown}</strong>, and nothing anywhere else. It may start other agents, which can do no more than it can.</span></li>
         </ul>
+        <p class="sp-plain"><strong>Then your lead begins.</strong> It first tells you what it understood and what it's doing first, on the page you land on. If it got something wrong, say so there. You don't have to stay.</p>
         <p class="sp-public" data-sp-public hidden={!isPublic}><Icon name="globe" /> <span><strong>Anyone can read this repository,</strong> so anyone can read what you wrote above.</span></p>
       </div>
       <div class="set-foot sp-foot">
