@@ -915,7 +915,7 @@ impl CommandLines {
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 let now = command_lines();
                 seen.lock().unwrap().extend(now);
-                std::thread::sleep(std::time::Duration::from_millis(5));
+                std::thread::sleep(std::time::Duration::from_millis(2));
             }
         });
         me
@@ -927,27 +927,56 @@ impl CommandLines {
     }
 }
 
-#[cfg(unix)]
+#[cfg(not(any(target_os = "macos", windows)))]
 #[allow(dead_code)]
 fn command_lines() -> Vec<String> {
-    if cfg!(target_os = "linux") {
-        return std::fs::read_dir("/proc")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|d| std::fs::read(d.path().join("cmdline")).ok())
-            .filter(|c| !c.is_empty())
-            .map(|c| String::from_utf8_lossy(&c).replace('\0', " "))
-            .collect();
-    }
-    let out = std::process::Command::new("ps")
-        .args(["-axwwo", "args="])
-        .output();
-    out.map(|o| {
-        String::from_utf8_lossy(&o.stdout)
-            .lines()
-            .map(str::to_string)
-            .collect()
-    })
-    .unwrap_or_default()
+    std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|d| std::fs::read(d.path().join("cmdline")).ok())
+        .filter(|c| !c.is_empty())
+        .map(|c| String::from_utf8_lossy(&c).replace('\0', " "))
+        .collect()
+}
+
+/// This account's processes', asked of the kernel: a helper lives a few milliseconds, and `ps` takes many
+/// times that to answer once.
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+fn command_lines() -> Vec<String> {
+    let mut pids = vec![0i32; 8192];
+    let bytes = i32::try_from(std::mem::size_of_val(pids.as_slice())).unwrap();
+    // SAFETY: it writes no more than `bytes` into `pids`.
+    let n = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+    pids.truncate(usize::try_from(n).unwrap_or(0));
+    let mut b = vec![0u8; 1 << 20];
+    pids.into_iter()
+        .filter_map(|pid| {
+            let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+            let mut len = b.len();
+            // SAFETY: it writes no more than `len` into `b`, and says how much.
+            let got = unsafe {
+                libc::sysctl(
+                    name.as_mut_ptr(),
+                    3,
+                    b.as_mut_ptr().cast(),
+                    &mut len,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            // How many arguments, the program's path and its padding, then the arguments. The environment
+            // comes after them, and isn't on the command line.
+            let (count, rest) = b[..len].split_first_chunk::<4>().filter(|_| got == 0)?;
+            let args = &rest[rest.iter().position(|c| *c == 0)?..];
+            let args = &args[args.iter().position(|c| *c != 0)?..];
+            let args: Vec<_> = args
+                .split(|c| *c == 0)
+                .take(usize::try_from(i32::from_ne_bytes(*count)).ok()?)
+                .map(String::from_utf8_lossy)
+                .collect();
+            Some(args.join(" "))
+        })
+        .collect()
 }

@@ -3,11 +3,14 @@
 // public), a close or reopen told to each end elsewhere with ids and state only, what the other end
 // tells this one, and a repository turned private dropping its ends with other owners a page at a time.
 import { describe, expect, it } from "vitest";
+import * as EventsSql from "../src/events/events-sql.ts";
+import * as IssuesDeps from "../src/issues/issues-deps.ts";
 import * as IssuesDepsAway from "../src/issues/issues-deps-away.ts";
 import { ISSUES_ROUTES } from "../src/issues/issues-routes.ts";
 import { declared } from "./rows-of.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
+import * as Issues from "../src/issues/issues.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import {
   OWNER,
@@ -45,6 +48,20 @@ function messages(
     )
     .toArray()
     .map((r) => JSON.parse(r.payload) as IssuesDepsAway.DepsAwayMessage);
+}
+
+function link(
+  access: Repo.ContextAccess,
+  number: number,
+  add: readonly number[],
+): void {
+  IssuesDeps.changeBlockedBy(
+    access,
+    owner,
+    number,
+    { add, remove: [] },
+    T0 + 1,
+  );
 }
 
 function clear(access: Repo.ContextAccess): void {
@@ -588,6 +605,71 @@ function rowsIn(
 }
 
 describe("rows, within what each route and message declares", () => {
+  it("tells search in one item how those around an issue stand when it closes, within its message's rows", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const middle = open(access, "middle");
+      const before: number[] = [];
+      const after: number[] = [];
+      for (let n = 0; n < Issues.MAX_DEPENDENCIES; n++) {
+        before.push(open(access, "before " + String(n)));
+        after.push(open(access, "after " + String(n)));
+      }
+      link(access, middle, before);
+      for (const n of after) link(access, n, [middle]);
+      const alone = open(access, "alone");
+      setState(access, alone, "closed", T0 + 5);
+      setState(access, middle, "closed", T0 + 5);
+      const asked = messages(access, "issues/dep-state");
+      const last = EventsSql.lastSeq(sql);
+      const rows = rowsIn(access, () => {
+        for (const m of asked)
+          if (m.type === "issues/dep-state")
+            IssuesDepsAway.stateStep(access, m);
+      });
+      const told = EventsSql.logAfter(sql, last, 10).flatMap((r) => r.sends);
+      setState(access, middle, "open", T0 + 6);
+      return {
+        middle,
+        asked,
+        rows,
+        told,
+        around: IssuesSql.selectBlocksAround(sql, middle),
+        before,
+        after,
+      };
+    });
+    expect(out.asked).toEqual([
+      { type: "issues/dep-state", number: out.middle },
+    ]);
+    expect(out.told).toHaveLength(1);
+    const still = [...out.before, ...out.after].map((number) => ({
+      number,
+      blocked: false,
+      blocking: false,
+    }));
+    const [send] = out.told;
+    expect(send).toMatchObject({
+      to: "tenant",
+      item: { type: "review/blocks" },
+    });
+    const issues: unknown = Reflect.get(
+      Object(Reflect.get(Object(send), "item")),
+      "issues",
+    );
+    expect(issues).toHaveLength(still.length);
+    expect(issues).toEqual(expect.arrayContaining(still));
+    expect(out.around).toEqual(
+      expect.arrayContaining([
+        { number: out.before[0], blocked: false, blocking: true },
+        { number: out.after[0], blocked: true, blocking: false },
+      ]),
+    );
+    const rows = IssuesDepsAway.depsAwayPolicies["issues/dep-state"].rows;
+    expect(out.rows.read).toBeLessThanOrEqual(rows?.read ?? 0);
+    expect(out.rows.written).toBeLessThanOrEqual(rows?.written ?? 0);
+  });
+
   it("measures each end's writes", async () => {
     const out = await withCollab((access) => {
       const a = open(access, "a");

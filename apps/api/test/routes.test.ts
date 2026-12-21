@@ -52,6 +52,7 @@ import * as OrgPeople from "../src/rest/org-people-ops.ts";
 import * as AdminOwners from "../src/admin/admin-owners.ts";
 import * as OrgCodespaces from "../src/rest/org-codespaces-ops.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
+import * as MachineTimeOps from "../src/rest/machine-time-ops.ts";
 import * as ProjectsOps from "../src/rest/projects-ops.ts";
 import * as AdminOrgs from "../src/admin/admin-orgs.ts";
 import * as Credential from "@githost/auth/credential";
@@ -2003,6 +2004,7 @@ const RESTORE_CASES: readonly Case[] = (
           jobs: null,
           sessions: null,
           machineMicros: null,
+          ownMachineMicros: null,
         },
         issueTypes: null,
       },
@@ -2099,6 +2101,34 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/plan",
       undefined,
       OrgV3.BOUNDS.orgPlan,
+    ],
+    [
+      "GET",
+      "/api/v3/user/machine-time",
+      "/api/v3/user/machine-time",
+      undefined,
+      MachineTimeOps.BOUNDS.user,
+    ],
+    [
+      "PUT",
+      "/api/v3/user/machine-time",
+      "/api/v3/user/machine-time",
+      { limit_usd: 20 },
+      MachineTimeOps.BOUNDS.user,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/machine-time",
+      "/api/v3/orgs/acceptance/machine-time",
+      undefined,
+      MachineTimeOps.BOUNDS.org,
+    ],
+    [
+      "PUT",
+      "/api/v3/orgs/:org/machine-time",
+      "/api/v3/orgs/acceptance/machine-time",
+      { limit_usd: null },
+      MachineTimeOps.BOUNDS.org,
     ],
     [
       "GET",
@@ -3172,6 +3202,32 @@ const CASES: readonly Case[] = [
     async run() {
       const w = fakeWorld();
       await call(w, "POST", "/api/admin/repos/pin/kept/expire", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "POST",
+    route: "/api/admin/repos/:repo/retell",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/admin/repos/pin/retell", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/admin/repos/:repo/retell",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "GET", "/api/admin/repos/pin/retell", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -6041,6 +6097,8 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/repos": 6 + FOUND_RETRIES,
       "GET /api/admin/export/accounts": 6 + FOUND_RETRIES,
       "POST /api/admin/repos/:repo/kept/expire": 6 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/retell": 6 + FOUND_RETRIES,
+      "GET /api/admin/repos/:repo/retell": 6 + FOUND_RETRIES,
       "GET /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
       "POST /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
       "GET /api/admin/repos/:repo/check": 6 + FOUND_RETRIES,
