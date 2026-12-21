@@ -327,7 +327,9 @@ describe("whose a codespace is", () => {
           now - day,
           now - day,
         );
-        run(3);
+        // 0003, and whatever came after it.
+        for (const m of CodespaceSql.migrations)
+          if (m.version >= 3) run(m.version);
         CodespaceSql.setState(sql, "r1", {
           state: "Shutdown",
           at: now,
