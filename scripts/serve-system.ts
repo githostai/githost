@@ -51,7 +51,7 @@ import {
 } from "./build.ts";
 import { env } from "./env.ts";
 import { RESOURCES } from "../config/all-resources.ts";
-import { LOCAL_ORIGIN } from "../config/resources.ts";
+import { LOCAL_APPS, LOCAL_ORIGIN } from "../config/resources.ts";
 import { type Role, workerSpec } from "../config/workers.ts";
 import {
   buildSystem,
@@ -321,6 +321,8 @@ const vars: Partial<Record<Role, Readonly<Record<string, string>>>> = {};
 for (const role of systemRoles())
   for (const [name, value] of Object.entries(RESOURCES[role]("local").vars))
     if (value === LOCAL_ORIGIN) vars[role] = { ...vars[role], [name]: origin };
+    else if (value === LOCAL_APPS)
+      vars[role] = { ...vars[role], [name]: `localhost:${String(port)}` };
 // Only api's: what runners are told (GET /api/runner's mcp_url). mcp's own origin, and the audience
 // auth gives sessions' tokens, stay this serve's.
 const runnerMcp = env("GITHOST_RUNNER_MCP_ORIGIN");

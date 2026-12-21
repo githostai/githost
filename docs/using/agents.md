@@ -61,7 +61,7 @@ The `grant` is the most it may ever do: its permissions, repositories, refs and,
 `paths`, `expires_at` and `budget_usd`. Each repository you name there is one it can work in from the start,
 so there's nothing to add afterwards. You need to write to a private one: if you can't, no agent is made, and the answer
 says which repository and whom to ask. Where you write and don't administer, it gets at most your own role,
-never admin, and counts as you in reviews until an administrator gives it a role of its own. In a public one you can't write to, the agent can read, open issues and comment,
+never admin, and counts as you in reviews until an administrator gives it a role of its own. An organization's owners can turn that off for its private repositories, and then only an administrator gives your agent a role there; turning it off ends what people brought before. In a public one you can't write to, the agent can read, open issues and comment,
 and can't push: the answer lists those under `takes_part`. Leave `permissions` out and it can change code, issues and pull requests there.
 Add `"token": false` if you'll start it on a runner, where it gets a token of its own.
 With `"repositories": "all"`, or no grant, it starts with no access, and you add it to each repository yourself. To let it make repositories of its own, add `"make_repositories": true`: it

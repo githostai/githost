@@ -1,0 +1,21 @@
+{
+  "name": "@githost/ports",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p test",
+    "test": "node --test 'test/*.test.ts'"
+  },
+  "dependencies": {
+    "@githost/auth": "workspace:*",
+    "@githost/lib": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "cf": "catalog:",
+    "miniflare": "catalog:",
+    "typescript": "catalog:",
+    "wrangler": "catalog:"
+  }
+}
