@@ -363,7 +363,7 @@ describe("whose a codespace is", () => {
           now - day,
           now - day,
         );
-        // What 0010's trigger names of the credential aspect's Token, whose own migrations run first.
+        // What the made-with trigger names of the credential aspect's Token, whose own migrations run first.
         sql.exec(
           "CREATE TABLE Token (tokenId TEXT, kind TEXT, revokedAt INTEGER, madeWithId TEXT)",
         );
