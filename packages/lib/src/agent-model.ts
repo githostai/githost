@@ -31,18 +31,26 @@ type RunsOnFrom = "chosen" | "role" | "creator" | "default";
 /**
  * What an agent runs on when nobody above it has said, the same for every agent and shown before a
  * person starts one. Named, so that what pays for a harness never decides what runs: Claude Code
- * starts on one model with a key and on another with a sign-in token.
+ * starts on one model with a key and on another with a sign-in token. An organization may not have this
+ * one (it needs 30 days of data retention, and is off on an Enterprise plan until an admin allows it):
+ * a session on it goes on with FALLBACK_MODEL there, and says which answered.
  */
-const DEFAULT_RUNS_ON: RunsOn = { model: "claude-opus-5-5", effort: "medium" };
+const DEFAULT_RUNS_ON: RunsOn = { model: "claude-opus-5-6", effort: "medium" };
+
+/**
+ * What a session goes on with where Claude refuses DEFAULT_RUNS_ON's model, by Claude Code's own
+ * `fallbackModel`: only where nobody chose the model, since whoever chose one is owed that one.
+ */
+const FALLBACK_MODEL = "claude-opus-5-5";
 
 /**
  * The models a form suggests for Claude Code, DEFAULT_RUNS_ON's first. Suggestions only: githost ranks
  * no models and keeps no list of what exists, so any other name a person types is passed on.
  */
 const MODELS: readonly string[] = [
-  "claude-opus-5-5",
+  "claude-opus-5-6",
   "claude-fable-5-2",
-  "claude-sonnet-5-5",
+  "claude-sonnet-5-6",
   "claude-haiku-5-5",
 ];
 
@@ -75,7 +83,7 @@ const isEffortName = (v: unknown): v is string =>
 
 /** Each in words, for a refusal. */
 const MODEL_SAID =
-  'model is a model as its harness names it, such as "claude-opus-5-5"';
+  'model is a model as its harness names it, such as "claude-opus-5-6"';
 const EFFORT_SAID =
   'effort is an effort level as its harness names it, such as "medium" or "high"';
 
@@ -95,6 +103,7 @@ export {
   CLAUDE_CODE_SMALL_MODEL,
   EFFORTS,
   EFFORT_SAID,
+  FALLBACK_MODEL,
   MODELS,
   MODEL_SAID,
   isEffortName,

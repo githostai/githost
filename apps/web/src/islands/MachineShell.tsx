@@ -10,6 +10,8 @@ import TerminalView, { type TerminalHere } from "./TerminalView.tsx";
 interface Props {
   whose: Whose;
   short: string;
+  /** The machine is down. Back up, it has none of its terminals, so this is drawn anew (Workspace's `starts`). */
+  stopped: boolean;
   /** On the page now, filling it or beside the files. */
   shown: boolean;
   full: boolean;
@@ -53,6 +55,7 @@ interface Asked {
 export default function MachineShell({
   whose,
   short,
+  stopped,
   shown,
   full,
   run,
@@ -224,6 +227,7 @@ export default function MachineShell({
         url={machineUrl(whose, "shell")}
         join={asked.join}
         place={placeOf(whose, short)}
+        stopped={stopped}
         shown={shown && !(onRun && run !== undefined)}
         take={asked.take}
         end={end === "yes"}

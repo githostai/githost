@@ -83,6 +83,7 @@ const WHAT: Readonly<Record<string, string>> = {
   codespaces: "who may use codespaces",
   codespace: "codespace",
   "writers-bring": "whether people may bring their own agents",
+  block: "blocked",
   computer: "computer",
   rule: "branch rule",
   bypass: "branch rule skipped",
@@ -590,6 +591,8 @@ function sentenceOf(
       return typeof after?.["org"] === "number"
         ? `${by} stopped ${whose} codespace`
         : `${by} stopped ${whose} codespace on ${r.on}`;
+    case "block":
+      return made ? `${by} blocked ${who}` : `${by} unblocked ${who}`;
     case "writers-bring":
       return after?.["allowed"] === false
         ? `${by} stopped people bringing their own agents to ${r.on}'s private repositories`

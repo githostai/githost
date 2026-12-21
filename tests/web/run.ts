@@ -5098,6 +5098,202 @@ jobs:
   );
 
   await check(
+    "webhooks: an admin sees where the repository's events go and how each delivery went, opens one to read what was sent and what came back; anyone else is told it isn't theirs; axe-clean",
+    async () => {
+      const R = "/ada/hooked";
+      const asAda = `Bearer ${ada.token}`;
+      const text = (html: string) =>
+        html
+          .replace(/<[^>]+>/g, " ")
+          .replaceAll("&#39;", "'")
+          .replace(/\s+/g, " ");
+      await api("POST", "/api/v3/user/repos", {
+        auth: asAda,
+        body: { name: "hooked", private: false, auto_init: true },
+      });
+      const list = `${R}/settings/hooks`;
+      const empty = await b.get(list);
+      expect(
+        empty.status === 200 && empty.html.includes("No webhooks yet"),
+        `${list} with none: ${String(empty.status)}`,
+      );
+      // A dead local address: its ping is a delivery that got no answer. Its query stands for a token.
+      const hook = await api<{ id: number }>(
+        "POST",
+        `/api/v3/repos${R}/hooks`,
+        {
+          auth: asAda,
+          body: {
+            name: "web",
+            events: ["push", "issues"],
+            active: true,
+            config: {
+              url: "https://ci.hooked.invalid/in?token=hush-1234",
+              content_type: "json",
+            },
+          },
+        },
+      );
+      const page = `${list}/${String(hook.id)}`;
+      const listed = await b.get(list);
+      expect(
+        listed.status === 200 &&
+          listed.html.includes(`href="${page}"`) &&
+          text(listed.html).includes("ci.hooked.invalid/in") &&
+          text(listed.html).includes("push, issues") &&
+          !listed.html.includes("hush-1234") &&
+          listed.html.includes(`href="${R}/mods"`),
+        `${list}: ${String(listed.status)}`,
+      );
+      let seen = "";
+      for (let i = 0; i < 40 && !seen.includes('id="delivery-'); i++) {
+        if (i > 0) await new Promise((done) => setTimeout(done, 500));
+        seen = (await b.get(page)).html;
+      }
+      const delivery = /id="delivery-(\d+)"/.exec(seen)?.[1] ?? "";
+      expect(
+        delivery !== "" &&
+          text(seen).includes("Recent deliveries") &&
+          text(seen).includes("ping") &&
+          text(seen).includes("No answer"),
+        `${page}: no ping delivery listed`,
+      );
+      const opened = await b.get(`${page}?delivery=${delivery}`);
+      expect(
+        opened.status === 200 &&
+          /X-GitHub-Event/i.test(opened.html) &&
+          text(opened.html).includes("Request") &&
+          text(opened.html).includes("Response") &&
+          opened.html.includes('aria-label="Request body"'),
+        `${page}?delivery=${delivery}: ${String(opened.status)}`,
+      );
+      const again = await b.post(page, {
+        action: "redeliver",
+        delivery,
+      });
+      expect(
+        again.status === 303 &&
+          (again.location ?? "").includes("did=redelivered"),
+        `redeliver: ${String(again.status)} ${again.location ?? ""}`,
+      );
+      let resent = "";
+      for (
+        let i = 0;
+        i < 40 && !/hook-d-tag[^>]*>redelivery</.test(resent);
+        i++
+      ) {
+        if (i > 0) await new Promise((done) => setTimeout(done, 500));
+        resent = (await b.get(page)).html;
+      }
+      expect(
+        /hook-d-tag[^>]*>redelivery</.test(resent),
+        "the redelivery isn't listed",
+      );
+      for (const [at, html] of [
+        [list, listed.html],
+        [`${page}?delivery=${delivery}`, opened.html],
+      ] as const) {
+        const v = await audit(at, html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+      // Added, changed and deleted through the forms, as a person would.
+      const form = await b.get(`${list}/new`);
+      expect(form.status === 200, `${list}/new: ${String(form.status)}`);
+      const unsaid = await b.post(`${list}/new`, { url: "", which: "pick" });
+      expect(
+        unsaid.status === 422 &&
+          text(unsaid.html).includes("Say where to send them") &&
+          text(unsaid.html).includes("Pick at least one event"),
+        `an empty form: ${String(unsaid.status)}`,
+      );
+      const added = await b.post(`${list}/new`, {
+        action: "add",
+        url: "https://two.hooked.invalid/in",
+        content_type: "json",
+        which: "pick",
+        events: "issues",
+        ssl: "on",
+        active: "1",
+      });
+      const second = added.location ?? "";
+      expect(
+        added.status === 303 && second.includes("did=added"),
+        `adding through the form: ${String(added.status)} ${text(added.html).slice(0, 300)}`,
+      );
+      const at = second.split("?")[0] ?? "";
+      const edit = await b.get(`${at}/edit`);
+      expect(
+        edit.status === 200 && edit.html.includes('value="issues" checked'),
+        `${at}/edit: ${String(edit.status)}`,
+      );
+      const changed = await b.post(`${at}/edit`, {
+        action: "change",
+        url: "https://two.hooked.invalid/in",
+        content_type: "form",
+        which: "everything",
+        ssl: "on",
+        active: "1",
+      });
+      expect(
+        changed.status === 303 &&
+          (changed.location ?? "").includes("did=changed"),
+        `changing through the form: ${String(changed.status)}`,
+      );
+      const after = await b.get(at);
+      expect(
+        text(after.html).includes("every event") &&
+          text(after.html).includes("application/x-www-form-urlencoded"),
+        "the change isn't shown",
+      );
+      const confirming = await b.get(`${at}?confirm=delete`);
+      expect(
+        text(confirming.html).includes("Delete the webhook to"),
+        "Delete doesn't ask first",
+      );
+      const deleted = await b.post(at, { action: "delete" });
+      expect(
+        deleted.status === 303 &&
+          (deleted.location ?? "").includes("did=deleted") &&
+          !(await b.get(list)).html.includes("two.hooked.invalid"),
+        `deleting: ${String(deleted.status)}`,
+      );
+      for (const [where, html] of [
+        [`${list}/new (refused)`, unsaid.html],
+        [`${at}/edit`, edit.html],
+        [`${at}?confirm=delete`, confirming.html],
+      ] as const) {
+        const v = await audit(where, html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+      // A reader who isn't an admin is told it isn't theirs, never where it sends; a stranger is asked to sign in.
+      const c = browser();
+      await c.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      for (const [who, r] of [
+        ["a reader", await c.get(list)],
+        ["a reader at the hook", await c.get(page)],
+      ] as const)
+        expect(
+          r.status === 403 && !r.html.includes("hooked.invalid"),
+          `${who}: ${String(r.status)}`,
+        );
+      const stranger = await browser().get(list);
+      expect(
+        stranger.status === 303 &&
+          stranger.location?.startsWith("/signin") === true,
+        `a stranger isn't asked to sign in: ${String(stranger.status)} ${stranger.location ?? ""}`,
+      );
+      const gone = await b.get(`${list}/999999`);
+      expect(
+        gone.status === 303 && (gone.location ?? "").includes("did=gone"),
+        `a hook that isn't there: ${String(gone.status)}`,
+      );
+    },
+  );
+
+  await check(
     "people: a reader sees everyone with a role on the repository, grouped Admin / Write / Read, each with its source; the code page links it; axe-clean",
     async () => {
       const c = browser();
@@ -9972,6 +10168,7 @@ jobs:
         "/settings/tokens",
         "/settings/tokens?new=1",
         "/settings/tokens/ending",
+        "/settings/blocked_users",
       ]) {
         const r = await b.get(path);
         expect(r.status === 200, `${path}: ${r.status}`);
@@ -11565,6 +11762,21 @@ jobs:
           x.status === 303 && x.location!.includes("done="),
           `${what}: ${x.status} ${x.location}`,
         );
+      const blocked = `${page}/blocked_users`;
+      ok(await b.post(blocked, { action: "block", login: "hale" }), "a block");
+      const list = await b.get(blocked);
+      const listed = /name="id" value="(\d+)"/.exec(list.html)?.[1] ?? "";
+      expect(listed !== "", `${blocked}: hale isn't listed`);
+      v = await audit(blocked, list.html);
+      expect(v.length === 0, v.join("\n    "));
+      ok(
+        await b.post(blocked, {
+          action: "unblock",
+          id: listed,
+          login: "hale",
+        }),
+        "an unblock",
+      );
       ok(await b.post(privileges, { role: "read" }), "base permissions");
       expect(
         /<option value="read" selected/.test((await b.get(privileges)).html),

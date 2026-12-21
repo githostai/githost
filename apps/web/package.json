@@ -38,6 +38,7 @@
     "@githost/auth": "workspace:*",
     "@githost/directory": "workspace:*",
     "@githost/engine": "workspace:*",
+    "@githost/github-shapes": "workspace:*",
     "@githost/lib": "workspace:*",
     "@githost/repo": "workspace:*",
     "@githost/rest": "workspace:*",
