@@ -11,7 +11,11 @@ import { accountsByIds } from "@githost/directory/read";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
 import { reposWith } from "@githost/rest/codespaces";
-import { codespaceStanding, type CodespaceStanding } from "../codespace-words";
+import {
+  codespaceStanding,
+  type CodespaceStanding,
+  whyAsSentence,
+} from "../codespace-words";
 import type { Services } from "../services/request";
 import { viewerRef } from "./read";
 
@@ -37,7 +41,7 @@ export interface OwnCodespace {
   readonly size: AgentSize;
   readonly state: MachineState;
   readonly standing: CodespaceStanding;
-  /** Why it couldn't start, in the machine's words. */
+  /** Why it couldn't start, in the machine's words, as a sentence (whyAsSentence). */
   readonly why: string | null;
   readonly signedIn: boolean | null;
   readonly everSignedIn: boolean;
@@ -112,7 +116,7 @@ async function shown(
         agents: c.agents,
         accessEndedAt: accessEnded,
       }),
-      why: c.stateWhy,
+      why: c.stateWhy === null ? null : whyAsSentence(c.stateWhy),
       signedIn: c.signedIn,
       everSignedIn: c.everSignedIn,
       createdAt: c.createdAt,
