@@ -111,7 +111,8 @@ if (posted !== undefined) {
       if (refused.length > 0)
         return Astro.redirect(`${issuePath(name, number)}?${new URLSearchParams({ failed: `Opened issue #${number}, but it wasn't added to ${refused.length === values.projects.length ? (refused.length === 1 ? "the project" : "the projects") : `${refused.length} of the ${values.projects.length} projects`}: ${[...new Set(refused)].join(" ")}` })}`, 303);
       if (more) {
-        const again = new URLSearchParams([...(from === undefined ? [] : backPairs(from.back)), ["more", "1"], ["opened", String(number)]]);
+        // `done` lets go of the title and text this page kept as they were typed (lib/box-keep.ts).
+        const again = new URLSearchParams([...(from === undefined ? [] : backPairs(from.back)), ["more", "1"], ["opened", String(number)], ["done", "1"]]);
         return Astro.redirect(`${Astro.url.pathname}?${again.toString()}`, 303);
       }
       if (back !== undefined) return Astro.redirect(back, 303);
