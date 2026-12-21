@@ -3246,8 +3246,15 @@ try {
     await page.goto(form.toString());
     await page.waitForLoadState("load");
     await page.locator("#title").fill("Fence the fuel pumps");
-    const tick = (sel: string) =>
-      page.locator(sel).first().check({ force: true });
+    // As a person does: open the sidebar's picker the choice is in, tick it, close it again.
+    const tick = async (sel: string): Promise<void> => {
+      const box = page.locator(sel).first();
+      const picker = box.locator("xpath=ancestor::details[1]");
+      const inPicker = (await picker.count()) > 0;
+      if (inPicker) await picker.locator("> summary").click();
+      await box.check();
+      if (inPicker) await picker.locator("> summary").click();
+    };
     await tick("input[name=assignee][value=rhea]");
     await tick("input[name=label][value=fuel]");
     const types = await page
@@ -3266,11 +3273,7 @@ try {
       .first();
     if ((await milestone.evaluate((e) => e.tagName)) === "SELECT")
       await milestone.selectOption({ label: ms.title });
-    else
-      await page
-        .locator(`input[name=milestone][value^="${String(ms.number)}"]`)
-        .first()
-        .check({ force: true });
+    else await tick(`input[name=milestone][value^="${String(ms.number)}"]`);
     await tick("input[name=more]");
     await page.getByRole("button", { name: "Open issue" }).click();
     await page.waitForURL(/\/rhea\/harbor\/issues\/new\?/);
