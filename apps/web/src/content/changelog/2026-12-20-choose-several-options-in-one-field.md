@@ -2,6 +2,7 @@
 title: "Choose several options in one field"
 date: "2026-12-20"
 order: 11
+added: "2026-12-21T17:28:15Z"
 docs:
   label: "Set its fields"
   href: "/docs/using/projects#set-its-fields"

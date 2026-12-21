@@ -1,7 +1,8 @@
 ---
 title: "Search every wiki at once"
 date: "2026-12-21"
-order: 5
+order: 7
+added: "2026-12-21T17:52:04Z"
 docs:
   label: "Search across repositories"
   href: "/docs/using/search#across-repositories"

@@ -2,6 +2,7 @@
 title: "Give a repository topics"
 date: "2026-12-20"
 order: 15
+added: "2026-12-21T19:07:43Z"
 docs:
   label: "Settings"
   href: "/docs/using/repositories#settings"

@@ -145,6 +145,7 @@ import {
   registry,
   root,
 } from "./selfhost/images.ts";
+import { prepareImages, type ToPrepare } from "./selfhost/prepare-images.ts";
 import { INSTANCE_ENV, type Instance } from "./selfhost/instance.ts";
 import { BROWSER_CHECK, browserCheckChange } from "./selfhost/scripted.ts";
 import { zoneOf, type Zone } from "./selfhost/zone.ts";
@@ -1117,6 +1118,45 @@ if (newImages.size > 0 && !keepImages)
       images[c.key] = `${REG}/${repo}@${m.digest}`;
       say(`  ${c.key} ${named} @${m.digest.slice(0, 19)}…`);
     }
+  // Every image that isn't live yet, ready on Cloudflare's network before anything is uploaded: one that
+  // isn't would stop the deploy at its Worker, with some of the others already on the new version.
+  const toPrepare = new Map<string, ToPrepare>();
+  for (const w of DEPLOYED)
+    for (const c of prod[w.role].containers) {
+      const image = images[c.key];
+      if (image === undefined || image === liveNow.get(w.role)?.images[c.key])
+        continue;
+      toPrepare.set(c.key, {
+        key: c.key,
+        image,
+        optional: c.base !== undefined && !newImages.has(c.key),
+      });
+    }
+  if (toPrepare.size > 0) {
+    say(
+      `  asking Cloudflare to prepare ${[...toPrepare.keys()].join(", ")} (a minute or two each, at once)`,
+    );
+    const prepared = await prepareImages([...toPrepare.values()], {
+      run: (args) => run(args),
+      now: () => Date.now(),
+      wait: (ms) => new Promise((done) => setTimeout(done, ms)),
+    });
+    const refused = prepared.filter(
+      (p) => p.problem !== undefined && !p.optional,
+    );
+    for (const p of prepared)
+      if (p.problem !== undefined && p.optional) {
+        delete images[p.key];
+        say(
+          `  ${p.key}: Cloudflare didn't get it ready (${p.problem}); left out, so its agents start on the standard image`,
+        );
+      }
+    if (refused.length > 0)
+      fail(
+        `Cloudflare didn't get these images ready, and nothing has been uploaded:\n${refused.map((p) => `  ${p.key}: ${p.problem}`).join("\n")}\nRun the same command again: asking again tries again.${keepImages ? " Or leave one out of --new-images to keep the image that's live." : ""}`,
+      );
+    say("  ready");
+  }
   // A new image restarts its Containers, the engine's emptying its cache: said, so it's no surprise.
   for (const w of DEPLOYED)
     for (const c of prod[w.role].containers) {
