@@ -18,6 +18,8 @@ const OPEN_READS: ReadonlySet<string> = new Set([
   "GET /tree",
   "GET /grant",
   "GET /session/list",
+  // A program its person means to start, as it wrote it down (githost/program#314): they press, on the page.
+  "GET /proposals/:id",
 ]);
 
 /** The changes open to a connection. */
@@ -26,6 +28,9 @@ const OPEN_CHANGES: ReadonlySet<string> = new Set([
   "POST /session",
   // What each of its requests costs, charged by mcp on its seal.
   "POST /rate/charge",
+  // Writing one down, and changing one nobody has pressed. Pressing it takes the person, signed in.
+  "POST /proposals",
+  "PUT /proposals/:id",
 ]);
 
 /** Whether a connection may ask for `route` today. */
