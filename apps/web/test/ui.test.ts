@@ -6467,7 +6467,7 @@ void describe("server rendering", () => {
     // as stopped.
     assert.match(
       mine.slice(0, order[0]),
-      /href="#a-ledger-bot"[^>]*>ledger-bot<\/a> and <a[^>]*>1 more<\/a> stopped: ran out of budget\./,
+      /Ran out of budget: <a[^>]*href="#a-ledger-bot"[^>]*>ledger-bot<\/a> and <a[^>]*>1 more<\/a>\./,
     );
     assert.doesNotMatch(mine.slice(0, order[0]), /builder-1/);
     assert.match(part("ledger-bot"), /Stopped by itself/);
@@ -8509,7 +8509,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       ledger,
-      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*, you(?:'|&#39;)ll find it as you left it\./,
+      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed is saved there, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/2026-12-19T09-00Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\./,
     );
     assert.doesNotMatch(
       ledger,

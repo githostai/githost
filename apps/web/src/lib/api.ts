@@ -14,7 +14,7 @@ export interface Me {
   name: string;
   kind: Kind;
   admin: boolean;
-  /** Whether the person signed in themselves; false for a session a token opened. Display only. */
+  /** Whether this is the person themselves: a person's web session, signed in or opened by their full-access token; false for an agent's. Display only. */
   signedIn?: boolean;
   /** Present on a host with plans: the Plan settings page exists. */
   plans?: boolean;

@@ -351,7 +351,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "Answer an ask (secrets:write, a person who chose to): {value?, where?, until?}. Keys.View. can() (1), the keys object (1), the owner's login (1), the agent told (1), and each person told settled (2).",
+      "Answer an ask (secrets:write, a person): {value?, where?, until?}. Keys.View. can() (1), the keys object (1), the owner's login (1), the agent told (1), and each person told settled (2).",
   },
   {
     aspect: "keys",
@@ -383,7 +383,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "Save a key (secrets:write, a person who chose to, or an agent on its own token: keys-http.ts): {name, about?, value, where, sure?}. 201 Keys.View; nobody may use it yet.",
+      "Save a key (secrets:write, a person, or an agent on its own token: keys-http.ts): {name, about?, value, where, sure?}. 201 Keys.View; nobody may use it yet.",
   },
   {
     aspect: "keys",
@@ -404,7 +404,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "Change a key or where it may go (secrets:write, a person who chose to; for an agent's key, its saver, those above it, or a person who administers the repository): {version, about?, value?, where?, sure?}.",
+      "Change a key or where it may go (secrets:write, a person; for an agent's key, its saver, those above it, or a person who administers the repository): {version, about?, value?, where?, sure?}.",
   },
   {
     aspect: "keys",
@@ -425,7 +425,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "Let the repository's workflows use a key (secrets:write, a person who chose to): {until?}. Keys.View.",
+      "Let the repository's workflows use a key (secrets:write, a person): {until?}. Keys.View.",
   },
   {
     aspect: "keys",
@@ -447,7 +447,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "Let the repository's mirror push with a key (secrets:write, a person who chose to): {}. Keys.View.",
+      "Let the repository's mirror push with a key (secrets:write, a person): {}. Keys.View.",
   },
   {
     aspect: "keys",
@@ -469,7 +469,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "Let an agent use a key (secrets:write, a person who chose to; for an agent's key, the agent that saved it, to an agent below it, or once it has retired whoever may change it): {ownerId, until?}.",
+      "Let an agent use a key (secrets:write, a person; for an agent's key, the agent that saved it, to an agent below it, or once it has retired whoever may change it): {ownerId, until?}.",
   },
   {
     aspect: "keys",
@@ -544,7 +544,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "Save a key by its name, or change the one of that name (secrets:write, a person who chose to, or an agent on its own token: keys-http.ts): {value, or encrypted_value and key_id sealed to the repository's public key; where (a new key's place, or another); about?; sure?}. 201 Keys.View when new, else 200. A value that doesn't open is 422, and never kept.",
+      "Save a key by its name, or change the one of that name (secrets:write, a person, or an agent on its own token: keys-http.ts): {value, or encrypted_value and key_id sealed to the repository's public key; where (a new key's place, or another); about?; sure?}. 201 Keys.View when new, else 200. A value that doesn't open is 422, and never kept.",
   },
   {
     aspect: "keys",
@@ -565,7 +565,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "Let the repository's workflows use a key, by its name (secrets:write, a person who chose to): {until?}. Keys.View.",
+      "Let the repository's workflows use a key, by its name (secrets:write, a person): {until?}. Keys.View.",
   },
   {
     aspect: "keys",
@@ -587,7 +587,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "Let the repository's mirror push with a key, by its name (secrets:write, a person who chose to): {}. Keys.View.",
+      "Let the repository's mirror push with a key, by its name (secrets:write, a person): {}. Keys.View.",
   },
   {
     aspect: "keys",
@@ -609,7 +609,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "Let an agent use a key, by its name (secrets:write, a person who chose to; for an agent's key, the agent that saved it, to an agent below it, or once it has retired whoever may change it): {ownerId, until?}. Keys.View.",
+      "Let an agent use a key, by its name (secrets:write, a person; for an agent's key, the agent that saved it, to an agent below it, or once it has retired whoever may change it): {ownerId, until?}. Keys.View.",
   },
   {
     aspect: "keys",
