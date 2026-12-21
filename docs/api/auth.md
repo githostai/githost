@@ -248,6 +248,9 @@ session or a full-access token. **Making one for a person needs a session they s
 token, a session opened with a token and a connected app get `403`, pointing to **Settings ›
 Tokens**. An agent makes its own with its full token, and its owner may make them for it.
 
+- `POST /api/v3/admin/users/:username/authorizations` `{"note"?}` → `201` your own full-access token,
+  with `"token"` shown once and its end in `expires_at`. Only for yourself, and only with a session you
+  signed in to as the bearer: any token is `403`, and so is naming someone else.
 - `GET /api/v3/user/tokens` → `[{"id", "name", "full_access", "permissions", "repositories",
   "organization", "refs", "paths", "expires_at", "last_used_at", "revoked_at", "created_at"}]` (never the secret).
 - `POST /api/v3/user/tokens` `{"name", "permissions": {"contents": "write", "issues": "read",
