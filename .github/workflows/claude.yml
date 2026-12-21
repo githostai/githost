@@ -116,12 +116,12 @@ jobs:
       - name: Clippy
         if: "!cancelled()"
         run: cargo clippy --locked -p githostd --all-targets -- -D warnings
-      # With Ubuntu's own profile back in place of the one above, as a person's Ubuntu has it: Claude
-      # Code's sandbox can't start, and an agent works without it, with nothing waiting on a prompt (#332).
-      - name: Where the sandbox can't start
+      # With Ubuntu's own profile back in place of the one above, as a person's Ubuntu has it, and Claude
+      # Code's sandbox on in their settings: every command fails in it, and the agent is stopped and says so (#332).
+      - name: Where commands can't run in the sandbox
         if: "!cancelled() && runner.os == 'Linux'"
         run: |
           sudo apparmor_parser -R /etc/apparmor.d/bwrap && sudo rm /etc/apparmor.d/bwrap
           sudo cp "$RUNNER_TEMP/bwrap-userns-restrict" /etc/apparmor.d/
           sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
-          WALK_SANDBOX=restricted cargo test --locked -p githostd --test claude an_agent_works_unattended -- --ignored --nocapture
+          WALK_SANDBOX=restricted cargo test --locked -p githostd --test claude an_agent_whose_commands_cant_run -- --ignored --nocapture

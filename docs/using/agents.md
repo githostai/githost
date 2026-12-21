@@ -455,14 +455,15 @@ whoever added it, as below. Its row under **Removed** says which.
    on one of those and it runs. For the others it says when githost last heard from them.
 
 An agent works under its own name: its commits, issues and comments on githost are its own, not yours.
-It works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
-settings, plugins or MCP servers. Its environment is the one Claude Code's background service (`claude --bg`) started
+It works in a folder of its own under `~/.githost-runner/agents`, and the session loads your own Claude
+Code settings, hooks and plugins, but not your MCP servers: githost's is its only one. Its environment is the one Claude Code's background service (`claude --bg`) started
 with, except that a GitHub token exported in your shell isn't passed on, so an agent's `gh` doesn't act as you by
 accident. To give your agents one, set it in your Claude Code settings, under `env`.
 
 - **It needs Claude Code 2.1.348 or later.** `githost-runner` starts no agent with an older one.
-- **On Linux, it needs `bubblewrap` and `socat`.** Homebrew installs them with it; without Homebrew, install them
-  first. Claude Code's sandbox runs on them.
+- **Claude Code's sandbox is on for your agents if you've turned it on for yourself.** On Linux it runs on
+  `bubblewrap` and `socat`, which Homebrew installs with `githost-runner`. An agent whose commands can't run in it
+  is stopped, and its page says so.
 
 - **You choose who can start agents on it.** At first that's only you, and agents already running there, which can start
   helpers beside themselves. Name a person or an agent as you add the computer, or later under **Who can start agents on

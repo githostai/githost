@@ -1,5 +1,5 @@
-//! githost-runner on a person's own computer with a real Claude Code, in its real sandbox where that
-//! runs. Ignored by default: the sandbox can't start inside another, and it needs `claude`. Run it from
+//! githost-runner on a person's own computer with a real Claude Code. Ignored by
+//! default: Claude Code's sandbox, on in the walks on Linux, can't start inside another, and it needs `claude`. Run it from
 //! a plain terminal, not as root:
 //!
 //!     cargo test --locked -p githostd --test claude -- --ignored --nocapture --test-threads=1
@@ -382,16 +382,13 @@ fn claude_code_says_whether_anyone_is_signed_in() {
 }
 
 /// An agent works with nobody there, in Claude Code as it is: its commands run, its Write tool writes, git
-/// works in its folder, and nothing waits on a prompt, in its sandbox where that runs and without it where
-/// it can't (`WALK_SANDBOX=restricted`: Ubuntu 24.04 as it comes). In the mode githost-runner leaves it,
-/// with what the person allowed in their own settings (`bare`).
+/// works in its folder, and nothing waits on a prompt. With what the person allowed in their own settings
+/// (`bare`), and on Linux with Claude Code's sandbox turned on in them too.
 #[test]
 #[ignore = "needs Claude Code"]
 fn an_agent_works_unattended_in_claude_code_as_it_is() {
     #[cfg(unix)]
     assert_ne!(unsafe { libc::geteuid() }, 0, "not as root");
-    // Windows has no sandbox of Claude Code's at all.
-    let restricted = cfg!(windows) || std::env::var("WALK_SANDBOX").as_deref() == Ok("restricted");
     let claude = std::env::var("WALK_CLAUDE").unwrap_or_else(|_| "claude".into());
     let fake = match std::env::var("WALK_GITHOST") {
         Ok(url) => {
@@ -403,9 +400,18 @@ fn an_agent_works_unattended_in_claude_code_as_it_is() {
     fake.agent("works", "unused-until-minted");
     let githostd =
         std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
-    let Bare { c, home, seen, .. } = bare(&fake, &claude, "g", "works", None, |_| {
+    let Bare {
+        c,
+        base,
+        home,
+        seen,
+    } = bare(&fake, &claude, "g", "works", None, |_| {
         PathBuf::from(&githostd)
     });
+    let sandboxed = cfg!(target_os = "linux");
+    if sandboxed {
+        turn_the_sandbox_on(&base);
+    }
     let work = home.join("agents/works");
     let bash = |command: &str| {
         (
@@ -435,10 +441,8 @@ fn an_agent_works_unattended_in_claude_code_as_it_is() {
         &std::fs::read(home.join("sessions/s-works/settings.json")).unwrap(),
     )
     .unwrap();
-    println!(
-        "restricted: {restricted}; the session's sandbox: {}",
-        settings["sandbox"]["enabled"]
-    );
+    println!("the person's sandbox is on: {sandboxed}");
+    assert!(settings["sandbox"].get("enabled").is_none(), "{settings}");
     assert!(finished, "the agent didn't finish: something waited");
     assert!(
         m.answers[0]
@@ -487,6 +491,60 @@ fn an_agent_works_unattended_in_claude_code_as_it_is() {
     );
     stop("stop-2", "s-works-2");
     drop(c);
+}
+
+/// The person has Claude Code's sandbox on, on Ubuntu 24.04 as it comes, where it starts and every command in
+/// it fails: the agent is stopped, and githost hears why. With `WALK_SANDBOX=restricted`, on such a computer.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs Claude Code, and Ubuntu's own profile for bubblewrap"]
+fn an_agent_whose_commands_cant_run_is_stopped_and_says_so() {
+    if std::env::var("WALK_SANDBOX").as_deref() != Ok("restricted") {
+        println!("not tried: WALK_SANDBOX isn't `restricted`");
+        return;
+    }
+    let claude = std::env::var("WALK_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let fake = match std::env::var("WALK_GITHOST") {
+        Ok(url) => {
+            let port = url.rsplit(':').next().unwrap().to_string();
+            Fake::start_at(&format!("0.0.0.0:{port}"), Some(url))
+        }
+        Err(_) => Fake::start(),
+    };
+    fake.agent("works", "unused-until-minted");
+    let githostd =
+        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
+    let own = bare(&fake, &claude, "g", "works", None, |_| {
+        PathBuf::from(&githostd)
+    });
+    turn_the_sandbox_on(&own.base);
+    {
+        let mut m = own.seen.lock().unwrap();
+        let echo = json!({ "command": "echo it ran", "description": "x" });
+        m.steps = vec![("Bash".to_string(), echo); 3];
+        // One that waits, so its turn is still going when it's looked at.
+        let wait = json!({ "command": "sleep 60", "description": "x" });
+        m.steps.extend(vec![("Bash".to_string(), wait); 40]);
+        m.answers = vec![None; 43];
+    }
+    start(&fake, "works", TRIES, json!([]));
+    let (_, _, said) = fake.wait_call(180, |c| {
+        c.1 == "/api/runner/sessions/s-works/state" && c.2["state"] == "asleep"
+    });
+    println!(
+        "  its first command: {:?}",
+        own.seen.lock().unwrap().answers[0]
+    );
+    println!("  githost heard: {said}");
+    assert_eq!(said["cause"], "sandbox-failed", "{said}");
+}
+
+/// In the person's own settings, beside what they allow (`bare`).
+fn turn_the_sandbox_on(base: &Path) {
+    let file = base.join("c/settings.json");
+    let mut own: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    own["sandbox"] = json!({ "enabled": true });
+    write(&file, &own.to_string());
 }
 
 /// A person's computer made up in a folder of its own, for an agent that works with nobody there:
