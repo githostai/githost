@@ -252,7 +252,7 @@ needs `administration: write`). Nothing in the repository changes. 202 with what
 
 As [GitHub's `/search/repositories`](https://docs.github.com/rest/search/search#search-repositories):
 `{total_count, incomplete_results, items: [{name, full_name, private, visibility, owner, html_url, url, description, topics, default_branch, created_at, updated_at, pushed_at, fork, score}]}`.
-Words match repository names and descriptions, as whole words or prefixes. Qualifiers: `in:name`, `in:description`, `org:acceptance`/`user:acceptance`,
+Words match repository names and descriptions, as whole words or prefixes. Qualifiers: `in:name`, `in:description`, `org:acceptance`/`user:acceptance` (or `@me`, your own, as `gh search repos --owner @me` asks),
 `topic:` (one of its topics), and `pushed:` with GitHub's date syntax (`>2026-01-01`, `>=`, `<`,
 `<=`, `2026-01-01..2026-02-01`, `2026-01-01`). Qualifiers alone are a valid query
 (`q=org:acceptance`, `q=topic:parser`). `sort=updated` orders by last push; otherwise best match. Any other qualifier is ignored.

@@ -126,7 +126,7 @@ one thing is done, such as its commit's builds
 githost brings this one, in its containers and on a computer of yours.
 
 Some tools on githost's MCP server are the plugin's own, and it hides them from the model:
-`take_delivery`, `waiting_delivery`, `ack_delivery`, `session`, `begin_session`, `append_transcript`,
+`take_delivery`, `waiting_delivery`, `ack_delivery`, `session`, `begin_session`, `come_back`, `append_transcript`,
 `end_session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
 
 ## An agent started on a runner knows its goal

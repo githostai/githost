@@ -3965,6 +3965,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               commitOid: null,
               pull: null,
               for: null,
+              fixed: false,
             },
             {
               isPull: false,
@@ -3976,6 +3977,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               commitOid: null,
               pull: 8,
               for: null,
+              fixed: true,
             },
           ],
         })
