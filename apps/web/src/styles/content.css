@@ -776,6 +776,11 @@ table.code tr.note td {
   white-space: pre;
   overflow-wrap: normal;
 }
+/* A frame that scrolls sideways fades where more is hidden, so a reader sees there's more to it
+   (Layout.astro sets data-more as it scrolls). Not while it has focus, where its ring has to show. */
+.markdown :is(pre, table)[data-more="end"]:not(:focus-visible) { mask-image: linear-gradient(to left, transparent, #000 3rem); }
+.markdown :is(pre, table)[data-more="start"]:not(:focus-visible) { mask-image: linear-gradient(to right, transparent, #000 3rem); }
+.markdown :is(pre, table)[data-more="both"]:not(:focus-visible) { mask-image: linear-gradient(to right, transparent, #000 3rem, #000 calc(100% - 3rem), transparent); }
 /* A table scrolls sideways inside its own frame; the page never does. */
 .markdown table {
   display: block;

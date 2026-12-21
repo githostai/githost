@@ -78,16 +78,19 @@ gh api -X PUT orgs/harbor/codespaces/access -f visibility=selected_members -f 's
 
 ## What an organization's owners see
 
-| Method and path                                        | What it does                                                                                                                                                                                        |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v3/orgs/{org}/codespaces`                    | `{total_count, codespaces}`: people's own codespaces on the organization's private and internal repositories, and any that was given one of its secrets. Last used first, by `per_page` and `Link`. |
-| `GET /api/v3/orgs/{org}/members/{username}/codespaces` | The same, for one person, a member or not.                                                                                                                                                          |
+| Method and path                                                               | What it does                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/orgs/{org}/codespaces`                                           | `{total_count, codespaces}`: people's own codespaces on the organization's private and internal repositories, and any that was given one of its secrets. Last used first, by `per_page` and `Link`. |
+| `GET /api/v3/orgs/{org}/members/{username}/codespaces`                        | The same, for one person, a member or not.                                                                                                                                                          |
+| `POST /api/v3/orgs/{org}/members/{username}/codespaces/{codespace_name}/stop` | Stops one, by its name on this list: it saves its disk and shuts. Answers the codespace as it then is, `ShuttingDown` while it saves.                                                               |
 
 For the organization's owners. Each is GitHub's codespace object, with whose it is, its repository, machine,
 state and last use, which as on GitHub is when it was last started. `git_status` says whether there's work that was never pushed, and is empty when nobody has
 looked yet. githost adds `state_at`, since when it's been in its state, so when one that's asleep went to sleep;
 `secrets`, the names of the organization's secrets it was given; and `access`,
 whether its person may use codespaces on that repository now.
+
+A stop is in the organization's audit log and in the person's own, as `codespace`, with who did it.
 
 An owner can't open one. Its name here, `codespace-12`, is only for this list: what its person calls it, its
 branch and its address are theirs, so those fields are null.
@@ -131,6 +134,13 @@ service its `connection` names for the tunnel's relay, and opens an SSH session 
 - **`gh codespace ports forward <port>:<local port>`** makes an app in the codespace answer at
   `http://localhost:<local port>` on your computer, live updates included, for as long as it runs. It can be
   started before the app is, and carries on while the app restarts.
+- **In your browser,** where this githost has a domain for apps: an app on port 5173 of the machine
+  `mona-helper-9ix` opens at `https://m9ix-5173.<apps domain>`, live updates included. The app needs no changes
+  and can listen on `localhost`. githost signs you in on the way, and only someone who may open the machine gets
+  there. Each port is a site of its own, apart from githost, so a page there can't act as you. It takes requests
+  from its own pages only: if a front end calls an API on another port, have the front end's server pass those
+  requests on (in Vite, `server.proxy`). Without a domain for apps, use `ports forward`.
+  [How it works](../contributing/ports.md).
 - **`gh codespace cp` needs `-e`** (or `-- -O`), because of a bug in gh itself: it runs `scp` in a mode
   the server side doesn't take ([cli/cli#12775](https://github.com/cli/cli/issues/12775)). GitHub's own
   codespaces have it too.

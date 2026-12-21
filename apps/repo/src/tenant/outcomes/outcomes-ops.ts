@@ -28,7 +28,7 @@ const READ_ROWS = 44;
  * one outcome; one opened again takes its outcomes away. Anything else, nothing.
  */
 function applied(context: Tenant.Context, e: FeedIngest.FeedEvent): void {
-  if (e.subject?.kind !== "issue") return;
+  if (e.subject.kind !== "issue") return;
   const issue = Number(e.subject.id);
   if (!Number.isSafeInteger(issue)) return;
   if (e.kind === "issues.reopened") {

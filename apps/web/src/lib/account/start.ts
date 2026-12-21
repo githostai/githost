@@ -1,6 +1,6 @@
 // Starting an agent from its page (program design picture start-agent.html): what it should do, where
 // it runs (githost's containers on its owner's Claude credential, a Codespaces secret, or a computer of the owner's),
-// and the most it may spend. A start is two calls in turn: the budget, the start. A refusal comes back beside what
+// and its budget. A start is two calls in turn: the budget, the start. A refusal comes back beside what
 // it's about, with everything typed kept.
 //
 // Bounds, in subrequests: claudeHere 1; startPost at most 8 (the role 2; the budget 2; where it
@@ -19,7 +19,13 @@ import {
   type RolesHere,
 } from "../roles";
 import { parseGoal, type Goal } from "../sessions";
-import { choiceOf, ON_GITHOST, overflowWords, type ClaudeHere } from "../where";
+import {
+  choiceOf,
+  heldWords,
+  ON_GITHOST,
+  overflowWords,
+  type ClaudeHere,
+} from "../where";
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
 import { rolesIn } from "./roles";
@@ -111,6 +117,8 @@ export type StartOutcome =
       readonly where: string;
       /** How it went, for the session's page. */
       readonly said: string;
+      /** What it waits for on its computer, which the session's page says with the computer's name (heldWords). */
+      readonly waits: "offline" | "full" | null;
     }
   | {
       readonly started: false;
@@ -121,7 +129,7 @@ export type StartOutcome =
       readonly status: number;
     };
 
-/** Cents up: the most it may spend, as the form offers it. */
+/** Cents up: its budget, as the form offers it. */
 export const centsUp = (n: number): number => Math.ceil(n * 100 - 1e-6) / 100;
 
 /** What a start came to: where it is, and when it begins. */
@@ -135,10 +143,9 @@ export function startedWords(
       : `Started on githost, ${overflowWords(r.overflowed)}. ${agent} starts in a minute or so.`;
   if (r.overflowed !== null)
     return `Started on another of your computers, ${overflowWords(r.overflowed, true)}. ${agent} keeps its goal and role but not what it was saying, and starts in a few seconds.`;
-  if (r.waits === "offline")
-    return `Its computer is offline. ${agent} starts if it connects within 15 minutes.`;
-  if (r.waits === "full")
-    return `Its computer is full. ${agent} starts when it has room.`;
+  if (r.waits !== null)
+    return heldWords({ on: "computer", name: "its computer", waits: r.waits })
+      .line;
   return `Started. ${agent} starts when its computer takes it, in a few seconds.`;
 }
 
@@ -177,12 +184,12 @@ export async function startPost(
   const amount = dollars(values.amount);
   if (!Number.isFinite(amount) || amount <= 0)
     return refuse({
-      why: "The most it may spend is a number of dollars above zero, as 20 or 12.50.",
+      why: "A budget is a number of dollars above zero, as 20 or 12.50.",
       at: "amount",
     });
   if (to.left !== null && amount < centsUp(to.left) - 1e-6)
     return refuse({
-      why: `${to.agent} has ${amountWords(centsUp(to.left))} of its budget left, so the most it may spend can't be less here.`,
+      why: `${to.agent} has ${amountWords(centsUp(to.left))} of its budget left, so its budget can't be less here.`,
       at: "amount",
     });
   const goal: Goal | null | undefined = parseGoal(values.goal);
@@ -272,13 +279,14 @@ export async function startPost(
       session: r.session,
       where,
       said: startedWords(to.agent, r),
+      waits: r.waits,
     };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (added === null && e.status === 409 && e.type === "changed")
       return refuse(
         {
-          why: `${to.agent}'s budget changed since you opened this, so nothing was added and it didn't start. Check the most it may spend, then start it.`,
+          why: `${to.agent}'s budget changed since you opened this, so nothing was added and it didn't start. Check its budget, then start it.`,
           at: "form",
         },
         409,

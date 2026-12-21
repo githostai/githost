@@ -74,6 +74,8 @@ import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Codespace from "../codespace/codespace.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
+import * as PortDomain from "../port/port-domain.ts";
+import * as PortSql from "../port/port-sql.ts";
 import * as ProposalOps from "../proposal/proposal-ops.ts";
 import * as ProposalSql from "../proposal/proposal-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -132,6 +134,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...PlaceSql.migrations,
   ...CodespaceSql.migrations,
   ...JoinSql.migrations,
+  ...PortSql.migrations,
   ...ProposalSql.migrations,
   ...RemovalSql.migrations,
 ];
@@ -572,6 +575,9 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /grant/repositories":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.postGrantRepository(access, request);
+      case "POST /grant/named":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
+        return await AgentsDomain.postGrantNamed(access, request);
       case "PUT /may-start":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putMayStart(access, request);
@@ -650,8 +656,26 @@ class AccountDomain extends DurableObject<Env> {
           await AccountOps.readJson(request),
         );
         return new Response(null, { status: 204 });
+      case "GET /codespaces/:name/machine/:op":
+        return await CodespaceDomain.machine(
+          access,
+          params["name"] ?? "",
+          params["op"] ?? "",
+          request,
+        );
+      case "PUT /codespaces/:name/machine/:op":
+        return await CodespaceDomain.machine(
+          access,
+          params["name"] ?? "",
+          params["op"] ?? "",
+          request,
+        );
       case "POST /codespaces/machine":
         return await CodespaceDomain.postMachine(access, request);
+      case "GET /codespaces/held/:id":
+        return CodespaceDomain.held(access, params["id"] ?? "");
+      case "POST /codespaces/owner-stop":
+        return CodespaceDomain.ownerStop(access);
       case "POST /codespaces/opened":
         return await CodespaceDomain.postOpened(access);
       case "POST /codespaces/:id/look":
@@ -661,6 +685,14 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /places/:agentId":
         AccountOps.requireSignedInPerson(access, OWN_PRESS.place);
         return await PlaceDomain.put(access, params["agentId"] ?? "", request);
+      case "POST /ports/code":
+        return await PortDomain.postCode(access, request);
+      case "POST /ports/pass":
+        return await PortDomain.postPass(access, request);
+      case "POST /ports/check":
+        return await PortDomain.postCheck(access, request);
+      case "POST /ports/grant":
+        return await PortDomain.postGrant(access, request);
       case "POST /runners/ended":
         return await RunnerDomain.postEnded(access, request);
       case "POST /runners/adder-gone":

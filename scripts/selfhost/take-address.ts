@@ -22,7 +22,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { COMPATIBILITY_DATE } from "../../config/worker-config.ts";
-import { WORKERS, type Role } from "../../config/workers.ts";
+import { DEPLOYED, type Role } from "../../config/workers.ts";
 import { holders, type Holder } from "./dns.ts";
 import { readLiveVersion } from "./keep-live.ts";
 import {
@@ -156,7 +156,7 @@ export async function moveProblems(
 
   // `to` is deployed again from here, so it has to be this code already: what was looked at is what moves.
   const serving = await Promise.all(
-    WORKERS.map((w) => readServing(run, holderOf(w.role, m.to))),
+    DEPLOYED.map((w) => readServing(run, holderOf(w.role, m.to))),
   );
   problems.push(
     ...servingProblems(serving, m.commit, new Date(now()).toISOString()),
@@ -262,7 +262,7 @@ async function place(
 }
 
 /** The Workers that take paths on the instance's own host, with their patterns. */
-const ROUTED = WORKERS.flatMap((w) =>
+const ROUTED = DEPLOYED.flatMap((w) =>
   w.apex === undefined ? [] : [{ role: w.role, paths: w.apex }],
 );
 
@@ -344,7 +344,7 @@ export async function takeAddress(m: MoveOf, ports: MovePorts): Promise<void> {
   if (move === undefined) {
     const account = await holders(run);
     const domains = Object.fromEntries(
-      WORKERS.flatMap(({ role }) => {
+      DEPLOYED.flatMap(({ role }) => {
         const held = account.find((w) => w.name === holderOf(role, m.from));
         return held === undefined || held.hostnames.length === 0
           ? []
@@ -446,7 +446,7 @@ export async function undoTakeAddress(
     say(`\n▸ Giving ${m.address} back to ${m.from}`);
     await park(m.to, m.zone, ports);
   }
-  for (const { role } of [...WORKERS].reverse()) {
+  for (const { role } of [...DEPLOYED].reverse()) {
     const domains = move.domains[role] ?? [];
     const paths = ROUTED.find((r) => r.role === role)?.paths ?? [];
     if (domains.length > 0 || paths.length > 0)

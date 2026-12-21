@@ -126,7 +126,13 @@ function runnerWorld(): FakeWorld {
               ? { status: 200, body: { bytes: 1, final: false } }
               : s.path === "/session/ends"
                 ? { status: 200, body: {} }
-                : undefined,
+                : s.path === "/codespaces/credential"
+                  ? // Its worst: refused, with who decided named (the directory, 1).
+                    {
+                      status: 200,
+                      body: { token: null, why: "not-allowed", by: 9 },
+                    }
+                  : undefined,
     runnerQueue: (s) =>
       s.path === "/"
         ? {
@@ -147,6 +153,7 @@ function runnerWorld(): FakeWorld {
               openJobs: 0,
               limitedAt: null,
               jobsPrunedBefore: null,
+              workflowRepos: [],
             },
           }
         : s.path === "/jobs/take"
@@ -211,6 +218,7 @@ const RUNNER_CALLS: readonly (readonly [
     true,
   ],
   ["POST", "/api/runner/report", "/api/runner/report", {}, true],
+  ["POST", "/api/runner/credential", "/api/runner/credential", undefined, true],
   [
     "POST",
     "/api/runner/sessions/:id/token",
@@ -2195,6 +2203,13 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       OrgCodespacesList.BOUNDS.list,
     ],
     [
+      "POST",
+      "/api/v3/orgs/:org/members/:username/codespaces/:codespace_name/stop",
+      "/api/v3/orgs/acceptance/members/mona/codespaces/codespace-12/stop",
+      undefined,
+      OrgCodespacesList.BOUNDS.stop,
+    ],
+    [
       "GET",
       "/api/v3/orgs/:org/codespaces/access",
       "/api/v3/orgs/acceptance/codespaces/access",
@@ -3327,6 +3342,20 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "POST",
+    route: "/api/v3/agents/:owner/:name/grant/repositories",
+    name: "an owner names one owner's repositories for an agent that's made",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/v3/agents/acceptance/w/grant/repositories", {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { repositories: ["acceptance/pin"] },
+      });
+      return w;
+    },
+  },
+  {
     method: "PUT",
     route: "/api/v3/agents/:owner/:name/may_start",
     name: "an owner turns an agent's switch off",
@@ -4449,6 +4478,33 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "POST",
+    route: "/api/runner/ci/take",
+    name: "a computer takes a workflow job, which its repository hands over",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runner/verify"
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+              }
+            : undefined,
+        repo: (s) =>
+          s.path === "/ci/computer-jobs/7/take"
+            ? { status: 200, body: { jobId: 7 } }
+            : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/ci/take", {
+        auth: "Bearer " + RUNNER_CREDENTIAL,
+        body: { repoId: "501", jobId: 7 },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return w;
+    },
+  },
+  {
     method: "GET",
     route: "/api/runner/channel",
     // The fakes hand over no socket. Its queue is asked once, and the socket is in that answer.
@@ -4492,6 +4548,29 @@ const CASES: readonly Case[] = [
       });
       const r = await call(w, "GET", "/api/runner/codespace", {
         auth: "Bearer " + RUNNER_CREDENTIAL,
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return w;
+    },
+  },
+  {
+    method: "POST",
+    route: "/api/runner/devcontainer",
+    name: "a devcontainer.json as it is on the machine: verify, and nothing more",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runner/verify"
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+              }
+            : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/devcontainer", {
+        auth: "Bearer " + RUNNER_CREDENTIAL,
+        body: { path: ".devcontainer.json", text: "{}" },
       });
       expect(r.status, JSON.stringify(r.body)).toBe(200);
       return w;
@@ -6323,6 +6402,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/repos/:owner/:repo/mirror/push": CALLER + 2,
       "GET /api/runner": 4,
       "GET /api/runner/channel": 2,
+      "POST /api/runner/ci/take": 2,
       "GET /api/runner/codespace": 3,
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
@@ -6340,6 +6420,8 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/jobs/:id/ack": 2,
       "POST /api/runner/sessions/:id/state": 2,
       "POST /api/runner/report": 2,
+      "POST /api/runner/credential": 3,
+      "POST /api/runner/devcontainer": 1,
       "POST /api/runner/ended": 2,
       "POST /api/runner/ran": 2,
       "POST /api/runner/limited": 3,

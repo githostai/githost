@@ -14,6 +14,7 @@ import type * as Account from "../account/account.ts";
 import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
+import { isCause, type Cause } from "@githost/lib/causes";
 import { causeOfText, cutTo, MAX_DETAIL, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
@@ -209,6 +210,12 @@ interface SessionView {
   readonly workdir: string | null;
   readonly endedAt: number | null;
   readonly endedWhy: string | null;
+  /**
+   * Why it isn't working, as a key of the causes table: why it ended, or why its last wake was
+   * refused while it sleeps (`wakeRefused`). Null while nothing stands against it, or where nobody
+   * named a cause; its words are read then (ending.ts).
+   */
+  readonly stopCause: Cause | null;
   /** Running, but nothing takes its deliveries (since when). */
   readonly unheardAt: number | null;
   /** Why its runner last refused to wake it, while it's asleep. */
@@ -364,6 +371,17 @@ interface SessionCompact {
   readonly state: SessionState | "unheard" | "none";
   readonly since: number | null;
   readonly session: string | null;
+}
+
+/**
+ * The compact state with why its run isn't working, as its home's listing keeps it (account/run):
+ * `none`, why its newest session ended (`last`); asleep, why its last wake was refused; null otherwise,
+ * and where nobody named a cause. Read from the rows the compact state reads already.
+ */
+interface SessionRun extends SessionCompact {
+  readonly cause: Cause | null;
+  /** With `none`: its newest ended session, the run that ended; null otherwise, or when it has had none. */
+  readonly last: string | null;
 }
 
 /** POST /session: start the agent's session. */
@@ -1046,6 +1064,7 @@ type SessionRow = {
   readonly kept: string | null;
   readonly lastMoveSeq: number;
   readonly momentToldAt: number | null;
+  readonly stopCause: string | null;
   readonly wakeRefused: string | null;
   readonly cause: string | null;
   readonly waitsUntil: number | null;
@@ -1270,6 +1289,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     workdir: row.workdir,
     endedAt: row.endedAt,
     endedWhy: row.endedWhy,
+    stopCause: isCause(row.stopCause) ? row.stopCause : null,
     unheardAt: row.unheardAt,
     wakeRefused: row.wakeRefused,
     waitsUntil: row.waitsUntil,
@@ -1363,6 +1383,7 @@ function viewOfSession(session: SessionVal): SessionView {
     workdir: session.workdir,
     endedAt: session.endedAt,
     endedWhy: session.endedWhy,
+    stopCause: session.stopCause,
     unheardAt: session.unheardAt,
     wakeRefused: session.wakeRefused,
     waitsUntil: session.waitsUntil,
@@ -1537,6 +1558,7 @@ export type {
   SessionStopped as Stopped,
   SessionView as View,
   SessionCompact as Compact,
+  SessionRun as Run,
   SessionStartBody as StartBody,
   SessionStarted as Started,
   SessionShort as Short,

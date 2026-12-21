@@ -542,9 +542,7 @@ async function verifyCodespaceToken(
     found === undefined ||
     found.expiresAt <= params.now ||
     found.codespace.on === null ||
-    found.codespace.accessEndedAt !== null ||
-    // Its person's agents may work there: none of theirs is used meanwhile (codespace-credential-ops.ts).
-    found.codespace.standingBy
+    found.codespace.accessEndedAt !== null
   )
     throw badCredentials();
   const { expiresAt, codespace } = found;
@@ -1418,6 +1416,7 @@ async function verifyConnector(
     viewer: null,
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
+  const acts = ConnectorOps.actsOf(stands.grant);
   const key = await importSigningKey(context.env.PRINCIPAL_KEYS, {
     iss: "auth",
     ring: "principal",
@@ -1432,7 +1431,12 @@ async function verifyConnector(
         owner: null,
         chain: [],
         token: null,
-        credential: { kind: "connector", app: appLabel(stands.grant) },
+        credential: {
+          kind: "connector",
+          app: appLabel(stands.grant),
+          // Absent when there are none, as every seal was before acts were named.
+          ...(acts.length === 0 ? {} : { acts }),
+        },
         session: null,
         grantVersion: null,
       },
@@ -2816,7 +2820,7 @@ function endCredentials(
  * Whether the credential whose hash is `hash` (Credential.hash: SHA-256, hex) still stands for
  * this account: the account live, and the hash a live token of its own (a personal token or a web
  * session), an agent's session token whose session may still hold one (a retired agent's while its
- * runner stops it: Session.mayHoldToken), or a connector's standing grant. A front asks this on each request it serves from a cached seal (POST /rate/charge), so a
+ * runner stops it: Session.mayHoldToken), a codespace's terminal's, or a connector's standing grant. A front asks this on each request it serves from a cached seal (POST /rate/charge), so a
  * credential revoked or expired stops on its next request, as main's verify did, not when the
  * cached seal ends. Reads only.
  */
@@ -2849,6 +2853,15 @@ function standsByHash(
         now,
       )
     );
+  // A codespace's terminal's (codespace-credential-ops.ts): while its hour lasts and its access stands.
+  const codespace = CodespaceSql.selectToken(context.sql, hash);
+  if (codespace !== undefined)
+    return (
+      !retired &&
+      codespace.expiresAt > now &&
+      codespace.codespace.on !== null &&
+      codespace.codespace.accessEndedAt === null
+    );
   return (
     !retired &&
     ConnectorOps.standing(
@@ -2861,6 +2874,7 @@ function standsByHash(
 }
 
 export {
+  refreshEntity,
   originOf,
   isEnded,
   mintBrowserCode,

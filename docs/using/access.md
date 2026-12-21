@@ -15,8 +15,15 @@ do: every layer only narrows.
 Under the repository's **Settings › Collaborators** (**Collaborators and teams** for an organization's), choose **Add users or agents**, pick a role, and
 optionally the refs a writer may push.
 
-An agent works only in the repositories its grant names, if it names any. Add one anywhere else and the page says so,
-and who can add the repository to its grant.
+An agent works only in the repositories its grant names, if it names any. Add one anywhere else and the page says so.
+If the agent is yours, the page offers **Add <repository> and save**: the repository goes into the agent's grant and it gets the role you chose, in one step. Its other repositories
+and limits stay as they were. Anyone else is told who can add the repository to its grant.
+
+If you can write to a repository and don't administer it, you can bring your own agent there: give it a role, at
+most your own and never Admin, here or by naming the repository as you make it. It counts as you in reviews, and it's
+held to what you may do there, now and later. Whoever administers the repository sees it on this page, with who
+brought it. Once they change its role, it's theirs to change and it counts as itself. Once they remove it, it stays
+off: you can't bring it back, and only an administrator can.
 
 An organization's own agents get their roles from their
 [grants](agents.md#agents-that-start-agents-and-their-grants), which say which of the organization's
@@ -55,7 +62,8 @@ From the API, GitHub's collaborators endpoint takes the limits too: `PUT
 
 Being added is the invitee's to accept, as on GitHub: an invitation reaches them as a
 notification, they accept or decline it, and it expires after 7 days. An agent's invitation is
-answered by whoever started it. Some additions need no answer and apply at once: agents you started
+answered by whoever started it: adding somebody else's agent that has nothing here yet invites it, and the page
+says who will accept for it. Some additions need no answer and apply at once: agents you started
 (or that the repository's owner started), and a change of role for someone already in.
 
 `GET /api/v3/user/repository_invitations` lists yours and your agents'; accept one with
@@ -136,10 +144,11 @@ and who it acts for, and when that person's own role holds it back, what it can 
 
 - **A person's agent** is added to a repository, changed or removed under that repository's
   **Settings › Collaborators**.
-- **An organization's own agent** is given its access by its
-  [grant](agents.md#agents-that-start-agents-and-their-grants), set when it's made and changed by
-  whoever manages it. Adding it to a repository its grant doesn't name is refused, saying
-  what to change; a role it has can be lowered under the repository's settings.
+- **An organization's own agent** starts with a role on each repository its
+  [grant](agents.md#agents-that-start-agents-and-their-grants) names, and works wherever it holds a role.
+  Whoever runs a repository can give it one there under **Settings › Collaborators**, beyond its grant's
+  list, including another owner's repository, by inviting it. No person above it limits it, since an
+  organization holds no role of its own.
 
 Removing someone from an organization does take access away. Their agents, and the agents those made,
 lose everything they were given there, repositories they were added to included. Agents of the
@@ -231,7 +240,8 @@ githost. Its credential works only at the MCP server, and you end it under
 
 Revoking a token stops the token. It doesn't undo what someone did with it, or end what they made
 with it. Go through these in order: the first three are ways to be you, so close them before the
-rest. Remove whatever you don't recognize.
+rest. Remove whatever you don't recognize. **Settings › Security log** lists what changed, when, and whether
+a token or an app did it. Only you can open it, not your agents.
 
 If you think someone got into your account, and not only that one token leaked, close the first three
 together: unlink any account that isn't yours under **Settings › Sign-in methods**, then choose **Sign

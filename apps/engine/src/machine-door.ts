@@ -14,6 +14,8 @@
 // open with nobody using it is nobody in the machine: only what's typed or printed counts.
 
 import * as AgentGithost from "./agent-githost.ts";
+import type { Used } from "./codespace-awake.ts";
+import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 
 /** The door's port in the container (machine_door.rs). */
 const DOOR_PORT = 7703;
@@ -63,6 +65,7 @@ const OPS = new Set([
   "search",
   "ports",
   "watch",
+  "follow",
   "draft",
   "commit",
   "health",
@@ -80,6 +83,7 @@ type MachineOp =
   | "search"
   | "ports"
   | "watch"
+  | "follow"
   | "draft"
   | "commit"
   | "health";
@@ -87,7 +91,8 @@ type MachineOp =
 /**
  * What a page left open asks by itself (what changed lately, to hear of
  * the month's limit; the agent's changes; what's listening; the files' names), and its terminal joined
- * again when a connection drops, and hearing when what it has open changes: that's nobody in it.
+ * again when a connection drops, and hearing when what it has open changes or what an agent is doing:
+ * that's nobody in it.
  */
 const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
   "lately",
@@ -96,6 +101,7 @@ const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
   "names",
   "shell",
   "watch",
+  "follow",
 ]);
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
@@ -122,6 +128,7 @@ function newDoorKey(): string {
 type ShellPipe = (
   door: unknown,
   on: { readonly touch: () => void; readonly ended: () => void },
+  headers?: Headers,
 ) => Response;
 
 /** What a relay uses of the container's port: workers-types' `Fetcher` from `getTcpPort`. */
@@ -141,13 +148,8 @@ const PASSED = [
   "cols",
   "rows",
   "auto",
-  "act",
-  "from",
-  "tab",
-  "saved",
-  "author_name",
-  "author_email",
-  "asked",
+  // Whose work `follow` tells of: the session's id (crates/githostd/src/follow.rs).
+  "session",
   // How `names` and `search` look (crates/githostd/src/find.rs); what for is a header (relay).
   "case",
   "word",
@@ -155,6 +157,13 @@ const PASSED = [
   "include",
   "ignored",
   "page",
+  "act",
+  "from",
+  "tab",
+  "saved",
+  "author_name",
+  "author_email",
+  "asked",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {
@@ -250,16 +259,17 @@ async function relay(
   const url = doorUrl(op, search);
   const headers = new Headers({ [DOOR_HEADER]: key });
   // A read a page makes again because a file it has open changed, and unsaved words sent only because somebody else's
-  // change came into them, say so with `auto=1`.
+  // change came into them, say so with `auto=1`. Nothing searches by itself, whatever it says.
   const byItself =
     ASKED_BY_THE_PAGE.has(op) ||
-    ((request.method === "GET" || op === "draft") &&
+    (op !== "search" &&
+      (request.method === "GET" || op === "draft") &&
       search.get("auto") === "1");
   if (!byItself) visits.touch(now());
   // Whose terminals, unsaved words and saves: githostd shows a person only their own.
   const by = request.headers.get(BY_HEADER);
   if (by !== null) headers.set(BY_HEADER, by);
-  if (op === "shell" || op === "tunnel" || op === "watch") {
+  if (op === "shell" || op === "tunnel" || op === "watch" || op === "follow") {
     headers.set("Upgrade", "websocket");
     const res = await port.fetch(url, { headers });
     const door: unknown = Reflect.get(res, "webSocket");
@@ -316,7 +326,161 @@ async function relay(
   return new Response(body, { status: res.status, headers: out });
 }
 
+/** Where the ports Worker asks for an app: `/port` and then the path and query the browser asked for. */
+const APP = "/port/";
+/** Its grant (lib's port-grant.ts), and whether a person opened the page, which counts as a visit. */
+const GRANT_HEADER = "x-githost-grant";
+const VISIT_HEADER = "x-githost-visit";
+/** The door's names for what it's asked (app_port.rs). */
+const APP_PORT_HEADER = "x-githost-port";
+const APP_TARGET_HEADER = "x-githost-target";
+const APP_ORIGIN_HEADER = "x-githost-app-origin";
+
+/** On an answer that isn't the app's: why (app_port.rs says `none` and `closed`). */
+const SAYS_HEADER = "x-githost-app";
+
+/** A refusal of this object's, told apart from anything the app answers. */
+function appRefusal(error: unknown): Response {
+  const res = toHttpErrorResponse(error);
+  const headers = new Headers(res.headers);
+  headers.set(
+    SAYS_HEADER,
+    res.status === 409 ? "asleep" : res.status === 403 ? "refused" : "failed",
+  );
+  return new Response(res.body, { status: res.status, headers });
+}
+
+/** The path and query of the app that a `/port/…` address asks for. */
+function appTarget(url: URL): string {
+  return url.pathname.slice(APP.length - 1) + url.search;
+}
+
+/**
+ * Carry a browser's request to what listens on `port` in the container, as it came: the door hands it to
+ * the app, and the app's whole answer goes back. Whoever is looking was let in by a grant before here. A
+ * page's own requests and its live connection are nobody doing anything, so only a page somebody opened
+ * counts as a visit; otherwise a tab left open would keep the machine up for good.
+ */
+async function relayApp(
+  door: DoorPort,
+  key: string,
+  port: number,
+  request: Request,
+  visits: Visits,
+  now: () => number,
+  pipe: ShellPipe,
+): Promise<Response> {
+  const headers = new Headers();
+  for (const [name, value] of request.headers)
+    if (!name.startsWith("x-githost-") && name !== "origin")
+      headers.append(name, value);
+  const origin = request.headers.get("origin");
+  // The door refuses any `Origin`, so the app's own goes under another name and is put back there.
+  if (origin !== null) headers.set(APP_ORIGIN_HEADER, origin);
+  headers.set(DOOR_HEADER, key);
+  headers.set(APP_PORT_HEADER, String(port));
+  headers.set(APP_TARGET_HEADER, appTarget(new URL(request.url)));
+  if (request.headers.has(VISIT_HEADER)) {
+    headers.set(VISIT_HEADER, "1");
+    visits.touch(now());
+  }
+  const res = await door.fetch("http://door/port", {
+    method: request.method,
+    headers,
+    redirect: "manual",
+    ...(request.body === null ? {} : { body: request.body }),
+  });
+  if (res.status !== 101) return res;
+  // The subprotocol the app chose: a browser that offered some drops a connection that names none.
+  const chosen = new Headers();
+  const protocol = res.headers.get("sec-websocket-protocol");
+  if (protocol !== null) chosen.set("sec-websocket-protocol", protocol);
+  return pipe(
+    Reflect.get(res, "webSocket"),
+    { touch: () => {}, ended: () => {} },
+    chosen,
+  );
+}
+
+/** The door of a running machine, and its key. */
+interface Door {
+  readonly port: DoorPort;
+  readonly key: string;
+}
+
+/** How long githostd has to come to rest: it waits up to a minute for the jobs under way itself. */
+const REST_MS = 2 * 60_000;
+
+const ask = (door: Door, path: string): Promise<Response> =>
+  door.port.fetch("http://door/machine/" + path, {
+    method: "POST",
+    headers: { [DOOR_HEADER]: door.key },
+    signal: AbortSignal.timeout(REST_MS),
+  });
+
+/**
+ * Have a codespace's githostd come to rest before its disk is saved: it takes no more jobs, puts its agents
+ * to sleep and writes everything out. "busy" when it said it can't yet, and it has gone on working then.
+ * "unanswered" when it isn't there to ask: the disk is saved as it is.
+ */
+async function rest(door: Door): Promise<"rested" | "busy" | "unanswered"> {
+  try {
+    const answer = await ask(door, "rest");
+    await answer.body?.cancel();
+    if (answer.ok) return "rested";
+    return answer.status === 503 ? "busy" : "unanswered";
+  } catch (error) {
+    console.error("machine door: rest", error);
+    return "unanswered";
+  }
+}
+
+/** How long githostd has to say when it was last used: it only reads two clocks. */
+const USED_MS = 10_000;
+
+/** When a codespace was last used, by this clock; undefined when githostd can't be asked. Asking isn't use. */
+async function used(door: Door, now: () => number): Promise<Used | undefined> {
+  try {
+    const answer = await door.port.fetch("http://door/used", {
+      headers: { [DOOR_HEADER]: door.key },
+      signal: AbortSignal.timeout(USED_MS),
+    });
+    if (!answer.ok) {
+      await answer.body?.cancel();
+      return undefined;
+    }
+    const said: unknown = await answer.json();
+    const act: unknown = Reflect.get(Object(said), "acted_secs");
+    const sign: unknown = Reflect.get(Object(said), "stirred_secs");
+    if (typeof act !== "number" || typeof sign !== "number") return undefined;
+    return { actAt: now() - act * 1000, signAt: now() - sign * 1000 };
+  } catch (error) {
+    console.error("machine door: used", error);
+    return undefined;
+  }
+}
+
+/** It isn't stopping after all: githostd takes jobs again. Asked twice, the second changes nothing. */
+async function rise(door: Door): Promise<void> {
+  try {
+    const answer = await ask(door, "rise");
+    await answer.body?.cancel();
+  } catch (error) {
+    console.error("machine door: rise", error);
+  }
+}
+
 export {
+  type Door,
+  rest,
+  rise,
+  used,
+  APP,
+  appRefusal,
+  appTarget,
+  GRANT_HEADER,
+  relayApp,
+  VISIT_HEADER,
   BY_HEADER,
   isFor,
   mayOpenHolding,

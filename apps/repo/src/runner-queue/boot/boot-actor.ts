@@ -20,6 +20,7 @@
 // - await ports.boot: requests run meanwhile; the container may take the job, or another may be
 //   queued. After it, what waits is read afresh.
 import * as Queue from "@githost/lib/queue";
+import type { Cause } from "@githost/lib/causes";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as JobsOps from "../jobs/jobs-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
@@ -75,6 +76,8 @@ async function giveUp(
   now: number,
   /** Its wakes wait: what refused them says when to ask again (limit/limit-ops.ts). */
   wakesWait = false,
+  /** Why, as a key of lib's causes table, where what refused it named one. */
+  cause?: Cause,
 ): Promise<void> {
   console.error(
     JSON.stringify({
@@ -90,6 +93,7 @@ async function giveUp(
       nothingRuns,
       now,
       wakesWait,
+      cause,
     );
     BootSql.settle(context.sql);
     unwant(context);
@@ -136,9 +140,12 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   }
   // What would start a session needs its owner's minutes, asked once a wait (its first ask), and a
   // place among its owner's agents running at once. A stop or a retire is never held up for either.
+  // Read before what follows waits: its githostd asking for work meanwhile clears it, and a stop under way
+  // would then go on though its person's last press was start.
+  const pressed = wanted(context);
   // Nor is a codespace's keep: it's its repository's owner's code going back to them.
   const starts =
-    !keeping(context) && (wanted(context) || !JobsSql.anyQueuedEnd(sql, now));
+    !keeping(context) && (pressed || !JobsSql.anyQueuedEnd(sql, now));
   if (starts && asked.asks === 1) {
     const refused = await context.ports.admitMinutes(ownerId, runnerId);
     if (refused !== null) {
@@ -153,11 +160,12 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     ...user,
     ...(size === null ? {} : { size }),
     ...(image === null ? {} : { image }),
+    ...(pressed ? { pressed } : {}),
   });
   const after = Date.now();
   if (answer.kind === "refused") {
     // The engine refuses only what isn't running (container-life.ts boot).
-    await giveUp(context, answer.error, true, after);
+    await giveUp(context, answer.error, true, after, false, answer.cause);
     return;
   }
   if (answer.kind === "up") await MachineOps.noteAsked(context, after);

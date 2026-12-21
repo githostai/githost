@@ -4,6 +4,8 @@ import migration0001 from "../../../migrations/wake/0001-tables.sql";
 import migration0002 from "../../../migrations/wake/0002-no-mark.sql";
 import migration0003 from "../../../migrations/wake/0003-live-window.sql";
 import migration0004 from "../../../migrations/wake/0004-ended-sessions.sql";
+import migration0005 from "../../../migrations/wake/0005-acks-by-slot.sql";
+import migration0006 from "../../../migrations/wake/0006-lost-wake.sql";
 import type { Migration } from "@githost/lib/migrate";
 
 const wakeMigrations: readonly Migration[] = [
@@ -11,6 +13,8 @@ const wakeMigrations: readonly Migration[] = [
   { aspect: "wake", version: 2, name: "no-mark", sql: migration0002 },
   { aspect: "wake", version: 3, name: "live-window", sql: migration0003 },
   { aspect: "wake", version: 4, name: "ended-sessions", sql: migration0004 },
+  { aspect: "wake", version: 5, name: "acks-by-slot", sql: migration0005 },
+  { aspect: "wake", version: 6, name: "lost-wake", sql: migration0006 },
 ];
 
 type WakeRow = {
@@ -25,10 +29,14 @@ type WakeRow = {
    * auth was told nothing listens any more (wake-ops.ts "gone"). Either way, it's judged at once.
    */
   readonly goneAt: number | null;
+  /** When githost-dead last said a wake was lost, while one waits to be asked again (githost#668). */
+  readonly lostAt: number | null;
+  /** How many wakes it has asked again for lost ones since the agent last listened. */
+  readonly lostTries: number;
 };
 
 const COLUMNS =
-  "took_at AS tookAt, sent_at AS sentAt, tries, said, took_pending AS tookPending, gone_at AS goneAt";
+  "took_at AS tookAt, sent_at AS sentAt, tries, said, took_pending AS tookPending, gone_at AS goneAt, lost_at AS lostAt, lost_tries AS lostTries";
 
 function selectWake(sql: SqlStorage): WakeRow | undefined {
   return sql
@@ -63,7 +71,7 @@ function listened(
     .exec(
       "INSERT INTO wake (id, took_at, sent_at, tries, said, took_pending, gone_at) VALUES (1, ?, NULL, 0, NULL, ?, NULL) " +
         "ON CONFLICT (id) DO UPDATE SET took_at = COALESCE(wake.took_at, excluded.took_at), sent_at = NULL, tries = 0, " +
-        "said = NULL, gone_at = NULL, took_pending = MAX(wake.took_pending, excluded.took_pending) RETURNING id",
+        "said = NULL, gone_at = NULL, lost_at = NULL, lost_tries = 0, took_pending = MAX(wake.took_pending, excluded.took_pending) RETURNING id",
       at,
       owed ? 1 : 0,
     )
@@ -84,7 +92,9 @@ function slept(sql: SqlStorage, again = false): void {
     .exec(
       "INSERT INTO wake (id, took_at, sent_at, tries, said, took_pending, gone_at) VALUES (1, 0, NULL, 0, NULL, 0, 0) " +
         "ON CONFLICT (id) DO UPDATE SET gone_at = 0" +
-        (again ? ", sent_at = NULL, tries = 0" : "") +
+        (again
+          ? ", sent_at = NULL, tries = 0, lost_at = NULL, lost_tries = 0"
+          : "") +
         " RETURNING id",
     )
     .toArray();
@@ -117,21 +127,42 @@ function setTookPending(sql: SqlStorage, pending: boolean): void {
     .toArray();
 }
 
-/** A wake marked said: when, how often, and every cause it has named. */
+/**
+ * A wake marked said: when, how often, and every cause it has named. `lost`: it asks again for one
+ * the queue lost, so that's counted and no longer waits.
+ */
 function sayWake(
   sql: SqlStorage,
   at: number,
   tries: number,
   said: readonly string[],
+  lost = false,
 ): void {
   sql
     .exec(
-      "UPDATE wake SET sent_at = ?, tries = ?, said = ? WHERE id = 1 RETURNING id",
+      "UPDATE wake SET sent_at = ?, tries = ?, said = ?" +
+        (lost ? ", lost_at = NULL, lost_tries = lost_tries + 1" : "") +
+        " WHERE id = 1 RETURNING id",
       at,
       tries,
       JSON.stringify(said),
     )
     .toArray();
+}
+
+/**
+ * githost-dead said a wake was lost (githost#668): kept, while one has been said since the agent
+ * last listened. Whether it was.
+ */
+function setLost(sql: SqlStorage, at: number): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE wake SET lost_at = ? WHERE id = 1 AND sent_at IS NOT NULL RETURNING id",
+        at,
+      )
+      .toArray().length > 0
+  );
 }
 
 /** The wake marked said wasn't sent: the mark goes back, unless a listen or a newer wake replaced it. */
@@ -172,19 +203,17 @@ function setLiveWindow(sql: SqlStorage, gen: number): void {
   );
 }
 
-/** Every ended session still kept, by id: read once into memory (inbox-context.ts `ended`). */
-function selectEnded(sql: SqlStorage): Map<string, number> {
-  return new Map(
-    sql
-      .exec<{ session: string; at: number }>(
-        "SELECT session, at FROM ended_sessions",
-      )
-      .toArray()
-      .map((r) => [r.session, r.at]),
-  );
+/** When the session ended, if it has (one seek); undefined while it hasn't. */
+function selectEnded(sql: SqlStorage, session: string): number | undefined {
+  return sql
+    .exec<{ at: number }>(
+      "SELECT at FROM ended_sessions WHERE session = ?",
+      session,
+    )
+    .toArray()[0]?.at;
 }
 
-/** A session ended at `at` (1 W; nothing when it's known). */
+/** A session ended at `at` (2 W: its row and its index; nothing when it's known). */
 function insertEnded(sql: SqlStorage, session: string, at: number): void {
   sql.exec(
     "INSERT INTO ended_sessions (session, at) VALUES (?, ?) ON CONFLICT (session) DO NOTHING",
@@ -211,20 +240,29 @@ type SessionAck = {
   readonly before: Before;
 };
 
-/** A session acknowledged a slot's ring at `at` (1 W a line: the row replaces that session's last for the slot). */
+/**
+ * A session acknowledged a slot's ring at `at`: the slot's last acknowledgment by a session, replacing
+ * the one before (a row and its index entry a line).
+ */
 function insertAck(sql: SqlStorage, session: string, ack: SessionAck): void {
   sql.exec(
-    "INSERT INTO session_acks (session, key, at, fired, before) VALUES (?, ?, ?, ?, ?) " +
-      "ON CONFLICT (session, key) DO UPDATE SET at = excluded.at, fired = excluded.fired, before = excluded.before",
-    session,
+    "INSERT INTO session_acks (key, session, at, fired, before) VALUES (?, ?, ?, ?, ?) " +
+      "ON CONFLICT (key) DO UPDATE SET session = excluded.session, at = excluded.at, fired = excluded.fired, before = excluded.before",
     ack.key,
+    session,
     ack.at,
     ack.fired,
     JSON.stringify(ack.before),
   );
 }
 
-/** What the session acknowledged at or after `since`, then all its rows go (a seek on the session). */
+/** The most an end puts back: a delivery's worth (inbox-routes.ts DELIVERY_LINES), what a late acknowledgment hears. */
+const PUT_BACK_MOST = 20;
+
+/**
+ * What the session acknowledged at or after `since`, at most PUT_BACK_MOST, by one seek on the
+ * session; those rows go. A slot acknowledged since by another session is that one's, and isn't here.
+ */
 function takeAcks(
   sql: SqlStorage,
   session: string,
@@ -232,18 +270,28 @@ function takeAcks(
 ): SessionAck[] {
   const rows = sql
     .exec<{ key: string; at: number; fired: string; before: string }>(
-      "SELECT key, at, fired, before FROM session_acks WHERE session = ? AND at >= ?",
+      "DELETE FROM session_acks WHERE key IN (SELECT key FROM session_acks INDEXED BY session_acks_session " +
+        "WHERE session = ? AND at >= ? LIMIT ?) RETURNING key, at, fired, before",
       session,
       since,
+      PUT_BACK_MOST,
     )
     .toArray();
-  sql.exec("DELETE FROM session_acks WHERE session = ?", session);
   return rows.map((r) => ({
     key: r.key,
     at: r.at,
     fired: r.fired,
     before: JSON.parse(r.before) as Before,
   }));
+}
+
+/** The slots went (retention): their last acknowledgments go with them. */
+function forgetAcks(sql: SqlStorage, keys: readonly string[]): void {
+  if (keys.length > 0)
+    sql.exec(
+      "DELETE FROM session_acks WHERE key IN (SELECT value FROM json_each(?))",
+      JSON.stringify(keys),
+    );
 }
 
 /** A slot was put back from a session that ended at `endedAt` (1 W). */
@@ -281,13 +329,17 @@ function clearPutBack(sql: SqlStorage, keys: readonly string[]): void {
     );
 }
 
-/**
- * Ended sessions and acknowledgments older than `before` go, as each end is heard (wake-ops.ts ended).
- * Both hold about a day of one agent's sessions: an acknowledgment's rows mostly go with its session's end.
- */
-function pruneSessions(sql: SqlStorage, before: number): void {
-  sql.exec("DELETE FROM ended_sessions WHERE at < ?", before);
-  sql.exec("DELETE FROM session_acks WHERE at < ?", before);
+/** The most ended sessions one end lets go of: ends come about as often as sessions begin. */
+const ENDED_PRUNE = 5;
+
+/** Ended sessions from before `before` go, a few at a time, by when they ended (wake-ops.ts ended). */
+function pruneEnded(sql: SqlStorage, before: number): void {
+  sql.exec(
+    "DELETE FROM ended_sessions WHERE session IN (SELECT session FROM ended_sessions INDEXED BY ended_sessions_at " +
+      "WHERE at < ? LIMIT ?)",
+    before,
+    ENDED_PRUNE,
+  );
 }
 
 export type { Before, SessionAck, WakeRow };
@@ -297,7 +349,8 @@ export {
   insertEnded,
   listenChanges,
   listened,
-  pruneSessions,
+  forgetAcks,
+  pruneEnded,
   putBack,
   selectEnded,
   selectPutBack,
@@ -307,6 +360,7 @@ export {
   selectWake as select,
   setLiveWindow,
   setGone,
+  setLost,
   setTookPending,
   slept,
   unsayGone,

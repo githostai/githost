@@ -23,6 +23,7 @@ const info = {
     providers,
     claimOpen: false,
     machines: true,
+    codespaces: true,
     plans: [
       {
         id: "free",
@@ -422,7 +423,7 @@ const consent = {
     for: null,
     on: "person",
   },
-  body: { request: "signed-request", approve: true },
+  body: { request: "signed-request", approve: true, acts: ["goals"] },
   status: 410,
   answer: {
     message: "This request has expired: start connecting again from the client",

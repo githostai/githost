@@ -344,7 +344,24 @@ function disarm(sql: SqlStorage): void {
   sql.exec("DELETE FROM ci_dispatch_armed WHERE id = 1");
 }
 
+/** The act that set attempt `attempt` of run `runId` going, by its registration; undefined when none is kept. */
+function selectActOf(
+  sql: SqlStorage,
+  runId: number,
+  attempt: number,
+): number | undefined {
+  return sql
+    .exec<{ readonly act: number }>(
+      "SELECT d.act AS act FROM ci_registrations g JOIN ci_dispatches d ON d.dispatch_id = g.dispatch_id " +
+        "WHERE g.run_id = ? AND g.attempt = ?",
+      runId,
+      attempt,
+    )
+    .toArray()[0]?.act;
+}
+
 export {
+  selectActOf,
   isGroupRef,
   selectGroup,
   MAX_ERROR,

@@ -129,18 +129,10 @@ pub struct Claude {
     /// Claude Code's daemon, which starts the background sessions, then starts it without them,
     /// so a session's sandbox can start. Other agents' sessions keep what the container gives.
     pub no_caps: std::sync::atomic::AtomicBool,
-}
-
-/// Whether a process has ambient capabilities, from its status. Not there: no.
-fn has_ambient_caps(pid: i64) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/status"))
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find_map(|l| l.strip_prefix("CapAmb:"))
-                .map(|v| v.trim().trim_start_matches('0').to_string())
-        })
-        .is_some_and(|v| !v.is_empty())
+    /// A person's codespace: every claude command, Claude Code's daemon and so each session there starts
+    /// with no capabilities at all, and can't gain any (caps.rs). An agent's session is walled from its
+    /// person there, and a file's mode keeps nothing from a process that has root's capabilities.
+    pub bare: bool,
 }
 
 /// The last Remote Control link in a session's terminal output, as githost takes one:
@@ -272,40 +264,18 @@ pub fn remote_problem(out: &str) -> Option<&'static str> {
     )
 }
 
-/// A command, its exit code and what it printed, stopped after `timeout`. With `no_caps`, the
-/// child has none of the ambient capabilities a container gives every process: bubblewrap, which Claude Code's sandbox runs commands in, refuses to start with
-/// capabilities it wasn't given as setuid ("Unexpected capabilities but not setuid"), seen on
-/// githost.ai. Cleared, a program that isn't setuid starts with none, and the sandbox works.
+/// A command, its exit code and what it printed, stopped after `timeout`, with no more capabilities than
+/// `caps` allows (caps.rs).
 pub(crate) fn run_as(
     program: &str,
     args: &[String],
     cwd: Option<&std::path::Path>,
     env: &[(String, String)],
     timeout: Duration,
-    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] no_caps: bool,
+    caps: crate::caps::Caps,
 ) -> Res<(i32, String, String)> {
     let mut c = Command::new(program);
-    // Ambient capabilities are Linux's; elsewhere (a developer's macOS) there are none to clear.
-    #[cfg(target_os = "linux")]
-    if no_caps {
-        use std::os::unix::process::CommandExt;
-        // Between fork and exec: only the one async-signal-safe call, whose failure is the child's.
-        unsafe {
-            c.pre_exec(|| {
-                if libc::prctl(
-                    libc::PR_CAP_AMBIENT,
-                    libc::PR_CAP_AMBIENT_CLEAR_ALL,
-                    0,
-                    0,
-                    0,
-                ) != 0
-                {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-    }
+    crate::caps::limit(&mut c, caps);
     c.args(args)
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
@@ -449,12 +419,25 @@ impl Claude {
         a
     }
 
+    /// What a claude command may keep of githostd's capabilities: none in a person's codespace, none of
+    /// the ambient ones once a session runs under Remote Control (`no_caps`), or a session's that does.
+    pub fn caps(&self, remote_control: bool) -> crate::caps::Caps {
+        use crate::caps::Caps;
+        if self.bare {
+            Caps::None
+        } else if remote_control || self.no_caps.load(std::sync::atomic::Ordering::Relaxed) {
+            Caps::NoAmbient
+        } else {
+            Caps::Kept
+        }
+    }
+
     pub fn start(&self, l: &Launch) -> Res<Native> {
         if l.remote_control {
             self.no_caps
                 .store(true, std::sync::atomic::Ordering::Relaxed);
-            self.daemon_without_caps(&l.env)?;
         }
+        self.daemon_without_caps(&l.env, self.caps(l.remote_control))?;
         let before = crate::util::now() * 1000 - 5000;
         let mut args = vec![
             "--bg".to_string(),
@@ -478,7 +461,7 @@ impl Claude {
             Some(&l.workdir),
             &l.env,
             Duration::from_secs(120),
-            l.remote_control,
+            self.caps(l.remote_control),
         )?;
         if code != 0 {
             return Err(format!(
@@ -578,21 +561,22 @@ impl Claude {
         if l.remote_control {
             self.no_caps
                 .store(true, std::sync::atomic::Ordering::Relaxed);
-            self.daemon_without_caps(&l.env)?;
-            if l.prompt.is_empty()
-                && !l.rechosen
-                && !n.id.is_empty()
-                && let Ok((0, _, _)) = run_as(
-                    &self.program,
-                    &["respawn".into(), n.id.clone()],
-                    Some(&l.workdir),
-                    &l.env,
-                    Duration::from_secs(120),
-                    true,
-                )
-            {
-                return Ok(Woke::Itself(n.clone()));
-            }
+        }
+        self.daemon_without_caps(&l.env, self.caps(l.remote_control))?;
+        if l.remote_control
+            && l.prompt.is_empty()
+            && !l.rechosen
+            && !n.id.is_empty()
+            && let Ok((0, _, _)) = run_as(
+                &self.program,
+                &["respawn".into(), n.id.clone()],
+                Some(&l.workdir),
+                &l.env,
+                Duration::from_secs(120),
+                self.caps(true),
+            )
+        {
+            return Ok(Woke::Itself(n.clone()));
         }
         self.stop_the_dead(n, &l.env);
         let mut args = vec!["--resume".to_string(), n.session_id.clone(), "--bg".into()];
@@ -615,7 +599,7 @@ impl Claude {
             Some(&l.workdir),
             &l.env,
             Duration::from_secs(120),
-            l.remote_control,
+            self.caps(l.remote_control),
         )?;
         if code != 0 {
             return Err(format!(
@@ -672,7 +656,7 @@ impl Claude {
     /// or by something of the agent's) gives them to a session whose sandbox then can't start. It's stopped and started again
     /// without them, but only while no session runs under it, since stopping it stops them all:
     /// otherwise the launch fails, saying why.
-    fn daemon_without_caps(&self, env: &[(String, String)]) -> Res<()> {
+    fn daemon_without_caps(&self, env: &[(String, String)], caps: crate::caps::Caps) -> Res<()> {
         let Some(lock) = daemon_lock(env) else {
             return Ok(());
         };
@@ -684,7 +668,7 @@ impl Claude {
         else {
             return Ok(());
         };
-        if !has_ambient_caps(pid) {
+        if !caps.exceeded_by_pid(pid) {
             return Ok(());
         }
         if self.list(env)?.iter().any(Row::alive) {
@@ -701,7 +685,7 @@ impl Claude {
             None,
             env,
             Duration::from_secs(30),
-            true,
+            caps,
         );
         for _ in 0..50 {
             if !crate::sys::alive(pid) {
@@ -722,7 +706,7 @@ impl Claude {
             None,
             env,
             Duration::from_secs(30),
-            self.no_caps.load(std::sync::atomic::Ordering::Relaxed),
+            self.caps(false),
         ) else {
             return None;
         };
@@ -765,7 +749,7 @@ impl Claude {
             None,
             env,
             Duration::from_secs(60),
-            self.no_caps.load(std::sync::atomic::Ordering::Relaxed),
+            self.caps(false),
         )?;
         if code != 0 {
             return Err(format!(
@@ -790,7 +774,7 @@ impl Claude {
             None,
             env,
             Duration::from_secs(60),
-            self.no_caps.load(std::sync::atomic::Ordering::Relaxed),
+            self.caps(false),
         )?;
         if code != 0 {
             return Err(format!(
@@ -1456,7 +1440,7 @@ mod tests {
             remote_problem("Remote Control did not start: \"x\" got no answer."),
             Some("did-not-start")
         );
-        assert!(!has_ambient_caps(i64::from(i32::MAX)));
+        assert!(!crate::caps::Caps::None.exceeded_by_pid(i64::from(i32::MAX)));
     }
 
     /// `claude --bg` exits at once, and what it started may hold its output open for as long as
@@ -1474,7 +1458,7 @@ mod tests {
             None,
             &[("PATH".into(), "/usr/bin:/bin".into())],
             Duration::from_secs(30),
-            false,
+            crate::caps::Caps::Kept,
         )
         .unwrap();
         assert_eq!(code, 0);

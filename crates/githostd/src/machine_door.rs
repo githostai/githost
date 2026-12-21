@@ -51,15 +51,16 @@
 //!   they're found (find.rs). A flag is on when it's `1`.
 //!   What either looks for is in the header `x-githost-find`, percent-encoded: a request's address is kept
 //!   in logs on its way, and people search for a key they pasted by mistake.
-//!
-//! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //! - `GET /changes`: what the agent changed in each clone there, and its commits, since it left the default
 //!   branch (`changes.rs`). `GET /diff?path=<clone>&file=<path in it>`: one file's, as
 //!   `{diff, truncated}`, a unified diff.
 //! - `GET /machine`, `POST /machine/rest`, `POST /machine/rise`: in a person's codespace, what githost asks
 //!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
 //! - `GET /watch`: a WebSocket that tells a page when a file or folder it has open changes (watch.rs).
-//!   Holding it is no use of the machine, and nor is a GET with `auto=1`, which a page sends by itself on news.
+//!   Holding it is no use of the machine, and nor is a GET with `auto=1` (a search aside), which a page sends
+//!   by itself on news.
+//! - `GET /follow?session=`: a WebSocket that tells a page what the agent does as it does it (follow.rs): the
+//!   newest session's, or the one named. Holding it is no use of the machine either.
 //!
 //! `/ls`, `/file`, `/tar`, `/lately`, `/changes` and `/diff` are of the machine's own folder, or with
 //! `as=<session>` of that agent's, as `/shell` has it.
@@ -68,6 +69,11 @@
 //!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
 //!   `{ports: [{port, program, since}]}`, `since` when the program started.
+//! - any method, `/port`: a browser's request for an app in the machine, on the port `x-githost-port` names
+//!   and for the path `x-githost-target` gives (app_port.rs). The app's answer goes back as it came, a
+//!   WebSocket's too, but with nothing of githost's in its head, and its final head saying
+//!   `Connection: close`. The page's own `Origin` comes as `x-githost-app-origin`, since a request with an
+//!   `Origin` is refused here.
 //! - `GET /shell?terminal=&as=&cols=&rows=`: a WebSocket that joins one of this person's terminals
 //!   (terminals.rs), a login shell in the machine's folder.
 //!   `as=<session>`, githost's id for it, is a shell that works as that agent: its folder, its name, its
@@ -87,7 +93,8 @@
 //!     for programs that ask; `{"end":true}`, end the terminal.
 //! - `GET /used`: `{"acted_secs","stirred_secs"}`: how long since a person last clearly did something here, and
 //!   since the last sign of any use. Typing in a terminal or a file, opening a terminal, saving a file and
-//!   connecting over SSH are acts, and so is a read whose request says `asked=1`, since only the page knows that somebody pressed for
+//!   connecting over SSH are acts, and so is a read whose request says `asked=1`, or an app's page githost says
+//!   a person opened (`x-githost-visit: 1` on `/port`), since only the page knows that somebody pressed for
 //!   it. A printed line, any other read and an SSH connection's bytes are signs. An open page is neither, nor
 //!   what it asks by itself (`auto=1`),
 //!   nor a size, nor what a program prints to draw itself again at a new one.
@@ -129,6 +136,16 @@ pub fn key() -> &'static str {
 
 /// Connections the door answers at once (shells included).
 const MAX_OPEN: usize = 256;
+/// Connections taken at once, whatever they turn out to ask.
+#[cfg(unix)]
+const MAX_CONNECTIONS: usize = MAX_OPEN + MAX_APP;
+#[cfg(not(unix))]
+const MAX_CONNECTIONS: usize = MAX_OPEN;
+/// A request's head, at most: an app's cookies and a long address are in it.
+const MAX_HEAD: usize = 64 << 10;
+/// Requests to apps' ports carried at once, beside those: a page can ask for a hundred files together.
+#[cfg(unix)]
+const MAX_APP: usize = 256;
 /// Entries `/ls` lists.
 const MAX_ENTRIES: usize = 2000;
 /// Bytes `/file` reads at once.
@@ -181,6 +198,22 @@ pub trait Machine: Send + Sync {
         let _ = session;
         Err("no agent runs here".into())
     }
+    /// Where the work of the agent's session is seen: `session` as githost names it, or the newest. Err says why
+    /// there's none to follow just now.
+    fn following(&self, session: Option<&str>) -> Result<Following, String> {
+        let _ = session;
+        Err("no agent runs here".into())
+    }
+}
+
+/// An agent's session at work here, as a page follows it (follow.rs).
+pub struct Following {
+    /// The agent's folder.
+    pub folder: PathBuf,
+    /// Claude Code's file of the conversation, once there's one.
+    pub record: Option<PathBuf>,
+    /// What's going on now, as the session's plugin says (`follow::NOW`).
+    pub now: PathBuf,
 }
 
 /// An agent's session at work here, as a terminal shows it.
@@ -229,8 +262,13 @@ pub struct Door {
     key: String,
     machine: Arc<dyn Machine>,
     used: Arc<Mutex<Used>>,
+    /// Files saved through a page lately, and when: a page that follows an agent says those aren't its.
+    saves: Mutex<Vec<(PathBuf, Instant)>>,
     tunnels: AtomicUsize,
     open: AtomicUsize,
+    /// Requests to apps' ports being carried.
+    #[cfg_attr(not(unix), expect(dead_code, reason = "no app's port on Windows"))]
+    apps: AtomicUsize,
     #[cfg(unix)]
     terminals: Arc<crate::terminals::Terminals>,
     searches: find::Searches,
@@ -288,8 +326,10 @@ impl Door {
             key: key.to_string(),
             machine: Arc::new(machine),
             used,
+            saves: Mutex::new(Vec::new()),
             tunnels: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
+            apps: AtomicUsize::new(0),
             #[cfg(unix)]
             terminals: Arc::new(crate::terminals::Terminals::new(move |how| {
                 noted.lock().unwrap_or_else(|e| e.into_inner()).note(how);
@@ -334,6 +374,21 @@ impl Door {
             let _ = lately;
             false
         }
+    }
+
+    fn note_save(&self, path: PathBuf) {
+        let mut saves = self.saves.lock().unwrap_or_else(|e| e.into_inner());
+        saves.retain(|(_, at)| at.elapsed() < Duration::from_secs(5));
+        saves.push((path, Instant::now()));
+    }
+
+    /// Whether a page saved the file at `path` within a second of `at`.
+    fn saved(&self, path: &Path, at: Instant) -> bool {
+        const NEAR: Duration = Duration::from_secs(1);
+        let saves = self.saves.lock().unwrap_or_else(|e| e.into_inner());
+        saves
+            .iter()
+            .any(|(p, s)| p == path && *s + NEAR >= at && at + NEAR >= *s)
     }
 
     /// Whether a person has the agent's session `id` open and typed in it within `lately`.
@@ -392,7 +447,7 @@ pub fn serve(door: Arc<Door>, port: u16) -> std::io::Result<u16> {
     let bound = l.local_addr()?.port();
     std::thread::spawn(move || {
         for mut s in l.incoming().flatten() {
-            if door.open.fetch_add(1, Ordering::SeqCst) >= MAX_OPEN {
+            if door.open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
                 door.open.fetch_sub(1, Ordering::SeqCst);
                 let _ = s.write_all(&plain(503, "too many connections at once; try again"));
                 continue;
@@ -432,15 +487,15 @@ fn linger(mut s: TcpStream) {
 }
 
 /// One request's head.
-struct Head {
-    method: String,
-    path: String,
-    query: Vec<(String, String)>,
-    headers: Vec<(String, String)>,
+pub(crate) struct Head {
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) query: Vec<(String, String)>,
+    pub(crate) headers: Vec<(String, String)>,
 }
 
 impl Head {
-    fn header(&self, name: &str) -> Option<&str> {
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(name))
@@ -474,7 +529,7 @@ fn read_head(r: &mut impl BufRead) -> std::io::Result<Option<Head>> {
             return Ok(None);
         }
         total += n;
-        if total > 16 << 10 {
+        if total > MAX_HEAD {
             return Ok(None);
         }
         let l = l.trim_end_matches(['\r', '\n']).to_string();
@@ -570,19 +625,21 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     match (h.method.as_str(), h.path.as_str()) {
         // What a page left open or githost asks by itself is nobody in it: whether it's up, what changed lately
         // (to hear of the month's limit), the agent's changes, a new port, whether anyone is here, a terminal
-        // joined again, the files' names, to hear of a new file, and hearing of what's open.
+        // joined again, the files' names, to hear of a new file, and hearing of what's open or what an agent does.
         (
             _,
             "/health" | "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/names"
-            | "/watch",
+            | "/watch" | "/follow",
         ) => {}
-        _ if by_itself => {}
-        // Nothing searches by itself.
+        // Nothing searches by itself, whatever it says.
         ("GET", "/search") => door.note(Use::Act),
+        _ if by_itself => {}
         // Unsaved words are all that says somebody is writing here.
         ("PUT", "/file" | "/draft") => door.note(Use::Act),
         // A read somebody asked for and one the page made by itself look the same here, so the page says.
         _ if h.param("asked") == Some("1") => door.note(Use::Act),
+        // What an app's page asks for by itself is a sign; a page githost says a person opened is an act.
+        (_, "/port") if h.header("x-githost-visit") == Some("1") => door.note(Use::Act),
         _ => door.note(Use::Sign),
     }
     if h.path == "/health" {
@@ -593,6 +650,21 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             "acted_secs": door.last_act().elapsed().as_secs(),
             "stirred_secs": door.last_activity().elapsed().as_secs(),
         })));
+    }
+    #[cfg(unix)]
+    if h.path == "/port" {
+        if door.apps.fetch_add(1, Ordering::SeqCst) >= MAX_APP {
+            door.apps.fetch_sub(1, Ordering::SeqCst);
+            return w.write_all(&plain(503, "too many requests at once; try again"));
+        }
+        let carried = crate::app_port::carry(&h, r, w);
+        door.apps.fetch_sub(1, Ordering::SeqCst);
+        return carried;
+    }
+    // Beside those, so a page's many requests never keep a person out of their files and terminals.
+    let apps = door.apps.load(Ordering::SeqCst);
+    if door.open.load(Ordering::SeqCst).saturating_sub(apps) > MAX_OPEN {
+        return w.write_all(&plain(503, "too many connections at once; try again"));
     }
     // githost's containers are Linux: neither a tunnel nor a shell is served anywhere else.
     #[cfg(unix)]
@@ -634,6 +706,11 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             Err((status, why)) => w.write_all(&plain(status, &why)),
         },
         ("PUT", "/file") if h.param("act").is_some() => {
+            // Noted before too: it can be heard of sooner than it's done.
+            door.note_save(folder.join(rel));
+            if let Some(from) = h.param("from") {
+                door.note_save(folder.join(from));
+            }
             let done = match h.param("act") {
                 Some("folder") => make_folder(&folder, rel),
                 Some("move") => move_to(&folder, h.param("from").unwrap_or(""), rel),
@@ -650,6 +727,9 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             let kept = kept_of(door, &h);
             let over = kept.as_ref().and_then(|_| text_of(&folder, rel));
             let r = write_file(&folder, rel, &h, &mut r);
+            if matches!(r, Ok(Saved::Kept(_))) {
+                door.note_save(folder.join(rel));
+            }
             w.write_all(&match r {
                 Ok(Saved::Kept(digest)) => {
                     if let Some(kept) = kept {
@@ -702,6 +782,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             w.write_all(&json_answer(&lately(&folder, within)))
         }
         ("GET", "/watch") => watch(door, &h, r, w),
+        ("GET", "/follow") => follow(door, &h, r, w),
         ("GET", "/changes") => w.write_all(&json_answer(&crate::changes::changes(&folder))),
         ("GET", "/diff") => {
             let file = h.param("file").unwrap_or("");
@@ -758,6 +839,7 @@ fn reason(status: u16) -> &'static str {
         422 => "Unprocessable Content",
         426 => "Upgrade Required",
         500 => "Internal Server Error",
+        502 => "Bad Gateway",
         503 => "Service Unavailable",
         _ => "Error",
     }
@@ -786,8 +868,18 @@ fn plain(status: u16, text: &str) -> Vec<u8> {
     typed(status, refusal_type(status), text)
 }
 
+/// `plain`, with these headers beside its own.
+pub(crate) fn plain_with(status: u16, text: &str, more: &[(&str, &str)]) -> Vec<u8> {
+    typed_with(status, refusal_type(status), text, more)
+}
+
 /// `plain`, a refusal's type said as `why` where its status alone doesn't tell it.
 fn typed(status: u16, why: &str, text: &str) -> Vec<u8> {
+    typed_with(status, why, text, &[])
+}
+
+/// `typed`, with these headers beside its own.
+fn typed_with(status: u16, why: &str, text: &str, more: &[(&str, &str)]) -> Vec<u8> {
     let (kind, body) = if status >= 400 {
         (
             "application/json",
@@ -796,8 +888,9 @@ fn typed(status: u16, why: &str, text: &str) -> Vec<u8> {
     } else {
         ("text/plain; charset=utf-8", format!("{text}\n"))
     };
+    let more: String = more.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
     format!(
-        "HTTP/1.1 {status} {}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {}\r\nContent-Type: {kind}\r\n{more}Cache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         reason(status),
         body.len()
     )
@@ -1588,18 +1681,16 @@ fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Resul
     Ok(Saved::Kept(ours))
 }
 
-/// Tell a page of what it has open, for as long as it stays (watch.rs).
-fn watch(
-    door: &Arc<Door>,
-    h: &Head,
-    mut r: BufReader<TcpStream>,
-    mut w: TcpStream,
-) -> std::io::Result<()> {
+/// A page's WebSocket for news, opened: what's read from it, and what's sent. None when it wasn't one, and has
+/// been told so.
+type News = (BufReader<TcpStream>, Arc<Mutex<TcpStream>>);
+fn news(h: &Head, r: BufReader<TcpStream>, mut w: TcpStream) -> std::io::Result<Option<News>> {
     let upgrade = h
         .header("upgrade")
         .is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
     let Some(key) = h.header("sec-websocket-key").filter(|_| upgrade) else {
-        return w.write_all(&plain(426, "news of what's open comes on a WebSocket"));
+        w.write_all(&plain(426, "this news comes on a WebSocket"))?;
+        return Ok(None);
     };
     w.write_all(
         format!(
@@ -1610,15 +1701,54 @@ fn watch(
     )?;
     r.get_ref().set_read_timeout(None)?;
     w.set_write_timeout(Some(Duration::from_secs(60)))?;
-    let out = Arc::new(Mutex::new(w));
-    let say = |out: &Mutex<TcpStream>, f: &[u8]| {
-        out.lock().unwrap_or_else(|e| e.into_inner()).write_all(f)
+    Ok(Some((r, Arc::new(Mutex::new(w)))))
+}
+
+/// Send a frame to a page. False once it's gone, and then the connection is closed for good.
+fn tell(out: &Mutex<TcpStream>, f: &[u8]) -> bool {
+    let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
+    let sent = o.write_all(f).is_ok();
+    if !sent {
+        let _ = o.shutdown(std::net::Shutdown::Both);
+    }
+    sent
+}
+
+/// Read what a page sends until it leaves. `text` takes its text frames, and answers false to leave it.
+fn heard(
+    r: &mut BufReader<TcpStream>,
+    out: &Mutex<TcpStream>,
+    mut text: impl FnMut(Vec<u8>) -> bool,
+) {
+    while let Ok(f) = read_frame(r) {
+        match f.opcode {
+            1 => {
+                if !text(f.payload) {
+                    break;
+                }
+            }
+            8 => {
+                tell(out, &frame(8, &f.payload[..f.payload.len().min(2)]));
+                break;
+            }
+            9 => {
+                tell(out, &frame(10, &f.payload));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Tell a page of what it has open, for as long as it stays (watch.rs).
+fn watch(door: &Arc<Door>, h: &Head, r: BufReader<TcpStream>, w: TcpStream) -> std::io::Result<()> {
+    let Some((mut r, out)) = news(h, r, w)? else {
+        return Ok(());
     };
     let session = whose(h).map(str::to_owned);
     // What the page names goes to the thread that looks, which ends when this one stops sending.
     let (named, lists) = std::sync::mpsc::channel::<Vec<u8>>();
     let looking = {
-        let (out, door) = (out.clone(), door.clone());
+        let (out, door, session) = (out.clone(), door.clone(), session);
         std::thread::spawn(move || {
             use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
             let mut open = crate::watch::Open::default();
@@ -1635,34 +1765,45 @@ fn watch(
                     continue;
                 };
                 for news in open.look(&folder) {
-                    if say(&out, &frame(1, news.to_string().as_bytes())).is_err() {
-                        let o = out.lock().unwrap_or_else(|e| e.into_inner());
-                        let _ = o.shutdown(std::net::Shutdown::Both);
+                    if !tell(&out, &frame(1, news.to_string().as_bytes())) {
                         return;
                     }
                 }
             }
         })
     };
-    while let Ok(f) = read_frame(&mut r) {
-        match f.opcode {
-            1 => {
-                if named.send(f.payload).is_err() {
-                    break;
-                }
-            }
-            8 => {
-                let _ = say(&out, &frame(8, &f.payload[..f.payload.len().min(2)]));
-                break;
-            }
-            9 => {
-                let _ = say(&out, &frame(10, &f.payload));
-            }
-            _ => {}
-        }
-    }
+    heard(&mut r, &out, |list| named.send(list).is_ok());
     drop(named);
     let _ = looking.join();
+    Ok(())
+}
+
+/// Tell a page what the agent does, for as long as it stays (follow.rs).
+fn follow(
+    door: &Arc<Door>,
+    h: &Head,
+    r: BufReader<TcpStream>,
+    w: TcpStream,
+) -> std::io::Result<()> {
+    let Some((mut r, out)) = news(h, r, w)? else {
+        return Ok(());
+    };
+    let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let telling = {
+        let (door, out, gone) = (door.clone(), out.clone(), gone.clone());
+        let session = h.param("session").map(str::to_string);
+        std::thread::spawn(move || {
+            crate::follow::run(
+                &gone,
+                || door.machine.following(session.as_deref()),
+                |path, at| door.saved(path, at),
+                |news| tell(&out, &frame(1, news.to_string().as_bytes())),
+            );
+        })
+    };
+    heard(&mut r, &out, |_| true);
+    gone.store(true, Ordering::SeqCst);
+    let _ = telling.join();
     Ok(())
 }
 
@@ -2743,6 +2884,9 @@ mod tests {
             before,
             "none of that is somebody here"
         );
+        // Nothing searches by itself, whatever it says.
+        get(port, "/search?auto=1");
+        assert!(door.last_activity() > before);
         get(port, "/file?path=a.txt");
         assert!(door.last_activity() > before);
         s.write_all(&client_frame(8, &1000u16.to_be_bytes()))

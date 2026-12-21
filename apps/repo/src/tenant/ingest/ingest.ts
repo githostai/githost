@@ -5,6 +5,7 @@
 // sender's retention never prunes an event the Tenant hasn't acked.
 
 import type * as Audit from "@githost/lib/audit";
+import type { Cause } from "@githost/lib/causes";
 import type { Excerpt } from "../../events/excerpt.ts";
 import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import type * as Directory from "../directory/directory.ts";
@@ -253,6 +254,10 @@ interface AccountRunEvent extends StreamEventBase {
   readonly session: string | null;
   /** Since when its running session has been between turns, as Listing.Run's `resting`; null otherwise. */
   readonly resting: number | null;
+  /** Why its run isn't working, as Listing.Run's `cause`; null for nothing, or nothing named. */
+  readonly cause: Cause | null;
+  /** With `none`: its newest ended session, as Listing.Run's `last`; null otherwise. */
+  readonly last: string | null;
   /** Whom its live session's rest says it can't go on without (`send`'s asks), by account id; null for nobody. */
   readonly asks: number | null;
   /** Since when it has asked; null with `asks`. */
@@ -511,8 +516,8 @@ interface FeedEvent extends StreamEventBase {
   readonly payload: Readonly<Record<string, unknown>>;
   /** Accounts the event names directly (mentioned, assigned, requested), for notify. */
   readonly involved: readonly number[];
-  /** What the event is about; null from a Repo that didn't send it. */
-  readonly subject: FeedSubject | null;
+  /** What the event is about: every repo event has one. */
+  readonly subject: FeedSubject;
   /** An issue's or a pull request's title at the event; null otherwise. */
   readonly title: string | null;
 }

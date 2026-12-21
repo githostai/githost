@@ -267,6 +267,7 @@ describe("the engine's call for a container", () => {
                 askedAt: 5,
                 online: false,
                 limitedAt,
+                workflowRepos: [],
               },
             }
           : undefined,

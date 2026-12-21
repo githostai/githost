@@ -13,12 +13,16 @@
 //   POST /api/runner/jobs/:id/ack {ok, …}    → {job}
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
-//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?} → {stop, unknown}
+//   POST /api/runner/ci/take {repoId, jobId} → a workflow job its queue handed this computer, whole (ci-take.ts)
+//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, platform?: {os, arch},
+//        workflows?: {refused: string | null}} → {stop, unknown}
 //        a codespace's: {sandbox_refused?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
+//        as githost reads one (lib's devcontainer.ts)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   POST /api/runner/credential              → a codespace's: {token, expires_at (unix s), login}, its person's for its one
-//        repository; or {token: null, why: no-repository | no-access | standing-by | not-allowed, by: login or null}; 503 when it can't be asked
-//   POST /api/runner/keep/:id {clones: [{path, kept: {ref, sha}} | {path, nothing} | {path, elsewhere} | {path, failed}], failed?}
+//        repository; or {token: null, why: no-repository | no-access | not-allowed, by: login or null}; 503 when it can't be asked
+//   POST /api/runner/keep/:id {clones: [{path, repository?|url?, own?, kept: {ref, sha}} | {…, nothing} | {…, failed} | {…, unkept}], failed?}
 //        a codespace's answer to its keep, once its person's access ended → 204 (program#474)
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
@@ -59,6 +63,7 @@
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+import { ciTake } from "./ci-take.ts";
 import { isIdleMinutes } from "@githost/lib/machine-state";
 import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
@@ -77,6 +82,10 @@ import { BodyChanged } from "@githost/lib/body-changed";
 import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
 import { HttpError } from "@githost/lib/http-error";
 import { chargeVerify } from "@githost/lib/shed";
+import {
+  devcontainerStart,
+  isDevcontainerPath,
+} from "@githost/lib/devcontainer";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
 import { notForAgent } from "@githost/lib/secret-names";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
@@ -675,6 +684,9 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       : [],
     // What it runs: a field that isn't a version is dropped, never refused.
     versions: versionsOf(b["versions"]),
+    // What it is, and whether it takes workflow jobs (githost#463): what isn't one is not said, never refused.
+    platform: RunnerQueueClient.platformOf(b["platform"]),
+    workflows: RunnerQueueClient.reportWorkflowsOf(b["workflows"]),
     machine: machineOf(b["machine"]),
     claude_signed_in:
       typeof b["claude_signed_in"] === "boolean"
@@ -794,6 +806,9 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
     // A computer's: whether its socket is open and heard now, and when and how it last left
     // ("shutdown" or "failed"; docs/contributing/runners.md). A container's online is false: it takes over HTTP.
     online: v.online,
+    // The repositories whose `self-hosted` workflow jobs it takes, as `owner/name` when they were
+    // offered: githost-runner lists them in its terminal as it starts (githost#463).
+    workflow_repos: v.workflowRepos.map((r) => r.fullName),
     left_at: v.runner.leftAt,
     left_how: v.runner.leftHow,
     // A container's one agent, or a codespace's time, for the engine, which ends the container (its container-life.ts).
@@ -1037,8 +1052,26 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
   return answer({
     stop: out.stop,
     unknown: out.unknown,
+    // Workflow jobs of repositories the computer was taken back from (githost#463).
+    ...(out.stop_workflows === undefined
+      ? {}
+      : { stop_workflows: out.stop_workflows }),
     ...(out.standing_by === undefined ? {} : { standing_by: out.standing_by }),
   });
+}
+
+/**
+ * POST /api/runner/devcontainer: the file as it is in a codespace's folder, for a setup run again after somebody
+ * changed it there. Only read: nothing is kept, and what it says to run is the machine's to run.
+ */
+async function devcontainer(call: ProtocolCall): Promise<Response> {
+  const { path, text } = await bodyOf(call.request);
+  if (typeof path !== "string" || !isDevcontainerPath(path))
+    throw refuse(400, "path: where Codespaces looks for a devcontainer.json");
+  if (typeof text !== "string") throw refuse(400, "text: the file's text");
+  // No commit: it may never have been committed.
+  const read = await devcontainerStart(path, "", text);
+  return answer({ devcontainer: read.devcontainer });
 }
 
 /** POST /api/runner/ended: the engine's word that a container is gone, on its claim and nothing else. */
@@ -1422,6 +1455,10 @@ async function dispatch(
     return await credential(call, who);
   if (parts.length === 2 && p0 === "keep" && p1 !== undefined)
     return await kept(call, who, p1);
+  if (parts.length === 1 && p0 === "devcontainer")
+    return await devcontainer(call);
+  if (parts.length === 2 && p0 === "ci" && p1 === "take")
+    return await ciTake(call, who);
   throw refuse(404, "Not Found");
 }
 
