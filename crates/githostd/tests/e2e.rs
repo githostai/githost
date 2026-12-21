@@ -385,11 +385,9 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     );
     assert!(seen.contains("\nAI_AGENT=\n"), "{seen}");
     // Its `gh` never signs in with a token that only came with the daemon's shell.
-    assert!(seen.contains("\nGH_TOKEN=\n"), "{seen}");
-    assert!(
-        seen.contains("\nGITHUB_TOKEN=in-their-settings\n"),
-        "{seen}"
-    );
+    let line = |l: &str| seen.lines().any(|x| x == l);
+    assert!(line("GH_TOKEN="), "{seen}");
+    assert!(line("GITHUB_TOKEN=in-their-settings"), "{seen}");
     assert!(seen.contains("\nPROGRAM_BROWSER=\n"), "{seen}");
     assert!(
         !settings.to_string().contains("tok-"),
