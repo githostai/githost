@@ -43,8 +43,7 @@ function issueRow(
 ): IssuesSql.IssueRow {
   const { sql } = access.context;
   const row = IssuesSql.selectRow(sql, number);
-  if (row === undefined)
-    return IssuesOps.notFound("issue " + String(number) + " not found");
+  if (row === undefined) return IssuesOps.missing(sql, number);
   if (row.isPull !== 0)
     invalid(
       "#" + String(number) + " is a pull request, which can't be a " + role,
@@ -396,8 +395,7 @@ function endRow(
   role: "parent" | "sub-issue",
 ): IssuesSql.IssueRow {
   const row = IssuesSql.selectRow(access.context.sql, number);
-  if (row === undefined)
-    return IssuesOps.notFound("issue " + String(number) + " not found");
+  if (row === undefined) return IssuesOps.missing(access.context.sql, number);
   if (row.isPull !== 0)
     invalid(
       "#" + String(number) + " is a pull request, which can't be a " + role,
