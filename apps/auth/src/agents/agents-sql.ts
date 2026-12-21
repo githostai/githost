@@ -116,7 +116,7 @@ function selectOwned(sql: SqlStorage, accountId: number): Owned | undefined {
   return row === undefined ? undefined : fromOwnedRow(row);
 }
 
-/** What the attempt that may have constructed a half-made agent asked for; null: not known, or made. */
+/** What the attempt that made it asked for, or may have, while it's half made; null: not known. */
 const selectAsking = (sql: SqlStorage, accountId: number): string | null =>
   sql
     .exec<{ asking: string | null }>(

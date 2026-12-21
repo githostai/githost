@@ -2,6 +2,7 @@
 // runners, what they used, and what they said. A session's job queue is its runner's RunnerQueue,
 // in repo; its record is here, at the agent.
 
+import type * as Audit from "@githost/lib/audit";
 import * as Started from "./started.ts";
 import {
   remoteControlLinkOf,
@@ -127,6 +128,18 @@ interface SessionAssignmentCause {
   /** It's a pull request. Absent: an issue. */
   readonly pull?: true;
   readonly by: { readonly accountId: number; readonly login: string };
+}
+
+/** POST /session/program: a program's lead started for the person who pressed Start (proposal-steps.ts). */
+interface SessionProgramStart {
+  /** The start's id: asked again, it answers the session it began. */
+  readonly id: string;
+  /** The person's login, for who the session says started it. */
+  readonly login: string;
+  readonly goal: SessionGoal;
+  readonly message: string;
+  readonly role: NonNullable<SessionStartBody["role"]>;
+  readonly cause: Audit.Cause;
 }
 
 /**
@@ -1746,6 +1759,7 @@ export type {
   SessionModCause as ModCause,
   SessionAssignmentCause as AssignmentCause,
   SessionModStart as ModStart,
+  SessionProgramStart as ProgramStart,
   SessionGuide as Guide,
   SessionStopped as Stopped,
   SessionView as View,

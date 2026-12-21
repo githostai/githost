@@ -1,15 +1,14 @@
 ---
 // Start a program (githost/program#191): what somebody wants made, in their words, and one press that makes the
 // repository, its files, and a lead with its budget, and starts it. Everything but the words has an answer already, and
-// the page says exactly what the press will make before it's pressed. The steps and what a second press
-// does are lib/account/start-program.ts; what the page reads and refuses is start-program-page.ts.
+// the page says exactly what the press will make before it's pressed. What the page reads and refuses is
+// lib/account/start-program-page.ts; what the press makes, auth does (apps/auth/src/proposal/proposal-steps.ts).
 import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
 import Icon from "../../components/Icon.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import WhereFields from "../../components/agents/WhereFields.astro";
 import Layout from "../../layouts/Layout.astro";
-import { PROGRAM_ROLES } from "../../lib/account/program-roles";
 import { programPage, shownOf, type RefusedAt } from "../../lib/account/start-program-page";
 import { amountWords, claudeKeyPath, dollars, secretPath } from "../../lib/account/start";
 import { AGENTS_FILE, startProgramPath } from "../../lib/start-program";
@@ -20,9 +19,9 @@ if (!me) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.
 if (me.kind !== "user" || services.viewerId === null) return Astro.rewrite("/404");
 
 const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
-const read = await programPage(services, { id: services.viewerId, login: me.name }, Astro.url, form, PROGRAM_ROLES);
+const read = await programPage(services, { id: services.viewerId, login: me.name }, Astro.url, form);
 if (read === null) return Astro.rewrite("/404");
-if ("redirect" in read) return Astro.redirect(read.redirect, read.status);
+if ("redirect" in read) return Astro.redirect(read.redirect, 303);
 const p = read;
 Astro.response.status = p.status;
 

@@ -6,6 +6,7 @@
 // This file holds the aspect's entity types, the wire types of its routes (the contract its callers
 // code against) and the Domain's Context.
 
+import type * as Audit from "@githost/lib/audit";
 import type * as Agents from "../agents/agents.ts";
 import type { Reads } from "@githost/directory/d1";
 import type {
@@ -221,6 +222,8 @@ interface AccountContextAccess {
    * change judges with an answer of its own.
    */
   readonly asked?: Map<string, Promise<unknown>>;
+  /** The press a program's start follows from, where that start is the caller: what it changes joins that act. */
+  readonly press?: Audit.Cause | undefined;
 }
 
 /** GET /site-admin: whether this account is a site administrator (auth's own check). */

@@ -889,7 +889,7 @@ async function runnerRoutes(
         holder: { agentId: 2 ** 40 + 1, until: Date.now() + 5 * 60_000 },
       }),
     );
-  // A start pressed whose hold another request has taken by the time the first thing it made is written down.
+  // A start pressed: kept, with its steps still to run.
   if (method === "PUT" && /^\/proposals\/[0-9a-f]{32}\/plan$/.test(path)) {
     const sent: unknown = await request.json();
     const plan: unknown =
@@ -898,28 +898,21 @@ async function runnerRoutes(
         : null;
     return json(
       JSON.stringify({
-        hold: "held",
-        proposal: {
-          ...(typeof plan === "object" ? plan : {}),
-          id: path.split("/")[2],
-          client: null,
-          version: 1,
-          createdAt: Date.now(),
-          expiresAt: Date.now() + 86_400_000,
-          plan,
-          pressedAt: Date.now(),
-          made: {},
-          doneAt: null,
-          state: "starting",
-        },
+        ...(typeof plan === "object" ? plan : {}),
+        id: path.split("/")[2],
+        client: null,
+        version: 1,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 86_400_000,
+        plan,
+        pressedAt: Date.now(),
+        made: {},
+        stopped: null,
+        doneAt: null,
+        state: "starting",
       }),
     );
   }
-  if (method === "POST" && /^\/proposals\/[0-9a-f]{32}\/made$/.test(path))
-    return json(
-      JSON.stringify({ type: "not-held", message: "Another request has it" }),
-      409,
-    );
   // Runners asks whether this instance runs containers, and the start form whether the agent could run in
   // one: it does, and no Claude credential is kept.
   if (method === "GET" && path === "/claude")

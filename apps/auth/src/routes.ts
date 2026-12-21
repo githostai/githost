@@ -1459,21 +1459,23 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "proposal",
     method: "PUT",
     path: "/proposals/:id/plan",
-    accepts: [principal],
+    accepts: [principal, service(["mcp"], "proposal")],
     subrequests: 0,
-    rows: { read: 70, written: 10 },
+    rows: { read: 80, written: 12 },
     summary:
-      "{plan, version}: the press, and pressing again. The person themselves (signed in, their full-access token, a browser it opened, or an app they connected), never a fine-grained token or an agent. The first freezes the plan; a later one changes only what isn't made yet. {proposal, hold}: `hold` for the one request that takes the steps, null while another does or once it's done.",
+      "{plan, version}: the press, and pressing again. The person themselves (signed in, their full-access token, a browser it opened, or an app they connected), never a fine-grained token or an agent. The first freezes the plan; a later one, once it `stopped`, changes only what isn't made yet. The proposal, `starting`: its steps go on from the person's own queue (proposal/step), whoever is still looking, until it's `started`, or `stopped` with why.",
   },
   {
     aspect: "proposal",
     method: "POST",
-    path: "/proposals/:id/made",
-    accepts: [principal],
-    subrequests: 0,
-    rows: { read: 10, written: 4 },
+    path: "/proposals/lead",
+    accepts: [service(["auth"], "program")],
+    // Whether they own the organization (1), its team names (1), a block of ids (1), the agent (1), the
+    // directory's index (1) and its maker's record of it (1).
+    subrequests: 8,
     summary:
-      "{hold, made, end}: what the request with the hold just made, each thing once, and whether the start is done or stopped partway. The person themselves (signed in, their full-access token, or a browser it opened).",
+      "A program's start, for the person who pressed it, at its repository's owner: the lead {name, budget, repoId, place, since, cause}, made as they would by hand (themselves, or an owner of the organization), to write in that one repository, and where it runs chosen. One made `since` by the same person, asked for with the same role and budget, is answered again. {agentId}; its entries join `cause`, the press.",
+    rows: { read: 45, written: 25 },
   },
   {
     aspect: "runner",
@@ -1966,6 +1968,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/program",
+    accepts: [service(["auth"], "program")],
+    // Whether they own its organization (1), the budget above it (≤ 7), the goal's repository's keeping (2),
+    // the owner's runner pick (1) and the runner's queue (1).
+    subrequests: 12,
+    rows: { read: 180, written: 50 },
+    summary:
+      "A program's start (proposal/step), for the person who pressed it: its lead's first session, {id, login, goal, message, role, cause}, as they could start it by hand. Kept by the start's id, so asked again it answers the same session: {session}. Its role's guide is read from the session's own queue.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/assign",
     accepts: [service(["auth"], "assign-start")],
     // Whether the organization's people may (1), the assigner's grant (1), the budget above it (≤ 7),
@@ -2367,11 +2381,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "budget",
     method: "GET",
     path: "/budget",
-    accepts: [
-      principal,
-      service(FRONTS, "budget"),
-      service(["auth"], "budget"),
-    ],
+    accepts: [principal, service(FRONTS, "budget")],
     subrequests: 2,
     summary:
       "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530).",

@@ -87,7 +87,7 @@ githost looks for its own tokens in everything a write would store, whether it's
 - **What's reported is a hash and a place, never the text** (`crates/engine/src/leaked.rs`). Auth keeps tokens by the same hash, so it's enough to end one. Never print, store or return the text, in an error or anywhere else.
 - **If ending it can't be queued, a push that was let through is refused after all.** Otherwise a working token would sit in a readable commit with nothing left to remember it.
 - **A write that holds more than `MAX_LEAKS` is refused whatever was allowed,** because a token that isn't named can't be ended.
-- **In a transcript, every token is written over before it's stored** (`apps/auth/src/transcript/transcript-leaks.ts`). The agent's own, and those of the people it answers to, go on working, since whoever reads the transcript already answers for the agent. Anyone else's is ended, and its holder is told. A token split across two appends is ended whoever's it is, because its first half is already stored.
+- **In a transcript, every token is written over before it's stored** (`apps/auth/src/transcript/transcript-leaks.ts`). The agent's own, and those of the people it answers to, go on working, since whoever reads the transcript already answers for the agent. Anyone else's is ended, and its holder is told. A line cut across two appends, as only one over 4 MiB is, is stored as spaces, so no part of a token ever is; one split there isn't found, and so isn't ended.
 
 Test a change with a live token: it should work before the write, and answer 401 after.
 

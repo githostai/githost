@@ -2,7 +2,7 @@
 // (vitest.config.ts binds them under repo's binding names). A fake answers a construction as its
 // contract does (201, then 409 `constructed`) and keeps every request it was sent, in order, for
 // the test to read (sentTo). It decides nothing else: what repo does with a request is repo's suite.
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import type { Env } from "../../src/cloudflare.ts";
 
 export { AccountDomain } from "../../src/account/account-domain.ts";
@@ -20,6 +20,19 @@ interface Sent {
   /** A file's digest (RFC 9530), when a machine call carries one. */
   readonly digest?: string;
 }
+
+/** An answer a test gives one request. */
+interface Answer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+/** What repo answers a start's steps, unless a test says otherwise. */
+const MAKING: Readonly<Record<string, Answer>> = {
+  "POST /repos": { status: 201, body: { repoId: 7 } },
+  "POST /commits": { status: 201, body: { commit: "c".repeat(40) } },
+  "POST /issues": { status: 201, body: { number: 1 } },
+};
 
 class FakeRepoDomainBase extends DurableObject<Env> {
   override async fetch(request: Request): Promise<Response> {
@@ -45,6 +58,38 @@ class FakeRepoDomainBase extends DurableObject<Env> {
     };
     const before = (await this.ctx.storage.get<Sent[]>("sent")) ?? [];
     await this.ctx.storage.put("sent", [...before, sent]);
+    // What a program's start makes (proposal-steps.ts). A test may queue what one is answered instead
+    // (`answers:METHOD /path`, in order).
+    const making = MAKING[request.method + " " + url.pathname];
+    const asked = "answers:" + request.method + " " + url.pathname;
+    const [answer, ...rest] =
+      (await this.ctx.storage.get<readonly Answer[]>(asked)) ?? [];
+    if (answer !== undefined) {
+      await this.ctx.storage.put(asked, rest);
+      return Response.json(answer.body, { status: answer.status });
+    }
+    // An agent's role on a repository (PUT /reach/access/:repo/:agent), down once when a test says
+    // (`accessDown`).
+    if (request.method === "PUT" && url.pathname.startsWith("/reach/access/")) {
+      if ((await this.ctx.storage.get<boolean>("accessDown")) === true) {
+        await this.ctx.storage.delete("accessDown");
+        return Response.json(
+          { type: "unavailable", message: "The Tenant is down" },
+          { status: 503 },
+        );
+      }
+      // Or refused, once (`accessRefused`), as where the repository has gone.
+      if ((await this.ctx.storage.get<boolean>("accessRefused")) === true) {
+        await this.ctx.storage.delete("accessRefused");
+        return Response.json(
+          { type: "not-found", message: "Not Found" },
+          { status: 404 },
+        );
+      }
+      return Response.json(sent.body);
+    }
+    if (making !== undefined)
+      return Response.json(making.body, { status: making.status });
     if (request.method === "POST" && url.pathname === "/") {
       if ((await this.ctx.storage.get<boolean>("constructed")) === true)
         return Response.json(
@@ -708,8 +753,16 @@ class FakeKeysDomain extends FakeRepoDomainBase {
   }
 }
 
-export type { Sent };
+/** RepoService, kept by the fake RepoDomain named "service". */
+class FakeRepoService extends WorkerEntrypoint<Env> {
+  override async fetch(request: Request): Promise<Response> {
+    return await this.env.RepoDomain.getByName("service").fetch(request);
+  }
+}
+
+export type { Answer, Sent };
 export {
+  FakeRepoService,
   FakeInboxDomain,
   FakeKeysDomain,
   FakeRepoDomain,

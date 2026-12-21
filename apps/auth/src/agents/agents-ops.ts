@@ -1142,6 +1142,28 @@ function withToken(made: Made, left: Agents.NamedView): Agents.Created {
   };
 }
 
+/** What a creation asked for, as it's kept with the agent (AgentsSql.setAsking). */
+const askingOf = (
+  body: Pick<
+    Agents.CreateBody,
+    "given" | "mayStart" | "models" | "effort" | "budget"
+  >,
+): string =>
+  JSON.stringify([
+    body.given,
+    body.mayStart,
+    body.models,
+    body.effort,
+    body.budget,
+  ]);
+
+/** Whether agent `accountId` of this owner's was made with exactly what `body` asks (1 R). */
+const madeWith = (
+  context: Account.Context,
+  accountId: number,
+  body: Parameters<typeof askingOf>[0],
+): boolean => AgentsSql.selectAsking(context.sql, accountId) === askingOf(body);
+
 /**
  * What a new agent's home is told it's given. An agent's gets what was asked, held there to what its maker has,
  * and everything its maker has where nothing was. An organization's, by a person, what they gave. A person's own
@@ -1457,13 +1479,7 @@ async function makeOwned(
   }
   // What this attempt makes it with, kept until it's known to be what made it: one an earlier attempt left
   // constructed otherwise is never finished as this one's.
-  const asking = JSON.stringify([
-    body.given,
-    body.mayStart,
-    body.models,
-    body.effort,
-    body.budget,
-  ]);
+  const asking = askingOf(body);
   const asked = AgentsSql.selectAsking(context.sql, held.accountId);
   if (inserted || asked !== asking)
     AgentsSql.setAsking(context.sql, held.accountId, inserted ? asking : null);
@@ -2276,6 +2292,8 @@ export {
   ACCEPTANCE_ORG_ID,
   createAcceptanceAgent,
   createAgent,
+  makeOwned,
+  madeWith,
   makeByAdmin,
   parseAdminCreateBody,
   makePlaceholder,

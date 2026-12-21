@@ -1,14 +1,9 @@
-// Starting a program from one page (lib/start-program.ts, lib/account/this-start.ts): the names it suggests, the
-// words it writes, and when a press after a lost answer may take what holds a name as its own.
+// Starting a program from one page (lib/start-program.ts, auth's proposal-words.ts): the names it suggests, and the
+// words it writes.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
+import { agentsFile, firstMessage } from "@githost/auth/proposal-words";
 import {
-  leadIsThisStart,
-  repositoryIsThisStart,
-} from "../src/lib/account/this-start.ts";
-import {
-  agentsFile,
-  firstMessage,
   nameFrom,
   repoNameWrong,
   titleFrom,
@@ -102,39 +97,4 @@ void test("what the lead understood is its newest under that heading, else its f
     understoodAt([first, you("Nesting ones"), first, lead("Yes.")]),
     2,
   );
-});
-
-const SINCE = 1_000;
-
-void test("a repository is this start's only if it's new, empty and as visible as the page said", () => {
-  const held = {
-    empty: true,
-    repo: { createdAt: SINCE, visibility: "private" },
-  };
-  ok(repositoryIsThisStart(held, "private", SINCE));
-  ok(!repositoryIsThisStart(held, "public", SINCE));
-  ok(!repositoryIsThisStart(held, "private", SINCE + 1));
-  ok(!repositoryIsThisStart({ ...held, empty: false }, "private", SINCE));
-});
-
-void test("a lead is this start's only if it's new, theirs, has exactly this budget, starts agents on anything, and never ran", () => {
-  const start = { since: SINCE, makerId: 7, budget: 20_000_000 };
-  const held = {
-    createdAt: SINCE,
-    creatorId: 7,
-    limited: false,
-    budget: 20_000_000,
-    sessions: 0,
-  };
-  ok(leadIsThisStart(held, start));
-  for (const other of [
-    { createdAt: SINCE - 1 },
-    { creatorId: 8 },
-    { creatorId: null },
-    { limited: true },
-    { budget: null },
-    { budget: 21_000_000 },
-    { sessions: 1 },
-  ])
-    ok(!leadIsThisStart({ ...held, ...other }, start), JSON.stringify(other));
 });

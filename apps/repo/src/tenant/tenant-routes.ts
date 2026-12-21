@@ -851,13 +851,16 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "PUT",
     path: "/reach/access/:repoId/:accountId",
-    // mcp's set_access: an agent gives or takes what one below it may do.
-    accepts: [principal, service(["mcp"], "access")],
-    // The directory twice: an agent's home, and its path where this Tenant doesn't hold its tree; then
-    // its home, for its grant.
-    subrequests: 3 + TOLD_AT_ONCE,
+    // mcp's set_access: an agent gives or takes what one below it may do. auth's: a program's start gives its lead write.
+    accepts: [
+      principal,
+      service(["mcp"], "access"),
+      service(["auth"], "program"),
+    ],
+    // The directory twice: an agent's home, and its path where this Tenant doesn't hold its tree.
+    subrequests: 2 + TOLD_AT_ONCE,
     summary:
-      "A direct grant (a repository admin): an agent, an org member, an agent below the caller's own, at most at the caller's own role (githost#734), or a change to a person's grant; a person new to it is invited instead (422). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: never admin, on a repository it names, for the organization's own agent whose grant fits inside it and who isn't an admin there.",
+      "A direct grant (a repository admin): an agent, an org member, an agent below the caller's own, at most at the caller's own role (githost#734), or a change to a person's grant; a person new to it is invited instead (422). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: never admin, on a repository it names, for the organization's own agent that reaches nothing past it and who isn't an admin there. Or a program's start, for its person, who owns this account or organization: write, for its own agent alone, `cause` the press.",
     // Measured 50 read and 18 written giving an organization's agent a repository, 56 and 19 changing a
     // person's grant, at 5 and 120 of everything; the system suites' costliest was 55 and 33 whole
     // (2026-12-19): an agent's role is judged on its makers and its person, and kept with its path.

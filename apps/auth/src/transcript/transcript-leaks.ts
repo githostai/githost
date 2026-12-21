@@ -1,25 +1,26 @@
-// githost's credentials, and other services' keys, in a transcript append (docs/contributing/secrets.md),
-// scanned at the agent's own object before the bytes are stored, which is the only way a session's
-// text reaches a reader. The append is scanned with the last LEAK_TAIL bytes stored before it, so a
-// credential split across two appends is still found.
+// What's stored of a transcript append: the conversation in it, as the session page shows it, and nothing
+// else its sender's file holds (@githost/lib/conversation), without githost's credentials or other
+// services' keys (docs/contributing/secrets.md). Done at the agent's own object before the bytes are
+// stored, which is the only way a session's text reaches a reader.
 //
-// - Every match's secret is written over with `*`, byte for byte, so offsets hold.
+// - A line keeps its length, spaces filling what was taken out, so offsets hold.
+// - A line cut across two appends, as only one longer than an append is, keeps nothing in either. So no
+//   part of a credential is ever stored.
+// - Every credential's secret is written over with `*`, byte for byte.
 // - A credential of the agent or of an account in its chain (its person, its organization chain) is
 //   redacted and nothing more: everyone who can read the transcript already answers for the agent,
 //   and an agent that prints its environment doesn't lose its session mid-turn.
 // - Anyone else's is ended at their account: one call each for at most MAX_REVOKE_NOW accounts, then
 //   a transcript/leaked message each, on this object's queue.
-// - A credential split across appends has its first half stored already, unredacted, so it's ended
-//   whoever's it is: the agent's own here, at no call.
 //
-// Another service's key is written over the same way, whoever's it is, and nothing more: githost can't end
-// it. One split across two appends has its first part stored already, and the rest is written over.
+// Another service's key is written over the same way, whoever's it is, and nothing more: githost can't end it.
 //
 // Nothing is logged of a credential but its account and where it was: never its text or its hash.
 import { credentialHash } from "@githost/lib/claims-cache";
+import { keepConversation } from "@githost/lib/conversation";
 import { HttpError } from "@githost/lib/http-error";
-import { findLeaks, LEAK_TAIL, redact, type Leak } from "@githost/lib/leaked";
-import { findOutside, LONGEST } from "@githost/lib/outside-tokens";
+import { findLeaks, redact, type Leak } from "@githost/lib/leaked";
+import { findOutside } from "@githost/lib/outside-tokens";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
@@ -27,12 +28,10 @@ import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
 import * as LeakedOps from "../credential/leaked-ops.ts";
 import { signService } from "../sign.ts";
-import * as StreamOps from "../stream/stream-ops.ts";
 import type * as Transcript from "./transcript.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
 
-/** What's kept of a transcript's end for the next append's scan: a byte short of the longest credential. */
-const TAIL = Math.max(LEAK_TAIL, LONGEST - 1);
+const LINE_END = 0x0a;
 
 /** Most other accounts one append calls: the rest are queued, a message each. */
 const MAX_REVOKE_NOW = 4;
@@ -43,52 +42,36 @@ interface TranscriptLeakedMessage {
   readonly accountId: number;
   readonly hashes: readonly string[];
   readonly where: string;
-  /** For a computer's key, which isn't ended: whether a piece of it was kept. */
-  readonly kept?: boolean;
 }
 
-/** An append's bytes as they're to be stored, and the tail to keep once it's recorded. */
+/** An append's bytes as they're to be stored, and their last, which says whether the next begins inside a line. */
 interface Scanned {
   readonly stored: Uint8Array;
   readonly tail: Uint8Array;
 }
 
 /**
- * Scan `bytes`, appended at `start`, with the stored bytes before it: what to store (redacted), and
- * the tail to keep. githost's credentials outside the agent's chain are ended (answerLeaks).
+ * What to store of `bytes`, appended at `start`, at the same length: the conversation in them, with every
+ * key written over. githost's credentials outside the agent's chain are ended (answerLeaks).
  */
 async function scanAppend(
   access: Account.ContextAccess,
   ref: Transcript.Ref,
   start: number,
   bytes: Uint8Array,
-  now: number,
 ): Promise<Scanned> {
   const { context } = access;
-  const before = TranscriptSql.selectTail(context.sql, ref, start);
-  const joined = new Uint8Array(before.length + bytes.length);
-  joined.set(before);
-  joined.set(bytes, before.length);
-  // What lies wholly in the tail was the last append's to find.
-  const found = findLeaks(joined, Number.POSITIVE_INFINITY).leaks.filter(
-    (l) => l.end > before.length,
-  );
-  const outside = findOutside(joined).filter((k) => k.end > before.length);
-  if (found.length === 0 && outside.length === 0)
-    return { stored: bytes, tail: tailOf(joined) };
+  const before = TranscriptSql.selectTail(context.sql, ref, start).at(-1);
+  const found = findLeaks(bytes, Number.POSITIVE_INFINITY).leaks;
   if (found.length > 0)
     await answerLeaks(
       context,
       access.rid,
-      {
-        session: ref.session,
-        offset: start - before.length,
-        stored: before.length,
-      },
+      { session: ref.session, offset: start },
       found,
-      now,
     );
-  const redacted = redact(joined, found).slice();
+  const redacted = redact(bytes, found).slice();
+  const outside = findOutside(bytes);
   for (const k of outside) redacted.fill(0x2a, k.start, k.end);
   if (outside.length > 0)
     console.log(
@@ -99,52 +82,40 @@ async function scanAppend(
         types: [...new Set(outside.map((k) => k.type))],
       }),
     );
-  return {
-    stored: redacted.slice(before.length),
-    tail: tailOf(redacted),
-  };
+  const stored = keepConversation(
+    redacted,
+    before !== undefined && before !== LINE_END,
+  );
+  return { stored, tail: stored.slice(-1) };
 }
 
 /**
  * What's done with the credentials an append's scan found (the policy above); the caller writes
- * `*` over every one's secret.
- * `found` are offsets into what was scanned, whose byte 0 is the transcript's `offset` and whose
- * first `stored` bytes were stored before (a tail): a credential starting there is split. The agent's
- * chain's, whole, are only logged; the agent's own split ones are ended here (no call); anyone else's
- * at their account. A computer's key isn't ended, so its owner is told of it, in the chain or not. One
- * call each for at most MAX_REVOKE_NOW accounts, then a transcript/leaked message each. At most MAX_REVOKE_NOW calls, and 1 to deliver the agent's narrowed grant.
+ * `*` over every one's secret. `found` are offsets into the append, which is at the transcript's
+ * `offset`. The agent's chain's are only logged; anyone else's are ended at their account. A computer's
+ * key isn't ended, so its owner is told of it, in the chain or not. One call each for at most
+ * MAX_REVOKE_NOW accounts, then a transcript/leaked message each.
  */
 async function answerLeaks(
   context: Account.Context,
   rid: string,
-  where: {
-    readonly session: string;
-    readonly offset: number;
-    readonly stored: number;
-  },
+  where: { readonly session: string; readonly offset: number },
   found: readonly Leak[],
-  now: number,
 ): Promise<void> {
   const self = context.entity.accountId;
   const chain = chainOf(context);
-  const own: string[] = [];
   const others = new Map<number, string[]>();
-  const computers = new Map<number, { hashes: Set<string>; split: boolean }>();
+  const computers = new Map<number, Set<string>>();
   for (const l of found) {
-    const split = l.start < where.stored;
     if (l.token.startsWith("ghn_")) {
       // A computer is a person's or an organization's, never this agent's.
       if (l.accountId === self) continue;
-      const of = computers.get(l.accountId) ?? {
-        hashes: new Set(),
-        split: false,
-      };
-      of.hashes.add(await credentialHash(l.token));
-      of.split ||= split;
+      const of = computers.get(l.accountId) ?? new Set();
+      of.add(await credentialHash(l.token));
       computers.set(l.accountId, of);
       continue;
     }
-    if (chain.has(l.accountId) && !split) {
+    if (chain.has(l.accountId)) {
       console.log(
         JSON.stringify({
           event: "credential-redacted",
@@ -157,51 +128,30 @@ async function answerLeaks(
       continue;
     }
     const hash = await credentialHash(l.token);
-    if (l.accountId === self) own.push(hash);
-    else others.set(l.accountId, [...(others.get(l.accountId) ?? []), hash]);
+    others.set(l.accountId, [...(others.get(l.accountId) ?? []), hash]);
   }
-  let grantChanged = false;
-  for (let i = 0; i < own.length; i += LeakedOps.MAX_LEAKED_HASHES) {
-    const ended = LeakedOps.revokeLeaked(
-      context,
-      {
-        hashes: own.slice(i, i + LeakedOps.MAX_LEAKED_HASHES),
-        where: whereFor(chain, self, where.session),
-        kept: false,
-      },
-      now,
-    );
-    grantChanged ||= ended.grantChanged;
-  }
-  // Once however many batches the scan held, so the declared bound holds. Its home hears
-  // of the narrowed grant on the stream's own retries if not now.
-  if (grantChanged) await StreamOps.deliverNow(context, rid);
   const told = [
     ...[...others].map(([accountId, hashes]) => ({
       accountId,
       hashes,
-      words: { where: whereFor(chain, accountId, where.session) },
+      where: whereFor(chain, accountId, where.session),
     })),
-    ...[...computers].map(([accountId, { hashes, split }]) => ({
+    ...[...computers].map(([accountId, hashes]) => ({
       accountId,
       hashes: [...hashes],
-      words: {
-        where: chain.has(accountId)
-          ? `in a conversation of ${possessive(context.entity.login)}`
-          : whereFor(chain, accountId, where.session),
-        // In two pieces, the first was kept before githost could tell what it was.
-        kept: split,
-      },
+      where: chain.has(accountId)
+        ? `in a conversation of ${possessive(context.entity.login)}`
+        : whereFor(chain, accountId, where.session),
     })),
   ];
   let called = 0;
-  for (const { accountId, hashes, words } of told)
+  for (const { accountId, hashes, where: said } of told)
     for (let i = 0; i < hashes.length; i += LeakedOps.MAX_LEAKED_HASHES) {
       const message: TranscriptLeakedMessage = {
         type: "transcript/leaked",
         accountId,
         hashes: hashes.slice(i, i + LeakedOps.MAX_LEAKED_HASHES),
-        ...words,
+        where: said,
       };
       if (called < MAX_REVOKE_NOW) {
         called += 1;
@@ -244,10 +194,6 @@ function chainOf(context: Account.Context): ReadonlySet<number> {
   return ids;
 }
 
-function tailOf(bytes: Uint8Array): Uint8Array {
-  return bytes.slice(Math.max(0, bytes.length - TAIL));
-}
-
 /** End `message`'s credentials at their account (1): whether it answered. */
 async function endElsewhere(
   context: Account.Context,
@@ -270,7 +216,8 @@ async function endElsewhere(
       {
         hashes: message.hashes,
         where: message.where,
-        kept: message.kept ?? true,
+        // None of it is stored.
+        kept: false,
       },
     );
     return true;
@@ -307,4 +254,4 @@ async function receiveLeaked(
 }
 
 export type { TranscriptLeakedMessage as LeakedMessage, Scanned };
-export { MAX_REVOKE_NOW, chainOf, receiveLeaked, scanAppend, tailOf, whereFor };
+export { MAX_REVOKE_NOW, chainOf, receiveLeaked, scanAppend, whereFor };
