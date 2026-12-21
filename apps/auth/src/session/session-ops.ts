@@ -4498,7 +4498,11 @@ async function openTunnel(
   const opened = await TunnelToken.verifyTunnelToken(
     context.env.SERVICE_KEYS,
     request.headers.get("x-githost-tunnel") ?? "",
-    { purpose: "connect", agentId: context.entity.accountId },
+    {
+      purpose: "connect",
+      accountId: context.entity.accountId,
+      codespace: undefined,
+    },
     now,
   );
   if (opened === undefined) throw notFound();
@@ -4776,12 +4780,12 @@ async function tunnelTokens(
   const keys = context.env.SERVICE_KEYS;
   const connect = await TunnelToken.mintTunnelToken(
     keys,
-    { purpose: "connect", agentId, by },
+    { purpose: "connect", accountId: agentId, codespace: undefined, by },
     now,
   );
   const ports = await TunnelToken.mintTunnelToken(
     keys,
-    { purpose: "ports", agentId, by },
+    { purpose: "ports", accountId: agentId, codespace: undefined, by },
     now,
   );
   return { connect: connect.token, ports: ports.token, expiresAt: connect.exp };
@@ -4802,7 +4806,11 @@ async function tunnelOf(
   const opened = await TunnelToken.verifyTunnelToken(
     context.env.SERVICE_KEYS,
     token,
-    { purpose: "ports", agentId: context.entity.accountId },
+    {
+      purpose: "ports",
+      accountId: context.entity.accountId,
+      codespace: undefined,
+    },
     Date.now(),
   );
   if (opened === undefined) throw notFound();
@@ -4841,6 +4849,18 @@ async function portsOpen(
     if (error instanceof HttpError && error.type === "not-running") return [];
     throw error;
   }
+  return await portsAnswered(res, agent.accountId);
+}
+
+/**
+ * What listens in a machine, from its door's answer to `ports` (an agent's or a person's own codespace's,
+ * `whose` its Account, for the log): none while it's starting or not running; a 403 passed on; anything else
+ * logged and 502.
+ */
+async function portsAnswered(
+  res: Response,
+  whose: number,
+): Promise<readonly Session.OpenPort[]> {
   const body: unknown = await res.json().catch(() => null);
   const said = Session.isRecord(body) ? body : {};
   if (res.ok && Array.isArray(said.ports))
@@ -4855,7 +4875,7 @@ async function portsOpen(
     });
   console.error(
     "session/ports: the machine's answer",
-    agent.accountId,
+    whose,
     res.status,
     typeof said.type === "string" ? said.type : typeof body,
     typeof said.message === "string" ? said.message.slice(0, 200) : "",
@@ -8066,6 +8086,7 @@ export {
   restop,
   openMachine,
   openTunnel,
+  portsAnswered,
   wakeMachine,
   codespaceOf,
   requireMachineOpenerFor,
