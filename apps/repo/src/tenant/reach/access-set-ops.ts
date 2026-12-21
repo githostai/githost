@@ -1015,7 +1015,7 @@ function regranted(
   was: Reach.AgentGrant | null | undefined,
   is: Reach.AgentGrant | null,
   now: number,
-  before?: Reach.AgentGrant | null | undefined,
+  before?: Reach.AgentGrant | null,
 ): void {
   const { sql } = context;
   if (context.entity.kind !== "Organization") return;
