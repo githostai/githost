@@ -84,7 +84,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState();
   await says("counts them", /\d+ agents are under it/);
   await four("confirm");
-  await page.getByLabel("Why?").fill("Budget review");
+  await page.getByLabel(/^Why\?/).fill("Budget review");
   await page
     .getByRole("button", { name: /^Stop platform-head and the/ })
     .click();
@@ -92,7 +92,7 @@ export default async function walk(w: Walk): Promise<void> {
   check("goes to how it stands", page.url().endsWith(`${top}/stopped`));
   await reached("stop", suspended);
   await page.reload();
-  await says("names those still stopping", "Still stopping");
+  await says("names those still finishing", "Still finishing on");
   await says("says who stays stopped", "floor-queue");
   await four("stopping");
   await open(`${top}/stopped?all=1`);
@@ -112,6 +112,7 @@ export default async function walk(w: Walk): Promise<void> {
   await reached("start", suspended);
   await page.reload();
   await says("leaves the one", "Still stopped");
+  await says("says who started them", "You started them again");
   await four("started");
   await open("/agents/harbor/floor-queue");
   await says("it stays stopped", "Wait for the schema");
@@ -122,6 +123,11 @@ export default async function walk(w: Walk): Promise<void> {
   await api("PUT", all, { everyone_below: true });
   check(`lead answered in ${String(Date.now() - from)} ms`, true);
   await reached("stop the team", all);
+  // None of the seeded computers answers: after two minutes it says so.
+  await new Promise((d) => setTimeout(d, 125_000));
+  await open("/agents/harbor/lead/stopped");
+  await says("says whose computers haven't answered", "answered");
+  await four("silent");
   await api("DELETE", `${all}?everyone_below=true`);
   await reached("start the team", all);
 

@@ -7,6 +7,7 @@
  * @example <StoppedTogether at={at} top={{ short: "scout", login: "ines/scout" }} viewer="ines" here="/agents/ines/scout/stopped" all={false} />
  */
 import Button from "../Button.astro";
+import Icon from "../Icon.astro";
 import Time from "../Time.astro";
 import { startsAgain } from "../../lib/account/stopped-together";
 import { accountPath, agentShown, whoDid } from "../../lib/format";
@@ -32,23 +33,32 @@ const s = (n: number, one: string, many = `${one}s`) => `${String(n)} ${n === 1 
 const owner = top === null ? viewer : top.login.slice(0, top.login.indexOf("/"));
 const by = whoDid(at.suspended.by, viewer);
 const By = by.charAt(0).toUpperCase() + by.slice(1);
+const starter = whoDid(at.unsuspended?.by ?? "", viewer);
+const Starter = starter.charAt(0).toUpperCase() + starter.slice(1);
 const why = at.suspended.reason;
 const starts = startsAgain(c);
 const reached = c.agents - c.spared;
 const heading = stop
-  ? done ? `${s(reached, "agent")} stopped` : `Stopping ${s(reached, "agent")}`
+  ? c.waiting === 0 ? `${s(reached, "agent")} stopped` : `Stopping ${s(reached, "agent")}`
   : done ? `${s(c.unsuspended - c.own, "agent")} started again` : `Starting ${s(reached, "agent")} again`;
-/** Where they stand, as counts: only what isn't none. */
+/** Said as it changes: every one is stopped once it's reached, and some may still be finishing where they run. */
+const state = stop && !done && c.waiting === 0 ? `${heading}, some still finishing on their computers` : heading;
+/** Where they stand while any is still to be asked, as counts: only what isn't none. */
 const parts = [
-  [stop ? c.suspended : c.unsuspended, stop ? "stopped" : "started"],
-  [stop ? c.suspending : 0, "still stopping"],
+  [stop ? c.suspended + c.suspending : c.unsuspended, stop ? "stopped" : "started"],
   [c.waiting, stop ? "not reached yet" : "to go"],
 ] as const;
 const at_ = (iso: string | null) => (iso === null ? null : Date.parse(iso));
 const of = (test: (a: Agent) => boolean) => at.agents.filter(test);
 // Each agent is under the first head that says what matters most about it.
 const failed = of((a) => a.state === "waiting" && a.failed !== null);
-const stopping = of((a) => a.state === "suspending");
+// A stopped agent is stopped from the moment it's reached, as its own page says (StopPanel, githost#146): what's
+// left is its session ending where it runs, and a computer that hasn't answered for a while is said apart.
+const QUIET_MS = 2 * 60_000;
+const ending = of((a) => a.state === "suspending");
+const isSilent = (a: Agent) => a.ending?.place === "computer" && Date.now() - Date.parse(a.ending.since) >= QUIET_MS;
+const silent = ending.filter(isSilent);
+const saving = ending.filter((a) => !isSilent(a));
 const outside = of((a) => a.outside && a.state !== "waiting" && stop);
 const own = of((a) => a.own !== null);
 const spared = of((a) => a.state === "spared");
@@ -56,19 +66,26 @@ const refused = of((a) => a.not_resumed !== null);
 const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login, owner));
 ---
 <section class="panel tog" aria-labelledby="tog-h" data-live-part="stand">
-  <h2 id="tog-h" class="tog-h" data-state={heading}>{heading}</h2>
+  <h2 id="tog-h" class="tog-h" data-state={state}>{heading}</h2>
   <p>
     {By} stopped {top === null ? "all of your agents" : <><a href={accountPath(top.login, "agent")}>{top.short}</a> and everyone under it</>} <Time at={at_(at.suspended.at) ?? 0} />{why !== "" ? <>: “{why}”{/[.!?…]$/.test(why.trim()) ? "" : "."}</> : "."}
   </p>
-  {!done && <p class="tog-counts">{parts.filter(([n]) => n > 0).map(([n, word]) => <span><strong>{n}</strong> {word}</span>)}</p>}
+  {at.unsuspended !== null && <p>{Starter} started them again <Time at={at_(at.unsuspended.at) ?? 0} />.</p>}
+  {c.waiting > 0 && <p class="tog-counts">{parts.filter(([n]) => n > 0).map(([n, word]) => <span><strong>{n}</strong> {word}</span>)}</p>}
   {stop && done && <p>None of them does anything on githost until they're started again. What each remembers, may reach and has left to spend stays as it was.</p>}
 
-  {stopping.length > 0 && (
+  {saving.length > 0 && (
     <div class="tog-part">
-      <h3>Still stopping</h3>
-      <ul>
-        {stopping.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a> <span class="tog-why">· {a.ending?.place === "computer" ? "its computer hasn't answered" : "its work is being saved"}{a.ending !== null && <>, asked <Time at={at_(a.ending.since) ?? 0} format="words" /></>}</span></li>)}
-      </ul>
+      <h3>Still finishing on {saving.length === 1 ? "its computer" : "their computers"}</h3>
+      <p class="tog-why">{saving.length === 1 ? "It does nothing on githost now. What it hadn't pushed is being saved." : "They do nothing on githost now. What they hadn't pushed is being saved."}</p>
+      <ul class="tog-names">{saving.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a></li>)}</ul>
+    </div>
+  )}
+  {silent.length > 0 && (
+    <div class="tog-part">
+      <h3>{silent.length === 1 ? "Its computer hasn't answered" : "Their computers haven't answered"}</h3>
+      <p class="tog-why">{silent.length === 1 ? "It can't change anything on githost. It may still be running, and spending, until its computer is back. Then it stops." : "They can't change anything on githost. They may still be running, and spending, until their computers are back. Then they stop."}</p>
+      <ul>{silent.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a> <span class="tog-why">· asked <Time at={at_(a.ending?.since ?? null) ?? 0} format="words" /></span></li>)}</ul>
     </div>
   )}
   {failed.length > 0 && (
@@ -107,18 +124,18 @@ const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login,
   {all && (
     <div class="tog-part">
       <h3>Everyone</h3>
-      <ul>{at.agents.map((a) => <li>{a.login === null ? shown(a) : <a href={accountPath(a.login, "agent")}>{shown(a)}</a>} <span class="tog-why">· {{ waiting: "not reached yet", suspending: "stopping", suspended: "stopped", unsuspended: a.own === null ? "started" : "stopped on its own", spared: "left as it was" }[a.state]}{a.was_working && ", was working"}</span></li>)}</ul>
+      <ul>{at.agents.map((a) => <li>{a.login === null ? shown(a) : <a href={accountPath(a.login, "agent")}>{shown(a)}</a>} <span class="tog-why">· {{ waiting: "not reached yet", suspending: "stopped, still finishing", suspended: "stopped", unsuspended: a.own === null ? "started" : "stopped on its own", spared: "left as it was" }[a.state]}{a.was_working && ", was working"}</span></li>)}</ul>
     </div>
   )}
   {(next !== null || !all) && (
     <p class="tog-more">
       {next !== null && <a href={next}>More agents</a>}
-      {!all && <a href={`${here}?all=1`}>All {s(c.agents, "agent")}</a>}
+      {!all && <a href={`${here}?all=1`}>All {s(c.agents, "agent")} <Icon name="chevron-right" /></a>}
     </p>
   )}
   {stop && (
     <div class="tog-acts">
-      <form method="post" action={here}><Button type="submit" variant="primary" name="action" value="start">Start {s(starts, "agent")} again</Button></form>
+      <form method="post" action={here}><Button type="submit" variant={done ? "primary" : "default"} name="action" value="start">Start {s(starts, "agent")} again</Button></form>
       {c.were_working > 0 && <p class="tog-why">{s(c.were_working, "was", "were")} working and will carry on. {c.were_working < starts && "The rest wait until something reaches them."}</p>}
     </div>
   )}
@@ -133,6 +150,7 @@ const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login,
   .tog-part { display: flex; flex-direction: column; gap: var(--space-pair); }
   .tog-part h3 { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-semibold); }
   .tog-part ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-pair); }
+  .tog-part .tog-names { flex-direction: row; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); }
   .tog-why { color: var(--fg-muted); font-size: var(--text-sm); }
   .tog-more { display: flex; flex-wrap: wrap; gap: var(--space-parts); font-size: var(--text-sm); }
   .tog-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-parts); }

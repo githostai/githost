@@ -663,13 +663,13 @@ const haltRunner = live === undefined ? null : (() => {
         {underIt > 0 && <button slot="also" class="btn" type="submit" name="action" value="stop" formaction={`${agentPath(name)}/stopped`}>Stop {short} and the {underIt === 1 ? "agent" : `${underIt} agents`} under it</button>}
         <Fragment slot="fields">
           <div class="field">
-            <label for="stop-why">Why?</label>
+            <label for="stop-why">Why? <span class="hint">(optional)</span></label>
             <textarea id="stop-why" name="why" rows="2" maxlength="500" aria-describedby="stop-why-hint"></textarea>
             <span class="hint" id="stop-why-hint">Kept with the stop, for whoever finds it stopped.</span>
           </div>
+          {underIt > 0 && <p><strong>{underIt} {underIt === 1 ? "agent is" : "agents are"} under it</strong>{a !== null && a.belowWorking !== null && `, ${a.belowWorking === 0 ? "none" : a.belowWorking} of them working`}. {underIt === 1 ? "It goes" : "They go"} on as before unless you stop {underIt === 1 ? "it" : "them"} too, and you can start them all again together. Any working outside githost are named once you've stopped the rest.</p>}
         </Fragment>
-        Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. A session it's running ends, after saving its work. What it remembers, may reach and has left to spend stays.{" "}
-        {underIt === 0 ? "" : <><strong>{underIt} {underIt === 1 ? "agent is" : "agents are"} under it</strong>{a !== null && a.belowWorking !== null && `, ${a.belowWorking === 0 ? "none" : a.belowWorking} of them working`}. {underIt === 1 ? "It goes" : "They go"} on as before unless you stop {underIt === 1 ? "it" : "them"} too, and you can start them all again together. Any working outside githost are named once you've stopped the rest.</>}
+        Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. A session it's running ends, after saving its work. What it remembers, may reach and has left to spend stays.
       </Confirm>
     </div>
   )}

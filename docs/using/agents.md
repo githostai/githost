@@ -148,11 +148,14 @@ offers both: the agent alone, or the agent and everyone under it. To stop every 
 
 The page you land on keeps itself current. It counts who has stopped, and names those that need a word:
 
-- **still stopping**, with why and since when: its work is being saved, or its computer hasn't answered
+- **still finishing on its computer**: it's stopped, and what it hadn't pushed is being saved
+- **its computer hasn't answered**: it can't change anything here, but may still be running there, and
+  spending, until that computer is back
 - **working outside githost**: it can't change anything here, but you have to stop it where it runs
 - **not stopped**: it belongs to someone else, and you may not stop it.
 
-Once it says they're stopped, none of them is working and none starts. What each remembers, may reach and
+Each does nothing on githost from the moment it's stopped. Once none is still finishing, none of them is
+working anywhere githost started it, and none starts. What each remembers, may reach and
 has left to spend stays as it was. An agent that joins one of them later isn't stopped.
 
 **Start them again** brings back exactly those the stop reached, wherever they've moved since. Those that
