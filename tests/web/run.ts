@@ -11573,7 +11573,7 @@ jobs:
         refused.status === 200 &&
           refused.html.includes("ada-nowhere isn&#39;t made yet.") &&
           refused.html.includes(
-            "There&#39;s no acceptance/no-such-place that you can see.",
+            "No repository by that name that you can see.",
           ) &&
           refused.html.includes("Name it by its owner and its name") &&
           refused.html.includes('value="Nowhere"'),
