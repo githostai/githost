@@ -11,6 +11,10 @@ import { isCodespaceName } from "@githost/lib/app-address";
 import type { GitIdentity } from "@githost/lib/git-identity";
 import type { JobDevcontainer } from "@githost/lib/devcontainer";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
+import {
+  machineUnpushedOf,
+  type MachineUnpushed,
+} from "@githost/lib/machine-unpushed";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 
 /** Most made in one press, and most named in one stop or delete. */
@@ -192,7 +196,7 @@ const MAX_SLUG = 40;
 /** GitHub's id for one: from here up, past any account's id, an agent's included, and exact in JSON. */
 const FIRST_NUMBER = 2 ** 52;
 
-/** What git said of its clone, and when it looked. */
+/** What git said of its own repository's clones there, and when it looked: what that repository's owner may know. */
 interface CodespaceGit {
   readonly ref: string | null;
   readonly ahead: number;
@@ -274,6 +278,11 @@ interface CodespaceVal extends CodespaceSettings {
   readonly setup: MachineSetup | null;
   /** Null: nobody has looked, so there may be work that was never pushed. */
   readonly git: CodespaceGit | null;
+  /**
+   * The work in every clone there that no remote has, as it came to rest. Its person's alone: some may be of
+   * other repositories. Null: it's up, or nobody has looked.
+   */
+  readonly unpushed: MachineUnpushed | null;
 }
 
 /**
@@ -472,6 +481,7 @@ type CodespaceRow = {
   readonly keepClones: string | null;
   readonly orgSecrets: string;
   readonly setup: string | null;
+  readonly unpushed: string | null;
 };
 
 function onOfRow(row: CodespaceRow): CodespaceOn | null {
@@ -542,6 +552,10 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
             uncommitted: row.gitUncommitted === 1,
             at: row.gitAt,
           },
+    unpushed:
+      row.unpushed === null
+        ? null
+        : (machineUnpushedOf(JSON.parse(row.unpushed)) ?? null),
   };
 }
 

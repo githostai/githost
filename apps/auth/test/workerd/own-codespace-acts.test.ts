@@ -1027,6 +1027,14 @@ describe("what its machine says of it", () => {
     expect((await read(c.id))?.sandboxRefused).toBeNull();
     await machineSays(c.id, { state: "Shutdown", at: 5 });
     expect((await read(c.id))?.state).toBe("Available");
+    // What's unpushed there, from its rest until it's up again. Not said, it stands.
+    const unpushed = { at: 7, clones: [], more: 0, unread: 1, cut: false };
+    expect((await read(c.id))?.unpushed).toBeNull();
+    await machineSays(c.id, { unpushed, at: at + 2 });
+    await machineSays(c.id, { state: "Shutdown", at: at + 3 });
+    expect((await read(c.id))?.unpushed).toEqual(unpushed);
+    await machineSays(c.id, { unpushed: null, at: at + 4 });
+    expect((await read(c.id))?.unpushed).toBeNull();
     // One deleted since is nobody's to keep, and isn't an error.
     await machineSays("r-none", { state: "Shutdown" });
   });

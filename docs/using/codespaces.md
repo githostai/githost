@@ -75,8 +75,9 @@ codespace's, so it isn't at that address.
 Deleting can't be undone. Nobody can open a deleted codespace, you included, and githost erases its saved
 disk. Before it's done, the question names each codespace and what goes with it:
 
-- **Work that was never pushed:** commits on each branch, and changes that aren't committed, as of when githost
-  last looked. When githost hasn't been able to look, it says there may be work there that's nowhere else.
+- **Work that was never pushed,** in each repository cloned there: commits on any branch, changed files and
+  stashes. githost looks as the codespace goes to sleep, and afresh when you ask to delete one that's awake. When it
+  hasn't been able to look, or not everywhere, it says there may be work there that's nowhere else.
   For one codespace, it offers to open it first so you can push.
 - **What's only on that disk,** once your access to its repository ended: work githost couldn't save there, and
   clones it can't push for you. Deleting loses it for good, and the codespace's own page says so beside Delete.
