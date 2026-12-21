@@ -232,7 +232,7 @@ const startsHere = canOpen && list.rows.length === 0 && !filtered && f.state !==
     </PageHeader>
     <ListNote />
     <form class="issue-filter" method="get" action={repoIssuesPath(name)} role="search" aria-label="Issues">
-      <Icon name="search" />
+      <span class="issue-filter-icon" aria-hidden="true"><Icon name="search" /></span>
       <input id="issues-q" type="search" name="q" value={q ?? asQuery} aria-label="Filter issues" aria-describedby="issues-q-hint" autocomplete="off" spellcheck="false" maxlength={FILTER_MAX} />
       <button type="submit" class="btn btn-sm">Filter</button>
     </form>
@@ -308,7 +308,7 @@ const startsHere = canOpen && list.rows.length === 0 && !filtered && f.state !==
 <style>
   /* The filter box: the list's width, the search glyph inside its start. */
   .issue-filter { position: relative; display: flex; gap: var(--space-inline); align-items: center; }
-  .issue-filter > :global(svg) { position: absolute; inset-inline-start: var(--space-2); color: var(--fg-muted); pointer-events: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
+  .issue-filter-icon { position: absolute; inset-inline-start: var(--space-2); display: flex; color: var(--fg-muted); pointer-events: none; }
   .issue-filter > input { flex: 1; min-inline-size: 0; padding-inline-start: calc(var(--space-inline) * 2 + 16px); } /* spacing: room for the icon set over it */
   .menu-check { display: inline-block; inline-size: 16px; flex: none; }
   .filter-menus { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
