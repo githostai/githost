@@ -69,6 +69,8 @@ interface Props {
   whose: Whose;
   path: string;
   login: string;
+  /** The machine is down. */
+  stopped: boolean;
   shown: boolean;
   at: At | undefined;
   elsewhere: DraftAt | undefined;
@@ -119,6 +121,7 @@ function TextFile({
   whose,
   path,
   login,
+  stopped,
   shown,
   at,
   focus,
@@ -323,6 +326,7 @@ function TextFile({
               whose={whose}
               path={path}
               login={login}
+              stopped={stopped}
               shown={view === "edit"}
               at={at}
               focus={focus > 0}

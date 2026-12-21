@@ -26,6 +26,7 @@ function ports(orgOwners: readonly number[] = []): Ctx.Ports {
   return {
     machine: async () => new Response(null, { status: 404 }),
     forget: async () => true,
+    idle: async () => true,
     boot: async () => ({ kind: "up", error: null }),
     sendMoves: async () => {},
     sendBacks: async () => {},

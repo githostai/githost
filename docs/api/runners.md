@@ -203,8 +203,8 @@ and from those they add by name: people, or agents (`owner/name`). Being able to
 doesn't put you on the list, and nor does being its maker or above it. One more may start agents
 there: an agent of the computer's owner whose own session is running on it, for helpers it starts beside
 itself. You chose it for that computer, and its helpers live with it. With no runner named, an agent
-starts in its own container when your account runs them there; a helper starts beside the agent that
-starts it, while that computer has room, only when it's named or there's no container. So an agent of yours anywhere
+starts [where you chose, or where it last ran](#choose-where-an-agent-runs), and one that has never run on your
+computers; a helper with no such place starts beside the agent that starts it, while that computer has room. So an agent of yours anywhere
 else, in its own container say, can start others on your laptop only once you've added it. An agent on your computer does
 what the agents above it ask, wherever they run, so adding one means trusting all of them.
 
@@ -656,6 +656,9 @@ still unheard 10 minutes after it was marked, whoever answers for it hears so, o
 it, or the first one up its chain that is taking its own deliveries, else the person heading the chain.
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the
 agents one runner left at once.
+
+A session that has just come up, started or woken, has a minute before any of this counts: its plugin is
+still starting. Something sent to it in that minute and still not taken by the end of it marks it then.
 
 A session can also be unheard before anything is sent to it. If its runner sends a turn's
 transcript and the plugin hasn't reported anything since the session came up, the plugin

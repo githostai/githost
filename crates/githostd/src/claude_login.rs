@@ -30,8 +30,8 @@
 //! `adopt_login`).
 //!
 //! Nothing here logs, records or echoes the pair. The file is written 0600, never saved with the
-//! agent's memory (runner.rs `remember` skips it), hidden from the session's sandboxed commands
-//! and denied to its Read tool (runner.rs `files`), and taken away when the session ends.
+//! agent's memory (runner.rs `remember` skips it), denied to the session's Read tool (runner.rs
+//! `files`), and taken away when the session ends.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

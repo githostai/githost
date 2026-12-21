@@ -133,7 +133,9 @@ async function step(
         conclusion: j.check.conclusion,
         continues: j.plan.continues,
         outputs: j.plan.outputs,
+        call: j.plan.call,
       })),
+      calls: CiPlansSql.selectCalls(sql, runId),
     });
     applyAnswer(access, plan, answer, Math.max(now, Date.now()));
   } catch (error) {
@@ -310,8 +312,10 @@ function apply(
 }
 
 /**
- * A matrix that waited for an earlier job's outputs: its jobs take its place, the first of them as
- * the job that stood for them, and whatever needed it needs them all.
+ * A matrix that waited for an earlier job's outputs, or a call of a reusable workflow: its jobs take
+ * its place, the first of them as the job that stood for them, and whatever needed it needs them all.
+ * A call's jobs have permissions and `needs` of their own; one that needs none of them waited for
+ * what the calling job did.
  */
 function expand(
   access: Repo.ContextAccess,
@@ -335,6 +339,7 @@ function expand(
     jobId,
     runId: plan.runId,
     fileId: j.id,
+    call: j.call,
     matrix: j.matrix,
     strategy: j.strategy,
     late: j.late,
@@ -344,6 +349,14 @@ function expand(
   });
   const lateKey = late.check.key ?? "";
   const { checkId } = late.check;
+  const needsOf = (j: Plan.Job): readonly string[] => {
+    if (late.plan.call !== undefined || j.call === undefined)
+      return late.check.needs;
+    const own = made
+      .filter((m) => m.call?.key === j.call?.key && j.needs.includes(m.id))
+      .map((m) => m.key);
+    return own.length === 0 ? late.check.needs : own;
+  };
   CiSql.renameJob(
     sql,
     late.check,
@@ -351,6 +364,10 @@ function expand(
     now,
   );
   CiPlansSql.putJob(sql, planOf(first, checkId));
+  if (first.call !== undefined) {
+    CiRunsSql.setJobPerms(sql, checkId, permsOf(first));
+    CiSql.setNeeds(sql, checkId, needsOf(first), now);
+  }
   for (const j of rest) {
     const job = CiSql.insertCheck(
       sql,
@@ -373,7 +390,7 @@ function expand(
           suiteId: run.suiteId,
           attempt: run.attempt,
           key: j.key,
-          needs: late.check.needs,
+          needs: needsOf(j),
           perms: permsOf(j),
         },
       },
