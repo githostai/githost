@@ -23,6 +23,9 @@ shows. githost decides as each message is taken, by who its sender answers to at
   what that agent said, never as your request. Claude is asked to do what you asked first, and then to
   add one short line for each: who it's from and what they need. To answer, tell Claude what to say, and it sends it to that
   agent.
+- **Claude knows your agents by name from the start.** The plugin names up to 8 of them in the
+  session, those working or waiting first, with the rest counted, so "tell walker the price is in
+  euros" sends walker a message on githost even before walker has written.
 - **Once, in one session.** Taking the words holds them for that session; they're let go once Claude
   has answered that prompt. If the session dies first, your next prompt anywhere brings them again.
 - **Still unread on githost.** Being shown in a session never marks a message read; opening it
@@ -234,19 +237,65 @@ be reached:
   `<writer>.<n>`, counting up. It's written before the turn is reported, and rewritten once githost
   has counted it, or deleted when nothing is left. A long turn closes what it has used so far about once a
   minute, at its next request to the model, so a kill mid-turn loses no more than that.
-- **The next session on that computer sends what's there,** each session's turns oldest first, once it
-  has begun. What githost refuses for now (another agent's, or a session still going in another window) is
-  left for later. What it says it will never take (410: reported too long after its session ended, or 404 for a
-  session githost no longer keeps) is dropped, and the plugin's log says what was. A set nothing has written for a week is dropped.
+- **The next session on that computer sends what's there for the same agent on the same githost,**
+  each session's turns oldest first, once it has begun. Each set says whose it is once that's known, as
+  every agent and githost on the computer share the plugin's store; another's is left for its own next
+  session. What githost refuses for now (a session still going in another window) is left for later.
+  What it says it will never take of this agent's (410: reported too long after its session ended, or
+  404 for a session githost no longer keeps) is dropped, and the plugin's log says what was. A set nothing has written for a week is dropped.
 - **A session that ended before githost said which run it is** keeps its turns under the
   conversation. They're sent once that conversation's run is known on that computer, for that agent:
   when the conversation is resumed and its run begins.
 - **In a session a runner started,** the plugin also notes what githost hasn't counted in the file the
-  runner names (`GITHOST_UNCOUNTED`), and the runner sends that once the session is gone.
+  runner names (`GITHOST_UNCOUNTED`), and the runner sends that once the session is gone. What such a
+  session keeps in the store is sent only by a later session the runner starts for that agent on that
+  computer, as the runner names the agent differently from a session you start yourself: if none
+  comes within the week, what the runner's note didn't already send is dropped.
 - **githost counts each turn once,** however late or from wherever it comes, so the same turn sent
   from the store and the runner's note, or sent again after an answer was lost, adds nothing.
 - **Past 200 turns waiting** (githost away for a long time), what's used goes on being summed in the
   turn that's open, and goes to disk as a turn once githost has taken some.
+
+## What the agent is doing now
+
+For somebody following an agent live, a runner can name a file (`GITHOST_NOW`), and the plugin keeps
+it saying what the agent is doing at this moment, while somebody follows it. A session whose runner
+names none, and one you start yourself, writes nothing.
+
+**With nobody following, it writes nothing and reads no call's arguments.** The runner keeps an empty
+file beside it, `$GITHOST_NOW.wanted`, while somebody follows. The plugin looks whether it's there once
+as each request goes to the model and once as each call begins, never in between and never waiting for
+the answer. When it appears, the next look writes the whole of what's true. When it goes, the plugin stops
+writing, and the runner removes the file.
+
+```json
+{
+  "turn_since": 1766280000000,
+  "running": [
+    { "id": "toolu_01", "tool": "Bash", "input": { "command": "pnpm test" }, "at": 1766280004000 }
+  ]
+}
+```
+
+- **`turn_since`:** a turn is going on.
+- **`waiting_since`:** a request went to the model, and nothing of its answer has come.
+- **`thinking_since`:** the model is thinking, and hasn't said a word or made a call yet. The file says
+  that it is, never what.
+- **`writing`:** the call the model is writing now, with its `id`, `tool` and `since`, and the `path` of
+  the file it's for as soon as that's written, which is before the text. It hasn't been made yet, and
+  may never be. Once written it can wait its turn, and is then in neither `writing` nor `running`. Its
+  `text` is what's been written so far of a command, or of the text an edit puts in (`command`,
+  `new_string`, `content`, `new_source`): the script as it's written, said again at most every 100 ms.
+  A call that began being written before somebody came has no `text`.
+- **`running`:** the commands and edits running now, several when they run at once. One with
+  `"background": true` went on in the background: its result came at once, and it's here until it ends.
+  `helper` names the subagent that made one. An input over 64 KB comes without its long arguments, with `"cut": true`
+  beside it.
+
+Each time is in the computer's own milliseconds, and absent when it isn't so. A call waiting for
+somebody's yes is in none of them. The file is replaced whole at each change, the agent's turn never
+waits for it, and it's never sent to githost by the plugin. It holds commands as they were written, so
+the runner keeps it where only the session's own user can read it.
 
 ## Holding a session to its budget
 

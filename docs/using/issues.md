@@ -16,7 +16,9 @@ handle them unchanged.
 
 On the repository's **Issues** tab, choose **New issue**. Give it a title and say what's wrong or
 what's wanted; mention someone with `@name` to notify them. Anyone who can read the repository may
-open an issue and comment.
+open an issue and comment. Tick **Create more** beside **Open issue** to write several in a row: each
+one opened brings the form back with its title and description empty, saying which it opened, and
+the labels, assignees, type, milestone and Projects you chose still chosen for the next.
 
 With the triage role or above you can also choose its labels, assignees, milestone and type as you
 open it, and add it to up to five of the Projects linked to the repository. Types are the
@@ -122,6 +124,10 @@ issue shows on the issue's page.
 
 ## Where issues show up
 
+- **The list:** a repository's Issues tab opens on its open issues, newest first. The Label, Assignee,
+  Milestone and Sort menus narrow it, and the box above it shows those filters as a query you can add
+  to: type words to find in titles and bodies, or any qualifier [Search](search.md) takes, such as
+  `no:assignee`, `is:blocked`, `blocked-by:#12` or `-label:wontfix`. The menus and tabs then change their own part of what you typed.
 - **Search:** `is:issue is:open label:bug repo:<owner>/<repo>` and `involves:@me` find them; see
   [Search](search.md).
 - **Events:** every change is an `issues` or `issue_comment` event, with who should hear of it; see

@@ -21,7 +21,9 @@ import type * as Pulls from "../src/pulls/pulls.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
+import migrationWhenSaid from "../migrations/said/0007-when-said.sql";
 import * as SaidClient from "../src/said/said-client.ts";
+import * as SaidNamesOps from "../src/said/said-names-ops.ts";
 import { SAID_ROUTES } from "../src/said/said-routes.ts";
 import type * as Status from "../src/tenant/status/status.ts";
 import { applyDirectory } from "./directory.ts";
@@ -143,6 +145,7 @@ function fakes(
         },
         grant: () => Promise.reject(new Error("no grant reads here")),
         reserve: async () => ({ ok: true, reservationId: "res-1" }),
+        countImages: () => Promise.resolve(),
         chargeCi: () => Promise.resolve(),
         places: () => Promise.reject(new Error("no places here")),
         admitCi: () => Promise.resolve({ ok: true as const }),
@@ -328,6 +331,76 @@ const B = "b".repeat(40);
 async function drained(stub: DurableObjectStub<RepoDomain>): Promise<void> {
   for (let i = 0; i < 10 && (await runDurableObjectAlarm(stub)); i++);
 }
+
+// A stopped agent's GET opens at this door alone (repo-domain.ts, canDecidesReads), which asks can()
+// whether it may see the repository and refuses it: no route has to. One with the write role, which
+// some reads take, and one the repository is hidden from.
+describe("a stopped agent's reads", () => {
+  it.each([
+    ["public", "write", 403, '"agent-stopped"'],
+    ["private", "write", 403, '"agent-stopped"'],
+    ["private", null, 404, '"not-found"'],
+  ] as const)(
+    "are refused by every GET route of a %s repository (its role: %s), asked by itself or by a Worker for it",
+    async (visibility, role, status, type) => {
+      const { stub } = await repo(
+        visibility,
+        fakes(new Map(role === null ? [] : [[AGENT_IDS + 45, role]])),
+      );
+      const own = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...user(AGENT_IDS + 45),
+          kind: "agent",
+          login: "u11/scout",
+          owner: OWNER,
+          grantVersion: 0,
+          stopped: { at: 5, by: "mona" },
+        },
+      });
+      const keys: Readonly<Record<string, string>> = {
+        api: TEST_KEYS.apiPrivate,
+        auth: TEST_KEYS.authPrivate,
+        repo: TEST_KEYS.repoPrivate,
+      };
+      const answered: string[] = [];
+      let asked = 0;
+      for (const route of OBJECT_ROUTES["RepoDomain"] ?? []) {
+        if (route.method !== "GET") continue;
+        const path = route.path
+          .replace(/:\w+\(\\d\+\)/g, "1")
+          .replace(/:oid\b/g, A)
+          .replace(/:\w+/g, "x");
+        for (const accepts of route.accepts) {
+          let seal = own;
+          if (accepts.kind === "service") {
+            const [iss] = accepts.iss;
+            const key = iss === undefined ? undefined : keys[iss];
+            if (iss === undefined || key === undefined)
+              throw new Error("no test key for " + String(iss));
+            seal = await testSeal({
+              iss,
+              key,
+              sub: { kind: "service", purpose: accepts.purpose, on: own },
+            });
+          } else if (accepts.kind !== "principal") continue;
+          const res = await stub.fetch("https://repo" + path, {
+            headers: { Authorization: "Bearer " + seal },
+          });
+          const text = await res.text();
+          asked++;
+          if (res.status !== status || !text.includes(type))
+            answered.push(
+              `${route.path} (${accepts.kind}): ${String(res.status)} ${text.slice(0, 120)}`,
+            );
+        }
+      }
+      expect(asked).toBeGreaterThan(200);
+      expect(answered).toEqual([]);
+    },
+  );
+});
 
 describe("issues over HTTP", () => {
   it("opens, reads a page anonymously, keeps literals out of :number, and refuses a stranger's edit", async () => {
@@ -2972,6 +3045,58 @@ describe("what agents said, over HTTP", () => {
     expect(
       await newestFor([{ repoId, statusId: hidden.length + 1 }], MEMBER),
     ).toMatchObject({ from: "repo", said: { text: shown[0] } });
+    // acme/shut made public and shown to everyone: what was said about it before stays for nobody
+    // here, someone with a role here and none there included, and what's said of it now is for all.
+    await runInDurableObject(
+      tenant,
+      (_i: unknown, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "UPDATE repos SET visibility = 'public', public_statuses = 1 WHERE repo_id = ?",
+          SHUT,
+        );
+      },
+    );
+    const since = "acme/web#7, now acme/shut#2 is open";
+    expect(await say(since)).toBe(true);
+    for (const who of [null, OTHER, MEMBER, OWNER]) {
+      expect(await texts(stub, who, ""), String(who)).toEqual([
+        since,
+        shown[0],
+        "",
+      ]);
+      expect(
+        (await call(stub, who, "GET", "/statuses/55/" + String(ofShut))).status,
+        String(who),
+      ).toBe(404);
+      expect(await oneOf(who), String(who)).toBe(200);
+    }
+    // One kept before that was known: for those with a role here alone.
+    await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(migrationWhenSaid);
+      },
+    );
+    for (const who of [null, OTHER]) {
+      expect(await oneOf(who)).toBe(404);
+      expect(await texts(stub, who, "")).toEqual([shown[0], ""]);
+    }
+    expect(await oneOf(MEMBER)).toBe(200);
+  });
+
+  it("keeps who could read all a status names when it was said, and nobody where that can't be told", () => {
+    const open = {
+      inside: new Set([1]),
+      outside: new Set<number>(),
+      untold: new Set([2]),
+    };
+    const kept = (names: readonly number[] | "hidden") =>
+      SaidNamesOps.whenSaid(names, open, "public");
+    expect(kept([])).toEqual({ names: [], visibility: "public" });
+    expect(kept([1])).toEqual({ names: [1], visibility: "public" });
+    expect(kept([1, 2])).toEqual({ names: [1, 2], visibility: null });
+    expect(kept([1, 2, 3])).toEqual({ names: "hidden", visibility: "public" });
+    expect(kept("hidden")).toEqual({ names: "hidden", visibility: "public" });
   });
 
   it("gives the titles of the issues named as they stand now, and whether each is open", async () => {

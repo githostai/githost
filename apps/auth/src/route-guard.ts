@@ -9,6 +9,7 @@
 // accepts `raw`; everywhere else lib's getAuthClaims refuses it (401 `raw-token`).
 import {
   getAuthClaims,
+  type Credential as ClaimsCredential,
   type IssuerKeys,
   type OpenedClaims,
 } from "@githost/lib/claims";
@@ -21,7 +22,7 @@ import {
   type Route,
 } from "./routes.ts";
 
-/** What a stopped agent may still ask of auth, beside a GET: its tables' `whileStopped` routes. */
+/** What a stopped agent may still ask of auth, reads included: its tables' `whileStopped` routes. */
 const whileStopped = whileStoppedOf([...ACCOUNT_ROUTES, ...SERVICE_ROUTES]);
 
 /** The route a request matched, and its path parameters by name (percent-decoded). */
@@ -172,6 +173,7 @@ function accepted(a: Accepts, caller: Caller): boolean {
         caller.opened.iss === "repo" &&
         caller.opened.claims.kind === "job"
       );
+    case "mod":
     case "report":
     case "packs":
       return false;
@@ -264,13 +266,41 @@ function requireSignedInFor(caller: Caller, what: string): number {
   return acting.claims.id;
 }
 
+/**
+ * Whether a person's credential is a session they signed in to, or the instance's own restore's
+ * (POST /service/restore-seal), which a backup's ways in and administrators come back through. Never
+ * a token, nor what one opened.
+ */
+function isSignedInOrRestore(credential: ClaimsCredential): boolean {
+  return (
+    credential.kind === "signed-in" || credential.kind === "instance-restore"
+  );
+}
+
+/** As requireSignedInFor, and the instance's own restore too, acting for who started it. */
+function requireSignedInOrRestoreFor(caller: Caller, what: string): number {
+  const acting =
+    caller.kind === "claims" && caller.opened.claims.kind === "service"
+      ? caller.opened.claims.acting
+      : undefined;
+  if (
+    acting?.kind !== "on" ||
+    acting.claims.kind !== "user" ||
+    !isSignedInOrRestore(acting.claims.credential)
+  )
+    throw signInRequired(what);
+  return acting.claims.id;
+}
+
 export type { Caller, Matched };
 export {
   bearerOf,
+  isSignedInOrRestore,
   matchRoute,
   personActedFor,
   readCaller,
   requireAccepted,
   requireSignedInFor,
+  requireSignedInOrRestoreFor,
   signInRequired,
 };

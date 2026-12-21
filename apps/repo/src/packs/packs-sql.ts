@@ -14,6 +14,7 @@ import migration0022 from "../../migrations/packs/0022-roots-by-index.sql";
 import migration0023 from "../../migrations/packs/0023-receives-by-expiry.sql";
 import migration0024 from "../../migrations/packs/0024-receives-one-row.sql";
 import migration0025 from "../../migrations/packs/0025-cover-heads-by-part.sql";
+import migration0026 from "../../migrations/packs/0026-reach-sha256.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
@@ -40,6 +41,7 @@ const packsMigrations: readonly Migration[] = [
     name: "cover-heads-by-part",
     sql: migration0025,
   },
+  { aspect: "packs", version: 26, name: "reach-sha256", sql: migration0026 },
 ];
 
 /**
@@ -450,7 +452,7 @@ const COLLECT_GRACE_MS = 15 * 60_000;
 
 /**
  * A pack a rewrite replaced stays in R2 this long: a rewrite is the one step that drops objects, and
- * judged wrong, this copy is the only one of what it dropped (docs/selfhost/backup.md, On a bad day,
+ * judged wrong, this copy is the only one of what it dropped (docs/selfhost/data.md, On a bad day,
  * says how to list it again). A repack's inputs need no such keep: a merge drops no object.
  */
 const REWRITTEN_KEEP_MS = 7 * 24 * 3_600_000;
@@ -472,12 +474,24 @@ function insertGarbage(
   reason: string,
   now: number,
 ): void {
-  sql.exec(
-    "INSERT OR IGNORE INTO pack_garbage (key, at, reason) VALUES (?, ?, ?)",
-    key,
-    now,
-    reason,
-  );
+  insertGarbageAll(sql, [key], reason, now);
+}
+
+/** Each of `keys` garbage for one reason, as insertGarbage, with the `collect` mark read once. */
+function insertGarbageAll(
+  sql: SqlStorage,
+  keys: readonly string[],
+  reason: string,
+  now: number,
+): void {
+  if (keys.length === 0) return;
+  for (const key of keys)
+    sql.exec(
+      "INSERT OR IGNORE INTO pack_garbage (key, at, reason) VALUES (?, ?, ?)",
+      key,
+      now,
+      reason,
+    );
   const at =
     now + (reason === REWRITTEN ? REWRITTEN_KEEP_MS : COLLECT_GRACE_MS);
   const armed = selectWork(sql, "collect");
@@ -815,6 +829,29 @@ function setReceiveUpload(
   );
 }
 
+/**
+ * The packs receive `id`'s next check is given, in place of those its last was: what its commit
+ * counts duplicates against. False when it's gone or past `now`, or another claim than the one
+ * hashed to `sealHash` opened it.
+ */
+function relistReceive(
+  sql: SqlStorage,
+  id: string,
+  sealHash: string | undefined,
+  listed: readonly string[],
+  now: number,
+): boolean {
+  return (
+    sql.exec(
+      "UPDATE receives SET listed = ? WHERE id = ? AND seal_hash = ? AND exp >= ?",
+      listed.join(","),
+      id,
+      sealHash ?? null,
+      now,
+    ).rowsWritten > 0
+  );
+}
+
 /** The pack key a receive was started with (its engine call's `key`); null once it's gone. */
 function receiveKey(sql: SqlStorage, id: string): string | null {
   const [row] = sql
@@ -1082,6 +1119,14 @@ interface Reach {
   readonly seq: number;
 }
 
+/**
+ * The reachable set in force: with the SHA-256 (hex) its scan computed, which the engine checks
+ * what it reads against; undefined for one stored before scans reported it.
+ */
+interface ReachInForce extends Reach {
+  readonly sha256: string | undefined;
+}
+
 /** A Container job, as its swap reads it. */
 interface PackJobVal extends PackJobDef {
   readonly state: PackJobState;
@@ -1116,23 +1161,32 @@ function selectMaxSeq(sql: SqlStorage): number {
 }
 
 /** The reachable set in force, if a scan has stored one. */
-function selectReach(sql: SqlStorage): Reach | undefined {
+function selectReach(sql: SqlStorage): ReachInForce | undefined {
   const [row] = sql
-    .exec<{ key: string; seq: number }>(
-      "SELECT key, seq FROM pack_reach WHERE id = 1",
+    .exec<{ key: string; seq: number; sha256: string | null }>(
+      "SELECT key, seq, sha256 FROM pack_reach WHERE id = 1",
     )
     .toArray();
-  return row;
+  return row === undefined
+    ? undefined
+    : { key: row.key, seq: row.seq, sha256: row.sha256 ?? undefined };
 }
 
-function setReach(sql: SqlStorage, reach: Reach, now: number): void {
+function setReach(sql: SqlStorage, reach: ReachInForce, now: number): void {
   sql.exec(
-    "INSERT INTO pack_reach (id, key, seq, at) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET key = excluded.key, seq = excluded.seq, at = excluded.at",
+    "INSERT INTO pack_reach (id, key, seq, at, sha256) VALUES (1, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET key = excluded.key, seq = excluded.seq, at = excluded.at, sha256 = excluded.sha256",
     reach.key,
     reach.seq,
     now,
+    reach.sha256 ?? null,
   );
 }
+
+/**
+ * In SQL, whether a pack's every mark is a move's: MOVED_TIP or `moved:<tip>`. The others are object
+ * ids (hex) or UNKNOWN_TIP, so a mark starting with anything but "m" is one a read by id mayn't be given.
+ */
+const UNMARKED = "(stray IS NULL OR (',' || stray) NOT GLOB '*,[^m]*')";
 
 /**
  * What a read by id is checked against (engine.ts Readable, less its ids): the set in force, and the
@@ -1143,68 +1197,89 @@ function setReach(sql: SqlStorage, reach: Reach, now: number): void {
  */
 function selectReadable(sql: SqlStorage): {
   reach: string | null;
+  reachSha256?: string | undefined;
   fresh: string[];
 } {
   const reach = selectReach(sql);
-  // Every mark a move's: MOVED_TIP or `moved:<tip>`. The others are object ids (hex) or UNKNOWN_TIP,
-  // so a mark starting with anything but "m" is one a read by id mayn't be given.
-  const readable = "(stray IS NULL OR (',' || stray) NOT GLOB '*,[^m]*')";
   // With a set, only the packs listed since it, unjudged; before any, every one. Either way a range
   // of seq, read by the key.
   const fresh = sql
     .exec<{ key: string }>(
       "SELECT key FROM packs WHERE seq > ?1 AND (?2 OR judged = 0) AND " +
-        readable +
+        UNMARKED +
         " ORDER BY seq",
       reach?.seq ?? 0,
       reach === undefined ? 1 : 0,
     )
     .toArray()
     .map((r) => r.key);
-  return { reach: reach?.key ?? null, fresh };
+  return {
+    reach: reach?.key ?? null,
+    ...(reach?.sha256 === undefined ? {} : { reachSha256: reach.sha256 }),
+    fresh,
+  };
+}
+
+/** A merge's inputs by what vouches for them (selectMergeSides). */
+interface MergeSides {
+  readonly judged: readonly string[];
+  readonly fresh: readonly string[];
+  readonly marked: readonly string[];
 }
 
 /**
  * Which of `inputs` sit on each side of the set in force: those only it may vouch for (judged: one
  * already is, or was listed before the set's roots were copied and held what the scan found
- * unreachable, or wasn't scanned), and those listed since it (fresh), whose objects a read by id is
- * given by their own listing. The rest, listed before and wholly reachable, are on neither. With no
- * set, none is on either. Bounded by `inputs`, a merge's.
+ * unreachable, or wasn't scanned); those listed since it (fresh), whose objects a read by id is given
+ * by their own listing (selectReadable); and those listed since it that vouch for nothing (marked: a
+ * refused push's). The rest, listed before and wholly reachable, are on none. Before any set, each is
+ * fresh or marked. A merge vouches for what it holds only if its every input did, so it's of one side
+ * (JobsOps unmixed). Bounded by `inputs`, a merge's; before any set it's their marks alone, which the
+ * kept list has (selectPacks), so a repository never scanned reads nothing here on each insert.
  */
 function selectMergeSides(
   sql: SqlStorage,
   inputs: readonly string[],
-): { judged: string[]; fresh: string[] } {
+): MergeSides {
   const reach = selectReach(sql);
-  if (reach === undefined) return { judged: [], fresh: [] };
+  if (reach === undefined) {
+    const merged = new Set(inputs);
+    const listed = selectPacks(sql).filter((p) => merged.has(p.key));
+    const vouches = (p: PackVal): boolean =>
+      p.stray === undefined || p.stray.every(isMoveMark);
+    return {
+      judged: [],
+      fresh: listed.filter(vouches).map((p) => p.key),
+      marked: listed.filter((p) => !vouches(p)).map((p) => p.key),
+    };
+  }
   const rows = sql
-    .exec<{ key: string; judged: number; fresh: number }>(
-      `SELECT p.key,
-        (p.judged = 1 OR (p.seq <= ?2 AND (l.key IS NULL OR l.unreachable > 0))) AS judged,
-        (p.judged = 0 AND p.seq > ?2) AS fresh
+    .exec<{ key: string; side: keyof MergeSides | null }>(
+      `SELECT p.key, CASE
+          WHEN p.judged = 1 OR (p.seq <= ?2 AND (l.key IS NULL OR l.unreachable > 0)) THEN 'judged'
+          WHEN p.seq <= ?2 THEN NULL
+          WHEN ${UNMARKED} THEN 'fresh'
+          ELSE 'marked' END AS side
       FROM packs p LEFT JOIN pack_live l ON l.key = p.key
-      WHERE p.key IN (SELECT value FROM json_each(?1))
-      ORDER BY p.seq`,
+      WHERE p.key IN (SELECT value FROM json_each(?1))`,
       JSON.stringify(inputs),
       reach.seq,
     )
     .toArray();
-  return {
-    judged: rows.filter((r) => r.judged === 1).map((r) => r.key),
-    fresh: rows.filter((r) => r.fresh === 1).map((r) => r.key),
-  };
+  const of = (side: keyof MergeSides): string[] =>
+    rows.filter((r) => r.side === side).map((r) => r.key);
+  return { judged: of("judged"), fresh: of("fresh"), marked: of("marked") };
 }
 
-/**
- * Whether a merge of `inputs` is one only the set in force may vouch for (PackDef's judged), and
- * whether it takes a pack listed since (selectMergeSides): never both (JobsOps unmixed).
- */
-function selectMergeJudged(
-  sql: SqlStorage,
-  inputs: readonly string[],
-): { judged: boolean; fresh: boolean } {
-  const sides = selectMergeSides(sql, inputs);
-  return { judged: sides.judged.length > 0, fresh: sides.fresh.length > 0 };
+/** Of `keys`, the packs a scan has measured (pack_live), each by its key. */
+function selectScanned(sql: SqlStorage, keys: readonly string[]): string[] {
+  return sql
+    .exec<{ key: string }>(
+      "SELECT key FROM pack_live WHERE key IN (SELECT value FROM json_each(?))",
+      JSON.stringify(keys),
+    )
+    .toArray()
+    .map((r) => r.key);
 }
 
 /** Drop a live pack (a job's input, at its swap), and its scan row. */
@@ -1295,6 +1370,20 @@ function selectJobRunning(sql: SqlStorage, except?: string): boolean {
       )
       .toArray().length > 0
   );
+}
+
+/** The job under way (selectJobRunning), and how far it is. */
+function selectJobUnderWay(
+  sql: SqlStorage,
+): { readonly jobId: string; readonly state: string } | undefined {
+  const [row] = sql
+    .exec<{ job_id: string; state: string }>(
+      "SELECT job_id, state FROM pack_jobs WHERE state IN ('running', 'reported') LIMIT 1",
+    )
+    .toArray();
+  return row === undefined
+    ? undefined
+    : { jobId: row.job_id, state: row.state };
 }
 
 /** Record a running job's report: whether it was running (a repeat, or a late report, changes nothing). */
@@ -1427,6 +1516,30 @@ function selectRunningKind(sql: SqlStorage): Job["kind"] | undefined {
 }
 
 /** The last scan's rows for the packs still listed, oldest first (reclaimPick's input). */
+/**
+ * Whether the last scan found unreachable bytes in any of `keys`: each looked up by key, driven from
+ * the list (a row read for each at most), never a pass over pack_live.
+ */
+function anyUnreachable(sql: SqlStorage, keys: readonly string[]): boolean {
+  if (keys.length === 0) return false;
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM json_each(?) j JOIN pack_live l ON l.key = j.value WHERE l.unreachable > 0 LIMIT 1",
+        JSON.stringify(keys),
+      )
+      .toArray().length > 0
+  );
+}
+
+/** The listed packs the last scan found unreachable bytes in: a row read for each it scanned. */
+function selectUnreachable(sql: SqlStorage): string[] {
+  return sql
+    .exec<{ key: string }>("SELECT key FROM pack_live WHERE unreachable > 0")
+    .toArray()
+    .map((r) => r.key);
+}
+
 function selectLive(sql: SqlStorage): PackLive[] {
   return sql
     .exec<Omit<PackLive, "apart"> & { apart: number }>(
@@ -1514,7 +1627,7 @@ const IS_OID = "length(oid) = 40 AND oid NOT GLOB '*[^0-9a-f]*'";
  * a page of it, `limit` rows after `after` by oid, loses the rows no query of `queries` has now, and
  * the visible flag of those no query of `visible` has, each row asked of each query by its root
  * column's index. Writes only what changed: a root that stayed costs its reads.
- * → the page's last oid, where the next starts, or undefined past the last.
+ * → the page's last oid, where the next starts (undefined past the last), and how many rows it took.
  */
 function pruneRootsPage(
   sql: SqlStorage,
@@ -1522,16 +1635,16 @@ function pruneRootsPage(
   visible: readonly string[],
   after: string,
   limit: number,
-): string | undefined {
+): RootsPage<string> {
   const [row] = sql
-    .exec<{ oid: string | null }>(
-      "SELECT MAX(oid) AS oid FROM (SELECT oid FROM pack_job_roots WHERE oid > ? ORDER BY oid LIMIT ?)",
+    .exec<{ oid: string | null; n: number }>(
+      "SELECT MAX(oid) AS oid, COUNT(*) AS n FROM (SELECT oid FROM pack_job_roots WHERE oid > ? ORDER BY oid LIMIT ?)",
       after,
       limit,
     )
     .toArray();
   const last = row?.oid ?? undefined;
-  if (last === undefined) return undefined;
+  if (last === undefined) return { last, rows: 0 };
   // A probe of each query per row, stopping at the first that has it: a root column is indexed
   // (refs, kept tips and pulls on each), so a root that stayed costs a probe or a few.
   const outside = (qs: readonly string[]): string =>
@@ -1551,14 +1664,21 @@ function pruneRootsPage(
     after,
     last,
   );
-  return last;
+  return { last, rows: row?.n ?? 0 };
+}
+
+/** A page of the copy into pack_job_roots: where the next starts (undefined past the last), and its rows. */
+interface RootsPage<T> {
+  readonly last: T | undefined;
+  readonly rows: number;
 }
 
 /**
  * One page of a job's roots into pack_job_roots: at most `limit` rows of `query` (a SELECT of `oid`
  * and its rowid `k`, from the aspect that owns it) after `after`, inside SQL, so no list of them is
  * held here. A root already there is left as it is, unless it's `visible` now and wasn't: only new
- * roots are written. → the last row's `k`, where the next page starts, or undefined past the last.
+ * roots are written. → the last row's `k`, where the next page starts (undefined past the last), and
+ * how many rows it took.
  */
 function copyRootsPage(
   sql: SqlStorage,
@@ -1566,16 +1686,16 @@ function copyRootsPage(
   after: number,
   limit: number,
   visible = false,
-): number | undefined {
+): RootsPage<number> {
   const [row] = sql
-    .exec<{ k: number | null }>(
-      `SELECT MAX(k) AS k FROM (SELECT k FROM (${query}) WHERE k > ? ORDER BY k LIMIT ?)`,
+    .exec<{ k: number | null; n: number }>(
+      `SELECT MAX(k) AS k, COUNT(*) AS n FROM (SELECT k FROM (${query}) WHERE k > ? ORDER BY k LIMIT ?)`,
       after,
       limit,
     )
     .toArray();
   const last = row?.k ?? undefined;
-  if (last === undefined) return undefined;
+  if (last === undefined) return { last, rows: 0 };
   sql.exec(
     visible
       ? `INSERT INTO pack_job_roots (oid, visible) SELECT oid, 1 FROM (${query}) WHERE k > ? AND k <= ? AND ${IS_OID} ON CONFLICT (oid) DO UPDATE SET visible = 1 WHERE visible = 0`
@@ -1583,7 +1703,7 @@ function copyRootsPage(
     after,
     last,
   );
-  return last;
+  return { last, rows: row?.n ?? 0 };
 }
 
 /** The rows of pack_roots a job's delta lists (pack_roots_delta's condition). */
@@ -1997,9 +2117,8 @@ function settleRootsPage(sql: SqlStorage, limit: number): number {
 /**
  * Whether a root moved since the last sync: an id logged since that is a root of `queries` now and
  * isn't live in pack_roots (what the running job was given). Reads the changes, a probe per query each.
- * With no base, the job was started before the log was there (a deploy between its start and its
- * swap), and what moved before that was never logged: it counts as moved. So does a list seeded with
- * other queries than `text` has now: a deploy may have made roots of rows no trigger logged.
+ * With no base, or one seeded with other queries than `text` has now, it counts as moved: a deploy
+ * may have made roots of rows no trigger logged.
  */
 function selectRootsChanged(
   sql: SqlStorage,
@@ -2196,6 +2315,11 @@ interface CollectVal {
   readonly older: readonly string[];
   /** The key the job keeps apart what only kept roots reach under (engine.ts Job `kept`). */
   readonly kept?: string | undefined;
+  /**
+   * How many of its swaps were refused for a root that moved, or for roots not checked in time
+   * (swap-hold.ts); absent before the first.
+   */
+  readonly moved?: number | undefined;
 }
 
 function selectCollect(sql: SqlStorage): CollectVal | undefined {
@@ -2212,6 +2336,7 @@ function selectCollect(sql: SqlStorage): CollectVal | undefined {
   const extras: unknown = "extras" in v ? v.extras : undefined;
   const older: unknown = "older" in v ? v.older : undefined;
   const kept: unknown = "kept" in v ? v.kept : undefined;
+  const moved: unknown = "moved" in v ? v.moved : undefined;
   return typeof pick === "string" &&
     typeof key === "string" &&
     Array.isArray(extras) &&
@@ -2224,6 +2349,7 @@ function selectCollect(sql: SqlStorage): CollectVal | undefined {
         extras,
         older,
         ...(typeof kept === "string" ? { kept } : {}),
+        ...(typeof moved === "number" ? { moved } : {}),
       }
     : undefined;
 }
@@ -2566,11 +2692,15 @@ export type {
 export {
   forgetPacks,
   hasPacks,
+  insertGarbageAll,
+  selectUnreachable,
+  anyUnreachable,
   isRoot,
   rootsAmongSql,
   selectRootsAmong,
   COLLECT_GRACE_MS,
   RECLAIM_ASKED,
+  selectJobUnderWay,
   REPACKED,
   selectRepacked,
   selectRewritten,
@@ -2598,6 +2728,7 @@ export {
   insertGarbage,
   insertReceive,
   receiveKey,
+  relistReceive,
   receiveReserved,
   receiveSeal,
   takeReceive,
@@ -2623,8 +2754,8 @@ export {
   selectReach,
   setReach,
   selectReadable,
-  selectMergeJudged,
   selectMergeSides,
+  selectScanned,
   insertJob,
   insertRemoval,
   selectRemoval,

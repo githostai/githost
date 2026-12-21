@@ -216,6 +216,7 @@ function entryOf(
     state: r.state,
     title: r.title,
     authorId: r.authorId,
+    authorRelation: Reviews.relationOf(r.authorRelation),
     involved: Array.isArray(involved)
       ? involved.filter((x): x is number => typeof x === "number")
       : [],
@@ -281,7 +282,7 @@ function list(
       DirectorySql.selectRepo(context.sql, q.repoId)?.visibility === "public")
       ? {}
       : { withheld: closed.map(EventPermissions.neededForEntry) };
-  const rank = DirectoryOps.readerRank(reader);
+  const rank = DirectoryOps.readerRank(reader, q.repoId !== null);
   const granted = DirectoryOps.readerGrants(reader, now);
   let after = q.cursor === null ? null : keysetOf(q.cursor, order);
   const narrow = q.narrow ?? {};
@@ -330,22 +331,26 @@ function list(
         });
   // A search whose words (or type, across repositories) name few entries: read from those alone, in
   // the page's order (#489).
-  const named =
-    person === null
-      ? ReviewsSql.namedKeys(context.sql, {
-          ...filters,
-          order,
-          after,
-          rank,
-          granted,
-        })
-      : undefined;
-  // Counted on a first page only: a later page's reader already has it.
-  const total =
+  const start = after;
+  const namedFrom = (people: boolean): ReviewsSql.ReviewUpdated[] | undefined =>
+    ReviewsSql.namedKeys(context.sql, {
+      ...filters,
+      order,
+      after: start,
+      rank,
+      granted,
+      people,
+    });
+  const named = person === null ? namedFrom(false) : undefined;
+  // Counted on a first page only (a later page's reader already has it), once the page knows where its
+  // entries come from: from an index's few, their number.
+  const countOf = (
+    keyed: readonly ReviewsSql.ReviewUpdated[] | undefined,
+  ): Reviews.Total | undefined =>
     narrow.count === true && q.cursor === null
       ? totalOf(
-          named !== undefined
-            ? { n: named.length, cut: false }
+          keyed !== undefined
+            ? { n: keyed.length, cut: false }
             : ReviewsSql.reviewsCount(context.sql, {
                 ...filters,
                 order,
@@ -355,15 +360,20 @@ function list(
               }),
         )
       : undefined;
-  const out: Reviews.Listed[] = [];
-  if (named !== undefined) {
+  // A page read from the entries an index named, in the page's order.
+  const fromNamed = (
+    keyed: readonly ReviewsSql.ReviewUpdated[],
+  ): Reviews.ReviewsAnswer => {
+    const counted = countOf(keyed);
+    const listed: Reviews.Listed[] = [];
+    let last: ReviewsSql.ReviewKeyset | null = start;
     let i = 0;
-    while (out.length < q.limit && i < named.length) {
-      const keys = named.slice(i, i + Math.min(STEP, q.limit - out.length));
+    while (listed.length < q.limit && i < keyed.length) {
+      const keys = keyed.slice(i, i + Math.min(STEP, q.limit - listed.length));
       const rows = ReviewsSql.reviewsByKeys(context.sql, { self, rank, keys });
       for (const r of rows) {
         i++;
-        after = {
+        last = {
           key:
             order === "created-asc" || order === "created-desc"
               ? r.number
@@ -371,18 +381,24 @@ function list(
           repoId: r.repoId,
           number: r.number,
         };
-        if (DirectoryOps.readerSees(r, granted)) out.push(entryOf(reader, r));
-        if (out.length === q.limit) break;
+        if (DirectoryOps.readerSees(r, granted))
+          listed.push(entryOf(reader, r));
+        if (listed.length === q.limit) break;
       }
     }
     return {
-      reviews: out,
-      cursor:
-        i < named.length && after !== null ? cursorOf(after, order) : null,
-      ...(total === undefined ? {} : { total }),
+      reviews: listed,
+      cursor: i < keyed.length && last !== null ? cursorOf(last, order) : null,
+      ...(counted === undefined ? {} : { total: counted }),
       ...withheld,
     };
-  }
+  };
+  if (named !== undefined) return fromNamed(named);
+  const withTotal = (): { readonly total?: Reviews.Total } => {
+    const total = countOf(undefined);
+    return total === undefined ? {} : { total };
+  };
+  const out: Reviews.Listed[] = [];
   if (person !== null) {
     let i = 0;
     while (out.length < q.limit && i < person.keys.length) {
@@ -405,7 +421,7 @@ function list(
         (i < person.keys.length || person.capped) && after !== null
           ? cursorOf(after, order)
           : null,
-      ...(total === undefined ? {} : { total }),
+      ...withTotal(),
       ...(person.capped ? { incomplete: true } : {}),
       ...withheld,
     };
@@ -449,14 +465,20 @@ function list(
       return {
         reviews: out,
         cursor: null,
-        ...(total === undefined ? {} : { total }),
+        ...withTotal(),
         ...withheld,
       };
+  }
+  // Short with more to walk, for author: or involves:: the person's own entries, when they're few, say
+  // the rest at once (#580).
+  if (out.length < q.limit) {
+    const own = namedFrom(true);
+    if (own !== undefined) return fromNamed(own);
   }
   return {
     reviews: out,
     cursor: after === null ? null : cursorOf(after, order),
-    ...(total === undefined ? {} : { total }),
+    ...withTotal(),
     // Stopped short of a full page with more to walk: what it lists isn't all there is so far.
     ...(out.length < q.limit ? { incomplete: true as const } : {}),
     ...withheld,

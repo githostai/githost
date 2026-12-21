@@ -123,6 +123,7 @@ async function holder(
       type: "Bot",
       name: "holder",
       ownerId: ACCOUNTS.person,
+      mayStart: true,
       grant: null,
       creatorId,
       chain:

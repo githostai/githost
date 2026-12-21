@@ -6,15 +6,18 @@ import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf } from "../issues/issues-http.ts";
 import { readerMayWrite } from "../releases/releases-ops.ts";
+import { decidingClaims } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
+import * as TokenRate from "../repo/token-rate.ts";
+import * as PushHooksCalls from "./pushhooks-calls-ops.ts";
 import { PUSH_HOOKS_ROUTES } from "./pushhooks-routes.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
 import * as PushHooksSchedule from "./pushhooks-schedule.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
 import * as PushHooksStart from "./pushhooks-start.ts";
 import * as PushHooksStartable from "./pushhooks-startable.ts";
-import type { Landed, Landing, Listing } from "./pushhooks.ts";
+import type { Landed, Landing, Listing, RunRow } from "./pushhooks.ts";
 
 /** A page of runs, when per_page doesn't say. */
 const PER_PAGE = 30;
@@ -38,30 +41,71 @@ function pageOf(url: URL): { limit: number; before: number | null } {
 }
 
 /**
+ * Whether the reader is told what a run said: whoever can write here. A hook may see the text of a push
+ * it refuses, and what it says can quote it, so on a public repository its words would publish the key
+ * it kept out. Not a CI job or a mod, whatever its token may write: what they say may be read by more than writers.
+ */
+function hearsRuns(
+  access: Pick<Repo.ContextAccess, "claims">,
+  writes: boolean,
+): boolean {
+  const kind = decidingClaims(access.claims)?.kind;
+  return (
+    writes && (kind === "user" || kind === "agent" || kind === "connector")
+  );
+}
+
+/**
+ * A run for a reader who isn't told what it said: which hook, on what event, when and how it came out.
+ * Not where, on what or by whom, for any run: a refused push's branch is named nowhere else here, and
+ * another hook that passed the same push has a run that names it too.
+ */
+const unsaid = (run: RunRow): RunRow => ({
+  seq: run.seq,
+  hook: run.hook,
+  event: run.event,
+  outcome: run.outcome,
+  ms: run.ms,
+  bundle: run.bundle,
+  at: run.at,
+  agent: "",
+  ref: "",
+  old: "",
+  new: "",
+  message: null,
+});
+
+/**
  * How the registration landed, as its readers see it: names, never a credential, and how each named
- * start stands now for this reader (PushHooksStartable: the directory 1, each owner's home ≤ 3).
+ * start stands now for this reader (PushHooksStartable: the directory 1, each owner's home ≤ 3). What
+ * was wrong with the credential it landed with is for those who can put it right (`hears`).
  */
 async function landedOf(
   access: Repo.ContextAccess,
   registration: Registration | null,
   landing: Landing | null,
+  hears: boolean,
 ): Promise<Landed | null> {
-  return landing === null || landing.act.accountId === null
-    ? null
-    : {
-        by: landing.act.login,
-        pull: landing.pull,
-        startProblem:
-          registration?.hooks.some((h) => h.start !== undefined) === true
-            ? PushHooksLanding.cannotStart(landing.act)
-            : null,
-        starts: await PushHooksStartable.startsOf(
-          access.context,
-          registration,
-          landing.act,
-          PushHooksStartable.readerOf(access),
-        ),
-      };
+  if (landing === null || landing.act.accountId === null) return null;
+  const credential = PushHooksLanding.cannotStart(landing.act);
+  const starts = await PushHooksStartable.startsOf(
+    access.context,
+    registration,
+    landing.act,
+    PushHooksStartable.readerOf(access),
+  );
+  return {
+    by: landing.act.login,
+    pull: landing.pull,
+    startProblem:
+      hears && registration?.hooks.some((h) => h.start !== undefined) === true
+        ? credential
+        : null,
+    starts:
+      hears || credential === null
+        ? starts
+        : starts.map((s) => ({ ...s, checked: false, problem: null })),
+  };
 }
 
 async function routePushHooks(
@@ -78,10 +122,21 @@ async function routePushHooks(
     PushHooksStart.answerStart(access.context, answer, Date.now());
     return new Response(null, { status: 204 });
   }
+  if (route.path === "/push-hooks/calls/rate")
+    return json(
+      PushHooksCalls.charge(
+        access,
+        TokenRate.parse(await request.json()),
+        Date.now(),
+      ),
+      200,
+    );
   const writes = await readerMayWrite(access);
+  const hears = hearsRuns(access, writes);
   const { limit, before } = pageOf(url);
   const { sql } = access.context;
   const registration = PushHooksSql.selectRegistration(sql);
+  const runs = PushHooksSql.selectRuns(sql, limit, before, writes);
   const listing: Listing = {
     registration,
     permissions:
@@ -92,13 +147,14 @@ async function routePushHooks(
       access,
       registration,
       PushHooksSql.selectLanding(sql),
+      hears,
     ),
     registering: PushHooksSql.selectRegistering(sql, Date.now()),
     schedules: PushHooksSchedule.scheduled(sql),
-    runs: PushHooksSql.selectRuns(sql, limit, before, writes),
+    runs: hears ? runs : runs.map(unsaid),
     limit,
   };
   return json(listing, 200);
 }
 
-export { pageOf, routePushHooks };
+export { hearsRuns, pageOf, routePushHooks };

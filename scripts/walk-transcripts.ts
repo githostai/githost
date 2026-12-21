@@ -2,9 +2,9 @@
 // served githost with githost's plugin's own sender (plugins/githost/hooks/register.ts: startHere,
 // beginHere, Shipper) over the agent's MCP connection, signed in as mara on the seeded team
 // (scripts/look.ts --walk). Nothing leaves before a yes; a session's page says where its conversation
-// is and links to the computer's page; a no sends nothing; a yes sends the conversations kept on the
-// computer, including what was said while the answer was no, as the page says; and an agent outside the
-// chain can't read them. Only made-up people and work.
+// is and links to the computer's page; a no sends nothing; a yes sends what's said from then on, and
+// what was said before it (under the no, or before any answer) stays on the computer, as the page says
+// (githost/githost#479); and an agent outside the chain can't read them. Only made-up people and work.
 //
 // One thing stands in: the clock of the later session, which the sender reads to leave a session
 // another process may still be sending alone for two minutes after its last use (BUSY_MS). The
@@ -152,6 +152,8 @@ export default async function walk(w: Walk): Promise<void> {
     check(`${name} begins its run`, s !== undefined, start);
     if (s === undefined) throw new Error(`${name} didn't begin`);
     const say = async (text: string): Promise<void> => {
+      // As the plugin's prompt.submit hook does, before Claude Code writes the prompt.
+      await s.shipper.hear(s.id, true, new Promise(() => undefined));
       appendFileSync(path, line(text));
       await s.shipper.ship(s.id);
     };
@@ -194,12 +196,20 @@ export default async function walk(w: Walk): Promise<void> {
     asked.slice(0, 600),
   );
   check(
-    "and says a yes reaches back, above the buttons",
-    asked.includes("including any from while your answer was no"),
+    "and says a yes sends from then on, above the buttons",
+    asked.includes("What's said from your yes on."),
+  );
+  check(
+    "with earlier conversations a choice of their own, off at first",
+    (await page
+      .getByLabel("Also send earlier conversations still on this computer")
+      .isChecked()) === false,
   );
   check(
     "and what a no does",
-    asked.includes("a later yes sends what was kept here in the meantime"),
+    asked.includes(
+      "What's said while your answer is no stays on the computer, unless a later yes also sends earlier conversations.",
+    ),
   );
   check(
     "and who reads them once the agent is given away",
@@ -251,14 +261,14 @@ export default async function walk(w: Walk): Promise<void> {
     (await transcript(seed.token, b.s.session)).text === "",
   );
 
-  // 3. Yes: what was said while it was no goes, and so does the earlier session's.
+  // 3. Yes: what's said from then on goes; what was said under the no, and the earlier session's, stay.
   await page.goto(computerPage);
   await page.getByRole("button", { name: "Keep them on githost" }).click();
   await page.waitForLoadState();
   check(
     "a yes is saved",
     (await main()).includes(
-      `Transcripts from ${COMPUTER} go to githost, including the earlier ones kept on it.`,
+      `What your agents say on ${COMPUTER} from now on goes to githost. Earlier conversations stay on it.`,
     ),
   );
   check(
@@ -268,11 +278,17 @@ export default async function walk(w: Walk): Promise<void> {
       .getAttribute("aria-pressed")) === "true",
   );
   await four("computer-yes");
-  await b.s.shipper.ship(b.s.id);
+  await b.say("B: said after the yes");
   const bNow = await transcript(seed.token, b.s.session);
   check(
-    "after a yes, what was said while it was no arrives",
-    bNow.text.includes("B: said while the answer was no"),
+    "after a yes, what was said while it was no stays on the computer",
+    !bNow.text.includes("B: said while the answer was no"),
+    bNow,
+  );
+  check(
+    "and what's said after it arrives, after the note that it began before",
+    bNow.text.startsWith('{"type":"githost","kept":"before-yes"}\n') &&
+      bNow.text.includes("B: said after the yes"),
     bNow,
   );
   const later = new Shipper({
@@ -282,14 +298,10 @@ export default async function walk(w: Walk): Promise<void> {
   await later.catchUp(b.s.id, b.s.who);
   const aNow = await transcript(seed.token, a.s.session);
   check(
-    "and the earlier session's, said before any answer",
-    aNow.text.includes("A: said before any answer"),
+    "and the earlier session's, said before any answer, stays too: its copy says only that",
+    !aNow.text.includes("A: said before any answer") &&
+      aNow.text === '{"type":"githost","kept":"before-yes"}\n',
     aNow,
-  );
-  check(
-    "and nothing but what was said",
-    aNow.text.trim().split("\n").length === 1,
-    aNow.text,
   );
 
   // Only its chain reads them: another of mara's agents is outside it.
@@ -303,7 +315,10 @@ export default async function walk(w: Walk): Promise<void> {
   );
 
   await page.goto(`${base}/agents/mara/tidewater/sessions/${b.s.session}`);
-  await page.getByText("B: said while the answer was no").waitFor();
+  await page.getByText("B: said after the yes").waitFor();
+  await page
+    .getByText("This conversation began before it was shared.")
+    .waitFor();
   await four("session-sent");
 
   // 4. Its own choice, on its page: only on the computer for tidewater alone, while the computer
@@ -360,11 +375,12 @@ export default async function walk(w: Walk): Promise<void> {
       followed.includes("kept on githost, as you chose for that computer."),
     followed.slice(0, 2000),
   );
-  await b.s.shipper.ship(b.s.id);
+  await b.say("B: said after following again");
   const bFollowed = await transcript(seed.token, b.s.session);
   check(
-    "following the computer again, what was said under its own no goes",
-    bFollowed.text.includes("B: said under its own no"),
+    "following the computer again, what was said under its own no stays on the computer",
+    !bFollowed.text.includes("B: said under its own no") &&
+      bFollowed.text.includes("B: said after following again"),
     bFollowed.text,
   );
 
@@ -381,7 +397,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "and what was sent stays",
-    bAfter.text.includes("B: said while the answer was no"),
+    bAfter.text.includes("B: said after the yes"),
   );
 
   await a.close();

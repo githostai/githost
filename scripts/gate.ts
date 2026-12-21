@@ -59,6 +59,7 @@ import { checkSources } from "./sources.ts";
 import { env } from "./env.ts";
 import { pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
+import { rewordedProblem } from "./listed-queries.ts";
 import { takeTurn, type Turn } from "./turns.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -174,14 +175,19 @@ const filesOf = (...patterns: string[]): string[] =>
     return found.sort();
   });
 const SUITES: Suite[] = [
-  // The preflight checks' own tests (machine paths and TypeScript only; the scans run below), and the bin cache's.
+  // The preflight checks' own tests (machine paths and TypeScript only; the scans run below), the bin cache's, and the
+  // upgrade test's (its own run needs the commit an instance is on: docs/contributing/storage.md).
   {
     name: "paths",
     cmd: [
       node,
       "--test",
       "--test-reporter=spec",
-      ...filesOf("tests/paths/*.test.ts", "tests/build/*.test.ts"),
+      ...filesOf(
+        "tests/paths/*.test.ts",
+        "tests/build/*.test.ts",
+        "tests/upgrade/*.test.ts",
+      ),
     ],
     build: false,
     light: true,
@@ -330,12 +336,21 @@ const SUITES: Suite[] = [
   },
   // The UI gate (tests/ui/run.ts): every page scripts/ui-pages.ts lists, at 1440 and 390 (by
   // day: the checks measure geometry, which the moods share), answers its expected status and passes the layout checks in the DOM (overflow, things
-  // on their line, heads on their sheet's inset). No pixels are compared and no images are taken:
+  // on their line, heads on their sheet's inset), and axe in both moods (WCAG 2.2 A and AA, contrast and
+  // target sizes included). No pixels are compared and no images are taken:
   // a visual change costs no retake (pnpm ui:shots is for looking; scripts/ui-same.ts proves a
   // refactor changes nothing).
   {
     name: "ui",
-    cmd: [node, "tests/ui/run.ts", "--serve", "--rule", "all", "--every-page"],
+    cmd: [
+      node,
+      "tests/ui/run.ts",
+      "--serve",
+      "--rule",
+      "all",
+      "--every-page",
+      "--axe",
+    ],
     prebuilt: true,
   },
   // Its serve builds (it must: it tests a cold engine), and a build of the web UI can't run beside
@@ -472,25 +487,29 @@ async function slot(): Promise<() => void> {
  */
 if (args.includes("--plan")) {
   const names = new Set(chosen.map((s) => s.name));
+  // Longest first: a run gets 8 machines at a time (suites.yml), so what starts last should be short, and a
+  // full run ends with its longest suite. By main's own run of 2026-12-20: system 19 min, billing 17, api/3 13.
   const MACHINES: readonly (readonly string[])[] = [
-    ["tsc", "fmt", "lint", "paths", "plugin", "brand", "selfhost", "config"],
-    ["cargo", "clippy"],
-    ["api/1", "api"],
-    ["api/2"],
-    ["api/3"],
-    ["web", "battery", "gh"],
+    ["system"],
     ["billing", "backup", "backup-plain", "backup-scheduled", "rows"],
-    ["serve"],
+    ["cargo", "clippy"],
+    ["api/3"],
+    ["api/2"],
     ["ui", "signin"],
+    ["api/1", "api"],
+    ["web", "battery", "gh"],
+    ["serve"],
+    ["tsc", "fmt", "lint", "paths", "plugin", "brand", "selfhost", "config"],
   ];
   const plan: string[][] = [];
-  if (names.delete("unit")) plan.push(...unitParts.map((u) => [u.name]));
+  const unit = names.delete("unit");
   for (const m of MACHINES) {
     const here = m.filter((n) => names.delete(n));
     if (here.length > 0) plan.push(here);
   }
   // Anything named nowhere above (a suite added later) gets a machine of its own.
   for (const n of names) plan.push([n]);
+  if (unit) plan.push(...unitParts.map((u) => [u.name]));
   // Where the base isn't known to whoever runs it (away.ts's machines hold one commit), the files go along.
   const changed =
     onlyChange && process.env.GATE_BASE === undefined
@@ -575,6 +594,16 @@ if (args.includes("--plan")) {
       );
       process.exit(1);
     }
+  }
+  // Before a landing, and on this machine: GitHub's have one commit, and this compares two.
+  const reworded = rewordedProblem(
+    root,
+    gateBase,
+    changedFiles(root, gateBase) ?? [],
+  );
+  if (reworded !== undefined) {
+    console.error(reworded);
+    process.exit(1);
   }
   if (preflightOnly) {
     console.log("gate: preflight clean");

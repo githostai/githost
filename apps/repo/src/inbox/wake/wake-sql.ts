@@ -2,11 +2,13 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../../migrations/wake/0001-tables.sql";
 import migration0002 from "../../../migrations/wake/0002-no-mark.sql";
+import migration0003 from "../../../migrations/wake/0003-live-window.sql";
 import type { Migration } from "@githost/lib/migrate";
 
 const wakeMigrations: readonly Migration[] = [
   { aspect: "wake", version: 1, name: "tables", sql: migration0001 },
   { aspect: "wake", version: 2, name: "no-mark", sql: migration0002 },
+  { aspect: "wake", version: 3, name: "live-window", sql: migration0003 },
 ];
 
 type WakeRow = {
@@ -73,13 +75,15 @@ function listened(
  * which a listen clears) is kept with its tries: a session that wakes and sleeps again without ever
  * taking what waits is woken on the backoff (REWAKE_MS, at most WAKE_TRIES), never again at once.
  * A session put to sleep before it ever listened (its first take failed, say) took nothing: its row
- * is made, so what already waits wakes it, on the same backoff.
+ * is made, so what already waits wakes it, on the same backoff. `again`: those tries are let go.
  */
-function slept(sql: SqlStorage): void {
+function slept(sql: SqlStorage, again = false): void {
   sql
     .exec(
       "INSERT INTO wake (id, took_at, sent_at, tries, said, took_pending, gone_at) VALUES (1, 0, NULL, 0, NULL, 0, 0) " +
-        "ON CONFLICT (id) DO UPDATE SET gone_at = 0 RETURNING id",
+        "ON CONFLICT (id) DO UPDATE SET gone_at = 0" +
+        (again ? ", sent_at = NULL, tries = 0" : "") +
+        " RETURNING id",
     )
     .toArray();
 }
@@ -149,12 +153,31 @@ function unsayWake(
     .toArray();
 }
 
+/** The newest live generation a window's take has carried (githost#315); 0 when none has. */
+function selectLiveWindow(sql: SqlStorage): number {
+  return (
+    sql
+      .exec<{ gen: number }>("SELECT gen FROM live_window WHERE id = 1")
+      .toArray()[0]?.gen ?? 0
+  );
+}
+
+/** A newer window is live (1 W). */
+function setLiveWindow(sql: SqlStorage, gen: number): void {
+  sql.exec(
+    "INSERT INTO live_window (id, gen) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET gen = excluded.gen",
+    gen,
+  );
+}
+
 export type { WakeRow };
 export {
   listenChanges,
   listened,
   sayWake,
+  selectLiveWindow,
   selectWake as select,
+  setLiveWindow,
   setGone,
   setTookPending,
   slept,

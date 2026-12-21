@@ -3,6 +3,7 @@
 
 pub mod api;
 pub mod cause;
+pub mod changes;
 pub mod claude_login;
 pub mod cli;
 pub mod clones;
@@ -10,6 +11,7 @@ pub mod config;
 pub mod devcontainer;
 pub mod disk;
 pub mod ended;
+mod find;
 pub mod harness;
 pub mod helper;
 pub mod join;
@@ -17,16 +19,31 @@ pub mod kit;
 pub mod machine_door;
 pub mod memory;
 pub mod plugin;
+// The machine door's `ports`, and the tunnel's: only githost's containers serve either.
+#[cfg(unix)]
+pub mod ports;
 pub mod runner;
+#[cfg(unix)]
+pub mod screen;
 pub mod secrets;
-pub mod service;
 pub mod session_env;
+pub mod sign_in;
 pub mod socket;
+#[cfg(unix)]
+pub mod standing_by;
 pub mod sweep;
+pub mod sys;
+#[cfg(unix)]
+pub mod terminals;
 pub mod trust;
+// githost's containers, which are Linux, serve `gh codespace ssh`; nothing else does.
+#[cfg(unix)]
 pub mod tunnel;
+#[cfg(unix)]
 pub mod tunnel_grpc;
+#[cfg(unix)]
 pub mod tunnel_sshd;
+pub mod unpushed;
 pub mod util;
 pub mod walls;
 pub mod web_door;

@@ -28,6 +28,7 @@ interface StateIds {
 const NONE: StateIds = {};
 const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   repository: { one: { ownerId: "account" } },
+  computer: NONE,
   account: NONE,
   role: NONE,
   "shut-out": NONE,
@@ -37,6 +38,7 @@ const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   "team-member": NONE,
   invitation: NONE,
   grant: { within: { grant: { list: { repos: "repository" } } } },
+  "may-start": NONE,
   token: {
     one: { agentsOrg: "account" },
     list: { repositories: "repository" },
@@ -44,6 +46,7 @@ const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   key: { one: { saverHome: "account" } },
   "key-use": { one: { from: "account" } },
   "computer-use": NONE,
+  codespaces: NONE,
   rule: {
     within: { rule: { list: { bypass: "account", bypassTeams: "team" } } },
   },
@@ -66,6 +69,8 @@ const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   import: NONE,
   run: NONE,
   "sign-in": NONE,
+  "site-admin": NONE,
+  app: NONE,
 };
 
 /** The numbers from here to 0 are the same on every instance: the ghost, and githost's own bots. */

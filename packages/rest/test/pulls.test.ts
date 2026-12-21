@@ -15,7 +15,7 @@ import {
   mergePull,
   mergeQueue,
 } from "../src/pulls.ts";
-import { KIOSK, ORIGIN, WEB, mona, within, world } from "./fakes.ts";
+import { KIOSK, ORIGIN, SECRET, WEB, mona, within, world } from "./fakes.ts";
 
 const is422 = (e: unknown): boolean =>
   e instanceof HttpError && e.status === 422;
@@ -49,6 +49,41 @@ void describe("createPull", () => {
     within(counts, BOUNDS.createPull, 6);
   });
 
+  void it("takes a fork by its name alone, GitHub's own head_repo, as whoever the head names has it", async () => {
+    const { deps, collabCalls } = world(mona);
+    await createPull(deps, "mona", "kiosk", {
+      title: "Patch",
+      head: "hubber:patch",
+      head_repo: "web",
+      base: "main",
+    });
+    // The base's own name is the base, not a fork of it.
+    await createPull(deps, "mona", "kiosk", {
+      title: "Trim",
+      head: "trim-footer",
+      head_repo: "Kiosk",
+      base: "main",
+    });
+    const heads = collabCalls
+      .filter((c) => c.path === "/pulls")
+      .map((c) => (c.body as { head: unknown }).head);
+    assert.deepEqual(heads, [
+      { ref: "patch", repoId: WEB, oid: "f".repeat(40) },
+      { ref: "trim-footer", repoId: KIOSK },
+    ]);
+    for (const head_repo of ["", "/", "hubber/", "/web", "a/b/c", 7])
+      await assert.rejects(
+        createPull(deps, "mona", "kiosk", {
+          title: "t",
+          head: "hubber:patch",
+          head_repo,
+          base: "main",
+        }),
+        is422,
+        String(head_repo),
+      );
+  });
+
   void it("shows the base and a fork head private as the caller reads them: public, or not readable", async () => {
     const seen = async (headRepo: string) => {
       const { deps } = world(mona);
@@ -70,6 +105,27 @@ void describe("createPull", () => {
         e.status === 422 &&
         e.message === "head: no repository hubber/secret",
     );
+  });
+
+  void it("names a head's fork only to someone who can open it, and its owner and branch to everyone", async () => {
+    for (const viewer of [mona, undefined]) {
+      for (const [headRepoId, repo] of [
+        [WEB, "hubber/web"],
+        [SECRET, undefined],
+      ] as const) {
+        const { deps, counts } = world(viewer, { headRepoId });
+        const one = await getPull(deps, "mona", "kiosk", 5);
+        within(counts, BOUNDS.getPull, 5);
+        const { items } = await listPulls(deps, "mona", "kiosk", {}, {});
+        for (const p of [one, ...items]) {
+          assert.equal(p.head.repo?.full_name, repo);
+          assert.equal(p.head.user?.login, "hubber");
+          assert.equal(p.head.label, "hubber:" + p.head.ref);
+          assert.equal(JSON.stringify(p).includes("hubber/secret"), false);
+        }
+        assert.equal(items.length, 1);
+      }
+    }
   });
 
   void it("refuses a fork head with no such repository or branch, opening nothing (422)", async () => {
@@ -95,7 +151,7 @@ void describe("createPull", () => {
       createPull(deps, "mona", "kiosk", {
         title: "t",
         head: "patch",
-        head_repo: "web",
+        head_repo: "no-such-fork",
         base: "main",
       }),
       is422,

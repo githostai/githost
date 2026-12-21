@@ -30,11 +30,12 @@ import * as BudgetClient from "@githost/auth/budget-client";
 import * as Ending from "@githost/auth/ending";
 import * as Session from "@githost/auth/session";
 import * as SessionClient from "@githost/auth/session-client";
+import type * as StopWalk from "@githost/auth/stop-walk";
+import * as StopWalkClient from "@githost/auth/stop-walk-client";
 import {
   accountsByLogins,
   agentsByLogins,
   namedByIds,
-  reposByIds,
   type Named,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -47,6 +48,7 @@ import {
   withGrant,
   type GrantBody,
 } from "@githost/rest/limits";
+import { suspensionShape } from "@githost/rest/suspensions";
 import { iso, loginOf } from "./collab-kit.ts";
 import { budgetView } from "./session-tools.ts";
 import {
@@ -61,6 +63,7 @@ import {
   type ToolContext,
   type ToolResult,
 } from "./tool.ts";
+import { namesNow } from "./names-now.ts";
 
 /** Dollars as set or given: to the cent, or as much finer as they were ($0.097, never "$0.10"). */
 const asSet = (usd: number): string => {
@@ -98,6 +101,11 @@ const AGENT = {
   type: "string",
   description:
     "The agent's login (an owned agent's in full, `owner/name`): one you made, or one in your tree.",
+};
+const EVERYONE_BELOW = {
+  type: "boolean",
+  description:
+    "The agent and everyone below it. A person gives their own login as `agent` for all of their own agents. Default: false, that agent alone.",
 };
 const GRANT = {
   type: "object",
@@ -224,6 +232,8 @@ interface Report {
 
 /** A report as the directory has it. */
 interface FoundReport extends Report {
+  /** Retired for good; found only where a tool asks for those too. */
+  readonly retired: boolean;
   /** Whether its owner is an organization. */
   readonly ofOrg: boolean;
 }
@@ -251,16 +261,17 @@ function ownerLogin(ctx: ToolContext): string {
   return slash < 0 ? login : login.slice(0, slash);
 }
 
-/** `agent`, found in the directory (1 read), or the tool error saying why not. */
+/** `agent`, found in the directory (1 read), live unless `which` says otherwise, or the tool error saying why not. */
 async function reportOf(
   ctx: ToolContext,
   a: ToolArgs,
+  which: "live" | "retired-too" = "live",
 ): Promise<FoundReport | ToolResult> {
   const given = str(a, "agent");
   if (given === undefined || !LOGIN.test(given))
     return badArguments("agent is a login");
   const login = given.includes("/") ? given : ownerLogin(ctx) + "/" + given;
-  const found = (await agentsByLogins(ctx.directory, [login])).get(
+  const found = (await agentsByLogins(ctx.directory, [login], which)).get(
     login.toLowerCase(),
   );
   if (found === undefined)
@@ -274,6 +285,7 @@ async function reportOf(
     login: found.login,
     owner: found.ownerId,
     ofOrg: found.ownerType === "Organization",
+    retired: found.retiredAt !== undefined,
   };
 }
 
@@ -517,7 +529,14 @@ interface Making {
   readonly name: string;
   readonly displayName: string | null;
   readonly grant: GrantBody;
+  /** Whether it may make and start agents itself (githost#530): on unless said. */
+  readonly mayStart: boolean;
+  /** Which of its person's Codespaces secrets it's given (githost#159). */
+  readonly secrets: readonly string[];
 }
+
+const isNames = (v: unknown): v is readonly string[] =>
+  Array.isArray(v) && v.every((n) => typeof n === "string");
 
 /** start_agent's `grant` and `name`: null for none given, or the message why they aren't right. */
 function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
@@ -529,15 +548,29 @@ function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
     if (error instanceof HttpError) return error.message;
     throw error;
   }
+  const mayStart = a.may_start ?? true;
+  if (typeof mayStart !== "boolean") return "may_start is true or false";
   if (grant === null)
-    return a.name === undefined ? null : "name goes with a grant";
+    return a.name === undefined &&
+      a.may_start === undefined &&
+      a.secrets === undefined
+      ? null
+      : "name, may_start and secrets go with a grant";
+  const secrets = a.secrets ?? [];
+  if (!isNames(secrets)) return "secrets is a list of secrets' names";
   const given = str(a, "agent");
   if (given === undefined || !LOGIN.test(given)) return "agent is a login";
   const slash = given.indexOf("/");
   const owner = ownerLogin(ctx);
   if (slash >= 0 && given.slice(0, slash).toLowerCase() !== owner.toLowerCase())
     return "an agent you make is " + owner + "'s: name it " + owner + "/<name>";
-  return { name: given.slice(slash + 1), displayName, grant };
+  return {
+    name: given.slice(slash + 1),
+    displayName,
+    grant,
+    mayStart,
+    secrets,
+  };
 }
 
 /**
@@ -573,7 +606,13 @@ async function makeAgent(ctx: ToolContext, making: Making): Promise<Report> {
             AgentsClient.createAgent(
               at(ctx, token),
               { accountId: owner },
-              { name: making.name, displayName: making.displayName, ...given },
+              {
+                name: making.name,
+                displayName: making.displayName,
+                ...given,
+                mayStart: making.mayStart,
+                secrets: making.secrets,
+              },
             ),
           "agents",
         ),
@@ -798,17 +837,31 @@ const agent: Tool = {
   name: "agent",
   title: "One report",
   description:
-    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), and its grant as set_grant takes it, with the version to give set_grant (`grant: null` when it has none and reaches what its roles do; left out when you may not read it).",
-  inputSchema: object({ agent: AGENT }, ["agent"]),
+    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), and its grant as set_grant takes it, with the version to give set_grant (`repositories_not_found`: how many of its repositories are gone or you can't open, which giving the grant back leaves out; `grant: null` when it has none and reaches what its roles do; left out when you may not read it, or when its repositories couldn't be read just now: ask again). With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
+  inputSchema: object(
+    {
+      agent: AGENT,
+      everyone_below: EVERYONE_BELOW,
+      after: {
+        type: "integer",
+        minimum: 0,
+        description: "With `everyone_below`: a page's `next`.",
+      },
+    },
+    ["agent"],
+  ),
   annotations: { title: "One report", ...READ },
   purpose: "session",
   // Its grant is auth's `agents` route, as set_grant reads it.
-  otherPurposes: ["agents", "tree"],
+  otherPurposes: ["agents", "tree", "reads"],
   // The directory read, its sessions, their people's names, its grant, its suspension (its tree),
   // its repositories' names.
   bound: 6,
   write: false,
   async handler(a, ctx) {
+    const below = belowOf(a);
+    if (typeof below === "string") return badArguments(below);
+    if (below) return await readBelow(ctx, a);
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
     const [list, held, suspended] = await Promise.all([
@@ -829,6 +882,10 @@ const agent: Tool = {
     const newest = list.sessions[0];
     const live =
       newest !== undefined && newest.state !== "ended" ? newest : undefined;
+    const grant =
+      held === undefined || held.grant === null
+        ? null
+        : await grantView(ctx, held.grant);
     return toolResult(false, {
       agent: report.login,
       state: live?.state ?? "none",
@@ -838,15 +895,9 @@ const agent: Tool = {
       // What its next session starts on; null where nobody chose.
       chosen: list.chosen,
       sessions: list.sessions.map((s) => sessionView(s, named)),
-      ...(held === undefined
+      ...(held === undefined || grant === undefined
         ? {}
-        : {
-            grant_version: held.version,
-            grant:
-              held.grant === null
-                ? null
-                : await grantView(ctx.directory, held.grant),
-          }),
+        : { grant_version: held.version, grant }),
     });
   },
 };
@@ -863,7 +914,9 @@ async function suspensionOf(
       "tree",
     );
     const stopped = tree.stopped;
-    return stopped === null || stopped.reason !== "stopped"
+    return stopped === null ||
+      stopped === undefined ||
+      stopped.reason !== "stopped"
       ? null
       : {
           by: stopped.by,
@@ -903,21 +956,20 @@ async function grantOf(
 
 /**
  * A grant as set_grant's `grant` takes it, so a caller can change one part and give the rest back:
- * repositories by name (one directory read). One gone since, or not ready, is left out of
- * `repositories` and counted in `repositories_not_found`.
+ * repositories by name, as the caller reads them now (one read). One gone since, or that the caller
+ * can't open, is left out of `repositories` and counted in `repositories_not_found`. Undefined when some
+ * couldn't be read just now: given back without them, it would take them from the agent.
  */
 async function grantView(
-  directory: ToolContext["directory"],
+  ctx: ToolContext,
   grant: Agents.Grant,
-): Promise<Record<string, unknown>> {
+): Promise<Record<string, unknown> | undefined> {
   let repositories: readonly string[] | "all" = "all";
   let missing = 0;
   if (grant.repos !== "all") {
-    const found = await reposByIds(directory, grant.repos);
-    repositories = grant.repos.flatMap((id) => {
-      const r = found.get(id);
-      return r === undefined ? [] : [r.owner + "/" + r.name];
-    });
+    const { names, unread } = await namesNow(ctx, grant.repos);
+    if (unread) return undefined;
+    repositories = grant.repos.flatMap((id) => names.get(id) ?? []);
     missing = grant.repos.length - repositories.length;
   }
   return {
@@ -979,6 +1031,17 @@ const startAgent: Tool = {
       name: {
         type: "string",
         description: "With `grant`: its display name.",
+      },
+      may_start: {
+        type: "boolean",
+        description:
+          "With `grant`: whether it may make and start agents itself. On unless you say false. It applies to it alone.",
+      },
+      secrets: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "With `grant`: which of its person's Codespaces secrets it's given, by name, out of those you use yourself. Left out, it uses only those for all of that person's agents. If one is taken back from you, it goes from this agent too, unless your person leaves it there. Not for an organization's agent, which uses its repositories' secrets.",
       },
       goal: GOAL,
       message: MESSAGE,
@@ -1159,11 +1222,72 @@ const cancelSession: Tool = {
   },
 };
 
+/** Where a suspension with everyone below begins: an agent, or a person for all of their own. */
+type Top = Pick<Report, "id" | "login">;
+
+const isTop = (t: Top | ToolResult): t is Top => "id" in t;
+
+/** `everyone_below`, or why it isn't one. */
+function belowOf(a: ToolArgs): boolean | string {
+  const v = a["everyone_below"] ?? false;
+  return typeof v === "boolean" ? v : "everyone_below is true or false";
+}
+
+/** The agent `agent` names, or the caller themself, a person who gave their own login (1 at most). */
+async function topOf(ctx: ToolContext, a: ToolArgs): Promise<Top | ToolResult> {
+  const { principal } = ctx;
+  return principal.kind === "user" &&
+    str(a, "agent")?.toLowerCase() === principal.login.toLowerCase()
+    ? { id: principal.id, login: principal.login }
+    : await reportOf(ctx, a);
+}
+
+/** How a suspension with everyone below stands, in words and in full (1: names). */
+async function belowResult(
+  ctx: ToolContext,
+  top: Top,
+  view: StopWalk.View,
+): Promise<ToolResult> {
+  const { counts, done } = view;
+  const all =
+    String(counts.agents) + (counts.agents === 1 ? " agent" : " agents");
+  const left = String(counts.waiting + counts.stopping);
+  const words =
+    view.going === "stop"
+      ? done
+        ? `Suspended: ${all}. None of them can change anything on githost until they're unsuspended.`
+        : `Suspending: ${all} found so far, ${left} not there yet. It goes on by itself; \`agent\` with \`everyone_below\` says how it stands.`
+      : done
+        ? `Unsuspended: ${String(counts.started)} of ${all}.`
+        : `Unsuspending: ${left} of ${all} still to go. It goes on by itself; \`agent\` with \`everyone_below\` says how it stands.`;
+  return toolResult(
+    false,
+    { agent: top.login, ...(await suspensionShape(ctx.directory, view)) },
+    words,
+  );
+}
+
+/** `agent` with `everyone_below`: the top, how it stands, names (3). */
+async function readBelow(ctx: ToolContext, a: ToolArgs): Promise<ToolResult> {
+  const after = int(a, "after", 0, 999_999_999);
+  if (typeof after === "string") return badArguments(after);
+  const top = await topOf(ctx, a);
+  if (!isTop(top)) return top;
+  const view = await ctx.call("auth", (token) =>
+    StopWalkClient.getAll(
+      at(ctx, token),
+      { accountId: top.id },
+      { which: "open", after: after ?? 0 },
+    ),
+  );
+  return await belowResult(ctx, top, view);
+}
+
 const suspendAgent: Tool = {
   name: "suspend_agent",
   title: "Suspend an agent",
   description:
-    "Suspend an agent, as GitHub suspends a user (pages say Stop): from its next request, wherever it runs, it can only read, and save its work to an ended branch in a repository it can write to. Nothing acts for it (no turns, wakes, schedules, CI jobs or writes) and it isn't started, until `unsuspend_agent`. Its session, if it has one, ends too, its work pushed first. The agents it made stay its own. Who suspended it, when and the reason show on its page and in `agent`. Only someone who outranks whoever suspended it may unsuspend it, so a person's suspension holds against its lead. With `agents: write` on an organization you may suspend any of its agents not above you.",
+    "Suspend an agent, as GitHub suspends a user (pages say Stop): from its next request, wherever it runs, it can only save its work, to an ended branch in a repository it can write to. Nothing acts for it (no turns, wakes, schedules, CI jobs or writes) and it isn't started, until `unsuspend_agent`. Its session, if it has one, ends too, its work pushed first. The agents it made stay its own, and work on; `everyone_below` suspends them too, however many, and says how that stands: `counts`, `done`, and by name who is still ending and why, who is working outside githost, and who was spared (another owner's that you may not suspend). It goes on after this answers: `agent` with `everyone_below` reads it again. Who suspended it, when and the reason show on its page and in `agent`. Only someone who outranks whoever suspended it may unsuspend it, so a person's suspension holds against its lead.",
   inputSchema: object(
     {
       agent: AGENT,
@@ -1173,15 +1297,30 @@ const suspendAgent: Tool = {
         description:
           "Why, in a sentence: kept with the suspension, for whoever finds it suspended.",
       },
+      everyone_below: EVERYONE_BELOW,
     },
     ["agent"],
   ),
   annotations: { title: "Suspend an agent", ...DESTRUCTIVE },
   purpose: "session",
-  // The directory read, the suspension.
-  bound: 2,
+  // The directory read, the suspension, names for those below it not reached yet.
+  bound: 3,
   write: true,
   async handler(a, ctx) {
+    const below = belowOf(a);
+    if (typeof below === "string") return badArguments(below);
+    if (below) {
+      const top = await topOf(ctx, a);
+      if (!isTop(top)) return top;
+      const view = await ctx.call("auth", (token) =>
+        StopWalkClient.stopAll(
+          at(ctx, token),
+          { accountId: top.id },
+          { why: str(a, "reason") ?? null },
+        ),
+      );
+      return await belowResult(ctx, top, view);
+    }
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
     const { stopped, session } = await ctx.call("auth", (token) =>
@@ -1214,14 +1353,26 @@ const unsuspendAgent: Tool = {
   name: "unsuspend_agent",
   title: "Unsuspend an agent",
   description:
-    "Unsuspend an agent, as GitHub unsuspends a user (pages say Start it again): from its next request it acts as before, wherever it runs, and what's addressed to it wakes it. No session is started here (`start_agent` for that). Only whoever suspended it, or someone who outranks them; a refusal says who suspended it and when. Nothing happens when it isn't suspended.",
-  inputSchema: object({ agent: AGENT }, ["agent"]),
+    "Unsuspend an agent, as GitHub unsuspends a user (pages say Start it again): from its next request it acts as before, wherever it runs, and what's addressed to it wakes it. No session is started here (`start_agent` for that). With `everyone_below`, exactly those that suspended with it are unsuspended, and those that were working carry on by themselves; one with a suspension of its own keeps it. Only whoever suspended it, or someone who outranks them; a refusal says who suspended it and when. Nothing happens when it isn't suspended.",
+  inputSchema: object({ agent: AGENT, everyone_below: EVERYONE_BELOW }, [
+    "agent",
+  ]),
   annotations: { title: "Unsuspend an agent", ...IDEMPOTENT_WRITE },
   purpose: "session",
-  // The directory read, the unsuspend.
-  bound: 2,
+  // The directory read, the unsuspend, names for those below it not reached yet.
+  bound: 3,
   write: true,
   async handler(a, ctx) {
+    const below = belowOf(a);
+    if (typeof below === "string") return badArguments(below);
+    if (below) {
+      const top = await topOf(ctx, a);
+      if (!isTop(top)) return top;
+      const view = await ctx.call("auth", (token) =>
+        StopWalkClient.startAll(at(ctx, token), { accountId: top.id }),
+      );
+      return await belowResult(ctx, top, view);
+    }
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
     await ctx.call("auth", (token) =>
@@ -1438,69 +1589,6 @@ const reassign: Tool = {
   },
 };
 
-const adopt: Tool = {
-  name: "adopt",
-  title: "Take an agent as your report",
-  description:
-    "Take one of your owner's agents as your own report: from then on it answers to you, its chain is yours, you may fund, steer, stop and set it, and you read its messages from then on, and the transcripts of conversations it starts afresh from then on, not the ones before (`renew_agent` starts one). Whoever it answered to is told. You need `agents: write`; never one above you. Its grant stays as it is, except that a grant a person chose for you, if any, holds it too. Its budget stays with whoever allotted it. The tokens it has go on working, and the answer lists them, with who made each: its owner can replace them, so ask them if one may be in the wrong hands. Taking one you already have changes nothing.",
-  inputSchema: object(
-    {
-      agent: {
-        type: "string",
-        description:
-          "The agent to take: its login (an owned agent's in full, `owner/name`).",
-      },
-    },
-    ["agent"],
-  ),
-  annotations: { title: "Take an agent as your report", ...WRITE_ONCE },
-  purpose: "agents",
-  // The directory read, its Account's PUT /creator, who made its tokens by name.
-  bound: 3,
-  write: true,
-  async handler(a, ctx) {
-    const report = await reportOf(ctx, a);
-    if (!isReport(report)) return report;
-    // Its Account decides: the caller an agent of its owner with agents: write, not under it.
-    const adopted = await ctx.call("auth", (token) =>
-      AgentsClient.setCreator(
-        at(ctx, token),
-        { accountId: report.id },
-        { creatorId: ctx.principal.id },
-      ),
-    );
-    const makers = await namedByIds(
-      ctx.directory,
-      adopted.tokens.flatMap((t) => (t.madeBy === null ? [] : [t.madeBy])),
-    );
-    const tokens = adopted.tokens.map((t) => ({
-      name: t.name,
-      made_by:
-        t.madeBy === null
-          ? null
-          : (makers.agents.get(t.madeBy)?.login ??
-            makers.accounts.get(t.madeBy)?.login ??
-            null),
-      expires_at:
-        t.expiresAt === null ? null : new Date(t.expiresAt).toISOString(),
-    }));
-    return toolResult(
-      false,
-      {
-        agent: report.login,
-        creator: ctx.principal.login,
-        chain_length: adopted.chain.length,
-        tokens,
-      },
-      report.login +
-        " answers to you now. You read its messages from now on, and the transcripts of conversations it starts afresh from now on, not the ones before: `renew_agent` starts one. Whoever it answered to is told." +
-        (tokens.length === 0
-          ? ""
-          : " The tokens it had still work, and whoever made one may hold it: `tokens` says who made each and when it expires. Its owner can replace them."),
-    );
-  },
-};
-
 /**
  * What follows from an organization's agent going from every repository to some: what it made loses
  * its access, on the ones named too, and nothing gives it back by itself. Empty when nothing does.
@@ -1519,7 +1607,7 @@ const setGrant: Tool = {
   name: "set_grant",
   title: "Set an agent's grant",
   description:
-    "Set what an agent may do, wider or narrower: the whole grant it has from now on (`grant`), or a change to the one it has (`change`: add or remove permissions and repositories, or `make_repositories`), applied to it as you read it now, so nothing else in it needs saying again. You may set one below you, or with `agents: write` any of its owner's agents not above you, narrower or wider than your own: grants don't nest. Only a person's choice holds: what you add must lie within the grant a person chose for it, and the one a person chose for you, if any. A grant a person sets is their choice, and what the agent made keeps within it; one an agent sets leaves what it made as it is. Give `version` from `agent` to be sure nobody changed it since you looked; left out, it's the one it has now.",
+    "Set what an agent may do, wider or narrower: the whole grant it has from now on (`grant`), or a change to the one it has (`change`: add or remove permissions and repositories, or `make_repositories`), applied to it as you read it now, so nothing else in it needs saying again. You may set one below you, narrower or wider than your own: grants don't nest. Only a person's choice holds: what you add must lie within the grant a person chose for it, and the one a person chose for you, if any. A grant a person sets is their choice, and what the agent made keeps within it; one an agent sets leaves what it made as it is. Give `version` from `agent` to be sure nobody changed it since you looked; left out, it's the one it has now.",
   inputSchema: object(
     {
       agent: AGENT,
@@ -1726,10 +1814,10 @@ const retireAgent: Tool = {
   bound: 2,
   write: true,
   async handler(a, ctx) {
-    const report = await reportOf(ctx, a);
+    const report = await reportOf(ctx, a, "retired-too");
     if (!isReport(report)) return report;
     // The Account decides who may (its owner, its chain, an organization's owner, an
-    // administrator); a repeat is a no-op there, so this answers the same twice.
+    // administrator), of one retired already too: a repeat changes nothing there.
     await ctx.call("auth", (token) =>
       AgentsClient.retireAgent(
         at(ctx, token),
@@ -1737,6 +1825,12 @@ const retireAgent: Tool = {
         { reason: null },
       ),
     );
+    if (report.retired)
+      return toolResult(
+        false,
+        { agent: report.login, retired: true, already: true },
+        report.login + " is already retired: nothing changed.",
+      );
     return toolResult(
       false,
       { agent: report.login, retired: true },
@@ -2035,7 +2129,7 @@ const fund: Tool = {
   name: "fund",
   title: "Fund an agent",
   description:
-    "Give a report more budget, in US dollars at list prices: out of the budget you spend from (an agent funds the agents it made and, with agents: write on an organization, any of its agents not above it; what's left of your part comes back when it's lowered or retires). One with no budget of its own gets one: from then on it spends from that. One that had spent its budget goes on where it stopped, with its memory: its session is told.",
+    "Give a report more budget, in US dollars at list prices: out of the budget you spend from (an agent funds the agents it made; what's left of your part comes back when it's lowered or retires). One with no budget of its own gets one: from then on it spends from that. One that had spent its budget goes on where it stopped, with its memory: its session is told.",
   inputSchema: object(
     {
       agent: AGENT,
@@ -2109,7 +2203,7 @@ const setBudget: Tool = {
   name: "set_budget",
   title: "Set an agent's budget",
   description:
-    "Set a report's budget to a number of US dollars at list prices, up or down, while it works. Give `was_usd`, its budget_usd as you last read it (null when it had none): if it changed since, nothing is set and you get it as it stands. Never below what it has spent and handed on: asked for less, it's set to that, and it stops, as running out does. Lowered, it takes what people gave first, then other agents' parts, newest first, then its maker's, and each goes back to whoever gave it. It hears who set it and what it has left. An agent lowers the agents it made, never below what people gave them, and raises them out of its own budget; with agents: write on an organization, it lowers one it funded by its own part alone. `budget_usd` null takes its budget away: what's left goes back the same way, and it spends from its maker's budget, or with no limit when a person made it. An agent takes away only a budget that came from money it could lower, never one a person gave.",
+    "Set a report's budget to a number of US dollars at list prices, up or down, while it works. Give `was_usd`, its budget_usd as you last read it (null when it had none): if it changed since, nothing is set and you get it as it stands. Never below what it has spent and handed on: asked for less, it's set to that, and it stops, as running out does. Lowered, it takes what people gave first, then other agents' parts, newest first, then its maker's, and each goes back to whoever gave it. It hears who set it and what it has left. An agent lowers the agents it made, never below what people gave them, and raises them out of its own budget. `budget_usd` null takes its budget away: what's left goes back the same way, and it spends from its maker's budget, or with no limit when a person made it. An agent takes away only a budget that came from money it could lower, never one a person gave.",
   inputSchema: object(
     {
       agent: AGENT,
@@ -2245,7 +2339,6 @@ export {
   setBudget,
   renewAgent,
   reassign,
-  adopt,
   retireAgent,
   AGENT,
   GOAL,

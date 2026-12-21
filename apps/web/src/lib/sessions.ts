@@ -2,13 +2,14 @@
 // shapes and their words. lib/account/sessions.ts and runners.ts read and write them.
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
-import type { RunsOnFrom } from "@githost/lib/agent-model";
+import type { RanOn, RunsOnFrom } from "@githost/lib/agent-model";
 import { issuePath } from "./format";
 import { usd, usdDown, usdExact, usdRow } from "./money";
 import type { Goal } from "./goal";
 import type { StartCause } from "./started";
 
 export { usd, usdDown, usdExact, usdRow };
+export { sessionWords } from "./session-words.ts";
 export { ledgerChange, type LedgerEntry, type LedgerState } from "./ledger.ts";
 
 export {
@@ -53,7 +54,10 @@ export interface WokenFrom {
 }
 
 /** Why an asleep session isn't between turns (@githost/auth/ending): a refused turn, a limit, no funds. */
-export type AsleepWhy = Pick<Ending.Ending, "cause" | "why" | "until" | "next">;
+export type AsleepWhy = Pick<
+  Ending.Ending,
+  "cause" | "why" | "until" | "next" | "detail"
+>;
 
 export interface AgentSession {
   id: string;
@@ -115,6 +119,8 @@ export interface AgentSession {
   effort: string | null;
   modelFrom: RunsOnFrom | null;
   effortFrom: RunsOnFrom | null;
+  /** What its newest answer really ran on, which can differ (runs-on.ts `ranWords`); null until a turn has said. */
+  ran: RanOn | null;
   /** Its claude.ai/code link, given only to the person whose Claude login it runs on; null otherwise. */
   remoteControlUrl: string | null;
 }
@@ -275,6 +281,12 @@ export function usageWords(
   return `${tokens(sum("uncached"))} tokens in, ${tokens(sum("cached"))} from the cache, ${tokens(sum("output"))} out`;
 }
 
+/** What a runner is, in a person's words. */
+export const RUNNER_KIND: Readonly<Record<string, string>> = {
+  local: "Computer",
+  container: "Machine on githost",
+};
+
 /** Runners (the owner's: a person's or an organization's). */
 export interface Runner {
   id: string;
@@ -292,6 +304,8 @@ export interface Runner {
   diskFree: number | null;
   /** What stands on it, as githostd last said it, a sentence each: a permission mode it replaced, say. */
   conditions: string[];
+  /** Whether Claude Code is signed in there, as it last said; null: it hasn't. */
+  claudeSignedIn: boolean | null;
   /** What it runs, as githost-runner last reported it: null where it hasn't said. */
   runnerVersion: string | null;
   runnerInstalledVersion: string | null;

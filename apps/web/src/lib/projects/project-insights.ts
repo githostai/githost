@@ -18,13 +18,15 @@ import {
   type BurnupQuery,
   type BurnupRange,
   CHART_LAYOUTS,
+  CHART_MEASURES,
   type ChartDrawn,
   type ChartLayout,
+  type ChartMeasure,
   type ChartVal,
   type Insights,
   type InsightsQuery,
 } from "@githost/repo/projects";
-import { dateValue, momentOn } from "../format";
+import { currentZone, dateValue, momentOn } from "../format";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
@@ -43,6 +45,17 @@ const ID = /^[1-9]\d{0,9}$/;
 
 const isLayout = (v: string): v is ChartLayout =>
   (CHART_LAYOUTS as readonly string[]).includes(v);
+
+const measureOf = (v: string): ChartMeasure | undefined =>
+  CHART_MEASURES.find((m) => m === v);
+
+/** The Y-axis's words for each measure, as GitHub's menu has them. */
+export const MEASURE_NAMES: Readonly<Record<ChartMeasure, string>> = {
+  sum: "Sum",
+  average: "Average",
+  min: "Minimum",
+  max: "Maximum",
+};
 
 /** The page's query: what it doesn't understand it leaves out, so a stale link still draws a chart. */
 export function insightsQuery(url: URL): InsightsQuery {
@@ -65,7 +78,9 @@ export function insightsQuery(url: URL): InsightsQuery {
     xField: num("xField"),
     groupField: clearable("groupField"),
     sumField: clearable("sumField"),
+    measure: measureOf(p.get("measure") ?? "") ?? null,
     filter: filter === null ? null : filter.slice(0, 1024),
+    zone: currentZone() ?? null,
   };
 }
 
@@ -77,9 +92,14 @@ export function isBurnup(url: URL): boolean {
   const x = p.get("xField");
   if (x !== null && x !== "time") return false;
   if (x === "time" || p.has("range")) return true;
-  return !["chart", "layout", "xField", "groupField", "sumField"].some((k) =>
-    p.has(k),
-  );
+  return ![
+    "chart",
+    "layout",
+    "xField",
+    "groupField",
+    "sumField",
+    "measure",
+  ].some((k) => p.has(k));
 }
 
 export interface BurnupPage {
@@ -106,12 +126,9 @@ export interface TooLarge {
 const isRange = (v: string): v is BurnupRange =>
   (BURNUP_RANGES as readonly string[]).includes(v);
 
-const HOUR = 3_600_000;
-
 /**
  * A custom range's days as moments in the reader's zone, either one left out for everything on that
- * side, the two taken in order. Its start is noon on its first day, so that a clock change in the
- * range adds no day: the first point is that day's end either way.
+ * side, the two taken in order. Its start is noon on its first day, whose end is the first point.
  */
 export function customSpan(
   from: string,
@@ -128,14 +145,14 @@ export function customSpan(
 /** The burn-up's query: what it doesn't understand it leaves out, as insightsQuery does. */
 export function burnupQuery(url: URL): BurnupQuery {
   const p = url.searchParams;
-  const { chart, sumField, filter } = insightsQuery(url);
+  const { chart, sumField, filter, zone } = insightsQuery(url);
   const named = p.get("range") ?? "";
   const range = isRange(named) ? named : null;
   const asked =
     range === "custom"
       ? customSpan(p.get("from") ?? "", p.get("to") ?? "")
       : { from: null, to: null };
-  return { chart, range, ...asked, sumField, filter };
+  return { chart, range, ...asked, sumField, filter, zone };
 }
 
 /** A chart over time, as its page shows it. */
@@ -147,14 +164,9 @@ function overTime(read: Burnup, base: string): BurnupPage {
       : c.range === "custom"
         ? ""
         : dateValue(drawn);
-  // A range that ended on an earlier day has a point at each day's end. Where the clocks changed
-  // within it that's an hour off, past midnight on one side, so its points are dated an hour sooner.
-  const ended = c.to !== null && read.to === c.to;
   return {
     kind: "time",
-    read: ended
-      ? { ...read, points: read.points.map((p) => ({ ...p, at: p.at - HOUR })) }
-      : read,
+    read,
     base,
     here: `${base}/insights`,
     from: day(c.from, read.from),
@@ -182,7 +194,8 @@ function sameChart(a: ChartDrawn, b: ChartDrawn): boolean {
     b.kind === "field" &&
     a.layout === b.layout &&
     a.xField === b.xField &&
-    a.groupField === b.groupField
+    a.groupField === b.groupField &&
+    (a.sumField === null || a.measure === b.measure)
   );
 }
 
@@ -212,7 +225,9 @@ export async function insightsPage(
         : ProjectsClient.insights(
             a,
             found.id,
-            changes ? query : { ...EMPTY, chart: query.chart },
+            changes
+              ? query
+              : { ...EMPTY, chart: query.chart, zone: query.zone },
           ),
     );
   let read: Insights | Burnup;
@@ -249,7 +264,9 @@ const EMPTY: InsightsQuery = {
   xField: null,
   groupField: null,
   sumField: null,
+  measure: null,
   filter: null,
+  zone: null,
 };
 
 /** What an insights form posts. */
@@ -307,6 +324,7 @@ export async function insightsWrite(
         layout: isLayout(layout) ? layout : "column",
         xField: idOrNull("xField") ?? 0,
         groupField: idOrNull("groupField"),
+        measure: measureOf(str("measure")) ?? "sum",
         ...both,
       };
     const range = str("range");

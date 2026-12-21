@@ -159,7 +159,7 @@ spans by hand.
 
 ### Separators
 
-Put `facts-line` on a line of facts ("Closed 2 h ago · by ines"), with each fact in an element of its own, and write no "·".
+Put `facts-line` on a line of facts ("Closed 2 hours ago · by ines"), with each fact in an element of its own, and write no "·".
 The class draws one before each fact but the first, and clips it where that fact starts a line, so no line starts or ends
 with one. A `ListRow`'s meta line has it already.
 
@@ -173,7 +173,7 @@ its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself.
 - **The zone belongs to the request,** never to a module, which requests share.
 - **A calendar day never shifts.** A due date is the same day everywhere. Only moments move.
 - **A commit's date is its committer date,** which follows history's order after a rebase, and it stands beside the author:
-  "Rhea Moon · 21 d ago · pushed by builder-1". The pusher is named only when it isn't the author.
+  "Rhea Moon · 21 days ago · pushed by builder-1". The pusher is named only when it isn't the author.
 
 ## When a page can't do what was asked
 
@@ -232,11 +232,14 @@ says what two things are to each other.
 - `--space-pair`: an icon and its own word.
 - `--space-inline`: things in a line.
 - `--space-parts`: the parts of one thing, such as a row's lead, words and side, or a form's fields.
-- `--gap-rows`: items in a stack, and a page's head or row of tabs over its content.
+- `--gap-rows`: items in a stack, and a page's head or row of tabs over its content. A head over a section's heading
+  takes `--gap-section`, as the sections after it do.
 - `--gap-columns`: columns, a page's or a row's.
 - `--gap-section`: sections, and the blocks of a page.
 - `--pad-row` and `--pad-sheet`: inside a row, and inside a sheet's head, body and foot. They share one inset,
   `--pad-inline`.
+- `--tap`: a link on its own in a row, padded to its 24px target and given the room back by a negative margin
+  (`components/target.css`).
 
 Components have no outer margin: the stack around them spaces them. A control's own padding keeps its value with its reason
 beside it, in a `/* spacing: … */` comment, as do a nudge that sets an icon on its line and the marks of a drawing.
@@ -327,7 +330,17 @@ see:
 - **Nothing rests on color alone.** A state is a word and an icon, and a link in running text is underlined.
 - **Forms work without JavaScript.** Every act is a `<form method="post">`. Scripts only add to it.
 - **Never remove the focus outline.**
-- **Every control is at least 24 by 24.**
+- **Every control is at least 24 by 24,** or has room around it. A link that stands alone in a row (a title, a name in
+  a line of facts, a link in a table) gets its height from `components/target.css`: give one the class `tap` where the
+  file doesn't already reach it. The padding widens where it can be clicked, not how the row looks. Links inside a
+  sentence are left as they are.
+- **A link and the control that folds it stay two controls,** side by side, never one inside the other.
+- **A long run of like links is one Tab stop,** with the arrow keys moving inside it, as a diff's line numbers do
+  (`collab/FileDiff.astro`), and something in view says so while it has the focus. Otherwise what follows it is a hundred
+  presses away. They stay links in a table, never a `grid`: a screen reader's own keys still read the lines.
+- **After a post, focus lands where the reader is looking:** on the outcome (`Flash` with `focus`), or on what was made
+  when the address names it and the outcome is out of view. Layout's script does it.
+- **A control's name starts with the words it shows,** so someone speaking it can say what they see.
 - **One `<main>`,** and each `<nav>` and search has its own `aria-label`. An icon on its own needs a name.
 
 ## Long lists

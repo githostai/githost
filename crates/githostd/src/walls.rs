@@ -26,6 +26,7 @@
 //!
 //! In a container there's one agent, and the container is the wall (runner.rs `files`).
 
+use crate::util::Real;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
@@ -46,8 +47,11 @@ pub struct Walls {
 
 /// The folders a session has, and the ones it's kept from.
 pub struct Places<'a> {
-    /// githostd's folder.
+    /// githostd's folder. A project's is inside the person's own (`config::project_home`), and the whole
+    /// of that is kept from its agents: they come from another account.
     pub home: &'a Path,
+    /// The agents' folders of the other computers here, where they're set to be outside it.
+    pub others: &'a [PathBuf],
     /// The agents' folders, which may be elsewhere.
     pub root: &'a Path,
     /// Claude Code's folder, where every session's conversation is.
@@ -89,8 +93,10 @@ impl Walls {
             // Its own conversation's: Claude Code keeps a long result there, for it to read.
             real(&projects.join(project(&real(p.workdir)))),
         ];
-        let mut hidden = vec![real(p.home), real(p.root), real(&projects)];
+        let everyones = real(crate::config::everyones(p.home));
+        let mut hidden = vec![everyones, real(p.root), real(&projects)];
         hidden.extend(others.iter().map(|n| real(&p.claude.join(n))));
+        hidden.extend(p.others.iter().map(|r| real(r)));
         let exe = real(p.exe);
         if hidden.iter().any(|h| under(&exe, h)) {
             read.push(exe);
@@ -122,14 +128,35 @@ impl Walls {
         let [home, root, projects, claudes @ ..] = &self.hidden[..] else {
             return Vec::new();
         };
-        let at = |p: &Path| literal(&p.display().to_string());
-        let mut out: Vec<String> = KEPT_FILES.iter().map(|n| at(&home.join(n))).collect();
-        out.extend(claudes.iter().map(|p| at(p)));
+        let at = |p: &Path| literal(&rule_path(p));
+        let mut out: Vec<String> = claudes.iter().map(|p| at(p)).collect();
         // The session's own, as `new` has them: its folder, its temporary one, its files, and the
         // folder of its conversation.
         let [workdir, tmp, files, conversation, ..] = &self.read[..] else {
             return Vec::new();
         };
+        out.extend(KEPT_FILES.iter().map(|n| at(&home.join(n))));
+        // The other computers' here (config.rs `project_home`): from the person's own, every project's;
+        // from a project's, the person's own and every other project's.
+        let mine = files.parent().and_then(Path::parent).unwrap_or(home);
+        let beside = home.join("projects");
+        let conversations = |of: &Path| format!("{}/{}", at(projects), literal(&project(of)));
+        match mine.file_name().filter(|_| mine != home) {
+            None => {
+                out.push(at(&beside));
+                out.push(format!("{}-*", conversations(&beside)));
+            }
+            Some(name) => {
+                out.extend(KEPT_FILES.iter().map(|n| at(&mine.join(n))));
+                out.extend(["agents", "sessions"].map(|n| at(&home.join(n))));
+                out.push(format!("{}-*", conversations(&home.join("agents"))));
+                let hash: String = name.to_string_lossy().chars().take(8).collect();
+                for n in differing(&hash) {
+                    out.push(format!("{}/{n}", at(&beside)));
+                    out.push(format!("{}-{n}", conversations(&beside)));
+                }
+            }
+        }
         // A session's id is random, so its first letters tell it from any other.
         for own in [tmp, files] {
             if let (Some(up), Some(id)) = (own.parent(), own.file_name()) {
@@ -192,7 +219,7 @@ impl Walls {
     fn refuse_path(&self, p: &str, cwd: &Path, writes: bool) -> Option<&'static str> {
         let p = p.strip_prefix("file://").unwrap_or(p);
         let p = match p.strip_prefix("~/") {
-            Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
+            Some(rest) => crate::util::person_home().join(rest),
             None => PathBuf::from(p),
         };
         let Some(at) = resolve(cwd, &p) else {
@@ -300,7 +327,7 @@ const KEPT_FILES: [&str; 5] = [
 /// githostd's, or in the temporary folder Claude Code lets every session's shell write
 /// (`/tmp/claude`, or `/tmp/claude-<uid>`). By the path's own words, or where its folder leads.
 pub fn agents_can_write(path: &Path, home: &Path, root: &Path) -> bool {
-    let real = path.parent().and_then(|d| d.canonicalize().ok());
+    let real = path.parent().and_then(|d| d.real().ok());
     [Some(path), real.as_deref()]
         .into_iter()
         .flatten()
@@ -315,13 +342,14 @@ pub fn agents_can_write(path: &Path, home: &Path, root: &Path) -> bool {
             shared
                 || [home, root]
                     .iter()
-                    .any(|d| p.starts_with(d) || d.canonicalize().is_ok_and(|d| p.starts_with(d)))
+                    .any(|d| p.starts_with(d) || d.real().is_ok_and(|d| p.starts_with(d)))
         })
 }
 
 /// This program, by a path that goes on leading to it when it's upgraded (`util::run_as`), unless an
 /// agent could point that path elsewhere: what's there guards the agents.
 pub fn this_program(home: &Path, root: &Path) -> PathBuf {
+    let home = crate::config::everyones(home);
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("githost-runner"));
     let named = crate::util::run_as(
         exe.clone(),
@@ -344,7 +372,11 @@ pub fn shared_tmp() -> Vec<String> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }
+    #[cfg(unix)]
+    // SAFETY: getuid has no preconditions.
     let uid = unsafe { libc::getuid() };
+    #[cfg(not(unix))]
+    let uid = 0;
     vec!["/tmp/claude".to_string(), format!("/tmp/claude-{uid}")]
 }
 
@@ -369,10 +401,6 @@ pub fn hooks(exe: &str, rules: &str) -> Value {
 /// they rest on passes over it without a word, and there'd be no wall.
 const OLDEST: [u32; 3] = [2, 1, 348];
 
-/// Why no agent starts where Claude Code's sandbox can't run, before the reason.
-const NO: &str = "no agent starts on this computer, as Claude Code's sandbox can't run here and nothing \
-                  else would keep agents to their own files";
-
 /// Why Claude Code's sandbox can't run here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoSandbox {
@@ -388,18 +416,13 @@ impl NoSandbox {
             NoSandbox::Missing(w) | NoSandbox::Fails(w) => w,
         }
     }
-
-    /// Why no agent starts here, for a computer whose person hasn't said agents may run without it.
-    pub fn refusal(&self) -> String {
-        format!("{NO}: {}", self.why())
-    }
 }
 
-/// Whether agents can start on a person's computer: `claude` is there, new enough, and its sandbox runs
-/// in `env`. If not, why, and what to do about it.
+/// Whether agents on a person's computer start in Claude Code's sandbox: `claude` is there, new enough, and
+/// its sandbox runs in `env`. If not, why.
 pub fn agents_can_start(claude: &str, env: &[(String, String)]) -> Result<(), String> {
     claude_ready(claude, env)?;
-    sandbox_runs(env).map_err(|n| n.refusal())
+    sandbox_runs(env).map_err(|n| n.why().to_string())
 }
 
 /// Whether `claude` is here and new enough for the walls to hold. If not, what to do about it.
@@ -445,13 +468,22 @@ pub fn claude_version(claude: &str, env: &[(String, String)]) -> Option<String> 
 /// auth status`). Only a plain no counts. It can be wrong (a Mac's keychain is locked to someone who came in
 /// over ssh), so this is told to the person and never stops an agent.
 pub fn signed_out(claude: &str, env: &[(String, String)]) -> bool {
+    signed_in(claude, env) == Some(false)
+}
+
+/// Whether Claude Code says somebody is signed in to it, in `env`. None: it didn't say.
+pub fn signed_in(claude: &str, env: &[(String, String)]) -> Option<bool> {
     let args = ["auth", "status"].map(str::to_string);
     let wait = std::time::Duration::from_secs(20);
     let Ok((code, out, _)) = crate::harness::run_as(claude, &args, None, env, wait, false) else {
-        return false;
+        return None;
     };
     let said: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
-    code == 1 && said["loggedIn"] == false
+    match (code, said["loggedIn"].as_bool()) {
+        (0, Some(true)) => Some(true),
+        (1, Some(false)) => Some(false),
+        _ => None,
+    }
 }
 
 /// Whether this Claude Code (`claude --version`) is one the walls are known to hold in.
@@ -608,7 +640,7 @@ fn bwraps(env: &[(String, String)]) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     for dir in dirs {
         let p = dir.join("bwrap");
-        if let Ok(real) = p.canonicalize()
+        if let Ok(real) = p.real()
             && real.is_file()
             && !found.contains(&real)
         {
@@ -619,9 +651,19 @@ fn bwraps(env: &[(String, String)]) -> Vec<PathBuf> {
 }
 
 /// On a Mac the sandbox is the system's own, always there.
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub fn sandbox_runs(_env: &[(String, String)]) -> Result<(), NoSandbox> {
     Ok(())
+}
+
+/// Claude Code has no sandbox on Windows: asked for one, it runs every command without it, and says
+/// nothing (tried with 2.1.348, githost#542).
+#[cfg(windows)]
+pub fn sandbox_runs(_env: &[(String, String)]) -> Result<(), NoSandbox> {
+    Err(NoSandbox::Fails(
+        "Claude Code has no sandbox on Windows, so an agent's commands can reach everything you can"
+            .into(),
+    ))
 }
 
 /// `githostd guard --rules <file>`: the call Claude Code is about to make, on stdin. 0 lets it
@@ -670,7 +712,7 @@ fn resolve(cwd: &Path, p: &Path) -> Option<PathBuf> {
     let mut at = cwd.join(p);
     let mut rest = Vec::new();
     loop {
-        match at.canonicalize() {
+        match at.real() {
             Ok(real) => return Some(rest.iter().rev().fold(real, |a, c| a.join(c))),
             // There, but not followed: a link to nowhere, or a folder that can't be entered.
             Err(_) if at.symlink_metadata().is_ok() => return None,
@@ -685,9 +727,10 @@ fn resolve(cwd: &Path, p: &Path) -> Option<PathBuf> {
     }
 }
 
-/// `p` is `base` or in it. A Mac's disk takes `A` and `a` for one name, so there they are one.
+/// `p` is `base` or in it. A Mac's and Windows' disks take `A` and `a` for one name, so there they
+/// are one.
 fn under(p: &Path, base: &Path) -> bool {
-    if cfg!(target_os = "macos") {
+    if cfg!(any(target_os = "macos", windows)) {
         let low = |x: &Path| PathBuf::from(x.to_string_lossy().to_lowercase());
         low(p).starts_with(low(base))
     } else {
@@ -697,6 +740,32 @@ fn under(p: &Path, base: &Path) -> bool {
 
 fn is_git(c: Component) -> bool {
     c.as_os_str().eq_ignore_ascii_case(".git")
+}
+
+/// An absolute path as Claude Code's `Read` and `Edit` rules match it, without the rule's own `/`
+/// before it: as it is on a Mac and Linux; on Windows in POSIX form, as Claude Code turns every path
+/// before matching (`C:\Data\a` is `/c/Data/a`, so its rule is `Read(//c/Data/a)`).
+///
+/// On Windows these rules are a soft wall, so nothing should lean on them. Windows has no sandbox
+/// for Claude Code, so an agent's commands read everything the person can, whatever the rules say.
+/// The rules also match by case and by long name, which Windows' disk doesn't: `C:\USERS\A` or a
+/// short `8.3` name reaches the same file and may slip past a deny rule.
+pub fn rule_path(p: &Path) -> String {
+    let s = p.display().to_string();
+    if !cfg!(windows) {
+        return s;
+    }
+    let s = s.replace('\\', "/");
+    match s.as_bytes() {
+        [d, b':', rest @ ..] if d.is_ascii_alphabetic() => {
+            format!(
+                "/{}{}",
+                (*d as char).to_ascii_lowercase(),
+                String::from_utf8_lossy(rest)
+            )
+        }
+        _ => s,
+    }
 }
 
 /// The name of Claude Code's folder for the sessions that work in `workdir`.
@@ -753,6 +822,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_can_write_its_folders_and_claude_codes_temporary_one() {
         let top = std::env::temp_dir().join(format!("githostd-writes-{}", crate::util::uuid()));
@@ -807,7 +877,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("githostd-walls-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        let d = d.canonicalize().unwrap();
+        let d = d.real().unwrap();
         for x in [
             "g/agents/o/me/work/.git",
             "g/agents/o/sib",
@@ -832,6 +902,7 @@ mod tests {
         let g = d.join("g");
         let walls = Walls::new(&Places {
             home: &g,
+            others: &[],
             root: &g.join("agents"),
             claude: &d.join("claude"),
             workdir: &g.join("agents/o/me"),
@@ -874,6 +945,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_tool_reads_nothing_of_githostds_or_another_agents() {
         let c = computer("others");
@@ -939,6 +1011,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_sandbox_gives_back_the_sessions_own_with_its_gits_way_to_githostd() {
         let c = computer("sandbox");
@@ -1017,15 +1090,7 @@ mod tests {
     fn the_rules_cover_who_comes_later_and_never_its_own() {
         let c = computer("rules");
         let rules = c.walls.rules();
-        let covered = |p: &str| {
-            let p = c.at(p);
-            rules.iter().any(|r| {
-                let r = r.strip_prefix("Read(/").unwrap().strip_suffix(')').unwrap();
-                // A rule covers what it names and all beneath it.
-                let (r, p): (Vec<_>, Vec<_>) = (r.split('/').collect(), p.split('/').collect());
-                r.len() <= p.len() && r.iter().zip(&p).all(|(r, p)| matches(r, p))
-            })
-        };
+        let covered = |p: &str| covers(&rules, &c.at(p));
         for p in [
             "g/runner-token",
             "g/state.json",
@@ -1036,6 +1101,8 @@ mod tests {
             "g/tmp/s2/x",
             "g/sessions/s2/settings.json",
             "claude/history.jsonl",
+            "g/projects/40438a6cd9303da5-harbor/runner-token",
+            "g/projects/40438a6cd9303da5-harbor/agents/slate/ferry/x",
         ] {
             assert!(covered(p), "{p} in {rules:?}");
         }
@@ -1048,6 +1115,76 @@ mod tests {
             assert!(!covered(p), "{p} in {rules:?}");
         }
         // A long name's, still few and short enough for a Mac's sandbox.
+        assert!(rules.len() < 150, "{}", rules.len());
+    }
+
+    /// Whether one of `rules` covers `at`: what it names, and all beneath that.
+    fn covers(rules: &[String], at: &str) -> bool {
+        let p = rule_path(Path::new(at));
+        rules.iter().any(|r| {
+            let r = r.strip_prefix("Read(/").unwrap().strip_suffix(')').unwrap();
+            let (r, p): (Vec<_>, Vec<_>) = (r.split('/').collect(), p.split('/').collect());
+            r.len() <= p.len() && r.iter().zip(&p).all(|(r, p)| matches(r, p))
+        })
+    }
+
+    /// A project's agents come from another account than the person's own, and than another project's.
+    #[test]
+    fn a_projects_agents_are_kept_from_every_other_computers_here() {
+        let c = computer("project");
+        let g = c.d.join("g");
+        let home = g.join("projects/40438a6cd9303da5-harbor");
+        let tmp = crate::config::session_tmp(&home, "0123456789abcdef0123");
+        let mine = [
+            home.join("agents/slate/ferry"),
+            tmp.clone(),
+            home.join("sessions/0123456789abcdef0123"),
+        ];
+        for d in &mine {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let elsewhere = c.d.join("set-elsewhere");
+        let walls = Walls::new(&Places {
+            home: &home,
+            others: std::slice::from_ref(&elsewhere),
+            root: &home.join("agents"),
+            claude: &c.d.join("claude"),
+            workdir: &mine[0],
+            tmp: &tmp,
+            files: &mine[2],
+            exe: &g.join("bin/githostd"),
+        });
+        let rules = walls.rules();
+        let reads = |p: &Path| {
+            let input = json!({ "file_path": p });
+            walls.refuse("Read", &input, &mine[0]).is_none()
+        };
+        let person = project(&g.join("agents/o/me"));
+        let another = project(&g.join("projects/9f00000000000000-harbor/agents/o/me"));
+        for p in [
+            g.join("runner-token"),
+            g.join("config.json"),
+            g.join("agents/o/me/work"),
+            g.join("sessions/s1/settings.json"),
+            g.join("tmp/s1/x"),
+            g.join("projects/9f00000000000000-harbor/runner-token"),
+            g.join("projects/9f00000000000000-harbor/agents/o/me/x"),
+            home.join("runner-token"),
+            home.join("agents/slate/other/x"),
+            elsewhere.join("o/me"),
+            c.d.join("claude/projects").join(person).join("a.jsonl"),
+            c.d.join("claude/projects").join(another).join("a.jsonl"),
+        ] {
+            assert!(!reads(&p), "{p:?}");
+            assert!(covers(&rules, &p.display().to_string()), "{p:?}: {rules:?}");
+        }
+        for d in &mine {
+            assert!(reads(&d.join("x")), "{d:?}");
+            assert!(
+                !covers(&rules, &d.join("x").display().to_string()),
+                "{d:?}: {rules:?}"
+            );
+        }
         assert!(rules.len() < 150, "{}", rules.len());
     }
 

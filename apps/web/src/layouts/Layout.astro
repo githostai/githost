@@ -48,8 +48,10 @@ interface Props {
   /** A prerendered page anyone may read: its header comes after it, as a server island
    *  (components/docs/DocsHeader.astro), titled this on phones. */
   readerHeader?: string | undefined;
+  /** The page as a feed, for a feed reader pointed at the page to find. */
+  feed?: { href: string; title: string } | undefined;
 }
-const { title, barTitle = title.split(" · ")[0] ?? title, section = null, crumbs = [], repo, narrow = false, description, readerHeader } = Astro.props;
+const { title, barTitle = title.split(" · ")[0] ?? title, section = null, crumbs = [], repo, narrow = false, description, readerHeader, feed } = Astro.props;
 const codeViews = CODE_VIEWS.filter((v) => v.enabled);
 const codeHere = codeViews.find((v) => v.key === repo?.code);
 // The cross-repository pull request lists belong to the Overview: that is the section they mark.
@@ -77,6 +79,7 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
     <link rel="apple-touch-icon" href={icon("/icon-day-180.png")} media="(prefers-color-scheme: light)" />
     <link rel="apple-touch-icon" href={icon("/icon-night-180.png")} media="(prefers-color-scheme: dark)" />
     <link rel="manifest" href={icon("/manifest.webmanifest")} />
+    {feed !== undefined && <link rel="alternate" type="application/atom+xml" title={feed.title} href={feed.href} />}
     <meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#10131a" media="(prefers-color-scheme: dark)" />
     <meta property="og:site_name" content="githost" />
@@ -139,8 +142,23 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
       landing?.focus();
       // A page loaded with a fragment (a searched menu's #filter-labels) scrolls to it once it's
       // loaded, and that takes the focus away in both engines: give it back afterwards.
+      // Where the fragment names what was made (a posted comment) and the outcome is out of view
+      // above it, focus goes to the made thing instead, described by the outcome: focus nobody can
+      // see would send the next Tab back to the top of the page.
       if (landing !== null && location.hash !== "") {
-        addEventListener("load", () => setTimeout(() => landing.focus({ preventScroll: true })), { once: true });
+        addEventListener("load", () => setTimeout(() => {
+          const made = document.querySelector<HTMLElement>(":target");
+          const at = landing.getBoundingClientRect();
+          if (made === null || made.contains(landing) || (at.bottom > 0 && at.top < innerHeight)) {
+            landing.focus({ preventScroll: true });
+            return;
+          }
+          if (landing.id === "") landing.id = "outcome";
+          made.setAttribute("aria-describedby", landing.id);
+          made.dataset.landed = "";
+          if (made.tabIndex < 0) made.tabIndex = -1;
+          made.focus({ preventScroll: true });
+        }), { once: true });
       }
 
       // 2. The drawer, a <dialog> opened by an invoker command, in engines without those (Safari
@@ -248,12 +266,15 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
         const center = () =>
           cur === null ? nav.scrollLeft : landOnTab(nav, cur, { edge: 2.5 * rem, clear: 5.5 * rem });
-        // Center again once the face has loaded (tab widths change with it), unless the reader has scrolled.
-        const first = center();
-        document.fonts?.ready.then(() => { if (nav.scrollLeft === first) { center(); mark(); } });
+        // Center again whenever a tab's width changes (the typeface arrives, a count comes in), and as the window narrows or widens, unless the reader
+        // has scrolled the strip themselves.
+        let placed = center();
+        const again = () => { if (nav.scrollLeft === placed) placed = center(); mark(); };
+        const widths = new ResizeObserver(again);
+        for (const li of nav.querySelectorAll("li")) widths.observe(li);
         mark();
         nav.addEventListener("scroll", mark, { passive: true });
-        addEventListener("resize", mark);
+        addEventListener("resize", again);
         // The chevrons over the faded sides scroll the strip by most of its width.
         for (const b of nav.parentElement?.querySelectorAll<HTMLButtonElement>(":scope > .tabstrip-more") ?? [])
           b.addEventListener("click", () => nav.scrollBy({ left: (b.dataset.dir === "start" ? -0.7 : 0.7) * nav.clientWidth, behavior: "smooth" }));

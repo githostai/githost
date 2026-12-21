@@ -1,6 +1,6 @@
 // Secrets as the Settings pages read and write them: GitHub's Codespaces and Actions secrets, at a person's, an
 // organization's and a repository's level (Settings › Secrets and variables), in the stores REST uses, by the
-// same decisions and checks. githost's two additions (the wiki's Secrets-variables-and-the-instance): a secret
+// same decisions and checks. githost's two additions (docs/contributing/secrets.md): a secret
 // can be held back (the value never enters a machine; the egress puts it in toward the hosts named), and a
 // person's own Codespaces secret says which of their agents use it.
 //
@@ -18,6 +18,7 @@ import * as AgentsClient from "@githost/auth/agents-client";
 import * as CodespacesAuth from "@githost/auth/codespaces-client";
 import { namedByIds, ownerRepos } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import { LOGIN_NAME } from "@githost/lib/secret-names";
 import * as CiClient from "@githost/repo/ci-client";
 import type * as Codespaces from "@githost/repo/codespaces";
 import * as CodespacesClient from "@githost/repo/codespaces-client";
@@ -191,6 +192,28 @@ export async function listSecrets(s: Services, p: Place): Promise<Secret[]> {
       CodespacesRepo.list(a, l.id, SECRETS_LISTED, 0),
     )
   ).secrets.map((v) => secretOf(l, v));
+}
+
+/** A person's Codespaces secrets as making an agent offers them (2 calls). */
+export interface SecretChoices {
+  /** Those for the agents selected: the new one may be given each. */
+  readonly offered: readonly string[];
+  /** Those every agent of theirs uses, this one too. */
+  readonly everyAgents: readonly string[];
+}
+
+/** What the person may give an agent they're making. The Remote Control login isn't one: it goes by that setting. */
+export async function secretChoices(
+  s: Services,
+  level: Extract<Level, { kind: "user" }>,
+): Promise<SecretChoices> {
+  const all = (
+    await listSecrets(s, { level, kind: "codespaces", mayChange: true })
+  ).filter((v) => v.name !== LOGIN_NAME);
+  return {
+    offered: all.filter((v) => v.agents === "selected").map((v) => v.name),
+    everyAgents: all.filter((v) => v.agents === "all").map((v) => v.name),
+  };
 }
 
 /** One secret, or undefined when there's none of that name. */
@@ -367,11 +390,14 @@ export interface Chosen {
     readonly total: number;
     readonly items: readonly Choice[];
   };
+  /** An agent gave it to one it made, which keeps it in a list saved without its maker. */
+  readonly passedOn: boolean;
 }
 
 export const NONE_CHOSEN: Chosen = {
   repos: { total: 0, items: [] },
   agents: { total: 0, items: [] },
+  passedOn: false,
 };
 
 /** The repositories and the agents a secret is selected for, each only when asked. */
@@ -396,12 +422,13 @@ export async function chosenFor(
       ? onKeys(s, "keys selected agents", access, (a) =>
           CodespacesClient.selectedAgents(a, scope, name, CHOICES_LISTED, 0),
         )
-      : { totalCount: 0, agentIds: [] },
+      : { totalCount: 0, agentIds: [], passedOn: false },
   ]);
   if (repos.repoIds.length + agents.agentIds.length === 0)
     return {
       repos: { total: repos.totalCount, items: [] },
       agents: { total: agents.totalCount, items: [] },
+      passedOn: agents.passedOn,
     };
   const agentNames = async () => {
     if (agents.agentIds.length === 0) return undefined;
@@ -431,6 +458,7 @@ export async function chosenFor(
         return a === undefined ? [] : [{ id, name: a.login }];
       }),
     },
+    passedOn: agents.passedOn,
   };
 }
 

@@ -10,7 +10,10 @@ import * as GoalActor from "../goal/goal-actor.ts";
 import * as NoticeActor from "../notice/notice-actor.ts";
 import * as RunnerActor from "../runner/runner-actor.ts";
 import * as CredentialActor from "../credential/credential-actor.ts";
+import * as DeletionActor from "../deletion/deletion-actor.ts";
+import * as RemovalActor from "../removal/removal-actor.ts";
 import * as SessionActor from "../session/session-actor.ts";
+import * as StopActor from "../stop/stop-actor.ts";
 import * as StreamActor from "../stream/stream-actor.ts";
 import * as TranscriptActor from "../transcript/transcript-actor.ts";
 import * as TreeActor from "../tree/tree-actor.ts";
@@ -27,7 +30,10 @@ type AccountMessage =
   | NoticeActor.Message
   | RunnerActor.Message
   | CredentialActor.Message
+  | DeletionActor.Message
+  | RemovalActor.Message
   | SessionActor.Message
+  | StopActor.Message
   | StreamActor.Message
   | TranscriptActor.Message
   | TreeActor.Message
@@ -43,7 +49,10 @@ const accountPolicies: Queue.Policies<AccountMessage> = {
   ...NoticeActor.policies,
   ...RunnerActor.policies,
   ...CredentialActor.policies,
+  ...DeletionActor.policies,
+  ...RemovalActor.policies,
   ...SessionActor.policies,
+  ...StopActor.policies,
   ...StreamActor.policies,
   ...TranscriptActor.policies,
   ...TreeActor.policies,
@@ -81,13 +90,22 @@ async function receiveAccountMessage(
     case "notice/page":
       return await NoticeActor.receive(access, message);
     case "runner/removed":
-    case "runner/back":
+    case "runner/ends":
+    case "runner/added-by":
+    case "runner/adder-gone":
       return await RunnerActor.receive(access, message);
+    case "credential/runners-end":
     case "credential/retention":
     case "credential/carry":
     case "credential/ending":
     case "credential/ending-notice":
       return await CredentialActor.receive(access, message);
+    case "deletion/told":
+    case "deletion/agents":
+      return await DeletionActor.receive(access, message);
+    case "removal/step":
+      return await RemovalActor.receive(access, message);
+    case "session/resting":
     case "session/prepare":
     case "session/unheard":
     case "session/listed":
@@ -98,6 +116,10 @@ async function receiveAccountMessage(
     case "session/rested":
     case "session/retire":
       return await SessionActor.receive(access, message);
+    case "stop/step":
+    case "stop/told":
+    case "stop/resume":
+      return await StopActor.receive(access, message);
     case "stream/deliver":
     case "stream/start-over":
       return await StreamActor.receive(access, message);

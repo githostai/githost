@@ -9,9 +9,11 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../../migrations/listing/0002-tables.sql";
 import migration0003 from "../../../migrations/listing/0003-no-path.sql";
 import migration0004 from "../../../migrations/listing/0004-no-fill.sql";
+import migration0005 from "../../../migrations/listing/0005-stopped-top.sql";
 import listingIncident0001 from "../../../migrations/listing-incident/0001-tables.sql";
 import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql";
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
+import listingResting0001 from "../../../migrations/listing-resting/0001-since.sql";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
 import * as RetiredSql from "./retired-sql.ts";
@@ -26,6 +28,7 @@ const listingMigrations: readonly Migration[] = [
   { aspect: "listing", version: 2, name: "tables", sql: migration0002 },
   { aspect: "listing", version: 3, name: "no-path", sql: migration0003 },
   { aspect: "listing", version: 4, name: "no-fill", sql: migration0004 },
+  { aspect: "listing", version: 5, name: "stopped-top", sql: migration0005 },
   {
     aspect: "listing-incident",
     version: 1,
@@ -43,6 +46,13 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "tables",
     sql: listingRetired0001,
+  },
+  // Since when its running session has been between turns: a column of agent_listing, an aspect of its own.
+  {
+    aspect: "listing-resting",
+    version: 1,
+    name: "since",
+    sql: listingResting0001,
   },
 ];
 
@@ -67,8 +77,8 @@ const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
   "head_id AS headId, " +
   "created, revoked_at AS revokedAt, run_state AS runState, run_since AS runSince, " +
-  "run_session AS runSession, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
-  "stopped_why AS stoppedWhy, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
+  "run_session AS runSession, run_resting AS runResting, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
+  "stopped_why AS stoppedWhy, stopped_top AS stoppedTop, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
   "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
   "status_at AS statusAt, model, effort, models_allowed AS modelsAllowed, " +
@@ -95,10 +105,12 @@ type Row = {
   readonly runState: string;
   readonly runSince: number | null;
   readonly runSession: string | null;
+  readonly runResting: number | null;
   readonly goal: string | null;
   readonly stoppedAt: number | null;
   readonly stoppedBy: string | null;
   readonly stoppedWhy: string | null;
+  readonly stoppedTop: string | null;
   readonly spent: number | null;
   readonly budget: number | null;
   readonly allotted: number | null;
@@ -214,13 +226,24 @@ function fromRow(r: Row): Listing.Row {
     created: r.created,
     revokedAt: r.revokedAt,
     retiredAt: null,
-    run: { state, since: r.runSince, session: r.runSession },
+    run: {
+      state,
+      since: r.runSince,
+      session: r.runSession,
+      // Between turns is said of a running session alone.
+      resting: state === "running" ? r.runResting : null,
+    },
     goal: r.goal,
     held: goalOf(r),
     stop:
       r.stoppedAt === null
         ? null
-        : { at: r.stoppedAt, by: r.stoppedBy ?? "", why: whyOf(r.stoppedWhy) },
+        : {
+            at: r.stoppedAt,
+            by: r.stoppedBy ?? "",
+            why: whyOf(r.stoppedWhy),
+            top: r.stoppedTop ?? undefined,
+          },
     incident: IncidentSql.countedOf({
       ...r,
       stoppedAt: null,
@@ -518,7 +541,10 @@ function camel(column: string): string {
   return column.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 }
 
-/** Its run, as its compact state (account/run), what it's on, and what stopped it that nobody chose. */
+/**
+ * Its run, as its compact state (account/run), what it's on, and what stopped it that nobody chose.
+ * Going between turns and back writes the row and moves no index: a list doesn't reorder on every turn.
+ */
 function setRun(
   sql: SqlStorage,
   accountId: number,
@@ -534,6 +560,7 @@ function setRun(
       run_state: run.state,
       run_since: run.since,
       run_session: run.session,
+      run_resting: run.resting,
       goal,
       incident_cause: stopped?.cause ?? null,
       incident_about:
@@ -563,6 +590,7 @@ function setStop(
       stopped_at: stop?.at ?? null,
       stopped_by: stop?.by ?? null,
       stopped_why: stop?.why ?? null,
+      stopped_top: stop?.top ?? null,
     },
     (held) => held.stoppedAt !== (stop?.at ?? null),
     at,
@@ -932,8 +960,42 @@ function page(
     .map(fromRow);
 }
 
+/**
+ * What deleting the organization stops (githost/githost#362's confirmation): its live agents, those
+ * with a session open (one not heard from may hold work too), those stopping, and their budget not yet spent, micro-dollars. One pass over its agents, at
+ * most the agents cap.
+ */
+function deletionCounts(sql: SqlStorage): {
+  readonly agents: number;
+  readonly working: number;
+  readonly stopping: number;
+  readonly budgetLeft: number;
+} {
+  const row = sql
+    .exec<{
+      agents: number;
+      working: number | null;
+      stopping: number | null;
+      left: number | null;
+    }>(
+      "SELECT COUNT(*) AS agents, " +
+        "SUM(run_state IN ('starting', 'running', 'asleep', 'unheard')) AS working, " +
+        "SUM(run_state = 'stopping') AS stopping, " +
+        "SUM(CASE WHEN budget > coalesce(spent, 0) THEN budget - coalesce(spent, 0) ELSE 0 END) AS left " +
+        "FROM agent_listing WHERE revoked_at IS NULL",
+    )
+    .one();
+  return {
+    agents: row.agents,
+    working: row.working ?? 0,
+    stopping: row.stopping ?? 0,
+    budgetLeft: row.left ?? 0,
+  };
+}
+
 export {
   beforeOf,
+  deletionCounts,
   bumpCreated,
   fill,
   forgetTold,

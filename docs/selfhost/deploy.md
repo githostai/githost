@@ -152,11 +152,11 @@ again:
 pnpm selfhost --remove --host git.example.com --prefix gh --confirm gh
 ```
 
-This deletes every repository, account and setting the instance holds. Nothing brings them back
-except a [backup](backup.md). It removes the Workers (their custom domains and DNS records go with
+This deletes every repository, account and setting the instance holds, and nothing brings them back, so
+[export](data.md#export-one-repository) or clone what you want to keep first. It removes the Workers (their custom domains and DNS records go with
 them), the container applications, the queues, the D1 databases, the KV namespaces, the instance's
 R2 buckets (emptied first, since R2 won't delete a bucket that holds anything) and the R2 API token.
-The account's backups bucket, `githost-backups`, stays: it's the way back from exactly this. It needs
+It needs
 neither the secrets folder nor the settings file: `--host` only finds the account. If Cloudflare
 refuses something, it says what's still there, and the same command picks up where it stopped.
 
@@ -177,15 +177,32 @@ The instance's secrets folder files (`githost-system.<env>.env` holds its keys) 
 once you no longer need what they open.
 
 The container images stay: they're the account's, shared by every instance in it
-([What you need](#what-you-need)). When no instance uses a tag any more, delete it by its exact tag:
+([What you need](#what-you-need)). [Deleting old images](#deleting-old-images) clears the ones nothing uses any more.
+
+## Deleting old images
+
+Every change to an image adds one to the account's registry, and Cloudflare documents a limit of 50 GB of images for an
+account. This lists the ones nothing needs, and deletes nothing:
 
 ```sh
-pnpm exec cf containers images delete githost-<key>:<tag> --force
+CLOUDFLARE_ACCOUNT_ID=<the account's id> node scripts/selfhost/prune-images.ts
 ```
+
+With `--delete` it deletes them, which can't be undone. It keeps every image that:
+
+- a Worker in the account serves, or that one of its last 10 versions names;
+- a container is running now;
+- a saved container disk was made from, since the disk can't start without it;
+- was made in the last seven days.
+
+It reads all of that across the whole account, so it's safe with several instances in it, and if any of it can't be read
+it deletes nothing. It also deletes nothing while something in use has no tag in the registry, and says what. It touches
+only githost's own tags. Run one at a time, and never with `--delete` while a deploy is running.
+Deploying an older githost builds its images again, as a first deploy does.
 
 ## A trial instance
 
-To try a deploy or a [restore](backup.md#restoring) without touching the instance people use, put a second one beside it:
+To try a deploy without touching the instance people use, put a second one beside it:
 
 ```sh
 node scripts/trial/up.ts --host trial.example.com --prefix trial --namespace 3101
@@ -213,7 +230,7 @@ passes on to `pnpm selfhost` ([below](#giving-an-instance-another-ones-address))
 | `--namespace <n>`              | The first of eight rate limiters' namespace ids, `n` to `n+7`. Default 3001. Two instances in one account need different ones.                                                                               |
 | `--keep-live`                  | Deploys over a live instance without the secrets folder: each Worker keeps the secrets and settings it has. A secret new in this version is refused by name, and needs a deploy from the secrets folder.     |
 | `--keep-images`                | With `--keep-live`: keeps the container images that are running.                                                                                                                                             |
-| `--new-images <keys>`          | With `--keep-images`: the images to take from this commit instead, such as `engine,backup`. They have to be in the account's registry already.                                                               |
+| `--new-images <keys>`          | With `--keep-images`: the images to take from this commit instead, such as `engine,runner`. They have to be in the account's registry already.                                                               |
 | `--new-signing-keys`           | Replaces the keys the Workers sign with ([below](#replacing-the-signing-keys)).                                                                                                                              |
 | `--acceptance`                 | Also makes `ACCEPTANCE_TOKEN`, which githost's own acceptance tests use.                                                                                                                                     |
 | `--remove`                     | Lists the instance's Workers and resources; with `--confirm <prefix>`, deletes them ([above](#removing-an-instance)).                                                                                        |
@@ -243,17 +260,12 @@ The deploy checks none of this for you:
 - **Run one deploy at a time.** Two at once can leave the Workers on different versions.
 - **If the instance is already misbehaving, check that a push works first.** Otherwise the deploy gets the blame for an
   outage of Cloudflare's.
-- **Note the time.** A D1 database can go back to [any moment of the last 30 days](backup.md#on-a-bad-day).
-- **Have a recent backup.**
+- **Note the time.** A D1 database can go back to [any moment of the last 30 days](data.md#on-a-bad-day), and so can each
+  repository and account.
 
-A deploy that damages or drops stored data has one way back: a fresh instance, at the version the backup was taken on, with
-the backup [restored onto it](backup.md#on-a-bad-day). A restore onto the damaged instance passes over every account and
-repository that's already there. An instance backs itself up [on a schedule](backup.md#scheduled-backups), or take one by hand with an
-administrator's token:
-
-```sh
-GITHOST_URL=https://git.example.com GITHOST_TOKEN=<admin token> pnpm backup backup ./backups
-```
+A deploy that damages stored data isn't undone by deploying the older version. The way back is a version with the fault
+fixed, and then taking what was damaged [back to just before](data.md#on-a-bad-day), one repository, account or database at
+a time.
 
 ## Scripted clients
 
@@ -305,7 +317,6 @@ The deploy asks only whether [sign-in works](#sign-in-checked). Look at the rest
 - **The logs,** for errors and refused messages, now and again later: a quiet log says little until someone has used the
   part that changed. They leave out each request's headers, which hold tokens and cookies. Keep it that way
   (`invocationLogs: false` in `config/worker-config.ts`).
-- **The next backup,** since one can span a deploy: see that it [reads back whole](backup.md#scheduled-backups).
 
 **How long it takes.** githost.ai's deploys on December 18, 2026 took about ten minutes to build and two and a half to
 upload. A first deploy from an ARM Mac took about 35 minutes, 30 of them building the images under emulation (three images then).
@@ -416,8 +427,8 @@ It's a hard change, so expect some minutes of failures:
 
 ## Giving an instance another one's address
 
-When an instance's data is damaged, a backup is restored onto a second one ([In place of a damaged instance](backup.md#in-place-of-a-damaged-instance)).
-Once you've looked at what came back, the second one can take the first one's address, so people carry on where they were:
+When you've set up a second instance to use in place of the first, and pushed what you need to it, the second one can take
+the first one's address, so nobody has to learn a new one:
 
 ```sh
 pnpm selfhost --host git.example.com --prefix new --take-address-from gh \
@@ -446,27 +457,16 @@ reaching the old code and some the quiet one. The new instance stops answering a
 
 **What doesn't come across:**
 
-- **Anything done on the old instance since the backup.**
-- **Credentials.** Tokens and sessions are the old instance's. People sign in again and agents get new tokens, as after
-  any [restore](backup.md#a-brand-new-instance). The new instance's sign-in apps have to allow callbacks under the old
-  address, which the command can't check.
+- **What's on the old instance.** The move takes the address and nothing else.
+- **Credentials.** Tokens and sessions are the old instance's. People sign in again and agents get new tokens.
+  The new instance's sign-in apps have to allow callbacks under the old address, which the command can't check.
 - **Unfinished work.** Jobs and agents' sessions running on the old instance are stopped, and what they hadn't pushed
   stays there.
-- **Backups.** Both instances back up under the address's name, so from now on the new one's backups go beside the old
-  one's. Name a backup by its `dir` when restoring one.
-
-**Publish restored repositories first** ([Make repositories public again](backup.md#make-repositories-public-again)):
-once somebody has worked in one at the address, only its owner can.
 
 **Undo it** with `--undo --confirm gh`. The new instance goes quiet, the address goes back, and the old one is on its own
 versions again, queues delivering: its Workers, queues, consumers and container settings are as they were, and its
 scheduled workflows run again once it wakes. What people did on the new instance at the address stays there,
 quiet, until it's deployed at its own address again.
-
-**Saved keys and Codespaces secrets** are sealed to a key of the old instance's. Give the new one that key on its first
-deploy, before the restore, with `--saved-keys-from <the old instance's secrets folder>`. It takes that key and nothing
-else: with the old one's signing keys, the new one would accept what the old one signed. Don't if the old instance's
-secrets may have leaked; then people save their keys again.
 
 The old instance isn't deleted. Once you're sure, [remove it](#removing-an-instance).
 
@@ -486,6 +486,17 @@ in each Cloudflare location. It allows periods of 10 or 60 seconds only
 ([Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)),
 so the limit is 60 a minute rather than GitHub's 60 an hour. For GitHub's figure, add a WAF
 rate-limiting rule for `/api/v3/*` and `/api/graphql` requests without an `Authorization` header.
+
+### Web crawlers
+
+`/robots.txt` asks crawlers for what GitHub's does. They may read a public repository's front page, its
+files on the default branch, issues, pull requests, releases and wiki. They're asked to skip the pages
+that link on almost without end: the same file under another branch, tag or commit, history, blame,
+comparisons, raw files, search and project boards. They're also asked to wait a second between requests.
+
+Following it is up to the crawler. The limits above hold for those that don't. Cloudflare can also turn
+crawlers away before they reach githost, or add to `robots.txt`, from the zone's
+[bot settings](https://developers.cloudflare.com/bots/additional-configurations/managed-robots-txt/).
 
 ## Push hooks run in the Worker Loader
 
@@ -569,7 +580,8 @@ account. A site administrator changes either with
 
 **What cloud machines may cost** is separate too, and there's no limit until you set one. A site
 administrator sets the most an account's agents and codespaces may cost a month with
-`PUT /api/admin/accounts/<login>/machines {"limit_usd": 50}`. At the limit nothing new starts on a
+`PUT /api/admin/accounts/<login>/machines {"limit_usd": 50}`. An account can set a limit of its own, and
+the lower one applies. At the limit nothing new starts on a
 cloud machine. Their time is counted at an hourly rate for each size: Cloudflare's prices above with
 the CPU busy all the time, so the count runs a little ahead of your bill. To count at other rates, set
 `MACHINE_RATES` on the `repo` Worker, in dollars an hour:

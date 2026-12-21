@@ -1,5 +1,6 @@
 // The agents aspect's routes (backend-routing): at an agent's own object, its grant; at an
 // owner's, its agents.
+import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import type * as Agents from "./agents.ts";
@@ -22,6 +23,22 @@ async function putGrant(
     now,
   );
   return AccountOps.json(await AgentsOps.setGrant(access, body, now));
+}
+
+/** PUT /may-start {mayStart}: whether the agent may make and start agents (githost#530). */
+async function putMayStart(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const on = AccountOps.isRecord(body) ? body["mayStart"] : undefined;
+  if (typeof on !== "boolean")
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "mayStart: true or false",
+    });
+  return AccountOps.json(await AgentsOps.putMayStart(access, on, Date.now()));
 }
 
 /** POST /tokens/replace: at an agent, one new token in place of every one it had. */
@@ -146,5 +163,6 @@ export {
   postAgents,
   postTokensReplace,
   putGrant,
+  putMayStart,
   putListed,
 };

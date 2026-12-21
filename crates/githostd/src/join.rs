@@ -29,18 +29,35 @@ pub fn yes(question: &str) -> bool {
     matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
 }
 
+/// A project's folder that join was run in, and the person's own githost-runner, whose account the
+/// project's has to differ from.
+pub struct Project<'a> {
+    pub folder: &'a Path,
+    pub theirs: Option<&'a config::Config>,
+}
+
 /// Join with `code`, and the configuration it leaves in `home`. An error is for the person: it says
 /// what to do next. `trusts`: the caller marks the agents' folder as trusted after it, as the question says.
 /// `no_sandbox`: why Claude Code's sandbox can't run here, if it can't. Then what that means is said
-/// before the question, and the yes covers it (`Config::without_sandbox`): there's no second question.
+/// before the question, as a fact about the computer: agents here run without it, with nothing more to
+/// answer.
+/// `project`: the folder it joins for, its own computer on githost; None, the person's own, for every folder.
+/// None is the answer when there was nothing to join, which has been said.
 pub fn join(
     home: &Path,
     host: &str,
     code: &str,
     trusts: bool,
     no_sandbox: Option<&str>,
-) -> Result<config::Config, String> {
+    project: Option<&Project>,
+) -> Result<Option<config::Config>, String> {
     let site = site(host)?;
+    let theirs = project.and_then(|p| p.theirs);
+    let project = project.map(|p| p.folder);
+    let this = match project {
+        Some(p) => format!("this folder ({})", trust::shown(p)),
+        None => "this computer".to_string(),
+    };
     if home.join("runner-token").exists() {
         let on = config::Config::load(home)
             .map(|c| match &c.account {
@@ -48,14 +65,26 @@ pub fn join(
                 None => format!(" on {}", c.host()),
             })
             .unwrap_or_default();
-        return Err(format!(
-            "this computer is already{on}. To join again, run `githost-runner leave` first, which \
-             saves the agents' work"
-        ));
+        // The code isn't used up to find out whose it is: it may be for a project's folder.
+        return Err(match project {
+            Some(_) => format!(
+                "{this} is already{on}: run `githost-runner`. To join again, run `githost-runner leave` \
+                 here first, which saves the agents' work"
+            ),
+            None => format!(
+                "{this} is already{on}: run `githost-runner`. To use another account everywhere instead, \
+                 run `githost-runner leave` first, which saves the agents' work. To have both, run join \
+                 in the folder of the project the other account is for"
+            ),
+        });
     }
     let code = plain_code(code);
     let secret = util::hex(&util::rand_bytes::<32>());
-    let (name, system) = (name(), system());
+    let system = system();
+    let name = match project.and_then(Path::file_name) {
+        Some(f) => format!("{} · {}", name(), f.to_string_lossy()),
+        None => name(),
+    };
     let capacity = config::Config::default().capacity;
     let http = Client::new(host, "");
 
@@ -75,41 +104,68 @@ pub fn join(
     let words = shown(&offer.words.join(" "));
     let until = Instant::now() + Duration::from_secs(offer.expires_in);
 
+    let covers = match project {
+        None => format!(
+            "This will be your computer for {account} on {site}, whichever folder you run githost-runner in."
+        ),
+        Some(folder) => {
+            let whose = theirs.and_then(|c| c.account.as_deref());
+            if whose == Some(&account)
+                && theirs.is_some_and(|c| c.host() == host.trim_end_matches('/'))
+            {
+                // The page hears it isn't joining.
+                let _ = http.join_answer(&offer.join, &secret, false);
+                println!(
+                    "This computer is already on {site}, for {account}, in every folder. Run githost-runner."
+                );
+                return Ok(None);
+            }
+            format!(
+                "It joins for {}: githost-runner run there, or in a folder inside it, is its own computer on \
+                 {site}, {name}, for {account}. Run anywhere else, it's still for {}.",
+                trust::shown(folder),
+                whose.unwrap_or("your own account")
+            )
+        }
+    };
+
     eprintln!(
-        "\nThis code is {account}'s, on {site}.\n\n\
-         If you say yes, agents that {account} starts can run commands on this computer as you. They can \
-         read what you can, such as your files and keys. What they do and read here is kept on \
-         {site}, in their conversations, for the people who run those agents to read.\n\n\
+        "\nThis code is for the account {account} on {site}.\n\n\
+         {covers}\n\nWhile githost-runner runs on this computer, agents from {account} can work here, in Claude \
+         Code, as you. They run commands without asking first. On {site} they work under their own \
+         names, not yours. Stop githost-runner and they stop. What they do and read here is kept on \
+         {site}, in their conversations. {site} is also sent the names of files they've changed and \
+         not pushed, and how many lines changed.\n\n\
          {}{}\n\n\
-         Say yes only if you got the code from {site} yourself.\n",
+         The page where you made the code shows this computer's three words:\n\n    {words}\n\n\
+         Say yes only if you made the code on {site} yourself, and the page shows the same words.\n",
         no_sandbox.map(unsandboxed).unwrap_or_default(),
         changes(home, trusts)
     );
     let said = yes(&format!(
-        "Let {account} start agents on this computer ({name}){}?",
-        if no_sandbox.is_some() {
-            ", without Claude Code's sandbox"
-        } else {
-            ""
-        }
+        "Let agents from {account} work on this computer ({name}) while githost-runner runs?"
     ));
     let told = http.join_answer(&offer.join, &secret, said);
     if !said {
-        return Err("not joined, and nothing on this computer has changed".to_string());
+        return Err(format!(
+            "not joined, and nothing on this computer has changed. That code can't be used again: \
+             to join, make a new one on {site}"
+        ));
     }
     told.map_err(|e| format!("couldn't tell {site}: {e}. Nothing on this computer has changed"))?;
 
     eprintln!(
-        "\nNow add it on the page where you got the code. The page shows the same three words:\n\n    {words}\n\n\
-         If they're different, choose \"Not this computer\" there.\nWaiting for the page (Ctrl-C to give up)"
+        "\nNow add this computer on that page, where the same three words are: {words}. If they're \
+         different there, choose \"Not this computer\".\nWaiting for the page (Ctrl-C to give up)"
     );
     let token = loop {
         match http.join_collect(&offer.join, &secret) {
             Ok(Collected::Joined(token)) => break token,
             Ok(Collected::Refused) => {
-                return Err(
-                    "the page said no to this computer. Nothing here has changed".to_string(),
-                );
+                return Err(format!(
+                    "the page said no to this computer, so it didn't join, and nothing here has \
+                     changed. That code can't be used again: to join, make a new one on {site}"
+                ));
             }
             Ok(Collected::Waiting) | Err(_) if Instant::now() < until => std::thread::sleep(EVERY),
             Ok(Collected::Waiting) => {
@@ -130,12 +186,18 @@ pub fn join(
         cfg.account = Some(account.clone());
         cfg.organization = offer.account_type == "Organization";
         cfg.capacity = capacity;
-        cfg.without_sandbox = no_sandbox.is_some();
-        let text = serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?;
+        cfg.project = project.map(Path::to_path_buf);
+        cfg.name = Some(name.clone());
+        let mut kept = serde_json::to_value(&cfg).map_err(|e| e.to_string())?;
+        // A project's own keeps only what makes it a computer of its own: the rest is the person's.
+        if let (Some(_), Some(map)) = (project, kept.as_object_mut()) {
+            map.retain(|k, _| config::OWN.contains(&k.as_str()));
+        }
+        let text = serde_json::to_vec_pretty(&kept).map_err(|e| e.to_string())?;
         util::write_private(&home.join("config.json"), &text).map_err(|e| e.to_string())?;
         util::write_private(&home.join("runner-token"), token.as_bytes())
             .map_err(|e| e.to_string())?;
-        Ok(cfg)
+        config::Config::load(home)
     };
     let cfg = save().map_err(|e| {
         format!(
@@ -145,15 +207,15 @@ pub fn join(
         )
     })?;
     println!(
-        "\nThis computer is on {site}, for {account}, as {name}. Its settings and credential are in {}. \
-         `githost-runner leave` takes it off.",
+        "\nThis computer is on {site}, for {account}, as {name}. githost-runner's settings and this \
+         computer's githost credential are in {}. `githost-runner leave` takes this computer off {site}.",
         home.display()
     );
-    Ok(cfg)
+    Ok(Some(cfg))
 }
 
-/// What it means for agents here to run without Claude Code's sandbox, which can't run, said before the
-/// question so the yes covers it.
+/// What it means for agents here that Claude Code's sandbox can't run, said before the question: a fact
+/// about the computer, so the person knows it as they decide.
 fn unsandboxed(why: &str) -> String {
     let mut first = why.chars();
     let why: String = first
@@ -161,11 +223,8 @@ fn unsandboxed(why: &str) -> String {
         .map(|c| c.to_uppercase().chain(first).collect())
         .unwrap_or_default();
     format!(
-        "{why}\n\n\
-         You can still let agents work here, without the sandbox. Each would still get a folder of its own, \
-         but nothing would keep its commands in it: they could change any file you can, and reach any host \
-         on the network. Say no, and nothing here changes. Once the sandbox can start here, agents use it \
-         again by themselves, from the next time each starts or wakes.\n\n"
+        "Claude Code's sandbox can't start on this computer, so agents here run without it. Once it can, \
+         they use it from the next time each starts or wakes.\n\n{why}\n\n"
     )
 }
 
@@ -174,14 +233,16 @@ fn changes(home: &Path, trusts: bool) -> String {
     let folder = trust::shown(home);
     if !trusts {
         return format!(
-            "It makes {folder}, for its settings and the agents' folders. `githost-runner leave` takes it \
-             back, and leaves the agents' folders for you to delete."
+            "Joining makes {folder}, for githost-runner's settings and the agents' folders. \
+             `githost-runner leave` removes githost-runner's settings from it, and leaves the agents' \
+             folders for you to delete."
         );
     }
     format!(
-        "It changes two things here. It makes {folder}, for its settings and the agents' folders. And in \
-         {} it marks the agents' folders as trusted, or Claude Code wouldn't start there. `githost-runner \
-         leave` takes both back, and leaves the agents' folders for you to delete.",
+        "Joining changes two things on this computer. It makes {folder}, for githost-runner's settings \
+         and the agents' folders. And in {}, Claude Code's own settings, it marks the agents' folders as \
+         trusted, which Claude Code needs before an agent can start there. `githost-runner leave` takes \
+         both back, and leaves the agents' folders for you to delete.",
         trust::shown(&trust::state_file())
     )
 }
@@ -263,6 +324,8 @@ fn system() -> String {
     };
     let os = if cfg!(target_os = "macos") {
         said("sw_vers", &["-productVersion"]).map(|v| format!("macOS {v}"))
+    } else if cfg!(windows) {
+        said("cmd", &["/c", "ver"]).and_then(|v| windows_name(&v))
     } else {
         std::fs::read_to_string("/etc/os-release")
             .ok()
@@ -270,6 +333,19 @@ fn system() -> String {
     };
     let os = os.unwrap_or_else(|| std::env::consts::OS.to_string());
     format!("{os} ({arch})")
+}
+
+/// "Windows 11 (build 26100)" from `ver`'s "Microsoft Windows [Version 10.0.26100.4652]": Windows
+/// 11 still calls itself 10, and is told apart by its build.
+fn windows_name(ver: &str) -> Option<String> {
+    let v = ver.split("Version ").nth(1)?.trim_end_matches(']').trim();
+    let build: u32 = v.split('.').nth(2)?.parse().ok()?;
+    let name = if build >= 22000 {
+        "Windows 11"
+    } else {
+        "Windows 10"
+    };
+    Some(format!("{name} (build {build})"))
 }
 
 fn pretty_name(os_release: &str) -> Option<String> {
@@ -333,5 +409,14 @@ mod tests {
         let file = "NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\nID=ubuntu\n";
         assert_eq!(pretty_name(file).as_deref(), Some("Ubuntu 24.04.3 LTS"));
         assert_eq!(pretty_name("ID=x\n"), None);
+        let ver = "\r\nMicrosoft Windows [Version 10.0.26100.4652]\r\n";
+        assert_eq!(
+            windows_name(ver).as_deref(),
+            Some("Windows 11 (build 26100)")
+        );
+        assert_eq!(
+            windows_name("Microsoft Windows [Version 10.0.19045.5737]").as_deref(),
+            Some("Windows 10 (build 19045)")
+        );
     }
 }

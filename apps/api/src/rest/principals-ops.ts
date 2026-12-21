@@ -6,6 +6,8 @@
 // - `POST /api/v3/user/agents` and `POST /api/v3/orgs/:org/agents {name, display_name?, grant?}`: an
 //   owned agent, made by its owner's Account object on the caller's seal, its token answered once. An
 //   agent makes its own through the first, for its own owner. GitHub has no agents; these are ours.
+// - `DELETE /api/v3/admin/users/:username`: GitHub Enterprise's path, for an account nobody ever used,
+//   at its Account object on the caller's seal.
 // - `POST /api/v3/admin/users/:username/authorizations {scopes?, note?}`: GitHub Enterprise's path,
 //   but only for yourself, and only with your own web session's text as the bearer (an operator's
 //   script): your full-access token, made at your Account object, which checks the session. Any
@@ -29,11 +31,13 @@ import {
   revokeAccount,
   setCreator,
   setGrant,
+  setMayStart,
 } from "@githost/auth/agents-client";
 import type * as Agents from "@githost/auth/agents";
 import type * as Credential from "@githost/auth/credential";
 import { NONE } from "@githost/auth/budget";
 import { createFullToken } from "@githost/auth/credential-client";
+import { removeAccount } from "@githost/auth/removal-client";
 import { registerAccount } from "@githost/auth/service-client";
 import {
   accountByLogin,
@@ -139,6 +143,31 @@ async function postAdminUser(call: RestCall): Promise<Response> {
     }),
     201,
   );
+}
+
+/**
+ * @route DELETE /api/v3/admin/users/:username
+ *
+ * A login nobody has and a caller who isn't a site administrator get the one 404: the Account decides.
+ */
+async function deleteAdminUser(
+  call: RestCall,
+  username: string,
+): Promise<Response> {
+  const caller = await signedIn(call);
+  const account = await accountByLogin(call.directory, username);
+  if (
+    account === undefined ||
+    account.login.toLowerCase() !== username.toLowerCase()
+  )
+    throw notFound();
+  const { removed } = await removeAccount(
+    { AccountDomain: call.env.AccountDomain, token: caller.seal },
+    { accountId: account.id },
+  );
+  return removed
+    ? new Response(null, { status: 204 })
+    : json({ message: "The account is being removed" }, 202);
 }
 
 /** @route POST /api/v3/admin/users/:username/authorizations */
@@ -258,8 +287,17 @@ function agentAnswer(
   };
 }
 
+const isNames = (v: unknown): v is readonly string[] =>
+  Array.isArray(v) && v.every((n) => typeof n === "string");
+
 /** What an agent's creation takes: anything else is refused, so nothing asked for is dropped. */
-const AGENT_FIELDS: readonly string[] = ["name", "display_name", "grant"];
+const AGENT_FIELDS: readonly string[] = [
+  "name",
+  "display_name",
+  "grant",
+  "may_start",
+  "secrets",
+];
 
 /**
  * @route POST /api/v3/user/agents
@@ -276,6 +314,13 @@ async function postAgent(
   const name = requiredText(body, "name");
   const displayName = optionalText(body, "display_name") ?? null;
   const asked = parseGrant(body["grant"], Date.now());
+  // Whether it may make and start agents (githost#530): on unless said.
+  const mayStart = body["may_start"] ?? true;
+  if (typeof mayStart !== "boolean") throw invalid("may_start: true or false");
+  // Which of its person's Codespaces secrets it's given (githost#159).
+  const secrets = body["secrets"] ?? [];
+  if (!isNames(secrets))
+    throw invalid("secrets: names of your Codespaces secrets");
   const caller = await signedIn(call);
   const principal = caller.principal;
   let ownerId = principal?.id ?? 0;
@@ -295,7 +340,7 @@ async function postAgent(
     createAgent(
       { AccountDomain: call.env.AccountDomain, token: caller.seal },
       { accountId: ownerId },
-      { name, displayName, ...given },
+      { name, displayName, ...given, mayStart, secrets },
     ),
   );
   const named = await namedByIds(call.directory, made.chain);
@@ -340,7 +385,7 @@ async function postAgent(
  * @route POST /api/v3/orgs/:org/agents/placeholders
  * `{name, created_at?}`: a placeholder agent `org/name` for an identity from before githost (an
  * import's author), made already retired, with no token, session, grant or budget (auth decides who
- * may: an owner, or an org agent with agents: write). 201 made, 200 there already; 409 names a
+ * may: an owner, or an org agent that may start agents). 201 made, 200 there already; 409 names a
  * real agent of that name, live or retired, to map to instead.
  */
 async function postPlaceholder(call: RestCall, org: string): Promise<Response> {
@@ -468,13 +513,40 @@ async function getAgentGrant(
     ids === "all" || ids.length === 0
       ? []
       : (await readableOf(call, caller, { names: [], ids })).found;
-  return json(
-    grantAnswer(
+  return json({
+    ...grantAnswer(
       agent,
       view,
       read.map((r) => r.asked),
     ),
+    may_start: view.mayStart,
+  });
+}
+
+/**
+ * @route PUT /api/v3/agents/:owner/:name/may_start
+ * {may_start}: whether the agent may make and start agents (githost#530), for itself alone. auth
+ * decides who may: its owner, an owner of its organization, or an agent above it, which turns it on
+ * only while its own is on.
+ */
+async function putAgentMayStart(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const body = await bodyOf(call.request);
+  requireKnown(body, ["may_start"], "");
+  const on = body["may_start"];
+  if (typeof on !== "boolean")
+    throw invalid("may_start is required: true or false");
+  const caller = await signedIn(call);
+  const agent = await agentNamed(call, caller.seal, owner, name);
+  const { mayStart } = await setMayStart(
+    { AccountDomain: call.env.AccountDomain, token: caller.seal },
+    { accountId: agent.accountId },
+    on,
   );
+  return json({ login: agent.login, id: agent.accountId, may_start: mayStart });
 }
 
 const GRANT_BODY_FIELDS: readonly string[] = ["version", "grant"];
@@ -649,8 +721,10 @@ async function postAdopt(
 }
 
 export {
+  deleteAdminUser,
   getAgentGrant,
   putAgentGrant,
+  putAgentMayStart,
   postAdminOrganization,
   postAdminUser,
   postAgent,

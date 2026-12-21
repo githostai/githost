@@ -12,6 +12,9 @@
 //   branches at commits, protection's force and merge rules, path grants), the refs applied per
 //   ref (or all, atomic) with their compare-and-swap, the pack recorded, `refs.pushed` events, and
 //   the usage settle enqueued. A push that applied nothing leaves its pack to collection.
+//   A pack the engine relied on was rewritten meanwhile: it may have held an object only there, so
+//   nothing is applied, and RepoService has the engine check the push again, against the packs
+//   listed now (checkAgain), RECEIVE_CHECKS times in all.
 //
 // refs/for/<branch>: each opens or updates a pull request in commit's transaction (git-propose.ts),
 // at most Pulls.MAX_PROPOSALS a push; the ref itself is never stored.
@@ -70,7 +73,8 @@ import * as RefsOps from "../refs/refs-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Leaked from "../repo/leaked.ts";
 import * as SecretScanningSql from "../secret-scanning/secret-scanning-sql.ts";
-import { TOKEN_TYPE_NAME } from "../secret-scanning/secret-scanning.ts";
+import { kindOf } from "@githost/lib/outside-tokens";
+import { TOKEN_TYPE, typeName } from "../secret-scanning/secret-scanning.ts";
 import * as ObjectsSql from "../objects/objects-sql.ts";
 import { readPrefixes, storageKey } from "./git-fetch.ts";
 import {
@@ -83,7 +87,9 @@ import {
   anonymous,
   GIT_PUSH,
   opened,
+  type ReceiveAgain,
   type ReceiveCommit,
+  type ReceiveCommitted,
   type ReceiveStage,
   type ReceiveStart,
   type ReceiveStarted,
@@ -97,6 +103,9 @@ import type * as TenantPort from "../repo/tenant-port.ts";
 /** An import's refs/for refs: an import brings history, and opens no pull request. */
 const REVIEWS_NOT_YET =
   "refs/for/* reviews aren't served by this host yet; push a branch and open a pull request";
+
+const REWRITTEN =
+  "githost: the repository's storage was rewritten during this push; push again";
 
 const FOR = "refs/for/";
 /** Main's words for a refs/for ref that names no branch, and for deleting one. */
@@ -293,7 +302,7 @@ function gh013(ref: string): string[] {
 }
 
 /** A location as GitHub's push protection lists one: the commit (9 characters), and `path:line` when in a file. */
-function tokenLocation(f: TokensFound): string[] {
+function tokenLocation(f: Omit<TokensFound, "account">): string[] {
   const at =
     f.commit === undefined
       ? `- object: ${f.object.slice(0, 9)}`
@@ -306,25 +315,37 @@ function tokenLocation(f: TokensFound): string[] {
       ];
 }
 
+/** What to do with other services' keys, a line a kind: githost can't end them, so whoever has them does. */
+const endOutside = (types: readonly string[]): string[] =>
+  [...new Set(types)].flatMap((type) => {
+    const kind = kindOf(type);
+    return kind === undefined
+      ? []
+      : [
+          `If it's a live ${kind.name}, end it too, since it's already left the place it was kept: ${kind.end}`,
+        ];
+  });
+
 /**
- * What to tell someone whose push holds githost credentials, in GitHub's shape: a block for each, its locations,
- * and the URL where its pusher may allow it (`unblock`, its placeholder's page; null when there's none to give).
- * Never whose it is or whether it's live (the refusal is by form alone, so a push is no oracle for a
- * live token).
+ * What to tell someone whose push holds credentials, in GitHub's shape: a block for each, its locations,
+ * and the URL where its pusher may allow it (`unblock`, its placeholder's page; null when there's none to give);
+ * then `ends`, what becomes of them. Never whose it is or whether it's live (the refusal is by form alone, so a
+ * push is no oracle for a live token).
  */
 function tokensWords(
   ref: string,
   found: readonly {
-    readonly token: TokensFound;
+    readonly type: string;
+    readonly token: Omit<TokensFound, "account">;
     readonly unblock: string | null;
   }[],
   more: boolean,
-  sent: boolean,
+  ends: readonly string[],
 ): string[] {
   return [
     ...gh013(ref),
-    ...found.flatMap(({ token, unblock }) => [
-      `      —— ${TOKEN_TYPE_NAME} ——————————————————————`,
+    ...found.flatMap(({ type, token, unblock }) => [
+      `      —— ${typeName(type)} ——————————————————————`,
       "       locations:",
       ...tokenLocation(token).map((w) => "         " + w),
       "",
@@ -337,11 +358,7 @@ function tokensWords(
       "",
     ]),
     ...(more ? ["      And more beyond these: none of it was kept.", ""] : []),
-    ...(sent
-      ? Leaked.WHAT_ENDS.map((w) => "      " + w)
-      : [
-          "      It couldn't be sent to be revoked just now: push again so it is.",
-        ]),
+    ...ends.map((w) => "      " + w),
   ];
 }
 
@@ -385,7 +402,7 @@ async function openReceive(
   let act;
   let choosesDefault;
   try {
-    const answer = await can(once, "contents:write");
+    const answer = await can(once, "contents:write", { namesRefs: true });
     paths = answer.paths;
     admin = answer.role === "admin";
     act = answer.act;
@@ -492,24 +509,7 @@ async function openReceive(
     ReceivesOps.sweepReceives(context.sql, now);
     return listed;
   });
-  const keys = packs.map((p) => p.key);
-  const live = new Set(keys);
-  const scope: GrantScope = {
-    read: readPrefixes(keys, prefix),
-    keys,
-    forget: PacksSql.selectForgetNow(context.sql, live, Date.now()),
-  };
-  const grant = await mintPacksGrant(context.env.SERVICE_KEYS, {
-    purpose: "push",
-    for: subjectOf(access).accountId,
-    repo: prefix,
-    write: prefix,
-    scope,
-    // A call's grant: the engine checks it once, when the call opens (its own egress token, six
-    // hours, carries the upload after), and refuses one past 10 minutes. Only the receive's exp
-    // follows the push's window.
-    rid: crypto.randomUUID(),
-  });
+  const given = await grantPush(access, packs);
   const headRef = "refs/heads/" + context.entity.defaultBranch;
   const headOid = RefsSql.select(context.sql, headRef)?.oid;
   const subject = subjectOf(access);
@@ -531,17 +531,14 @@ async function openReceive(
       id,
       notice: held.notice,
       engine: {
-        grant,
-        scope,
+        ...given,
         key,
         commands: allowed,
-        objects: packs.reduce((n, p) => n + p.objects, 0),
-        bytes: packs.reduce((n, p) => n + p.bytes, 0),
         head: headOid === undefined ? null : { ref: headRef, oid: headOid },
         hooks: PushHooksJudge.specOf(hooks.registration),
         pathGrant: engineScopes(paths.scopes),
-        // Push protection for githost's own tokens: those this pusher took a bypass for don't refuse it, and with
-        // the repository's push protection off none does (they're still revoked).
+        // Push protection, for githost's own tokens and other services' keys: those this pusher took a bypass for
+        // don't refuse it, and with the repository's push protection off none does (githost's are still revoked).
         tokens: {
           allow:
             subject.accountId === null
@@ -552,6 +549,7 @@ async function openReceive(
                   now,
                 ),
           report: !repo.settings.secretScanningPushProtection,
+          outside: true,
         },
       },
       refused,
@@ -562,6 +560,38 @@ async function openReceive(
       choosesDefault,
       hooks,
     },
+  };
+}
+
+/** What the engine checks a push against: `packs`, granted and sized. */
+async function grantPush(
+  access: Repo.ContextAccess,
+  packs: readonly PacksSql.Val[],
+): Promise<ReceiveAgain> {
+  const { context } = access;
+  const prefix = storageKey(context.entity.repoId);
+  const keys = packs.map((p) => p.key);
+  const scope: GrantScope = {
+    read: readPrefixes(keys, prefix),
+    keys,
+    forget: PacksSql.selectForgetNow(context.sql, new Set(keys), Date.now()),
+  };
+  const grant = await mintPacksGrant(context.env.SERVICE_KEYS, {
+    purpose: "push",
+    for: subjectOf(access).accountId,
+    repo: prefix,
+    write: prefix,
+    scope,
+    // A call's grant: the engine checks it once, when the call opens (its own egress token, six
+    // hours, carries the upload after), and refuses one past 10 minutes. Only the receive's exp
+    // follows the push's window.
+    rid: crypto.randomUUID(),
+  });
+  return {
+    grant,
+    scope,
+    objects: packs.reduce((n, p) => n + p.objects, 0),
+    bytes: packs.reduce((n, p) => n + p.bytes, 0),
   };
 }
 
@@ -597,8 +627,60 @@ async function stageReceive(
   return { uploadId: upload.uploadId };
 }
 
+/** Times the engine checks one push: the first, and again for a pack rewritten meanwhile. */
+const RECEIVE_CHECKS = 3;
+
+/** Whether the engine relied on a pack a rewrite has replaced since: it may have dropped what was found there. */
+function reliedOnRewritten(sql: SqlStorage, used: readonly string[]): boolean {
+  const rewritten = PacksSql.selectRewritten(sql);
+  return used.some((k) => rewritten.has(k));
+}
+
 /**
- * A push's commit. A pack stored bigger than what its start reserved (an undeclared length's
+ * What the engine is to check a push against once more, when it passed a check that relied on a pack
+ * rewritten since: the packs listed now, as start lists them. Undefined: its commit decides. Nothing
+ * is applied and the receive stays open, with its own expiry. Only for the claim that opened it,
+ * since it answers a grant. No call.
+ *
+ * A githost token this check found isn't sent for revoking unless the last check finds it too. That's
+ * a choice: refused for a missing object, the push lands nothing anybody can read, and sending it
+ * again finds the token again.
+ */
+async function checkAgain(
+  access: Repo.ContextAccess,
+  req: ReceiveCommit,
+): Promise<ReceiveAgain | undefined> {
+  const { context } = access;
+  const { sql } = context;
+  const o = req.outcome;
+  if (
+    req.check === undefined ||
+    req.check >= RECEIVE_CHECKS ||
+    o.kind !== "received" ||
+    o.error !== null ||
+    !reliedOnRewritten(sql, o.used)
+  )
+    return undefined;
+  const packs = context.storage.transactionSync(
+    (): PacksSql.Val[] | undefined => {
+      PacksSql.dropForgotten(sql, o.forgotten);
+      const listed = PacksSql.select(sql).filter((p) => !p.hidden);
+      return PacksSql.relistReceive(
+        sql,
+        req.id,
+        access.sealHash,
+        listed.map((p) => p.key),
+        Date.now(),
+      )
+        ? listed
+        : undefined;
+    },
+  );
+  return packs === undefined ? undefined : grantPush(access, packs);
+}
+
+/**
+ * A push's commit, or what to check it against again (checkAgain). A pack stored bigger than what its start reserved (an undeclared length's
  * guess) reserves the rest first, as main refuses a pack bigger than the storage left: refused
  * there, nothing applies. One more Tenant call, only then; its hold is released once the settle
  * charges the whole pack.
@@ -606,8 +688,18 @@ async function stageReceive(
 async function commitReceive(
   access: Repo.ContextAccess,
   req: ReceiveCommit,
-): Promise<Report> {
+): Promise<ReceiveCommitted> {
   requireService(opened(access), GIT_PUSH);
+  const again = await checkAgain(access, req);
+  return again === undefined
+    ? { report: await commitChecked(access, req) }
+    : { again };
+}
+
+async function commitChecked(
+  access: Repo.ContextAccess,
+  req: ReceiveCommit,
+): Promise<Report> {
   const { context } = access;
   const o = req.outcome;
   const sent = await leakedSent(access, o);
@@ -620,7 +712,11 @@ async function commitReceive(
     !o.stored ||
     o.bytes <= reserved
   )
-    return withStarts(access, before, applyReceive(access, req, sent));
+    return withStarts(
+      access,
+      before,
+      applyReceive(access, req, sent, undefined, undefined, true),
+    );
   const repo = context.entity;
   const more = await context.ports.tenant.reserve(repo.tenantId, {
     repoId: repo.repoId,
@@ -637,7 +733,7 @@ async function commitReceive(
   const report = await withStarts(
     access,
     before,
-    applyReceive(access, req, sent),
+    applyReceive(access, req, sent, undefined, undefined, true),
   );
   if (more.reservationId !== "")
     PacksActor.enqueueSettleOf(
@@ -687,6 +783,8 @@ function applyReceive(
   overLimit?: string,
   /** The receive, from a caller that held it itself and stored no pack for it (openReceive's `hold`). */
   held?: PacksSql.Receive,
+  /** The caller tells the pusher which starts would be refused (withStarts, PushHooksOps.register). */
+  tells = false,
 ): Report {
   const { context } = access;
   const { sql } = context;
@@ -752,27 +850,37 @@ function applyReceive(
     if (o.kind === "stalled") return end("push stalled", "stalled", o.error);
     if (o.kind === "too-large")
       return end("engine class too small", PUSH_AGAIN, o.error);
-    // Push protection: a githost credential refused the whole push, nothing kept; its holders' Accounts end it.
-    // Each gets a placeholder its pusher may take a bypass for (GitHub's unblock URL), but only once its
-    // revocation is queued, and not when there were more than could be named: no bypass lets those through.
-    if (o.tokens.length > 0 && o.error !== null) {
-      const pusher = sent && !o.tokensMore ? subject.accountId : null;
+    // Push protection's refusal, nothing kept. Each credential gets a placeholder its pusher may take a bypass for
+    // (GitHub's unblock URL), when `bypassable`, and not when there were more than could be named: no bypass lets
+    // those through.
+    const declined = (
+      found: readonly {
+        readonly type: string;
+        readonly token: Omit<TokensFound, "account">;
+      }[],
+      more: boolean,
+      bypassable: boolean,
+      reason: string,
+      ends: readonly string[],
+    ): Report => {
+      const pusher = bypassable && !more ? subject.accountId : null;
       const origin = context.env.PUBLIC_ORIGIN.replace(/\/+$/, "");
-      const placed = o.tokens.map((token) => ({
-        token,
+      const placed = found.map((f) => ({
+        ...f,
         placeholder: pusher === null ? null : placeholderId(),
       }));
       if (pusher !== null) {
         SecretScanningSql.prune(sql, now);
         SecretScanningSql.insertPlaceholders(
           sql,
-          placed.flatMap(({ token, placeholder }) =>
+          placed.flatMap(({ type, token, placeholder }) =>
             placeholder === null
               ? []
               : [
                   {
                     placeholder,
                     hash: token.hash,
+                    type,
                     pusher,
                     commit: token.commit ?? null,
                     path: token.path ?? null,
@@ -784,13 +892,14 @@ function applyReceive(
         );
       }
       return end(
-        "githost credentials found",
+        reason,
         PUSH_DECLINED,
         "ok",
         [],
         tokensWords(
           req.commands[0]?.ref ?? "this push",
-          placed.map(({ token, placeholder }) => ({
+          placed.map(({ type, token, placeholder }) => ({
+            type,
             token,
             unblock:
               placeholder === null
@@ -799,11 +908,33 @@ function applyReceive(
                   ? `${origin}/api/v3 (POST /repos/{owner}/{repo}/secret-scanning/push-protection-bypasses, placeholder_id ${placeholder})`
                   : `${origin}/${req.repoPath}/security/secret-scanning/unblock-secret/${placeholder}`,
           })),
-          o.tokensMore,
-          sent,
+          more,
+          ends,
         ),
       );
-    }
+    };
+    // A githost credential refused it; its holders' Accounts end it, and only once that's queued may it be bypassed.
+    if (o.tokens.length > 0 && o.error !== null)
+      return declined(
+        o.tokens.map((token) => ({ type: TOKEN_TYPE, token })),
+        o.tokensMore,
+        sent,
+        "githost credentials found",
+        sent
+          ? Leaked.WHAT_ENDS
+          : [
+              "It couldn't be sent to be revoked just now: push again so it is.",
+            ],
+      );
+    // Another service's key refused it, and there's nothing githost can end.
+    if ((o.outsideKeys.length > 0 || o.outsideMore) && o.error !== null)
+      return declined(
+        o.outsideKeys.map(({ type, ...token }) => ({ type, token })),
+        o.outsideMore,
+        true,
+        "other services' keys found",
+        endOutside(o.outsideKeys.map((k) => k.type)),
+      );
     // Tokens the engine let through (a bypass, or push protection off) land only with their revocation queued.
     if (o.tokens.length > 0 && !sent)
       return end(
@@ -813,20 +944,20 @@ function applyReceive(
         [],
         [TOKENS_UNSENT],
       );
+    // Checked again, it fails for want of what only the rewritten pack held: not the pack's fault.
+    if (o.error !== null && req.check !== undefined && req.check > 1)
+      return end("packs rewritten during the push", REWRITTEN, "ok");
     if (o.error !== null)
       return end("unpack failed", "unpacker error", o.error);
     // Bigger than the storage left (commitReceive): refused whole, its pack collected.
     if (overLimit !== undefined)
       return end("storage limit", STORAGE_LIMIT, overLimit);
     // A pack a rewrite replaced: the rewrite dropped what was unreachable at its roots, and the
-    // engine may have found this push's tip or a reference only there. Refused as stale:
-    // its copy lists it `merged`, which mustn't count.
-    const rewritten = PacksSql.selectRewritten(sql);
-    if (o.used.some((k) => rewritten.has(k)))
-      return end(
-        "packs rewritten during the push",
-        "githost: the repository's storage was rewritten during this push; push again",
-      );
+    // engine may have found this push's tip or a reference only there. Refused as stale, as the
+    // gateway does (reclaim_gone): its copy lists it `merged`, which mustn't count. A push git sent
+    // was checked again before this (checkAgain), and is refused only past its last check.
+    if (reliedOnRewritten(sql, o.used))
+      return end("packs rewritten during the push", REWRITTEN);
     // A pack a repack merged since is gone, but every object it held is in a listed pack still
     // (the repack's output, or a kept pack), so what the engine checked against it stands:
     // background maintenance never refuses a push, however many repacks ran during it. Only a pack
@@ -1018,6 +1149,7 @@ function applyReceive(
             pull: null,
           },
           now,
+          tells,
         );
       }
     }

@@ -573,6 +573,53 @@ describe("an administrator's ask for reclaim's next scan (POST /api/admin/repos/
   });
 });
 
+describe("an administrator's ask for a repository to tell search all of itself again (POST /api/admin/repos/:repo/retell)", () => {
+  const RETELL = "/api/admin/repos/pin/retell";
+
+  it("asks repo with S(api, retell) for the caller, once auth says they're a site administrator", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "POST", RETELL, {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(r.status).toBe(202);
+    expect(r.body).toEqual({ telling: true });
+    expect(w.sent.map((s) => [s.to, s.method, s.path])).toEqual([
+      ["auth", "POST", "/service/credentials/verify"],
+      ["auth", "GET", "/service/site-admin"],
+      ["directory", expect.any(String), expect.any(String)],
+      ["repo", "POST", "/retell"],
+    ]);
+    const asked = w.sent[3];
+    if (asked === undefined) throw new Error("no call");
+    expect(await claimAt(asked, "repo")).toEqual({
+      iss: "api",
+      purpose: "retell",
+      acting: "for",
+    });
+  });
+
+  it("says whether search is still being told", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "GET", RETELL, {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect([r.status, r.body]).toEqual([200, { telling: false }]);
+    expect(w.sent.at(-1)).toMatchObject({ method: "GET", path: "/retell" });
+  });
+
+  it("refuses anyone but a site administrator, before asking repo", async () => {
+    const w = fakeWorld();
+    expect((await call(w, "POST", RETELL)).status).toBe(401);
+    for (const who of ["person", "agent", "connector"] as const) {
+      const r = await call(w, "POST", RETELL, {
+        auth: "Bearer " + w.accounts[who].token,
+      });
+      expect([who, r.status]).toEqual([who, 403]);
+    }
+    expect(w.sent.some((s) => s.to === "repo")).toBe(false);
+  });
+});
+
 describe("an administrator's connectivity check (GET /api/admin/repos/:repo/check)", () => {
   const CHECK = "/api/admin/repos/pin/check";
 
@@ -1018,7 +1065,7 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
     });
     expect(r.status).toBe(500);
     expect(JSON.stringify(r.body)).toContain(
-      "pnpm backup pitr repo acceptance/pin --bookmark gone",
+      "pnpm data back repo acceptance/pin --bookmark gone",
     );
     expect(
       w.sent.filter((s) => s.to === "repo").map((s) => [s.path, s.body]),
@@ -1249,7 +1296,7 @@ describe("an administrator's restored sign-in identity (POST /api/admin/accounts
     lastUsedAt: 1_700_000_100_000,
   };
 
-  it("checks the body, then asks auth to link it acting for the caller: 201 linked", async () => {
+  it("checks the body, then asks auth to link it on the caller's seal: 201 linked", async () => {
     const w = fakeWorld();
     const r = await call(w, "POST", PATH, {
       auth: "Bearer " + w.accounts.admin.token,
@@ -1266,10 +1313,11 @@ describe("an administrator's restored sign-in identity (POST /api/admin/accounts
     const sent = w.sent[1];
     if (sent === undefined) throw new Error("no call");
     expect(sent.body).toEqual({ ...IDENTITY, email: "mona@example.com" });
+    // On the caller's own seal, which alone says whether they signed in.
     expect(await claimAt(sent, "auth")).toEqual({
       iss: "api",
       purpose: "admin",
-      acting: "for",
+      acting: "on",
     });
   });
 
@@ -1784,7 +1832,13 @@ describe("an account as a backup carries it", () => {
         },
       ],
       // What an administrator set for her: no cap, and jobs at once.
-      limits: { caps: {}, jobs: 40, sessions: null, machineMicros: null },
+      limits: {
+        caps: {},
+        jobs: 40,
+        sessions: null,
+        machineMicros: null,
+        ownMachineMicros: null,
+      },
       issueTypes: null,
     });
   });
@@ -1861,6 +1915,39 @@ describe("an account as a backup carries it", () => {
     ]);
   });
 
+  it("reads when an agent's access last ended from its home, and leaves it out where the home can't say (#188)", async () => {
+    const endedIn = async (answer: { status: number; body: unknown }) => {
+      const w = fakeWorld({
+        tenant: (s) =>
+          s.method === "GET" && /^\/reach\/grants\/\d+\/backup$/.test(s.path)
+            ? answer
+            : undefined,
+      });
+      const r = await call(w, "GET", "/api/admin/accounts/mona%2Fscout", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      expect(r.status).toBe(200);
+      const asked = w.sent.filter((s) => s.path.endsWith("/backup"));
+      expect(asked.map((s) => [s.to, s.name])).toEqual([["tenant", "t101"]]);
+      return r.body as Record<string, unknown>;
+    };
+    expect(
+      (await endedIn({ status: 200, body: { endedAt: 1_765_000_000_000 } }))[
+        "endedAt"
+      ],
+    ).toBe(new Date(1_765_000_000_000).toISOString());
+    expect(
+      (await endedIn({ status: 200, body: { endedAt: null } }))["endedAt"],
+    ).toBeNull();
+    // No grant at its home: the backup can't say, and its restore takes the restore as the end.
+    expect(
+      await endedIn({
+        status: 404,
+        body: { type: "not-found", message: "No such agent here" },
+      }),
+    ).not.toHaveProperty("endedAt");
+  });
+
   it("reads the stop on an agent whose creator left its organization, as any other stop", async () => {
     const tree = {
       accountId: 2 ** 40 + 1,
@@ -1876,16 +1963,19 @@ describe("an account as a backup carries it", () => {
       rank: "owner",
       why: "the person it worked for left the organization",
     } as const;
-    const stoppedIn = async (stopped: Agents.Tree["stopped"]) => {
+    const readWith = async (stopped: Agents.Tree["stopped"]) => {
       const w = fakeWorld({
         account: (s) =>
           s.method === "GET" && s.path === "/tree"
             ? { status: 200, body: { ...tree, stopped } }
             : undefined,
       });
-      const r = await call(w, "GET", "/api/admin/accounts/mona%2Fscout", {
+      return await call(w, "GET", "/api/admin/accounts/mona%2Fscout", {
         auth: "Bearer " + w.accounts.admin.token,
       });
+    };
+    const stoppedIn = async (stopped: Agents.Tree["stopped"]) => {
+      const r = await readWith(stopped);
       expect(r.status).toBe(200);
       return (r.body as { stopped: unknown }).stopped;
     };
@@ -1896,10 +1986,19 @@ describe("an account as a backup carries it", () => {
     expect(
       await stoppedIn({ reason: "creator_left", orgId: 104, stop: null }),
     ).toBeNull();
-    expect(await stoppedIn({ reason: "stopped", ...stop })).toEqual({
+    const { rank: _rank, ...said } = stop;
+    expect(
+      await stoppedIn({
+        reason: "stopped",
+        ...stop,
+        stops: [{ ...said, top: null }],
+      }),
+    ).toEqual({
       ...stop,
       at: "2026-12-19T09:00:00.000Z",
     });
+    // Stopped, and auth didn't say by whom: refused, since a restore from it would lose the stop.
+    expect((await readWith({ reason: "unavailable" })).status).toBe(500);
   });
 
   it("refuses someone not an administrator: 403, and 404 on the plan routes as GitHub's admin routes", async () => {
@@ -1929,6 +2028,7 @@ describe("an account as a backup carries it", () => {
         .map((r) => r.method + " " + r.path)
         .sort(),
     ).toEqual([
+      "DELETE /api/v3/admin/users/:username",
       "POST /api/v3/admin/organizations",
       "POST /api/v3/admin/users",
       "POST /api/v3/admin/users/:username/authorizations",
@@ -2110,6 +2210,7 @@ describe("an account as a backup carries it", () => {
       month: "2026-12",
       month_ends_at: "2027-01-01T00:00:00.000Z",
       limit_usd: 50,
+      own_limit_usd: 20,
       used_usd: 12.34,
       running: 2,
       usd_per_hour: {

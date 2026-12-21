@@ -21,7 +21,10 @@ import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
+import * as SwapHold from "../packs/swap-hold.ts";
+import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
+import * as IssuesListSql from "../issues/issues-list-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
@@ -198,7 +201,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     // Bounded: at most Protection.MAX_RULES rows.
     protectedRefs: ProtectionSql.list(sql).map((r) => r.pattern),
     openPulls: IssuesSql.countOpenPulls(sql),
-    openIssues: IssuesSql.selectStateCounts(sql, "issues").open,
+    openIssues: IssuesListSql.selectStateCounts(sql, "issues").open,
     // The forks this reader's list shows: the public ones, and their own private ones (≤ 100, by index).
     forksCount:
       ForksSql.selectForkCount(sql) +
@@ -236,6 +239,13 @@ async function usageOf(
   }
 }
 
+/** How widely each visibility lets a repository be read: a lower one hides it from some. */
+const REACH: Readonly<Record<Repo.Visibility, number>> = {
+  private: 0,
+  internal: 1,
+  public: 2,
+};
+
 /** The built-in org that owns the acceptance battery's repositories (directory id 1). */
 const ACCEPTANCE_ORG_ID = 1;
 
@@ -244,7 +254,11 @@ const ACCEPTANCE_ORG_ID = 1;
  * so a name the owner already uses is refused before anything here changes; if the row's own write
  * then fails, the directory holds the new name and a repeated rename settles it. A new
  * default branch's register.ts is registered as a push of it would be. At most 4 subrequests: can(),
- * the directory, and for a new default branch the engine and the hooks leaf.
+ * the directory, and for a new default branch the engine and the hooks leaf. An edit that hides it
+ * from some who could read it (a narrower visibility, its wiki off, or its statuses for its people
+ * again) tells the owner's Tenant
+ * before it answers, one call more (replication-ops.ts tellTenantNow): every listing and search asks
+ * the Tenant who may see a repository.
  */
 async function editRepo(
   access: Repo.ContextAccess,
@@ -313,7 +327,8 @@ async function editRepo(
         "the owner already has a repository named " + edit.name,
       );
   }
-  return AuditActs.byCaller(access, { now }, () => {
+  const before = context.entity;
+  const edited = AuditActs.byCaller(access, { now }, () => {
     const current = liveRow(context);
     if (hooks !== null) PushHooksWrite.commitSwitch(access, hooks, act, now);
     const after = RepoSql.update(context.sql, current, edit, now);
@@ -342,6 +357,8 @@ async function editRepo(
       now,
       { act: ActsSql.put(context.sql, act) },
     );
+    if (current.visibility !== after.visibility)
+      SwapHold.giveWay(context.sql, now);
     // Public no longer: the beacon's kept "public" purged once this commits (repo-actor.ts), its
     // wiki's too. A public one's wiki turned off: the wiki's alone.
     if (current.visibility === "public") {
@@ -357,13 +374,23 @@ async function editRepo(
       DefaultChecksOps.tipMoved(context, now);
     return after;
   });
+  // Hidden from some who could read it: its visibility narrowed, its wiki off, or its statuses no longer
+  // shown to everyone (other repositories' pages ask the Tenant that: said-names-ops.ts).
+  if (
+    REACH[edited.visibility] < REACH[before.visibility] ||
+    (before.settings.hasWiki && !edited.settings.hasWiki) ||
+    (before.settings.publicStatuses && !edited.settings.publicStatuses)
+  )
+    await ReplicationOps.tellTenantNow(context);
+  return edited;
 }
 
 /**
  * DELETE /: part 1 of the delete saga.
  * In one transaction: the tombstone (`deleted`, restorable for RESTORE_WINDOW_DAYS), the job row,
  * the `deleted` event, `repo/delete` for the window's parts now, and `repo/purge` at the window's end.
- * Then the request answers 204, and the rest drains from the queue.
+ * The owner's Tenant is told first, as for an edit that hides it (editRepo). Then the request
+ * answers 204, and the rest drains from the queue.
  */
 async function removeRepo(
   access: Repo.ContextAccess,
@@ -388,6 +415,7 @@ async function removeRepo(
       now,
       { act: ActsSql.put(context.sql, act) },
     );
+    SwapHold.giveWay(context.sql, now);
     if (current.visibility === "public") enqueueBeaconPurge(context, now);
     // Its pulls into other repositories show their head as deleted (forks/head-gone).
     ForksOps.tellBases(context, actorOf(subject), lastSeq, false);
@@ -401,6 +429,8 @@ async function removeRepo(
       now,
     );
   });
+  // As an edit that hides it (editRepo): nobody finds it once the delete answers.
+  await ReplicationOps.tellTenantNow(context);
 }
 
 /**
@@ -513,6 +543,8 @@ async function restoreRepo(
     RepoSql.setState(context.sql, "live", now);
     RepoSql.deleteDeletion(context.sql);
     RepoSql.insertRestore(context.sql, held.reservationId, now);
+    // Nothing scans a deleted repository, so its last scan is from before the deletion.
+    ReclaimOps.markReclaim(context.sql, now);
     const seq = RecordEvent.event(
       context,
       {
@@ -797,6 +829,7 @@ async function transferRepo(
         RepoSql.update(context.sql, current, { name: renamed }, now);
       if (person) leaveBehind(context.sql, now);
       const after = RepoSql.updateOwner(context.sql, t, generation, now);
+      SwapHold.giveWay(context.sql, now);
       RecordEvent.event(
         context,
         {

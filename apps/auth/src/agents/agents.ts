@@ -77,6 +77,8 @@ interface AgentsGrantAnswer extends AgentsGrantView {
   readonly covers: AgentsGrant | null;
   /** The choice a person made of it (#105), which holds against every agent's write; null: none. */
   readonly chosen: AgentsChosen | null;
+  /** Whether it may make and start agents (githost#530), for itself alone. */
+  readonly mayStart: boolean;
 }
 
 /** PUT /grant: replace the agent's grant, wider or narrower. */
@@ -113,6 +115,29 @@ interface AgentsCreateBody {
   readonly budget: number | null;
   /** Its grant: required when an agent creates it (no wider than its own), optional for a person. */
   readonly grant: AgentsGrant | null;
+  /**
+   * Whether it may make and start agents (githost#530): on unless the maker says off. An agent's
+   * maker is always on, since it couldn't make otherwise, so this never gives more than it has.
+   */
+  readonly mayStart: boolean;
+  /**
+   * Which of its person's Codespaces secrets it's given, by name, beside those for all their agents
+   * (githost#159); an agent gives only what it uses itself. None for an organization's agent, whose secrets
+   * follow its repositories.
+   */
+  readonly secrets: readonly string[];
+  /**
+   * False: make it with no token, for a caller that starts it and has nobody to show one to
+   * (githost/program#191). Its session gets a credential of its own.
+   */
+  readonly firstToken?: false | undefined;
+}
+
+/** POST /agents' answer where no first token was asked for. */
+interface AgentsCreatedWithoutToken {
+  readonly agent: AgentsKey;
+  /** Who made it, up to the root: its creator first. */
+  readonly chain: readonly number[];
 }
 
 /** POST /agents' answer: the agent, and its first token, shown once. */
@@ -124,14 +149,20 @@ interface AgentsCreated {
 }
 
 /**
- * POST /agents/placeholders, at an organization: a placeholder agent for an identity from before
- * githost (an import's author), made already retired, with no credential, grant or budget.
+ * POST /agents/placeholders: at an organization, a placeholder agent for an identity from before
+ * githost (an import's author), or at any owner, an agent retired before the backup a site
+ * administrator restores. Made already retired, with no credential, grant or budget.
  */
 interface AgentsPlaceholderBody {
   /** Its name within the organization, as an agent's (reserved names refused). */
   readonly name: string;
   /** The identity's own creation, shown as the agent's: not ahead of now. Null: now. */
   readonly createdAt: number | null;
+  /**
+   * A restore's alone: its ids on the instances the backup came from, so its commits' noreply
+   * addresses stay its (githost#197, githost#596). Absent or [] for none.
+   */
+  readonly formerIds?: readonly number[] | undefined;
 }
 
 /** POST /agents/placeholders' answer: the placeholder, and whether this call made it. */
@@ -161,10 +192,18 @@ interface AgentsRebuildBody {
    * administrator's id behind that login when they're not), when, as what, and why. Null: none.
    */
   readonly stopped: AgentsRestoredStop | null;
+  /** Whether it may make and start agents (githost#530), as the backup kept it. */
+  readonly mayStart: boolean;
   /** When it was made, as the backup has it (never ahead); null: now. */
   readonly createdAt: number | null;
   /** Its ids on the instances the backup came from, oldest first (githost#197); absent or [] for none. */
   readonly formerIds?: readonly number[] | undefined;
+  /**
+   * When its access last ended where it was backed up (null: never), which its home keeps as it is, so
+   * what it was given before stays over there. Absent: the backup can't say, and its home takes the
+   * restore's empty grant as the end, as any first empty grant (fail closed).
+   */
+  readonly endedAt?: number | null | undefined;
 }
 
 /** A stop as a backup carries it (GET /api/admin/accounts/:name's `stopped`), the time in ms. */
@@ -237,8 +276,8 @@ interface AgentsListed {
   /** Null with `spendWithheld`: the reader doesn't read its statuses, so not what it spends either. */
   readonly budget: Budget.State | null;
   readonly spendWithheld: boolean;
-  /** When the budget it spends from ran out, to whoever sees it, though they don't see the figures. */
-  readonly budgetSpentAt: number | null;
+  /** It can't run now, and that's all this reader is told: neither why nor since when. */
+  readonly unavailable: boolean;
   /** What its live session is on (goalKey), or null. */
   readonly goal: string | null;
   /** The stop that stands on it, or null. */
@@ -268,7 +307,7 @@ interface AgentsInTree extends AgentsListed {
    * Whether the caller may start it (StopOps.standingOf, judged once for the page): its person
    * owner; an owner of its organization, signed in; a member heading its chain; an agent above it.
    * A site administrator's isn't counted here. Its start may still be refused, as when a stop only
-   * someone else may lift stands, or an agent lacks `agents: write`.
+   * someone else may lift stands, or an agent that may not start agents (githost#530).
    */
   readonly mayStart: boolean;
 }
@@ -318,7 +357,7 @@ type TreeCascade =
     };
 
 /**
- * Why an agent is stopped. Someone stopped it: it may read and save its work until it's started
+ * Why an agent is stopped. Someone stopped it: it may only save its work until it's started
  * again (src/stop/). Or its creator left: an organization's agent does at most what each of its
  * chain may there, so when the person its chain starts from leaves, it can do nothing, and the
  * organization stops it (SessionOps.stopCreatorLeft) until an owner adopts it or starts it again. Until
@@ -332,13 +371,20 @@ type TreeStopped =
       /** What they stopped it as, which says who may start it again (a backup carries it). */
       readonly rank: Stop.Rank;
       readonly why: string;
+      /** Every stop that stands on it: its own first, then each it's under with others (githost#428). */
+      readonly stops: readonly Stop.Said[];
     }
   | {
       readonly reason: "creator_left";
       readonly orgId: number;
       /** The organization's stop, for a backup to carry; null until it's here. */
       readonly stop: AgentsRestoredStop | null;
-    };
+    }
+  /**
+   * It can't be reached now, and that's all a reader who only sees it in its owner's list is told: who stopped it, when and why are for
+   * whoever may read its sessions. The why is free text, written for the people who run the agent.
+   */
+  | { readonly reason: "unavailable" };
 
 /**
  * That the agent was retired: when, and who did it by login as it was then (null: auth did, for
@@ -355,10 +401,14 @@ interface TreeRetired {
 /** Most narrowings one tree answer lists; `narrowedMore` says there are more. */
 const MAX_NARROWED_SHOWN = 50;
 
+/** Most secrets named as an agent is made: all an account keeps (apps/repo codespaces.ts MAX_SECRETS). */
+const MAX_NAMED_SECRETS = 100;
+
 /**
  * GET /tree, at the agent's object: its place in its tree, by id (a front resolves logins and
  * repository names in one bulk read each). `grant`, `narrowed` and `narrowedMore` are present only
  * for the near: the agent itself, an account in its chain, its person owner, a site administrator.
+ * `stopped` says who and why to those and to an owner of its organization; to anyone else, `unavailable`.
  */
 interface AgentsTree {
   readonly accountId: number;
@@ -369,7 +419,8 @@ interface AgentsTree {
   readonly ownerId: number;
   readonly retired: TreeRetired | null;
   readonly cascade: TreeCascade | null;
-  readonly stopped: TreeStopped | null;
+  /** Absent for whoever doesn't see it among its owner's agents, stopped or not. Null: it isn't. */
+  readonly stopped?: TreeStopped | null | undefined;
   readonly grant?: AgentsGrantView | undefined;
   readonly narrowed?: readonly TreeNarrowed[] | undefined;
   readonly narrowedMore?: boolean | undefined;
@@ -631,8 +682,6 @@ function readGrant(value: unknown): AgentsGrant | string {
   const effort: unknown = Reflect.get(value, "effort") ?? null;
   const levels = readScopes(scopes, "grant.scopes", GRANT_NAMES);
   if (typeof levels === "string") return levels;
-  if (levels["agents"] === "read")
-    return 'grant.scopes: agents is "write" (it makes agents and starts them), or left out';
   let repositories: readonly number[] | "all";
   const ids: readonly unknown[] = Array.isArray(repos) ? repos : [];
   const numbers = ids.filter(
@@ -704,7 +753,7 @@ function decodeGrant(text: string): AgentsGrant {
 
 /**
  * A person's choice of an agent's grant (#105), the ceiling every other writer stays within: the
- * agent itself, its makers and its peers with agents: write, and what it makes or widens. Set and
+ * agent itself and its makers, and what it makes or widens. Set and
  * replaced only by a person (`by`), at `at`; inherited, with the same `by`, by the agents it makes
  * and the agents below it when the person chose it.
  */
@@ -773,6 +822,7 @@ export type {
   TreeStopped as Stopped,
   TreeRetired as Retired,
   AgentsCreateBody as CreateBody,
+  AgentsCreatedWithoutToken as CreatedWithoutToken,
   AgentsCreated as Created,
   AgentsPlaceholderBody as PlaceholderBody,
   AgentsPlaceholderMade as PlaceholderMade,
@@ -807,6 +857,7 @@ export {
   EMPTY_GRANT,
   ORG_NO_GRANT,
   isEmptyGrant,
+  MAX_NAMED_SECRETS,
   MAX_NARROWED_SHOWN,
   decodeGrant,
   decodeChosen,

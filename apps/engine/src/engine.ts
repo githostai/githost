@@ -117,10 +117,14 @@ export interface ReceiveHead extends Granted, Sizing {
   tokens?: TokensRule | undefined;
 }
 
-/** A receive's rule for githost's own tokens (ReceiveHead's `tokens`). */
+/** A receive's rule for the credentials it holds (ReceiveHead's `tokens`). */
 export interface TokensRule {
+  /** By hash, those its pusher took a bypass for. */
   allow: string[];
+  /** Push protection is off: none refuses it. */
   report: boolean;
+  /** Other services' keys refuse it too (outside.rs), as githost's own tokens do. */
+  outside?: boolean | undefined;
 }
 
 /** Push hooks' matchers (pushhooks.rs Spec): at most the registration's caps, checked at registration. */
@@ -197,6 +201,15 @@ export interface ReceiveResult extends Forgotten {
    */
   tokens?: TokensFound[] | undefined;
   tokens_more?: boolean | undefined;
+  /** Other services' keys that refused the push (outside.rs), at most 32, and whether there were more. */
+  outside_found?: OutsideFound[] | undefined;
+  outside_more?: boolean | undefined;
+}
+
+/** Another service's key found in a push (crates/engine outside.rs Found): its type, hash and place; never its text. */
+export interface OutsideFound extends Omit<TokensFound, "account"> {
+  /** `npm_access_token` (outside-tokens.json). */
+  type: string;
 }
 
 /** One githost token found in a push (crates/engine leaked.rs Found): its holder and hash, and where; never its text. */
@@ -308,6 +321,8 @@ export interface PathsOutside {
  */
 export interface Readable {
   reach: string | null;
+  /** The SHA-256 (hex) the set's scan computed: the engine answers nothing from a set that differs. */
+  reachSha256?: string | undefined;
   fresh: string[];
   ids: string[];
 }
@@ -820,9 +835,13 @@ export interface CodeActions {
   };
   /** Newest first; resumes after `after` (an oid). 422 CodeTimeout. */
   log: {
-    /** `noMerges`: merge commits are walked through, not listed. */
+    /**
+     * `not`: a ref whose commits are left out, everything it reaches (git's `not..ref`). `noMerges`:
+     * merge commits are walked through, not listed.
+     */
     params: {
       ref?: string;
+      not?: string;
       limit?: number;
       after?: string;
       noMerges?: boolean;
@@ -1549,8 +1568,17 @@ export interface Split {
 
 /** A Container job: repo's pack maintenance, reported by queue (PackJobReport). */
 export type Job =
-  /** Merge `merge` (of the live `keys`) into one pack stored under `key`. */
-  | { kind: "repack"; merge: string[]; key: string }
+  /**
+   * Merge `merge` (of the live `keys`) into one pack stored under `key`, without what a pack it isn't
+   * merging holds. `readable`, for a merge of packs listed since the last scan: an object whose every
+   * such copy a read by id isn't given stays in the merge (main.rs selected).
+   */
+  | {
+      kind: "repack";
+      merge: string[];
+      key: string;
+      readable?: Omit<Readable, "ids"> | undefined;
+    }
   /**
    * Reachability from the job's `roots` (JobRoots): each live pack's live, unreachable and
    * duplicated bytes. A job's roots are an object of their own, `<repo>/<id>.roots` (packstore.ts
@@ -1848,6 +1876,10 @@ export interface RepackResult {
   objects: number;
   bytes: number;
 }
+export interface MergeResult extends RepackResult {
+  /** Of `objects`, how many a pack it didn't merge holds too (the job's `readable`); absent: none. */
+  duplicates?: number | undefined;
+}
 export interface ScanResult {
   packs: {
     key: string;
@@ -1866,6 +1898,11 @@ export interface ScanResult {
   missing: number;
   /** The key its reachable set was stored under: the job's `reach`. */
   reach: string;
+  /**
+   * The SHA-256 (hex) of that set, computed from the ids before they're stored; absent from an engine
+   * before it.
+   */
+  reachSha256?: string;
 }
 /** `objects: 0`: nothing of the pack is live, nothing stored. */
 export interface RewriteResult extends RepackResult {
@@ -2231,7 +2268,7 @@ export interface PackJobReport {
   roots?: RootsRead;
   /** The job's answer, or why it failed. */
   result:
-    | { ok: true; kind: "repack"; value: RepackResult }
+    | { ok: true; kind: "repack"; value: MergeResult }
     | { ok: true; kind: "scan"; value: ScanResult }
     | { ok: true; kind: "rewrite"; value: RewriteResult }
     | { ok: true; kind: "index"; value: IndexResult }
@@ -2265,6 +2302,20 @@ export interface StoredPackJobReport {
 /** Where job `jobId` of repository `repo` keeps a report too large to send whole. */
 export const reportKey = (repo: string, jobId: string): string =>
   `tmp/reports/${repo}/${jobId}.json`;
+
+/**
+ * The engine read a reachable set and found it isn't what its scan stored (its SHA-256): sent on
+ * githost-pack-jobs by whichever EngineDomain or reader served the read. repo has a new one made.
+ */
+export interface ReachChanged {
+  repo: string;
+  reach_changed: string;
+}
+
+/** The engine's answer header naming such a set (readable.rs). */
+export const REACH_CHANGED = "x-githost-reach-changed";
+/** The `type` of its refusal, a 503: the read can be tried again once there's a new set. */
+export const REACH_CHANGED_TYPE = "reach-changed";
 
 // --- EngineEgress (WorkerEntrypoint, props {repo}: the Container's only way out) ---
 

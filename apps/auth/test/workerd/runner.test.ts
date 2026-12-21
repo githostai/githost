@@ -958,66 +958,51 @@ describe("pick", () => {
     expect((await pick(null)).body).toMatchObject({ id: called.id });
   });
 
-  it("settles the line a computer's going made once it's back, and not for an older word or one removed (githost#229)", async () => {
+  it("lists a computer with what it last said of itself, an older word changing nothing", async () => {
     await world();
-    const laptop = await register("person", "person", "laptop");
-    const tell = async (online: boolean, at: number): Promise<void> => {
-      const res = await call(
+    const { id } = await register("person", "person", "laptop");
+    const tell = async (
+      claudeSignedIn: boolean | null,
+      conditions: readonly string[],
+      at: number,
+    ): Promise<void> => {
+      const told = await call(
         "person",
         await serviceSeal("auth", "runner-queue/moved", {
           for: ACCOUNTS.person,
         }),
         "POST",
-        "/runner/link",
+        "/runner/said",
         {
-          kind: "runner/link",
+          kind: "runner/said",
           ownerId: ACCOUNTS.person,
-          runner: laptop.id,
-          online,
+          runner: id,
+          claudeSignedIn,
+          conditions,
           at,
         },
       );
-      expect(res.status).toBe(204);
-      await runDurableObjectAlarm(stubOf("person"));
+      expect(told.status).toBe(204);
     };
-    const settled = async () =>
-      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
-        .filter((s) => s.path === "/deliver")
-        .map((s) => s.body);
-    // Its first connection says nothing: its person is watching it join.
-    await tell(true, 10);
-    expect(await settled()).toEqual([]);
-    await tell(false, 20);
-    expect(await settled()).toEqual([]);
-    // An older word, late, is no coming back.
-    await tell(true, 15);
-    expect(await settled()).toEqual([]);
-    await tell(true, 30);
-    expect(await settled()).toMatchObject([
-      {
-        event: "runner-back:" + laptop.id + ":30",
-        settled: true,
-        reason: "account",
-        subject: {
-          type: "AccountNotice",
-          id: "runner-lost:" + laptop.id + ":20",
-          title: "laptop is back online",
-          url: "/settings/runners/" + laptop.id,
-        },
-      },
-    ]);
-    // Gone and back again, removed in between: a removed computer isn't back.
-    await tell(false, 40);
-    await inAccount("person", (context) => {
-      RunnerSql.revoke(
-        context.sql,
-        { accountId: ACCOUNTS.person, id: laptop.id },
-        Date.now(),
-        "owner",
-      );
+    const listed = async (): Promise<unknown> =>
+      (await call("person", await seal("person"), "GET", "/runners", null))
+        .body;
+    expect(await listed()).toMatchObject({
+      runners: [{ id, claudeSignedIn: null, conditions: [] }],
     });
-    await tell(true, 50);
-    expect(await settled()).toHaveLength(1);
+    await tell(false, ["Nobody is signed in"], 20);
+    const out = {
+      runners: [
+        { id, claudeSignedIn: false, conditions: ["Nobody is signed in"] },
+      ],
+    };
+    expect(await listed()).toMatchObject(out);
+    await tell(true, [], 10);
+    expect(await listed()).toMatchObject(out);
+    await tell(true, [], 30);
+    expect(await listed()).toMatchObject({
+      runners: [{ id, claudeSignedIn: true, conditions: [] }],
+    });
   });
 
   it("answers a named runner as it stands, and none for one removed, listing those it may start on", async () => {

@@ -3,6 +3,8 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import queued0001 from "../../migrations/runner-queue/runner-queued/0001-state.sql";
 import migration0008 from "../../migrations/runner-queue/runner/0008-tables.sql";
 import versions0001 from "../../migrations/runner-queue/runner-versions/0001-columns.sql";
+import said0001 from "../../migrations/runner-queue/runner-said/0001-columns.sql";
+import lost0001 from "../../migrations/runner-queue/runner-lost/0001-agents.sql";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
@@ -17,6 +19,10 @@ const runnerMigrations: readonly Migration[] = [
   { aspect: "runner-queued", version: 1, name: "state", sql: queued0001 },
   // What a self-hosted runner runs, as it reports it: an aspect of its own for the same reason.
   { aspect: "runner-versions", version: 1, name: "columns", sql: versions0001 },
+  // The agents a computer's going stopped (link-actor.ts): an aspect of its own for the same reason.
+  { aspect: "runner-lost", version: 1, name: "agents", sql: lost0001 },
+  // What it says of itself for its owner's list (said-actor.ts): an aspect of its own for the same reason.
+  { aspect: "runner-said", version: 1, name: "columns", sql: said0001 },
 ];
 
 type RunnerRow = {
@@ -43,6 +49,8 @@ type RunnerRow = {
   readonly runnerVersion: string | null;
   readonly runnerInstalledVersion: string | null;
   readonly claudeCodeVersion: string | null;
+  readonly claudeSignedIn: number | null;
+  readonly saidTold: string | null;
 };
 
 const COLUMNS =
@@ -50,7 +58,8 @@ const COLUMNS =
   "agent_id AS agentId, " +
   "created_at AS createdAt, revoked_at AS revokedAt, seen_at AS seenAt, asked_at AS askedAt, disk_free AS diskFree, budgets, size, image, left_at AS leftAt, left_how AS leftHow, " +
   "machine_state AS machineState, machine_idle_minutes AS machineIdleMinutes, conditions, " +
-  "runner_version AS runnerVersion, runner_installed_version AS runnerInstalledVersion, claude_code_version AS claudeCodeVersion";
+  "runner_version AS runnerVersion, runner_installed_version AS runnerInstalledVersion, claude_code_version AS claudeCodeVersion, " +
+  "claude_signed_in AS claudeSignedIn, said_told AS saidTold";
 
 const valOf = (row: RunnerRow | undefined): RunnerQueue.Val | undefined =>
   row === undefined
@@ -59,6 +68,8 @@ const valOf = (row: RunnerRow | undefined): RunnerQueue.Val | undefined =>
         ...row,
         budgets: row.budgets === null ? null : row.budgets === 1,
         conditions: conditionsOf(row.conditions),
+        claudeSignedIn:
+          row.claudeSignedIn === null ? null : row.claudeSignedIn === 1,
       };
 
 /** The stored conditions; anything unreadable is none. */
@@ -151,8 +162,8 @@ function setImage(sql: SqlStorage, image: AgentImage): void {
 }
 
 /**
- * The runner reported in: when, its free disk, whether it can keep a budget, what stands on it and what
- * it runs.
+ * The runner reported in: when, its free disk, whether it can keep a budget, what stands on it, what
+ * it runs, and whether Claude Code is signed in there.
  */
 function seen(
   sql: SqlStorage,
@@ -161,11 +172,12 @@ function seen(
   budgets: boolean,
   conditions: readonly string[],
   versions: RunnerVersions,
+  claudeSignedIn: boolean | null,
 ): RunnerQueue.Val | undefined {
   const rows = sql
     .exec<RunnerRow>(
       "UPDATE runner SET seen_at = ?, disk_free = ?, budgets = ?, conditions = ?, " +
-        "runner_version = ?, runner_installed_version = ?, claude_code_version = ? WHERE k = 1 RETURNING " +
+        "runner_version = ?, runner_installed_version = ?, claude_code_version = ?, claude_signed_in = ? WHERE k = 1 RETURNING " +
         COLUMNS,
       now,
       diskFree,
@@ -174,6 +186,7 @@ function seen(
       versions.running ?? null,
       versions.installed ?? null,
       versions.claude ?? null,
+      claudeSignedIn === null ? null : claudeSignedIn ? 1 : 0,
     )
     .toArray();
   return valOf(rows[0]);
@@ -250,6 +263,20 @@ function setMachine(
   );
 }
 
+/** What its owner's Account was last told it says of itself (said-actor.ts). */
+function setSaidTold(
+  sql: SqlStorage,
+  told: string,
+): RunnerQueue.Val | undefined {
+  const rows = sql
+    .exec<RunnerRow>(
+      "UPDATE runner SET said_told = ? WHERE k = 1 RETURNING " + COLUMNS,
+      told,
+    )
+    .toArray();
+  return valOf(rows[0]);
+}
+
 /** Whether its owner's Account was last told it's online; undefined: never told. */
 function selectLinkTold(sql: SqlStorage): boolean | undefined {
   const told = sql
@@ -264,7 +291,45 @@ function setLinkTold(sql: SqlStorage, online: boolean): void {
   sql.exec("UPDATE runner SET link_told = ? WHERE k = 1", online ? 1 : 0);
 }
 
+/** In the caller's transaction: `agentId` was stopped by the computer's leaving at `leftAt` (1 W). */
+function insertLost(sql: SqlStorage, leftAt: number, agentId: number): void {
+  sql.exec(
+    "INSERT OR IGNORE INTO link_lost (left_at, agent_id) VALUES (?, ?)",
+    leftAt,
+    agentId,
+  );
+}
+
+/** The first `limit` agents its going stopped, oldest leaving first. */
+function selectLost(
+  sql: SqlStorage,
+  limit: number,
+): { readonly leftAt: number; readonly agentId: number }[] {
+  return sql
+    .exec<{ leftAt: number; agentId: number }>(
+      "SELECT left_at AS leftAt, agent_id AS agentId FROM link_lost ORDER BY left_at, agent_id LIMIT ?",
+      limit,
+    )
+    .toArray();
+}
+
+/** Those told it's back: each row up to and including `last`, in selectLost's order. */
+function deleteLostThrough(
+  sql: SqlStorage,
+  last: { readonly leftAt: number; readonly agentId: number },
+): void {
+  sql.exec(
+    "DELETE FROM link_lost WHERE left_at < ? OR (left_at = ? AND agent_id <= ?)",
+    last.leftAt,
+    last.leftAt,
+    last.agentId,
+  );
+}
+
 export {
+  deleteLostThrough,
+  insertLost,
+  selectLost,
   runnerMigrations as migrations,
   asked,
   endedFirst,
@@ -272,6 +337,7 @@ export {
   selectDiskTold,
   selectLinkTold,
   setLinkTold,
+  setSaidTold,
   setDiskTold,
   insertRunner as insert,
   revokeRunner as revoke,

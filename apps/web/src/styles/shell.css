@@ -571,15 +571,6 @@ summary.avatar-btn {
   width: 18rem;
   max-width: 100%;
 }
-.menu-note pre {
-  margin: 0;
-  padding: var(--space-inline);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-control);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 .menu-note p:not(.menu-title) {
   color: var(--fg-muted);
 }
@@ -940,6 +931,10 @@ main:focus {
   align-items: center;
   gap: var(--space-inline) var(--space-parts);
   margin-bottom: var(--gap-rows);
+}
+/* A section's heading right under it stands as far off as the later ones do from what's above them. */
+.page-header:has(+ .set-sec, + * > .set-sec:first-child) {
+  margin-bottom: var(--gap-section);
 }
 .page-header.word-actions {
   align-items: baseline;

@@ -4,7 +4,7 @@
 // its entry to enabled (or makes it conditional) here, in the same landing. docs/contributing/ui.md, "Adding a
 // repository tab".
 import type { Me, RepoDetail, RepoPermissions } from "./api";
-import { viewerCan } from "./can";
+import { viewerCan } from "./can.ts";
 import {
   activityPath,
   agentsPath,
@@ -33,8 +33,9 @@ import {
   reposPath,
   settingsPath,
   teamPath,
-} from "./format";
+} from "./format.ts";
 import type { IconName } from "../components/icons";
+import { startProgramPath } from "./start-program.ts";
 
 /** The global sections, shown in the navigation drawer (and, wide, beside the brand). Home has no
  *  item: the brand is its link ("githost, Home"), as GitHub's mark is, and a repository's first tab
@@ -71,6 +72,12 @@ export interface MenuLink {
 /** The "+" menu. Empty until a create page exists; the header hides the button while it is. */
 export function createMenu(me: Me): MenuLink[] {
   const all: MenuLink[] = [
+    {
+      label: "Start a program",
+      href: startProgramPath(),
+      icon: "rocket",
+      enabled: me.kind === "user",
+    },
     {
       label: "New repository",
       href: newRepoPath(),

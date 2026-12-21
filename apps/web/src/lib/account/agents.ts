@@ -6,7 +6,7 @@
 //
 // Bounds, in subrequests: listOwned 1 (the owner's Account), and with `stats` 1 more (the owner's
 // Tenant's GET /feed/agents for the page's ids); agentsAction 1 to create (2 with a model or effort chosen), 2 to
-// revoke or restore (the owner's Account resolves the name, then the agent's own Account acts).
+// revoke or restore (the owner's Account resolves the name, then the agent's own Account acts); newAgentSecrets 2.
 
 import * as AgentsClient from "@githost/auth/agents-client";
 import type * as Agents from "@githost/auth/agents";
@@ -16,6 +16,7 @@ import * as SessionClient from "@githost/auth/session-client";
 import * as Tenant from "@githost/repo/tenant";
 import type { OwnedAgent } from "../agents";
 import { formText } from "../form";
+import { secretChoices, type SecretChoices } from "../secrets/secrets";
 import { postedRunsOn } from "../runs-on";
 import type { Services } from "../services/request";
 
@@ -154,6 +155,31 @@ function nameOf(login: string, owner: AgentsOwner): string | null {
     : null;
 }
 
+/** What a refused form was sent with, shown again. */
+export interface SentAgent {
+  readonly login: string;
+  readonly name: string;
+  readonly secrets: readonly string[];
+}
+
+/**
+ * The secrets the new agent form offers a person (githost#159). null where they couldn't be read: an agent
+ * can be made without choosing any, so the form still shows.
+ */
+export function newAgentSecrets(
+  s: Services,
+  owner: AgentsOwner,
+): Promise<SecretChoices | null> {
+  return secretChoices(s, {
+    kind: "user",
+    id: owner.id,
+    login: owner.login,
+  }).catch((e: unknown) => {
+    if (e instanceof HttpError) return null;
+    throw e;
+  });
+}
+
 /**
  * The agents pages' POST (create, revoke, restore), for /settings/agents and /orgs/:org/agents:
  * where to redirect (303), the create form's error to show, or a token to show once. auth decides
@@ -164,21 +190,29 @@ export async function agentsAction(
   form: FormData,
   at: { owner: AgentsOwner; here: string },
 ): Promise<
-  { redirect: string } | { formError: string } | { shown: ShownToken } | null
+  | { redirect: string }
+  | { formError: string; sent: SentAgent }
+  | { shown: ShownToken }
+  | null
 > {
   const action = formText(form, "action");
   const login = formText(form, "login").trim();
+  const sent: SentAgent = {
+    login,
+    name: formText(form, "name").trim(),
+    secrets: form.getAll("secret").filter((v) => typeof v === "string"),
+  };
   const flash = (q: Record<string, string>) =>
     `${at.here}?${new URLSearchParams(q)}`;
   try {
     if (action === "create") {
-      const display = formText(form, "name").trim();
       if (login === "")
         return {
           formError: "Give the agent a login: letters, digits and hyphens.",
+          sent,
         };
       const runsOn = postedRunsOn(form);
-      if (runsOn.wrong !== null) return { formError: `${runsOn.wrong}.` };
+      if (runsOn.wrong !== null) return { formError: `${runsOn.wrong}.`, sent };
       const made = await s.withSeal(async (on) => {
         s.budget.spend("auth create agent");
         return AgentsClient.createAgent(
@@ -186,9 +220,11 @@ export async function agentsAction(
           { accountId: at.owner.id },
           {
             name: login,
-            displayName: display !== "" ? display : null,
+            displayName: sent.name !== "" ? sent.name : null,
             budget: null,
             grant: null,
+            mayStart: true,
+            secrets: sent.secrets,
           },
         );
       });
@@ -255,12 +291,7 @@ export async function agentsAction(
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (action === "create")
-      return {
-        formError:
-          e.status === 422
-            ? `That login won't do: ${e.message}.`
-            : `The agent wasn't created: ${e.message}.`,
-      };
+      return { formError: `The agent wasn't created: ${e.message}.`, sent };
     return { redirect: flash({ failed: `That didn't work: ${e.message}.` }) };
   }
 }

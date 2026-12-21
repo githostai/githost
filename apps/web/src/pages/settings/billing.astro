@@ -12,8 +12,8 @@ import BillingBox from "../../components/BillingBox.astro";
 import MachineTime from "../../components/MachineTime.astro";
 import Flash from "../../components/Flash.astro";
 import { HttpError } from "@githost/lib/http-error";
-import { billingOf, billingRedirect, machineTimeOf, planOf, switches } from "../../lib/account/billing";
-import { checkoutNote, isBillingAction } from "../../lib/billing";
+import { billingOf, billingRedirect, machineTimeOf, planOf, setMachineLimit, switches } from "../../lib/account/billing";
+import { MACHINE_LIMIT_ACTION, checkoutNote, isBillingAction, isConfirming, isFailing, isLapsed, mayChangePlan } from "../../lib/billing";
 import { settingsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
 
@@ -26,10 +26,12 @@ const machinesOn = on.machines && !agent;
 if (!on.plans && !machinesOn) return Astro.rewrite("/404");
 const here = settingsPath("billing");
 const billingOn = on.billing && !agent;
-if (Astro.request.method === "POST" && billingOn) {
+if (Astro.request.method === "POST" && (billingOn || machinesOn)) {
   const form = await Astro.request.formData();
   const action = String(form.get("action") ?? "");
-  if (isBillingAction(action)) {
+  if (machinesOn && action === MACHINE_LIMIT_ACTION)
+    return Astro.redirect(`${here}?${new URLSearchParams(await setMachineLimit(services, viewer, form))}`, 303);
+  if (billingOn && isBillingAction(action)) {
     try {
       return Astro.redirect(await billingRedirect(services, viewer, action, form, here), 303);
     } catch (e) {
@@ -44,7 +46,10 @@ const [plan, billing, machines] = await Promise.all([
   machinesOn ? machineTimeOf(services, viewer) : Promise.resolve(null),
 ]);
 if (plan === null && machines === null) return Astro.rewrite("/404");
-const note = flash(Astro.url) ?? checkoutNote(Astro.url);
+const note = flash(Astro.url) ?? checkoutNote(Astro.url, billing);
+/** A payment that failed comes first, and so does the plan it cost them: it's what they opened this page about. */
+const confirming = isConfirming(Astro.url, billing);
+const billingFirst = billing !== null && !confirming && (isFailing(billing) || isLapsed(billing));
 const title = on.plans ? "Billing" : "Usage";
 ---
 <SettingsLayout title={title} current="billing">
@@ -54,9 +59,10 @@ const title = on.plans ? "Billing" : "Usage";
   />
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
-    {plan && <PlanUsage plan={plan} />}
-    {billing && <BillingBox billing={billing} action={here} />}
-    {machines && <MachineTime time={machines} />}
+    {billing && billingFirst && <BillingBox billing={billing} action={here} />}
+    {plan && <PlanUsage plan={plan} upgrade={billing !== null && mayChangePlan(Astro.url, billing)} />}
+    {billing && !billingFirst && <BillingBox billing={billing} action={here} confirming={confirming} />}
+    {machines && <MachineTime time={machines} action={here} />}
     {/* Journey 7, "know what it cost": the plan above is githost's; what agents cost is spent elsewhere, and a
         reader who came here asking should be told where, in a line, rather than find nothing. */}
     <section class="set-sec" aria-labelledby="spend-h">
@@ -64,7 +70,7 @@ const title = on.plans ? "Billing" : "Usage";
       <div class="set-sheet">
         <div class="set-row">
           <div class="set-row-main">
-            <p class="set-row-d">{plan && "This plan doesn't pay for agents' Claude usage. "}Each agent spends from its own budget, on the Claude key or computer it runs on. What an agent has spent is on its page, and what went on an issue is on the issue and on its repository's project.</p>
+            <p class="set-row-d">{plan && "This plan doesn't pay for agents' Claude usage. "}Each agent spends from its own budget, on the Claude key or computer it runs on. What an agent has spent is on its page, and what went on an issue is on the issue.</p>
           </div>
           <div class="set-row-side">
             <Button href="/agents" icon="cpu">Agents</Button>

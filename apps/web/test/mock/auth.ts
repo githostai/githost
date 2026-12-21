@@ -115,6 +115,25 @@ export class AccountDomain {
             },
             met: null,
             mayCall: true,
+            // It wrote to ada, saying it can't go on without her answer (githost#653).
+            rest: {
+              as: "waiting",
+              on: ["message"],
+              at: Date.now() - 300_000,
+              wakeAt: null,
+              lookAt: null,
+              personOnly: true,
+              version: 2,
+              what: [
+                {
+                  on: "message",
+                  account: 101,
+                  repoId: null,
+                  thing: null,
+                  asks: true,
+                },
+              ],
+            },
           }),
         );
       const sent = (await request.json()) as {
@@ -133,6 +152,42 @@ export class AccountDomain {
             mayCall: false,
           }),
         );
+    }
+    // A funding made from a budget it no longer has, as auth refuses it.
+    if (request.method === "POST" && path === "/budget/fund") {
+      const { was, key, amount } = (await request.json()) as {
+        was?: number | null;
+        key?: string;
+        amount: number;
+      };
+      const state = {
+        budget: 10_000_000,
+        spent: 0,
+        allotted: 0,
+        exhaustedAt: null,
+        unpriced: [],
+      };
+      // A key this page's test has sent before: the same funding again, or another under its name.
+      if (key === "sent-before")
+        return amount === 5_000_000
+          ? json(JSON.stringify({ state, resumed: false, replayed: true }))
+          : new Response(
+              JSON.stringify({ type: "key-reused", message: "Reused" }),
+              {
+                status: 422,
+                headers: { "content-type": "application/json" },
+              },
+            );
+      if (was === null)
+        return new Response(
+          JSON.stringify({
+            type: "changed",
+            message:
+              "Its budget changed since you saw it (it's $5.00 now): nothing was added. Set it again from that",
+          }),
+          { status: 409, headers: { "content-type": "application/json" } },
+        );
+      return json(JSON.stringify({ state, resumed: false }));
     }
     if (request.method === "PUT" && path === "/goal")
       return new Response(JSON.stringify({ message: "Not yours to set" }), {
@@ -171,9 +226,11 @@ export class AccountDomain {
       request.method === "PUT" &&
       path === "/machine-choices/laptop-0001"
     ) {
-      const answer = record(await request.json())["answer"];
+      const body = record(await request.json());
+      const answer = body["answer"];
       builderChoice =
         answer === "githost" || answer === "machine" ? answer : null;
+      builderEarlier = answer === "githost" && body["earlier"] === true;
       return json(JSON.stringify(builderOnLaptop()));
     }
     // builder-1's grant, as ada reads it: its pushes are limited, and it may start agents on Sonnet 5.5
@@ -184,7 +241,7 @@ export class AccountDomain {
       this.name === `a${2 ** 40 + 1}`
     ) {
       const grant = {
-        scopes: { contents: "write", metadata: "read", agents: "write" },
+        scopes: { contents: "write", metadata: "read" },
         repos: "all",
         refs: ["refs/heads/agent/*"],
         paths: null,
@@ -194,7 +251,37 @@ export class AccountDomain {
         effort: "high",
       };
       return json(
-        JSON.stringify({ grant, version: 3, covers: grant, chosen: null }),
+        JSON.stringify({
+          grant,
+          version: 3,
+          covers: grant,
+          chosen: null,
+          mayStart: true,
+        }),
+      );
+    }
+    // ledger-bot's: given one repository to change code in, where nobody has given it a role (githost#653).
+    if (
+      request.method === "GET" &&
+      path === "/grant" &&
+      this.name === `a${2 ** 40 + 5}`
+    ) {
+      const grant = {
+        scopes: { contents: "write", metadata: "read" },
+        repos: [7],
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+      };
+      return json(
+        JSON.stringify({
+          grant,
+          version: 1,
+          covers: grant,
+          chosen: null,
+          mayStart: false,
+        }),
       );
     }
     // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.
@@ -287,6 +374,7 @@ export class AccountDomain {
             restore: true,
             retire: true,
             grant: true,
+            startSwitch: true,
           },
         }),
       );
@@ -359,6 +447,12 @@ function planRoutes(
       label: "Free",
       price: "Free",
       description: null,
+      limits: {
+        ciMinutes: 2000,
+        storage: 1e9,
+        repositories: null,
+        agents: null,
+      },
       purchasable: false,
     },
     {
@@ -366,6 +460,12 @@ function planRoutes(
       label: "Team",
       price: "$10 a month",
       description: "For a team",
+      limits: {
+        ciMinutes: 10000,
+        storage: 5e10,
+        repositories: null,
+        agents: null,
+      },
       purchasable: true,
     },
   ];
@@ -387,7 +487,7 @@ function planRoutes(
         periodEnd: Date.UTC(2027, 0, 1),
         ciMinutes: { used: 1700, included: 2000, refusedAt: 2200 },
         storage: { bytes: 120e6, included: 1e9, refusedAt: 1.1e9 },
-        repositories: { included: org ? null : 10 },
+        repositories: { count: 3, included: org ? null : 10 },
         agents: { count: org ? 1 : 2, included: null },
         warnings: [
           {
@@ -445,11 +545,13 @@ function planRoutes(
 
 /** ada's choice for builder-1 alone on her laptop; null follows the laptop's answer. */
 let builderChoice: "githost" | "machine" | null = null;
+let builderEarlier = false;
 const builderOnLaptop = () => ({
   machineId: "laptop-0001",
   name: "Ada's laptop",
   transcripts: builderChoice ?? "githost",
   choice: builderChoice,
+  earlier: builderEarlier,
 });
 
 /** A JSON value as an object's fields; anything else, none. */
@@ -470,6 +572,7 @@ async function runnerRoutes(
     machineId: "laptop-0001",
     name: "Ada's laptop",
     answer: "unasked",
+    earlier: false,
     askedAt: 1,
     answeredAt: null,
   };
@@ -510,6 +613,37 @@ async function runnerRoutes(
         holder: { agentId: 2 ** 40 + 1, until: Date.now() + 5 * 60_000 },
       }),
     );
+  // A start pressed whose hold another request has taken by the time the first thing it made is written down.
+  if (method === "PUT" && /^\/proposals\/[0-9a-f]{32}\/plan$/.test(path)) {
+    const sent: unknown = await request.json();
+    const plan: unknown =
+      typeof sent === "object" && sent !== null && "plan" in sent
+        ? sent.plan
+        : null;
+    return json(
+      JSON.stringify({
+        hold: "held",
+        proposal: {
+          ...(typeof plan === "object" ? plan : {}),
+          id: path.split("/")[2],
+          client: null,
+          version: 1,
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 86_400_000,
+          plan,
+          pressedAt: Date.now(),
+          made: {},
+          doneAt: null,
+          state: "starting",
+        },
+      }),
+    );
+  }
+  if (method === "POST" && /^\/proposals\/[0-9a-f]{32}\/made$/.test(path))
+    return json(
+      JSON.stringify({ type: "not-held", message: "Another request has it" }),
+      409,
+    );
   // Runners asks whether this instance runs containers, and the start form whether the agent could run in
   // one: it does, and no Claude credential is kept.
   if (method === "GET" && path === "/claude")
@@ -536,7 +670,14 @@ async function runnerRoutes(
   if (method === "GET" && path === "/runners")
     return json(
       JSON.stringify({
-        runners: [mine],
+        // ada's laptop is on, and her studio is off: its person stopped githost-runner there.
+        runners:
+          at.name === "a101"
+            ? [
+                { ...mine, online: true },
+                { ...mine, id: "r3", name: "studio", online: false },
+              ]
+            : [mine],
         removed:
           at.name === "a101"
             ? [
@@ -576,6 +717,8 @@ async function runnerRoutes(
         answeredAt: Date.now() - 60_000,
       },
       runnerId: state === "adding" ? "r9" : null,
+      others: 0,
+      refusedBy: null,
     });
   if (method === "GET" && path === `/joins/${joinId}`)
     return json(joinView("ready"));
@@ -1154,6 +1297,7 @@ async function sessionRoutes(
         stopped: stops.has(accountId)
           ? {
               reason: "stopped",
+              stops: [],
               by: "ada",
               rank: "person",
               ...stops.get(accountId),

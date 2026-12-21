@@ -76,8 +76,15 @@ type AuditWhy =
    */
   | "maker-left"
   | "maker-demoted"
+  /** A computer added with a person's token, ended as the token did (githost#549). */
+  | "token-ended"
+  /** A computer whose adder may no longer add one there: they left, aren't an owner, or ended (githost#549). */
+  | "adder-gone"
   /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
   | "adopted-above"
+  /** An agent above it was stopped with everyone under it, or started again with them; `act` is that press's. */
+  | "stopped-above"
+  | "started-above"
   /** A deleted team's memberships and grants, gone after it from the queue; `act` is the deletion's. */
   | "team-deleted"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */
@@ -91,6 +98,14 @@ type AuditWhy =
   | "reassigned"
   /** An agent's start undone (its runner refused it): the stop it lifted stands again. */
   | "start-undone"
+  /** The instance's first administrator, by the claim code its setup printed; nobody signed in gave it. */
+  | "instance-claimed"
+  /** An app gave its own connection back (RFC 7009). */
+  | "app-gave-back"
+  /** An app's one-use code or refresh token came a second time, so someone else may have it. */
+  | "credential-reused"
+  /** A credential was found somewhere public. */
+  | "credential-leaked"
   /** A Project's creator, its admin as the Project was made (GitHub's rule, githost#133). */
   | "project-made"
   /** A Project made before its creator was its admin: the creator made its admin since (githost#133). */
@@ -191,7 +206,7 @@ function parseCause(v: unknown): AuditCause | null {
 type AuditWhat =
   /** The repository itself: made (whose, and who could see it then), deleted, restored, purged. */
   | "repository"
-  /** An account itself: revoked, retired or restored, at its own object. */
+  /** An account itself: made, revoked, retired or restored, at its own object; or removed, never used, in the log of the site administrator who removed it. */
   | "account"
   | "role"
   | "shut-out"
@@ -201,12 +216,22 @@ type AuditWhat =
   | "team-member"
   | "invitation"
   | "grant"
+  /** Whether an agent may make and start agents (githost#530). */
+  | "may-start"
   | "token"
   /** The key itself: saved, pasted again (its version), where it may go, deleted. */
   | "key"
   /** Who may use a key. */
   | "key-use"
   | "computer-use"
+  /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
+  | "codespaces"
+  /**
+   * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own
+   * full-access token it was added with, null when they were signed in), and removed (`before`, with
+   * `removedAs`: `owner`, `self`, or what ended it: `token` or `adder`). Never a token's value (githost#549).
+   */
+  | "computer"
   | "rule"
   /** A rule skipped: a push or merge the branch's rule would refuse, let through because whoever made it may bypass the rule. */
   | "bypass"
@@ -258,11 +283,20 @@ type AuditWhat =
    */
   | "run"
   /**
-   * A web sign-in link a person's full personal token made for them, `on` their account (`link:
+   * A sign-in, `on` the account: the web session it opened, and the token that opened it if one did.
+   * And a web sign-in link a person's full personal token made for them, `on` their account (`link:
    * "made"`, when it expires), and its use (`link: "used"`, the web session it opened). Names the
    * token by its id, never the link or its code.
    */
-  | "sign-in";
+  | "sign-in"
+  /** Whether a person administers the instance, `on` their account: `{siteAdmin: true}`, or null. */
+  | "site-admin"
+  /**
+   * An app a person connected, `on` their account: the connection's id (`app`), its metadata document's
+   * URL (`client`), its scope, what it may reach (`resource`) and when it ends at the latest. Never the name
+   * it gave itself. One that runs out writes nothing, as a token's end does.
+   */
+  | "app";
 
 /** Whose access it is. `everyone` in the organization `id`. */
 interface AuditWho {

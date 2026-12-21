@@ -1,5 +1,5 @@
 // A connected chat on serve:system (docs/using/connect.md): an app a person approved over OAuth reads
-// their repositories through mcp, as them, and writes nothing. Reached as the app, so what's held to
+// their repositories through mcp, as them, and uses every tool it's listed. Reached as the app, so what's held to
 // is the whole path: the app's metadata document as auth fetches it, the consent page, the seal that
 // names the app, and the reads it makes as the person.
 import { deepStrictEqual, match, ok, strictEqual } from "node:assert/strict";
@@ -11,6 +11,7 @@ import { createInterface } from "node:readline";
 import { after, before, describe, it } from "node:test";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
+import { joinComputer } from "../runner/join.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CLAIM = "0123456789abcdef0123456789abcdef";
@@ -36,6 +37,7 @@ void describe("a connected chat on serve:system", () => {
   let log = "";
   let person = { token: "", session: "" };
   let chat = "";
+  let computer = "";
 
   async function call(
     method: string,
@@ -82,7 +84,7 @@ void describe("a connected chat on serve:system", () => {
     ok(field(body, "error") === undefined, JSON.stringify(body));
     return field(body, "result");
   }
-  /** A tool's whole result, refused or not. */
+  /** A tool's whole result, refused or not, on the repository. */
   const asked = (token: string, name: string, args: object) =>
     rpc(token, "tools/call", { name, arguments: { repo: REPO, ...args } });
   async function tool(
@@ -150,7 +152,11 @@ void describe("a connected chat on serve:system", () => {
       await asBrowser("GET", consent.pathname + consent.search)
     ).text();
     // The person is told what they're giving it before they give it.
-    match(page, /It reads what you can read/);
+    match(page, /Read what you can read/);
+    match(page, /Comment on issues and pull requests as you/);
+    match(page, /Send messages as you/);
+    match(page, /Start your agents that aren(?:'|&#39;)t running/);
+    match(page, /Write down a program for you to start/);
     const approved = await asBrowser(
       "POST",
       consent.pathname + consent.search,
@@ -260,7 +266,7 @@ void describe("a connected chat on serve:system", () => {
         .sort((a: unknown, b: unknown) => String(a).localeCompare(String(b))),
       // A person reaches their agents from Claude (program#379): a comment and a message are the
       // person's own words, and start_agent only restarts (it takes no grant, so it makes none).
-      ["comment", "send", "start_agent"],
+      ["comment", "propose_program", "send", "start_agent"],
     );
   });
 
@@ -280,5 +286,205 @@ void describe("a connected chat on serve:system", () => {
         JSON.stringify(await tool(chat, "search", { query: "kettles" })),
       (s) => s.includes("README.md"),
     );
+  });
+
+  void it("uses every tool it's listed, on the person's own agent", async () => {
+    // A computer for the agent to start on, and what each tool reads or answers.
+    const box = await joinComputer(base, {
+      session: person.session,
+      name: "box",
+      capacity: 4,
+    });
+    computer = box.id;
+    const made = await call("POST", "/api/v3/user/agents", { name: "scout" });
+    strictEqual(made.status, 201, JSON.stringify(made.body));
+    const issue = await call("POST", `/api/v3/repos/${REPO}/issues`, {
+      title: "Sell teapots",
+    });
+    strictEqual(issue.status, 201, JSON.stringify(issue.body));
+    const project = await call("POST", "/api/graphql", {
+      query: "query { viewer { id } }",
+    });
+    const owner = field(project.body, "data", "viewer", "id");
+    const launch = await call("POST", "/api/graphql", {
+      query:
+        'mutation($o: ID!) { createProjectV2(input: {ownerId: $o, title: "Launch"}) { projectV2 { number } } }',
+      variables: { o: owner },
+    });
+    const number = field(
+      launch.body,
+      "data",
+      "createProjectV2",
+      "projectV2",
+      "number",
+    );
+    ok(typeof number === "number", JSON.stringify(launch.body));
+    const agent = "ines/scout";
+    const uses: readonly (readonly [string, object])[] = [
+      ["repos", {}],
+      ["record", { repo: REPO, read: "tree" }],
+      ["projects", { owner: "ines" }],
+      ["project_view", { owner: "ines", number }],
+      ["search", { repo: REPO, query: "kettles" }],
+      ["issue", { repo: REPO, number: 1 }],
+      ["comment", { repo: REPO, number: 1, markdown: "Blue ones first." }],
+      ["agents", {}],
+      ["agent", { agent }],
+      ["statuses", { agent }],
+      ["timeline", {}],
+      ["send", { to: agent, text: "Start with the blue ones." }],
+      ["start_agent", { agent, message: "Look at issue 1." }],
+      ["propose_program", { words: "A field guide to our valley's birds." }],
+    ];
+    let sent: unknown;
+    for (const [name, args] of uses) {
+      const result = await rpc(chat, "tools/call", { name, arguments: args });
+      ok(field(result, "isError") !== true, name + JSON.stringify(result));
+      if (name === "send") sent = field(result, "structuredContent", "sent");
+    }
+    ok(Array.isArray(sent) && sent.length === 1, JSON.stringify(sent));
+    const messages = sent.map((m: unknown) => ({
+      to: field(m, "to"),
+      id: field(m, "id"),
+    }));
+    const receipts = await rpc(chat, "tools/call", {
+      name: "receipts",
+      arguments: { messages },
+    });
+    ok(field(receipts, "isError") !== true, JSON.stringify(receipts));
+    // A tool added to its list is used here too.
+    const tools = field(await rpc(chat, "tools/list", {}), "tools");
+    ok(Array.isArray(tools));
+    deepStrictEqual(
+      new Set(tools.map((t: unknown) => field(t, "name"))),
+      new Set([...uses.map(([name]) => name), "receipts"]),
+    );
+  });
+
+  void it("proposes a program, which its person starts on githost, and hears that it started", async () => {
+    // Said in the chat (githost/program#314): what it answers is what the page shows, and what Start makes.
+    const words =
+      "I want a site where people can look up old street names in Lisbon.\nIt has to work on a phone.";
+    const first = await tool(chat, "propose_program", {
+      repo: undefined,
+      words,
+    });
+    strictEqual(field(first, "state"), "open");
+    const id = String(field(first, "proposal"));
+    const said = await tool(chat, "propose_program", {
+      repo: undefined,
+      proposal: id,
+      budget_usd: 12.5,
+      understood: "My guess: names since 1900 come first.",
+    });
+    deepStrictEqual(
+      [
+        "proposal",
+        "words",
+        "repository",
+        "visibility",
+        "lead",
+        "budget_usd",
+      ].map((k) => field(said, k)),
+      [id, words, "ines/old-street-names-lisbon", "private", "ines/lead", 12.5],
+    );
+    const link = new URL(String(field(said, "page")));
+    // Nothing is made by any of it.
+    const repo = "/api/v3/repos/ines/old-street-names-lisbon";
+    strictEqual((await call("GET", repo)).status, 404);
+
+    // The page it links to, with nothing left to type.
+    const html = await (
+      await asBrowser("GET", link.pathname + link.search)
+    ).text();
+    const value = (name: string): string =>
+      new RegExp(`<input[^>]*name="${name}"[^>]*>`)
+        .exec(html)?.[0]
+        .match(/ value="([^"]*)"/)?.[1] ?? "";
+    match(html, /old street names in Lisbon\.\s+It has to work on a phone\./);
+    match(html, /names since 1900 come first/);
+    deepStrictEqual(["owner", "name", "lead", "amount"].map(value), [
+      "ines",
+      "old-street-names-lisbon",
+      "lead",
+      "12.50",
+    ]);
+    match(html, /Start, up to \$12\.50/);
+    const pressed = {
+      id: value("id"),
+      version: value("version"),
+      shown: value("shown"),
+      words,
+      kind: "new",
+      owner: "ines",
+      name: "old-street-names-lisbon",
+      visibility: "private",
+      lead: "lead",
+      amount: "12.50",
+      where: computer,
+      action: "start",
+    };
+    // The chat can't press, and a press on what it has since changed is refused.
+    const byChat = await fetch(base + link.pathname + link.search, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        Authorization: "Bearer " + chat,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams(pressed).toString(),
+    });
+    ok(!(byChat.headers.get("location") ?? "").includes(id + "/"), "pressed");
+    await tool(chat, "propose_program", {
+      repo: undefined,
+      proposal: id,
+      budget_usd: 90,
+    });
+    const stale = await asBrowser("POST", link.pathname + link.search, pressed);
+    strictEqual(stale.status, 422);
+    match(await stale.text(), /Claude changed this after you opened it/);
+    strictEqual((await call("GET", repo)).status, 404);
+
+    // Opened again, and pressed once: they land on the program.
+    const again = await tool(chat, "propose_program", {
+      repo: undefined,
+      proposal: id,
+      budget_usd: 12.5,
+    });
+    strictEqual(field(again, "state"), "open");
+    const now = await (
+      await asBrowser("GET", link.pathname + link.search)
+    ).text();
+    const version = / name="version" value="(\d+)"/.exec(now)?.[1] ?? "";
+    const start = await asBrowser("POST", link.pathname + link.search, {
+      ...pressed,
+      version,
+    });
+    const why = await start.text();
+    strictEqual(start.status, 303, why.replace(/<[^>]*>/g, " ").slice(0, 3000));
+    strictEqual(start.headers.get("location"), "/new/program/" + id);
+    strictEqual((await call("GET", repo)).status, 200);
+
+    // Back in the chat, it's started, and the chat carries on from there.
+    const started = await tool(chat, "propose_program", {
+      repo: undefined,
+      proposal: id,
+    });
+    deepStrictEqual(
+      ["state", "repository", "lead", "budget_usd"].map((k) =>
+        field(started, k),
+      ),
+      ["started", "ines/old-street-names-lisbon", "ines/lead", 12.5],
+    );
+    ok(String(field(started, "page")).endsWith("/new/program/" + id));
+    const issue = Number(String(field(started, "issue")).split("/").at(-1));
+    const goal = await rpc(chat, "tools/call", {
+      name: "issue",
+      arguments: { repo: "ines/old-street-names-lisbon", number: issue },
+    });
+    match(JSON.stringify(goal), /old street names in Lisbon/);
+    const agents = await tool(chat, "agents", { repo: undefined });
+    match(JSON.stringify(agents), /ines\/lead/);
   });
 });

@@ -4,6 +4,7 @@
 // owner's Account's (auth's agents aspect), which decides who may; what each reaches and did is the
 // owner's Tenant's (its feed), read only for the owner's own list.
 
+import { waitsForPlace } from "@githost/lib/machine-state";
 import { getAccount } from "@githost/auth/account-client";
 import {
   listAgents,
@@ -75,9 +76,12 @@ export function agentShape(
     created_at: iso(a.createdAt),
     revoked: a.key.revoked,
     // An organization's agent whose creator left it (as its user says, agentTree).
-    stopped: a.creatorLeft
-      ? { reason: "creator_left", org: owner.login }
-      : null,
+    // For a reader who doesn't read its statuses, only that it isn't available, whatever holds it.
+    stopped: a.unavailable
+      ? { reason: "unavailable" as const }
+      : a.creatorLeft
+        ? { reason: "creator_left" as const, org: owner.login }
+        : null,
     // githost's: what it reaches and when it last pushed or acted, in the owner's own list.
     ...(stats === undefined
       ? {}
@@ -109,20 +113,28 @@ async function ownerNamed(deps: Deps, id: number): Promise<Owner> {
   return { login: o.login, type: o.type };
 }
 
-/** What each agent reaches and did, from the owner's Tenant; none where it refuses. 1 call. */
+/**
+ * What each agent reaches and did, from the owner's Tenant; none where it refuses. A call for each
+ * Feed.MAX_AGENTS of `ids`, at once: 2 for a page of 100.
+ */
 async function statsOf(
   deps: Deps,
   ownerId: number,
   ids: readonly number[],
 ): Promise<ReadonlyMap<number, Tenant.Feed.AgentStats>> {
   if (ids.length === 0) return new Map();
+  const pieces: (readonly number[])[] = [];
+  for (let i = 0; i < ids.length; i += Tenant.Feed.MAX_AGENTS)
+    pieces.push(ids.slice(i, i + Tenant.Feed.MAX_AGENTS));
   try {
-    const answer = await Tenant.feedAgents(
-      deps.tenant,
-      { tenantId: ownerId },
-      ids,
+    const answers = await Promise.all(
+      pieces.map((piece) =>
+        Tenant.feedAgents(deps.tenant, { tenantId: ownerId }, piece),
+      ),
     );
-    return new Map(answer.agents.map((s) => [s.agentId, s]));
+    return new Map(
+      answers.flatMap((answer) => answer.agents.map((s) => [s.agentId, s])),
+    );
   } catch (e) {
     if (e instanceof HttpError && (e.status === 403 || e.status === 404))
       return new Map();
@@ -133,7 +145,7 @@ async function statsOf(
 /**
  * `GET /user/agents`: a person's agents, by name, with what each reaches and when it last acted;
  * an agent's, the agents it made (main's listMade), at its owner's Account. Link-paged by name.
- * Calls: a person's directory name, the Account's list and the Tenant's stats (3); an agent's own
+ * Calls: a person's directory name, the Account's list and the Tenant's stats (3, or 4 for a page past Feed.MAX_AGENTS); an agent's own
  * Account (its owner), the owner's name and the owner's Account's list by creator (3).
  */
 export async function listOwnAgents(
@@ -184,7 +196,7 @@ const ACCEPTANCE_ORG = "acceptance";
 /**
  * `GET /orgs/:org/agents`: the org's agents, by name, with what each reaches and when it last
  * acted, for its members (the org's Account decides: anyone else 404, anonymous 401). Link-paged
- * by name. Calls: the org from the directory, its Account's list, its Tenant's stats (3).
+ * by name. Calls: the org from the directory, its Account's list, its Tenant's stats (3, or 4 for a page past Feed.MAX_AGENTS).
  */
 export async function listOrgAgents(
   deps: Deps,
@@ -497,11 +509,20 @@ const RUN_STATUS = {
  * message aren't on the row yet (null), until step 5's run transitions replace this mapping. None:
  * null.
  */
-function runOf(r: Tenant.Listing.Run) {
+function runOf({
+  run: r,
+  machine,
+}: Pick<Tenant.Listing.Listed, "run" | "machine">) {
   if (r.state === "none" || r.session === null) return null;
   return {
     id: r.session,
-    status: RUN_STATUS[r.state],
+    // Asked awake and waiting for a place to run in, it's queued, as a start is. Between turns, a running
+    // session waits for what comes next, as an asleep one does.
+    status: waitsForPlace(r.state, machine?.state ?? null)
+      ? "queued"
+      : r.resting === null
+        ? RUN_STATUS[r.state]
+        : "waiting",
     conclusion: null,
     cause: null,
     until: null,
@@ -622,9 +643,12 @@ export function listedShape(
     // For good: it's here for what it last said (status order). Null for a live one.
     retired_at: iso(a.retiredAt),
     // An organization's agent whose creator left it (as its user says, agentTree).
-    stopped: a.creatorLeft
-      ? { reason: "creator_left", org: owner.login }
-      : null,
+    // For a reader who doesn't read its statuses, only that it isn't available, whatever holds it.
+    stopped: a.unavailable
+      ? { reason: "unavailable" as const }
+      : a.creatorLeft
+        ? { reason: "creator_left" as const, org: owner.login }
+        : null,
     ...(stats === undefined
       ? {}
       : {
@@ -663,6 +687,8 @@ export function listedShape(
             cause: "suspended" as const,
             by: a.stop.by,
             reason: a.stop.why ?? null,
+            // The agent, or person, it was suspended with; null for a suspension of its own.
+            top: a.stop.top ?? null,
           }
         : b !== null && b.exhaustedAt !== null
           ? {
@@ -670,9 +696,10 @@ export function listedShape(
               cause: "budget" as const,
               by: null,
               reason: null,
+              top: null,
             }
           : null,
-    run: runOf(a.run),
+    run: runOf(a),
     // What stopped it that nobody chose, as GET /user/home/stops counts it; null when nothing did.
     stopped_by:
       a.incident === null

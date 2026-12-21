@@ -9,7 +9,8 @@
 // message; a took or a gone is 1 (POST /session/heard).
 //
 // githost-session-moved: a runner moved a session; the agent's Account applies it if its seq is
-// newer (POST /session/moved, which tells the agent's Inbox of a move to asleep). 1 call a message.
+// newer (POST /session/moved, which tells the agent's Inbox of a move to asleep). A computer whose
+// going stopped the agent is back (POST /session/back). 1 call a message.
 //
 // Each message is acked or retried on its own. A message no consumer accepts, or a refusal that
 // will answer the same next time (a 4xx: the agent is gone, the runner refused), is acked and
@@ -121,17 +122,23 @@ async function wakeOne(
   }
 }
 
-/** One githost-session-moved message: its agent's Account applies it, a move, a disk's mark, its machine's state or a remove's answer; its owner's, a computer's connection. */
+/** One githost-session-moved message: its agent's Account applies it, a move, a disk's mark, its machine's state or a remove's answer; its owner's, a computer's connection and what it says of itself. */
 async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
-  // A computer's socket is its owner's to know; the rest is the agent's.
+  // A computer's socket, and what it says of itself, are its owner's to know; the rest is the agent's.
   const account =
-    message.kind === "runner/link" ? message.ownerId : message.agentId;
+    message.kind === "runner/link" || message.kind === "runner/said"
+      ? message.ownerId
+      : message.agentId;
   const access = {
     AccountDomain: env.AccountDomain,
     token: await sealFor(env, "runner-queue/moved", "auth", account),
   };
   if (message.kind === "runner/link") {
     await RunnerClient.linkRunner(access, { accountId: account }, message);
+    return;
+  }
+  if (message.kind === "runner/said") {
+    await RunnerClient.runnerSaid(access, { accountId: account }, message);
     return;
   }
   const ref = { accountId: message.agentId };
@@ -141,6 +148,8 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
     await SessionClient.runnerMachine(access, ref, message);
   else if (message.kind === "runner/removed")
     await SessionClient.runnerRemoved(access, ref, message);
+  else if (message.kind === "runner/back")
+    await SessionClient.runnerBack(access, ref, message);
   else await SessionClient.sessionMoved(access, ref, message);
 }
 
@@ -150,14 +159,18 @@ type RunnerMessage =
   | Inbound.RunnerDiskMessage
   | Inbound.RunnerMachineMessage
   | Inbound.RunnerLinkMessage
-  | Inbound.RunnerRemovedMessage;
+  | Inbound.RunnerSaidMessage
+  | Inbound.RunnerRemovedMessage
+  | Inbound.RunnerBackMessage;
 
 const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isSessionMovedMessage(v) ||
   Inbound.isRunnerDiskMessage(v) ||
   Inbound.isRunnerMachineMessage(v) ||
   Inbound.isRunnerLinkMessage(v) ||
-  Inbound.isRunnerRemovedMessage(v);
+  Inbound.isRunnerSaidMessage(v) ||
+  Inbound.isRunnerRemovedMessage(v) ||
+  Inbound.isRunnerBackMessage(v);
 
 const RETRY_DELAYS = [2, 10, 30];
 

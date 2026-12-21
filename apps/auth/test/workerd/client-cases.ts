@@ -13,6 +13,7 @@ import { RUNNER_FIXTURES as RunnerF } from "../fixtures/runner.ts";
 import { CLAUDE_FIXTURES as ClaudeF } from "../fixtures/claude.ts";
 import { CODESPACES_FIXTURES as CodespacesF } from "../fixtures/codespaces.ts";
 import { SESSION_FIXTURES as SessionF } from "../fixtures/session.ts";
+import { STOP_FIXTURES as StopF } from "../fixtures/stop.ts";
 
 interface Case {
   readonly f: AnyFixture;
@@ -629,6 +630,10 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
     f: AgentsF.adopt,
     call: (sent) => CALLS["PUT /creator"](AgentsF.adopt, sent),
   },
+  mayStartOff: {
+    f: AgentsF.mayStartOff,
+    call: (sent) => CALLS["PUT /may-start"](AgentsF.mayStartOff, sent),
+  },
   memberLeft: {
     f: AgentsF.memberLeft,
     call: (sent) => CALLS["POST /agents/member-left"](AgentsF.memberLeft, sent),
@@ -721,6 +726,10 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
   link: {
     f: RunnerF.link,
     call: (sent) => CALLS["POST /runner/link"](RunnerF.link, sent),
+  },
+  said: {
+    f: RunnerF.said,
+    call: (sent) => CALLS["POST /runner/said"](RunnerF.said, sent),
   },
   join: {
     f: RunnerF.join,
@@ -905,6 +914,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.removed,
     call: (sent) => CALLS["POST /session/removed"](SessionF.removed, sent),
   },
+  back: {
+    f: SessionF.back,
+    call: (sent) => CALLS["POST /session/back"](SessionF.back, sent),
+  },
   removeStranger: {
     f: SessionF.removeStranger,
     call: (sent) => CALLS["POST /remove"](SessionF.removeStranger, sent),
@@ -1055,6 +1068,37 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
   },
 };
 
+const STOP_CASES: Readonly<Record<keyof typeof StopF, Case>> = {
+  stopAll: {
+    f: StopF.stopAll,
+    call: (sent) => CALLS["PUT /stop/tree"](StopF.stopAll, sent),
+  },
+  stopAllStranger: {
+    f: StopF.stopAllStranger,
+    call: (sent) => CALLS["PUT /stop/tree"](StopF.stopAllStranger, sent),
+  },
+  startAllMissing: {
+    f: StopF.startAllMissing,
+    call: (sent) => CALLS["DELETE /stop/tree"](StopF.startAllMissing, sent),
+  },
+  viewMissing: {
+    f: StopF.viewMissing,
+    call: (sent) => CALLS["GET /stop/tree"](StopF.viewMissing, sent),
+  },
+  reach: {
+    f: StopF.reach,
+    call: (sent) => CALLS["POST /stop/tree"](StopF.reach, sent),
+  },
+  lift: {
+    f: StopF.lift,
+    call: (sent) => CALLS["POST /stop/tree/lift"](StopF.lift, sent),
+  },
+  told: {
+    f: StopF.told,
+    call: (sent) => CALLS["POST /stop/told"](StopF.told, sent),
+  },
+};
+
 const CAPS_CASES: Readonly<Record<keyof typeof CapsF, Case>> = {
   anAdministratorReadsAPersonSCaps: {
     f: CapsF.anAdministratorReadsAPersonSCaps,
@@ -1095,6 +1139,7 @@ const CASES: readonly Case[] = [
   ...Object.values(CLAUDE_CASES),
   ...Object.values(CODESPACES_CASES),
   ...Object.values(SESSION_CASES),
+  ...Object.values(STOP_CASES),
 ];
 
 export type { Case };

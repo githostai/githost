@@ -19,6 +19,7 @@ import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
 import type * as Ingest from "./ingest/ingest.ts";
 import type * as IssueTypes from "./issue-types/issue-types.ts";
+import type * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
 import type * as SettingsBackup from "./settings/settings-backup.ts";
 import type * as Projects from "../projects/projects.ts";
 import type * as Reach from "./reach/reach.ts";
@@ -404,6 +405,23 @@ async function tenantAgentKeyUses(
       "/reach/agent-keys/" + seg(accountId) + "/uses" + query({ after }),
     )
   ).json<Reach.AgentKeyUses>();
+}
+
+/** `GET /reach/keys-by/:accountId` (an owner): what somebody saved and gave in this Tenant's repositories. */
+async function tenantKeysBy(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  after: string | null = null,
+): Promise<Reach.KeysBy> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/keys-by/" + seg(accountId) + query({ after }),
+    )
+  ).json<Reach.KeysBy>();
 }
 
 /** `POST /reach/members/which` (auth `members`, or a principal). 422 `too-many-ids` past MAX_WHICH. */
@@ -1258,6 +1276,46 @@ async function removeTenantStatusFrom(
   );
 }
 
+/** `GET /reach/grants/:accountId/backup` (api `admin`): when an agent homed here last had its access end. */
+async function backupAgentEnd(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+): Promise<Reach.EndAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/grants/" + seg(accountId) + "/backup",
+    )
+  ).json<Reach.EndAnswer>();
+}
+
+/**
+ * `PUT /reach/grants/:accountId/backup` (api `instance-restore`): an agent's end as its backup has it
+ * (undefined: as it is here), and the repositories whose restored keys were given to it.
+ */
+async function restoreAgentHome(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  body: {
+    readonly endedAt?: number | null;
+    readonly keyRepos: readonly number[];
+  },
+): Promise<Reach.EndAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "PUT",
+      "/reach/grants/" + seg(accountId) + "/backup",
+      body,
+    )
+  ).json<Reach.EndAnswer>();
+}
+
 /** `GET /settings/backup` (api `admin`): what someone set at this home. */
 async function backupTenantSettings(
   access: Tenant.DomainAccess,
@@ -1389,7 +1447,7 @@ async function statusSinceOfAgent(
   ).json<Status.Since>();
 }
 
-/** `GET /waiting` (mcp, for the agent acting), at its home: what it's waiting on there. */
+/** `GET /waiting` (mcp, for the agent acting), at its home or another owner's: what it's waiting on there. */
 async function waitingOfAgent(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
@@ -1516,6 +1574,15 @@ async function settleTenantUsage(
   await callTenant(access, ref, "POST", "/usage/settle", body);
 }
 
+/** `POST /usage/images` (repo `usage`): a payer's image bytes in one repository, as they stand. */
+async function countTenantImages(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Usage.ImagesBody,
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/usage/images", body);
+}
+
 /** `POST /usage/minutes/admit` (repo `admit`): may an agent's container start, by its runner. */
 async function admitTenantMinutes(
   access: Tenant.DomainAccess,
@@ -1589,7 +1656,28 @@ async function getTenantMachines(
   ).json<MachineTime.State>();
 }
 
-/** `PUT /usage/machines` (api `places`): the most they may cost a month. */
+/** `GET /usage/machines/most` (a principal): the same, with who used the most. */
+async function getTenantMachinesMost(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<MachineTime.Most> {
+  return (
+    await callTenant(access, ref, "GET", "/usage/machines/most")
+  ).json<MachineTime.Most>();
+}
+
+/** `PUT /usage/machines/own` (a principal): the most the account lets them cost a month itself. */
+async function setTenantOwnMachineLimit(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: MachineTime.LimitSet,
+): Promise<MachineTime.Most> {
+  return (
+    await callTenant(access, ref, "PUT", "/usage/machines/own", body)
+  ).json<MachineTime.Most>();
+}
+
+/** `PUT /usage/machines` (api `places`): the most the site lets them cost a month. */
 async function setTenantMachineLimit(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
@@ -1617,6 +1705,16 @@ async function getTenantUsage(
   return (
     await callTenant(access, ref, "GET", "/usage")
   ).json<Usage.UsageAnswer>();
+}
+
+/** `GET /usage/deletion` (an organization's owner): what deleting it stops. */
+async function getTenantDeletionFacts(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Usage.DeletionFacts> {
+  return (
+    await callTenant(access, ref, "GET", "/usage/deletion")
+  ).json<Usage.DeletionFacts>();
 }
 
 // feed
@@ -1898,6 +1996,16 @@ async function tenantReceivedInvitations(
   ).json<Views.ReceivedAnswer>();
 }
 
+/** `GET /views/held` (S(auth, remove)): what the person whose home this is holds elsewhere. */
+async function tenantHeld(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Views.HeldAnswer> {
+  return (
+    await callTenant(access, ref, "GET", "/views/held")
+  ).json<Views.HeldAnswer>();
+}
+
 /** `GET /views/sources` (a principal). */
 async function tenantViewSources(
   access: Tenant.DomainAccess,
@@ -2008,6 +2116,77 @@ async function deleteIssueType(
   typeId: number,
 ): Promise<void> {
   await callTenant(access, ref, "DELETE", "/issue-types/" + seg(typeId));
+}
+
+/**
+ * `GET /codespaces/use` (S(auth, codespace-use), for the person asked about): whether they may use
+ * codespaces on this owner's repository. An owner that can't be reached throws, which is never a yes.
+ */
+async function codespacesUse(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<OrgCodespaces.Use> {
+  return (
+    await callTenant(access, ref, "GET", "/codespaces/use" + query({ repoId }))
+  ).json<OrgCodespaces.Use>();
+}
+
+/** `GET /codespaces/use/here` (S(repo, codespace-use)): that owner's answer alone, for a private fork of `repoId`. */
+async function codespacesUseHere(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<OrgCodespaces.Use> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/codespaces/use/here" + query({ repoId }),
+    )
+  ).json<OrgCodespaces.Use>();
+}
+
+/** `GET /codespaces/access` (an org owner): the setting, and a page of the people chosen. */
+async function codespacesAccess(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  page: { readonly after: number; readonly limit: number },
+): Promise<OrgCodespaces.Page> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/codespaces/access" + query({ after: page.after, limit: page.limit }),
+    )
+  ).json<OrgCodespaces.Page>();
+}
+
+/** `PUT /codespaces/access` (an org owner). */
+async function setCodespacesAccess(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: OrgCodespaces.Set,
+): Promise<void> {
+  await callTenant(access, ref, "PUT", "/codespaces/access", body);
+}
+
+/** `POST` or `DELETE /codespaces/access/users` (an org owner). */
+async function changeCodespacesUsers(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  act: "add" | "remove",
+  ids: readonly number[],
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    act === "add" ? "POST" : "DELETE",
+    "/codespaces/access/users",
+    { ids },
+  );
 }
 
 /** An issue type's wire body: GitHub's names. */
@@ -2295,6 +2474,11 @@ export {
   createIssueType,
   putIssueType,
   deleteIssueType,
+  codespacesUse,
+  codespacesUseHere,
+  codespacesAccess,
+  setCodespacesAccess,
+  changeCodespacesUsers,
   listTenantGrants as grants,
   listTenantShutOut as shutOut,
   createTenantTeam as createTeam,
@@ -2310,8 +2494,10 @@ export {
   admitTenantMinutes as admitMinutes,
   askTenantPlaces as askPlaces,
   getTenantMachines as machines,
+  getTenantMachinesMost as machinesMost,
   getTenantPlaces as places,
   setTenantMachineLimit as setMachineLimit,
+  setTenantOwnMachineLimit as setOwnMachineLimit,
   setTenantPlaces as setPlaces,
   chargeTenantCi as chargeCi,
   createTenant as create,
@@ -2327,6 +2513,7 @@ export {
   getTenant as get,
   getTenantLeaving as leaving,
   getTenantUsage as usage,
+  getTenantDeletionFacts as deletionFacts,
   hideTenantView as hideView,
   listTenantInvitations as invitations,
   listTenantMembers as members,
@@ -2355,6 +2542,7 @@ export {
   reserveTenantUsage as reserve,
   searchTenantRepos as search,
   settleTenantUsage as settle,
+  countTenantImages as countImages,
   tenantAccountsWhich as accountsWhich,
   tenantFeedAgents as feedAgents,
   tenantHome as home,
@@ -2368,6 +2556,7 @@ export {
   tenantFeedHead as head,
   tenantGrant as grant,
   tenantAgentKeyUses as agentKeyUses,
+  tenantKeysBy as keysBy,
   tenantAgentKeys as agentKeys,
   tenantKeyGrant as keyGrant,
   tenantKeySaver as keySaver,
@@ -2395,6 +2584,8 @@ export {
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
+  backupAgentEnd as agentEnd,
+  restoreAgentHome,
   backupTenantSettings as backupSettings,
   restoreTenantSettings as restoreSettings,
   backupTenantStatuses as backupStatuses,
@@ -2416,6 +2607,7 @@ export {
   bulkTenantAccess as bulkAccess,
   tenantReceivedInvitations as receivedInvitations,
   tenantViewSources as viewSources,
+  tenantHeld as held,
   unlistTenantRepo as unlist,
   keepTenantAudit as audit,
   listTenantAudit as auditLog,

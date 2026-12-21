@@ -7,6 +7,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { TIP_ROWS } from "../objects/objects.ts";
 
 /** RepoService calling its own object on the caller's seal, for a file uploaded from a page: S(repo, "uploads"). */
 const UPLOADS = service(["repo"], "uploads");
@@ -16,19 +17,21 @@ const COMMITS_ROUTES: readonly Route[] = [
     aspect: "commits",
     method: "POST",
     path: "/commits",
+    movesRoots: true,
     // The fronts' writes (mcp's commit_files and the web's edits) on the caller's seal.
     accepts: [principal, job, service(FRONTS, "collab")],
-    subrequests: 18,
+    subrequests: 19,
     summary:
-      "File edits on a branch as one commit by the caller (commits-ops.ts), and where it put a register.ts in place whose hooks start named agents, `starts`: a line for each that would be refused now (the directory 1, each owner's home ≤ 3): {branch? (default HEAD's branch), expect?, from?, message?, edits: [{path, content | contentBase64 | delete, base?, mode?}]}. 201 Commits.Committed; 409 a stale tip or a file changed since its base (named; type changed, or gone when none of them is there now), 404 no such branch, 422 the request, 403 path grants or the plan. can() 1, the Tenant's reserve 1, the directory's login ≤1, the engine's reach 1 for a commit id in from, then its tries' ≤10 (the engine's dirs 1, putPack 1, and the push hooks' ≤3 when one could match): three tries when the branch moves meanwhile, two with hooks, then 409.",
+      "File edits on a branch as one commit by the caller (commits-ops.ts), and where it put a register.ts in place whose hooks start named agents, `starts`: a line for each that would be refused now (the directory 1, each owner's home ≤ 3): {branch? (default HEAD's branch), expect?, from?, message?, edits: [{path, content | contentBase64 | delete, base?, mode?}]}. 201 Commits.Committed; 409 a stale tip or a file changed since its base (named; type changed, or gone when none of them is there now), 404 no such branch, 422 the request, 403 path grants or the plan. can() 1, the Tenant's reserve 1, the directory's login ≤1, the engine's reach ≤2 for a commit id in from, then its tries' ≤10 (the engine's dirs 1, putPack 1, and the push hooks' ≤3 when one could match): three tries when the branch moves meanwhile, two with hooks, then 409.",
     // Up to MAX_EDITS (100) staged files add theirs: each receive read twice (before the
     // reserve and again in the transaction) and taken, its pack's row, and its settle's message.
-    rows: { read: 140 + 100 * 4, written: 92 + 100 * 8 },
+    rows: { read: 140 + 100 * 4, written: 92 + 100 * 8, each: TIP_ROWS },
   },
   {
     aspect: "commits",
     method: "POST",
     path: "/commits/file",
+    movesRoots: true,
     accepts: [principal, service(FRONTS, "collab")],
     subrequests: 31,
     // Its costliest, merged with an edit that landed since and committed: 94 read and 31 written

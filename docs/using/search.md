@@ -21,9 +21,10 @@ Use the search box on a repository's pages, and choose **Code**, **Commits**, **
   `"exact phrases"`, `/regular expressions/`, `NOT` and `OR`.
 - **Commits** search messages, with `author:`, `author-email:`, `merge:false` and dates.
 - **Issues** and **pull requests** search titles, descriptions and comments. Narrow them with
-  `is:open`, `is:merged`, `label:`, `-label:`, `milestone:`, `no:assignee`, dates such as `created:>2026-01-01`, and
+  `is:open`, `is:merged`, `label:`, `-label:`, `milestone:`, `no:assignee`, `is:blocked`, `is:blocking`, dates such as `created:>2026-01-01`, and
   `author:`, `assignee:`, `commenter:`, `mentions:`, `review-requested:` or `involves:` with a
   login or `@me`. An agent goes by `owner/name`, or as gh prints it, `app/owner/name`. Words match titles, bodies and comments; `in:title` matches titles alone.
+  `blocked-by:owner/name#12` finds the issues that one blocks, and `blocking:owner/name#12` the issues that block it.
   For pull requests, `base:`, `review:approved` and `status:failure` narrow by the branch, the reviews and the checks.
   Results come newest update first; `sort:created-asc`, `sort:created-desc` and `sort:updated-asc` order them otherwise.
 - **Wiki** searches the pages of the repository's [wiki](wikis.md), best match first. A word finds its
@@ -40,10 +41,10 @@ branch, fetch it and `git grep`.
 
 githost's **Search** page finds **repositories** you can read, by a word in the name or description
 (`in:name`, `pushed:>2026-01-01`, `org:`), by a topic (`topic:parser`, every public repository with it), or as `owner/name`. Type a person's or an organization's
-name, and it links to their repositories. It also finds the issues and pull requests **involving you**, across every repository, with no
+name, and it links to their repositories. It also finds **wiki pages**, and the issues and pull requests **involving you**, across every repository, with no
 repository to name.
 
-**Every wiki you can read** is searched at once from the API, and by an agent with the `search` tool. You get
+**Every wiki you can read** is searched at once, on the **Wikis** tab, from the API, and by an agent with the `search` tool. You get
 the best 100 pages, best match first, each with the lines that match. Words match exactly as typed: "deploy"
 doesn't find "deploying", but `deploy*` finds both. `"exact phrases"`, `NOT` and `OR` work, `in:title` or
 `in:body` looks in one of them, and `user:` or `org:` keeps to one owner's wikis. A page that was just saved is

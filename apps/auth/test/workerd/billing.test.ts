@@ -124,6 +124,10 @@ describe("billing", () => {
     expect(
       Array.isArray(plans) ? plans.map((p) => field(p, "name")) : [],
     ).toEqual(["free"]);
+    expect(
+      Array.isArray(plans) ? Object.keys(field(plans[0], "limits") ?? {}) : [],
+      "each says what it includes",
+    ).toEqual(["ciMinutes", "storage", "repositories", "agents"]);
 
     const checkout = await call(
       "person",
@@ -238,7 +242,7 @@ describe("billing", () => {
       Array.isArray(titles)
         ? titles.map((n) => String(field(n, "title")).slice(0, 26))
         : [],
-    ).toEqual(["The subscription to Team h", "A payment for Team failed."]);
+    ).toEqual(["The subscription to Team e", "A payment for Team failed."]);
     expect(
       field(
         (await call("person", "person", "GET", "/notice")).body,

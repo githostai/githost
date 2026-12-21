@@ -5,14 +5,27 @@
 // container. A shell is one WebSocket held through the chain.
 //
 // What the door answers (crates/githostd/src/machine_door.rs), with paths relative to the agent's folder:
-// - `shell?cols&rows`: a WebSocket; binary frames are the pty's bytes both ways, a text frame
-//   `{"resize":[cols,rows]}` resizes it.
+// - `shell?terminal&cols&rows`: a WebSocket on one of the viewer's terminals there, which goes on without it.
+//   Binary frames are what to draw and what's typed, and text frames are the two ends' own talk
+//   (machine_door.rs says each).
 // - `ls?path`: `{entries:[{name,type,size,mtime,branch?}], truncated}`; no path is the folder itself, and is
 //   recorded as arriving.
 // - `file?path&offset&length`: bytes, at most 1 MiB; a negative offset counts from the end (a log's tail).
 //   `x-size` and `x-mtime` say the whole file's. `take=1` records it as taken out.
 // - `tar?path`: a folder as .tar.gz, recorded as taken out.
 // - `lately?within`: what changed within that many seconds, newest first.
+// - `changes`: what the agent changed in each clone there since it left the default branch, and its commits.
+// - `diff?path&file`: one changed file of the clone at `path`, `{diff, truncated}`.
+// - `ports`: what listens in the machine, githost's own left out: `{ports:[{port,program,since}]}`.
+// - `names?ignored`: every file's path, sorted: `{files:[path], truncated}`. For a list that was `truncated`, the
+//   header `x-githost-find` gives letters, and only the paths that hold them in order come back. It has an
+//   `ETag`: asked again with `If-None-Match`, a list that hasn't changed is a 304. A page may ask it by itself,
+//   each time after the last has answered: it's no visit.
+// - `search?case&word&regex&include&ignored&page`: what's in the files, as NDJSON, a file a line as it's
+//   found: `{path, lines:[{line, text, at, hits:[[start,end]]}], more}`, then `{done, files, lines, stopped}`.
+//   Empty lines between mean only that it's still looking. `hits` are offsets in `text`, which starts at `at` in its
+//   line. What to search for is the header `x-githost-find`, `encodeURIComponent` of it, never the address,
+//   which logs keep. The next search with the same `page`, an id the page makes up, ends this one.
 // - PUT `file?path`: the body written there; `If-None-Match: *` answers 412 when it exists. Recorded as put in.
 // Each answer carries `x-limited-at` (ms) where the account's month of machine time has a limit that is
 // reached, or will be this month as it's going: the machine stops ten minutes after.
@@ -32,6 +45,11 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   file: ["GET", "PUT"],
   tar: ["GET"],
   lately: ["GET"],
+  changes: ["GET"],
+  diff: ["GET"],
+  ports: ["GET"],
+  names: ["GET"],
+  search: ["GET"],
 };
 
 /** Whether `op` is one of the door's, called with a method it takes. */

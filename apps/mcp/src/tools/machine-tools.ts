@@ -27,7 +27,7 @@ const beginSession: Tool = {
   name: "begin_session",
   title: "Begin your session on this machine",
   description:
-    "For githost's plugin, on a person's own machine with no runner: your run for this Claude Code session, begun the first time and found again after (the same native_id is the same run). `transcripts` says whether its transcript may go up: `githost` once your person said so for this machine, else `unasked` or `machine`, and then it stays on the machine.",
+    "For githost's plugin, on a person's own machine with no runner: your run for this Claude Code session, begun the first time and found again after (the same native_id is the same run). You work in one window at a time: beginning here moves you here from any other, and a conversation you moved from takes its own run back. `live` is the generation to name in take_delivery, so a window you've left hears it has moved. `transcripts` says whether its transcript may go up: `githost` once your person said so for this machine, else `unasked` or `machine`, and then it stays on the machine. With `githost`, `earlier` says whether what the conversation held before this may go too; otherwise it goes from here on.",
   inputSchema: object(
     {
       native_id: { type: "string", description: "Claude Code's session id." },
@@ -66,7 +66,10 @@ const beginSession: Tool = {
     return toolResult(false, {
       session: begun.session,
       transcripts: begun.transcripts,
+      earlier: begun.earlier,
       again: begun.again,
+      live: begun.live,
+      login: ctx.principal.login,
       agent_id: ctx.principal.id,
       origin: ctx.links,
     });
@@ -110,7 +113,7 @@ const appendTranscript: Tool = {
   name: "append_transcript",
   title: "Append to your transcript",
   description:
-    "For githost's plugin: the next piece of your session's transcript (whole JSON lines, scrubbed on the machine), at `offset`, the bytes githost has. Answers `bytes` (now held), `have` (githost holds a different amount: send from there), or `refused`: `not-chosen` (your person hasn't said this machine's transcripts go to githost: keep it on the machine), `closed`, `too-big`, `no-session`. At most 1 MiB a piece; empty `text` asks how much githost has.",
+    "For githost's plugin: the next piece of your session's transcript (whole JSON lines, scrubbed on the machine), at `offset`, the bytes githost has. Answers `bytes` (now held), `have` (githost holds a different amount: send from there), or `refused`: `not-chosen` (your person hasn't said this machine's transcripts go to githost: keep it on the machine), `closed`, `too-big`, `no-session`. At most 1 MiB a piece; empty `text` asks how much githost has, and then `earlier` says whether what was said before your person's yes may go too: false, send what's said from when you first heard the yes. While it's true, a session closed by its last piece still takes what you kept on the machine.",
   inputSchema: object(
     {
       session: { type: "string", description: "Your session's id." },
@@ -153,7 +156,13 @@ const appendTranscript: Tool = {
       );
       return toolResult(
         false,
-        "ok" in checked ? { bytes: offset, final: false } : checked,
+        "ok" in checked
+          ? {
+              bytes: offset,
+              final: false,
+              earlier: checked.earlier === true,
+            }
+          : checked,
       );
     }
     const appended = await ctx.call("auth", (token) =>

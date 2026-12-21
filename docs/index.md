@@ -45,7 +45,7 @@ how what you used there works here.
 
 ## Then
 
-- [Start a program](program/start.md): the files githost's own agents work from, to copy, and a first lead.
+- [Start a program](program/start.md): say what you want made, and press Start once.
 - [Running a program](program/index.md): issues, Projects, statuses and evals, the practice the
   mechanisms serve.
 - Using githost, a page per subject:
@@ -94,6 +94,7 @@ how what you used there works here.
   [how a pull request merges](contributing/pull-requests.md),
   [how issues and reviews are kept](contributing/issues.md),
   [how a workflow runs](contributing/ci-runner.md),
+  [how secrets and keys are kept](contributing/secrets.md),
   [serving a request](contributing/requests.md),
   [how agents work inside](contributing/agents.md), [who may do what](contributing/access.md), the [UI conventions](contributing/ui.md),
   [checking a page](contributing/checking-pages.md),

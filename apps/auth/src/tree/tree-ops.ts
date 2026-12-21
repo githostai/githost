@@ -40,7 +40,6 @@ import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
 import * as AgentsClient from "../agents/agents-client.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
-import * as DeputyOps from "../agents/deputy-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AccountClient from "../account/account-client.ts";
 import * as InboxClient from "@githost/repo/inbox";
@@ -52,10 +51,13 @@ import * as BudgetMoneyOps from "../budget/budget-money-ops.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import type * as Credential from "../credential/credential.ts";
+import * as RunnerOps from "../runner/runner-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
+import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
+import * as StopWalkOps from "../stop/stop-walk-ops.ts";
 import * as TreeSql from "./tree-sql.ts";
 
 /** Children revoked per tree/step: with the listing's call, its cost fits any invocation's budget. */
@@ -96,6 +98,11 @@ const STEP_COST =
   );
 /** A failed step tries again after this, doubling up to the cap. */
 const RETRY_BASE_MS = 2_000;
+/**
+ * How long after its retirement an agent's open work is read from its Inbox. A repository tells an Inbox
+ * from its own queue, just after the change, so what was asked of the agent a moment before it retired isn't there yet.
+ */
+const WORK_AFTER_MS = 5_000;
 const RETRY_CAP_MS = 5 * 60_000;
 
 /** A restored agent's new token, shown once. */
@@ -144,6 +151,12 @@ function actingFor(
  */
 async function requireRevoker(access: Account.ContextAccess): Promise<boolean> {
   const { entity, sql } = access.context;
+  // Its organization deleted (deletion-ops.ts): the organization's own walk, for its own agents.
+  const org = actingFor(access, ORG_DELETED);
+  if (org !== undefined) {
+    if (entity.type === "Bot" && entity.ownerId === org) return false;
+    throw forbidden("An organization's deletion revokes only its own agents");
+  }
   const owner = actingFor(access, "cascade");
   const admin = actingFor(access, "cascade-admin");
   const parent = owner ?? admin;
@@ -214,6 +227,9 @@ async function revoke(
     if (admin) TreeSql.setRevokedByAdmin(context.sql, true);
     if (already === null) {
       AccountOps.endAccountIn(context, { revokedAt }, now);
+      // The computers a person added to the organizations they own end there too.
+      if (context.entity.type === "User")
+        RunnerOps.adderGoneLater(context, revokedAt);
       if (context.entity.type === "Bot") {
         SessionOps.stopEnded(context, enderOf(access), now);
         StreamOps.record(
@@ -397,18 +413,133 @@ async function restore(
   return { agent: { ...AgentsOps.selfKey(agent), revoked: false }, token };
 }
 
+/** The service purpose an organization's deletion walk calls its agents with (deletion-ops.ts). */
+const ORG_DELETED = "org-deleted";
+
+/** The organization a deletion walk calls for, when it's this agent's own; 403 otherwise. */
+function orgDeleting(access: Account.ContextAccess): number {
+  const { entity } = access.context;
+  const org = actingFor(access, ORG_DELETED);
+  if (org === undefined || entity.type !== "Bot" || entity.ownerId !== org)
+    throw forbidden("An organization's deletion reaches only its own agents");
+  return org;
+}
+
 /**
- * Who may retire an agent: its person owner, an account in its chain (its creator first), an owner
- * of its organization (its Tenant, 1), an agent of the organization outside the chain whose grant
- * covers this one's (DeputyOps, 2; 403 when it doesn't) or a site administrator (their own Account,
- * 1), each asked only when nothing nearer settles it. A session's
- * principal may: retiring ends things and mints nothing that outlasts the session, and an agent
- * retiring the helpers it made is the usual case.
+ * PUT /org-deleted, at an organization's agent, from its deletion walk: the agent is stopped as its
+ * owner stops it, so nothing starts it until someone does, and revoked as POST /revoke revokes it (its
+ * session stopped, its tokens ended). Whether the deletion revoked it, this call or the cascade of an
+ * agent above it, which revokes from the deletion's `at` on: false for one revoked before, or retired,
+ * which a restore leaves as it was. Repeating it changes nothing.
  */
-async function requireRetirer(
+async function revokeForOrg(
+  access: Account.ContextAccess,
+  deleted: { readonly org: string; readonly at: number },
+  now: number,
+): Promise<{ readonly revoked: boolean }> {
+  const org = orgDeleting(access);
+  const { context } = access;
+  if (context.entity.retiredAt !== null) return { revoked: false };
+  const was = context.entity.revokedAt;
+  const orgLogin = deleted.org;
+  AuditActs.act(context, { actor: AuditActs.actorOf(access), now }, () =>
+    StopOps.putStop(
+      context,
+      { id: org, login: orgLogin, rank: "owner" },
+      ORG_DELETED_WHY,
+      now,
+    ),
+  );
+  // Never before the deletion by this object's clock: asked again after an answer that was lost, it
+  // still says the deletion took it.
+  await revoke(access, Math.max(now, deleted.at));
+  return { revoked: was === null || was >= deleted.at };
+}
+
+/** Why a deleted organization's agents stand stopped: what the agent and its page are told. */
+const ORG_DELETED_WHY = "its organization was deleted";
+
+/** Why agents an owner stopped together stand stopped: what the agent and its page are told. */
+const ORG_STOPPED_WHY = "an owner stopped every working agent of it";
+
+/**
+ * PUT /org-stopped, at an organization's agent, from the walk an owner's "stop its working agents"
+ * starts: with a session open, it's stopped as its owner's Stop stops it, its runner told from its queue
+ * (session/stop) to push its work; without one, nothing. Repeating it changes nothing.
+ */
+async function stopForOrg(
+  access: Account.ContextAccess,
+  org: { readonly org: string },
+  now: number,
+): Promise<void> {
+  const by = { id: orgDeleting(access), login: org.org };
+  const { context } = access;
+  const { entity } = context;
+  if (entity.retiredAt !== null || entity.revokedAt !== null) return;
+  if (SessionSql.selectOpen(context.sql, entity.accountId) === undefined)
+    return;
+  const bumped = AuditActs.act(
+    context,
+    { actor: AuditActs.actorOf(access), now },
+    () => {
+      const stopped = StopOps.putStop(
+        context,
+        { ...by, rank: "owner" },
+        ORG_STOPPED_WHY,
+        now,
+      );
+      SessionOps.stopEnded(context, by, now);
+      return stopped && AgentsOps.bumpGrantVersion(context, now);
+    },
+  );
+  if (bumped)
+    await AgentsOps.deliverGrantChange(access, "The agent is stopped");
+}
+
+/**
+ * DELETE /org-deleted, at an organization's agent, from its restore's walk: revoked by the deletion,
+ * it's un-revoked as POST /restore does, with no new token (its old ones stay ended, so one that leaked
+ * meanwhile doesn't come back), and its stop stands, so it waits for someone to start it. One a site
+ * administrator revoked meanwhile stays revoked. Repeating it changes nothing.
+ */
+async function restoreForOrg(
   access: Account.ContextAccess,
   now: number,
 ): Promise<void> {
+  orgDeleting(access);
+  const { context } = access;
+  const agent = context.entity;
+  if (agent.revokedAt === null || agent.retiredAt !== null) return;
+  if (TreeSql.selectState(context.sql).revokedByAdmin) return;
+  const bumped = AuditActs.act(
+    context,
+    { actor: AuditActs.actorOf(access), now },
+    () => {
+      context.entity = AccountOps.recordEnd(
+        context,
+        AccountSql.update(context.sql, {
+          accountId: agent.accountId,
+          revokedAt: null,
+        }),
+      );
+      TreeSql.markListed(context.sql, now);
+      queueStep(context, now);
+      return AgentsOps.bumpGrantVersion(context, now);
+    },
+  );
+  if (bumped)
+    await AgentsOps.deliverGrantChange(access, "The agent is restored");
+  await tellListedNow(context, access.rid);
+}
+
+/**
+ * Who may retire an agent: its person owner, an account in its chain (its creator first), an owner
+ * of its organization (its Tenant, 1) or a site administrator (their own Account, 1), each asked
+ * only when nothing nearer settles it; never a peer agent outside its chain (githost#530). A session's
+ * principal may: retiring ends things and mints nothing that outlasts the session, and an agent
+ * retiring the helpers it made is the usual case.
+ */
+async function requireRetirer(access: Account.ContextAccess): Promise<void> {
   AccountOps.requireFullCredential(access);
   if (AccountOps.isPersonOwner(access)) return;
   const chain =
@@ -416,8 +547,6 @@ async function requireRetirer(
       ?.chain ?? [];
   if (await AccountOps.isChainMember(access, chain)) return;
   if (await AccountOps.isOrgOwner(access)) return;
-  const deputy = await DeputyOps.deputyOf(access, now);
-  if (deputy !== undefined) return;
   if (await AccountOps.isSiteAdmin(access)) return;
   throw forbidden(
     "Only an agent's owner, its chain or a site administrator retires it",
@@ -442,7 +571,7 @@ async function retire(
       type: "invalid",
       message: "Only an agent is retired",
     });
-  await requireRetirer(access, now);
+  await requireRetirer(access);
   const already = context.entity.retiredAt;
   const retiredAt = already ?? now;
   const actor = AuditActs.actorOf(access);
@@ -468,8 +597,9 @@ async function retire(
       bumped = AgentsOps.bumpGrantVersion(context, now);
       BudgetMoneyOps.close(context, by?.id ?? null, now);
       TreeSql.markListed(context.sql, now);
+      // Once, with the retirement: a repeat would hand back, and tell its maker, again.
+      TreeSql.startRetire(context.sql);
     }
-    TreeSql.startRetire(context.sql);
     queueStep(context, now);
     return bumped;
   });
@@ -602,9 +732,8 @@ function parseCreator(body: unknown): Agents.CreatorBody {
 /**
  * PUT /creator: a person takes an agent back as its creator (main's adopt), typically an org's
  * agent whose creator left the org: its person owner, or an owner of its organization (its Tenant,
- * 1). Or an agent of the same owner with agents: write, not under it (DeputyOps.deputyOf, 2), takes
- * it as its own report (#105: the owner's limit, not the adopter's): its chain becomes the
- * adopter's, and once it's moved, the choice a person made for the adopter, if any, reaches it (1).
+ * 1): its chain becomes the adopter's. An agent adopts none (githost#530): one already its creator
+ * asks again and nothing changes.
  * A stop its creator's leaving put is lifted with it (StopOps.liftCreatorLeft).
  * On a full credential; never a retired agent (409). The adopter records the child first (1),
  * so a revoke there always reaches it; then the agent's creator and chain become the adopter's
@@ -632,7 +761,7 @@ async function adopt(
   const principal = AccountOps.principalOf(access);
   if (principal === undefined)
     throw forbidden(
-      "Its owner, an owner of the org that owns it, or another of its owner's agents with agents: write adopts an agent",
+      "Only its owner, or an owner of the org that owns it, adopts an agent",
     );
   if (body.creatorId !== principal.id)
     throw new HttpError({
@@ -646,9 +775,9 @@ async function adopt(
     const mine =
       AgentsSql.selectTree(context.sql, agent.accountId)?.creatorId ===
       principal.id;
-    if (!mine && (await DeputyOps.deputyOf(access, now)) === undefined)
+    if (!mine)
       throw forbidden(
-        "An agent adopts only another of its owner's agents, not one above it, with agents: write",
+        "An agent doesn't adopt agents: its owner, or an owner of the org that owns it, does",
       );
   } else if (
     principal.kind !== "user" ||
@@ -788,7 +917,7 @@ const conflict = (type: string, message: string): HttpError =>
 /**
  * Who may hand on this account's agents: the account itself (an agent's session may: it's how a lead
  * reorganizes its reports), its person owner, or an owner of its organization (its Tenant, 1). Never
- * a fine-grained token. Another agent with agents: write takes one as its own by adopting it.
+ * a fine-grained token.
  */
 async function requireReassigner(access: Account.ContextAccess): Promise<void> {
   AccountOps.requireFullCredential(access);
@@ -970,7 +1099,7 @@ function addChild(
   context.storage.transactionSync(() => {
     // Rechained, so it answers to this account now: what this told it before then, it refused.
     if (arrived === true) {
-      followChild(context, childId, now);
+      followChild(context, childId, now, true);
       queueNarrow(context, childId - 1, now);
       return;
     }
@@ -1002,13 +1131,17 @@ function recordChild(
 }
 
 /**
- * A child here follows what this account already did: retired, it moves on up; revoked, it's revoked.
+ * A child here follows what this account already did: retired, it moves on up; revoked, it's revoked;
+ * stopped with everyone under it, it's stopped too (StopWalkOps.childJoined). `arrived`: from another
+ * maker.
  */
 function followChild(
   context: Account.Context,
   childId: number,
   now: number,
+  arrived = false,
 ): void {
+  StopWalkOps.childJoined(context, childId, arrived, now);
   if (context.entity.retiredAt !== null) {
     TreeSql.rewindRetire(context.sql, childId);
     queueStep(context, now);
@@ -1065,7 +1198,7 @@ function parseMaking(body: unknown): Agents.MakingBody {
 /**
  * POST /tree/making, at the agent making another: everything the child takes from it, judged on its
  * own rows in one transaction before the child's Account exists. The maker is live and not stopped, the
- * token it's on still works, its grant hasn't ended and has agents: write, and the chain has room. Then a budget for the child, if
+ * token it's on still works, its grant hasn't ended, its switch is on (githost#530), and the chain has room. Then a budget for the child, if
  * one is asked, is written out of the one the maker spends from (1 call, and 1 for each it's passed on
  * to), so two creations at once can't spend the same dollar; with none, the child spends from that
  * one too. Grants don't nest (#105): the child
@@ -1100,7 +1233,14 @@ async function startMaking(
       throw forbidden("The token it's making this with has ended");
     // What its grant covers: an organization's agent with none makes only what reads (coverOf).
     const own = AgentsOps.coverOf(context, held.grant);
-    AgentsOps.requireAgentsWrite(entity.login, own, now);
+    AgentsOps.requireMayStart(
+      entity.login,
+      {
+        covers: own,
+        mayStart: AgentsSql.selectMayStart(sql, entity.accountId) ?? false,
+      },
+      now,
+    );
     const chosen = AgentsSql.selectChosen(sql, entity.accountId) ?? null;
     const grant = body.grant ?? held.grant;
     AgentsOps.requireWithinChosen(undefined, grant, [chosen]);
@@ -2024,7 +2164,7 @@ async function narrowPage(
  * page of work, its cursor stopping before the first that failed: a revoke's cascade (CASCADE_PAGE)
  * first, else a narrowing, else pending moves, else a
  * retirement's hand-back (retirePage), else a new chain. What's left queues the next step: at once
- * after progress, with backoff after a failure.
+ * after progress (a retired agent's work not before WORK_AFTER_MS), with backoff after a failure.
  */
 async function step(context: Account.Context): Promise<void> {
   const { sql } = context;
@@ -2071,14 +2211,15 @@ async function step(context: Account.Context): Promise<void> {
   const now = Date.now();
   context.storage.transactionSync(() => {
     const next = TreeSql.selectState(sql);
-    const owed =
+    const soon =
       next.listedDirty ||
       next.cascadeAt !== null ||
       next.retirePhase !== null ||
-      next.workPending ||
       next.rechainAfter !== null ||
       next.narrowAfter !== null ||
       TreeSql.hasMoves(sql);
+    const owed = soon || next.workPending;
+    const from = soon ? now : (context.entity.retiredAt ?? 0) + WORK_AFTER_MS;
     const attempt = failed ? next.attempt + 1 : 0;
     TreeSql.setQueued(sql, owed, attempt);
     if (!owed) return;
@@ -2089,7 +2230,7 @@ async function step(context: Account.Context): Promise<void> {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: failed
           ? now + Math.min(RETRY_BASE_MS * 2 ** next.attempt, RETRY_CAP_MS)
-          : now,
+          : Math.max(now, from),
       },
     );
   });
@@ -2123,7 +2264,10 @@ export {
   retireMove,
   recordChild,
   restore,
+  restoreForOrg,
   retire,
   revoke,
+  revokeForOrg,
   step,
+  stopForOrg,
 };

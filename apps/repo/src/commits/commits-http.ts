@@ -96,6 +96,9 @@ function parseEdit(v: unknown, i: number): Commits.Edit {
 }
 
 /** POST /commits's body; `head` names the branch when the body leaves it out (HEAD's branch). */
+/** An agent's run id as auth makes them: 20 hex digits. */
+const RUN_ID = /^[0-9a-f]{20}$/;
+
 function parseCommit(body: unknown, head: () => string): Commits.Request {
   const b = Parse.record(body);
   const given = b["branch"];
@@ -107,8 +110,13 @@ function parseCommit(body: unknown, head: () => string): Commits.Request {
   const edits = list.map((e: unknown, i) => parseEdit(e, i));
   const from = Parse.optStr(b["from"], "from");
   const message = Parse.optStr(b["message"], "message");
+  const session = Parse.optStr(b["session"], "session");
+  if (session !== undefined && !RUN_ID.test(session))
+    invalid("session must be an agent's run id");
   const [only] = edits;
   return {
+    ...(session !== undefined ? { session } : {}),
+    ...(b["starts"] === true ? { starts: true } : {}),
     branch,
     expect: oidOrNull(b["expect"], "expect"),
     ...(from !== undefined ? { from } : {}),

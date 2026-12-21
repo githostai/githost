@@ -133,8 +133,8 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
                   )}
                 </div>
                 {confirm === i && (
-                  <Confirm id="unlink" title={`Unlink ${i.providerName}?`} action={here} value="unlink" confirm={`Unlink ${i.providerName}`} cancel={here}>
-                    You won't be able to sign in with {describe(i)} until you link it again.
+                  <Confirm id="unlink" title={`Unlink ${describe(i)}?`} action={here} value="unlink" confirm={`Unlink ${describe(i)}`} cancel={here}>
+                    You won't be able to sign in with this {i.providerName} account until you link it again.
                     <Fragment slot="fields">
                       <input type="hidden" name="provider" value={i.provider} />
                       <input type="hidden" name="subject" value={i.subject} />
@@ -183,7 +183,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
           <div class="set-row">
             <div class="set-row-main">
               <p class="set-row-h">If you think someone else got into your account</p>
-              <p class="set-row-d">Ends every token, web session and connected app of yours, this browser's too. Your agents keep working.</p>
+              <p class="set-row-d">Ends every token, web session and connected app of yours, including this browser's. Your agents keep working.</p>
             </div>
             <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=sign-out-everywhere#everywhere`}>Sign out everywhere…</Button></div>
           </div>
@@ -228,6 +228,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
   }
   .si-note {
     margin: 0;
+    padding-inline: var(--head-inset);
     font-size: var(--text-sm);
     color: var(--fg-muted);
   }

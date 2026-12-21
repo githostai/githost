@@ -104,6 +104,8 @@ type AccountCreateBody =
       readonly bio?: string | undefined;
       /** When it was made, an instance restore's (the backup's): never ahead. Absent: now. */
       readonly createdAt?: number | undefined;
+      /** The site administrator who made it; absent when the person joined. */
+      readonly madeBy?: number | undefined;
     }
   | {
       readonly accountId: number;
@@ -131,6 +133,8 @@ type AccountCreateBody =
       readonly grant: Agents.Grant | null;
       /** A person's choice it's held to (#105): its maker's, or its person's grant; null or absent: none. */
       readonly chosen?: Agents.Chosen | null | undefined;
+      /** Whether it may make and start agents (githost#530). */
+      readonly mayStart: boolean;
       /** Who made it: its person owner, or another of the owner's agents. */
       readonly creatorId: number;
       /** Its chain, creator first, up to the root (at most lib's MAX_CLAIMS_CHAIN). */
@@ -143,6 +147,8 @@ type AccountCreateBody =
       readonly placeholder?: AccountPlaceholder | undefined;
       /** A restore's: the stop that stood on it, made with it, before its first grant reaches its home. */
       readonly stop?: Stop.Mark | undefined;
+      /** A restore's: when its access last ended where it was backed up (null: never), told its home with its first grant. */
+      readonly endedAt?: number | null | undefined;
       /** When it was made, an instance restore's (the backup's): never ahead. Absent: now. */
       readonly createdAt?: number | undefined;
     };
@@ -151,7 +157,7 @@ type AccountCreateBody =
 interface AccountPlaceholder {
   /** The identity's creation, shown as the account's: never after it was really made. */
   readonly createdAt: number;
-  /** Who made it: an owner of its organization, or one of its agents with agents: write. */
+  /** Who made it: an owner of its organization, or one of its agents that may start agents. */
   readonly by: number;
 }
 

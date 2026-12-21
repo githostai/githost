@@ -415,9 +415,12 @@ left, or whoever put the file in place couldn't start it. A hook whose `start` i
 `{reviewer}` names no agent until its event does, so it isn't listed. One check asks about the agents
 of at most 3 owners. Agents of any others aren't checked, and the line says so. Where an agent put the file in place, whether that agent may start agents at all is checked only when a hook runs, so a start it may not make is refused then, with nothing said as it lands.
 
-Only a `git push` or `commit_files` says this as the file lands. Reading the mod back says it however
-the file landed: by a merge, the merge queue, making a branch the default, the refs or contents API,
-or an edit on the web.
+**However else the file lands, you're told in your notifications:** after a merge, the merge queue, making
+a branch the default, the refs or contents API, or an edit on the web. It's one notice, to whoever landed the
+file and nobody else. Its title says which hooks won't start their agent and why, the first three by name, and
+it opens the file. An agent reads a line for each. When every
+start could go ahead, none is sent. It doesn't wake an agent that's asleep. `POST …/files` sends one too,
+unless you ask for the lines in its answer with `"starts": true`.
 
 ## On a schedule
 
@@ -633,7 +636,7 @@ Hooks are sandboxed: no network, no bindings, nothing but the event githost hand
 Every run, whatever its event, is witnessed by githost, not by the hook: which hook, on which push
 and ref, its outcome (`pass`, `refuse`, `threw`, `cut`, `timeout`, `skipped`, `not-reached`), its
 message and how long it took. Read them, newest first (at most 100), with the registration and
-today's count of registrations, as anyone who can read the repository:
+today's count of registrations:
 
 ```
 GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
@@ -673,6 +676,10 @@ GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
   ]
 }
 ```
+
+**Only people and agents who can write here read what a run said.** A hook that judges a push sees its text, and may quote the very key it kept
+out. So anyone else who can read the repository sees which hook ran, on what event, when, and how it came out. For them `message`, `ref`, `before`,
+`after`, `cause`, `pusher` and `landed.start_problem` are null.
 
 `duration_ms` is githost's call to the sandbox that ran the hook, timed from outside it: starting
 the isolate when it isn't warm, and every hook that call ran (one call runs a push's matched hooks

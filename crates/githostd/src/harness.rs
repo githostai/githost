@@ -81,13 +81,7 @@ pub struct Row {
 impl Row {
     /// The process is alive: the session is running, not asleep.
     pub fn alive(&self) -> bool {
-        match self.pid {
-            Some(p) if p > 0 => unsafe {
-                libc::kill(p as libc::pid_t, 0) == 0
-                    || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-            },
-            _ => false,
-        }
+        self.pid.is_some_and(crate::sys::alive)
     }
 
     /// A conversation somebody has open in a terminal of their own, which has the session's id too. It's
@@ -709,14 +703,13 @@ impl Claude {
             Duration::from_secs(30),
             true,
         );
-        let pid = pid as libc::pid_t;
         for _ in 0..50 {
-            if unsafe { libc::kill(pid, 0) } != 0 {
+            if !crate::sys::alive(pid) {
                 return Ok(());
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        unsafe { libc::kill(pid, libc::SIGKILL) };
+        crate::sys::kill(pid);
         Ok(())
     }
 
@@ -1083,6 +1076,8 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
         Cause::ProviderAway
     } else if matches!(status, Some(401 | 403))
         || last["apiErrorType"] == json!("authentication_error")
+        // Its own words, with no status, once a sign-in has expired and couldn't be renewed.
+        || text.contains("run /login")
     {
         Cause::Credential
     } else if status == Some(404) {
@@ -1410,8 +1405,10 @@ mod tests {
     #[test]
     fn every_link_cause_is_in_githosts_list() {
         let list = include_str!("../../../packages/lib/src/remote-control.ts");
+        // Line by line: a checkout on Windows may end its lines with \r\n.
         for c in LINK_CAUSES {
-            assert!(list.contains(&format!("  \"{c}\",\n")), "{c}");
+            let line = format!("  \"{c}\",");
+            assert!(list.lines().any(|l| l.trim_end() == line), "{c}");
         }
         for (_, c) in SAID {
             assert!(LINK_CAUSES.contains(c), "{c}");
@@ -1464,6 +1461,7 @@ mod tests {
 
     /// `claude --bg` exits at once, and what it started may hold its output open for as long as
     /// the container lives: a start on githost.ai waited on that for ever, its session "starting".
+    #[cfg(unix)]
     #[test]
     fn a_child_that_leaves_its_pipes_held_is_answered_when_it_exits() {
         let began = Instant::now();
@@ -1571,6 +1569,7 @@ mod tests {
                 Cause::Credential,
             ),
             (404, "API Error: 404 not_found_error", Cause::NoModel),
+            (0, "Login expired · Please run /login", Cause::Credential),
         ] {
             let record = json!({"type": "assistant", "isApiErrorMessage": true,
                 "apiErrorStatus": status, "message": {"content": [{"type": "text", "text": text}]}});

@@ -22,7 +22,6 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
-import * as DeputyOps from "../agents/deputy-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
 import * as BudgetClient from "./budget-client.ts";
@@ -53,9 +52,12 @@ const retired = (): HttpError => invalid("This agent is retired");
 
 /** The same key, for another funding: never applied, and said so. */
 const keyReused = (): HttpError =>
-  invalid(
-    "Idempotency-Key: this key named another funding (another amount or agent): nothing was added. Use a new key for a new funding",
-  );
+  new HttpError({
+    status: 422,
+    type: "key-reused",
+    message:
+      "Idempotency-Key: this key named another funding (another amount or agent): nothing was added. Use a new key for a new funding",
+  });
 
 const changed = (budget: number | null): HttpError =>
   new HttpError({
@@ -394,18 +396,16 @@ async function fund(
   });
 }
 
-/** Who sets a budget: a person, the agent that made it, or an agent of its organization outside its chain. */
-type Setter = "person" | "maker" | "funder";
+/** Who sets a budget: a person, or the agent that made it. */
+type Setter = "person" | "maker";
 
 /**
- * Who sets it: the agent that made it (`maker`), an agent of its organization outside its chain with
- * agents: write (`funder`, DeputyOps.deputyOf, 2), or a person who may fund it (its person owner, an
- * owner of its organization, a person in its chain, a site administrator). Never itself, never on a
- * fine-grained token.
+ * Who sets it: the agent that made it (`maker`), or a person who may fund it (its person owner, an
+ * owner of its organization, a person in its chain, a site administrator). Never itself, never a peer
+ * agent outside its chain (githost#530), never on a fine-grained token.
  */
 async function requireSetter(
   access: Account.ContextAccess,
-  now: number,
 ): Promise<{ readonly by: number; readonly as: Setter }> {
   const principal = AccountOps.principalOf(access);
   const tree = BudgetOps.treeOf(access.context);
@@ -414,23 +414,16 @@ async function requireSetter(
       AccountOps.requireFullCredential(access);
       return { by: principal.id, as: "maker" };
     }
-    const deputy = await DeputyOps.deputyOf(access, now);
-    if (deputy !== undefined) {
-      AccountOps.requireFullCredential(access);
-      return { by: deputy.id, as: "funder" };
-    }
-    throw forbidden(
-      "An agent sets the budget of the agents it made, and, with agents: write on their organization, lowers its other agents' by what it gave them",
-    );
+    throw forbidden("An agent sets the budget of the agents it made");
   }
   return { by: await BudgetOps.requireFunder(access), as: "person" };
 }
 
-/** Whose money a setter may take: a funder only its own; a maker all but people's. */
+/** Whose money a setter may take: a maker all but people's. */
 const mayTake =
-  (as: Setter, by: number) =>
+  (as: Setter) =>
   (part: Ledger.Part): boolean =>
-    as === "person" || (part.by !== null && (as === "maker" || part.by === by));
+    as === "person" || part.by !== null;
 
 /**
  * An entry that tells a budget above whether this agent has its own, as that stands when it's sent: one
@@ -492,7 +485,7 @@ function goOnAbove(
  * lowered any of it, and every part is one it may take. A limit a person set stays until a person says
  * otherwise, whichever way their setting moved the money.
  */
-function requireRemover(books: Ledger.Books, as: Setter, by: number): void {
+function requireRemover(books: Ledger.Books, as: Setter): void {
   if (as === "person") return;
   if (books.byPerson)
     throw forbidden(
@@ -500,7 +493,7 @@ function requireRemover(books: Ledger.Books, as: Setter, by: number): void {
     );
   if (
     Ledger.partsOf(books).some(
-      (p) => p.from !== null && p.microUsd > 0 && !mayTake(as, by)(p),
+      (p) => p.from !== null && p.microUsd > 0 && !mayTake(as)(p),
     )
   )
     throw forbidden(
@@ -523,7 +516,7 @@ function remove(
   const was = Ledger.stateOf(books);
   if (was.budget === null)
     return { set: true, state: was, floor: false, back: 0, resumed: false };
-  requireRemover(books, as, by);
+  requireRemover(books, as);
   const left = Ledger.leftOf(books) ?? 0;
   const { creatorId } = BudgetOps.treeOf(context);
   const above = isAgentId(creatorId) ? creatorId : null;
@@ -590,7 +583,7 @@ async function setBudget(
   body: Budget.SetBody,
   now: number,
 ): Promise<Budget.SetAnswer> {
-  const { by, as } = await requireSetter(access, now);
+  const { by, as } = await requireSetter(access);
   const { context } = access;
   const stopped = await stoppedAbove(access);
   // After the awaits: the agent and its budget as they stand now.
@@ -606,7 +599,7 @@ async function setBudget(
     const taken = Ledger.take(
       Ledger.partsOf(books),
       base - Math.max(gone, body.budget),
-      mayTake(as, by),
+      mayTake(as),
     );
     const back = taken.reduce((sum, t) => sum + t.microUsd, 0);
     const target = Math.max(gone, body.budget, base - back);
@@ -781,7 +774,7 @@ async function giveFrom(
 
 /**
  * PUT /budget/children/:id: the agent itself hands `amount` of the budget it spends from to an agent it
- * made, or to any agent of its organization not above it when it has agents: write there. That one judges
+ * made, never a peer outside its chain (githost#530). That one judges
  * it first (1 call), then the budget writes it out, then it lands (1). Short, nothing moves and what's
  * left is answered.
  */
@@ -835,9 +828,8 @@ async function handOn(
 async function fundable(
   access: Account.ContextAccess,
   body: Budget.FundableBody,
-  now: number,
 ): Promise<Budget.Fundable> {
-  await BudgetOps.requireAgentFunder(access, now);
+  BudgetOps.requireAgentFunder(access);
   const { context } = access;
   if (context.entity.retiredAt !== null) throw retired();
   LedgerSql.from(context);

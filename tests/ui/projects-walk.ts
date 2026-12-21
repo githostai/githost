@@ -9,12 +9,12 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import {
-  chromium,
   webkit,
   type Browser,
   type BrowserContext,
   type Page,
 } from "playwright-core";
+import { chrome as launchChrome } from "./chrome.ts";
 import { servePort } from "../port.ts";
 import {
   claimFirstAdminSession,
@@ -98,7 +98,7 @@ const check = (what: string, ok: boolean, saw?: unknown) => {
 };
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
-const chrome = await chromium.launch({ channel: "chrome" });
+const chrome = await launchChrome();
 // Safari's engine, for a picture or two (WALK_WEBKIT=1, after `playwright install --with-deps webkit`).
 const safari: Browser | null =
   process.env["WALK_WEBKIT"] === "1" ? await webkit.launch() : null;
@@ -484,8 +484,9 @@ try {
     await four("roadmap-dated", road);
 
     // An open issue whose target has passed says so in words, beside its number and in its bar's name (#478).
+    // Days are the reader's: this machine's zone is its browser's.
     const ago = (n: number) =>
-      new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+      new Date(Date.now() - n * 864e5).toLocaleDateString("en-CA");
     const behind = items.filter((i) => i.content_type === "Issue").at(-1)!;
     await api("PATCH", `${main.rest}/items/${String(behind.id)}`, {
       fields: [
@@ -522,6 +523,26 @@ try {
       rows,
     );
     await four("roadmap-late", road + "?at=" + ago(3));
+
+    // Today is the reader's day, not UTC's: at any hour, one of these two zones is on another date.
+    for (const zone of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+      await page
+        .context()
+        .addCookies([
+          { name: "tz", value: encodeURIComponent(zone), url: BASE },
+        ]);
+      const html = await (await page.request.get(BASE + road)).text();
+      const said = /aria-label="Today, ([^"]+)"/.exec(html)?.[1];
+      const there = new Date().toLocaleDateString("en-US", {
+        timeZone: zone,
+        month: "short",
+        day: "numeric",
+      });
+      check(`the roadmap's Today is the day it is in ${zone}`, said === there, {
+        said,
+        there,
+      });
+    }
   });
 
   await section("onedate", async () => {

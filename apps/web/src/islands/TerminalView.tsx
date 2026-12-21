@@ -1,0 +1,519 @@
+// One live terminal (xterm.js) on one WebSocket (`/-/machine/shell`, lib/machine.ts). The terminal is the machine's
+// and goes on without the page: this joins it, is drawn its whole screen first, and joins it again when the
+// connection drops. Binary frames are its bytes both ways; text frames are JSON, listed in githostd's
+// machine_door.rs. How much has been drawn goes back as `ack`, or the machine stops sending.
+//
+// Watching and typing are two states. Opening one takes no focus, and Tab goes past it; pressing its button or the
+// terminal itself hands it the keyboard, every key, Tab and Esc included, until F6 or Ctrl+Shift+Enter
+// gives it back (a Mac's F6 wants Fn). Its colors are githost's own tokens, read from the page, in light and in
+// dark. A screen reader hears output as it comes (xterm's screen reader mode).
+//
+// Signing in to Claude is what it's held to (program#474). Claude Code prints a link too long for one row, breaks it
+// itself, and marks each row with the whole address (OSC 8), so any row opens it, in one press. "c to copy" there is
+// OSC 52. What's pasted goes to the terminal and nowhere else: never logged, kept or shown by the page.
+import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { Terminal, type ITheme } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { copyOf, linkOf } from "../lib/terminal-copy";
+
+/** One of the person's terminals on the machine, or the agent's session they've stepped into. */
+export interface TerminalHere {
+  readonly id: string;
+  readonly title: string;
+  readonly agent?: boolean | undefined;
+}
+
+/** What the machine says of a terminal. */
+interface Told {
+  readonly terminal?: string;
+  readonly terminals?: readonly TerminalHere[];
+  readonly size?: readonly [number, number];
+  readonly ended?: boolean;
+  readonly why?: string;
+}
+
+interface Props {
+  /** The socket's address on this site, without which terminal or its size. */
+  url: string;
+  /** Which to join: one's id, `new`, `agent` for its own session, or "" for the person's first. */
+  join: string;
+  /** Where it is, as the page says it: "lead's machine". */
+  place: string;
+  /** Its tab is the one showing. */
+  shown: boolean;
+  /** Opened by a press that asked for one, so it takes the keyboard. */
+  take: boolean;
+  /** Asked to end it, with whatever runs in it. */
+  end: boolean;
+  /** The button that hands it the keyboard: "Type in the terminal". */
+  typeWords: string;
+  /** What typing there does, while it's happening. */
+  typingWords: string;
+  /** Told which it joined, and all of them at each change. */
+  onHere: (id: string) => void;
+  onList: (all: readonly TerminalHere[]) => void;
+  onEnded: (why: string | undefined) => void;
+}
+
+/** Bytes drawn between one `ack` and the next: the machine sends 512 KB past the last. */
+const ACK_EVERY = 64 << 10;
+/** Joining again after a drop: 1 s, then twice as long each time, to this. */
+const AGAIN_MS = 15_000;
+
+/** A color the page computed, as the `#rrggbb` a program asks a terminal for. */
+function hex(color: string): string {
+  const c = document.createElement("canvas").getContext("2d");
+  if (c === null) return "#000000";
+  c.fillStyle = color;
+  c.fillRect(0, 0, 1, 1);
+  const [r = 0, g = 0, b = 0] = c.getImageData(0, 0, 1, 1).data;
+  return `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * The terminal's colors, from the page's tokens: the inset surface, ink, and the syntax colors for ANSI.
+ * A token is `light-dark(…)`, which only a property resolves, so each is read through a probe's `color`.
+ */
+function theme(el: HTMLElement): ITheme {
+  const probe = document.createElement("span");
+  probe.hidden = true;
+  el.append(probe);
+  const v = (name: string) => {
+    probe.style.color = `var(${name})`;
+    return getComputedStyle(probe).color;
+  };
+  const colors = {
+    background: v("--bg-inset"),
+    foreground: v("--fg-default"),
+    cursor: v("--fg-default"),
+    cursorAccent: v("--bg-inset"),
+    selectionBackground: v("--bg-selected"),
+    black: v("--fg-default"),
+    red: v("--syntax-deleted"),
+    green: v("--syntax-string"),
+    yellow: v("--syntax-type"),
+    blue: v("--syntax-constant"),
+    magenta: v("--syntax-function"),
+    cyan: v("--syntax-tag"),
+    white: v("--fg-muted"),
+    brightBlack: v("--syntax-comment"),
+    brightRed: v("--syntax-keyword"),
+    brightGreen: v("--syntax-string"),
+    brightYellow: v("--syntax-type"),
+    brightBlue: v("--syntax-constant"),
+    brightMagenta: v("--syntax-function"),
+    brightCyan: v("--syntax-tag"),
+    brightWhite: v("--fg-default"),
+  } satisfies ITheme;
+  probe.remove();
+  return colors;
+}
+
+/** What each key of the touch row sends: the bytes a keyboard's key would. */
+const KEYS: readonly {
+  readonly label: string;
+  readonly name: string;
+  readonly send: string;
+}[] = [
+  { label: "Esc", name: "Escape", send: "\x1b" },
+  { label: "Tab", name: "Tab", send: "\t" },
+  { label: "Ctrl‑C", name: "Control C", send: "\x03" },
+  { label: "Ctrl‑D", name: "Control D", send: "\x04" },
+  { label: "↑", name: "Up", send: "\x1b[A" },
+  { label: "↓", name: "Down", send: "\x1b[B" },
+  { label: "←", name: "Left", send: "\x1b[D" },
+  { label: "→", name: "Right", send: "\x1b[C" },
+  { label: "|", name: "Pipe", send: "|" },
+  { label: "~", name: "Tilde", send: "~" },
+  { label: "/", name: "Slash", send: "/" },
+];
+
+/** What the terminal says under itself, until the next press: a copy made, one waiting for a press, a paste refused. */
+type Said =
+  | { readonly kind: "copied" }
+  | { readonly kind: "copy"; readonly text: string }
+  | { readonly kind: "paste" };
+
+/** Why there's nothing to type in, from what the machine said. */
+function endedWords(why: string | undefined): string {
+  if (why === undefined) return "This terminal has ended.";
+  if (why.includes("asleep"))
+    return "The agent is asleep, so there's no session to step into. Write to it and it wakes.";
+  return "The agent has no session running here to step into.";
+}
+
+/** Whether this keyboard's copy and paste are Cmd's, leaving Ctrl to the terminal. */
+const isMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+/** Opens a link from the terminal in a tab of its own, which can't reach back to this one. */
+function open(text: string): void {
+  const url = linkOf(text);
+  if (url !== null) window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export default function TerminalView({
+  url: at,
+  join,
+  place,
+  shown,
+  take,
+  end,
+  typeWords,
+  typingWords,
+  onHere,
+  onList,
+  onEnded,
+}: Props): ReactNode {
+  const host = useRef<HTMLDivElement>(null);
+  const term = useRef<Terminal | null>(null);
+  const fit = useRef<FitAddon | null>(null);
+  const sock = useRef<WebSocket | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const on = useRef({ onHere, onList, onEnded });
+  on.current = { onHere, onList, onEnded };
+  const [state, setState] = useState<"opening" | "open" | "lost" | "ended">(
+    "opening",
+  );
+  const [why, setWhy] = useState<string | undefined>(undefined);
+  const [typing, setTyping] = useState(false);
+  const [said, setSaid] = useState<Said | null>(null);
+  /** The address of the link under the pointer, as a browser shows a page's. */
+  const [link, setLink] = useState<string | null>(null);
+
+  useEffect(() => {
+    const el = host.current;
+    if (el === null) return;
+    const mono = getComputedStyle(el).getPropertyValue("--font-mono").trim();
+    const over = (_: MouseEvent, text: string) => setLink(linkOf(text));
+    const away = () => setLink(null);
+    const t = new Terminal({
+      fontFamily: mono !== "" ? mono : "monospace",
+      fontSize: 13,
+      lineHeight: 1.25,
+      cursorBlink: false,
+      cursorStyle: "block",
+      scrollback: 10_000,
+      screenReaderMode: true,
+      theme: theme(el),
+      // A program picks its grays for a background it guesses: whatever it picks stays readable on ours.
+      minimumContrastRatio: 4.5,
+      allowProposedApi: false,
+      // Links a program marks itself. Left to itself, xterm asks first, in a browser's warning box.
+      linkHandler: {
+        activate: (_, text) => open(text),
+        hover: over,
+        leave: away,
+      },
+    });
+    const f = new FitAddon();
+    t.loadAddon(f);
+    // Addresses a program only prints, wrapped or not.
+    t.loadAddon(
+      new WebLinksAddon((_, text) => open(text), { hover: over, leave: away }),
+    );
+    t.open(el);
+    f.fit();
+    term.current = t;
+    fit.current = f;
+    // Tab goes past it: its button hands over the keyboard, and so does pressing it.
+    const keys = el.querySelector<HTMLElement>(".xterm-helper-textarea");
+    if (keys !== null) keys.tabIndex = -1;
+    const took = () => setTyping(true);
+    const gave = () => setTyping(false);
+    keys?.addEventListener("focus", took);
+    keys?.addEventListener("blur", gave);
+
+    t.parser.registerOscHandler(52, (payload) => {
+      const text = copyOf(payload);
+      if (text !== null)
+        // A browser may want the press to be on the page's own button (Safari does): then there is one.
+        void navigator.clipboard.writeText(text).then(
+          () => setSaid({ kind: "copied" }),
+          () => setSaid({ kind: "copy", text }),
+        );
+      return true;
+    });
+
+    const mac = isMac();
+    t.attachCustomKeyEventHandler((e) => {
+      if (e.type !== "keydown") return true;
+      setSaid(null);
+      if (e.key === "F6" || (e.ctrlKey && e.shiftKey && e.key === "Enter")) {
+        e.preventDefault();
+        t.blur();
+        // Its button comes back as it stops. A touch screen shows none, so there it's the terminal's own box.
+        window.requestAnimationFrame(() => {
+          button.current?.focus();
+          if (document.activeElement !== button.current) box.current?.focus();
+        });
+        return false;
+      }
+      // Ctrl+V pastes, and Ctrl+C copies what's selected, as in the terminals people have on Windows and Linux.
+      // Returning false leaves the key to the browser, whose own paste and copy xterm takes.
+      if (!mac && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+        const key = e.key.toLowerCase();
+        if (key === "v") return false;
+        if (key === "c" && t.hasSelection()) {
+          window.setTimeout(() => t.clearSelection());
+          return false;
+        }
+      }
+      return true;
+    });
+
+    let which = join;
+    let ended = false;
+    let tries = 0;
+    let again = 0;
+    const send = (o: object): void => {
+      const ws = sock.current;
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(o));
+    };
+    const colors = (): void => {
+      const { foreground = "", background = "" } = theme(el);
+      send({
+        colors: { foreground: hex(foreground), background: hex(background) },
+      });
+    };
+    const connect = (): void => {
+      const url = new URL(at, location.href);
+      if (which !== "") url.searchParams.set("terminal", which);
+      url.searchParams.set("cols", String(t.cols));
+      url.searchParams.set("rows", String(t.rows));
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(url);
+      ws.binaryType = "arraybuffer";
+      sock.current = ws;
+      let drawn = 0;
+      let acked = 0;
+      let first = true;
+      ws.onopen = () => {
+        setState("open");
+        colors();
+        // One joined has the size it was last given, which may have been another window's.
+        send({ resize: [t.cols, t.rows] });
+      };
+      ws.onmessage = (m) => {
+        if (m.data instanceof ArrayBuffer) {
+          const bytes = new Uint8Array(m.data);
+          // The first is the whole screen: what was drawn before the drop goes.
+          if (first) t.reset();
+          first = false;
+          tries = 0;
+          t.write(bytes, () => {
+            drawn += bytes.length;
+            if (drawn - acked < ACK_EVERY || ws.readyState !== WebSocket.OPEN)
+              return;
+            acked = drawn;
+            ws.send(JSON.stringify({ ack: drawn }));
+          });
+          return;
+        }
+        const told = JSON.parse(String(m.data)) as Told;
+        if (told.terminal !== undefined) {
+          which = told.terminal;
+          on.current.onHere(told.terminal);
+        }
+        if (told.terminals !== undefined) on.current.onList(told.terminals);
+        // Another window of theirs may have given it its size: it's drawn at that one, here too.
+        if (told.size !== undefined) t.resize(told.size[0], told.size[1]);
+        if (told.ended === true) {
+          ended = true;
+          setWhy(told.why);
+          setState("ended");
+          on.current.onEnded(told.why);
+        }
+      };
+      ws.onclose = () => {
+        if (ended || sock.current !== ws) return;
+        setState("lost");
+        again = window.setTimeout(
+          connect,
+          Math.min(AGAIN_MS, 1000 * 2 ** tries++),
+        );
+      };
+    };
+    connect();
+    if (take) t.focus();
+    const encode = new TextEncoder();
+    const typed = t.onData((d) => {
+      const ws = sock.current;
+      if (ws?.readyState === WebSocket.OPEN) ws.send(encode.encode(d));
+    });
+    // Its size is what fits here, asked for only when that changes: asking at every change would have two
+    // windows on one terminal answer each other for ever.
+    let fitted = "";
+    const refit = (): void => {
+      const d = f.proposeDimensions();
+      if (
+        d === undefined ||
+        !Number.isFinite(d.cols) ||
+        !Number.isFinite(d.rows)
+      )
+        return;
+      const now = `${String(d.cols)}x${String(d.rows)}`;
+      if (now === fitted) return;
+      fitted = now;
+      t.resize(d.cols, d.rows);
+      send({ resize: [d.cols, d.rows] });
+    };
+    // Fitting changes the terminal's size, so it waits for the next frame rather than resizing inside
+    // the observer's own callback (which WebKit reports as a loop).
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(refit);
+    });
+    observer.observe(el);
+    // The page's scheme can change under it: the terminal follows.
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    const recolor = () => {
+      t.options.theme = theme(el);
+      colors();
+    };
+    scheme.addEventListener("change", recolor);
+    return () => {
+      scheme.removeEventListener("change", recolor);
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      typed.dispose();
+      window.clearTimeout(again);
+      keys?.removeEventListener("focus", took);
+      keys?.removeEventListener("blur", gave);
+      const ws = sock.current;
+      sock.current = null;
+      ws?.close();
+      t.dispose();
+    };
+    // Which one it joined, and how it was opened, are fixed for its life: another is another of these.
+  }, [at]);
+
+  useEffect(() => {
+    if (shown) fit.current?.fit();
+  }, [shown]);
+
+  // Said once it's joined, and again if the connection dropped before it was heard.
+  useEffect(() => {
+    if (end && state === "open") sock.current?.send('{"end":true}');
+  }, [end, state]);
+
+  /** What a touch keyboard lacks: the clipboard, asked for by the press. */
+  const paste = () => {
+    setSaid(null);
+    void navigator.clipboard.readText().then(
+      (text) => {
+        term.current?.paste(text);
+        term.current?.focus();
+      },
+      () => setSaid({ kind: "paste" }),
+    );
+  };
+
+  return (
+    <div className="mc-shellbox" hidden={!shown}>
+      <div ref={box} className="mc-xterm" tabIndex={-1}>
+        <div ref={host} className="mc-xterm-in" />
+        {state !== "open" && (
+          <p className="mc-term-state" role="status">
+            {state === "opening"
+              ? `Opening a terminal on ${place}…`
+              : state === "lost"
+                ? "The connection dropped. It's still running there, and this joins it again by itself."
+                : endedWords(why)}
+          </p>
+        )}
+        {link !== null && (
+          <p className="mc-link mono" aria-hidden="true">
+            {link}
+          </p>
+        )}
+      </div>
+      {said !== null && (
+        <div className="mc-said" role="status">
+          {said.kind === "copied" && <p>Copied</p>}
+          {said.kind === "copy" && (
+            <>
+              <p>Copy what the terminal offered?</p>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  void navigator.clipboard.writeText(said.text).then(
+                    () => setSaid({ kind: "copied" }),
+                    () => setSaid(null),
+                  );
+                  term.current?.focus();
+                }}
+              >
+                Copy
+              </button>
+            </>
+          )}
+          {said.kind === "paste" && (
+            <label>
+              Your browser kept the clipboard to itself. Paste here instead:
+              <input
+                type="text"
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                autoFocus
+                onPaste={(e) => {
+                  e.preventDefault();
+                  term.current?.paste(e.clipboardData.getData("text/plain"));
+                  setSaid(null);
+                  term.current?.focus();
+                }}
+              />
+            </label>
+          )}
+        </div>
+      )}
+      <p className="mc-term-f">
+        {typing ? (
+          <>
+            {typingWords} <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> or{" "}
+            <kbd>F6</kbd> gives the keyboard back.
+          </>
+        ) : (
+          <button
+            ref={button}
+            type="button"
+            className="btn btn-sm"
+            disabled={state === "ended"}
+            onClick={() => term.current?.focus()}
+          >
+            {typeWords}
+          </button>
+        )}
+      </p>
+      <div
+        className="mc-keys"
+        role="group"
+        aria-label="Keys a touch keyboard lacks"
+      >
+        <button type="button" className="mc-key-paste" onClick={paste}>
+          Paste
+        </button>
+        {KEYS.map((k) => (
+          <button
+            key={k.label}
+            type="button"
+            aria-label={k.name}
+            onClick={() => {
+              const ws = sock.current;
+              if (ws !== null && ws.readyState === WebSocket.OPEN)
+                ws.send(new TextEncoder().encode(k.send));
+              term.current?.focus();
+            }}
+          >
+            {k.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -35,11 +35,12 @@ Off unless the operator configures plans (`PLANS`; [Plans and limits](../selfhos
 
 What a plan limits, metered only at the moments that cost money (never per API request, never on a read):
 
-- **CI minutes**, per calendar month in UTC: each job's own run time, from its start to its end, rounded up to a minute per job, as GitHub counts Actions minutes. Charged when the run completes. The runner's idle tail is the operator's, not the account's.
-- **Storage**: one figure for everything kept for the account's repositories:
+- **CI minutes**, per calendar month in UTC, which an agent's time on a cloud machine also comes out of ([Machine time](../using/limits.md#machine-time-in-a-month)): each job's own run time, from its start to its end, rounded up to a minute per job, as GitHub counts Actions minutes. Charged when the run completes. The runner's idle tail is the operator's, not the account's.
+- **Storage**: one figure for everything kept for the account's repositories, and the images it puts in others' public ones:
   - **Counted:** live packs, release assets, CI artifacts and CI cache entries. An upload in progress counts at its declared size, so uploads at the same time can't pass the limit together. An abandoned one stops counting after an hour (a release asset), 6 hours (a cache entry) or a day (anything else).
+  - **Images in comments** count against the repository's owner, except in a public repository, where one from someone without triage access counts against them, or for an agent against its owner ([Images](issues.md)).
   - **Not counted:** CI logs (kept 90 days, and nobody can predict their size), generated download archives (githost's own cache), records kept forever or archived to R2 (the ref log, issues, pull requests, reviews, run records), packs awaiting collection, and unfinished imports.
-  - **Freeing it:** deleting a release, an asset, an artifact or a cache entry frees its bytes. Artifacts free them when they expire, and caches when they're evicted.
+  - **Freeing it:** deleting a release, an asset, an artifact, a cache entry or an image frees its bytes. Artifacts free them when they expire, and caches when they're evicted.
   - **A deleted repository still counts** while it can be restored, which is 90 days. To free its bytes sooner, [delete it for good](repositories.md#deleted-repositories).
 - **Repositories and agents**: counted when one is created, if the plan limits them (exactly, with no grace).
 
@@ -54,7 +55,7 @@ Pushes are never charged or refused for time. Clones and fetches are never charg
 
 Refusing starts only past the plan's number times the operator's grace (default 1.1, so 110%: `refused_at` below). Then githost refuses what would cost more, and keeps everything else working: clones, fetches, the API and the UI. Nothing stored is ever deleted, and a CI job already running always finishes. Each refusal says what's over, the numbers, and the fixes: the largest repositories to delete, the plan page to upgrade on, or the UTC date the month resets. The words are the same in git, in the API and on a check run; git and a check run end with the plan page, which the API gives as `hint`:
 
-- **Uploads** (storage). A release asset (`POST …/releases/{id}/assets`), a CI artifact or a CI cache entry is checked when it's reserved, at its declared size: past `refused_at_bytes`, it's refused before anything is stored. The asset gets a 403 with `plan_limit`. An artifact's upload step fails with the refusal's text. A cache save is refused with it, and actions/cache warns and the job goes on.
+- **Uploads** (storage). A release asset (`POST …/releases/{id}/assets`), an image, a CI artifact or a CI cache entry is checked when it's reserved, at its declared size: past `refused_at_bytes`, it's refused before anything is stored. The asset gets a 403 with `plan_limit`, and so does the image, unless it's the repository's owner's storage that's full and the uploader isn't an administrator there: then it says only whose it is. An artifact's upload step fails with the refusal's text. A cache save is refused with it, and actions/cache warns and the job goes on.
 - **Push** (storage only). Past `refused_at_bytes`, a push is refused without reading its pack: every ref gets `storage limit`, and git prints why. A pack bigger than the room left is refused whole after it arrives: every ref gets `storage limit`, a `remote:` line says why, and nothing of it is kept.
 - **CI.** Past `refused_at` minutes, a dispatch is never sent to a runner. Each run it would have started ends `failure`, with one job named "Not started: CI minutes used up" and the refusal as its annotation (`GET …/check-runs/{id}/annotations`). Never silent.
 - **Creating a repository or an agent** past the plan's count: 403.
@@ -74,7 +75,7 @@ The caller's plan and this month's usage. For an agent, its owner's. An org's pl
   "period": { "name": "2031-03", "start": "2031-03-01T00:00:00.000Z", "end": "2031-04-01T00:00:00.000Z" },
   "ci_minutes": { "used": 412, "included": 500, "refused_at": 550 },
   "storage": { "used_bytes": 204312, "included_bytes": 1000000000, "refused_at_bytes": 1100000000 },
-  "repositories": { "included": null },
+  "repositories": { "count": 3, "included": null },
   "agents": { "count": 2, "included": null },
   "warnings": [
     { "code": "ci_minutes_warning", "level": 80, "message": "CI minutes 412 of 500 (82%) for March on the Free plan. Over 550, new CI runs are refused until April 1 (UTC). Upgrade to keep running." }
@@ -84,17 +85,43 @@ The caller's plan and this month's usage. For an agent, its owner's. An org's pl
 
 `included` and `refused_at` are null where the plan sets no limit.
 
+### `GET /api/v3/user/machine-time`, `PUT` `{"limit_usd"}`
+
+What your [cloud machines](../using/limits.md#machine-time-in-a-month) cost this month, what used the most, and the limit you set yourself. `GET` and `PUT /api/v3/orgs/{org}/machine-time` are the same for an organization, for its owners (403 for its other members, 404 for anyone else). An agent's machines count against its owner, so an agent asking for its own gets 403.
+
+```json
+{
+  "account": "ana",
+  "month": "2031-03",
+  "month_ends_at": "2031-04-01T00:00:00.000Z",
+  "used_usd": 12.34,
+  "running": 2,
+  "usd_per_hour": { "standard-1": 0.074016, "standard-2": 0.129024, "standard-3": 0.220032, "standard-4": 0.40104 },
+  "limit_usd": 20,
+  "site_limit_usd": 50,
+  "most_used": [
+    { "type": "agent", "name": "ana/scout", "used_usd": 9.1 },
+    { "type": "codespace", "name": "harbor-3-x7q2", "used_usd": 3.24 }
+  ],
+  "more": false
+}
+```
+
+- `limit_usd` is the limit you set, and `site_limit_usd` is the one whoever runs the githost set. Each is `null` when there's none, and the lower one applies.
+- `most_used` has at most 100, the most first, with what's running now included. `more` is true when others used some too. An agent's `name` is `null` once it's gone for good.
+- `PUT` takes dollars a month, from 0 to 1,000,000, or `null` for no limit of your own (422 otherwise). It answers as `GET`. It takes a person's full credential: a fine-grained token gets 403, and so does an agent, even one that administers the organization.
+
 ### `GET /api/v3/user/notices`
 
-The caller's account notices: a plan's warnings, its [cloud machines](../using/limits.md#machine-time-in-a-month) at 80% of the month's limit and at it (once each a month, and again if the limit changes and you near the new one, the first naming the three agents that used the most), and billing's news. These are threads with no repository (`repository: null`, `subject.type` `AccountNotice`, `subject.url` null and `subject.html_url` the page to act on), newest first, unread unless `all=true`. GitHub's notifications list (`GET /api/v3/notifications`) leaves them out, because GitHub clients expect every thread to have a repository. The thread routes (`PATCH`, `DELETE /notifications/threads/{id}`) and `GET /notifications/count` include them. They take your full credential: a fine-grained token is answered an empty list, with `X-Githost-Withheld: account`. One Inbox DO call.
+The caller's account notices: a plan's warnings, its [cloud machines](../using/limits.md#machine-time-in-a-month) at 80% of the month's limit and at it (once each a month, and again if the limit changes and you near the new one, the first naming the three agents or codespaces that used the most), and billing's news. The same list holds the messages sent to you ([Notifications](v3.md#notifications-apiv3notifications)). These are threads with no repository (`repository: null`, `subject.type` `AccountNotice`, `subject.url` null and `subject.html_url` the page to act on), newest first, unread unless `all=true`. GitHub's notifications list (`GET /api/v3/notifications`) leaves them out, because GitHub clients expect every thread to have a repository. The thread routes (`PATCH`, `DELETE /notifications/threads/{id}`) and `GET /notifications/count` include them. They take your full credential: a fine-grained token is answered an empty list, with `X-Githost-Withheld: account`. One Inbox DO call.
 
 ### `GET /api/admin/accounts/{login}/plan`, `PUT` `{"plan", "reason"?}`
 
 Site administrators only (anyone else: 404).
 
 - `GET` is the account's plan and usage (as above) plus `engine_minutes`: the git engine time this month's pushes kept running, min(minutes since that repository's last push, `ENGINE_IDLE_MS`) per push, at least 1. That's the operator's figure, never a limit and never shown to the account. It counts pushes only, so it isn't the whole engine bill. Engines also run for fetches the engine serves (shallow, filtered), merges, repacks, and code reads the engine serves (trees, blobs, history, archives), and none of that is in it.
-- `GET` also has `assignment`: the plan set for the account, `{"plan", "source": "admin"|"stripe", "reason", "changed_at"}`, or `null` when it's on the configured default. The accounts backup records it ([Backups](../selfhost/backup.md)).
-- `PUT` sets an account's plan to a configured one (422 otherwise). Setting the plan it already has changes nothing. A restore also gives `changed_at`, as `assignment` showed it, and is recorded as an administrator's. Billing (Stripe) sets plans the same way, from inside the account's DO. Usage this month is kept across a change, so a raised limit applies at once.
+- `GET` also has `assignment`: the plan set for the account, `{"plan", "source": "admin"|"stripe", "reason", "changed_at"}`, or `null` when it's on the configured default.
+- `PUT` sets an account's plan to a configured one (422 otherwise). Setting the plan it already has changes nothing. Billing (Stripe) sets plans the same way, from inside the account's DO. Usage this month is kept across a change, so a raised limit applies at once.
 
 ### `GET /api/admin/accounts/{login}/places`, `PUT` `{"jobs"?, "sessions"?}`
 
@@ -107,7 +134,7 @@ How many workflow jobs and agents' sessions run at once for an account, across e
 
 What an account's cloud machines cost this month, and the most they may: the machines its agents' sessions and its codespaces run on when githost runs them. One on a person's own computer isn't counted, and neither are workflow jobs. Site administrators only (anyone else: 404).
 
-- `GET` → `{"account", "month", "month_ends_at", "limit_usd", "used_usd", "running", "usd_per_hour"}`. `used_usd` includes the machines running now, and `running` is how many there are. `usd_per_hour` has the rate for each size, which whoever runs the githost can set ([Deploying](../selfhost/deploy.md)). `limit_usd` is `null` when there's no limit, as it is until you set one.
-- `PUT` takes dollars a month, from 0 to 1,000,000, or `null` for no limit. It answers as `GET`. At the limit, no agent or codespace starts on a cloud machine until the next month (UTC) or until you raise it, and a start says why. A session already running is told, has ten minutes to finish its turn, and then saves its work and sleeps. It carries on by itself when you raise the limit or the month turns; a codespace waits until it's opened.
+- `GET` → `{"account", "month", "month_ends_at", "limit_usd", "own_limit_usd", "used_usd", "running", "usd_per_hour"}`. `used_usd` includes the machines running now, and `running` is how many there are. `usd_per_hour` has the rate for each size, which whoever runs the githost can set ([Deploying](../selfhost/deploy.md)). `limit_usd` is `null` when there's no limit, as it is until you set one. `own_limit_usd` is the limit the account set itself, and the lower of the two applies.
+- `PUT` sets `limit_usd`, in dollars a month from 0 to 1,000,000, or `null` for no limit. It answers as `GET`. At the limit, no agent or codespace starts on a cloud machine until the next month (UTC) or until you raise it, and a start says why. A session already running is told, has ten minutes to finish its turn, and then saves its work and sleeps. It carries on by itself when you raise the limit or the month turns; a codespace waits until it's opened.
 
 That's the last page of the API reference. Back to the start: [Introduction](index.md).

@@ -44,7 +44,7 @@ type Session = Extract<StreamEntry, { kind: "session" }>;
 type Status = Extract<StreamEntry, { kind: "status" }>;
 type Visit = Extract<StreamEntry, { kind: "visit" }>;
 /**
- * A person in its codespace (program#394), as one line: who, the window it ran (a shell there acts with
+ * A person on its machine (program#394), as one line: who, the window it ran (a shell there acts with
  * the agent's own token, so a reader of the record needs the times to tell the visit's acts from the
  * agent's), and what they did beyond looking.
  */
@@ -104,7 +104,9 @@ const moment = (e: Session): { icon: IconName; words: string; tone: "quiet" | "a
                 ? { icon: "x-circle", words: "Retired", tone: "quiet" }
                 : e.why === "revoked"
                   ? { icon: "x-circle", words: "Revoked", tone: "quiet" }
-                  : { icon: "x-circle", words: "Its session ended", tone: "quiet" };
+                  : endingOf(e)?.cause === "moved"
+                    ? { icon: "history", words: "Went on in another window", tone: "quiet" }
+                    : { icon: "x-circle", words: "Its session ended", tone: "quiet" };
   }
 };
 /**
@@ -145,14 +147,14 @@ for (const e of stream.entries) {
           <a href={sessionPath(login, e.session)}>{m.words}</a>{e.by !== null && <> by {e.by === viewer ? "you" : <Who name={e.by} kind={isAgent(e.by) ? "agent" : "User"} size={16} />}</>}{e.moment === "waiting" && e.until !== null && <>, until <Time at={e.until} format="moment" /></>}
           {" "}<span class="sx-when"><Time at={e.at} /></span>
           {((why) => why !== null && <span class="sx-why">{why}.</span>)(plainWhy(e))}
-          {e.detail !== null && endingOf(e)?.cause !== "closed" && <details class="sx-raw"><summary>What its {placeOf(e) ?? "machine"} said</summary><span class="sx-detail">{e.detail}</span></details>}
+          {e.detail !== null && endingOf(e)?.cause !== "closed" && endingOf(e)?.cause !== "moved" && <details class="sx-raw"><summary>What its {placeOf(e) ?? "machine"} said</summary><span class="sx-detail">{e.detail}</span></details>}
         </div>
       </li>
     ))(moment(e)) : e.kind === "visit" ? ((did) => (
       <li class="sx-ev sx-quiet" data-at={e.at}>
         <span class="sx-ev-icon"><Icon name="terminal" /></span>
         <div class="sx-ev-text" data-new-here>
-          {e.by === null ? "Someone" : e.by === viewer ? "You" : <Who name={e.by} kind="User" size={16} />} {e.by === viewer ? "were" : "was"} in its codespace{e.to - e.from >= 60_000 && <> from <Time at={e.from} format="clock" /> to <Time at={e.to} format="clock" /></>}{did !== "" && <>: {did}</>}
+          {e.by === null ? "Someone" : e.by === viewer ? "You" : <Who name={e.by} kind="User" size={16} />} {e.by === viewer ? "were" : "was"} on its machine{e.to - e.from >= 60_000 && <> from <Time at={e.from} format="clock" /> to <Time at={e.to} format="clock" /></>}{did !== "" && <>: {did}</>}
           {" "}<span class="sx-when"><Time at={e.at} /></span>
         </div>
       </li>
@@ -183,7 +185,7 @@ for (const e of stream.entries) {
             <span><strong>{name(e.from)}</strong>{e.via !== null && <> <span class="sx-via" title={`named by ${name(e.from)}'s token`}>via {e.via}</span></>} wrote to {short}</span>
             <span class="sx-when"><Time at={e.at} /></span>
           </header>
-          <p class="sx-text">{e.text}</p>
+          <div class="sx-text"><StatusText text={e.text} links={links} /></div>
           <p class:list={["sx-heard", { "is-not": e.heard === null }]}>
             {e.heard === null ? (
               <><span class="sx-dot" aria-hidden="true"></span>{notHeard}</>
@@ -194,14 +196,14 @@ for (const e of stream.entries) {
         </article>
       </li>
     ) : (
-      <li class="sx-item" data-at={e.at} data-new-kind="wrote">
+      <li class="sx-item" id={`said-${e.id}`} data-at={e.at} data-new-kind="wrote">
         <span class="sx-mark"><IdentityMark name={login} kind="Bot" size={32} /></span>
         <article class="sx-card sx-said" aria-label={`${short} to ${e.to === viewer ? "you" : e.to}`}>
           <header class="sx-card-head">
             <span data-new-here><strong>{short}</strong> wrote to {e.to === viewer ? "you" : e.to}</span>
             <span class="sx-when"><Time at={e.at} /></span>
           </header>
-          <p class="sx-text">{e.text}</p>
+          <div class="sx-text"><StatusText text={e.text} links={links} /></div>
         </article>
       </li>
     ))}
@@ -233,9 +235,9 @@ for (const e of stream.entries) {
   .sx-when { font-size: var(--text-meta); color: var(--fg-muted); white-space: nowrap; }
   /* The program a person wrote through (githost#112): a quiet note after them, never a name of its own. */
   .sx-via { color: var(--fg-muted); }
-  .sx-text { margin: 0; padding: var(--pad-row); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-body); }
+  .sx-text { margin: 0; padding: var(--pad-row); overflow-wrap: anywhere; font-size: var(--text-body); }
   .sx-words { padding: var(--pad-row); }
-  .sx-words .sx-text { padding: 0; white-space: normal; }
+  .sx-words .sx-text { padding: 0; }
   /* Whole, never clamped: what an agent's work rests on is in its own words, often at the end. */
   .sx-heard { display: flex; align-items: center; gap: var(--space-pair); margin: 0; padding: 0 var(--pad-inline) var(--space-parts); font-size: var(--text-meta); color: var(--fg-default); }
   .sx-heard :global(svg) { color: var(--fg-success); }

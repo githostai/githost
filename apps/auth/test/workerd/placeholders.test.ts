@@ -1,12 +1,12 @@
 // A placeholder agent (POST /agents/placeholders):
 // an identity from before githost, made an agent of its organization already retired, so history
-// can name it. An owner makes one, or an org agent with agents: write; never anyone else. A real
+// can name it. An owner makes one, or an org agent that may start agents; never anyone else. A real
 // agent's name, live or retired, is 409 naming it; a placeholder there already is answered again.
 // It holds the empty grant and no credential, and every path that could revive or empower it
 // refuses it.
 import { env, runInDurableObject } from "cloudflare:test";
 import { reads } from "@githost/directory/d1";
-import { placeholdersByNames } from "@githost/directory/read";
+import { formerIdsOf, placeholdersByNames } from "@githost/directory/read";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
@@ -23,9 +23,9 @@ import {
   setMembers,
 } from "./replay.ts";
 
-/** agents: write, contents write in repository 501. */
-const DEPUTY: Agents.Grant = {
-  scopes: { contents: "write", agents: "write" },
+/** Contents write in repository 501. */
+const WRITES: Agents.Grant = {
+  scopes: { contents: "write" },
   repos: [501],
   refs: null,
   paths: null,
@@ -99,13 +99,18 @@ function idOf(answer: Answer): number {
   return id;
 }
 
-/** The organization's person makes a real agent of it. */
-async function real(name: string, grant: Agents.Grant): Promise<Agent> {
+/** The organization's person makes a real agent of it, which may start agents unless `mayStart` is false. */
+async function real(
+  name: string,
+  grant: Agents.Grant,
+  mayStart = true,
+): Promise<Agent> {
   const made = await send(ACCOUNTS.org, await owner(), "POST", "/agents", {
     name,
     displayName: null,
     budget: null,
     grant,
+    mayStart,
   });
   expect(made.status).toBe(201);
   const token = field(made.body, "token", "token");
@@ -221,14 +226,14 @@ describe("a placeholder agent", () => {
       idOf(first),
     ]);
 
-    const live = await real("worker", DEPUTY);
+    const live = await real("worker", WRITES);
     const onLive = await placeholder(await owner(), "worker");
     expect(onLive.status).toBe(409);
     expect(String(field(onLive.body, "message"))).toContain(
       "octo-org/worker is an agent (id " + String(live.id) + ")",
     );
 
-    const gone = await real("former", DEPUTY);
+    const gone = await real("former", WRITES);
     await runInDurableObject(stub(ACCOUNTS.org), (_i, state) => {
       AgentsSql.markListed(state.storage.sql, gone.id, {
         revoked: false,
@@ -259,7 +264,7 @@ describe("a placeholder agent", () => {
     ).toBe(422);
   });
 
-  it("is made by an owner or an org agent with agents: write, and by no one else", async () => {
+  it("is made by an owner or an org agent that may start agents, and by no one else", async () => {
     expect(
       (await placeholder(await principalSeal("stranger", "session"), "a1"))
         .status,
@@ -285,26 +290,23 @@ describe("a placeholder agent", () => {
       ).status,
     ).toBe(422);
 
-    const deputy = await real("importer", DEPUTY);
-    const byAgent = await placeholder(await sealOf(deputy), "a4");
+    const importer = await real("importer", WRITES);
+    const byAgent = await placeholder(await sealOf(importer), "a4");
     expect(byAgent.status).toBe(201);
     const audit = await runInDurableObject(stub(idOf(byAgent)), (_i, state) =>
       AuditSql.selectAfter(state.storage.sql, 0, 10).map((r) => r.entry),
     );
     expect(audit.find((e) => e.what === "agent")?.by).toMatchObject({
       kind: "account",
-      id: deputy.id,
+      id: importer.id,
     });
 
-    const plain = await real("plain", {
-      ...DEPUTY,
-      scopes: { contents: "write" },
-    });
+    const plain = await real("plain", WRITES, false);
     expect((await placeholder(await sealOf(plain), "a5")).status).toBe(403);
 
     // An agent whose person no longer owns the organization.
     await setMembers("org", ["stranger"], ["person", "stranger"]);
-    expect((await placeholder(await sealOf(deputy), "a6")).status).toBe(403);
+    expect((await placeholder(await sealOf(importer), "a6")).status).toBe(403);
   });
 
   it("is made by a site administrator's restore on api's admin claim, and by no other service claim", async () => {
@@ -326,6 +328,83 @@ describe("a placeholder agent", () => {
     }
   });
 
+  it("is made at a person by a restore alone, with the ids it had, which only a restore says", async () => {
+    const restore = await serviceSeal("api", "admin", { for: ACCOUNTS.admin });
+    const body = {
+      name: "left",
+      createdAt: null,
+      formerIds: [2 ** 40 + 3],
+    };
+    const made = await send(
+      ACCOUNTS.person,
+      restore,
+      "POST",
+      "/agents/placeholders",
+      body,
+    );
+    expect(made.status).toBe(201);
+    const id = idOf(made);
+    const entity = await entityOf(id);
+    expect(entity).toMatchObject({
+      ownerId: ACCOUNTS.person,
+      placeholder: true,
+    });
+    expect(entity.retiredAt).not.toBeNull();
+    const row = await env.directory
+      .prepare("SELECT former_ids, retired_at FROM agents WHERE id = ?")
+      .bind(id)
+      .first<{ former_ids: string; retired_at: number | null }>();
+    expect(formerIdsOf(row?.former_ids ?? null)).toEqual(body.formerIds);
+    expect(row?.retired_at).not.toBeNull();
+    // Its person can't start it, or use its name again.
+    const seal = await owner();
+    const grant = await send(id, seal, "PUT", "/grant", {
+      version: 0,
+      grant: WRITES,
+    });
+    expect(grant.status).toBe(409);
+    const twin = await send(ACCOUNTS.person, seal, "POST", "/agents", {
+      name: "left",
+      displayName: null,
+      budget: null,
+      grant: null,
+      mayStart: true,
+    });
+    expect(twin.status).toBe(422);
+
+    // Never at an agent, whoever asks: it owns no agents.
+    const worker = await real("worker", WRITES);
+    const under = await send(
+      worker.id,
+      restore,
+      "POST",
+      "/agents/placeholders",
+      { ...body, name: "under" },
+    );
+    expect([under.status, field(under.body, "message")]).toEqual([
+      422,
+      "Placeholders are a person's or an organization's",
+    ]);
+
+    // An organization's owner makes one, and never says what ids it had.
+    const refused = await send(
+      ACCOUNTS.org,
+      seal,
+      "POST",
+      "/agents/placeholders",
+      body,
+    );
+    expect(refused.status).toBe(403);
+    const malformed = await send(
+      ACCOUNTS.person,
+      restore,
+      "POST",
+      "/agents/placeholders",
+      { ...body, name: "other", formerIds: ["1"] },
+    );
+    expect(malformed.status).toBe(422);
+  });
+
   it("is refused every path that could revive or empower it", async () => {
     const id = idOf(await placeholder(await owner(), "old-bot"));
     const seal = await owner();
@@ -344,7 +423,7 @@ describe("a placeholder agent", () => {
       ],
       ["POST", "/session/wake", null],
       ["POST", "/tokens/replace", null],
-      ["PUT", "/grant", { version: 0, grant: DEPUTY }],
+      ["PUT", "/grant", { version: 0, grant: WRITES }],
       ["POST", "/budget/fund", { amount: 1_000_000 }],
       ["PUT", "/budget", { budget: 1_000_000, was: null }],
     ];
@@ -356,10 +435,10 @@ describe("a placeholder agent", () => {
     // Its grant, named plainly.
     const grant = await send(id, seal, "PUT", "/grant", {
       version: 0,
-      grant: DEPUTY,
+      grant: WRITES,
     });
     expect(field(grant.body, "message")).toBe(
-      "octo-org/old-bot is a placeholder for an imported identity: it never acts here",
+      "octo-org/old-bot is only a name, for what was done before it was here: it never acts here",
     );
     // A site administrator's restore sets a restored agent's empty grant once: never a placeholder's.
     const restored = await send(
@@ -367,15 +446,15 @@ describe("a placeholder agent", () => {
       await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
       "PUT",
       "/grant",
-      { version: 0, grant: DEPUTY },
+      { version: 0, grant: WRITES },
     );
     expect([restored.status, field(restored.body, "type")]).toEqual([
       409,
       "retired",
     ]);
     // Handed to another agent.
-    const lead = await real("lead", DEPUTY);
-    const other = await real("other", DEPUTY);
+    const lead = await real("lead", WRITES);
+    const other = await real("other", WRITES);
     const handed = await send(
       lead.id,
       await sealOf(lead),

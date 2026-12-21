@@ -139,6 +139,10 @@ pub struct KnownSession {
 
 #[derive(Deserialize, Debug, Default)]
 pub struct View {
+    /// In a person's codespace, whether they last chose to have it standing by (standing_by.rs). Absent
+    /// where githost doesn't know.
+    #[serde(default)]
+    pub standing_by: Option<bool>,
     #[serde(default)]
     pub id: String,
     #[serde(default)]
@@ -226,6 +230,11 @@ impl Client {
             return Err(format!("/api/runner: githost answered {status}: {s}"));
         }
         serde_json::from_str(&s).map_err(|e| format!("/api/runner: {e}"))
+    }
+
+    /// What a codespace's person last chose, as githost has it.
+    pub fn standing_by(&self) -> Res<Option<bool>> {
+        Ok(self.me()?.standing_by)
     }
 
     /// Whether anything answers HTTP at `url` within `within`: any status, a 401 included. No
@@ -431,6 +440,27 @@ impl Client {
                     .ok_or_else(|| format!("transcript: 409 {s}")))
             }
             _ => Err(Err(format!("transcript: githost answered {status}: {s}"))),
+        }
+    }
+
+    /// What a session's agent has changed and not pushed, in place of what githost had. `Err(true)` where trying
+    /// again could go better: githost wasn't reached, or couldn't answer.
+    pub fn changes(&self, session: &str, report: &serde_json::Value) -> Result<(), (bool, String)> {
+        let r = self
+            .http
+            .put(format!(
+                "{}/api/runner/sessions/{session}/changes",
+                self.host
+            ))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .send_json(report)
+            .map_err(|e| (true, format!("changes: {e}")))?;
+        match r.status().as_u16() {
+            200..=299 => Ok(()),
+            s => Err((
+                s >= 500 || s == 429,
+                format!("changes: githost answered {s}"),
+            )),
         }
     }
 

@@ -148,12 +148,12 @@ const PLANS = {
       label: "Paid",
       price: "$10 a month",
       stripePrice: PRICE_PAID,
-      limits: {},
+      limits: { ciMinutes: 3000, storage: 25_000_000_000, agents: 20 },
     },
     team: {
       label: "Team",
       price: "$40 a month",
-      description: "For organizations",
+      description: "Room for a whole team",
       stripePrice: PRICE_TEAM,
       limits: {},
     },
@@ -609,6 +609,12 @@ await check(
       "view",
     );
     expect(v.text.includes("$10 a month"), "the price before the button");
+    expect(
+      v.text.includes(
+        "Unlimited repositories, 20 agents, 3,000 CI minutes a month and 25 GB of storage.",
+      ),
+      "what the plan includes, before the button",
+    );
   },
 );
 
@@ -673,6 +679,12 @@ await check(
       "session params",
     );
     eq((await viewOf(alice)).hasCustomer, true, "a customer after");
+    const back = await page(BASE, alice, "/settings/billing?checkout=done");
+    expect(
+      back.text.includes("Waiting for Stripe to confirm the payment") &&
+        !back.text.includes("Upgrade to"),
+      "back from paying, nothing is offered until Stripe confirms it",
+    );
   },
 );
 
@@ -990,6 +1002,13 @@ await check(
     );
     const v = await until(alice, (v) => v.failing, "the failed payment shows");
     eq(v.plan, "team", "plan holds");
+    expect(
+      v.text.includes("Team keeps working while Stripe tries the card again") &&
+        v.text.includes("back on Free, and nothing is deleted") &&
+        v.text.includes("Update card"),
+      "what still works, what happens if Stripe gives up, and what to press",
+    );
+    eq(v.renews, null, "no renewal date beside a payment that failed");
     const n = await noticesOf(
       alice,
       (n) => n.some((t) => /payment for Team failed/.test(t.subject.title)),
@@ -1018,12 +1037,18 @@ await check("unpaid lapses to the free plan, deleting nothing", async () => {
     "queued",
   );
   const v = await until(alice, (v) => v.plan === "free", "plan free");
-  eq([v.ended, v.hasCustomer], ["unpaid", true], "the record stays");
+  eq(
+    [v.ended, v.hasCustomer],
+    ["ended after a payment failed", true],
+    "the record stays",
+  );
   await noticesOf(
     alice,
     (n) =>
       n.some((t) =>
-        /has ended \(unpaid\), so the account is on Free/.test(t.subject.title),
+        /ended after a payment failed, so the account is on Free/.test(
+          t.subject.title,
+        ),
       ),
     "a lapse notice",
   );
@@ -1091,7 +1116,7 @@ await check(
       await sleep(100);
     await sleep(300);
     const v = await viewOf(alice);
-    eq([v.plan, v.ended], ["free", "canceled"], "still canceled");
+    eq([v.plan, v.ended], ["free", "has ended"], "still canceled");
   },
 );
 

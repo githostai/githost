@@ -19,6 +19,10 @@ import accessSet0003 from "../../../migrations/access-set/0003-places-stand.sql"
 import migration0027 from "../../../migrations/reach/0027-team-places-paged.sql";
 import migration0028 from "../../../migrations/reach/0028-agent-keys-above.sql";
 import migration0029 from "../../../migrations/reach/0029-members-public.sql";
+import migration0030 from "../../../migrations/reach/0030-invitations-by-repo.sql";
+import migration0031 from "../../../migrations/reach/0031-keys-by.sql";
+import migration0032 from "../../../migrations/reach/0032-grant-before-end.sql";
+import migration0033 from "../../../migrations/reach/0033-team-ranks.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -64,6 +68,25 @@ const reachMigrations: readonly Migration[] = [
     name: "members-public",
     sql: migration0029,
   },
+  {
+    aspect: "reach",
+    version: 30,
+    name: "invitations-by-repo",
+    sql: migration0030,
+  },
+  // It indexes the audit log, whose table comes before reach's own.
+  {
+    aspect: "reach",
+    version: 31,
+    name: "keys-by",
+    sql: migration0031,
+  },
+  {
+    aspect: "reach",
+    version: 32,
+    name: "grant-before-end",
+    sql: migration0032,
+  },
   // After reach's own and the audit log's: it adds to `access` and reads the log.
   {
     aspect: "access-set",
@@ -78,6 +101,8 @@ const reachMigrations: readonly Migration[] = [
     name: "places-stand",
     sql: accessSet0003,
   },
+  // After access-set's: its fill reads places as they stand once those migrations have run.
+  { aspect: "reach", version: 33, name: "team-ranks", sql: migration0033 },
 ];
 
 const RANKED: readonly Reach.Role[] = [
@@ -174,12 +199,12 @@ function placeKept(tm: string): string {
  *
  * What it costs: a place's team is looked up (a primary-key read) only while some deleted team's rows
  * are still going, which teams_gone says, as it's written in the act that deletes a team and cleared once
- * that team's rows are gone; it doesn't name the place, so SQLite reads it once a statement. Then
- * placeKept.
+ * that team's rows are gone; it doesn't name the place, so SQLite reads it once a statement, through
+ * its key (`team_id > 0`: every team id is, and it keeps the read a search, not a scan). Then placeKept.
  */
 function placeStands(tm: string): string {
   return (
-    "((CASE WHEN NOT EXISTS (SELECT 1 FROM teams_gone) THEN 1 WHEN EXISTS (SELECT 1 FROM teams lt " +
+    "((CASE WHEN NOT EXISTS (SELECT 1 FROM teams_gone WHERE team_id > 0) THEN 1 WHEN EXISTS (SELECT 1 FROM teams lt " +
     "WHERE lt.team_id = " +
     tm +
     ".team_id) THEN 1 ELSE 0 END) = 1 AND " +
@@ -220,14 +245,26 @@ const TERMS: Readonly<Record<Fact, ReachTerm>> = {
       " FROM members m" +
       " JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Organization'" +
       " WHERE m.account_id = ?), 0), " +
-      "COALESCE((SELECT MAX(" +
+      // Their teams' best, stored (team_ranks, githost#629): one row, taken while the place and the
+      // grant it names stand and still give that much. One that a removal or a lower grant has
+      // overtaken is worked out from their places instead, until the queue writes it again
+      // (TeamRanksOps), so a removal takes what its team gave and nothing another team gives. SQLite
+      // runs that branch only for such a row.
+      "COALESCE((SELECT CASE WHEN EXISTS (SELECT 1 FROM team_grants g" +
+      " JOIN team_members tm ON tm.team_id = g.team_id AND tm.account_id = tr.account_id" +
+      " WHERE g.repo_id = tr.repo_id AND g.team_id = tr.team_id AND " +
       roleRank("g.role") +
-      ") FROM team_grants g" +
-      " JOIN team_members tm ON tm.team_id = g.team_id" +
-      " JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Organization'" +
-      " WHERE g.repo_id = r.repo_id AND tm.account_id = ? AND " +
+      " >= tr.rank AND " +
       placeStands("tm") +
-      "), 0))",
+      ") THEN tr.rank ELSE (SELECT MAX(" +
+      roleRank("g.role") +
+      ") FROM team_members tm" +
+      " JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = tr.repo_id" +
+      " WHERE tm.account_id = tr.account_id AND " +
+      placeStands("tm") +
+      ") END FROM team_ranks tr" +
+      " JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Organization'" +
+      " WHERE tr.account_id = ? AND tr.repo_id = r.repo_id), 0))",
     binds: 2,
   },
   direct: {
@@ -1144,7 +1181,7 @@ function putTeamMember(
       accountId,
     )
     .toArray();
-  return sql
+  const placed = sql
     .exec<{ readonly role: Reach.TeamRole }>(
       "INSERT INTO team_members (team_id, account_id, role, added_at) " +
         "SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM members WHERE account_id = ?) " +
@@ -1158,6 +1195,56 @@ function putTeamMember(
       role,
     )
     .toArray()[0]?.role;
+  if (placed !== undefined) raiseRanks(sql, teamId, accountId, null);
+  return placed;
+}
+
+/** Rows team_ranks takes in the act that adds a place or a grant; the queue does the rest (TeamRanksOps). */
+const RANKS_AT_ONCE = 50;
+
+/**
+ * What a place (`accountId`) or a grant (`repoId`) just given adds to team_ranks, its first
+ * RANKS_AT_ONCE rows written in its act, so a team of that size gives what it gives at once: the
+ * team's grants by repository for a place, its people by id for a grant. A row is only raised, never
+ * lowered: a grant that drops is the queue's, and reads work it out meanwhile. The rest follows from
+ * reach/team-ranks, which walks the same change from the start.
+ */
+function raiseRanks(
+  sql: SqlStorage,
+  teamId: number,
+  accountId: number | null,
+  repoId: number | null,
+): void {
+  const upsert =
+    " ON CONFLICT (account_id, repo_id) DO UPDATE SET rank = excluded.rank, team_id = excluded.team_id" +
+    " WHERE excluded.rank > team_ranks.rank";
+  if (accountId !== null) {
+    if (isAgentId(accountId)) return;
+    sql.exec(
+      "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) SELECT ?, g.repo_id, " +
+        roleRank("g.role") +
+        ", g.team_id FROM team_grants g INDEXED BY team_grants_team WHERE g.team_id = ? " +
+        "ORDER BY g.repo_id LIMIT ?" +
+        upsert,
+      accountId,
+      teamId,
+      RANKS_AT_ONCE,
+    );
+  } else if (repoId !== null)
+    sql.exec(
+      "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) SELECT tm.account_id, g.repo_id, " +
+        roleRank("g.role") +
+        ", g.team_id FROM team_grants g JOIN team_members tm ON tm.team_id = g.team_id " +
+        "WHERE g.repo_id = ? AND g.team_id = ? AND tm.account_id < " +
+        String(AGENT_IDS) +
+        " AND " +
+        placeStands("tm") +
+        " ORDER BY tm.account_id LIMIT ?" +
+        upsert,
+      repoId,
+      teamId,
+      RANKS_AT_ONCE,
+    );
 }
 
 function removeTeamMember(
@@ -1257,6 +1344,7 @@ function putTeamGrant(
       role,
     )
     .one();
+  raiseRanks(sql, teamId, null, repoId);
 }
 
 /** A team's role on a repository; undefined when it has no grant there. */
@@ -1561,6 +1649,22 @@ function repoGrants(
       repoId,
     )
     .toArray();
+}
+
+/** The accounts known here for a membership, a grant or being the owner's own, by id past `after` (`logins`). */
+function standingAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): readonly number[] {
+  return sql
+    .exec<{ readonly id: number }>(
+      "SELECT account_id AS id FROM logins WHERE account_id > ? ORDER BY account_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
 }
 
 /** Whether the account holds any direct grant here, or an agent "all of" it. */
@@ -2260,7 +2364,7 @@ function selectRepoInvitations(
 ): { readonly inviteId: number; readonly inviteeId: number }[] {
   return sql
     .exec<{ readonly inviteId: number; readonly inviteeId: number }>(
-      "SELECT invite_id AS inviteId, invitee_id AS inviteeId FROM invitations WHERE repo_id = ?",
+      "SELECT invite_id AS inviteId, invitee_id AS inviteeId FROM invitations INDEXED BY invitations_repo WHERE repo_id = ?",
       repoId,
     )
     .toArray();
@@ -2396,6 +2500,10 @@ interface GrantRow {
   readonly retiredAt: number | null;
   /** When it last had no grant at all; null: never. */
   readonly endedAt: number | null;
+  /** Heard before its turn (narrowTo): a cap, until what the agent is given follows it. */
+  readonly early: boolean;
+  /** While this one allows nothing, the last that did (reach-grant.ts beforeOf), as lastInTurn reads it; null otherwise. */
+  readonly before: string | null;
 }
 
 type StoredGrantRow = {
@@ -2406,11 +2514,13 @@ type StoredGrantRow = {
   resumedAt: number | null;
   retiredAt: number | null;
   endedAt: number | null;
+  early: number;
+  before: string | null;
 };
 
 const GRANT_COLUMNS =
   "version, limits, stopped_at AS stoppedAt, stopped_by AS stoppedBy, resumed_at AS resumedAt, " +
-  "retired_at AS retiredAt, ended_at AS endedAt";
+  "retired_at AS retiredAt, ended_at AS endedAt, in_turn IS NOT NULL AS early, before_end AS before";
 
 function grantRowOf(row: StoredGrantRow): GrantRow {
   const {
@@ -2421,11 +2531,15 @@ function grantRowOf(row: StoredGrantRow): GrantRow {
     resumedAt,
     retiredAt,
     endedAt,
+    early,
+    before,
   } = row;
   return {
     version,
     limits,
     endedAt,
+    early: early === 1,
+    before,
     stopped:
       stoppedAt === null || stoppedBy === null
         ? null
@@ -2437,13 +2551,33 @@ function grantRowOf(row: StoredGrantRow): GrantRow {
 }
 
 /**
+ * An agent's end as its backup has it, in place of any this home took during the restore (PUT
+ * /reach/grants/:accountId/backup). False where the home holds no grant row for it.
+ */
+function setEndedAt(
+  sql: SqlStorage,
+  accountId: number,
+  endedAt: number | null,
+): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE agent_grants SET ended_at = ? WHERE account_id = ? RETURNING account_id",
+        endedAt,
+        accountId,
+      )
+      .toArray().length > 0
+  );
+}
+
+/**
  * Keep the newest grant delivered for an agent: a delivery at its row's version or newer replaces
  * it (a repeat is the same grant), an older one changes nothing. Returns the row as it stands.
  */
 function putGrant(
   sql: SqlStorage,
   accountId: number,
-  grant: Omit<GrantRow, "retiredAt"> & {
+  grant: Omit<GrantRow, "retiredAt" | "early"> & {
     /** The grant as auth sent it, when `limits` adds what the agent made; null: the same. */
     readonly given: string | null;
     /** The last grant in turn (selectInTurn), where this one was heard early; null otherwise. */
@@ -2454,9 +2588,9 @@ function putGrant(
     grant;
   sql
     .exec(
-      "INSERT INTO agent_grants (account_id, version, limits, given, stopped_at, stopped_by, resumed_at, ended_at, in_turn) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO agent_grants (account_id, version, limits, given, stopped_at, stopped_by, resumed_at, ended_at, in_turn, before_end) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (account_id) DO UPDATE SET version = excluded.version, limits = excluded.limits, given = excluded.given, " +
-        "stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by, resumed_at = excluded.resumed_at, in_turn = excluded.in_turn, " +
+        "stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by, resumed_at = excluded.resumed_at, in_turn = excluded.in_turn, before_end = excluded.before_end, " +
         "ended_at = COALESCE(excluded.ended_at, agent_grants.ended_at) " +
         "WHERE excluded.version >= agent_grants.version RETURNING account_id",
       accountId,
@@ -2468,6 +2602,7 @@ function putGrant(
       resumedAt,
       endedAt,
       grant.inTurn,
+      grant.before,
     )
     .toArray();
   return grantRowOf(
@@ -2495,12 +2630,18 @@ function selectInTurn(sql: SqlStorage, accountId: number): string | undefined {
   );
 }
 
-/** A grant's turn came while a newer one heard early stands: it's the last in turn now. */
-function setInTurn(sql: SqlStorage, accountId: number, grant: string): void {
+/** A grant's turn came while a newer one heard early stands: it's the last in turn now (`before`: beforeOf). */
+function setInTurn(
+  sql: SqlStorage,
+  accountId: number,
+  grant: string,
+  before: string | null,
+): void {
   sql
     .exec(
-      "UPDATE agent_grants SET in_turn = ? WHERE account_id = ? RETURNING account_id",
+      "UPDATE agent_grants SET in_turn = ?, before_end = ? WHERE account_id = ? RETURNING account_id",
       grant,
+      before,
       accountId,
     )
     .toArray();
@@ -2734,6 +2875,46 @@ function selectAgentKeys(
     .map((row) => row.repoId);
 }
 
+/** Audit entries about saved keys, by who saved or gave, then repository: audit_log_keys_by's columns and WHERE. */
+const KEY_BY =
+  "coalesce(json_extract(entry, '$.after.givenBy'), json_extract(entry, '$.after.savedBy'))";
+const KEY_REPO =
+  "CAST(substr(json_extract(entry, '$.on.id'), 2, instr(json_extract(entry, '$.on.id'), '.') - 2) AS INTEGER)";
+
+/**
+ * The repositories, past `after`, where this account saved a key or let someone use one, ever: `limit` at most.
+ * A seek of audit_log_keys_by each, however many entries a repository has.
+ */
+function selectKeyReposBy(
+  sql: SqlStorage,
+  accountId: number,
+  after: number,
+  limit: number,
+): readonly number[] {
+  const repos: number[] = [];
+  for (let last = after; repos.length < limit;) {
+    const row = sql
+      .exec<{ readonly repoId: number }>(
+        "SELECT " +
+          KEY_REPO +
+          " AS repoId FROM audit_log INDEXED BY audit_log_keys_by WHERE json_extract(entry, '$.what') IN ('key', 'key-use') AND " +
+          KEY_BY +
+          " = ? AND " +
+          KEY_REPO +
+          " > ? ORDER BY " +
+          KEY_REPO +
+          " LIMIT 1",
+        accountId,
+        last,
+      )
+      .toArray()[0];
+    if (row === undefined) break;
+    repos.push(row.repoId);
+    last = row.repoId;
+  }
+  return repos;
+}
+
 /** An agent's grant row here; undefined when none was delivered. */
 function selectGrant(sql: SqlStorage, accountId: number): GrantRow | undefined {
   const row = sql
@@ -2764,6 +2945,7 @@ export type {
   TeamRow,
 };
 export {
+  setEndedAt,
   deleteMadeRepo,
   deleteMadeRepos,
   selectGiven,
@@ -2781,6 +2963,7 @@ export {
   repoGrants,
   rankOf,
   roleAt,
+  roleRank,
   reachRank as rank,
   rankOn,
   putMember,
@@ -2835,6 +3018,7 @@ export {
   teamsAmong,
   ownsHere,
   hasAccess,
+  standingAfter,
   putTeamGrant,
   selectTeamGrant,
   removeTeamGrant,
@@ -2871,6 +3055,7 @@ export {
   deleteAgentKeys,
   insertAgentKeys,
   selectAgentKeys,
+  selectKeyReposBy,
   selectGrant,
   clearRetired,
   rewindGrant,

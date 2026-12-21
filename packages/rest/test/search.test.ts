@@ -483,6 +483,16 @@ void describe("search issues and repositories", () => {
     const api = ORIGIN + "/api/v3/repos/hubber/web";
     const pull = first(body);
     assert.equal(pull["repository_url"], api);
+    // How each author stood when they wrote it, as the issue's own route says; left out, never NONE,
+    // where its repository hasn't said (githost/githost#323).
+    const items = body["items"];
+    assert.ok(Array.isArray(items));
+    assert.deepEqual(
+      items.map((x: unknown): unknown =>
+        Reflect.get(Object(x), "author_association"),
+      ),
+      [undefined, "OWNER"],
+    );
     assert.equal(pull["html_url"], ORIGIN + "/hubber/web/pull/7");
     // A Bot's owner, as GET /users/:login shows it (githost/githost#19).
     assert.deepEqual(pull["user"], {
@@ -499,6 +509,40 @@ void describe("search issues and repositories", () => {
     assert.equal(pull["state"], "closed");
     assert.deepEqual(pull["labels"], [{ name: "bug", color: "d73a4a" }]);
     assert.equal(lastAsked().get("q"), "header");
+  });
+
+  void it("holds blocked-by: and blocking: to the issues the named one's repository says, and refuses one the caller can't read", async () => {
+    const { deps, counts } = world(mona);
+    await searchIssues(deps, meta("is:blocked is:blocking"));
+    assert.deepEqual(
+      [lastAsked().get("blocked"), lastAsked().get("blocking")],
+      ["true", "true"],
+    );
+    await searchIssues(deps, meta("blocked-by:mona/kiosk#1"));
+    const p = lastAsked();
+    assert.equal(p.get("kind"), "issue");
+    assert.match(p.get("among") ?? "", /^\[\[\d+,\d+\],\[\d+,3\]\]$/);
+    // In several repositories, so none is named.
+    assert.equal(p.get("repoId"), null);
+    // Both: what one blocks that also blocks the other.
+    await searchIssues(
+      deps,
+      meta("blocked-by:#1 blocking:mona/kiosk#4 repo:mona/kiosk"),
+    );
+    assert.equal(lastAsked().get("among"), p.get("among"));
+    assert.notEqual(lastAsked().get("repoId"), null);
+    const before = counts.reads;
+    const none = await searchIssues(deps, meta("blocking:mona/kiosk#2"));
+    assert.equal(none["total_count"], 0);
+    assert.equal(counts.reads, before);
+    await assert.rejects(
+      searchIssues(deps, meta("blocked-by:hubber/secret#1")),
+      refused(422, CANNOT),
+    );
+    await assert.rejects(
+      searchIssues(deps, meta("blocked-by:12")),
+      refused(422, "can't apply blocked-by:12"),
+    );
   });
 
   void it("narrows by the query's qualifiers, @me as the caller, and a login nobody has matches nothing", async () => {
@@ -584,6 +628,11 @@ void describe("search issues and repositories", () => {
         meta("header", { page: "2", perPage: "100", sort: "comments" }),
       ),
       refused(422, "first 100 results"),
+    );
+    // One that pages on by its Link says so, whether or not the page's end is one read.
+    await assert.rejects(
+      searchIssues(deps, meta("header", { page: "2", perPage: "100" })),
+      refused(422, "follow the Link header"),
     );
   });
 
@@ -903,7 +952,7 @@ void describe("search issues and repositories", () => {
         deps,
         meta("user:hubber", { page: "2", perPage: "100" }),
       ),
-      refused(422, "follow its Link header"),
+      refused(422, "follow the Link header"),
     );
     await assert.rejects(
       searchRepositories(

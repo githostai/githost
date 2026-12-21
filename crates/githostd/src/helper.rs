@@ -8,13 +8,14 @@
 //! accepts.
 
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
 use std::time::Duration;
 
 /// Where helpers reach the runner: a Unix socket path (the default: only this user can open it,
 /// and the peer's uid is checked), or `tcp:127.0.0.1:<port>` where Unix sockets can't be bound
-/// (some sandboxes refuse them). Over TCP the nonce alone identifies the session.
+/// (some sandboxes refuse them). Over TCP the nonce alone identifies the session, so it's never on a
+/// command line, which any account on the computer can read.
 pub fn is_tcp(addr: &str) -> bool {
     addr.starts_with("tcp:")
 }
@@ -29,7 +30,39 @@ pub enum Asker {
     Mcp,
 }
 
-/// Answer helpers at `addr` until the process ends; returns the address bound (a TCP port of 0
+type Closing = std::sync::Arc<std::sync::atomic::AtomicBool>;
+
+/// The loopback ports `serve` listens on, each with whether it's being given up (`close`).
+static SERVED: std::sync::Mutex<Vec<(std::net::SocketAddr, Closing)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Stop answering on loopback ports and let them go, before this process hands over to another
+/// version that binds the same one (`main::switch` on Windows, where this process stays, waiting
+/// for it; elsewhere it's replaced, and its sockets go with it). Sessions keep asking at that port,
+/// and the new version answers there.
+pub fn close() {
+    close_where(|_| true);
+}
+
+fn close_where(which: impl Fn(&std::net::SocketAddr) -> bool) {
+    let closing: Vec<_> = {
+        let mut served = SERVED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (go, stay) = std::mem::take(&mut *served)
+            .into_iter()
+            .partition(|(a, _)| which(a));
+        *served = stay;
+        go
+    };
+    for (a, flag) in closing {
+        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        // Wakes the listener's accept, which then sees its flag and drops the listener.
+        let _ = std::net::TcpStream::connect_timeout(&a, Duration::from_secs(1));
+    }
+}
+
+/// Answer helpers at `addr` until the process ends or `close`; returns the address bound (a TCP port of 0
 /// becomes the one chosen). `lookup(nonce, asker)` gives `(login, token)`.
 pub fn serve(
     addr: &str,
@@ -38,9 +71,19 @@ pub fn serve(
     let lookup: std::sync::Arc<Lookup> = std::sync::Arc::new(lookup);
     if let Some(a) = addr.strip_prefix("tcp:") {
         let l = std::net::TcpListener::bind(a)?;
-        let bound = format!("tcp:{}", l.local_addr()?);
+        let local = l.local_addr()?;
+        let bound = format!("tcp:{local}");
+        let closing = Closing::default();
+        SERVED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((local, closing.clone()));
         std::thread::spawn(move || {
             for s in l.incoming().flatten() {
+                if closing.load(std::sync::atomic::Ordering::SeqCst) {
+                    // The listener goes with this thread, and its port with it.
+                    break;
+                }
                 let lookup = lookup.clone();
                 std::thread::spawn(move || {
                     let _ = answer(&s, &s, &*lookup);
@@ -49,7 +92,19 @@ pub fn serve(
         });
         return Ok(bound);
     }
-    let socket = Path::new(addr);
+    serve_unix(addr, lookup)
+}
+
+#[cfg(windows)]
+fn serve_unix(addr: &str, _: std::sync::Arc<Lookup>) -> std::io::Result<String> {
+    Err(std::io::Error::other(format!(
+        "{addr}: on Windows the helpers' address is a loopback port (`tcp:127.0.0.1:<port>`)"
+    )))
+}
+
+#[cfg(unix)]
+fn serve_unix(addr: &str, lookup: std::sync::Arc<Lookup>) -> std::io::Result<String> {
+    let socket = std::path::Path::new(addr);
     if socket.as_os_str().len() > 100 {
         return Err(std::io::Error::other(format!(
             "socket path too long for a Unix socket ({} bytes): {}; set `helper` in config.json to a shorter path",
@@ -77,6 +132,7 @@ pub fn serve(
     Ok(addr.to_string())
 }
 
+#[cfg(unix)]
 fn same_user(s: &UnixStream) -> bool {
     let fd = std::os::fd::AsRawFd::as_raw_fd(s);
     #[cfg(target_os = "macos")]
@@ -133,13 +189,20 @@ pub fn ask(addr: &str, nonce: &str, asker: Asker) -> Result<(String, String), St
             .read_line(&mut line)
             .map_err(|e| e.to_string())?;
     } else {
-        let s = UnixStream::connect(addr)
-            .map_err(|e| format!("githost-runner isn't answering at {addr}: {e}"))?;
-        s.set_read_timeout(t).ok();
-        (&s).write_all(req.as_bytes()).map_err(|e| e.to_string())?;
-        BufReader::new(&s)
-            .read_line(&mut line)
-            .map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        return Err(format!(
+            "githost-runner's address isn't a loopback port: {addr}"
+        ));
+        #[cfg(unix)]
+        {
+            let s = UnixStream::connect(addr)
+                .map_err(|e| format!("githost-runner isn't answering at {addr}: {e}"))?;
+            s.set_read_timeout(t).ok();
+            (&s).write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+            BufReader::new(&s)
+                .read_line(&mut line)
+                .map_err(|e| e.to_string())?;
+        }
     }
     let v: serde_json::Value = serde_json::from_str(line.trim()).map_err(|e| e.to_string())?;
     match (v["login"].as_str(), v["token"].as_str()) {
@@ -382,5 +445,21 @@ mod tests {
         assert!(line.contains("\"token\":\"t\""), "{line}");
         let s = through_proxy(&proxy, &target);
         assert!(s.is_err(), "the proxy took one tunnel only");
+    }
+
+    #[test]
+    fn closed_its_port_is_free_for_the_next_version() {
+        let at = serve("tcp:127.0.0.1:0", |_, _| None).unwrap();
+        let a = at.strip_prefix("tcp:").unwrap().to_string();
+        close_where(|x| x.to_string() == a);
+        let mut bound = None;
+        for _ in 0..50 {
+            bound = std::net::TcpListener::bind(&a).ok();
+            if bound.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(bound.is_some(), "{a} is still held");
     }
 }

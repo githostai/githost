@@ -18,12 +18,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
-import { seed } from "./seed.ts";
+import { seed } from "../upgrade/seed.ts";
 import { told } from "../../scripts/backup.ts";
-import { humanKinds, snapshot } from "./snapshot.ts";
+import { humanKinds, snapshot } from "../upgrade/snapshot.ts";
 import { exportRestoreCheck } from "./round-trip.ts";
-import { instances, since } from "./serve.ts";
-import { unsettledCi } from "./settled.ts";
+import { instances, since } from "../upgrade/serve.ts";
+import { unsettledCi } from "../upgrade/settled.ts";
 import { addStray } from "./stray.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -37,6 +37,8 @@ const log = (s: string): void => {
 };
 const { serve, cleanup } = instances({ work, root, log, acceptance: TOKEN });
 const failures: string[] = [];
+/** The round trip's check (exportRestoreCheck), as the log names it. */
+const RESTORES = "an export restores whole, here and on another instance";
 /** How many differences one check names. */
 const SHOWN = 300;
 function check(what: string, diffs: string[]): void {
@@ -106,9 +108,15 @@ async function main(): Promise<void> {
         }),
         problems,
       });
-    } finally {
-      check("an export restores whole, here and on another instance", problems);
+    } catch (e) {
+      // What it found until then, and never ok: what it hadn't reached wasn't checked.
+      check(RESTORES, [
+        ...problems,
+        "it stopped before it finished, so the rest wasn't checked (the error is below)",
+      ]);
+      throw e;
     }
+    check(RESTORES, problems);
   } finally {
     await host.stop();
   }

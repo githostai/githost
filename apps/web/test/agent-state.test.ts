@@ -7,9 +7,11 @@ import { test } from "node:test";
 import {
   agentState,
   agentWord,
+  offOf,
   restingSince,
   stateWords,
   UNHEARD,
+  notHeard,
 } from "../src/lib/account/agent-state.ts";
 import type { AgentSession, AsleepWhy } from "../src/lib/sessions.ts";
 
@@ -71,6 +73,38 @@ void test("asleep with nothing against it is done for now", () => {
   assert.equal(s.next, "none");
 });
 
+void test("asleep on a computer that's off, it says so and what starts it again, never done for now", () => {
+  const on = (why: AsleepWhy | null, online: boolean) =>
+    agentState({
+      compact: { state: "asleep", since: 5, session: "s1" },
+      newest: Object.assign(session(why), { state: "asleep" as const }),
+      budget: null,
+      gone: null,
+      off: offOf(session(why), [{ id: "r1", name: "laptop", online }]),
+    });
+  const off = on(null, false);
+  assert.equal(off.state, "asleep");
+  assert.equal(off.label, "Asleep: laptop is off");
+  assert.equal(off.why, "It goes on once githost-runner runs on laptop again");
+  assert.equal(off.next, "none");
+  // Stopped by its person while it worked: the same, not a failure.
+  const stopped: AsleepWhy = {
+    cause: "wake-refused",
+    why: "its computer wouldn't wake it",
+    until: null,
+    next: "restart",
+    detail: "laptop was stopped by its person",
+  };
+  assert.equal(on(stopped, false).label, "Asleep: laptop is off");
+  // On, it's done for now; gone without a word is its own case (githost#237).
+  assert.equal(on(null, true).state, "done");
+  assert.equal(
+    on({ ...stopped, detail: "machine-lost: laptop went offline" }, false)
+      .label,
+    "Failed",
+  );
+});
+
 void test("asleep on a person's own machine, it says githost can't start it there", () => {
   const s = agentState({
     compact: { state: "asleep", since: 5, session: "s1" },
@@ -89,6 +123,7 @@ void test("asleep after a refused turn has failed, says why, and can be started 
     why: "Claude refused its last turn",
     until: null,
     next: "restart",
+    detail: null,
   });
   assert.equal(s.state, "failed");
   assert.equal(s.label, "Failed");
@@ -103,6 +138,7 @@ void test("Claude Code that kept crashing has failed, says so, and is started by
     why: "Claude Code kept crashing in the middle of its turn",
     until: null,
     next: "restart",
+    detail: null,
   });
   assert.equal(s.state, "failed");
   assert.equal(s.label, "Failed");
@@ -116,6 +152,7 @@ void test("Claude Code that kept crashing has failed, says so, and is started by
       why: "Claude refused its last turn",
       until: null,
       next: "restart",
+      detail: null,
     }).keptFailing,
     undefined,
   );
@@ -127,6 +164,7 @@ void test("asleep on its owner's Claude limit says so, and when it starts again 
     why: "out of Claude usage",
     until: RESET,
     next: "wait",
+    detail: null,
   });
   assert.equal(s.label, "Out of Claude usage");
   assert.equal(s.until, RESET);
@@ -139,6 +177,7 @@ void test("asleep for want of funds, it's out of budget", () => {
     why: "ran out of budget",
     until: null,
     next: "fund",
+    detail: null,
   });
   assert.equal(s.state, "exhausted");
   assert.equal(s.label, undefined);
@@ -153,6 +192,7 @@ void test("what's against another session of its isn't said of this one", () => 
       why: "Claude refused its last turn",
       until: null,
       next: "restart",
+      detail: null,
     }),
     budget: null,
     gone: null,
@@ -173,9 +213,22 @@ void test("nothing taking its messages is said beside Working, not instead of it
   const row = stateWords("unheard", {
     exhausted: false,
     stopped: false,
+    unavailable: false,
     hadWork: true,
   });
   assert.equal(row.label, UNHEARD);
+});
+
+void test("one waiting for a place says Waiting in a list, not Working", () => {
+  assert.equal(
+    stateWords("waiting", {
+      exhausted: false,
+      stopped: false,
+      unavailable: false,
+      hadWork: true,
+    }).label,
+    "Waiting",
+  );
 });
 
 void test("a working agent that gets its messages says only that", () => {
@@ -252,4 +305,26 @@ void test("another session's turn says nothing of this one", () => {
 void test("a conversation followed live turns from working to done for now and back", () => {
   assert.equal(agentWord("running", false).label, "Working");
   assert.equal(agentWord("running", true).state, "done");
+});
+
+void test("a message it hasn't heard says it's on its way while it wakes", () => {
+  const st = {
+    state: "starting",
+    label: "Waking",
+    at: 1,
+    live: true,
+    by: null,
+    why: null,
+    session: null,
+    next: "none",
+  } as const;
+  assert.equal(
+    notHeard(st),
+    "Not heard yet. It's waking, and reads this as it starts.",
+  );
+  // Waiting for a place says why beside it, so the line doesn't promise a start.
+  assert.equal(
+    notHeard({ ...st, why: "As many are running as may" }),
+    "Not heard yet",
+  );
 });

@@ -54,7 +54,8 @@ own New issue page opens. Otherwise you pick the repository first, with the link
 The form has the title filled in, this Project already ticked and the column or group named, and
 **Change repository** lets you pick again.
 **Open issue** opens it there, as you, and brings you back to the Project with the issue added and
-given the column's or group's value it was made from.
+given the column's or group's value it was made from. With **Create more** ticked, the form comes back
+instead, its title and description empty and its other choices kept, for the next issue in the same place.
 
 In a filtered view, whatever you add takes the values the filter names, so it shows where you added it:
 under `status:Todo iteration:@current` a new item starts in Todo and the current iteration. Only a
@@ -86,6 +87,13 @@ The same page has GitHub's other workflows, each off until an admin turns it on.
 to the status you choose. **Auto-add sub-issues to project** adds an issue's new sub-issues to the Project, as
 the person who turned it on. Sub-issues it had before then aren't added.
 
+A workflow that sets a status can be narrowed with **For items matching**, a view's filter such as `is:pr`;
+it then moves only the cards that match. **Duplicate**, beside a workflow's switch, makes another of the same kind, listed under it and off
+to start, with its own name, filter and status: an **Item closed** for `is:pr` that sets Shipped, beside the plain one
+that sets Done. When several of a kind are on, each that matches runs, the ones with no filter first, so the
+narrower one's status is the one that stays. A duplicate can be renamed or deleted. GitHub's own can only be
+turned off. A Project has at most 50 workflows.
+
 To have new work arrive by itself, open **Workflows** and, under **Auto-add to project**, choose **Add
 from a repository**. Pick the repository, write a filter such as `is:issue label:bug`, and turn it on.
 Its issues and pull requests that match are added as they open or change. Ones already there are added
@@ -102,12 +110,24 @@ In a table, change a value where you see it: choose a status, or type a number, 
 On a board, drag a card to another column and its status changes with it. Without a mouse, use the card's **⋯** menu, or
 press Space on its title and move it with the arrow keys.
 
+To move several cards at once, choose them, then drag any one of them. They land together, in the order they had,
+and one **Undo** puts them all back.
+
+- With a mouse, hold Ctrl (⌘ on a Mac) and click each card, or Shift and click to choose every card in between.
+- On a touch screen, choose **Select** in a card's **⋯** menu, then tap the others. Hold one to drag them.
+- With the keyboard, press X on each card's title, then Space on one of them and the arrow keys.
+- Without dragging, open the **⋯** menu of any chosen card: it moves or archives all of them, and says how many.
+
+Up to 50 cards move at once, within one swimlane. A card whose column someone else changed stays where it is.
+
 A table also works from the keyboard, like a spreadsheet:
 
 - The arrow keys move from cell to cell. Enter edits a cell and Escape leaves it.
 - Shift with an arrow key, or with a click, chooses several cells down a column.
 - Copy takes a cell's value. Paste sets every chosen cell, up to 50 at once, and several lines fill down from the first.
 - Delete clears the chosen cells.
+- Drag the small square on the chosen cells' corner, the fill handle, up or down the column: the cells it
+  passes over take the chosen values in turn. Ctrl+D (⌘D on a Mac) fills the chosen cells from the first.
 
 **Undo** puts back what each cell held. A cell someone else has changed since you saw it is left as it is.
 
@@ -122,6 +142,10 @@ every item that has it, whatever else it has.
 To change one later, open **Settings** in the Project's **⋯** menu and choose **Edit** beside the field. There you
 rename it, add, color, order and delete its options, set its iterations and the breaks between them, or delete it.
 Before deleting, it says how many items would lose a value.
+
+In a table grouped by an iteration, **Move items to…** on a group's heading moves its items to another
+iteration in one go, such as what's left of a sprint to the next one. **Undo** in the message after puts
+them back. It moves up to 50 at a time, and offers the rest again.
 
 You can add them with [`gh`](../api/gh.md) too:
 
@@ -168,7 +192,7 @@ has the rest:
 | **Group by**         | Split the items into a section for each value, such as one for each person                         |
 | **Sort by**          | Order them by a field, instead of by hand, and **Then by** a second field for those that are equal |
 | **Slice by**         | List a field's values beside the view, and click one to see only its items                         |
-| **Field sum**        | Total a number field for each column or group                                                      |
+| **Field sum**        | Total a number field for each column or group, and show or hide each one's count (**Count**)       |
 | **Export view data** | Download the view as a CSV file, with its filter, sort and columns as they are                     |
 
 The arrow on a group's heading, in a table or on a board's lane, folds it to the heading, which keeps its
@@ -204,7 +228,7 @@ ready for review, or a draft. Closed and merged work is never late, nor a draft 
 ### Insights
 
 **Insights**, in the Project's **⋯** menu, charts its items. It opens on **Burn up**: how many were open and
-how many were finished on each day, over two weeks, a month, three months, the whole time or the days you choose. Give it a filter to
+how many were finished at the end of each day, and today so far, over two weeks, a month, three months, the whole time or the days you choose. Give it a filter to
 follow part of the work. It counts only items you can read, and leaves out archived and deleted ones.
 Counting all of a Project's items, it shows every day exactly. With a filter, a sum, or items you can't read, a
 busy Project's chart may start later than you asked; it says so, and whether it shows every day without them.
@@ -212,8 +236,11 @@ busy Project's chart may start later than you asked; it says so, and whether it 
 For a chart of your own, choose what goes along the bottom. With a field, such as Status or a person, it
 shows the items as they are now: choose how they're grouped, and a column, bar or line chart. With **Time**,
 it shows them day by day as **Burn up** does, over the range you choose. Either counts items or adds up a
-number field, such as an estimate, and takes a filter like a view's. Over time, each item counts for the
-number it has now, on every day. **Save changes** keeps the chart under its name for everyone, with its range
+number field, such as an estimate, and takes a filter like a view's. With a field along the bottom,
+**Measure** can also take the number field's average, minimum or maximum instead of its sum; an item
+without a number is left out of those, and where none has one, the chart draws nothing rather than a 0.
+Past eight groups, the rest are drawn together as Other, measured over their items. Over time, each item counts for the number it has now, on every
+day. **Save changes** keeps the chart under its name for everyone, with its range
 and filter, **Save to new chart** keeps it beside the one you started from, and **New chart** adds another. **Show the data as a table** gives the numbers behind it. Anyone can read a public Project's
 Insights, without signing in.
 

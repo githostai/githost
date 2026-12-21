@@ -53,8 +53,7 @@ A read takes one of three ways, and which one decides whether it still works in 
   any size (`gridInOrder`).
 - **A board in the Project's own order,** with its columns from one single-select or iteration field, reads a page of
   each column down a stored index, `open_values`, at any size (`boardInOrder`). It has a row for each unarchived item and
-  each such field, and a count for each column. Database triggers keep it, so every way of writing an item does, a restore
-  included. A new field's is filled a page at a time, and until then its board reads the copy.
+  each such field, and a count for each column. Database triggers keep it, so every way of writing an item does. A new field's is filled a page at a time, and until then its board reads the copy.
 - **Everything else** (a filter, a sort by a field, groups, sums, charts, auto-archive) works from a copy of the open
   items and their values, kept in the object's memory. It's read whole the first time it's needed after the object wakes, and
   each write keeps it current (`selectLiveItems`).
@@ -129,6 +128,19 @@ reads the Project instead of whoever reads the repository. When text is needed, 
 read is null in REST and an error on the field in GraphQL, never an empty string. A draft's text lives nowhere but its
 Project.
 
+What it does keep follows the issue. The Repo queues each change to the Projects holding it (`project-items/facts`).
+Renaming, recoloring, closing, deleting or restoring a label or milestone changes every issue that carries it, so the
+edit queues one message (`project-items/carried`), which goes through those issues a page at a time and queues each
+as a change of its own. A page ends at `CARRIED_PAGE` issues or `CARRIED_ITEMS` of their items, partway through an
+issue's Projects if need be. So the edit and each page cost the same however many issues carry it and however many
+Projects they're in, and no view reads anything more.
+
+A repository's owner and name change without any of its issues changing, so a Project doesn't rely on its copy. Every
+read asks the directory whose each repository is, and `seen` puts the owner and name from that same row on the item,
+before a view filters or groups, so no view reads anything more. The stored copy follows too, for what reads it with
+nobody asking, such as a workflow's filter: a rename or a transfer queues one `project-items/carried` message, which
+tells every item's Project again a page at a time, and each telling carries the owner's account for the Project to name.
+
 A team's role on an organization's Project lives in the Project (`team_collaborators`, ≤ `MAX_TEAM_COLLABORATORS`),
 where its admin is checked. Membership is the Tenant's: the standing call the Project makes on every request already
 carries the Project's team ids, and the Tenant answers which of them the caller is in (`ReachSql.teamsAmong`, joined
@@ -162,7 +174,8 @@ object's alarm.
 **Auto-close issue** closes an issue when a person sets its Status to the option chosen.
 
 - **It costs no extra call.** Setting a Status already tells the issue's repository, so the same call asks for the
-  close. The table, the panel, a drag, the API and the tools all set values through `patchItem`, and a paste through `setValues`, so all of them close.
+  close. The table, the panel, a drag, the API and the tools all set values through `patchItem`, and a paste or several cards dragged together through `setValues`, so all of them close.
+  `setValues` places the cards too (`after`), in the order given; its Undo is the same write with the last one first.
 - **The repository decides.** The issue closes as the person who set the Status, only if they could press Close there
   themselves. Otherwise the Status still changes and the page says the issue stayed open.
 - **Only a person's write closes an issue,** never another workflow's, so two workflows can't chase each other.
@@ -210,9 +223,12 @@ levels they share are written once. Writes cost far more than reads, so the tree
 (migration 0026) aren't in it: those days are walked from where the log begins, with the same limit and note. A filter,
 a sum, or an item the reader can't read takes the walk, since the totals count every item.
 
+A point is the end of its day in the reader's zone, which the page sends as `zone`, so a day has one count in every range
+(#637); the last point is the range's end, now when that's today. Days are stepped by date (`zone-days.ts`), since 24 hours
+isn't a day where the clocks change.
+
 A custom range is two days in the reader's zone (`customSpan` in `project-insights.ts`). It and Max read every change,
-since they start no earlier than the first item's oldest one: a Project restored with its history has changes from
-before its items' own add. Past `MAX_COPIED_ITEMS` open items nothing is charted, and the page says why.
+since they start no earlier than the first item's oldest one. Past `MAX_COPIED_ITEMS` open items nothing is charted, and the page says why.
 
 ## Saves that are refused or lost
 

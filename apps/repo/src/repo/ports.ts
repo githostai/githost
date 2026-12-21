@@ -30,6 +30,7 @@ import type * as Projects from "../projects/projects.ts";
 import type * as Directory from "./directory-port.ts";
 import type * as Inbox from "./inbox-port.ts";
 import { engineDomain, engineService } from "@githost/engine/client";
+import { REACH_CHANGED_TYPE } from "@githost/engine/contract";
 import type {
   CodeAction,
   CodeGranted,
@@ -134,6 +135,8 @@ function tenantPort(env: Env): Tenant.Port {
             message: error.message,
             limit: error.planLimit,
           };
+        if (error instanceof HttpError && error.type === "org-deleted")
+          return { ok: false, reason: "org-deleted", message: error.message };
         throw error;
       }
     },
@@ -160,6 +163,14 @@ function tenantPort(env: Env): Tenant.Port {
     async settle(tenantId, s) {
       const ref = { tenantId };
       await TenantClient.settle(await tenantAccess(env, ref, "usage"), ref, s);
+    },
+    async countImages(tenantId, body) {
+      const ref = { tenantId };
+      await TenantClient.countImages(
+        await tenantAccess(env, ref, "usage"),
+        ref,
+        body,
+      );
     },
     async deliver(tenantId, body) {
       const ref = { tenantId };
@@ -633,6 +644,13 @@ function engineAnswer<T>(
       message: error ?? `engine: ${action}: ${String(status)}`,
       detail,
     };
+  // The engine won't judge an id by a set that changed: the caller may try again (engine.ts).
+  if (status === 503 && "type" in detail && detail.type === REACH_CHANGED_TYPE)
+    throw new HttpError({
+      status: 503,
+      type: REACH_CHANGED_TYPE,
+      message: error ?? `engine: ${action}: 503`,
+    });
   throw new HttpError({
     status: 502,
     type: "engine",

@@ -21,7 +21,7 @@ import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as EventPermissions from "../../events/event-permissions.ts";
 import * as FeedSql from "./feed-sql.ts";
 import type * as Feed from "./feed.ts";
-import { NO_SIG, REPOS_COUNTED } from "./feed.ts";
+import { MAX_AGENTS, NO_SIG, REPOS_COUNTED } from "./feed.ts";
 
 /** Most rows one page scans for a reader who sees few: a short page and a cursor, never more work. */
 const MAX_SCAN = 1000;
@@ -29,8 +29,6 @@ const MAX_SCAN = 1000;
 const MAX_RANKED = 50;
 /** Rows read per scan step. */
 const STEP = 100;
-/** The most agents one read of the agents page counts: a page of theirs (the web's and MCP's, 50). */
-const MAX_AGENTS = 50;
 
 const contract = (message: string): never => {
   throw new HttpError({ status: 400, type: "contract", message });
@@ -179,7 +177,7 @@ function events(
         "That page of the feed is older than its window; start again from the newest.",
     });
   const as = DirectoryOps.readerOn(context, reader, q.repoId, now);
-  const rank = DirectoryOps.readerRank(as);
+  const rank = DirectoryOps.readerRank(as, q.repoId !== null);
   const granted = DirectoryOps.readerGrants(as, now);
   const lacks = EventPermissions.missing(as);
   const ranks = new Map<number, FeedSql.RepoRank>();
@@ -234,7 +232,7 @@ function tail(
         "Events after that position were pruned from the feed; start again from the newest.",
     });
   const as = DirectoryOps.readerOn(context, reader, q.repoId, now);
-  const rank = DirectoryOps.readerRank(as);
+  const rank = DirectoryOps.readerRank(as, q.repoId !== null);
   const granted = DirectoryOps.readerGrants(as, now);
   const lacks = EventPermissions.missing(as);
   const ranks = new Map<number, FeedSql.RepoRank>();
@@ -278,10 +276,12 @@ function head(context: Tenant.Context): Feed.Head {
  * (≤ MAX_AGENTS; any other account is left out), each with its latest event's and latest push's
  * times at any Tenant (its home's actor_feed, a row each), and how many repositories it holds a
  * grant on, here and at other Tenants, counted to REPOS_COUNTED: a fixed number of rows an agent.
+ * Where its newest session stands only for one whose statuses the caller `reads`.
  */
 function agents(
   context: Tenant.Context,
   ids: readonly number[] | null,
+  reads: (agentId: number) => boolean,
 ): Feed.AgentsAnswer {
   const owner = context.entity.tenantId;
   const rows =
@@ -304,7 +304,9 @@ function agents(
           here +
             ViewsSql.countGrants(context.sql, from, only, REPOS_COUNTED - here),
         ),
-        now: TimelineSql.selectAgentNow(context.sql, a.accountId),
+        now: reads(a.accountId)
+          ? TimelineSql.selectAgentNow(context.sql, a.accountId)
+          : null,
       };
     }),
   };
@@ -359,8 +361,8 @@ async function signature(
     grant:
       reader.grant === null
         ? null
-        : reader.grant.repos === "all"
-          ? "all"
+        : reader.grant.repos === "all" || reader.grant.repos === "roles"
+          ? reader.grant.repos
           : sorted(reader.grant.repos),
     token: reader.tokenRepos === null ? null : sorted(reader.tokenRepos),
     // Which events a narrowed reader is shown; the same for two who lack the same.

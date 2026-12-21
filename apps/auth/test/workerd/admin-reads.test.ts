@@ -1,6 +1,6 @@
 // An administrator's reads on api's S(api, instance-export) acting `for` them, with no seal of theirs: what api
 // sends for the instance's scheduled backup, which holds no credential (api's
-// admin/instance-export.ts). GET /, /rate, /caps, /grant and /plan/usage take it when the id is a site
+// admin/instance-export.ts). GET /, /rate, /caps, /grant, /tree and /plan/usage take it when the id is a site
 // administrator by their own Account's row (isSiteAdminReading), as a person's seal would be; for
 // anyone else it's what a stranger gets; and no write takes it.
 import { describe, expect, it } from "vitest";
@@ -9,7 +9,13 @@ import {
   ACCOUNTS,
   type Account as FixtureAccount,
 } from "../fixtures/fixture.ts";
-import { construct, makeWorld, serviceSeal, stubOf } from "./replay.ts";
+import {
+  construct,
+  makeWorld,
+  principalSeal,
+  serviceSeal,
+  stubOf,
+} from "./replay.ts";
 
 /** `method path` at `at`'s Account, on S(`iss`, `purpose`) acting for `as`. */
 async function asAdminFor(
@@ -37,6 +43,24 @@ async function asAdminFor(
     status: response.status,
     body: text === "" ? null : JSON.parse(text),
   };
+}
+
+/** `method /path` at the agent's Account, on `as`'s own seal. */
+async function atAgent(
+  as: FixtureAccount,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; body: unknown }> {
+  const response = await stubOf("agent").fetch("https://auth" + path, {
+    method,
+    headers: {
+      Authorization: "Bearer " + (await principalSeal(as, "session")),
+      "Content-Type": "application/json",
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: response.status, body: await response.json() };
 }
 
 describe("an administrator's reads on S(api, instance-export)", () => {
@@ -85,6 +109,52 @@ describe("an administrator's reads on S(api, instance-export)", () => {
     expect(
       (await asAdminFor("agent", "stranger", "GET", "/grant")).status,
     ).toBe(403);
+  });
+
+  it("reads who stopped an agent, when and why for an administrator, so a restore keeps the stop; a stranger reads nothing of it", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    expect((await construct("agent")).status).toBe(201);
+    expect((await construct("stranger")).status).toBe(201);
+    const stopped = async (
+      as: FixtureAccount,
+      options: { purpose?: string } = {},
+    ): Promise<unknown> => {
+      const tree = await asAdminFor("agent", as, "GET", "/tree", options);
+      expect(tree.status).toBe(200);
+      return Reflect.get(tree.body as object, "stopped");
+    };
+    // Left out for a stranger, stopped or not, so its absence says nothing.
+    expect(await stopped("stranger")).toBeUndefined();
+    const stop = await atAgent("person", "PUT", "/stop", {
+      why: "it's looping",
+    });
+    expect(stop.status).toBe(200);
+    expect(await stopped("admin")).toEqual({
+      reason: "stopped",
+      at: expect.any(Number) as number,
+      by: "mona",
+      rank: "person",
+      why: "it's looping",
+      stops: [
+        {
+          at: expect.any(Number) as number,
+          by: "mona",
+          top: null,
+          why: "it's looping",
+        },
+      ],
+    });
+    expect(await stopped("stranger")).toBeUndefined();
+    // A claim for any other purpose says only whom it acts for.
+    expect(await stopped("admin", { purpose: "tree" })).toBeUndefined();
+    // A stranger's own seal, and the person's, whose agent it is.
+    const own = async (as: FixtureAccount): Promise<unknown> =>
+      Reflect.get(
+        (await atAgent(as, "GET", "/tree")).body as object,
+        "stopped",
+      );
+    expect(await own("stranger")).toBeUndefined();
+    expect(await own("person")).toMatchObject({ why: "it's looping" });
   });
 
   it("takes no other purpose: S(api, admin) acting for an administrator opens none of the reads", async () => {

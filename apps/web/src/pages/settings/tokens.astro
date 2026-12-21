@@ -227,7 +227,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
   <PageHeader title={agent ? `Tokens for ${agent}` : "Tokens"}>
     <Fragment slot="description">
       {agent !== null ? (
-        <>Fine-grained tokens for git and the API: each reaches only the repositories and permissions you give it, never more than <a href={agentPath(agent)}>{agent}</a> may do.</>
+        <>Tokens for git and the API. Those you make here are fine-grained: each reaches only the repositories and permissions you give it, never more than <a href={agentPath(agent)}>{agent}</a> may do.</>
       ) : agentBrowser ? (
         <>Your tokens for git and the API. A browser a token signed in makes no token, so a leaked one leads to nothing more: make one with your token itself, from the API (<a href="/docs/using/access#personal-access-tokens-pats">how</a>).</>
       ) : mayFull ? (
@@ -507,13 +507,13 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
                           <div><dt>Last used</dt><dd>{t.lastUsedAt ? <Time at={t.lastUsedAt} format="words" /> : "Never"}</dd></div>
                         </dl>
                         {!dead && t.lastUsedAt !== null && t.createdAt !== null && t.lastUsedAt < t.createdAt && <p class="set-row-d">New value not used yet</p>}
-                        {t.instanceExport ? <p class="token-can">Can read this githost's whole export, for a backup, and nothing else</p> : t.fullAccess ? <p class="token-can">{agent !== null ? `Can do everything ${agent} may` : "Can do everything you can, with your organizations and agents too"}</p> : (
+                        {t.instanceExport ? <p class="token-can">Can read this githost's whole export, for a backup, and nothing else</p> : t.fullAccess ? <p class="token-can">{agent !== null ? `Can do everything ${agent} may do` : "Can do everything you can, with your organizations and agents too"}</p> : (
                           <details class="token-can">
                             <summary>{reach(t)}</summary>
                             <dl class="set-facts">
                               {(permitted(t, "write") !== "" || t.agentsOrg !== null) && <div><dt>Can write</dt><dd>{[permitted(t, "write"), t.agentsOrg !== null ? `Agents of ${t.agentsOrg}` : ""].filter((x) => x !== "").join(", ")}</dd></div>}
                               {permitted(t, "read") !== "" && <div><dt>Can read</dt><dd>{permitted(t, "read")}</dd></div>}
-                              <div><dt>Where</dt><dd>{t.repositories === "all" ? "All repositories" : [...t.repositories, ...(t.deleted > 0 ? [t.deleted === 1 ? "a deleted repository" : `${t.deleted} deleted repositories`] : []), ...(t.unread > 0 ? [`and ${t.unread} more`] : [])].join(", ")}</dd></div>
+                              <div><dt>Where</dt><dd>{t.repositories === "all" ? "All repositories" : [...t.repositories, ...(t.closed > 0 ? [t.closed === 1 ? "a repository you can't open" : `${t.closed} repositories you can't open`] : []), ...(t.unread > 0 ? [`and ${t.unread} more`] : [])].join(", ")}</dd></div>
                               {t.refs?.length ? <div><dt>Branches</dt><dd>{t.refs.join(", ")}</dd></div> : null}
                             </dl>
                           </details>

@@ -58,7 +58,7 @@ import {
   readObject,
   type Json,
 } from "../tenant/tenant-parse.ts";
-import type { AgentGrant } from "../tenant/reach/reach.ts";
+import type { ServedGrant } from "../tenant/reach/reach.ts";
 import * as ChainSql from "./chain/chain-sql.ts";
 import * as HandoffOps from "./heir/handoff-ops.ts";
 import * as HeirOps from "./heir/heir-ops.ts";
@@ -279,6 +279,22 @@ function optionalInt(url: URL, name: string): number | null {
   return v === null || v === "" ? null : intParam(url, name, 0);
 }
 
+/** `?live=`: the live generation of the window a take or channel is from (githost#315); undefined when absent. */
+function liveParam(url: URL): number | undefined {
+  return optionalInt(url, "live") ?? undefined;
+}
+
+/** A channel's close code for a window the agent has moved from (githost#315). */
+const MOVED_CODE = 4001;
+
+/** A channel asked of a window the agent has moved from: refused, with nothing handed over. */
+const moved = (): HttpError =>
+  new HttpError({
+    status: 409,
+    type: "moved",
+    message: "the agent went on in another window",
+  });
+
 /** An offset cursor (a page's position), 0 when absent. */
 function offsetCursor(url: URL): number {
   const v = url.searchParams.get("cursor");
@@ -310,7 +326,11 @@ function threadsCursor(
 function asleepOf(body: Json): Inbox.AsleepBody {
   if (!isStr(body.sessionId) || !isInt(body.at))
     return contract("asleep takes {sessionId, at}");
-  return { sessionId: body.sessionId, at: body.at };
+  return {
+    sessionId: body.sessionId,
+    at: body.at,
+    ...(body["again"] === true ? { again: true } : {}),
+  };
 }
 
 function markOf(body: Json): Inbox.MarkBody {
@@ -456,6 +476,37 @@ class InboxDomain extends DurableObject<Env> {
   }
 
   /**
+   * Whether the window a take or channel names by its live generation (githost#315) is the agent's
+   * live one; one that names none (a runner's session, a person's, an older plugin) always is. A newer
+   * window than any before becomes the live one: the older windows' channels close ("moved", which
+   * their takes answer), and what was handed to them and not acknowledged is offered again, so it
+   * reaches the window the agent is in now. A repeat is possible, as a lost acknowledgment's is.
+   */
+  liveWindow(context: Ctx.Context, gen: number | undefined): boolean {
+    if (gen === undefined) return true;
+    const was = context.storage.transactionSync(() =>
+      WakeOps.windowOf(context, gen),
+    );
+    if (was !== "newer") return was === "live";
+    for (const ws of this.ctx.getWebSockets()) {
+      const attached: unknown = ws.deserializeAttachment();
+      const other =
+        typeof attached === "object" && attached !== null
+          ? (Reflect.get(attached, "live") as unknown)
+          : undefined;
+      if (typeof other !== "number" || other >= gen) continue;
+      try {
+        ws.close(MOVED_CODE, "moved");
+      } catch {
+        // already closing
+      }
+    }
+    const handed = Handed.lines(context).map((l) => l.key);
+    if (handed.length > 0) Handed.drop(context, new Set(handed));
+    return true;
+  }
+
+  /**
    * The last open channel closed: if something that may wake the agent waits, it's judged once a next
    * poll has had time to open (WakeOps.stopListening); with nothing waiting, nothing is written. Not
    * one closed because its session went asleep: /asleep judged already.
@@ -582,7 +633,7 @@ class InboxDomain extends DurableObject<Env> {
       isMessage && principal?.stopped !== undefined
         ? stoppedRefusal(principal.login, principal.stopped)
         : undefined;
-    let grant: AgentGrant | null = null;
+    let grant: ServedGrant | null = null;
     try {
       grant = await this.freshGrant(opened);
     } catch (error) {
@@ -714,6 +765,9 @@ class InboxDomain extends DurableObject<Env> {
           });
         if (key === "POST /deliveries/take") {
           const turn = url.searchParams.get("turn") === "1";
+          // A window the agent has moved from takes nothing, and isn't listening (githost#315).
+          if (!this.liveWindow(context, liveParam(url)))
+            return json({ delivery: null, moved: true, ...withheldBy(scope) });
           // A take is a listen, ended at once: what it leaves unacked is judged after the gap, as a
           // channel's close is (nothing waiting, nothing written). One beside a turn starting isn't:
           // the plugin's own take listens.
@@ -743,9 +797,11 @@ class InboxDomain extends DurableObject<Env> {
           await SlotsOps.offer(context, at);
           return noContent();
         }
-        asleepOf(await readObject(request));
+        const { again } = asleepOf(await readObject(request));
         const now = context.ports.now();
-        context.storage.transactionSync(() => WakeOps.asleep(context, now));
+        context.storage.transactionSync(() =>
+          WakeOps.asleep(context, now, again === true),
+        );
         // The session's sockets belonged to it: closed, and the plugin reconnects if it lives.
         for (const ws of this.ctx.getWebSockets())
           try {
@@ -781,7 +837,7 @@ class InboxDomain extends DurableObject<Env> {
    */
   async freshGrant(
     opened: OpenedClaims | undefined,
-  ): Promise<AgentGrant | null> {
+  ): Promise<ServedGrant | null> {
     const context = this.context;
     const c = actingAgent(opened);
     if (context === undefined || opened === undefined || c === undefined)
@@ -1023,6 +1079,13 @@ class InboxDomain extends DurableObject<Env> {
         });
         return noContent();
       }
+      case "POST /answered":
+        ThreadsOps.answered(
+          context,
+          ThreadsOps.answeredOf(await readObject(request)),
+          now,
+        );
+        return noContent();
       case "POST /subjects/read":
         ThreadsOps.readKeys(
           context,
@@ -1089,17 +1152,21 @@ class InboxDomain extends DurableObject<Env> {
         type: "upgrade",
         message: "GET /channel is a WebSocket upgrade",
       });
+    const now = context.ports.now();
+    const live = liveParam(new URL(request.url));
+    if (!this.liveWindow(context, live)) throw moved();
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
     this.ctx.acceptWebSocket(server);
     // The token's scope rides on the socket, so every later offer is within it, and what's
-    // handed out already rides there too, past a hibernation.
+    // handed out already rides there too, past a hibernation. So does its window's generation, so a
+    // later window's closes it.
     server.serializeAttachment({
       scope,
       handed: Handed.toAttach(context),
+      ...(live === undefined ? {} : { live }),
     });
-    const now = context.ports.now();
     context.storage.transactionSync(() => WakeOps.listen(context, now));
     const hello: Inbox.ChannelFrame = {
       kind: "hello",

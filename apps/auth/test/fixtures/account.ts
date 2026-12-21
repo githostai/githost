@@ -141,6 +141,7 @@ const ACCOUNT_FIXTURES = {
       type: "Bot",
       name: "scout",
       ownerId: ACCOUNTS.person,
+      mayStart: true,
       grant: null,
       creatorId: ACCOUNTS.person,
       chain: [ACCOUNTS.person],
@@ -314,7 +315,7 @@ const ACCOUNT_FIXTURES = {
     match: ["type"],
   } satisfies Fixture<PitrTarget, PitrAnswer>,
   anAdministratorOnAFineGrainedTokenCanT: {
-    name: "an administrator on a fine-grained token can't",
+    name: "an administrator on a fine-grained token can't, and is told to sign in",
     method: "PUT",
     route: "/site-admin",
     path: "/site-admin",
@@ -322,7 +323,7 @@ const ACCOUNT_FIXTURES = {
     caller: { kind: "seal", as: "admin", token: "fine-grained" },
     body: { siteAdmin: true },
     status: 403,
-    answer: { type: "forbidden", message: "Not allowed" },
+    answer: { type: "sign-in-required", message: "" },
     match: ["type"],
   } satisfies Fixture<{ readonly siteAdmin: boolean }, Account.Val>,
 };

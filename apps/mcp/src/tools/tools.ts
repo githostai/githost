@@ -44,7 +44,6 @@ import {
   renewAgent,
   retireAgent,
   reassign,
-  adopt,
   setGrant,
   removeFolder,
   startAgent,
@@ -67,8 +66,10 @@ import {
 import { archivedRefs, removeArchived } from "./archived-tools.ts";
 import { commitFiles } from "./commit-tools.ts";
 import { saveWikiPage, wikiPages } from "./wiki-tools.ts";
+import { askForKey } from "./key-tools.ts";
 import { promote } from "./promote-tools.ts";
 import { overlaps } from "./overlap-tool.ts";
+import { proposeProgram } from "./program-tools.ts";
 import { showOpen } from "./view-tools.ts";
 import { unwatch, watch } from "./watch-tools.ts";
 import {
@@ -108,6 +109,7 @@ const AGENT_TOOLS: readonly Tool[] = [
   wikiPages,
   archivedRefs,
   removeArchived,
+  askForKey,
   promote,
   projects,
   projectView,
@@ -167,7 +169,6 @@ const SUPERVISOR_TOOLS: readonly Tool[] = [
   renewAgent,
   retireAgent,
   reassign,
-  adopt,
   transcript,
   budget,
   fund,
@@ -176,7 +177,9 @@ const SUPERVISOR_TOOLS: readonly Tool[] = [
 
 /**
  * What a person's own connection sees: its repositories, then their agents (program#379): how each
- * stands and what it said, talking to it, answering on an issue, and restarting one that stopped.
+ * stands and what it said, talking to it, answering on an issue, restarting one that stopped, and
+ * writing down a program for them to start (program#314). What an app may do is said on the Connect
+ * page (apps/web's connect.astro), in the same change.
  */
 const CONNECTOR_TOOLS: readonly Tool[] = [
   repos,
@@ -193,6 +196,7 @@ const CONNECTOR_TOOLS: readonly Tool[] = [
   personSend,
   receipts,
   restartAgent,
+  proposeProgram,
 ];
 
 /** The views' tool: listed only to a person's connection whose client draws views. */
@@ -245,10 +249,10 @@ interface ToolDescription {
   readonly _meta?: Readonly<Record<string, unknown>>;
 }
 
-function describe(t: Tool): ToolDescription {
-  // A view's tool names its page under both keys (hosts read one or the other); an app-only one
+function describe(t: Tool, views: boolean): ToolDescription {
+  // To a client that draws views, a view's tool names its page under both keys (hosts read one or the other); an app-only one
   // is hidden from the model.
-  const page = t.resource;
+  const page = views ? t.resource : undefined;
   const meta =
     page === undefined
       ? undefined

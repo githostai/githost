@@ -12,16 +12,20 @@
 //!   - port 16634 is gh's gRPC (tunnel_grpc.rs), served right on the channel: nothing listens on
 //!     16634, so the agent's own processes can't reach it;
 //!   - a port `StartRemoteServerAsync` started an sshd on (tunnel_sshd.rs) is bridged to that sshd
-//!     on 127.0.0.1. gh then runs the system `ssh` or `scp` through it, with its own key.
+//!     on 127.0.0.1. gh then runs the system `ssh` or `scp` through it, with its own key;
+//!   - any port the person's own programs listen on (`gh codespace ports forward`), on 127.0.0.1 or
+//!     ::1. gh waits to be told of a port before it connects, so once it has asked (`RefreshPorts`)
+//!     it's told of those listening, and of each that starts to while the tunnel is open: an app
+//!     started after `ports forward` is reached as soon as it's up.
 //!
-//! Any other port is refused. Every sshd this tunnel started stops when the tunnel closes.
+//! githost's own ports are refused (ports.rs says which those are). Every sshd this tunnel started stops when the tunnel closes.
 //!
 //! russh is vendored with one change (vendor/russh/README.githost.md): a handler for global requests it
 //! doesn't know, which `RefreshPorts` is.
 //!
 //! The door's guard has already let the request in. Nothing here prints anything of a session.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -32,7 +36,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
-use crate::machine_door::Door;
+use crate::machine_door::{Door, Use};
 use crate::tunnel_grpc::{CodespaceHost, Host, SshServerHost};
 use crate::tunnel_sshd::Sshd;
 
@@ -44,6 +48,12 @@ pub const SUBPROTOCOL: &str = "tunnel-relay-client";
 const TUNNEL_USER: &str = "tunnel";
 /// sshds one tunnel may have running at once.
 const MAX_SSHD: usize = 4;
+/// How often an open tunnel looks for ports that have started listening.
+const LOOK: std::time::Duration = std::time::Duration::from_secs(1);
+/// How many times gh is told of a listening port, a look apart. gh hands each word of a port to one of
+/// its waiters, whichever port that one waits for, and drops it if none is ready at that instant
+/// (go/tunnels' remoteForwardedPorts), so `ports forward 3000:3000 5173:5173` can miss a single one.
+const TELL: u8 = 4;
 /// A WebSocket message, at most.
 const MAX_MESSAGE: usize = 1 << 20;
 
@@ -91,17 +101,61 @@ struct State {
     env: Vec<(String, String)>,
     ports: Mutex<BTreeSet<u16>>,
     announced: Mutex<BTreeSet<u16>>,
+    /// The person's own ports gh has been told of, and how many times; None until gh asks.
+    told: Mutex<Option<BTreeMap<u16, u8>>>,
     sshds: Mutex<Vec<Sshd>>,
     ssh: OnceLock<russh::server::Handle>,
 }
 
+impl State {
+    /// The person's own ports to tell gh of now; none until it has asked.
+    fn to_tell(&self, listening: &[u16]) -> Vec<u16> {
+        let mut told = self.told.lock().unwrap();
+        let Some(told) = told.as_mut() else {
+            return Vec::new();
+        };
+        // One that stopped is told of afresh when it's back.
+        told.retain(|p, _| listening.contains(p));
+        listening
+            .iter()
+            .copied()
+            .filter(|p| {
+                let n = told.entry(*p).or_insert(0);
+                *n += 1;
+                *n <= TELL
+            })
+            .collect()
+    }
+}
+
+/// The person's own ports listening now, read off the runtime's threads.
+async fn listening() -> Vec<u16> {
+    tokio::task::spawn_blocking(|| crate::ports::list().iter().map(|l| l.port).collect())
+        .await
+        .unwrap_or_default()
+}
+
+/// Tell gh of ports that start listening while the tunnel is open.
+async fn tell_of_new(state: Arc<State>) {
+    loop {
+        tokio::time::sleep(LOOK).await;
+        if state.told.lock().unwrap().is_none() {
+            continue;
+        }
+        let Some(ssh) = state.ssh.get() else { continue };
+        for port in state.to_tell(&listening().await) {
+            let _ = ssh.forward_tcpip("127.0.0.1".into(), u32::from(port)).await;
+        }
+    }
+}
+
 impl Host for State {
     fn activity(&self) {
-        self.door.touch();
+        self.door.note(Use::Sign);
     }
 
     async fn start_ssh(&self, key: String) -> Result<(u16, String), String> {
-        self.door.touch();
+        self.door.note(Use::Sign);
         if self.sshds.lock().unwrap().len() >= MAX_SSHD {
             return Err("this connection has started as many SSH servers as it may".into());
         }
@@ -227,8 +281,12 @@ impl russh::server::Handler for Tunnel {
         if name != "RefreshPorts" {
             return Ok(false);
         }
-        self.state.door.touch();
+        self.state.door.note(Use::Sign);
         self.announce(session)?;
+        self.state.told.lock().unwrap().get_or_insert_default();
+        for port in self.state.to_tell(&listening().await) {
+            session.tcpip_forward("127.0.0.1", u32::from(port), None)?;
+        }
         Ok(true)
     }
 
@@ -242,12 +300,17 @@ impl russh::server::Handler for Tunnel {
         reply: russh::server::ChannelOpenHandle,
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
-        self.state.door.touch();
+        self.state.door.note(Use::Sign);
         let Ok(port) = u16::try_from(port) else {
             reply.reject(ChannelOpenFailure::ConnectFailed).await;
             return Ok(());
         };
-        if !self.state.ports.lock().unwrap().contains(&port) {
+        let served = self.state.ports.lock().unwrap().contains(&port);
+        if !served
+            && tokio::task::spawn_blocking(move || crate::ports::is_githosts(port))
+                .await
+                .unwrap_or(true)
+        {
             reply
                 .reject(ChannelOpenFailure::AdministrativelyProhibited)
                 .await;
@@ -258,8 +321,20 @@ impl russh::server::Handler for Tunnel {
             let _ = self.grpc.send(Ok(GrpcIo(channel.into_stream()))).await;
             return Ok(());
         }
-        let Ok(tcp) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await else {
-            reply.reject(ChannelOpenFailure::ConnectFailed).await;
+        // Some servers listen on ::1 alone (Vite's, where `localhost` is IPv6 first).
+        let tcp = match tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
+            Ok(tcp) => Ok(tcp),
+            Err(_) if !served => tokio::net::TcpStream::connect(("::1", port)).await,
+            Err(e) => Err(e),
+        };
+        let Ok(tcp) = tcp else {
+            if served {
+                reply.reject(ChannelOpenFailure::ConnectFailed).await;
+            } else {
+                // The app is down, perhaps restarting. gh gives up every port it forwards when one
+                // connection is refused, so this one is taken and closed: the browser's to try again.
+                reply.accept().await;
+            }
             return Ok(());
         };
         reply.accept().await;
@@ -269,7 +344,7 @@ impl russh::server::Handler for Tunnel {
             let mut ch = channel.into_stream();
             let mut tcp = tcp;
             let _ = tokio::io::copy_bidirectional(&mut ch, &mut tcp).await;
-            door.touch();
+            door.note(Use::Sign);
         });
         Ok(())
     }
@@ -309,6 +384,7 @@ async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, env: Vec<(String
         env,
         ports: Mutex::new(BTreeSet::from([GRPC_PORT])),
         announced: Mutex::new(BTreeSet::new()),
+        told: Mutex::new(None),
         sshds: Mutex::new(Vec::new()),
         ssh: OnceLock::new(),
     });
@@ -325,7 +401,7 @@ async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, env: Vec<(String
 
     let inbound = async {
         while let Some(Ok(m)) = ws_in.next().await {
-            door.touch();
+            door.note(Use::Sign);
             match m {
                 Message::Binary(b) => {
                     if to_ssh.write_all(&b).await.is_err() {
@@ -368,12 +444,14 @@ async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, env: Vec<(String
             let _ = running.await;
         }
     };
+    let telling = tokio::spawn(tell_of_new(state.clone()));
     let _held = door.hold();
     // Whichever ends first ends the tunnel: the socket, or SSH.
     tokio::select! {
         _ = async { tokio::join!(inbound, outbound) } => {}
         _ = ssh => {}
     }
+    telling.abort();
     let _ = stop_grpc.send(());
     grpc.abort();
     // Every sshd this tunnel started stops, and its files go.

@@ -1,20 +1,31 @@
 // Adding a computer with a code, at the account it will belong to
 // (docs/contributing/runners.md, "Joining a computer"). Whoever may add a computer makes the code and
-// says yes to the computer that answered it, each time signed in to githost themselves: never on a token,
-// nor in a browser a token opened. The person at the computer says yes there. Only then does the computer
-// collect a credential, with the secret it answered with.
+// says yes to the computer that answered it: signed in to githost themselves, or on their own full-access
+// token (docs/api/runners.md), never a fine-grained one, a connector's or an agent's, and never in a browser
+// a token opened. The person at the computer says yes there. Only then does the computer collect a
+// credential, with the secret it answered with.
+//
+// What the three words protect holds on a token too: the page shows them beside the computer's terminal, so
+// a person says yes to the computer they're looking at. A token is shown none (JoinView), so its yes has to
+// bring them from the computer itself, and a wrong one ends the code: a code given away, or guessed at, adds
+// nobody's computer unseen.
 //
 // Who may is asked three times: as the code is made, at the page's yes, and as the computer collects, because
 // that's when the credential is made. A code that doesn't work is one answer, whatever the reason.
 //
 // Interleaving: each op asks who may first, across an await, and then reads and writes the join in one
 // synchronous stretch by one conditional statement, so two that race can't both change it.
+import type * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import { write } from "@githost/directory/d1";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
 import * as Credential from "../credential/credential.ts";
+import * as CredentialClient from "../credential/credential-client.ts";
+import * as TokenRunnersOps from "../credential/token-runners-ops.ts";
 import { sameText } from "../device/device-public.ts";
 import * as Runner from "../runner/runner.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
@@ -58,8 +69,14 @@ function collected(context: Account.Context, row: Join.Row): boolean {
   return runner !== undefined;
 }
 
-const view = (context: Account.Context, row: Join.Row): Join.View =>
-  Join.viewOf(row, collected(context, row));
+/** The token the caller came on, or null for a person signed in themselves. */
+function tokenOf(access: Account.ContextAccess): string | null {
+  const credential = AccountOps.principalOf(access)?.credential;
+  return credential?.kind === "token" ? credential.id : null;
+}
+
+const view = (access: Account.ContextAccess, row: Join.Row): Join.View =>
+  Join.viewOf(row, collected(access.context, row), tokenOf(access) === null);
 
 /** POST /joins: a code for one computer, shown this once. Its hash is kept here, and whose it is in D1. */
 async function make(
@@ -99,7 +116,7 @@ async function make(
       JoinD1.insertQuery({ codeHash, accountId, expiresAt }),
     ]);
     if (kept.length === 1) return { id, code: Join.shownCode(code), expiresAt };
-    JoinSql.refuse(context.sql, { accountId, id }, now);
+    JoinSql.refuse(context.sql, { accountId, id }, null, now);
   }
   throw new HttpError({
     status: 503,
@@ -117,7 +134,7 @@ async function look(
   await RunnerOps.requireRole(access, "owner");
   const row = find(access.context, id, now);
   if (row === undefined) throw noJoin();
-  return view(access.context, row);
+  return view(access, row);
 }
 
 /** POST /joins/:id/add's body: the words the page showed, and who else may start agents there. */
@@ -134,7 +151,12 @@ function parseAdd(body: Readonly<Record<string, unknown>>): {
     throw invalid(
       "others: at most " + String(Join.MAX_OTHERS) + " account ids",
     );
-  return { words: typeof words === "string" ? words : "", others };
+  // As the terminal shows them or the page did: any case, any spacing.
+  const said =
+    typeof words === "string"
+      ? words.trim().toLowerCase().split(/\s+/).join(" ")
+      : "";
+  return { words: said, others };
 }
 
 /**
@@ -152,7 +174,22 @@ async function add(
   const { context } = access;
   const { accountId } = RunnerOps.requireLiveOwner(context);
   RunnerOps.requireRoom(context);
-  if (find(context, id, now)?.words !== yes.words) throw noJoin();
+  const through = tokenOf(access);
+  // Who else may start agents on a computer is a person's to say, signed in (PUT /runners/:id/allowed/:accountId
+  // asks the same): never a token's, so a yes on one names nobody.
+  if (yes.others.length > 0)
+    AccountOps.requireSignedInPerson(
+      access,
+      "Letting someone else start agents on your computer takes you, signed in to githost: do it at Settings → Runners.",
+    );
+  const asked = find(context, id, now);
+  if (asked === undefined) throw noJoin();
+  if (asked.words === null || !sameText(asked.words, yes.words)) {
+    // On a token, nothing showed the words: a wrong one is a guess, and it ends the code.
+    if (through !== null && asked.words !== null && asked.addedAt === null)
+      JoinSql.refuse(context.sql, { accountId, id }, null, now);
+    throw noJoin();
+  }
   const row = JoinSql.add(
     context.sql,
     { accountId, id },
@@ -161,13 +198,14 @@ async function add(
       now,
       runnerId: RunnerOps.newRunnerId(),
       others: [...new Set(yes.others)].filter((other) => other !== by),
+      through,
     },
   );
-  if (row !== undefined) return view(context, row);
+  if (row !== undefined) return view(access, row);
   // Pressed twice: it's as it was said the first time.
   const before = find(context, id, now);
   if (before === undefined || before.addedAt === null) throw noJoin();
-  return view(context, before);
+  return view(access, before);
 }
 
 /** POST /joins/:id/refuse: "Not this computer", or a code no longer wanted. The code is done. */
@@ -179,7 +217,7 @@ async function refuse(
   await RunnerOps.requireRole(access, "owner");
   const { context } = access;
   const { accountId } = context.entity;
-  const row = JoinSql.refuse(context.sql, { accountId, id }, now);
+  const row = JoinSql.refuse(context.sql, { accountId, id }, "page", now);
   if (row === undefined) throw noJoin();
   if (row.answeredAt === null)
     await write(signin(context), [JoinD1.deleteQuery(row.codeHash)]);
@@ -278,7 +316,7 @@ async function said(
   const { context } = access;
   const row = await mine(context, id, params.secret, now);
   if (params.yes) JoinSql.allow(context.sql, row, now);
-  else JoinSql.refuse(context.sql, row, now);
+  else JoinSql.refuse(context.sql, row, "computer", now);
 }
 
 /**
@@ -332,9 +370,30 @@ async function collect(
     // Made as it collected before.
     if (!(error instanceof HttpError) || error.status !== 409) throw error;
   });
+  const end =
+    before.addedThrough === null
+      ? null
+      : await holdFor(
+          access,
+          before.addedThrough,
+          addedBy,
+          runnerId,
+          name,
+          now,
+        );
   const token = Credential.mint("n", entity.accountId);
   const hash = await Credential.hash(token);
-  context.storage.transactionSync(() => {
+  // The computer's adding goes in its owner's audit log, by whoever said yes on the page, through what they
+  // said it on: their token's id, or signed in. One act with the runner's row, so it can't be left out.
+  const actor: Audit.Actor = {
+    by: { kind: "user", id: addedBy, owner: null, chain: [] },
+    through:
+      before.addedThrough === null
+        ? { kind: "signed-in", id: null, session: null }
+        : { kind: "token", id: before.addedThrough, session: null },
+    login: null,
+  };
+  AuditActs.act(context, { actor, now }, () => {
     const { accountId } = RunnerOps.requireLiveOwner(context);
     const row = find(context, id, now);
     if (row === undefined || row.refusedAt !== null) throw noJoin();
@@ -351,7 +410,21 @@ async function collect(
         agentId: null,
         createdBy: addedBy,
         createdAt: now,
+        madeWith: before.addedThrough,
+        endsAt: end?.endsAt ?? null,
       });
+      AuditSql.entry(context.sql, {
+        what: "computer",
+        who: null,
+        on: { kind: "computer", id: runnerId },
+        before: null,
+        after: {
+          kind: "local",
+          createdBy: addedBy,
+          madeWith: before.addedThrough,
+        },
+      });
+      if (end !== null) RunnerOps.queueEnds(context, runnerId, end.endsAt);
       for (const allowedId of Join.othersOf(row))
         RunnerSql.changeAllowed(
           context.sql,
@@ -360,9 +433,9 @@ async function collect(
             allowedId,
             change: "added",
             changedBy: addedBy,
-            // Said by a person signed in themselves: a code's routes refuse a token, and a browser one
-            // opened, before they come here (AccountDomain, requireSignedInPerson).
-            through: "session",
+            // Said by a person signed in themselves, or on their own full-access token: a code's routes
+            // refuse any other, and a browser a token opened, before they come here (AccountDomain).
+            through: before.addedThrough ?? "session",
             at: now,
           },
         );
@@ -382,6 +455,49 @@ async function collect(
     }),
   );
   return { state: "joined", id: runnerId, token };
+}
+
+/**
+ * A yes said with a person's token: their object says whether the token still stands to add this
+ * computer, keeps it there so the token's early end reaches it, and says when the token ends, which the
+ * computer ends by (githost#549; TokenRunnersOps.holdRunner). Here when the computer is the person's own,
+ * else one call. Asked before the computer is made: a revoke before it is no computer, one after finds
+ * it there, and one while this awaits refuses the join, which the write after finds. noJoin when it
+ * doesn't stand.
+ */
+async function holdFor(
+  access: Account.ContextAccess,
+  tokenId: string,
+  addedBy: number,
+  runnerId: string,
+  name: string,
+  now: number,
+): Promise<Credential.TokenRunnerHeld> {
+  const { context } = access;
+  const ownerId = context.entity.accountId;
+  const body = { ownerId, runnerId, name };
+  try {
+    if (addedBy === ownerId)
+      return TokenRunnersOps.holdRunner(context, tokenId, body, now);
+    return await CredentialClient.holdRunner(
+      {
+        AccountDomain: context.env.AccountDomain,
+        token: await signService({
+          keys: context.env.SERVICE_KEYS,
+          purpose: "token-runner",
+          aud: ["auth"],
+          acting: { for: ownerId },
+          rid: access.rid,
+        }),
+      },
+      { accountId: addedBy },
+      tokenId,
+      body,
+    );
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) throw noJoin();
+    throw error;
+  }
 }
 
 /** GET /stands: whether this person's account is in use, for an organization they say they own. */

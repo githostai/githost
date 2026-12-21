@@ -90,6 +90,21 @@ interface AccountCapsEvent extends StreamEventBase {
   readonly repositories: number;
 }
 
+/**
+ * An organization an owner deleted (githost/githost#362), or restored (`deletion` null), at its own
+ * Tenant: while it holds, the Tenant answers nobody but githost's own objects, admits no CI, and
+ * search forgets its repositories. Another Tenant ignores it.
+ */
+interface AccountDeletionEvent extends StreamEventBase {
+  readonly type: "account/deletion";
+  readonly accountId: number;
+  readonly deletion: {
+    readonly at: number;
+    readonly by: number;
+    readonly until: number;
+  } | null;
+}
+
 /** An agent's credentials revoked. Applied as a no-op (a restore gives back what it held), never refused. */
 interface AccountRevokedEvent extends StreamEventBase {
   readonly type: "account/revoked";
@@ -125,6 +140,12 @@ interface AccountGrantEvent extends StreamEventBase {
   readonly grant: Reach.AgentGrant | null | "unreadable";
   /** The agent's stop, while one stands (auth's src/stop/). One off its shape makes the grant unreadable. */
   readonly stopped: Reach.AgentStop | null;
+  /**
+   * On the first grant of an agent a restore made: when its access last ended on the instance it was
+   * backed up from, null if never. Its home keeps that end as it is and infers none from the restore's
+   * empty grant. Absent on every other grant, and on a restore whose backup couldn't say.
+   */
+  readonly restoredEnd?: number | null | undefined;
 }
 
 /**
@@ -230,6 +251,8 @@ interface AccountRunEvent extends StreamEventBase {
   readonly state: Listing.RunState;
   readonly since: number | null;
   readonly session: string | null;
+  /** Since when its running session has been between turns, as Listing.Run's `resting`; null otherwise. */
+  readonly resting: number | null;
   /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */
@@ -324,6 +347,7 @@ type AccountEvent =
   | AccountRenamedEvent
   | AccountProfileEvent
   | AccountDeletedEvent
+  | AccountDeletionEvent
   | AccountPlanEvent
   | AccountCapsEvent
   | AccountRevokedEvent
@@ -536,6 +560,16 @@ interface ReviewPeopleEvent extends StreamEventBase {
 /** The most mentioned, and the most commenters, one review/people says. */
 const MAX_PEOPLE = 50;
 
+/**
+ * How a repository's issues stand among their dependencies, where another issue's change moved them:
+ * those a closed or reopened issue blocks or is blocked by. At most Reviews.MAX_BLOCKS an event.
+ */
+interface ReviewBlocksEvent extends StreamEventBase {
+  readonly type: "review/blocks";
+  readonly repoId: number;
+  readonly issues: readonly Reviews.Blocks[];
+}
+
 interface ReviewRemovedEvent extends StreamEventBase {
   readonly type: "review/removed";
   readonly repoId: number;
@@ -558,6 +592,7 @@ type RepoEvent =
   | FeedRewordedEvent
   | ReviewUpsertEvent
   | ReviewPeopleEvent
+  | ReviewBlocksEvent
   | ReviewRemovedEvent
   | WikiPageEvent
   | WikiPageRemovedEvent;
@@ -622,6 +657,7 @@ export type {
   AccountRenamedEvent,
   AccountProfileEvent,
   AccountDeletedEvent,
+  AccountDeletionEvent,
   AccountPlanEvent,
   AccountRevokedEvent,
   AccountRetiredEvent,

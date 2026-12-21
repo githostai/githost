@@ -59,6 +59,7 @@ import * as MachineOps from "./machine-ops.ts";
 import * as DiskOps from "./disk/disk-ops.ts";
 import * as LinkActor from "./link/link-actor.ts";
 import * as ToldActor from "./link/told-actor.ts";
+import * as SaidActor from "./said/said-actor.ts";
 import * as LinkOps from "./link/link-ops.ts";
 import * as OutboxActor from "./outbox/outbox-actor.ts";
 import * as OutboxSql from "./outbox/outbox-sql.ts";
@@ -95,7 +96,8 @@ type RunnerQueueMessage =
   | MachineOps.Message
   | UnansweredActor.Message
   | LinkActor.Message
-  | ToldActor.Message;
+  | ToldActor.Message
+  | SaidActor.Message;
 
 async function receive(
   access: Queue.ReceiveAccess<Ctx.Context>,
@@ -117,9 +119,12 @@ async function receive(
     case "jobs/unanswered":
       return UnansweredActor.receive(access, message);
     case "link/lost":
+    case "link/back":
       return LinkActor.receive(access, message);
     case "link/told":
       return ToldActor.receive(access, message);
+    case "said/tell":
+      return SaidActor.receive(access, message);
     default:
       return Queue.unknownMessage(message);
   }
@@ -135,6 +140,7 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
   ...UnansweredActor.policies,
   ...LinkActor.policies,
   ...ToldActor.policies,
+  ...SaidActor.policies,
 };
 
 /** `size` raised to `least`, when either is said. */
@@ -247,6 +253,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       sql: this.ctx.storage.sql,
       entity,
       heard: undefined,
+      reconciled: undefined,
       startedAt: Date.now(),
       activeStream: undefined,
       ports: this.ports,
@@ -275,16 +282,23 @@ class RunnerQueueDomain extends DurableObject<Env> {
         ? Parse.parseEnqueue(await readObject(request))
         : undefined;
     if (enqueued !== undefined) this.constructContainer(opened, enqueued);
-    if (this.initContext() === undefined) return notFound();
+    const first = this.initContext();
+    if (first === undefined) return notFound();
     const kind = opened?.claims.kind;
+    // An owner's check waits on another Domain, and the row may have moved meanwhile: read again
+    // after it. A runner's and a service's are checked here and now, on the row just read.
+    let context = first;
     if (kind === "runner") this.requireRunner(opened, key !== "GET /");
     else if (!isService(opened)) {
-      const row = this.context?.entity;
-      if (row === undefined) return notFound();
-      await this.requireOwner(opened, row.ownerId, row.ownerType);
+      await this.requireOwner(
+        opened,
+        first.entity.ownerId,
+        first.entity.ownerType,
+      );
+      const again = this.initContext();
+      if (again === undefined) return notFound();
+      context = again;
     }
-    const context = this.initContext();
-    if (context === undefined) return notFound();
     const now = Date.now();
     const storage = context.storage;
     switch (key) {

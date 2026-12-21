@@ -106,6 +106,17 @@ interface SettleBody {
   readonly gone?: true | undefined;
 }
 
+/**
+ * The images the payer or its agents have in the comments of someone else's public repository: their
+ * total now, so a repeat is a no-op. 0 once they're deleted or the repository is purged.
+ */
+interface ImagesBody {
+  readonly repoId: number;
+  readonly bytes: number;
+  /** The upload's reservation this counts, released with it. */
+  readonly reservationId?: string | undefined;
+}
+
 /** May a new CI dispatch start? A running one is never stopped. 403 `over-limit` refuses. */
 interface CiAdmitBody {
   readonly repoId: number;
@@ -140,6 +151,23 @@ interface Counters {
   readonly engineSeconds: number;
 }
 
+/**
+ * `GET /usage/deletion`: what deleting an organization stops, for its owners' confirmation
+ * (githost/githost#362). Every number is exact.
+ */
+interface DeletionFacts {
+  readonly repositories: number;
+  /** Its live agents, and those with a session open. */
+  readonly agents: number;
+  readonly working: number;
+  /** Those stopping now, their work being pushed. */
+  readonly stopping: number;
+  /** Its agents' budget not yet spent, micro-dollars. */
+  readonly budgetLeft: number;
+  /** A paid plan's name for people, which deleting ends; null on a free plan or none. */
+  readonly paidPlan: string | null;
+}
+
 interface UsageAnswer {
   readonly limits: Limits;
   readonly usage: Counters;
@@ -154,9 +182,11 @@ export type {
   MakingAgent,
   ReserveAnswer,
   SettleBody,
+  ImagesBody,
   CiAdmitBody,
   CiAdmitAnswer,
   CiChargeBody,
+  DeletionFacts,
   EngineBody,
   Counters,
   UsageAnswer,

@@ -21,6 +21,7 @@ const runner = (id: string, name: string, online: boolean): WhereRunner => ({
   capacity: 2,
   online,
   conditions: [],
+  claudeSignedIn: null,
 });
 const studio = runner("r1", "studio", false);
 const laptop = runner("r2", "laptop", true);
@@ -43,21 +44,41 @@ const offered = (
   });
 
 void describe("what a form offers", () => {
-  void it("says of a computer whose agents run without Claude Code's sandbox what that means, before anyone starts one there", () => {
+  void it("says which computers are standing by, and that an offline one starts it later", () => {
+    const by = offered([laptop], kept).find((c) => c.value === "r2");
+    assert.match(by?.detail ?? "", /Standing by, up to \d+ at once\./);
+    const off = offered([{ ...laptop, online: false }], kept).find(
+      (c) => c.value === "r2",
+    );
+    assert.match(off?.detail ?? "", /^Offline/);
+    assert.doesNotMatch(off?.detail ?? "", /Standing by/);
+  });
+  void it("says that a computer's agents run without Claude Code's sandbox, before anyone starts one there", () => {
     const bare: WhereRunner = {
       ...laptop,
       conditions: [
-        "Agents here run without Claude Code's sandbox, which can't start on this computer, so they can change any file the person who joined it can, and reach any host. They said yes to that when it joined.",
+        "Agents here run without Claude Code's sandbox, which can't start on this computer.",
       ],
     };
     const line = offered([bare], kept).find((c) => c.value === "r2");
     assert.match(
       line?.detail ?? "",
-      /Without Claude Code's sandbox.*change any file the person who joined it can/,
+      /Without Claude Code's sandbox, which can't start there\.$/,
     );
     assert.doesNotMatch(
       offered([laptop], kept).find((c) => c.value === "r2")?.detail ?? "",
       /sandbox/,
+    );
+  });
+  void it("never says Claude Code is signed in on a connected computer where no sign-in was found", () => {
+    const out: WhereRunner = { ...laptop, claudeSignedIn: false };
+    const line =
+      offered([out], kept).find((c) => c.value === "r2")?.detail ?? "";
+    assert.match(line, /couldn't find a Claude Code sign-in there/);
+    assert.doesNotMatch(line, /With the Claude Code signed in there/);
+    assert.match(
+      offered([laptop], kept).find((c) => c.value === "r2")?.detail ?? "",
+      /With the Claude Code signed in there/,
     );
   });
   void it("is any of several, githost, the one and then the other, then each computer, one that's on first", () => {

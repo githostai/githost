@@ -119,7 +119,7 @@ async function program(
   );
 }
 
-/** The principal a seal from auth names. */
+/** The principal a seal from auth names, a stopped one's too. */
 async function principalIn(bearer: string): Promise<Principal> {
   const opened = await getAuthClaims(
     new Request("https://auth/", {
@@ -131,6 +131,7 @@ async function principalIn(bearer: string): Promise<Principal> {
         env.SERVICE_PUBLIC_KEYS,
       ),
       self: "auth",
+      whileStopped: () => true,
     },
   );
   if (opened?.claims.kind !== "agent") throw new Error("not an agent's seal");
@@ -1621,17 +1622,111 @@ describe("starting", () => {
     expect((await jobs()).slice(before)).toEqual([]);
   });
 
+  /** As if the agent's stopping session had begun to stop `ms` earlier. */
+  const stoppedEarlier = async (id: string, ms: number): Promise<void> => {
+    await inAccount(AGENT, (c) => {
+      c.sql
+        .exec(
+          "UPDATE Session SET since = since - ?, stopsBy = stopsBy - ? WHERE accountId = ? AND id = ? RETURNING id",
+          ms,
+          ms,
+          AGENT,
+          id,
+        )
+        .toArray();
+    });
+  };
+
+  it("a computer that's back within the day gets the token to push its old session's work with, and it stands", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    expect((await start({})).status).toBe(202);
+    const asked = async (): Promise<unknown> =>
+      (
+        await call(
+          AGENT,
+          await runnerSeal("r1", "person"),
+          "GET",
+          "/session/token?session=" + lost,
+          null,
+        )
+      ).body;
+    const verified = (token: string): Promise<{ status: number }> =>
+      call(AGENT, token, "POST", "/verify", {
+        aud: ["auth"],
+        rid: "test",
+        meter: null,
+      });
+    // Past the hour an ordinary stop has, and still waiting.
+    await stoppedEarlier(lost, 23 * 3600_000);
+    await inAccount(AGENT, (c) => SessionOps.tellStop(c, { session: lost }));
+    const held = text(await asked(), "token");
+    expect((await verified(held)).status).toBe(200);
+    await stoppedEarlier(lost, 3600_000);
+    expect(await asked()).toEqual({ refused: "ended" });
+    expect((await verified(held)).status).toBe(401);
+  });
+
+  it("stopping the agent leaves the session it left on a gone computer its day: a stop isn't a revoke", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    expect((await start({})).status).toBe(202);
+    const kept = (): Promise<number | null | undefined> =>
+      inAccount(
+        AGENT,
+        (c) =>
+          SessionSql.select(c.sql, { accountId: AGENT, id: lost })?.stopsBy,
+      );
+    const before = await kept();
+    expect(before).toBeGreaterThan(Date.now() + 23 * 3600_000);
+    const person = await seal("person");
+    expect(
+      (await call(AGENT, person, "PUT", "/stop", { why: "enough" })).status,
+    ).toBeLessThan(300);
+    expect(await kept()).toBe(before);
+    await stoppedEarlier(lost, 2 * 3600_000);
+    expect(
+      (
+        await call(
+          AGENT,
+          await runnerSeal("r1", "person"),
+          "GET",
+          "/session/token?session=" + lost,
+          null,
+        )
+      ).body,
+    ).toHaveProperty("token");
+  });
+
+  it("a session that came back from a computer going offline has only the hour once it's stopped", async () => {
+    await world();
+    const id = await lostOnLaptop();
+    await move(moveOf(id, 3, "running"));
+    const seal = await runnerSeal("r1", "person");
+    await inAccount(AGENT, (c) => {
+      SessionSql.move(
+        c.sql,
+        { accountId: AGENT, id },
+        "stopping",
+        Date.now() - Session.LAST_HOUR_MS,
+        {},
+      );
+    });
+    expect(
+      (await call(AGENT, seal, "GET", "/session/token?session=" + id, null))
+        .body,
+    ).toEqual({ refused: "ended" });
+  });
+
   it("a session left on a computer that's gone ends a day on, with its token, if the computer hasn't come back", async () => {
     await world();
     const lost = await lostOnLaptop();
     await laptopGone(true);
     expect((await start({})).status).toBe(202);
-    await inAccount(AGENT, async (c) => {
-      await SessionOps.tellStop(c, {
-        session: lost,
-        endsAt: Date.now() - 1,
-      });
-    });
+    await stoppedEarlier(lost, 24 * 3600_000);
+    await inAccount(AGENT, (c) => SessionOps.tellStop(c, { session: lost }));
     const old = await inAccount(AGENT, (c) =>
       SessionSql.select(c.sql, { accountId: AGENT, id: lost }),
     );
@@ -2510,17 +2605,18 @@ describe("a stopped agent", () => {
     expect(stop.status).toBe(200);
     const by = { by: "mona", at: anyNumber };
     expect(stop.body).toEqual({
-      stopped: { ...by, why: "" },
+      stopped: { ...by, why: "", top: null },
       session: { id, state: "stopping" },
     });
     expect(await sealedStop(own)).toEqual(by);
     // Its home is told why too, for its owner's listing.
-    expect(await toldHome()).toEqual({ ...by, why: "" });
+    expect(await toldHome()).toEqual({ ...by, why: "", top: null });
     expect(await stoppedIn()).toEqual({
       reason: "stopped",
       ...by,
       rank: "person",
       why: "",
+      stops: [{ ...by, why: "", top: null }],
     });
     const held = text(
       (
@@ -2578,14 +2674,14 @@ describe("a stopped agent", () => {
     expect(await jobs()).toEqual([]);
     expect(await sealedStop(own)).toEqual(first);
     await inAccount(AGENT, (c) => {
-      const before = StopOps.markOf(c);
+      const before = StopOps.marksOf(c);
       const admin: Stop.Standing = {
         id: ACCOUNTS.admin,
         login: "hubot",
         rank: "owner",
       };
       acted(c, () => StopOps.putStop(c, admin, "", Date.now() + 1));
-      expect(() => StopOps.requireSameStop(c, before)).toThrow(
+      expect(() => StopOps.requireSameStops(c, before)).toThrow(
         /hubot stopped it while it was starting/,
       );
     });
@@ -2971,6 +3067,7 @@ describe("goal and role", () => {
           type: "Bot",
           name: "maker",
           ownerId: ACCOUNTS.person,
+          mayStart: true,
           grant: {
             scopes: { contents: "read" },
             repos: "all",
@@ -3971,6 +4068,106 @@ describe("a wake its runner refused", () => {
     expect(await newest()).toMatchObject({ wakeRefused: null });
   });
 
+  it("is over once it's refused, as before or not: nothing says it was woken (#556)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const why = "failed: githost couldn't run it: no containers run here";
+    const wake = async (): Promise<void> => {
+      const res = await call(
+        AGENT,
+        await seal("person"),
+        "POST",
+        "/session/wake",
+        null,
+      );
+      expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+    };
+    // Asked, and on its way: whoever woke it is said, which the page reads as Waking.
+    await wake();
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      wokenBy: ACCOUNTS.person,
+      wokenAt: expect.any(Number) as unknown,
+    });
+    await move(moveOf(id, 3, "asleep", { why }));
+    const refused = {
+      state: "asleep",
+      wakeRefused: why,
+      wokenBy: null,
+      wokenAt: null,
+    };
+    expect(await newest()).toMatchObject(refused);
+    // Asked again, and refused the same.
+    await wake();
+    expect(await newest()).toMatchObject({ wokenBy: ACCOUNTS.person });
+    await move(moveOf(id, 4, "asleep", { why }));
+    expect(await newest()).toMatchObject(refused);
+  });
+
+  it("is over though its refusal came back before the queue had answered (#556)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const why =
+      "failed: githost couldn't run it: Anthropic refused this agent's Claude key";
+    await inAccount(AGENT, async (c) => {
+      const real = c.env.RunnerQueueDomain;
+      const caller = {
+        kind: "claims",
+        opened: await open(await seal("person")),
+      } as const;
+      const queue = {
+        kind: "claims",
+        opened: await open(
+          await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+        ),
+      } as const;
+      const refusing = new Proxy(real, {
+        get(target, prop): unknown {
+          if (prop !== "getByName") {
+            const value: unknown = Reflect.get(target, prop);
+            return value;
+          }
+          return (name: string) => {
+            const stub = target.getByName(name);
+            return new Proxy(stub, {
+              get(_, key): unknown {
+                if (key !== "fetch") {
+                  const value: unknown = Reflect.get(stub, key);
+                  return value;
+                }
+                return async () => {
+                  await SessionOps.sessionMoved(
+                    { context: c, caller: queue, rid: "test" },
+                    moveOf(id, 3, "asleep", { why }),
+                    Date.now(),
+                  );
+                  return Response.json({ job: {} });
+                };
+              },
+            });
+          };
+        },
+      });
+      await SessionOps.wakeSession(
+        {
+          context: { ...c, env: { ...c.env, RunnerQueueDomain: refusing } },
+          caller,
+          rid: "test",
+        },
+        Date.now(),
+      );
+    });
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      wakeRefused: why,
+      wokenBy: null,
+    });
+  });
+
   it("tells the Inbox the session sleeps, which keeps the backoff of wakes it said (#464)", async () => {
     await world();
     const id = await started();
@@ -4085,6 +4282,57 @@ describe("removing a folder from an agent's home", () => {
           .map((m) => JSON.stringify(m.body))
           .filter((b) => b.includes("Removed program/.git")),
       ).toEqual([expect.stringContaining(words)]);
+  });
+});
+
+describe("a computer that went offline with the agent on it, back", () => {
+  it("turns its maker's line to back online, linking to the computer's page, whoever owns the computer (githost#229)", async () => {
+    await world();
+    const back = async (ownerId: number, agentId = AGENT) =>
+      await call(
+        AGENT,
+        await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+        "POST",
+        "/session/back",
+        {
+          kind: "runner/back",
+          agentId,
+          runner: "r1",
+          ownerId,
+          name: "studio",
+          leftAt: 10,
+          at: 20,
+        },
+      );
+    const told = async () =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter((m) => m.path === "/deliver")
+        .map((m) => m.body)
+        .filter((b) => JSON.stringify(b).includes("is back online"));
+    // An organization's computer: its maker hears though they aren't asked as its owner.
+    expect((await back(ACCOUNTS.org)).status).toBe(204);
+    expect(await told()).toMatchObject([
+      {
+        event: "runner-back:r1:20",
+        settled: true,
+        reason: "account",
+        subject: {
+          type: "AccountNotice",
+          id: "runner-lost:r1:10",
+          title: "studio is back online",
+          url: expect.stringMatching(
+            /^\/orgs\/[^/]+\/settings\/runners\/r1$/,
+          ) as unknown,
+        },
+      },
+    ]);
+    // Their own computer: its page is theirs.
+    expect((await back(ACCOUNTS.person)).status).toBe(204);
+    expect((await told()).at(-1)).toMatchObject({
+      subject: { url: "/settings/runners/r1" },
+    });
+    // Another agent's word isn't this one's.
+    expect((await back(ACCOUNTS.person, ACCOUNTS.person)).status).toBe(422);
   });
 });
 
@@ -6419,7 +6667,7 @@ describe("a session's token", () => {
     expect((await verify()).status).toBe(401);
   });
 
-  it("from the suspension, only reads, reports its usage and saves its work; one verified just before is stale", async () => {
+  it("from the suspension, only reports its usage and saves its work; one verified just before is stale", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
@@ -6453,12 +6701,9 @@ describe("a session's token", () => {
       at: anyNumber,
       by: "mona",
     });
-    // Reading is as before.
-    expect((await call(AGENT, after, "GET", "/session", null)).status).toBe(
-      200,
-    );
-    // Making, starting and retiring agents, and its own tokens, aren't.
+    // Reading, making, starting and retiring agents, and its own tokens, aren't.
     for (const [method, path] of [
+      ["GET", "/session"],
       ["POST", "/agents"],
       ["POST", "/session"],
       ["POST", "/session/wake"],
@@ -6469,9 +6714,15 @@ describe("a session's token", () => {
       ["PATCH", "/"],
     ] as const)
       expect(
-        await call(AGENT, after, method, path, {}),
+        await call(AGENT, after, method, path, method === "GET" ? null : {}),
         method + " " + path,
       ).toMatchObject({ status: 403, body: { type: "agent-stopped" } });
+    // It may still say who stopped it.
+    const tree = await call(AGENT, after, "GET", "/tree", null);
+    expect(tree).toMatchObject({
+      status: 200,
+      body: { stopped: { by: "mona" } },
+    });
     // What it spent before it heard the stop still counts.
     expect(
       (await call(AGENT, after, "POST", "/session/usage", {})).status,
@@ -6621,6 +6872,100 @@ describe("the owner's list", () => {
     await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
     return (await runsTold()).at(-1);
   };
+
+  it("is told a running agent is between turns once that has lasted, and at once that it's in a turn again", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+    let n = 0;
+    const report = async (state: "working" | "idle"): Promise<void> => {
+      n += 1;
+      const answer = await call(
+        AGENT,
+        await seal("agent"),
+        "POST",
+        "/session/usage",
+        {
+          session: id,
+          turns: [{ turn: "t" + String(n), state, at: Date.now(), usage: [] }],
+        },
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    };
+    /** When the session's rest began, as the session keeps it. */
+    const restSince = async (): Promise<number> =>
+      (
+        await inAccount(AGENT, (c) =>
+          SessionSql.select(c.sql, { accountId: AGENT, id }),
+        )
+      )?.doing?.activitySince ?? 0;
+    /** When each rest check waiting falls due. */
+    const checks = (): Promise<number[]> =>
+      inAccount(AGENT, (c) =>
+        c.sql
+          .exec<{ scheduled: number }>(
+            "SELECT scheduled FROM actor_queue WHERE type = 'session/resting' ORDER BY scheduled",
+          )
+          .toArray()
+          .map((r) => r.scheduled),
+      );
+    /** The check, run as if at `at`. */
+    const check = (at: number): Promise<void> =>
+      inAccount(AGENT, (c) => {
+        SessionOps.tellResting(c, { session: id }, at);
+      });
+    const told = async (): Promise<number> => {
+      await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
+      return (await runsTold()).length;
+    };
+    const R = Session.RESTING_TOLD_MS;
+
+    // In a turn: nothing to check.
+    await report("working");
+    expect(await checks()).toEqual([]);
+    // Its turn ends: one check waits for most of a minute later, and nobody is told yet.
+    await report("idle");
+    const first = await restSince();
+    expect(await checks()).toEqual([first + R]);
+    const before = await told();
+    // Run early, it tells nothing and waits on for when the rest will have lasted.
+    await check(first + 1_000);
+    expect(await told()).toBe(before);
+    expect(await checks()).toEqual([first + R]);
+    // Still between turns when it falls due: its home is told, since the turn's end, once.
+    await check(first + R);
+    expect(await lastRun()).toMatchObject({
+      state: "running",
+      session: id,
+      resting: first,
+    });
+    await check(first + R);
+    expect(await told()).toBe(before + 1);
+    // The next turn starts: its home is told at once.
+    await report("working");
+    expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+    expect(await told()).toBe(before + 2);
+    // Short turns, one after another: still one check waiting, and run in a turn it tells nothing.
+    await report("idle");
+    await report("working");
+    await report("idle");
+    await report("working");
+    expect(await checks()).toHaveLength(1);
+    await check(Date.now() + R);
+    expect(await told()).toBe(before + 2);
+    // A turn's end told, then its session goes to sleep: the home hears asleep, and between turns no more.
+    await report("idle");
+    const third = await restSince();
+    await check(third + R);
+    expect(await lastRun()).toMatchObject({ resting: third });
+    await move(moveOf(id, 2, "asleep"));
+    expect(await lastRun()).toMatchObject({ state: "asleep", resting: null });
+    // Woken, its old turn's end isn't this session's rest.
+    await move(moveOf(id, 3, "running"));
+    await check(Date.now() + R);
+    expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+  });
 
   it("says what stopped the agent that nobody chose, and what would put it right, as that changes", async () => {
     await world();
@@ -7649,7 +7994,7 @@ describe("each route's calls, within its row", () => {
       expect(calls, key).toEqual(expected);
       // Not made here: the directory's (D1), an agent with no budget of its own asking its chain
       // again for the budget above (at most 7, counted in spend.test.ts), and an agent recasting
-      // reading its own grant (1, #236): a deputy agent's worst is its check (2), that, and the guide's.
+      // reading its own grant (1, #236): its check, that, and the guide's.
       // Nor one that runs on githost when its computer is off or full, asking that computer's queue and
       // its owner for the container (2, place.test.ts).
       const d1 =
@@ -7844,6 +8189,75 @@ describe("an agent's machine (program#394)", () => {
       type: "machine-login-person-only",
     });
     expect((await open("person")).status).toBe(204);
+  });
+
+  it("says what listens in it on a `ports` token, to someone the machine rule lets in now", async () => {
+    await world();
+    const id = await started();
+    const ask = async (
+      by: number,
+      ports?: boolean,
+    ): Promise<{ status: number; body: unknown }> => {
+      const { token } = await mintTunnelToken(
+        env.SERVICE_KEYS,
+        { purpose: "ports", agentId: AGENT, by },
+        Date.now(),
+      );
+      const res = await stubOf("agent").fetch("https://auth/codespace/tunnel", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await serviceSeal("api", "tunnel", { anonymous: true })),
+        },
+        body: JSON.stringify({ token, ports }),
+      });
+      return { status: res.status, body: await res.json() };
+    };
+    // Not up yet: nothing listens there, and nothing is asked of it.
+    expect(await ask(ACCOUNTS.person, true)).toEqual({
+      status: 200,
+      body: { agentId: AGENT, by: ACCOUNTS.person, ports: [] },
+    });
+    await move(moveOf(id, 1, "running"));
+    expect((await ask(ACCOUNTS.person)).body).toMatchObject({ ports: null });
+    expect((await ask(ACCOUNTS.person, true)).body).toMatchObject({
+      ports: [
+        { port: 5173, program: "node", since: 1_700_000_000_000 },
+        { port: 5432, program: null, since: null },
+      ],
+    });
+    // Someone who may not open it, whatever their token says, is told nothing.
+    expect((await ask(ACCOUNTS.stranger, true)).status).toBe(404);
+    expect((await ask(ACCOUNTS.admin, true)).status).toBe(404);
+    const asked = (await sentTo(env.RunnerQueueDomain, "rr1")).filter(
+      (s) => s.path === "/machine/ports",
+    );
+    expect(asked.map((s) => s.by)).toEqual([String(ACCOUNTS.person)]);
+    // Reading them is no visit to record.
+    expect(
+      await inAccount(AGENT, (c) =>
+        AuditSql.selectAfter(c.sql, 0, 50).filter(
+          (r) => r.entry.what === "machine",
+        ),
+      ),
+    ).toEqual([]);
+    // Unanswered isn't "none": it says so, and a refusal of its door's own is passed on.
+    const refuse = async (status: number): Promise<void> => {
+      await runInDurableObject(
+        env.RunnerQueueDomain.getByName("rr1"),
+        async (_i, state) => {
+          await state.storage.put("portsRefuse", status);
+        },
+      );
+    };
+    await refuse(503);
+    expect((await ask(ACCOUNTS.person, true)).status).toBe(502);
+    await refuse(403);
+    expect(await ask(ACCOUNTS.person, true)).toMatchObject({
+      status: 403,
+      body: { type: "status-403" },
+    });
   });
 
   it("carries gh's tunnel on its connect token alone, for the person it names, as that person", async () => {

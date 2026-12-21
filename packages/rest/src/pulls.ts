@@ -105,9 +105,12 @@ export interface PullCreateBody {
   readonly body?: unknown;
   readonly draft?: unknown;
   readonly maintainer_can_modify?: unknown;
-  /** GitHub's `head_repo`: the fork holding the head, `owner/name`, when its name isn't the base's. */
+  /** GitHub's `head_repo`: the name of the fork holding the head, or `owner/name`, when its name isn't the base's. */
   readonly head_repo?: unknown;
 }
+
+/** A repository's name, with its owner before it or not. */
+const HEAD_REPO = /^(?:[^/]+\/)?[^/]+$/;
 
 /**
  * Where a head is, as GitHub names it: `branch` or `owner:branch` in the repository itself, or
@@ -119,20 +122,30 @@ function headOf(
   headRepo: unknown,
   base: DirectoryRepo,
 ): { readonly ref: string; readonly owner?: string; readonly repo?: string } {
-  if (headRepo !== undefined && typeof headRepo !== "string")
-    throw invalid("head_repo must be owner/name");
+  if (
+    headRepo !== undefined &&
+    (typeof headRepo !== "string" || !HEAD_REPO.test(headRepo))
+  )
+    throw invalid("head_repo must be a repository's name, or owner/name");
   const colon = head.indexOf(":");
   const ref = colon < 0 ? head : head.slice(colon + 1);
   if (ref === "") throw invalid("head is required");
   if (headRepo !== undefined) {
     const slash = headRepo.indexOf("/");
-    if (slash <= 0 || slash === headRepo.length - 1)
-      throw invalid("head_repo must be owner/name");
-    return {
-      ref,
-      owner: headRepo.slice(0, slash),
-      repo: headRepo.slice(slash + 1),
-    };
+    if (slash > 0)
+      return {
+        ref,
+        owner: headRepo.slice(0, slash),
+        repo: headRepo.slice(slash + 1),
+      };
+    // GitHub's own form is the name alone: whoever `owner:branch` names has it.
+    const owner = colon > 0 ? head.slice(0, colon) : base.owner;
+    if (
+      owner.toLowerCase() === base.owner.toLowerCase() &&
+      headRepo.toLowerCase() === base.name.toLowerCase()
+    )
+      return { ref };
+    return { ref, owner, repo: headRepo };
   }
   if (colon < 0) return { ref };
   const owner = head.slice(0, colon);
@@ -257,11 +270,13 @@ export async function openStoredPull(
   return { d, stored };
 }
 
-/** What pulls' shapes name besides themselves: people and forks, and which repositories read private. */
+/** What pulls' shapes name besides themselves: people and forks, and which repositories the caller reads. */
 interface PullsSeen {
   readonly names: Names;
   /** Whether a repository reads as private to the caller: anything not public, or not readable. */
   readonly private: (repoId: number) => boolean;
+  /** Whether the caller reads a repository at all, as far as its owner answered. */
+  readonly reads: (repoId: number) => boolean;
   /** The requested teams the caller may see, by team id. */
   readonly teams: ReadonlyMap<number, Team>;
 }
@@ -334,7 +349,13 @@ async function seenOf(
       f.repo.visibility === "public" ? [f.repo.repoId] : [],
     ),
   );
-  return { names, private: (repoId) => !open.has(repoId), teams };
+  const read = new Set(found.found.map((f) => f.repo.repoId));
+  return {
+    names,
+    private: (repoId) => !open.has(repoId),
+    reads: (repoId) => read.has(repoId),
+    teams,
+  };
 }
 
 /**
@@ -360,11 +381,18 @@ function pullOf(
           queueEntry: null,
           queueRequired: false,
         };
+  const shaping = shapingOf(deps, d, seen.names);
+  // A fork's owner, whom the head names, comes with the fork.
+  const fork = seen.names.repos.get(p.head.repoId);
   return pullShape(
     {
-      ...shapingOf(deps, d, seen.names),
+      ...shaping,
+      people: (id) =>
+        fork?.ownerId === id
+          ? { id, login: fork.owner, type: fork.ownerType }
+          : shaping.people(id),
       private: seen.private(d.id),
-      forks: forksOf(seen.names, seen.private),
+      forks: forksOf(seen),
       teams: {
         org: { id: d.ownerId, login: d.owner },
         named: (id) => seen.teams.get(id),
@@ -386,15 +414,12 @@ export function shapingOf(deps: Deps, d: DirectoryRepo, names: Names): Shaping {
 }
 
 /**
- * A head's fork by id, as the directory named it, private as `isPrivate` says; undefined for one it
- * no longer names.
+ * A head's fork by id, as the directory named it, private and unseen as the caller reads it;
+ * undefined for one it no longer names.
  */
-function forksOf(
-  names: Names,
-  isPrivate: (repoId: number) => boolean,
-): (repoId: number) => ForkNaming | undefined {
+function forksOf(seen: PullsSeen): (repoId: number) => ForkNaming | undefined {
   return (repoId) => {
-    const r = names.repos.get(repoId);
+    const r = seen.names.repos.get(repoId);
     return r === undefined
       ? undefined
       : {
@@ -402,7 +427,8 @@ function forksOf(
           owner: r.owner,
           name: r.name,
           ownerId: r.ownerId,
-          private: isPrivate(repoId),
+          private: seen.private(repoId),
+          unseen: !seen.reads(repoId),
         };
   };
 }

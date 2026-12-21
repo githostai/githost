@@ -41,6 +41,7 @@ import type * as Session from "../session/session.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as Transcript from "./transcript.ts";
+import * as TranscriptChanges from "./transcript-changes.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
 
 const noSession = (): HttpError =>
@@ -128,6 +129,15 @@ function parseCheckBody(body: unknown): Session.TranscriptCheckBody {
 }
 
 /**
+ * A session the caller may append to, and on a person's machine whether what was said there before
+ * the person's yes may go too (undefined for a runner's, which sends all of it).
+ */
+type Appending = {
+  readonly row: Session.Val;
+  readonly earlier: boolean | undefined;
+};
+
+/**
  * The session, when the caller may append to it: the runner that holds it (its runner claims name
  * the session's runner and owner), or the agent itself for its own session on a person's machine
  * (machinesSession). Otherwise why not.
@@ -135,7 +145,7 @@ function parseCheckBody(body: unknown): Session.TranscriptCheckBody {
 async function appendersSession(
   access: Account.ContextAccess,
   session: string,
-): Promise<Session.Val | Session.TranscriptRefusal> {
+): Promise<Appending | Session.TranscriptRefusal> {
   const { caller, context } = access;
   if (caller.kind === "claims" && AccountOps.isSelf(access))
     return await machinesSession(access, session);
@@ -153,7 +163,7 @@ async function appendersSession(
     row.runnerOwnerId !== claims.owner
   )
     return "no-session";
-  return row;
+  return { row, earlier: undefined };
 }
 
 /**
@@ -162,12 +172,13 @@ async function appendersSession(
  * otherwise `not-chosen`, and the plugin keeps them on the machine. The person's own object is asked
  * at every append (1 call, and 1 to see they're still in the organization that owns the agent), so
  * turning it off, or leaving, stops the next one. A runner's session is never the agent's
- * to append to: its runner holds it.
+ * to append to: its runner holds it. With the yes comes whether what was said before it may go too:
+ * the plugin sends from where it first hears the yes unless so (githost/githost#479).
  */
 async function machinesSession(
   access: Account.ContextAccess,
   session: string,
-): Promise<Session.Val | Session.TranscriptRefusal> {
+): Promise<Appending | Session.TranscriptRefusal> {
   const { context } = access;
   const agent = context.entity;
   if (agent.type !== "Bot") return "no-session";
@@ -184,20 +195,52 @@ async function machinesSession(
     id: on.machineId,
     name: on.name,
   });
-  if (answer !== "githost") return "not-chosen";
+  if (answer.answer !== "githost") return "not-chosen";
   // After the await: the session as it stands now.
-  return SessionSql.select(context.sql, ref) ?? "no-session";
+  const kept = SessionSql.select(context.sql, ref);
+  return kept === undefined
+    ? "no-session"
+    : { row: kept, earlier: answer.earlier };
 }
 
-/** May a part go now: the check, and a runner's closed a day after its session ended. */
+/**
+ * Whether a session's transcript can go on (githost#315): one deleted, closed with its last piece, or
+ * past its days since the session ended (let go, or about to be) can't, and its conversation begins a
+ * new session. One with nothing sent yet has no row, and goes on.
+ */
+function goesOn(
+  context: Account.Context,
+  session: { readonly id: string; readonly endedAt: number | null },
+  now: number,
+): boolean {
+  const t = TranscriptSql.select(context.sql, {
+    accountId: context.entity.accountId,
+    session: session.id,
+  });
+  if (t !== undefined && (t.deletedAt !== null || t.finalAt !== null))
+    return false;
+  const days =
+    t?.keepDays !== undefined && t.keepDays !== null && t.keepDays > 0
+      ? t.keepDays
+      : Transcript.TRANSCRIPT_DAYS;
+  return (
+    session.endedAt === null || now - session.endedAt < days * Transcript.DAY_MS
+  );
+}
+
+/**
+ * May a part go now: the check, and a runner's closed a day after its session ended. A machine's
+ * closed one takes what it kept there while its person's answer sends earlier conversations too.
+ */
 function checkAt(
-  session: Session.Val,
+  appending: Appending,
   t: Transcript.Val,
   start: number,
   length: number,
   now: number,
 ): Session.TranscriptCheck {
-  const c = Transcript.check(t, start, length);
+  const session = appending.row;
+  const c = Transcript.check(t, start, length, appending.earlier === true);
   if (!("ok" in c)) return c;
   // A session on a person's machine stays open until its plugin sends the last piece: what waits
   // there for the person's answer goes up whenever they say yes (requirements §7).
@@ -242,11 +285,14 @@ async function checkTranscript(
   body: Session.TranscriptCheckBody,
   now: number,
 ): Promise<Session.TranscriptCheck> {
-  const row = await appendersSession(access, session);
-  if (typeof row === "string") return { refused: row };
+  const appending = await appendersSession(access, session);
+  if (typeof appending === "string") return { refused: appending };
   const t = transcriptOf(access.context, session);
   armIfFull(access.context, t);
-  return checkAt(row, t, body.start, body.length, now);
+  const c = checkAt(appending, t, body.start, body.length, now);
+  return "ok" in c && appending.earlier !== undefined
+    ? { ok: true, earlier: appending.earlier }
+    : c;
 }
 
 /**
@@ -275,12 +321,13 @@ async function appendTranscript(
   const start = offsetOf(params, "start", null);
   const final = params.get("final") === "true";
   const { context } = access;
-  const row = await appendersSession(access, session);
-  if (typeof row === "string") return { refused: row };
+  const appending = await appendersSession(access, session);
+  if (typeof appending === "string") return { refused: appending };
+  const { row } = appending;
   const length = bytes.byteLength;
   const before = transcriptOf(context, session);
   armIfFull(context, before);
-  const first = checkAt(row, before, start, length, now);
+  const first = checkAt(appending, before, start, length, now);
   if (!("ok" in first)) return first;
   const ref = { accountId: context.entity.accountId, session };
   const objectKey = Transcript.partKey(ref, start, crypto.randomUUID());
@@ -302,7 +349,7 @@ async function appendTranscript(
   // After the put: what the record holds now decides.
   return context.storage.transactionSync(() => {
     const again = checkAt(
-      row,
+      appending,
       transcriptOf(context, session),
       start,
       length,
@@ -358,7 +405,7 @@ async function appendTranscript(
 
 /**
  * Who may read its transcripts: the agent itself, its person owner, or its chain (still a member,
- * 1), and no one else: not a site administrator, not a deputy or an organization's owner outside the
+ * 1), and no one else: not a site administrator, not an organization's owner outside the
  * chain, and never because a repository is public (requirements.md, "Every mechanism"). Anyone else
  * is answered as if there were no such session, the same 404. Only a full credential reads one (a
  * session, or a full-access token): a fine-grained token names repositories and permissions, and
@@ -438,6 +485,59 @@ async function deleteTranscript(
     );
     scheduleAfterChange(context);
   });
+}
+
+/**
+ * PUT /transcripts/:session/changes: what the session's agent has changed and not pushed, from whoever
+ * may append its transcript, replaced whole. Refused as an append is where the conversation isn't kept,
+ * was deleted, or its session ended over a day ago. Its last piece doesn't close this: what a stop left
+ * behind is looked at after it.
+ */
+async function putChanges(
+  access: Account.ContextAccess,
+  session: string,
+  body: unknown,
+  now: number,
+): Promise<Session.ChangesTaken> {
+  const clones = TranscriptChanges.parseChanges(body);
+  const appending = await appendersSession(access, session);
+  if (typeof appending === "string") return { refused: appending };
+  const { context } = access;
+  const t = transcriptOf(context, session);
+  if (t.deletedAt !== null) return { refused: "deleted" };
+  const { endedAt } = appending.row;
+  if (
+    t.keepDays === 0 ||
+    (endedAt !== null && now - endedAt > Transcript.OPEN_AFTER_END_MS)
+  )
+    return { refused: "closed" };
+  context.storage.transactionSync(() => {
+    TranscriptSql.putChanges(
+      context.sql,
+      { accountId: context.entity.accountId, session },
+      JSON.stringify(clones),
+      now,
+    );
+    // It may have made the row of a session that has ended, which goes when its days pass.
+    if (endedAt !== null) scheduleAfterChange(context);
+  });
+  return { at: now };
+}
+
+/** GET /transcripts/:session/changes: the same, to whoever may read the transcript. */
+async function readChanges(
+  access: Account.ContextAccess,
+  session: string,
+): Promise<Session.Changes> {
+  await requireReader(access, session);
+  const { context } = access;
+  const ref = { accountId: context.entity.accountId, session };
+  if (transcriptOf(context, session).deletedAt !== null) throw deleted();
+  const held = TranscriptSql.selectChanges(context.sql, ref);
+  if (held === undefined) return { at: null, clones: [] };
+  // Written by putChanges alone, from what parseChanges let through.
+  const clones: unknown = JSON.parse(held.changes);
+  return { at: held.at, clones: TranscriptChanges.parseChanges({ clones }) };
 }
 
 /**
@@ -1032,8 +1132,11 @@ function isUploaded(v: unknown): v is R2UploadedPart {
 }
 
 export {
+  putChanges,
+  readChanges,
   appendTranscript,
   deletionOf,
+  goesOn,
   deleteTranscript,
   askWhole,
   stepWholes,

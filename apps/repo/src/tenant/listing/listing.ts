@@ -24,6 +24,11 @@ interface ListingRun {
   readonly state: ListingRunState;
   readonly since: number | null;
   readonly session: string | null;
+  /**
+   * Since when a running session has been between turns, once that has lasted most of a minute (auth's
+   * session/resting): a list says it's done for now. Null in a turn, and for any state but running.
+   */
+  readonly resting: number | null;
 }
 
 /** A stop that stands on it: when, whose login, and why in their words (absent where they gave none). */
@@ -31,6 +36,8 @@ interface ListingStop {
   readonly at: number;
   readonly by: string;
   readonly why?: string | undefined;
+  /** The agent, or person, it was stopped with, by login (githost#428); absent for a stop of its own. */
+  readonly top?: string | undefined;
 }
 
 /** As much of a message as a row carries, in characters: what a line shows. */
@@ -305,11 +312,18 @@ interface ListingListed extends Omit<ListingRow, "machine"> {
    * what it spends and its budget go with its words.
    */
   readonly statusWithheld: boolean;
-  /** When the budget it spends from ran out, to every reader: why it stopped, without the figures. */
-  readonly budgetSpentAt: number | null;
+  /**
+   * It can't run now, and that's all this reader is told: not whether someone stopped it, its budget
+   * is spent or something went wrong, nor since when (`stop`, `incident` and `run` say nothing then).
+   * False for whoever reads its statuses, whom those tell.
+   */
+  readonly unavailable: boolean;
   /** It's on something the reader may not know of, so `goal` null doesn't mean it's on nothing. */
   readonly goalWithheld: boolean;
-  /** An organization's agent whose chain starts from a person who's no longer a member: stopped. */
+  /**
+   * An organization's agent whose chain starts from a person who's no longer a member: stopped. Said
+   * only to whoever reads its statuses, as why it's stopped is.
+   */
   readonly creatorLeft: boolean;
   /**
    * Whether the reader may call its goal done or not yet now, as auth's GoalOps.mayCall judges it from
@@ -372,6 +386,27 @@ interface ListingStartableAnswer {
   readonly states: readonly ListingStartableState[];
 }
 
+/** The run of an agent whose reader is told only that it isn't available. */
+const RUN_WITHHELD: ListingRun = {
+  state: "none",
+  since: null,
+  session: null,
+  resting: null,
+};
+
+/** Whether something holds it, whatever that is: a stop, a spent budget, a fault, or its creator having left. */
+function isHeld(
+  row: Pick<ListingListed, "stop" | "incident" | "spend" | "creatorLeft">,
+): boolean {
+  return (
+    row.stop !== null ||
+    row.incident !== null ||
+    row.creatorLeft ||
+    (row.spend?.exhaustedAt ?? null) !== null
+  );
+}
+
+export { isHeld, RUN_WITHHELD };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
   ListingChoice as Choice,

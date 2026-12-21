@@ -353,7 +353,7 @@ async function applyEvent(
       key,
       "A payment for " +
         label(plan) +
-        " failed. Stripe tries the card again over the next few days; update it under Billing to keep the plan.",
+        " failed. The plan keeps working while Stripe tries the card again; update the card under Billing to keep it.",
       null,
       now,
     );
@@ -363,9 +363,10 @@ async function applyEvent(
       key,
       "The subscription to " +
         label(before) +
-        " has ended (" +
-        sub.status.replace(/_/g, " ") +
-        "), so the account is on " +
+        (sub.status === "unpaid" || billing.paymentFailedAt !== null
+          ? " ended after a payment failed"
+          : " has ended") +
+        ", so the account is on " +
         label(plan) +
         ". Nothing was deleted.",
       null,
@@ -431,6 +432,7 @@ async function view(access: Account.ContextAccess): Promise<Plan.BillingView> {
         label: p.label,
         price: p.price,
         description: p.description,
+        limits: p.limits,
         purchasable: (p.stripePrice ?? "") !== "",
       });
   return {

@@ -588,11 +588,32 @@ function letIn(context: Ctx.Context, at: number): void {
   armJudge(context, at);
 }
 
-/** The session slept: what it was handed is offered again, and what waits is judged now. In a transaction. */
-function asleep(context: Ctx.Context, at: number): void {
+/**
+ * The session slept: what it was handed is offered again, and what waits is judged now. `again`: the
+ * agent was stopped and is started again, so the wakes that couldn't reach it meanwhile aren't counted.
+ * In a transaction.
+ */
+function asleep(context: Ctx.Context, at: number, again = false): void {
   Handed.clear(context);
-  WakeSql.slept(context.sql);
+  WakeSql.slept(context.sql, again);
   armJudge(context, at);
+}
+
+/**
+ * The window a take or channel names, by the live generation its session began with (githost#315):
+ * `live` when it's the newest the Inbox has heard of, `newer` when it's newer than that (kept now: 1 W;
+ * the caller closes the older windows' channels), `moved` when a later window has been heard of since.
+ * Call it in a transaction.
+ */
+function windowOf(
+  context: Ctx.Context,
+  gen: number,
+): "live" | "newer" | "moved" {
+  const known = WakeSql.selectLiveWindow(context.sql);
+  if (gen < known) return "moved";
+  if (gen === known) return "live";
+  WakeSql.setLiveWindow(context.sql, gen);
+  return "newer";
 }
 
 export type { JudgeMessage };
@@ -616,6 +637,7 @@ function heardAgain(context: Ctx.Context, at: number): void {
 }
 
 export {
+  windowOf,
   GONE_AFTER_MS,
   LISTEN_GAP_MS,
   UNHEARD_AFTER_MS,

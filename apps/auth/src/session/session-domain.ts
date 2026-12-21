@@ -45,7 +45,7 @@ async function getCodespace(
   );
 }
 
-/** POST /codespace/tunnel {token}: a `ports` tunnel token's tunnel, for api's management routes. */
+/** POST /codespace/tunnel {token, ports?}: a `ports` tunnel token's tunnel, for api's management routes. */
 async function postCodespaceTunnel(
   access: Account.ContextAccess,
   request: Request,
@@ -61,7 +61,11 @@ async function postCodespaceTunnel(
       type: "invalid",
       message: "token: a tunnel token",
     });
-  return AccountOps.json(await SessionOps.tunnelOf(access, token));
+  const ports =
+    typeof body === "object" && body !== null
+      ? Reflect.get(body, "ports") === true
+      : false;
+  return AccountOps.json(await SessionOps.tunnelOf(access, token, ports));
 }
 
 /** POST /codespace/start: its machine woken, the agent left asleep; then its codespace. */
@@ -313,10 +317,7 @@ async function postRemove(
   const { path } = SessionOps.parseRemoveBody(
     await AccountOps.readJson(request),
   );
-  return AccountOps.json(
-    await SessionOps.removeFolder(access, path, Date.now()),
-    202,
-  );
+  return AccountOps.json(await SessionOps.removeFolder(access, path), 202);
 }
 
 /** POST /session/removed: a runner/removed message, as the githost-session-moved consumer passes it on. */
@@ -332,6 +333,22 @@ async function postRemoved(
       message: "A runner/removed message",
     });
   await SessionOps.runnerRemoved(access, body, Date.now());
+  return new Response(null, { status: 204 });
+}
+
+/** POST /session/back: a runner/back message, as the githost-session-moved consumer passes it on. */
+async function postBack(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isRunnerBackMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A runner/back message",
+    });
+  await SessionOps.runnerBack(access, body);
   return new Response(null, { status: 204 });
 }
 
@@ -433,6 +450,7 @@ export {
   postMachineState,
   postRemove,
   postRemoved,
+  postBack,
   postMoved,
   postSession,
   postUndo,

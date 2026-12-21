@@ -1,0 +1,119 @@
+---
+title: How secrets and keys are kept
+description: "For contributors: where each kind of secret is sealed and who can open it, how an agent uses a key it never holds, and what happens to a token or key that leaks."
+order: 22
+---
+
+# How secrets and keys are kept
+
+Read this before you change anything that stores, hands over or looks for a credential. [Keys](../using/keys.md) is for people using them.
+
+**Whatever an agent can read can end up somewhere else:** in its transcript, at its model's provider, or in its next commit. Careful instructions don't prevent it, because one command that prints the environment is enough. And once a value is out, only the service can take it back. So where githost can keep a value out of a machine, it does, and taking it away is then something githost can do alone.
+
+## The kinds
+
+| Kind                | Who gets it                                                  | Does the machine hold the value?                     |
+| ------------------- | ------------------------------------------------------------ | ---------------------------------------------------- |
+| An Actions secret   | The jobs of a repository's or an organization's workflows    | Yes, as on GitHub                                    |
+| A Codespaces secret | Every machine it applies to, an agent's included             | Yes, unless it's _held back_, which is githost's own |
+| A saved key         | Whoever it's given to: an agent, the workflows or the mirror | Never                                                |
+
+Saved keys and held-back secrets look alike, and merging them has come up more than once. A secret belongs to a level, so it reaches every agent working there and can't be given to just one, have an end date or serve a workflow. If you want to merge them, start from who uses each and what they'd do instead.
+
+**An Actions secret can't be held back.** A job reads its value, so a setting that said otherwise would be untrue.
+
+## How a value is stored
+
+- **It's taken only sealed,** to its level's public key, as `gh secret set` sends it. The Settings pages seal it in the browser the same way. No route ever answers with a value.
+- **Codespaces secrets and saved keys can be opened only by the engine.** The repository's Worker stores and serves them and holds no key that opens them, so a mistake there, or a leaked read of an object, shows only sealed boxes. A new value arrives sealed to its level's own key, which that Worker does hold, and it's sealed again for the engine within the same call.
+- **Actions secrets, webhook secrets and exports are opened by the repository's Worker,** because it hands them over itself.
+- **Each box is sealed for its own place,** by level and name, so one moved to another name or repository doesn't open. A saved key's seal includes where it may go, so nobody can send a key someone else saved to a host of their choosing. A new host, header or call takes the value again. Narrowing doesn't.
+
+**A credential that belongs to a person is never a Worker secret.** The test: would that person rotate it, revoke it, or take it with them when they leave? Then it belongs in the sealed store, set by them, with a record of who set it and when. A Worker secret is the instance's own.
+
+## How an agent uses a key it never holds
+
+1. **The machine has a stand-in** where the key would be. It has the key's shape, so programs accept it, and where there's room it says what it is, so whoever finds one in a commit knows that no key got out. It's worked out from a secret of the engine's, the caller and the key's id (`stand-in.ts`). Nothing stores it, and another agent's is worth nothing.
+2. **The machine's calls to the key's hosts pass through the engine** (`key-egress.ts`). One with no stand-in goes on as it was.
+3. **Otherwise the engine asks whether this caller may use this key, for this call, now.** The answer brings the key still sealed.
+4. **The engine opens it, puts it in that one header and sends the call** (`key-swap.ts`, `door.ts`). It takes the key out of whatever comes back.
+
+Each rule in `apps/engine/src/door.ts` answers a way that a key gets out, and its head lists them. These are the ones a change is most likely to break:
+
+- **Where a call goes is never read from the request.** Only listed headers go on, a redirect is handed back and not followed, and a path that could be read another way is refused and not tidied.
+- **Anything that lets a caller name another method or path is refused before asking,** in a header, the query, or a form or JSON body. So is `TRACE`, which sends the key back. A multipart body is too large to read first, so it's checked as it streams and cut off where it names one. The service then gets a broken body and acts on nothing.
+- **Taking the key out of the answer is a second layer and not a promise.** A service can repeat a request in a form we don't look for. That's why a key names the calls it may make, and why the docs advise making a narrow key at the service first.
+- **The record says who, where and what was used, never the address.** An address can hold a secret too.
+- **githost's own hosts never go through the door.** Otherwise a stand-in could act on githost as the key's owner. Calls to Anthropic go through the engine's model gateway, which meters them.
+- **A key's name becomes a variable in the machine,** so names that programs read for something else, such as `LD_PRELOAD`, are refused when a key is saved and again when a machine starts (`packages/lib/src/key-names.ts`).
+
+### What the machine has to trust
+
+The engine has to read HTTPS, so a machine that holds keys adds a certificate to the system's list before anything else runs (`crates/githostd/trust-intercept.sh`). Variables such as `NODE_EXTRA_CA_CERTS` point programs with a list of their own at the system's (`agent-keys.ts`). A machine with no key has none of this, and starts as it always did.
+
+It's been run with 18 command-line programs, npm, pip, gh, curl and wrangler among them. A program that pins a certificate refuses the engine's.
+
+### What it can't do
+
+It swaps only a whole credential in a header: a bearer token, a basic sign-in's user or password, or a header with the key and nothing else. A key that's sent in a body or used to sign a request, as S3's is, has to be in the program's own hands.
+
+## Taking a key back
+
+- **A saved key stops at the next request.** Every request asks, and nobody keeps the answer.
+- **A person's secret taken from an agent goes from those it passed it on to.** An agent gives what it makes only the secrets it uses itself, checked in the transaction that gives them (`selectAgent`). Each giving keeps who gave it, so taking one back follows it down, and an agent the person gave it to as well keeps it (`takeFrom`).
+- **A held-back secret stops within 10 seconds,** because the engine keeps each answer that long (`CACHE_MS` in `secret-use.ts`). Each call is still checked against the hosts and calls that answer named. Asking on every call would read the database at every model call an agent makes.
+- **Stopping an agent stops its keys, and starting it again brings them back.** Retiring it ends its uses for good. The agents below a stopped one carry on, but one whose maker's access has ended can't use a key.
+- **When the person who gave a key leaves, the uses they gave go on,** for agents that answer to somebody else. Quietly breaking an agent's work is worse than a use that someone can still see and take back. The agents that the person headed in that organization are stopped, so their keys stop too.
+
+Who may use a key is written beside the key and not in the agent's permissions, since whoever may give a key often isn't who decides what the agent may do. Each use checks both sides: that the key is still given to this agent, hasn't run out and allows the call, and that the agent isn't stopped or retired and that it and everyone above it can still reach the repository (`reach-keys-ops.ts`).
+
+**A key that an agent saved is that agent's to give,** and only to agents below it, never to the workflows or the mirror. Once it has retired, those above it and the people who administer the repository may give it instead. No agent can give a key that a person saved.
+
+Each repository's keys have an object of their own, so that a deploy doesn't wait behind pushes and reviews. Many agents using one key all ask that object (githost/githost#419).
+
+## The mirror
+
+githost can push a public repository on to GitHub, with a saved key given to "the mirror" (`apps/repo/src/mirror/`).
+
+- **Naming the remote and giving the key are one act by one person.** A key goes to a host and not to one repository there, so an administrator who could change the remote could write with someone else's key.
+- **It only fast-forwards,** the default branch and `v*` tags, so it can't destroy history on the other side.
+
+## A githost token that leaks
+
+githost looks for its own tokens in everything a write would store, whether it's a push, a merge or a commit made over the API, and in what an agent's session writes to its transcript. A token ends with its account's id, so a match says whose it is without asking anyone.
+
+**Refusing the write and ending the token are two decisions. Keep them apart.** Refusing keeps the token out of githost, but it has already left the place it was meant to stay, so it's ended either way. The person who pushed can let the commit in, through GitHub's push protection routes, and an administrator can turn push protection off. Neither keeps the token alive.
+
+- **What's reported is a hash and a place, never the text** (`crates/engine/src/leaked.rs`). Auth keeps tokens by the same hash, so it's enough to end one. Never print, store or return the text, in an error or anywhere else.
+- **If ending it can't be queued, a push that was let through is refused after all.** Otherwise a working token would sit in a readable commit with nothing left to remember it.
+- **A write that holds more than `MAX_LEAKS` is refused whatever was allowed,** because a token that isn't named can't be ended.
+- **In a transcript, every token is written over before it's stored** (`apps/auth/src/transcript/transcript-leaks.ts`). The agent's own, and those of the people it answers to, go on working, since whoever reads the transcript already answers for the agent. Anyone else's is ended, and its holder is told. A token split across two appends is ended whoever's it is, because its first half is already stored.
+
+Test a change with a live token: it should work before the write, and answer 401 after.
+
+## Another service's key that leaks
+
+A push that holds another service's key is refused the same way, under the same bypass, and a transcript that prints one stores it starred out. githost can't end those, so it says where whoever holds the key can.
+
+- **The formats are one list,** `crates/engine/outside-tokens.json`, read by the engine's scan of a push (`outside.rs`) and lib's of a transcript (`outside-tokens.ts`).
+- **A wrong match refuses somebody's honest push,** so a format is listed only if it can hardly be anything else: a fixed start and an exact shape, with the service's own checksum where there is one, and otherwise enough different characters that a placeholder isn't taken for a key. A format that only looks random isn't listed. Neither is one that's meant to be public, such as a Google browser key.
+- **One already in that file where the push began isn't new,** so a made-up key in a test is allowed once and doesn't refuse every later edit beside it. The same key put in another file is new there.
+- **An import isn't refused for one.** Its history was published somewhere else already, and refusing it protects nothing.
+- **What's kept is a hash, a type and a place,** and only for a refusal's bypass. A key that was let through is recorded nowhere but in the audit log's entry for the bypass, which doesn't name it.
+- **Never write a whole made-up key in this repository.** Put it together as the test runs, or GitHub's push protection refuses the mirror.
+
+## The instance's own keys
+
+githost's Workers trust one another through signed statements, and a few keys seal what's stored. `config/keys.ts` makes them and `config/resources.ts` says which Worker holds which.
+
+- **A secret lives only in the Worker whose own code reads it.**
+- **Where one Worker signs and another checks, the key is a pair.** A key both held would let either make what the other trusts.
+- **One key, one purpose,** and every statement names its purpose, so one kind can't pass for another and each key can be replaced alone.
+- **Every key is a ring.** The first entry signs, every entry verifies, and what's signed names its key. So replacing one is add, switch, drop.
+- **Tokens and sessions are stored as hashes,** so a copy of storage holds nothing that signs in.
+
+## Before you change it
+
+- **Try real programs, and make the answers long enough to be compressed.** A short test answer was sent plain, passed, and proved nothing. An answer made inside the same Worker never meets the runtime's decompression either.
+- **Measure rows after months of use.** A key used hourly for 90 days once wrote 52 rows for each repeat use, which an empty test database doesn't show.
+- **Don't index a column that changes on every use.** SQLite rewrites the index entry each time, which doubles what a use writes.

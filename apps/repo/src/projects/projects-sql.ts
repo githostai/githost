@@ -14,6 +14,9 @@ import migration0025 from "../../migrations/projects/0025-multi-select.sql";
 import migration0026 from "../../migrations/projects/0026-state-log.sql";
 import migration0027 from "../../migrations/projects/0027-more-workflows.sql";
 import migration0028 from "../../migrations/projects/0028-team-collaborators.sql";
+import migration0029 from "../../migrations/projects/0029-chart-measures.sql";
+import migration0030 from "../../migrations/projects/0030-counts-shown.sql";
+import migration0031 from "../../migrations/projects/0031-workflow-filters.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -47,6 +50,24 @@ const projectsMigrations: readonly Migration[] = [
     version: 28,
     name: "team-collaborators",
     sql: migration0028,
+  },
+  {
+    aspect: "projects",
+    version: 29,
+    name: "chart-measures",
+    sql: migration0029,
+  },
+  {
+    aspect: "projects",
+    version: 30,
+    name: "counts-shown",
+    sql: migration0030,
+  },
+  {
+    aspect: "projects",
+    version: 31,
+    name: "workflow-filters",
+    sql: migration0031,
   },
 ];
 
@@ -2532,6 +2553,32 @@ function itemBefore(
   );
 }
 
+/** As itemBefore, from the item's place as it is now: a write that moves several changes the others'. */
+function itemBeforeNow(sql: SqlStorage, itemId: number): number | null {
+  const [now] = sql
+    .exec<{ position: number }>(
+      "SELECT position FROM items WHERE item_id = ?",
+      itemId,
+    )
+    .toArray();
+  return now === undefined
+    ? null
+    : itemBefore(sql, { itemId, position: now.position });
+}
+
+/** Which of `ids` are items here, archived ones included. */
+function itemsHere(sql: SqlStorage, ids: readonly number[]): Set<number> {
+  return new Set(
+    sql
+      .exec<{ item_id: number }>(
+        "SELECT item_id FROM items WHERE item_id IN (SELECT value FROM json_each(?))",
+        JSON.stringify(ids),
+      )
+      .toArray()
+      .map((r) => r.item_id),
+  );
+}
+
 function deleteItem(sql: SqlStorage, itemId: number): boolean {
   const [gone] = sql
     .exec<{ archived_at: number | null }>(
@@ -3027,6 +3074,7 @@ type ChartRow = {
   time_from: number | null;
   time_to: number | null;
   sum_field: number | null;
+  measure: Projects.ChartMeasure;
   filter: string | null;
 };
 
@@ -3045,6 +3093,7 @@ function chartOf(r: ChartRow): Projects.ChartVal {
       layout: r.layout,
       xField: r.x_field,
       groupField: r.group_field,
+      measure: r.measure,
     };
   return {
     ...both,
@@ -3067,12 +3116,24 @@ const chartValues = (c: Projects.ChartSave): (string | number | null)[] =>
         null,
         null,
         c.sumField,
+        c.measure,
         c.filter,
       ]
-    : [c.name, null, null, null, c.range, c.from, c.to, c.sumField, c.filter];
+    : [
+        c.name,
+        null,
+        null,
+        null,
+        c.range,
+        c.from,
+        c.to,
+        c.sumField,
+        "sum",
+        c.filter,
+      ];
 
 const CHART_COLUMNS =
-  "name, layout, x_field, group_field, time_range, time_from, time_to, sum_field, filter";
+  "name, layout, x_field, group_field, time_range, time_from, time_to, sum_field, measure, filter";
 
 function selectCharts(sql: SqlStorage): Projects.ChartVal[] {
   return sql
@@ -3093,7 +3154,7 @@ function insertChart(
       "INSERT INTO charts (number, " +
         CHART_COLUMNS +
         ", created_at, updated_at) " +
-        "VALUES ((SELECT coalesce(max(number), 0) + 1 FROM charts), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
+        "VALUES ((SELECT coalesce(max(number), 0) + 1 FROM charts), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
       ...chartValues(c),
       at,
       at,
@@ -3110,7 +3171,7 @@ function updateChart(
   sql.exec(
     "UPDATE charts SET (" +
       CHART_COLUMNS +
-      ", updated_at) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) WHERE number = ?",
+      ", updated_at) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) WHERE number = ?",
     ...chartValues(c),
     at,
     number,
@@ -3128,7 +3189,10 @@ function countCharts(sql: SqlStorage): number {
 // ---- workflows ----
 
 type WorkflowRow = {
+  number: number;
   kind: Projects.WorkflowKind;
+  name: string;
+  filter: string | null;
   enabled: number;
   option_id: string | null;
   updated_at: number;
@@ -3137,27 +3201,33 @@ type WorkflowRow = {
   by_type: Projects.ProjectPerson["type"] | null;
 };
 
-/** A workflow as someone changed it: on or off, its option, and who last changed it (none for a copy's). */
+/** A workflow as someone changed or made it: who last did, none for a copy's. */
 interface WorkflowSet {
+  readonly number: number;
+  readonly kind: Projects.WorkflowKind;
+  readonly name: string;
+  readonly filter: string | null;
   readonly enabled: boolean;
   readonly optionId: string | null;
   readonly updatedAt: number;
   readonly by: Projects.ProjectPerson | undefined;
 }
 
-/** The workflows someone has changed, by kind; a kind not here runs as GitHub's default. */
-function selectWorkflows(
-  sql: SqlStorage,
-): Map<Projects.WorkflowKind, WorkflowSet> {
+/** The workflows someone has changed or made, by number; a built-in not here runs as GitHub's default. */
+function selectWorkflows(sql: SqlStorage): Map<number, WorkflowSet> {
   return new Map(
     sql
       .exec<WorkflowRow>(
-        "SELECT kind, enabled, option_id, updated_at, by_id, by_login, by_type FROM workflows",
+        "SELECT number, kind, name, filter, enabled, option_id, updated_at, by_id, by_login, by_type FROM workflows ORDER BY number",
       )
       .toArray()
       .map((r) => [
-        r.kind,
+        r.number,
         {
+          number: r.number,
+          kind: r.kind,
+          name: r.name,
+          filter: r.filter,
           enabled: r.enabled === 1,
           optionId: r.option_id,
           updatedAt: r.updated_at,
@@ -3170,28 +3240,56 @@ function selectWorkflows(
   );
 }
 
-/** A workflow set; `by` undefined keeps whoever last changed it (a copy's, or Status's rename). */
+/** A workflow, what it runs for and does; `by` undefined keeps whoever last changed it (a copy's, or Status's rename). */
+interface WorkflowSave {
+  readonly number: number;
+  readonly kind: Projects.WorkflowKind;
+  readonly name: string;
+  readonly filter: string | null;
+  readonly enabled: boolean;
+  readonly optionId: string | null;
+}
+
 function setWorkflow(
   sql: SqlStorage,
-  kind: Projects.WorkflowKind,
-  enabled: boolean,
-  optionId: string | null,
+  w: WorkflowSave,
   at: number,
   by?: Projects.ProjectPerson,
 ): void {
   sql.exec(
-    "INSERT INTO workflows (kind, enabled, option_id, updated_at, by_id, by_login, by_type) VALUES (?, ?, ?, ?, ?, ?, ?) " +
-      "ON CONFLICT (kind) DO UPDATE SET enabled = excluded.enabled, option_id = excluded.option_id, " +
+    "INSERT INTO workflows (number, kind, name, filter, enabled, option_id, updated_at, by_id, by_login, by_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT (number) DO UPDATE SET name = excluded.name, filter = excluded.filter, " +
+      "enabled = excluded.enabled, option_id = excluded.option_id, " +
       "updated_at = excluded.updated_at, by_id = coalesce(excluded.by_id, by_id), " +
       "by_login = coalesce(excluded.by_login, by_login), by_type = coalesce(excluded.by_type, by_type)",
-    kind,
-    enabled ? 1 : 0,
-    optionId,
+    w.number,
+    w.kind,
+    w.name,
+    w.filter,
+    w.enabled ? 1 : 0,
+    w.optionId,
     at,
     by?.id ?? null,
     by?.login ?? null,
     by?.type ?? null,
   );
+}
+
+// A duplicate's number: past the nine built-ins, whether or not they have rows yet, and past every
+// number ever given, kept in sqlite_sequence, so a deleted one's number (which a form or a link may
+// still name) never comes back as another workflow.
+function nextWorkflowNumber(sql: SqlStorage): number {
+  const seq =
+    sql
+      .exec<{ seq: number }>(
+        "SELECT seq FROM sqlite_sequence WHERE name = 'workflows'",
+      )
+      .toArray()[0]?.seq ?? 0;
+  return Math.max(seq, Projects.WORKFLOWS.length) + 1;
+}
+
+function deleteWorkflow(sql: SqlStorage, number: number): void {
+  sql.exec("DELETE FROM workflows WHERE number = ?", number);
 }
 
 /** Auto-archive as someone set it; undefined where nobody has. */
@@ -3388,7 +3486,7 @@ function setTeamCollaborators(
       );
 }
 
-export type { StateCounts, StateRow, TreeChange };
+export type { StateCounts, StateRow, TreeChange, WorkflowSave };
 export {
   selectTeamCollaborators,
   selectTeamRole,
@@ -3435,6 +3533,8 @@ export {
   itemBefore,
   itemOfContent,
   moveItem,
+  itemBeforeNow,
+  itemsHere,
   projectsMigrations as migrations,
   renameField,
   selectField,
@@ -3477,6 +3577,8 @@ export {
   countCharts,
   selectDrafts,
   setWorkflow,
+  nextWorkflowNumber,
+  deleteWorkflow,
   convertItem,
   takeItemId,
   takeItemIds,

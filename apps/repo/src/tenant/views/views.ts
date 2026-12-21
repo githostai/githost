@@ -23,6 +23,8 @@ type ViewItem =
       readonly kind: "source";
       readonly accountId: number;
       readonly role: Reach.MemberRole | null;
+      /** The sending Tenant's organization is deleted: nothing there is read until it's restored. */
+      readonly deleted: boolean;
     }
   | {
       /** The account holds no reach in the sending Tenant any more. */
@@ -116,7 +118,9 @@ interface Source {
 }
 
 interface SourcesAnswer {
-  /** The first 16 by id. */
+  /** The organizations it belongs to that are deleted, at most 16: read by nothing until restored. */
+  readonly deleted: readonly Pick<Source, "sourceId" | "role">[];
+  /** The first 16 by id, a deleted organization left out. */
   readonly sources: readonly Source[];
   /** How many the account has: more than `sources` holds when it reads more than 16 Tenants. */
   readonly total: number;
@@ -133,6 +137,17 @@ interface ReceivedAnswer {
   readonly invitations: readonly ReceivedInvitation[];
   /** The next page's `cursor`; null at the end. */
   readonly cursor: string | null;
+}
+
+/** `GET /views/held`: what a person holds outside their own Tenant, for auth to remove an unused account. */
+interface HeldAnswer {
+  /** How many other Tenants give them a role. */
+  readonly tenants: number;
+  /** The invitations waiting for them, oldest first, at most 100. */
+  readonly invitations: readonly {
+    readonly tenantId: number;
+    readonly inviteId: number;
+  }[];
 }
 
 /**
@@ -226,6 +241,7 @@ export type {
   SourcesAnswer,
   ReceivedInvitation,
   ReceivedAnswer,
+  HeldAnswer,
   AgentReposQuery,
   AgentRepo,
   AgentReposAnswer,

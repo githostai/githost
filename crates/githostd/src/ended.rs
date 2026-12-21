@@ -21,6 +21,7 @@
 //! next session's first words. A clone whose history githost no longer has (a rewritten remote)
 //! has nothing githost holds to build on, so that bundle holds all of it; its size says so.
 
+use crate::util::Real;
 use githost_commit::{Obj, encode_tree, pack};
 use gix::ObjectId;
 use gix::objs::Kind;
@@ -201,9 +202,7 @@ pub fn find_repos(workdir: &Path) -> Vec<PathBuf> {
     // Linked worktrees are found from the repository they share: an agent makes them beside its
     // clone or inside it (where the walk doesn't look). Each names its own folder in
     // `.git/worktrees/<name>/gitdir`; those outside the agent's folder are left alone.
-    let root = workdir
-        .canonicalize()
-        .unwrap_or_else(|_| workdir.to_path_buf());
+    let root = workdir.real().unwrap_or_else(|_| workdir.to_path_buf());
     let mut linked = Vec::new();
     for r in &out {
         let Ok(rd) = std::fs::read_dir(r.join(".git").join("worktrees")) else {
@@ -216,7 +215,7 @@ pub fn find_repos(workdir: &Path) -> Vec<PathBuf> {
             let Some(dir) = Path::new(text.trim()).parent() else {
                 continue;
             };
-            if let Ok(dir) = dir.canonicalize()
+            if let Ok(dir) = dir.real()
                 && dir.starts_with(&root)
                 && std::fs::symlink_metadata(dir.join(".git")).is_ok_and(|m| m.is_file())
             {
@@ -288,12 +287,12 @@ fn linked(repo_dir: &Path) -> bool {
 /// Refuse object stores that reach outside the agent's folder. A linked worktree's `.git` is a file
 /// naming its git folder, whose `commondir` names the repository it shares objects and refs with:
 /// all of them must be in the agent's folder too.
-fn contained(workdir: &Path, repo_dir: &Path) -> Res<PathBuf> {
-    let root = workdir.canonicalize().map_err(e)?;
+pub(crate) fn contained(workdir: &Path, repo_dir: &Path) -> Res<PathBuf> {
+    let root = workdir.real().map_err(e)?;
     let dot_git = repo_dir.join(".git");
     let md = std::fs::symlink_metadata(&dot_git).map_err(e)?;
     let inside = |p: &Path, what: &str| -> Res<PathBuf> {
-        let c = p.canonicalize().map_err(e)?;
+        let c = p.real().map_err(e)?;
         if c.starts_with(&root) {
             Ok(c)
         } else {
@@ -1082,19 +1081,33 @@ fn snapshot(
                 skipped_cap += 1;
                 return Ok(());
             }
-            use std::os::unix::fs::PermissionsExt;
-            let mode = if md.permissions().mode() & 0o111 != 0 {
-                0o100755
-            } else {
-                0o100644
+            // Windows keeps no executable bit: every file there is a plain one.
+            #[cfg(unix)]
+            let mode = {
+                use std::os::unix::fs::PermissionsExt;
+                if md.permissions().mode() & 0o111 != 0 {
+                    0o100755
+                } else {
+                    0o100644
+                }
             };
+            #[cfg(windows)]
+            let mode = 0o100644;
             // Not through a link put there since it was looked at.
-            use std::os::unix::fs::OpenOptionsExt;
-            let mut f = std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW)
-                .open(&path)
-                .map_err(e)?;
+            let mut o = std::fs::OpenOptions::new();
+            o.read(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                o.custom_flags(libc::O_NOFOLLOW);
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+                o.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+            }
+            let mut f = o.open(&path).map_err(e)?;
             let mut data = Vec::new();
             f.read_to_end(&mut data).map_err(e)?;
             (mode, data)

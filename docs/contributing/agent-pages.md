@@ -35,12 +35,20 @@ and not the machine, because reaching an agent brings it back whatever its machi
    the list where one can be stopped, and that it starts by itself when one finishes or is stopped (`WaitingWhy`). The
    count is the owner's Tenant's (`GET /places`), which answers the owner and an organization's owners: to anyone else
    it says "as many … as may at once", with no number. Its transcript shows no box of its own while it waits, and Delete
-   is offered only once there's a transcript. Lists and Home read it as Working, since the listing's compact state has
-   no word for waiting.
+   is offered only once there's a transcript. Lists say it's waiting for a place too: the listing
+   holds its computer's state, and `waitsForPlace` (`packages/lib/src/machine-state.ts`) is the one rule for its page,
+   lists and REST, whose run is `status: "queued"`.
 5. **Working**: it's in a turn, or its session is starting. A session nobody has heard a turn's end from reads Working too.
 6. **Done for now**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
+7. **Waiting for you** (or for someone else, by name): between turns too, and it said it can't go on without that
+   person's answer (`asks` on what its rest waits on). Only the agent says so. githost can't tell a question from a report,
+   so a message without it never reads as waiting.
 
-Lists can't tell the last two apart while a session is up, so there an agent reads Working until its session sleeps.
+Lists learn a turn's end later than the agent's own page. Its home is told once the agent has been between turns for 45
+seconds (`RESTING_TOLD_MS`, auth's `session/resting`), and told at once when the next turn starts, so the short gaps of a
+conversation cost no writes there, and in those first 45 seconds they read Working. They show an agent that is between
+turns the way they show an asleep one, and REST gives its run `status: "waiting"`. Home gives an agent's words, or why it
+stopped, and no state.
 
 **Not started** is for an agent that has never done anything. **Not getting messages** is for one that runs while nothing
 takes what's sent to it: that's githost's fault, so it's said as one. On its own page, an agent being woken reads
@@ -57,8 +65,9 @@ Each part of the page is a value or a refusal, so the page draws what it was giv
 - **Whoever it answers to** (its person, and the agents above it) sees everything: its goal with the brief, its spend, why
   it's resting, its sessions, what it may do, and the conversation.
 - **A colleague** in its organization sees its goal's sentence and the agents it started, without the brief. What they
-  can't read is left out, never guessed at: with no access to its sessions, the page shows no state at all, because "Not
-  running" would be a guess.
+  can't read is left out, never guessed at: with no access to its sessions, the page shows no state, because "Not
+  running" would be a guess. A stopped agent reads "Not available", so nobody waits on it. Who stopped it and why are
+  left out, since the reason was written for the people who run it (auth's `getTree`).
 - **A stranger** sees who it is, what it's for, who answers for it (for an organization's agent, a link to its public
   members where it has any, read as nobody), the first sentence of its newest public words,
   set strong, with the rest under "More", since what follows is usually for those it works with. A repository's Agents
@@ -78,6 +87,13 @@ all.
   doesn't know says nothing, since nothing is better than a guess. The overview names and links the pull request, run or
   repository it waits on, for a reader who can read that repository; for anyone else it's left out, so the page never says
   that a private one exists. Its session and messages pages don't name them.
+- **What it wrote to you last**, with nothing back from you since, is in the header too, linked to the whole message below.
+  Under "Waiting for you" it stays until you answer. Under "Done for now" it goes once you've read it, which the page
+  takes an earlier visit to be (`SinceLooked.astro`, by browser).
+  It stops at the message's first list, unless the words lead into it (`gist`, `lib/feedrows.ts`).
+- **While it waits for you, the way on is your answer.** The header has **Answer**, which goes to the box, in place of
+  Wake, and opening the page doesn't wake it: without the answer that would only spend. A repository it's meant to work in
+  and has no role in is named there too, since that may be what stopped it.
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.
 - **Where its goal stands** is in words on its goal line: "Says it's done" while it waits for an answer; who said not yet,
@@ -131,7 +147,7 @@ all.
   - Pull requests waiting for a review come from the review index, not the listing, so the section links to Home's
     "Ready for you" for them.
 - **Retiring it** is in More ("Retire…"), for whoever auth lets retire it (`may.retire`: its person, its chain, its
-  organization's owners or deputies, an administrator). It asks first, and says it's for good and that what it did
+  organization's owners, an administrator). It asks first, and says it's for good and that what it did
   stays. It also says what auth's hand-back does: its open issues and pull requests go to whoever made it (or to the
   person at the head of its chain, where its maker can't take one), and so do the agents it made, and repositories it
   owns go to its owner. Right after, only the Done note shows, with where its unspent budget went; from then on, one
@@ -193,13 +209,18 @@ says who spoke, and a press brings them in. Words taken back leave at once.
 ## Writing to an agent
 
 **The box says who can read what you write,** by name, between the words and Send: you, the agent, and everyone it answers
-to (`lib/account/readers.ts`). If that list changes while you're writing, the send is refused, your words stay, and the
+to, with why before who ("Only you, maps and those it answers to can read this: lead.", `lib/account/readers.ts`). New
+readers counted eight names right but couldn't tell what they were to the agent
+([#599](https://githost.ai/githost/githost/issues/599)). If that list changes while you're writing, the send is refused, your words stay, and the
 new list is shown. The box says who can _read_ them and never who can write, since anyone who can see an agent may write
 to it.
 
 **A message is private and a comment isn't,** so the box has a tab for each and each says who reads it. Neither is
 suggested over the other.
 
+- **The box says when the agent reads it,** above Send: after the step it's on, or that writing brings it back. New
+  readers knew who could read a message and asked, every one of them, when the agent would
+  ([#599](https://githost.ai/githost/githost/issues/599)).
 - **Sending never starts an agent that someone stopped.** The words wait, and Start is its own button.
 - **"Not heard yet" becomes "Heard"** once the agent has taken them. Nothing links what an agent sent to what it was told,
   so the page claims only the order: the first thing it said after it heard you.

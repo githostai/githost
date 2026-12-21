@@ -1,13 +1,18 @@
 // What an agent's header says (components/agents/AgentHeader.astro), the same on every page under its
 // tabs: its own page's and one of its sessions'. From what the page read; it asks nothing itself.
-import { agentPath, sessionsPath } from "../format";
-import { PROFILE_TABS } from "../nav";
+import { agentPath, sessionsPath } from "../format.ts";
+import { PROFILE_TABS } from "../nav.ts";
 import type { AgentSession, Budget } from "../sessions";
-import { agentState, restingSince, type AgentState } from "./agent-state";
+import {
+  agentState,
+  offOf,
+  restingSince,
+  type AgentState,
+} from "./agent-state.ts";
 import type { AgentKeys } from "./agent-keys";
 import type { RestShown } from "./rest-words";
 import type { AgentHalt, AgentProfile, ProfileSessions } from "./profile";
-import { wokenWhen } from "./woken-from";
+import { wokenWhen } from "./woken-from.ts";
 
 /** What the header needs of the agent, from auth's page read and its keys. */
 export interface HeaderFacts extends Pick<
@@ -24,6 +29,8 @@ export interface HeaderFacts extends Pick<
 > {
   readonly goal: object | null;
   readonly halt: Pick<AgentHalt, "at" | "by"> | null;
+  /** It's stopped, and the viewer isn't told by whom or why: only that it isn't available. */
+  readonly unavailable: boolean;
   readonly retired: object | null;
   /** Why it rests with its goal unmet, for whoever reads its sessions; null for none known. */
   readonly resting: RestShown | null;
@@ -59,6 +66,8 @@ export interface AgentHead {
   /** What they fund it with comes out of the budget they spend from (auth's `may.give`). */
   readonly fundsFromOwn: boolean;
   readonly halted: boolean;
+  /** Stopped, for a viewer who isn't told more. */
+  readonly unavailable: boolean;
   readonly revoked: boolean;
   readonly retired: boolean;
   readonly stateKnown: boolean;
@@ -112,6 +121,8 @@ export function headerOf(
   a: HeaderFacts,
   viewer: { readonly id: number | null; readonly login: string },
   at: { readonly fundedAt: number | null; readonly now: number },
+  /** Its owner's runners, as the page already read them (none where it didn't): whether its computer is off. */
+  runners: Parameters<typeof offOf>[1],
 ): AgentHead {
   const login = a.agent.login;
   const short = a.agent.name;
@@ -119,6 +130,7 @@ export function headerOf(
   const retired = a.retired !== null;
   const gone = retired || a.revoked;
   const { sessions, may, halt } = a;
+  const unavailable = !gone && a.unavailable;
   const live = sessions?.live;
   const budget = sessions?.budget ?? null;
   const newest = sessions?.sessions[0];
@@ -144,18 +156,30 @@ export function headerOf(
             session: null,
             next: "none",
           }
-        : agentState({
-            compact: sessions?.compact ?? {
+        : unavailable
+          ? {
               state: "none",
-              since: null,
+              label: "Not available",
+              at: null,
+              live: false,
+              by: null,
+              why: null,
               session: null,
-            },
-            newest,
-            budget,
-            gone: retired ? "Retired" : a.revoked ? "Revoked" : null,
-            fundedAt: at.fundedAt,
-            now: at.now,
-          })),
+              next: "none",
+            }
+          : agentState({
+              compact: sessions?.compact ?? {
+                state: "none",
+                since: null,
+                session: null,
+              },
+              newest,
+              budget,
+              gone: retired ? "Retired" : a.revoked ? "Revoked" : null,
+              fundedAt: at.fundedAt,
+              now: at.now,
+              off: offOf(sessions?.live, runners),
+            })),
     viewer: viewer.login,
     creator: a.creator,
     person: a.chain.at(-1) ?? a.creator,
@@ -166,15 +190,16 @@ export function headerOf(
     uses: a.uses,
     nextOnYourLogin: sessions?.yourLogin,
     owner: a.agent.owner,
-    labels: a.siteAdmin ? [{ text: "administrator" }] : [],
+    labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
     canAct: acts && (may.goal || may.start || may.wake || may.stop),
     canFund: acts && (may.fund || may.give),
     fundsFromOwn: acts && !may.fund && may.give,
     halted: halt !== null,
+    unavailable,
     revoked: a.revoked,
     retired,
-    stateKnown: sessions !== null || gone || halt !== null,
+    stateKnown: sessions !== null || gone || halt !== null || unavailable,
     mayRevoke: !isSelf && !gone && may.revoke,
     mayRetire: !isSelf && !gone && may.retire,
     // Said to those who may revoke it: to the rest, it's revoked.
@@ -193,18 +218,49 @@ export function headerOf(
   const between =
     head.state.state === "done" &&
     (sessions?.compact.state === "asleep" || restingSince(live) !== null);
-  return { ...head, resting: between ? a.resting : null };
+  if (!between) return { ...head, resting: null };
+  // It said whose answer it can't go on without: that, never "Done for now".
+  const asking = a.resting?.kind === "waiting" ? a.resting.asking : null;
+  return {
+    ...head,
+    resting: a.resting,
+    state:
+      asking === null
+        ? head.state
+        : {
+            ...head.state,
+            state: "asking",
+            label: `Waiting for ${asking === viewer.login ? "you" : asking}`,
+            // Since it asked, whatever its session has done meanwhile.
+            at: a.resting?.since ?? head.state.at,
+          },
+  };
 }
 
-/** What's written to it now waits, and until what: said by its box, before anyone expects an answer. */
+/**
+ * When it reads what's written to it now, or what that waits for: said by its box, before anyone expects an
+ * answer, in the words a list's box has (spoke-words.ts whenRead). Null where the page doesn't know, or says
+ * why it isn't working beside it.
+ */
 export function waitsFor(
-  h: Pick<AgentHead, "halted" | "short" | "state">,
+  h: Pick<
+    AgentHead,
+    "halted" | "unavailable" | "short" | "state" | "stateKnown"
+  >,
 ): string | null {
   if (h.halted) return `${h.short} reads it when it's started again.`;
+  if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
   if (h.state.state === "exhausted")
     return `${h.short} reads it once it's funded.`;
-  return h.state.unheard !== undefined
-    ? `${h.short} isn't getting messages now, so it waits.`
+  if (h.state.unheard !== undefined)
+    return `${h.short} isn't getting messages now, so it waits.`;
+  if (!h.stateKnown || h.state.why !== null) return null;
+  if (h.state.state === "running")
+    return `${h.short} reads this after the step it's on.`;
+  if (h.state.state === "starting")
+    return `${h.short} is waking. It reads this as it starts.`;
+  return h.state.state === "done"
+    ? `${h.short} is done for now. This brings it back.`
     : null;
 }
 

@@ -70,7 +70,7 @@ export function refusalOf(
       kind: "login",
       line:
         message ??
-        "Runs on someone's Claude login, so only they can open its codespace",
+        "Runs on someone's Claude login, so only they can open its machine",
     };
   if (type === "machine-secrets-person-only") return { kind: "secrets" };
   if (type === "machine-person-only") return { kind: "person-only" };
@@ -83,7 +83,17 @@ export function refusalOf(
 /** A call to the agent's machine, from the page: `/-/machine/<op>?agent=…&…`. */
 export function machineUrl(
   agent: string,
-  op: "ls" | "file" | "tar" | "lately" | "shell" | "wake",
+  op:
+    | "ls"
+    | "file"
+    | "tar"
+    | "lately"
+    | "changes"
+    | "diff"
+    | "names"
+    | "search"
+    | "shell"
+    | "wake",
   query: Readonly<Record<string, string>> = {},
 ): string {
   return `/-/machine/${op}?${new URLSearchParams({ agent, ...query }).toString()}`;

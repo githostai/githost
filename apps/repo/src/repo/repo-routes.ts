@@ -10,6 +10,7 @@ import {
   anonymous,
   FRONTS,
   job,
+  mod,
   principal,
   service,
   type Route,
@@ -104,7 +105,7 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "repo",
     method: "GET",
     path: "/",
-    accepts: [anonymous, principal, job, COLLAB],
+    accepts: [anonymous, principal, job, mod, COLLAB],
     subrequests: 2,
     summary:
       "The repository and the caller's permission, whether they're inside, whether they watch it, whether it keeps a record, how many forks the caller's list shows (forks_count: the public ones, one row, and the caller's own private ones, ≤ 100 by index), how many watch it (one row), and for an administrator the payer's usage. Not-found for a caller who can't read it.",
@@ -115,9 +116,9 @@ const REPO_ROUTES: readonly Route[] = [
     method: "PATCH",
     path: "/",
     accepts: [principal, COLLAB],
-    subrequests: 5,
+    subrequests: 6,
     summary:
-      "Edit the name, description, homepage, default branch, visibility or settings (admin). A rename claims the name in D1's directory first: 422 when the owner already has a repository by it. Made private or internal, its wiki is told before the answer: 503 with Retry-After if it couldn't be (the edit holds, and the wiki hears within seconds). A new default branch's .githost/register.ts is registered as a push of it would be (the engine and the hooks leaf): 422 when it doesn't load.",
+      "Edit the name, description, homepage, default branch, visibility or settings (admin). A rename claims the name in D1's directory first: 422 when the owner already has a repository by it. Hidden from some who could read it (a narrower visibility, its wiki off, or its statuses for its people again), the owner's Tenant is told before the answer (1), so no listing or search shows them what it hid. Made private or internal, its wiki is told before the answer: 503 with Retry-After if it couldn't be (the edit holds, and the wiki hears within seconds). A new default branch's .githost/register.ts is registered as a push of it would be (the engine and the hooks leaf): 422 when it doesn't load.",
     // Most 33 R and 23 W past its request's floor (2026-12-19), and a fifth: an administrator's rare
     // change, none of it growing. 9 W are the repository's row and its audit entries; the rest its
     // event, its act, and the steps it queues.
@@ -128,9 +129,9 @@ const REPO_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/",
     accepts: [principal, COLLAB],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "Delete (admin): 204 at once, its wiki told first (503 with Retry-After if it couldn't be). Restorable for 90 days (POST /restore), then purged; the name stays held meanwhile.",
+      "Delete (admin): 204 at once, its wiki told first (503 with Retry-After if it couldn't be), and the owner's Tenant (1), so no listing or search shows it after. Restorable for 90 days (POST /restore), then purged; the name stays held meanwhile.",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
     rows: { read: 60, written: 40 },
   },
@@ -260,6 +261,7 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "refs",
     method: "DELETE",
     path: "/refs",
+    movesRoots: true,
     accepts: [principal, COLLAB],
     subrequests: 5,
     summary:
@@ -352,11 +354,32 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "refs",
     method: "DELETE",
     path: "/refs/kept/:seq(\\d+)",
+    movesRoots: true,
     accepts: [principal, COLLAB],
     subrequests: 1,
     summary:
       "One kept tip removed for good, by the repository's administrator (members:admin, 1), with reclaim due now: its commits are served by SHA until the packs are rewritten without them. `?name=` is its whole name; another for its seq is 404. 202 `{removed: 1}`.",
     rows: { read: 13, written: 10 },
+  },
+  {
+    aspect: "replication",
+    method: "POST",
+    path: "/retell",
+    accepts: [service(["api"], "retell")],
+    subrequests: 0,
+    summary:
+      "An administrator's ask, through api's `retell` seal once auth says they're a site administrator: the payer's Tenant is told every label, milestone, issue and pull request again as they stand, a page at a time from the queue (replication/retell). It's how a field new to the Tenant's lists and search is filled for what it already held. No event is recorded, so nobody is notified and nothing else changes; asked again while one waits, there's still one. 202 `{telling: true}`.",
+    rows: { read: 10, written: 6 },
+  },
+  {
+    aspect: "replication",
+    method: "GET",
+    path: "/retell",
+    accepts: [service(["api"], "retell")],
+    subrequests: 0,
+    summary:
+      "Whether the payer's Tenant is still being told, through api's `retell` seal: a page of a retell queued, or anything on the log it hasn't taken. 200 `{telling}`, false once it has taken everything.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "refs",
@@ -373,6 +396,7 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "refs",
     method: "POST",
     path: "/refs/kept/:seq(\\d+)/restore",
+    movesRoots: true,
     accepts: [principal, COLLAB],
     subrequests: 13,
     summary:

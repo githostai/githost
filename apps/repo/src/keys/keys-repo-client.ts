@@ -93,6 +93,33 @@ async function takeAway(
   await callRepo(access, repoId, "DELETE", userPath(ref, agentId));
 }
 
+/** What `accountId` saved and gave here, a page of uses from `after`. */
+const by = async (
+  access: CollabAccess,
+  repoId: number,
+  accountId: number,
+  after: string | null = null,
+): Promise<Keys.ByAnswer> =>
+  (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/keys/by/" +
+        String(accountId) +
+        (after === null ? "" : "?after=" + encodeURIComponent(after)),
+    )
+  ).json<Keys.ByAnswer>();
+
+/** Take several uses away at once: those gone already stay gone. */
+async function takeUses(
+  access: CollabAccess,
+  repoId: number,
+  uses: readonly Keys.UseRef[],
+): Promise<void> {
+  await callRepo(access, repoId, "POST", "/keys/take", { uses });
+}
+
 /** The same, by a key's name, for programs (api's /api/repos/:owner/:repo/keys). */
 const namedPath = (name: string): string =>
   "/keys/named/" + encodeURIComponent(name);
@@ -143,8 +170,10 @@ const ask = async (
   access: CollabAccess,
   repoId: number,
   body: unknown,
-): Promise<Keys.Ask> =>
-  (await callRepo(access, repoId, "POST", "/keys/asks", body)).json<Keys.Ask>();
+): Promise<Keys.AskAnswer> =>
+  (
+    await callRepo(access, repoId, "POST", "/keys/asks", body)
+  ).json<Keys.AskAnswer>();
 
 const asks = async (
   access: CollabAccess,
@@ -239,6 +268,7 @@ async function takeNamed(
 export type { Change, Give, Save };
 export {
   answer,
+  by,
   ask,
   asks,
   decline,
@@ -256,6 +286,7 @@ export {
   takeAway,
   takeMirror,
   takeMirrorNamed,
+  takeUses,
   takeNamed,
   takeWorkflowsNamed,
   used,

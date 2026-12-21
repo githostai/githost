@@ -14,7 +14,7 @@ import type * as Account from "../account/account.ts";
 import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
-import { causeOfText, type Place } from "./ending.ts";
+import { causeOfText, cutTo, MAX_DETAIL, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -34,7 +34,8 @@ const LISTED_RETRY_BASE_MS = 2_000;
 const LISTED_RETRY_CAP_MS = 5 * 60_000;
 /**
  * A stopping session still gets and verifies tokens this long after it began stopping (and a
- * retired agent's, after the retire); past it, a repeat stop ends it.
+ * retired agent's, after the retire), unless it has a time of its own (stopsBy); past it, a repeat
+ * stop ends it.
  */
 const LAST_HOUR_MS = 3_600_000;
 /** The harness a session runs. */
@@ -79,6 +80,8 @@ interface SessionRestOn {
   readonly repoId: number | null;
   /** `issue/12`, `pull/7`, `run/41` or `commit/<sha>`, in that repository. */
   readonly thing: string | null;
+  /** The agent said it can't go on without this answer (`send`'s asks). Absent: it didn't say. */
+  readonly asks?: true | undefined;
 }
 
 /**
@@ -284,16 +287,14 @@ type SessionFailedWhy = "turn" | "wake-refused" | "start";
 
 interface SessionFailed {
   readonly why: SessionFailedWhy;
-  /** The runner's own words, at most MAX_FAILED_DETAIL characters; null when none. */
+  /** The runner's own words, at most MAX_DETAIL characters; null when none. */
   readonly detail: string | null;
   readonly at: number;
 }
 
-const MAX_FAILED_DETAIL = 200;
-
-/** The runner's own words, cut to MAX_FAILED_DETAIL; null when there are none. */
+/** The runner's own words, cut to MAX_DETAIL; null when there are none. */
 const wordsOf = (text: string): string | null =>
-  text === "" ? null : text.slice(0, MAX_FAILED_DETAIL);
+  text === "" ? null : cutTo(text, MAX_DETAIL);
 
 /**
  * A refused wake's why (RunnerQueue's "failed: …") as its supervisors read it: its last turn, which
@@ -469,8 +470,8 @@ interface SessionReach {
   readonly chain: readonly number[];
   /** What its grant keeps its work to, whatever its role somewhere; null: no grant limits it. */
   readonly grant: {
-    /** Repository ids, or every one it reaches. */
-    readonly repos: readonly number[] | "all";
+    /** Repository ids, every one it reaches, or an organization's agent's: where it has a role, whatever its list. */
+    readonly repos: readonly number[] | "all" | "roles";
     readonly refs: readonly string[] | null;
     readonly paths: readonly string[] | null;
   } | null;
@@ -762,6 +763,22 @@ interface SessionCodespaceTunnel {
   readonly expiresAt: number;
 }
 
+/** A port something listens on in an agent's machine, as githostd reads it (ports.rs), githost's own left out. */
+interface SessionOpenPort {
+  readonly port: number;
+  /** The program's name; null for another user's there, which githostd can't look into. */
+  readonly program: string | null;
+  /** When that program started, in ms; null likewise. */
+  readonly since: number | null;
+}
+
+/** POST /codespace/tunnel: a `ports` token's tunnel, whose it is now, and the ports where they were asked for. */
+interface SessionOpenedTunnel {
+  readonly agentId: number;
+  readonly by: number;
+  readonly ports: readonly SessionOpenPort[] | null;
+}
+
 /** A stop as the owner's list shows it (its home Tenant's listing): when, whose login, and why in their words (absent where they gave none). */
 interface SessionListedStop {
   readonly at: number;
@@ -878,9 +895,13 @@ type TranscriptRefusal =
   /** A person deleted it for good: nothing more of it is taken. */
   | "deleted";
 
-/** PUT's answer: go ahead, or the bytes already held. */
+/**
+ * PUT's answer: go ahead, or the bytes already held. Going ahead with the agent's own session on a
+ * person's machine, `earlier` says whether what was said there before the person's yes may go too
+ * (githost/githost#479); a runner's sends all of it, and has none.
+ */
 type TranscriptCheck =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly earlier?: boolean | undefined }
   | { readonly have: number }
   | { readonly refused: TranscriptRefusal };
 
@@ -888,6 +909,45 @@ type TranscriptCheck =
 type TranscriptAppended =
   | { readonly bytes: number; readonly final: boolean }
   | { readonly have: number }
+  | { readonly refused: TranscriptRefusal };
+
+/** A file an agent changed and hasn't pushed: its name and how many lines, never what they say. */
+interface ChangedFile {
+  /** From its clone. */
+  readonly path: string;
+  /** Its old name, where it was only renamed; null otherwise. */
+  readonly was: string | null;
+  /** Null, like `deleted`, where lines aren't counted: a binary file, or a very large one. */
+  readonly added: number | null;
+  readonly deleted: number | null;
+  readonly gone: boolean;
+  readonly new: boolean;
+}
+
+/** A clone in an agent's folder, with what isn't pushed from it. */
+interface ChangedClone {
+  /** From the agent's folder. */
+  readonly path: string;
+  /** Null where it's on no branch. */
+  readonly branch: string | null;
+  /** How many commits aren't pushed. */
+  readonly commits: number;
+  /** How many files aren't, `files` cut or not. */
+  readonly total: number;
+  /** There was too much to compare, so some of them may be as they were: `total` is then the most it can be. */
+  readonly unsure: boolean;
+  readonly files: readonly ChangedFile[];
+}
+
+/** GET /transcripts/:session/changes: what its runner last saw, and when; `at` null where it never looked. */
+interface SessionChanges {
+  readonly at: number | null;
+  readonly clones: readonly ChangedClone[];
+}
+
+/** PUT /transcripts/:session/changes' answer. */
+type ChangesTaken =
+  | { readonly at: number }
   | { readonly refused: TranscriptRefusal };
 
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
@@ -979,6 +1039,7 @@ type SessionRow = {
   readonly wokenAt: number | null;
   readonly wokenFrom: string | null;
   readonly wokenAlso: string | null;
+  readonly stopsBy: number | null;
   readonly overflowed: string | null;
   readonly kept: string | null;
   readonly lastMoveSeq: number;
@@ -1014,6 +1075,8 @@ interface SessionVal extends SessionView {
   /** Its Remote Control link as kept, whoever reads: the view's is only for the login's person. */
   readonly link: string | null;
   readonly lastMoveSeq: number;
+  /** Stopping: when it ends if its runner has not stopped it; null, an hour after it began. */
+  readonly stopsBy: number | null;
   /** What it's doing, as last heard; null: nothing heard yet. */
   readonly doing: SessionDoing | null;
   /** githost's own door counts its calls to Claude. */
@@ -1233,6 +1296,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     kept: row.kept === null ? null : decodeKept(row.kept),
     guide: guideOfRow(row),
     lastMoveSeq: row.lastMoveSeq,
+    stopsBy: row.stopsBy,
     doing:
       (row.activity === "working" || row.activity === "idle") &&
       row.activitySince !== null &&
@@ -1349,13 +1413,27 @@ type SessionStateRow = {
   readonly stopped: string | null;
   /** Since when a spent budget keeps it from waking for what waits for it. */
   readonly heldAt: number | null;
+  /** Since when its home was told its running session is between turns (session/resting). */
+  readonly restingSince: number | null;
 };
 
 /**
+ * When a stopping session ends if its runner hasn't stopped it, and its token with it: LAST_HOUR_MS
+ * after it began stopping, or its own time, for one left on a computer that's gone (leaveLost).
+ */
+function endsBy(session: SessionVal): number {
+  return session.stopsBy ?? session.since + LAST_HOUR_MS;
+}
+
+/** Is it stopping, and past the time its runner had for that? Its tokens are done. */
+function isOverdue(session: SessionVal, now: number): boolean {
+  return session.state === "stopping" && now >= endsBy(session);
+}
+
+/**
  * May a token stand for `session` of `agent` at `now`? While the session isn't ended: stopping still
- * may, so its runner pushes the work home with it, but only for LAST_HOUR_MS after it began stopping
- * (its `since`), so a runner that never finishes a stop can't mint forever. A revoked agent's may
- * not, and a retired agent's stopping session may for LAST_HOUR_MS after the retire.
+ * may, so its runner pushes the work home with it, but only until endsBy, so a runner that never
+ * finishes a stop can't mint forever. A revoked agent's may not, and a retired agent's stopping session may for LAST_HOUR_MS after the retire.
  */
 function mayHoldToken(
   agent: Account.Val,
@@ -1364,8 +1442,7 @@ function mayHoldToken(
 ): boolean {
   if (agent.type !== "Bot" || session === undefined) return false;
   if (session.state === "ended") return false;
-  if (session.state === "stopping" && now - session.since >= LAST_HOUR_MS)
-    return false;
+  if (isOverdue(session, now)) return false;
   if (agent.retiredAt !== null)
     return session.state === "stopping" && now - agent.retiredAt < LAST_HOUR_MS;
   return agent.revokedAt === null;
@@ -1398,6 +1475,13 @@ function mayBrowse(
  * until "session/unheard: cleared" (session-sql.ts logUnheard) has measured how long these last.
  */
 const UNHEARD_TOLD_MS = 10 * 60_000;
+
+/**
+ * How long a running session is between turns before its home is told (session/resting), so lists say
+ * it's done for now: the short gaps of a conversation tell nobody, and the turn after one told is told
+ * at once. Its own page says it as the turn ends, from the session itself.
+ */
+const RESTING_TOLD_MS = 45_000;
 
 /** The wait before a session/listed push's next try, after `attempt` failures before this one. */
 function listedRetryMs(attempt: number): number {
@@ -1479,6 +1563,8 @@ export type {
   SessionMachineListed as MachineListed,
   SessionCodespace as Codespace,
   SessionCodespaceTunnel as CodespaceTunnel,
+  SessionOpenPort as OpenPort,
+  SessionOpenedTunnel as OpenedTunnel,
   SessionJobAgent as JobAgent,
   UsageActivity as Activity,
   UsageTokens as Tokens,
@@ -1498,6 +1584,10 @@ export type {
   TranscriptAppended,
   TranscriptPage,
   TranscriptWholeState,
+  ChangedClone,
+  ChangedFile,
+  ChangesTaken,
+  SessionChanges as Changes,
 };
 
 export type {
@@ -1506,14 +1596,7 @@ export type {
   SessionFailed as Failed,
   SessionFailedWhy as FailedWhy,
 };
-export {
-  MAX_FAILED_DETAIL,
-  failedOf,
-  refusalOf,
-  waitsOnBudget,
-  waitsOnKey,
-  wordsOf,
-};
+export { failedOf, refusalOf, waitsOnBudget, waitsOnKey, wordsOf };
 export {
   MAX_REST_ON,
   NO_SESSION,
@@ -1525,10 +1608,13 @@ export {
   isRecord,
   parseRepos,
   mayBrowse,
+  endsBy,
+  isOverdue,
   mayHoldToken,
   isSessionState as isState,
   listedRetryMs,
   UNHEARD_TOLD_MS,
+  RESTING_TOLD_MS,
   readGoal,
   viewOfSession as viewOf,
   GOALS_TOP,

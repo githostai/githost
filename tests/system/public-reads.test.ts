@@ -189,7 +189,7 @@ void describe("a credential on a public repository it leaves out", () => {
     const bot = await made(
       `/api/admin/accounts/${encodeURIComponent(agent)}`,
       token,
-      { restore: { creator: OWNER, grant: "empty" } },
+      { restore: { creator: OWNER, grant: "empty", may_start: false } },
       "PUT",
     );
     const set = await call(

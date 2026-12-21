@@ -81,7 +81,12 @@ const stop = {
   body: { why: "It's pushing to the wrong branch" },
   status: 200,
   answer: {
-    stopped: { at: 0, by: "mona", why: "It's pushing to the wrong branch" },
+    stopped: {
+      at: 0,
+      by: "mona",
+      why: "It's pushing to the wrong branch",
+      top: null,
+    },
     session: null,
   },
   match: ["session"],
@@ -300,6 +305,32 @@ const removed = {
   answer: null,
   match: [],
 } satisfies Fixture<Inbound.RunnerRemovedMessage, null>;
+
+const back = {
+  name: "the session-moved consumer tells a computer that stopped the agent is back",
+  method: "POST",
+  route: "/session/back",
+  path: "/session/back",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "agent",
+  },
+  body: {
+    kind: "runner/back",
+    agentId: ACCOUNTS.agent,
+    runner: "r1",
+    ownerId: ACCOUNTS.person,
+    name: "studio",
+    leftAt: 1,
+    at: 2,
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.RunnerBackMessage, null>;
 
 const removeStranger = {
   name: "a stranger can't remove an agent's folder",
@@ -628,7 +659,7 @@ const budgetView = {
     ledger: [
       {
         id: "fund:1",
-        at: 0,
+        at: Date.UTC(2026, 11, 1),
         kind: "fund",
         amount: 5_000_000,
         by: ACCOUNTS.person,
@@ -869,8 +900,7 @@ const fundable = {
   body: { id: "fund:1" },
   status: 403,
   answer: {
-    message:
-      "An agent funds the agents it made, and, with agents: write on their organization, its other agents not above it",
+    message: "An agent funds the agents it made",
   },
   match: ["message"],
 } satisfies Fixture<Budget.FundableBody, Budget.Fundable>;
@@ -1071,6 +1101,7 @@ const SESSION_FIXTURES = {
   disk,
   machine,
   removed,
+  back,
   removeStranger,
   wakeCheck,
   mod,

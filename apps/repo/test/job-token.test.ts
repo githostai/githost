@@ -16,7 +16,9 @@ import type { JobPerms } from "@githost/lib/claims";
 import type { State as RateState } from "@githost/lib/ratelimit";
 import { describe, expect, it } from "vitest";
 import { JOB_LIMITS } from "../src/ci/ci-job-rate-ops.ts";
+import { READ_ACTIONS, STREAM_ACTIONS } from "../src/code/code.ts";
 import { CI_ROUTES } from "../src/ci/ci-routes.ts";
+import { OBJECT_ROUTES } from "../src/routes.ts";
 import { rowsOf } from "./rows-of.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
@@ -557,5 +559,187 @@ describe("a job's requests", () => {
     const seal = await token(w, WRITES);
     for (const over of [{ resource: "web" }, { cost: -1 }, { write: "yes" }])
       expect((await charge(w, seal, over)).status).toBe(400);
+  });
+});
+
+/** A word only the private repository's own issue has. */
+const PRIVATE = "marmalade";
+
+/** What a job's token reads whatever its workflow says: metadata, which comes with the repository. */
+const METADATA = ["GET /", "GET /subscribers"];
+
+/** Purposes api signs only for a site administrator, whom it has checked (apps/api/src/admin). */
+const ADMINS = [
+  "admin",
+  "acceptance",
+  "check",
+  "construct",
+  "export",
+  "instance-restore",
+  "kept-expire",
+  "reclaim-due",
+  "reclaim-state",
+  "restore",
+  "retell",
+];
+
+describe("what a job's token can't reach", () => {
+  /** A private repository with an issue, and tokens that shouldn't read it, each with where to ask. */
+  async function refusedTokens() {
+    const w = await world();
+    const elsewhere = await world();
+    const ended = await world();
+    for (const x of [w, ended]) {
+      const made = await ask(x, await token(x, WRITES), "POST", "/issues", {
+        title: PRIVATE,
+        labels: [PRIVATE],
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+    }
+    await endJob(ended);
+    return [
+      { why: "no permissions", at: w, bare: await token(w, {}) },
+      {
+        why: "another repository's",
+        at: w,
+        bare: await token(elsewhere, WRITES),
+      },
+      { why: "an ended job's", at: ended, bare: await token(ended, WRITES) },
+      {
+        why: "a replaced attempt's",
+        at: w,
+        bare: await token(w, WRITES, { attempt: 2 }),
+      },
+    ];
+  }
+
+  const claimOn = (
+    iss: "api" | "git",
+    purpose: string,
+    on: string,
+  ): Promise<string> =>
+    testSeal({
+      iss,
+      key: iss === "api" ? TEST_KEYS.apiPrivate : TEST_KEYS.gitPrivate,
+      aud: ["repo"],
+      sub: { kind: "service", purpose, on },
+    });
+
+  it("is every route, with no permissions, for another repository, once its job ended, or its attempt was replaced", async () => {
+    const callers = await refusedTokens();
+    const wrong: string[] = [];
+    let asked = 0;
+    for (const r of OBJECT_ROUTES["RepoDomain"] ?? []) {
+      const name = r.method + " " + r.path;
+      // Recovering the object ends its session, whoever asks; only an administrator's claim does.
+      if (r.path.startsWith("/pitr")) continue;
+      const path = r.path.replace(/:[A-Za-z_]\w*(\([^)]*\))?/g, "1");
+      const asks = callers.flatMap((c) => [
+        { ...c, purpose: null },
+        ...r.accepts.flatMap((a) =>
+          a.kind === "service" &&
+          a.iss.includes("api") &&
+          !ADMINS.includes(a.purpose)
+            ? [{ ...c, purpose: a.purpose }]
+            : [],
+        ),
+      ]);
+      asked += asks.length;
+      await Promise.all(
+        asks.map(async ({ why, at, bare, purpose }) => {
+          const bearer =
+            purpose === null ? bare : await claimOn("api", purpose, bare);
+          const got = await at.stub.fetch("https://repo" + path, {
+            method: r.method,
+            headers: { authorization: "Bearer " + bearer },
+            ...(r.method === "GET" ? {} : { body: "{}" }),
+          });
+          const text = await got.text();
+          const open = why === "no permissions" && METADATA.includes(name);
+          if ((got.status < 400 && !open) || text.includes(PRIVATE))
+            wrong.push(`${why}: ${name}: ${String(got.status)}`);
+        }),
+      );
+    }
+    expect(wrong).toEqual([]);
+    expect(asked).toBeGreaterThan(1000);
+  }, 180_000);
+
+  it("is its code, by a page's read or by git, said in a refusal", async () => {
+    const callers = await refusedTokens();
+    const repo = { owner: "octo", name: "demo" };
+    const refs = {
+      repo,
+      protocol: 2,
+      symrefs: true,
+      peel: true,
+      unborn: false,
+    };
+    const got: string[] = [];
+    for (const { why, at, bare } of callers) {
+      const code = await claimOn("api", "code", bare);
+      const fetches = await claimOn("git", "fetch", bare);
+      const pushes = await claimOn("git", "push", bare);
+      const asks = [
+        ...[...READ_ACTIONS, ...STREAM_ACTIONS].map(
+          (action) => ["/code/" + action, code, { repo, params: {} }] as const,
+        ),
+        ["/git/refs", fetches, { ...refs, service: "upload-pack" }],
+        ["/git/refs", pushes, { ...refs, service: "receive-pack" }],
+        [
+          "/git/fetch",
+          fetches,
+          {
+            repo,
+            protocol: 2,
+            wants: [HEAD],
+            haves: [],
+            shallow: [],
+            deepen: null,
+            deepenSince: null,
+            deepenNot: [],
+            filter: null,
+            done: true,
+            caps: [],
+          },
+        ],
+        [
+          "/git/receive/start",
+          pushes,
+          {
+            commands: [{ ref: "refs/heads/x", old: "0".repeat(40), new: HEAD }],
+            atomic: false,
+            declared: null,
+            hooksOption: null,
+          },
+        ],
+      ] as const;
+      for (const [path, bearer, body] of asks) {
+        const r = await ask<{ refused?: string }>(
+          at,
+          bearer,
+          "POST",
+          path,
+          body,
+        );
+        if (r.body.refused === undefined)
+          got.push(
+            `${why}: ${path}: ${String(r.status)} ${JSON.stringify(r.body).slice(0, 200)}`,
+          );
+      }
+    }
+    expect(got).toEqual([]);
+    // What refuses them is the token: one that may read isn't refused.
+    const w = await world();
+    const may = await claimOn(
+      "git",
+      "fetch",
+      await token(w, { contents: "read" }),
+    );
+    const read = await ask<{ refused?: string }>(w, may, "POST", "/git/refs", {
+      ...refs,
+      service: "upload-pack",
+    });
+    expect([read.status, read.body.refused]).toEqual([200, undefined]);
   });
 });

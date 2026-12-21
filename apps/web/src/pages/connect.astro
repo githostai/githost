@@ -105,11 +105,16 @@ const mayConnect = me?.signedIn === true;
         <strong>{request.clientName}</strong> <Label size="sm" variant="attention" title="Its name comes from its own metadata document; githost hasn't checked who runs it.">Unverified</Label>
       </p>
       <p class="consent-from">From <code>{hostOf(request.clientId)}</code>. When you answer, you go back to <code>{hostOf(request.redirectUri)}</code>.</p>
-      <p>It will act as <strong>{login}</strong>, at githost's MCP server only:</p>
+      <p>It will act as <strong>{login}</strong>, at githost's MCP server only. It can:</p>
+      {/* What a connection's tools do (apps/mcp's CONNECTOR_TOOLS): a tool that does more is said here in the same change. */}
       <ul class="consent-what">
-        <li>It reads what you can read.</li>
-        <li>It can't use the API or git, and you can end it any time in <a href={settingsPath("connections")}>Settings → Connections</a>.</li>
+        <li>Read what you can read, your private repositories and what's said to and by your agents included.</li>
+        <li>Comment on issues and pull requests as you.</li>
+        <li>Send messages as you, to your agents and to anyone else. A message can wake an agent and set it working, and it can do anything you've allowed it, such as pushing code. That can cost money.</li>
+        <li>Start your agents that aren't running, on their goal or a new one.</li>
+        <li>Write down a program for you to start. Only you can start it, on githost.</li>
       </ul>
+      <p>It can't use the API or git. You can end it any time in <a href={settingsPath("connections")}>Settings → Connections</a>.</p>
       {!mayConnect && <Flash variant="attention" title="You signed in with a token.">A token can't connect an app: the app would keep its access after the token is revoked. Sign out, sign in with a provider, then start connecting again from the app.</Flash>}
       <input type="hidden" name="req" value={req} />
       <div class="consent-foot">

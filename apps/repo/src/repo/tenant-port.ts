@@ -32,8 +32,15 @@ interface TenantOverLimit {
   readonly limit?: PlanLimit | undefined;
 }
 
-/** `POST /usage/ci/admit`'s answer, with its 403 `over-limit` as a value. */
-type TenantAdmitted = { readonly ok: true } | TenantOverLimit;
+/** The repository's organization was deleted (githost/githost#362): nothing of it starts. */
+interface TenantDeleted {
+  readonly ok: false;
+  readonly reason: "org-deleted";
+  readonly message: string;
+}
+
+/** `POST /usage/ci/admit`'s answer, with its 403 `over-limit` and `org-deleted` as values. */
+type TenantAdmitted = { readonly ok: true } | TenantOverLimit | TenantDeleted;
 
 interface TenantPort {
   /** `GET /reach/role`: the principal's role here, capped by every link of its chain. */
@@ -80,6 +87,11 @@ interface TenantPort {
   usage(tenantId: Repo.AccountId): Promise<Usage.UsageAnswer>;
   /** Idempotent by `s.id`. */
   settle(tenantId: Repo.AccountId, s: Usage.SettleBody): Promise<void>;
+  /**
+   * `POST /usage/images`, at an uploader's payer: the bytes of its images here now. A total, so a
+   * repeat is a no-op.
+   */
+  countImages(tenantId: Repo.AccountId, body: Usage.ImagesBody): Promise<void>;
   /**
    * `POST /replication/deliver`: a batch of this repository's stream (replication-ops.ts). 410
    * `stream-superseded` for an epoch the Tenant has moved past; 404 when the Tenant is gone.

@@ -88,6 +88,8 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
   ["PATCH", new RegExp("^/api/admin/users/" + NAME + "/rate_limit$")],
   ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/identities$")],
   ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "/grant$")],
+  // What a restored agent's home keeps of it, once its grants and repositories are back (restoreHomes).
+  ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "/home$")],
   // An agent's "all of" its owner's repositories, once they're back (restoreAgentsAll).
   [
     "PUT",
@@ -361,7 +363,13 @@ async function restoreWriter(
   return await writer;
 }
 
-/** Whether `caller` is a restore's, whose administrator auth confirmed as it made the seal. */
+/**
+ * Whether `caller` is a restore's, whose administrator auth confirmed as it made the seal. It reads only
+ * the credential's kind: that the run is going is checked where such a principal is made, in writerOf,
+ * which asks the engine on every request. That's the only way one is made, since the seal is minted
+ * per request and never leaves githost, and every route resolves a restore's caller through
+ * restoreWriter (admin-ops.ts, rest-ops.ts, service.ts). A route that opened a seal's claims itself would skip it.
+ */
 function isRestoreCaller(caller: {
   readonly principal?: Principal | { readonly id: number } | undefined;
 }): boolean {

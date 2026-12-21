@@ -38,7 +38,9 @@ import {
 } from "../src/pushhooks/pushhooks-check.ts";
 import * as PushHooksEffects from "../src/pushhooks/pushhooks-effects.ts";
 import * as PushHooksEvents from "../src/pushhooks/pushhooks-events.ts";
-import { routePushHooks } from "../src/pushhooks/pushhooks-http.ts";
+import * as PushHooksLanded from "../src/pushhooks/pushhooks-landed.ts";
+import * as PushHooksOps from "../src/pushhooks/pushhooks-ops.ts";
+import { hearsRuns, routePushHooks } from "../src/pushhooks/pushhooks-http.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as PushHooksStart from "../src/pushhooks/pushhooks-start.ts";
@@ -1094,6 +1096,31 @@ describe("making another branch the default", () => {
       old: OLD,
       new: NEW,
     });
+  });
+
+  it("queues whether its named starts could go ahead, for whoever switched it, as the merge queue's landing does", async () => {
+    const starts: Register = (on) => {
+      on("issues.opened", { start: "octo/fixer" }, function fix() {});
+    };
+    const got = await inWorld(starts, async (w) => {
+      const access = ready(w);
+      w.githost.here = {
+        ref: "refs/heads/next",
+        tree: TREE,
+        outside: true,
+        register: {
+          oid: "e".repeat(40),
+          source: "export function register() {}",
+        },
+      };
+      const s = await PushHooksWrite.judgeSwitch(access, "next", 5);
+      if ("refused" in s) throw new Error(s.refused);
+      PushHooksWrite.commitSwitch(access, s, LANDED.act, 5);
+      return take<PushHooksLanded.LandedMessage>(w, "pushhooks/landed");
+    });
+    expect(got).toEqual([
+      { type: "pushhooks/landed", bundle: "e".repeat(40), attempt: 1 },
+    ]);
   });
 
   it("leaves no hooks when it has none, and is refused when they don't load", async () => {
@@ -2645,6 +2672,159 @@ describe("assigning an issue to an agent", () => {
   });
 });
 
+describe("who reads what a mod's run said", () => {
+  const KEY = "sk-live-0123456789";
+  const quiet: Register = (on) => {
+    on("issues.labeled", { start: "octo/fixer" }, function fix() {});
+  };
+  /** What each of `readers` is answered, on a public repository. */
+  const listed = async (
+    claims: Repo.ContextAccess["claims"],
+    role?: "read" | "triage",
+  ) =>
+    await inWorld(
+      quiet,
+      async (w) => {
+        const by = landedBy(ADMIN);
+        await land(w, quiet, {
+          ...by,
+          act: {
+            ...by.act,
+            credential: { ...by.act.credential, kind: "connector" },
+          },
+        });
+        if (role !== undefined) w.roles.set(STRANGER, role);
+        const { sql } = w.access.context;
+        const run = {
+          cause: {
+            event: "push",
+            subject: { type: "ref", id: "secret-plan" },
+            by: { accountId: WRITER, login: "wren" },
+          },
+          ref: "refs/heads/secret-plan",
+          old: OLD,
+          new: NEW,
+          hook: "noKeys",
+          event: "pre-receive",
+          outcome: "refuse",
+          message: `config.ts:3 has a key: ${KEY}`,
+          ms: 1,
+          bundle: BUNDLE,
+        } as const;
+        PushHooksSql.insertRuns(
+          sql,
+          "wren",
+          [
+            run,
+            {
+              ...run,
+              ref: "refs/heads/main",
+              event: "push",
+              outcome: "threw",
+              message: `Error: ${KEY}`,
+            },
+            {
+              ...run,
+              ref: "refs/heads/main",
+              event: "push",
+              outcome: "pass",
+              message: `didn't start octo/fixer: octo/fixer has no budget; fix: ${KEY}`,
+            },
+          ],
+          1,
+        );
+        const response = await routePushHooks(
+          {
+            ...w.access,
+            iss: claims === undefined ? undefined : "auth",
+            claims,
+          },
+          {
+            env,
+            url: new URL("https://repo/push-hooks"),
+            path: "/push-hooks",
+            request: new Request("https://repo/push-hooks"),
+          },
+        );
+        expect(response.status).toBe(200);
+        return await response.json<Listing>();
+      },
+      "public",
+    );
+  const person = (id: number): Repo.ContextAccess["claims"] => ({
+    kind: "user",
+    id,
+    login: PEOPLE.get(id)?.login ?? "",
+    owner: null,
+    chain: [],
+    token: null,
+    grantVersion: null,
+    credential: { kind: "signed-in" },
+    session: null,
+  });
+
+  it("tells someone signed out, or with less than write, how each came out and nothing it said", async () => {
+    const readers = [
+      [undefined, undefined],
+      [person(STRANGER), undefined],
+      [person(STRANGER), "read"],
+      [person(STRANGER), "triage"],
+    ] as const;
+    for (const [claims, role] of readers) {
+      const got = await listed(claims, role);
+      expect(got.runs.map((r) => [r.hook, r.outcome, r.message])).toEqual([
+        ["noKeys", "pass", null],
+        ["noKeys", "threw", null],
+        ["noKeys", "refuse", null],
+      ]);
+      for (const r of got.runs)
+        expect(r).toMatchObject({ agent: "", ref: "", old: "", new: "" });
+      expect(JSON.stringify(got.runs)).not.toMatch(/secret-plan|wren|cause/);
+      expect(JSON.stringify(got)).not.toContain(KEY);
+      expect(JSON.stringify(got)).not.toContain("budget");
+      expect(got.landed?.startProblem).toBeNull();
+      expect(got.landed?.starts).toEqual([
+        { hook: "fix", agent: "octo/fixer", checked: false, problem: null },
+      ]);
+    }
+  });
+
+  it("tells a CI job or a mod nothing it said, even one whose token writes", () => {
+    const job: Repo.ContextAccess["claims"] = {
+      kind: "job",
+      repoId: 1,
+      run: 1,
+      job: 1,
+      attempt: 1,
+      perms: { contents: "write" },
+    };
+    const mod: Repo.ContextAccess["claims"] = {
+      kind: "mod",
+      repoId: 1,
+      run: 1,
+      attempt: 1,
+    };
+    expect(hearsRuns({ claims: job }, true)).toBe(false);
+    expect(hearsRuns({ claims: mod }, true)).toBe(false);
+    expect(hearsRuns({ claims: undefined }, true)).toBe(false);
+    expect(hearsRuns({ claims: person(WRITER) }, true)).toBe(true);
+    expect(hearsRuns({ claims: person(WRITER) }, false)).toBe(false);
+  });
+
+  it("tells whoever can write here all of it", async () => {
+    const got = await listed(person(WRITER));
+    expect(got.runs.map((r) => [r.ref, r.message])).toEqual([
+      [
+        "refs/heads/main",
+        `didn't start octo/fixer: octo/fixer has no budget; fix: ${KEY}`,
+      ],
+      ["refs/heads/main", `Error: ${KEY}`],
+      ["refs/heads/secret-plan", `config.ts:3 has a key: ${KEY}`],
+    ]);
+    expect(got.landed?.startProblem).toContain("connected app");
+  });
+});
+
 describe("whether a mod's named starts would be refused (githost#476)", () => {
   const names: Register = (on) => {
     on("issues.labeled", { start: "octo/fixer" }, function fix() {});
@@ -2824,6 +3004,168 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
       });
       expect(signedIn?.checked).toBe(true);
       expect(signedIn?.problem).toContain("octo/fixer is stopped");
+    });
+  });
+
+  /** Register `names` anew, as a landing that says nothing itself does. */
+  const landAs = async (
+    w: World,
+    landing: Landing,
+    { bundle = BUNDLE, tells = false } = {},
+  ): Promise<void> => {
+    await land(w, names);
+    const { sql } = w.access.context;
+    const registration = PushHooksSql.selectRegistration(sql);
+    if (registration === null) throw new Error("nothing registered");
+    sql.exec("DELETE FROM push_hook_registration");
+    PushHooksOps.register(
+      sql,
+      {
+        ref: "refs/heads/main",
+        registration: { ...registration, bundle },
+        code: "the test's",
+      },
+      landing,
+      Date.now(),
+      tells,
+    );
+  };
+  /** The notices waiting to go out: to whom, and what they carry. */
+  const noticed = (w: World) =>
+    ReplicationOps.pending(w.access.context)
+      .filter(
+        (r) => r.dest.startsWith("inbox:") && r.event.includes("register.ts"),
+      )
+      .map((r) => ({
+        to: r.dest.split("@")[0],
+        delivery: (JSON.parse(r.event) as { delivery: Inbox.Delivery })
+          .delivery,
+      }));
+  const landed = (w: World) =>
+    take<PushHooksLanded.LandedMessage>(w, "pushhooks/landed");
+
+  it("tells whoever merged it, alone, in one notice that wakes no one (githost#577)", async () => {
+    await inWorld(names, async (w) => {
+      await landAs(w, { ...landedBy(WRITER), pull: 7 });
+      const asked: TenantListing.StartableBody[] = [];
+      const [m, ...more] = landed(w);
+      if (m === undefined) throw new Error("nothing queued");
+      expect(more).toEqual([]);
+      const access = answering(w, STATES, asked);
+      await PushHooksLanded.receiveLanded(access, m);
+      const got = noticed(w);
+      expect(got.map((n) => n.to)).toEqual([`inbox:${String(WRITER)}`]);
+      expect(got[0]?.delivery).toMatchObject({
+        reason: "hook",
+        reach: "send",
+        subject: {
+          type: "Hook",
+          title:
+            "fix won't start octo/fixer: octo/fixer is stopped; haunt won't start octo/ghost: you can't start octo/ghost by hand, if there's such an agent",
+          url: expect.stringMatching(
+            /^\/repos\/\d+\/blob\?ref=main&path=\.githost%2Fregister\.ts$/,
+          ) as unknown,
+        },
+        state: {
+          now: {
+            "said:fix":
+              "as #7 put register.ts in place\nwon't start octo/fixer now: octo/fixer is stopped, and a mod doesn't lift a stop: whoever may can start it by hand",
+            "said:haunt": expect.stringContaining(
+              "if there's such an agent",
+            ) as unknown,
+          },
+        },
+      });
+      expect(asked).toHaveLength(1);
+      expect(asked[0]?.reader).toEqual({ id: WRITER, kind: "user" });
+    });
+  });
+
+  it("says once why no hook can start its agent, when it's the credential it landed with", async () => {
+    await inWorld(names, async (w) => {
+      const by = landedBy(WRITER);
+      await landAs(w, {
+        ...by,
+        act: {
+          ...by.act,
+          credential: { ...by.act.credential, kind: "connector" },
+        },
+      });
+      const [m] = landed(w);
+      if (m === undefined) throw new Error("nothing queued");
+      const asked: TenantListing.StartableBody[] = [];
+      await PushHooksLanded.receiveLanded(answering(w, STATES, asked), m);
+      expect(noticed(w)[0]?.delivery.subject.title).toMatch(
+        /^3 of register\.ts's hooks won't start their agents: register\.ts was put in place through a connected app/,
+      );
+      expect(asked).toEqual([]);
+    });
+  });
+
+  it("says nothing when every start could go ahead, or a newer register.ts has landed since", async () => {
+    await inWorld(names, async (w) => {
+      await landAs(w, landedBy(WRITER));
+      const [m] = landed(w);
+      if (m === undefined) throw new Error("nothing queued");
+      const asked: TenantListing.StartableBody[] = [];
+      await PushHooksLanded.receiveLanded(answering(w, STATES, asked), {
+        ...m,
+        bundle: "9".repeat(40),
+      });
+      expect(asked).toEqual([]);
+      const one: Register = (on) => {
+        on("issues.opened", { start: "octo/helper" }, function help() {});
+      };
+      await land(w, one, landedBy(WRITER));
+      await PushHooksLanded.receiveLanded(answering(w, STATES, asked), m);
+      expect(asked).toHaveLength(1);
+      expect(noticed(w)).toEqual([]);
+    });
+  });
+
+  it("queues nothing when the caller says it, or the file hasn't changed", async () => {
+    await inWorld(names, async (w) => {
+      await landAs(w, landedBy(WRITER), { tells: true });
+      expect(landed(w)).toEqual([]);
+      const { sql } = w.access.context;
+      const registration = PushHooksSql.selectRegistration(sql);
+      PushHooksOps.register(
+        sql,
+        { ref: "refs/heads/main", registration, code: null },
+        landedBy(ADMIN),
+        Date.now(),
+      );
+      expect(landed(w)).toEqual([]);
+    });
+  });
+
+  it("asks again later when an agent's home can't be reached, and gives up in the end", async () => {
+    await inWorld(names, async (w) => {
+      await landAs(w, landedBy(WRITER));
+      const [m] = landed(w);
+      if (m === undefined) throw new Error("nothing queued");
+      const base = answering(w, STATES, []);
+      const access: Repo.ContextAccess = {
+        ...base,
+        context: {
+          ...base.context,
+          ports: {
+            ...base.context.ports,
+            tenant: {
+              ...base.context.ports.tenant,
+              startable: () => Promise.reject(new Error("away")),
+            },
+          },
+        },
+      };
+      await PushHooksLanded.receiveLanded(access, m);
+      expect(landed(w)).toEqual([{ ...m, attempt: 2 }]);
+      await PushHooksLanded.receiveLanded(access, {
+        ...m,
+        attempt: PushHooksEvents.TRIES,
+      });
+      expect(landed(w)).toEqual([]);
+      expect(noticed(w)).toEqual([]);
     });
   });
 

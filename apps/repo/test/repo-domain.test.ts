@@ -20,7 +20,11 @@ import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { overDeclared, ownRowsOf, type Use } from "./rows-of.ts";
+import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 import * as PacksActor from "../src/packs/packs-actor.ts";
+import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as SwapHold from "../src/packs/swap-hold.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
@@ -144,6 +148,7 @@ function fakes(
               }
             : { ok: true, reservationId: "res-1" };
         },
+        countImages: () => Promise.resolve(),
         chargeCi: () => Promise.resolve(),
         places: () => Promise.reject(new Error("no places here")),
         admitCi: () => Promise.resolve({ ok: true as const }),
@@ -340,6 +345,14 @@ function storePacks(f: Fakes, repoId: number): void {
   f.stored.add(`search/r${String(repoId)}/1-a.seg`);
   f.stored.add("search/r999999/1-b.seg");
 }
+
+/** An item the Tenant was sent, as far as these tests read it. */
+type Told = {
+  readonly type: string;
+  readonly visibility?: string;
+  readonly hasWiki?: boolean;
+  readonly publicStatuses?: boolean;
+};
 
 /** Run the alarm until nothing due is left (or the object is wiped): each scheduled step made due. */
 async function drain(stub: DurableObjectStub<RepoDomain>): Promise<void> {
@@ -800,6 +813,103 @@ describe("Repo shell", () => {
     expect(f.beacon.purged).toEqual([repoId, shown.repoId]);
   });
 
+  it("tells the owner's Tenant before it answers, when some who could read it no longer may", async () => {
+    // Each listing and search asks the Tenant who may read a repository: it has the change at once,
+    // with no alarm run, so nobody's next search finds what was just hidden from them. Strangers
+    // lose a public one; an organization's members who aren't collaborators, an internal one.
+    const madePrivate = (e: Told) =>
+      e.type === "repo/visibility" && e.visibility === "private";
+    const wikiOff = (e: Told) => e.type === "repo/facts" && e.hasWiki === false;
+    const statusesOff = (e: Told) =>
+      e.type === "repo/facts" && e.publicStatuses === false;
+    const deleted = (e: Told) => e.type === "repo/deleted";
+    const hides: (readonly [
+      Repo.Visibility,
+      string,
+      object | undefined,
+      (e: Told) => boolean,
+    ])[] = [
+      ["public", "PATCH", { visibility: "private" }, madePrivate],
+      ["internal", "PATCH", { visibility: "private" }, madePrivate],
+      ["public", "PATCH", { settings: { hasWiki: false } }, wikiOff],
+      ["internal", "PATCH", { settings: { hasWiki: false } }, wikiOff],
+      ["public", "PATCH", { settings: { publicStatuses: false } }, statusesOff],
+      ["public", "DELETE", undefined, deleted],
+      ["private", "DELETE", undefined, deleted],
+    ];
+    for (const [visibility, method, body, told] of hides) {
+      const f = fakes();
+      const { stub } = await repo(visibility, f);
+      if (told === statusesOff)
+        await stub.fetch("https://repo/", {
+          method: "PATCH",
+          headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+          body: JSON.stringify({ settings: { publicStatuses: true } }),
+        });
+      await drain(stub);
+      f.sent.length = 0;
+      const res = await stub.fetch("https://repo/", {
+        method,
+        headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      expect(res.ok).toBe(true);
+      expect((f.sent as readonly Told[]).some(told)).toBe(true);
+    }
+
+    // An edit that hides nothing waits for the alarm, as before.
+    const f = fakes();
+    const { stub } = await repo("public", f);
+    await drain(stub);
+    f.sent.length = 0;
+    const res = await stub.fetch("https://repo/", {
+      method: "PATCH",
+      headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "still public" }),
+    });
+    expect(res.status).toBe(200);
+    expect(f.sent).toEqual([]);
+
+    // Behind its fan-out by more than the few rows the edit reads (TELL_ROWS), the edit reads no
+    // more: the Tenant is sent what came first, and the fan-out sends the rest.
+    const busy = await repo("public", f);
+    await drain(busy.stub);
+    for (let i = 0; i < 12; i += 1)
+      await busy.stub.fetch("https://repo/", {
+        method: "PATCH",
+        headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+        body: JSON.stringify({ description: "edit " + String(i) }),
+      });
+    f.sent.length = 0;
+    const late = await busy.stub.fetch("https://repo/", {
+      method: "PATCH",
+      headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+      body: JSON.stringify({ visibility: "private" }),
+    });
+    expect(late.status).toBe(200);
+    expect((f.sent as readonly Told[]).some(madePrivate)).toBe(false);
+    await drain(busy.stub);
+    expect((f.sent as readonly Told[]).some(madePrivate)).toBe(true);
+    f.sent.length = 0;
+
+    // A Tenant that can't be reached doesn't fail the edit: the fan-out sends it once it's back.
+    f.tenant.up = false;
+    const hidden = await stub.fetch("https://repo/", {
+      method: "PATCH",
+      headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+      body: JSON.stringify({ visibility: "private" }),
+    });
+    expect(hidden.status).toBe(200);
+    expect(f.sent).toEqual([]);
+    f.tenant.up = true;
+    await drain(stub);
+    expect(
+      (f.sent as readonly Told[]).some(
+        (e) => e.type === "repo/visibility" && e.visibility === "private",
+      ),
+    ).toBe(true);
+  });
+
   it("purges the beacon of its wiki too, when it's made private, deleted, or has its wiki turned off", async () => {
     const changes: (readonly [string, string | undefined, boolean])[] = [
       ["PATCH", JSON.stringify({ visibility: "private" }), true],
@@ -835,6 +945,90 @@ describe("Repo shell", () => {
       expect(res.ok).toBe(true);
       await drain(stub);
       expect(f.beacon.purged).toEqual(own ? [repoId, 4242] : [4242]);
+    }
+  });
+
+  it("ends a removal's hold when it's made private, transferred or deleted, so the queue tells everyone at once", async () => {
+    const owner = await as(OWNER);
+    const retire = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { kind: "service", purpose: "retire", for: OWNER },
+    });
+    const transfer: Repo.Transfer = {
+      from: OWNER,
+      to: 88,
+      toTenant: OWNER,
+      reason: "retire",
+    };
+    const changes: (readonly [
+      string,
+      string,
+      Record<string, string>,
+      string | undefined,
+      boolean,
+    ])[] = [
+      ["PATCH", "/", owner, JSON.stringify({ visibility: "private" }), true],
+      ["DELETE", "/", owner, undefined, true],
+      // A public repository stays public where it goes: nothing to purge.
+      [
+        "POST",
+        "/transfer",
+        { Authorization: "Bearer " + retire },
+        JSON.stringify(transfer),
+        false,
+      ],
+    ];
+    for (const [method, path, headers, body, purges] of changes) {
+      const f = fakes();
+      const { stub, repoId } = await repo("public", f);
+      // A rewrite under way, which the hold waits for: without one the next request ends it.
+      const until = await runInDurableObject(
+        stub,
+        (_i: RepoDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const now = Date.now();
+          const key = `r${String(repoId)}/new.pack`;
+          PacksSql.setCollect(sql, {
+            pick: `r${String(repoId)}/old.pack`,
+            key,
+            extras: [],
+            older: [],
+          });
+          PacksSql.insertJob(sql, {
+            jobId: crypto.randomUUID(),
+            kind: "rewrite",
+            inputs: [],
+            outputKey: key,
+            startedAt: now,
+            deadline: now + 3_600_000,
+            reach: null,
+          });
+          SwapHold.begin(sql, now);
+          return SwapHold.until(sql, now);
+        },
+      );
+      expect(until).toBeGreaterThan(Date.now());
+      const res = await stub.fetch("https://repo" + path, {
+        method,
+        headers: { ...headers, "Content-Type": "application/json" },
+        ...(body === undefined ? {} : { body }),
+      });
+      expect(res.ok).toBe(true);
+      await runInDurableObject(
+        stub,
+        (_i: RepoDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const now = Date.now();
+          expect(SwapHold.until(sql, now), "over").toBeUndefined();
+          expect(
+            SwapHold.begin(sql, now + SwapHold.GIVE_WAY_MS - 5_000),
+            "and none until the queue has told of it",
+          ).toBe(false);
+        },
+      );
+      await drain(stub);
+      expect(f.beacon.purged).toEqual(purges ? [repoId] : []);
     }
   });
 
@@ -1998,6 +2192,69 @@ describe("the record of who changed whether a repository can be reached", () => 
     });
   });
 
+  it("tells its owner's search all of itself again for an administrator, through api's seal alone, and changes nothing else", async () => {
+    const f = fakes();
+    const { stub } = await repo("private", f);
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      sql.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (1, 'issue', 1), (2, 'issue', 1)",
+      );
+      sql.exec(
+        "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at, blocked_by_open, blocked_by_total) " +
+          "VALUES (1, 0, 'one', 11, 'owner', 'open', 1, 7, 1, 1), (2, 0, 'two', 11, 'owner', 'open', 1, 9, 0, 0)",
+      );
+    });
+    await drain(stub);
+    const kept = (): Promise<unknown> =>
+      runInDurableObject(stub, (_i, state: DurableObjectState) => ({
+        issues: state.storage.sql.exec("SELECT * FROM issues").toArray(),
+        repo: state.storage.sql.exec("SELECT * FROM repo").toArray(),
+      }));
+    const ask = async (purpose: string): Promise<number> =>
+      send(stub, "POST", "/retell", {
+        Authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "api",
+            key: TEST_KEYS.apiPrivate,
+            sub: { kind: "service", purpose, anonymous: true },
+          })),
+      });
+    const telling = async (): Promise<unknown> => {
+      const r = await stub.fetch("https://repo/retell", {
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "api",
+              key: TEST_KEYS.apiPrivate,
+              sub: { kind: "service", purpose: "retell", anonymous: true },
+            })),
+        },
+      });
+      return r.json();
+    };
+    const before = await kept();
+    const from = f.sent.length;
+    expect(await telling()).toEqual({ telling: false });
+    expect(await ask("reclaim-due"), "only its own seal").toBe(401);
+    expect(await ask("retell")).toBe(202);
+    expect(await ask("retell")).toBe(202);
+    expect(await telling()).toEqual({ telling: true });
+    await drain(stub);
+    await drain(stub);
+    expect(await telling()).toEqual({ telling: false });
+    const told = f.sent.slice(from);
+    // Each once, though it was asked twice, and nothing that a feed, an inbox or a webhook hears.
+    expect(told.map((e) => e.type)).toEqual(["review/upsert", "review/upsert"]);
+    expect(told).toMatchObject([
+      { entry: { number: 1, updatedAt: 7, blocked: true, blocking: false } },
+      { entry: { number: 2, updatedAt: 9, blocked: false, blocking: false } },
+    ]);
+    expect(await kept()).toEqual(before);
+  });
+
   it("gives the new owner its issues, pull requests and labels on a transfer, and the old one again when it's handed back", async () => {
     const f = fakes();
     const { stub, repoId } = await repo("private", f);
@@ -2694,5 +2951,143 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
         })
       ).status,
     ).toBe(401);
+  });
+
+  /** The spend routes measured beside a few rows and beside `size` of each kind (#220). */
+  async function measuredSpend(size: number): Promise<Map<string, Use>> {
+    const f = fakes(new Map([[MINE, "admin"]]));
+    const { stub } = await repo("private", f);
+    await unrestricted(stub, f);
+    const today = Math.floor(Date.now() / 86_400_000);
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      sql.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (1, 'issue', 1)",
+      );
+      sql.exec(
+        "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at) VALUES (1, 0, 't', 11, 'owner', 'open', 1, 1)",
+      );
+      // Rules' rows, each larger than any issue's and grown on each of the last seven days, and as
+      // many agents' rows on issue 1.
+      for (let i = 0; i < size; i++) {
+        sql.exec(
+          "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES (?, ?, ?, ?, ?, 1)",
+          "mod/r" + String(i),
+          STRANGER,
+          STRANGER,
+          STRANGER_OWNER,
+          1_000_000 + i,
+        );
+        for (let d = 0; d < 7; d++)
+          sql.exec(
+            "INSERT INTO cost_days (subject, agent_id, budget_id, day, micro_usd) VALUES (?, ?, ?, ?, 1)",
+            "mod/r" + String(i),
+            STRANGER,
+            STRANGER,
+            today - d,
+          );
+        sql.exec(
+          "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#1', ?, ?, ?, ?, 1)",
+          STRANGER + 1 + i,
+          STRANGER + 1 + i,
+          STRANGER_OWNER,
+          1 + i,
+        );
+      }
+    });
+    const out = new Map<string, Use>();
+    const at = async (
+      name: string,
+      route: string,
+      act: () => Promise<{ status: number; body?: unknown }>,
+    ): Promise<void> => {
+      let status = 0;
+      let items = 0;
+      const used = await ownRowsOf(stub, async () => {
+        const answer = await act();
+        status = answer.status;
+        // A page's rows, each counted by its handler (countItems).
+        const { body } = answer;
+        const rows =
+          typeof body === "object" && body !== null && "rows" in body
+            ? body.rows
+            : undefined;
+        items = Array.isArray(rows) ? rows.length : 0;
+      });
+      out.set(name, { route, items, status, ...used });
+    };
+    const told = async (
+      path: string,
+      purpose: string,
+      body: unknown,
+    ): Promise<{ status: number }> => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { kind: "service", purpose, for: MINE },
+      });
+      const res = await stub.fetch("https://repo" + path, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      await res.arrayBuffer();
+      return { status: res.status };
+    };
+    await at("a goal's spend", "POST /spend/goal", () =>
+      told("/spend/goal", "usage/goal", {
+        ownerId: OWNER,
+        chain: [],
+        budgetId: MINE,
+        issue: { number: 1 },
+        microUsd: 300,
+        at: 5,
+      }),
+    );
+    await at("a rule's spend", "POST /spend/rule", () =>
+      told("/spend/rule", "usage/cause", {
+        ownerId: OWNER,
+        budgetId: MINE,
+        kind: "mod",
+        rule: "r0",
+        microUsd: 2_000_000,
+        at: 5,
+      }),
+    );
+    await at("a budget used up", "POST /spend/spent", () =>
+      told("/spend/spent", "usage/goal", {
+        ownerId: OWNER,
+        chain: [],
+        budgetId: MINE,
+        issue: { number: 1 },
+        funded: 100,
+      }),
+    );
+    await at("the largest issues' rows", "GET /spend", () =>
+      readAs(stub, "?limit=200", OWNER),
+    );
+    await at("one issue's rows", "GET /spend", () =>
+      readAs(stub, "?number=1&limit=200", OWNER),
+    );
+    await at("the largest rules' rows", "GET /spend/rules", () =>
+      readAs(stub, "/rules?limit=200", OWNER),
+    );
+    return out;
+  }
+
+  it("holds each spend route within what it declares, beside few rows and many (#220)", async () => {
+    const small = await measuredSpend(1);
+    const large = await measuredSpend(1_000);
+    expect(
+      overDeclared(
+        OBJECT_ROUTES["RepoDomain"] ?? [],
+        OBJECT_ROWS["RepoDomain"]?.request ?? { read: 0, written: 0 },
+        small,
+        large,
+      ),
+    ).toEqual([]);
   });
 });

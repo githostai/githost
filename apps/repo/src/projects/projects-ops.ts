@@ -217,6 +217,7 @@ type Readable = ReadonlySet<number> & {
   readonly unasked?: ReadonlySet<number>;
   readonly left?: number;
   readonly owners?: number;
+  readonly addresses?: ReadonlyMap<number, Projects.RepoAddress>;
 };
 
 /**
@@ -252,6 +253,7 @@ async function roleOf(
     unasked: new Set(answer.unasked),
     left: answer.left ?? 0,
     owners: answer.owners ?? 0,
+    addresses: answer.addresses ?? new Map<number, Projects.RepoAddress>(),
   });
   const standing = answer.standing;
   const role: Projects.ProjectRole | "none" =
@@ -328,12 +330,18 @@ function reposOfItem(ctx: ProjectContext, itemId: number): number[] {
  * The item as the caller may see it: an issue or pull request in a repository it doesn't read is
  * GitHub's REDACTED item, its content gone and its values with it ("You don't have permission to
  * see this item"): a Project's field on it (a status, a note) can say what the issue is, so a public
- * Project shows none of it to someone who doesn't read the repository (githost#133).
+ * Project shows none of it to someone who doesn't read the repository (githost#133). One it does read
+ * has its repository's address as it is now, which a rename or a transfer changes without the issue.
  */
 function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
   const c = item.content;
   if (c.type !== "Issue" && c.type !== "PullRequest") return item;
-  if (readable.has(c.facts.repoId)) return item;
+  if (readable.has(c.facts.repoId)) {
+    const address = readable.addresses?.get(c.facts.repoId);
+    return address === undefined
+      ? item
+      : { ...item, content: { ...c, facts: { ...c.facts, ...address } } };
+  }
   return {
     ...item,
     content:
@@ -667,12 +675,13 @@ function fromTemplate(
     statusId === undefined
       ? []
       : (ProjectsSql.selectField(sql, statusId)?.options ?? []);
-  for (const w of t.workflows)
+  for (const w of t.workflows.slice(0, Projects.MAX_WORKFLOWS))
     ProjectsSql.setWorkflow(
       sql,
-      w.kind,
-      w.enabled,
-      status.some((o) => o.id === w.optionId) ? w.optionId : null,
+      {
+        ...w,
+        optionId: status.some((o) => o.id === w.optionId) ? w.optionId : null,
+      },
       now,
       creator,
     );
@@ -822,8 +831,11 @@ function templateOf(
       roadmap: v.roadmap,
       columns: v.columns,
     })),
-    workflows: [...changed].map(([kind, w]) => ({
-      kind,
+    workflows: [...changed.values()].map((w) => ({
+      number: w.number,
+      kind: w.kind,
+      name: w.name,
+      filter: w.filter,
       enabled: w.enabled,
       optionId: w.optionId,
     })),
@@ -1169,7 +1181,7 @@ function keepWorkflows(
     const named = Projects.WORKFLOWS.find((x) => x.kind === w.kind)?.status;
     const option = next.find((o) => o.id === w.optionId);
     if (w.updatedAt === null && option !== undefined && option.name !== named)
-      ProjectsSql.setWorkflow(ctx.sql, w.kind, w.enabled, option.id, ctx.now);
+      ProjectsSql.setWorkflow(ctx.sql, { ...w, optionId: option.id }, ctx.now);
   }
 }
 
@@ -1480,6 +1492,10 @@ function sameValue(
  * Repo, side by side, to at most MAX_PASTE_REPOS: the items of the repositories past those wait,
  * unwritten, and are named. One that holds its value already is neither written nor told, so the
  * same write again goes on to them.
+ *
+ * An item given a place (`after`) goes there too, in the order given. One to go after an item this
+ * write left alone goes where that one would have, so a stack of cards stays together; one to go after
+ * an item that's gone keeps its place.
  */
 async function setValues(
   ctx: ProjectContext,
@@ -1511,10 +1527,38 @@ async function setValues(
   const items = new Map<number, Projects.ItemVal>();
   const before = new Map<number, Projects.ItemValueWas>();
   const tells = new Map<number, Projects.StatusTell[]>();
+  const here = ProjectsSql.itemsHere(
+    ctx.sql,
+    sets.flatMap((s) => s.after ?? []),
+  );
+  /** Where each item left alone would have gone. */
+  const left = new Map<number, number | null>();
+  const placeOf = (after: number | null): number | null => {
+    let at = after;
+    for (let n = 0; at !== null && left.has(at) && n < sets.length; n += 1)
+      at = left.get(at) ?? null;
+    return at;
+  };
+  const leave = (s: Projects.ItemValueSet): void => {
+    if (s.after !== undefined) left.set(s.itemId, placeOf(s.after));
+  };
+  /** Puts the item where the write says; what it came after, or undefined when it wasn't placed. */
+  const put = (s: Projects.ItemValueSet): number | null | undefined => {
+    if (s.after === undefined) return undefined;
+    const after = placeOf(s.after);
+    if (after === s.itemId || (after !== null && !here.has(after)))
+      return undefined;
+    const came = ProjectsSql.itemBeforeNow(ctx.sql, s.itemId);
+    if (came !== after)
+      ProjectsSql.moveItem(ctx.sql, s.itemId, after ?? undefined);
+    return came;
+  };
   for (const s of sets) {
     const had = byId.get(s.itemId);
-    if (had === undefined || seen(readable, had).content.type === "Redacted")
+    if (had === undefined || seen(readable, had).content.type === "Redacted") {
+      leave(s);
       continue;
+    }
     const v = had.values.find((x) => x.fieldId === p.fieldId);
     const held = v === undefined ? null : valueSetOf(v);
     const was: Projects.ItemValueWas = {
@@ -1523,14 +1567,22 @@ async function setValues(
       autoClose: null,
       closedAt: null,
       reopened: null,
+      after: undefined,
     };
     if (sameValue(held, s.value)) {
-      items.set(had.itemId, had);
-      before.set(had.itemId, was);
+      const after = put(s);
+      if (after !== undefined)
+        ProjectsSql.touchItem(ctx.sql, had.itemId, ctx.now);
+      items.set(
+        had.itemId,
+        after === undefined ? had : itemAfter(ctx, had, []),
+      );
+      before.set(had.itemId, { ...was, after });
       continue;
     }
     if (!sameValue(held, s.was)) {
       changed.push(had.itemId);
+      leave(s);
       continue;
     }
     const facts = isStatus ? Projects.contentFacts(had.content) : undefined;
@@ -1540,13 +1592,15 @@ async function setValues(
       tells.size >= Projects.MAX_PASTE_REPOS
     ) {
       waiting.push(had.itemId);
+      leave(s);
       continue;
     }
     ProjectsSql.setValue(ctx.sql, had.itemId, p.fieldId, s.stored, ctx.now);
+    const after = put(s);
     ProjectsSql.touchItem(ctx.sql, had.itemId, ctx.now);
     const now = itemAfter(ctx, had, [{ fieldId: p.fieldId, stored: s.stored }]);
     items.set(had.itemId, now);
-    before.set(had.itemId, was);
+    before.set(had.itemId, { ...was, after });
     if (facts === undefined) continue;
     const status = statusIn(ctx, now.values);
     const tell: Projects.StatusTell = {
@@ -1603,20 +1657,32 @@ async function item(ctx: ProjectContext, itemId: number): Promise<WithItem> {
   return withItem(ctx, itemId, readable);
 }
 
-/** An issue's or pull request's facts, from its Repo's answer and the directory's logins. */
+/**
+ * An issue's or pull request's facts, from its Repo's answer and the directory's logins: with
+ * `ownerId`, the repository's owner is named in the same read, so a transfer reaches the copy.
+ */
 async function factsOf(
   ctx: ProjectContext,
   add: Projects.ItemAdd,
   issue: Issues.Val,
   extras: Projects.ContentExtras,
+  ownerId?: number,
 ): Promise<Projects.ContentFacts> {
   const ids = [
+    ...(ownerId === undefined ? [] : [ownerId]),
     ...issue.assignees,
     ...(issue.author.accountId > 0 ? [issue.author.accountId] : []),
     ...extras.reviewers.map((r) => r.accountId),
   ];
   const people = ids.length === 0 ? [] : await ctx.ports.people(ids);
-  return factsNamed(add, issue, extras, new Map(people.map((p) => [p.id, p])));
+  const named = new Map(people.map((p) => [p.id, p]));
+  const owner = ownerId === undefined ? undefined : named.get(ownerId)?.login;
+  return factsNamed(
+    owner === undefined ? add : { ...add, owner },
+    issue,
+    extras,
+    named,
+  );
 }
 
 /** The facts an item copies, its people named from `named` (factsOf's, or a batch's one read). */
@@ -1875,6 +1941,7 @@ async function contentChanged(
     },
     told.issue,
     told.extras,
+    told.ownerId,
   );
   // As it is after the read: deleted meanwhile, it's gone.
   const now = find() ?? notFound();
@@ -1919,7 +1986,10 @@ async function contentChanged(
   return { itemId: now.itemId, status: statusOf(ctx, now.itemId) };
 }
 
-/** Each workflow as the Project runs it now: GitHub's default where nobody has changed it. */
+/**
+ * Each workflow as the Project runs it now: GitHub's nine, as someone changed them or as GitHub has
+ * them by default, then their duplicates, in number order.
+ */
 function workflowsOf(ctx: ProjectContext): Projects.WorkflowVal[] {
   const changed = ProjectsSql.selectWorkflows(ctx.sql);
   const statusId = ProjectsSql.fieldNamed(ctx.sql, "Status");
@@ -1927,50 +1997,93 @@ function workflowsOf(ctx: ProjectContext): Projects.WorkflowVal[] {
     statusId === undefined
       ? []
       : (ProjectsSql.selectField(ctx.sql, statusId)?.options ?? []);
-  return Projects.WORKFLOWS.map((w) => {
-    const c = changed.get(w.kind);
-    const optionId =
-      c === undefined
-        ? w.status === null
-          ? null
-          : (options.find((o) => o.name === w.status)?.id ?? null)
-        : options.some((o) => o.id === c.optionId)
-          ? c.optionId
-          : null;
-    return {
-      number: w.number,
-      kind: w.kind,
-      name: w.name,
-      enabled: c?.enabled ?? w.enabled,
-      optionId,
-      updatedAt: c?.updatedAt ?? null,
-    };
+  const kept = (optionId: string | null): string | null =>
+    options.some((o) => o.id === optionId) ? optionId : null;
+  const builtIns = Projects.WORKFLOWS.map((w): Projects.WorkflowVal => {
+    const c = changed.get(w.number);
+    return c === undefined
+      ? {
+          number: w.number,
+          kind: w.kind,
+          name: w.name,
+          enabled: w.enabled,
+          optionId:
+            w.status === null
+              ? null
+              : (options.find((o) => o.name === w.status)?.id ?? null),
+          filter: null,
+          builtIn: true,
+          updatedAt: null,
+        }
+      : {
+          number: w.number,
+          kind: w.kind,
+          name: w.name,
+          enabled: c.enabled,
+          optionId: kept(c.optionId),
+          filter: c.filter,
+          builtIn: true,
+          updatedAt: c.updatedAt,
+        };
   });
+  const copies = [...changed.values()]
+    .filter((c) => c.number > Projects.WORKFLOWS.length)
+    .map((c): Projects.WorkflowVal => ({
+      number: c.number,
+      kind: c.kind,
+      name: c.name,
+      enabled: c.enabled,
+      optionId: kept(c.optionId),
+      filter: c.filter,
+      builtIn: false,
+      updatedAt: c.updatedAt,
+    }));
+  // Each copy right after the one of its kind it came from, so the pair reads together.
+  return builtIns.flatMap((b) => [
+    b,
+    ...copies.filter((c) => c.kind === b.kind),
+  ]);
 }
 
 /**
- * A workflow on the item, when it's on: Status set to its option. Answers whether it set one. Only
- * here, in the Project's own write: an issue's Repo hears of it as its write's answer or tellStatus.
+ * The workflows of a kind on the item, those that are on and whose filter takes it: Status set to the
+ * option of the last of them, the unfiltered first, so a narrower one's Status is what stays (an
+ * "Item closed" for `is:pr` over the plain one). Answers whether it set one. Only here, in the
+ * Project's own write: an issue's Repo hears of it as its write's answer or tellStatus. The item is
+ * read only when a filter needs it, once.
  */
 function runWorkflow(
   ctx: ProjectContext,
   itemId: number,
   kind: Projects.WorkflowKind,
 ): boolean {
-  const w = workflowsOf(ctx).find((x) => x.kind === kind);
   const statusId = ProjectsSql.fieldNamed(ctx.sql, "Status");
-  if (
-    w === undefined ||
-    !w.enabled ||
-    w.optionId === null ||
-    statusId === undefined
-  )
-    return false;
+  if (statusId === undefined) return false;
+  const on = workflowsOf(ctx).filter(
+    (w) => w.kind === kind && w.enabled && w.optionId !== null,
+  );
+  const plain = on.filter((w) => w.filter === null);
+  const filtered = on.filter((w) => w.filter !== null);
+  const item =
+    filtered.length === 0 ? undefined : ProjectsSql.selectItem(ctx.sql, itemId);
+  const fields = item === undefined ? [] : ProjectsSql.selectFields(ctx.sql);
+  const takes = (w: Projects.WorkflowVal): boolean => {
+    if (w.filter === null) return true;
+    if (item === undefined) return false;
+    const { match, errors } = ProjectsFilter.compile(w.filter, {
+      fields,
+      callerLogin: undefined,
+      now: ctx.now,
+    });
+    return errors.length === 0 && match(item);
+  };
+  const last = [...plain, ...filtered].filter(takes).at(-1);
+  if (last === undefined || last.optionId === null) return false;
   ProjectsSql.setValue(
     ctx.sql,
     itemId,
     statusId,
-    { kind: "option", text: w.optionId },
+    { kind: "option", text: last.optionId },
     ctx.now,
   );
   return true;
@@ -2015,9 +2128,9 @@ function framedWorkflows(
           " for now."
         : null)(ProjectsSql.countOpenItems(ctx.sql)),
     // A repository's name is its readers' to see.
-    autoAdds: ProjectsSql.selectAutoAdds(ctx.sql).filter((a) =>
-      readable.has(a.repoId),
-    ),
+    autoAdds: ProjectsSql.selectAutoAdds(ctx.sql)
+      .filter((a) => readable.has(a.repoId))
+      .map((a) => ({ ...a, ...readable.addresses?.get(a.repoId) })),
   };
 }
 
@@ -2280,7 +2393,10 @@ async function offered(
   // Its parent's item, while sub-issues are added: the item's owner is the parent's.
   const subsBy = (): readonly [Projects.ProjectPerson, string] | undefined => {
     const w = workflowsOf(ctx).find((x) => x.kind === "sub_issues_added");
-    const by = ProjectsSql.selectWorkflows(ctx.sql).get("sub_issues_added")?.by;
+    const by =
+      w === undefined
+        ? undefined
+        : ProjectsSql.selectWorkflows(ctx.sql).get(w.number)?.by;
     const parent =
       told.issue.parent === null
         ? undefined
@@ -2304,6 +2420,7 @@ async function offered(
     { repoId: told.repoId, owner, repo: told.repo, number },
     told.issue,
     told.extras,
+    told.ownerId,
   );
   // As it is after the read: added by another call, or the workflows changed, meanwhile.
   const raced = ProjectsSql.itemOfContent(ctx.sql, told.repoId, number);
@@ -2367,14 +2484,87 @@ async function patchWorkflow(
     if (!options.some((o) => o.id === p.optionId))
       invalid("a workflow sets one of Status's options");
   }
+  if (p.name !== null && now.builtIn)
+    invalid(
+      "GitHub's own workflows keep their names: duplicate one to name it",
+    );
   ProjectsSql.setWorkflow(
     ctx.sql,
-    now.kind,
-    p.enabled ?? now.enabled,
-    p.optionId ?? now.optionId,
+    {
+      number,
+      kind: now.kind,
+      name: p.name === null ? now.name : workflowName(p.name),
+      filter:
+        p.filter === null
+          ? now.filter
+          : p.filter.trim() === ""
+            ? null
+            : checkRunFilter(ctx, p.filter.trim()),
+      enabled: p.enabled ?? now.enabled,
+      optionId: p.optionId ?? now.optionId,
+    },
     ctx.now,
     callerOf(ctx),
   );
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  return framedWorkflows(ctx, role, readable);
+}
+
+function workflowName(name: string): string {
+  const n = name.trim();
+  if (n === "") invalid("a workflow needs a name");
+  if (n.length > Projects.MAX_WORKFLOW_NAME)
+    invalid(
+      `a workflow's name is at most ${String(Projects.MAX_WORKFLOW_NAME)} characters`,
+    );
+  return n;
+}
+
+/**
+ * POST /workflows/:number/duplicate: an admin's (GitHub's Duplicate workflow). The same kind, filter
+ * and Status as "<name> (copy)", off until someone turns it on, so it doesn't run twice at once.
+ */
+async function duplicateWorkflow(
+  ctx: ProjectContext,
+  number: number,
+): Promise<Projects.FramedWorkflows> {
+  const { role, readable } = await allowed(ctx, "admin", autoAddRepos(ctx));
+  const all = workflowsOf(ctx);
+  const from = all.find((w) => w.number === number) ?? notFound();
+  if (from.kind === "sub_issues_added")
+    invalid("Auto-add sub-issues adds items; it has nothing to tell apart");
+  if (all.length >= Projects.MAX_WORKFLOWS)
+    invalid(
+      `a Project keeps at most ${String(Projects.MAX_WORKFLOWS)} workflows`,
+    );
+  ProjectsSql.setWorkflow(
+    ctx.sql,
+    {
+      number: ProjectsSql.nextWorkflowNumber(ctx.sql),
+      kind: from.kind,
+      name: workflowName(
+        `${from.name} (copy)`.slice(0, Projects.MAX_WORKFLOW_NAME),
+      ),
+      filter: from.filter,
+      enabled: false,
+      optionId: from.optionId,
+    },
+    ctx.now,
+    callerOf(ctx),
+  );
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  return framedWorkflows(ctx, role, readable);
+}
+
+/** DELETE /workflows/:number: an admin's; a duplicate only (GitHub's own are turned off instead). */
+async function deleteWorkflow(
+  ctx: ProjectContext,
+  number: number,
+): Promise<Projects.FramedWorkflows> {
+  const { role, readable } = await allowed(ctx, "admin", autoAddRepos(ctx));
+  const w = workflowsOf(ctx).find((x) => x.number === number) ?? notFound();
+  if (w.builtIn) invalid("GitHub's own workflows are turned off, not deleted");
+  ProjectsSql.deleteWorkflow(ctx.sql, number);
   ProjectsSql.touchProject(ctx.sql, ctx.now);
   return framedWorkflows(ctx, role, readable);
 }
@@ -3397,6 +3587,29 @@ async function patchColumn(
 }
 
 /**
+ * Which of these people are agents retired or revoked, as the directory has them: one read, and none
+ * when no agent is among them. Asked before a change is written, so the answer can't fail after it.
+ */
+async function goneAmong(
+  ctx: ProjectContext,
+  people: readonly Projects.ProjectPerson[],
+): Promise<ReadonlyMap<number, "retired" | "revoked">> {
+  const agents = [
+    ...new Set(people.filter((p) => p.type === "Bot").map((p) => p.id)),
+  ];
+  return agents.length === 0 ? new Map() : ctx.ports.agentsGone(agents);
+}
+
+/** The collaborators there are to show: every one but the agents in `gone`. */
+const collaboratorsBut = (
+  ctx: ProjectContext,
+  gone: ReadonlyMap<number, "retired" | "revoked">,
+): Projects.Collaborator[] =>
+  ProjectsSql.selectCollaborators(ctx.sql).filter(
+    (c) => !gone.has(c.person.id),
+  );
+
+/**
  * updateProjectV2Collaborators: an admin's. Each set gives a person or an agent a role on this
  * Project, or takes it away ("none"); the answer is every collaborator after it.
  */
@@ -3411,18 +3624,11 @@ async function updateCollaborators(
   // undone, so a retired agent's role is deleted as the list next changes, and that stands even when
   // the change below is refused. A revoked one's is kept and only left out of the answer: restoring
   // the agent brings it back, and the directory can go on saying revoked for a while after a restore.
-  // Any other read that shows collaborators leaves gone agents out too.
-  const agents = [
-    ...new Set(
-      [...had.map((c) => c.person), ...sets.map((x) => x.person)]
-        .filter((p) => p.type === "Bot")
-        .map((p) => p.id),
-    ),
-  ];
-  const gone =
-    agents.length === 0
-      ? new Map<number, "retired" | "revoked">()
-      : await ctx.ports.agentsGone(agents);
+  // Every other answer that shows collaborators leaves gone agents out too (collaboratorsBut).
+  const gone = await goneAmong(ctx, [
+    ...had.map((c) => c.person),
+    ...sets.map((x) => x.person),
+  ]);
   for (const x of sets)
     if (x.role !== "none" && gone.has(x.person.id))
       invalid(
@@ -3455,9 +3661,7 @@ async function updateCollaborators(
   );
   return {
     ...framed(ctx),
-    collaborators: ProjectsSql.selectCollaborators(ctx.sql).filter(
-      (c) => !gone.has(c.person.id),
-    ),
+    collaborators: collaboratorsBut(ctx, gone),
     teams: ProjectsSql.selectTeamCollaborators(ctx.sql),
   };
 }
@@ -3467,8 +3671,8 @@ async function updateCollaborators(
  * teams). Each set gives one of the organization's teams a role here, or takes it away ("none"); a
  * member of the team then holds at least that role, as a person. The web names the team from the
  * organization's own list, so an id that isn't one of its teams is one nobody is in, and grants
- * nothing. The answer is every collaborator and team after it. The Tenant (1), then the directory's
- * copy for the team's page (1).
+ * nothing. The answer is every collaborator and team after it. The Tenant (1), the directory for its
+ * agents (1), then the directory's copy for the team's page (1).
  */
 async function updateTeamCollaborators(
   ctx: ProjectContext,
@@ -3487,6 +3691,10 @@ async function updateTeamCollaborators(
     invalid(
       `a Project gives at most ${String(Projects.MAX_TEAM_COLLABORATORS)} teams a role`,
     );
+  const gone = await goneAmong(
+    ctx,
+    ProjectsSql.selectCollaborators(ctx.sql).map((c) => c.person),
+  );
   ProjectsAudit.act(
     ctx.storage,
     { actor: ctx.actor, ownerId: project.ownerId, now: ctx.now },
@@ -3498,25 +3706,30 @@ async function updateTeamCollaborators(
   await ctx.ports.teamsTold(project.id, project.ownerId, teams);
   return {
     ...framed(ctx),
-    collaborators: ProjectsSql.selectCollaborators(ctx.sql),
+    collaborators: collaboratorsBut(ctx, gone),
     teams,
   };
 }
 
-/** GET /access: an admin's, as GitHub's Manage access is. The Tenant (1). */
+/** GET /access: an admin's, as GitHub's Manage access is. The Tenant (1), and the directory for its agents (1). */
 async function access(ctx: ProjectContext): Promise<Projects.FramedAccess> {
   const { role } = await allowed(ctx, "admin");
+  const gone = await goneAmong(
+    ctx,
+    ProjectsSql.selectCollaborators(ctx.sql).map((c) => c.person),
+  );
   return {
     ...framed(ctx),
     role,
-    collaborators: ProjectsSql.selectCollaborators(ctx.sql),
+    collaborators: collaboratorsBut(ctx, gone),
     teams: ProjectsSql.selectTeamCollaborators(ctx.sql),
   };
 }
 
 /**
  * PUT /base-role: an admin's, on an organization's Project (422 else: a person has no members).
- * What every member may do here; a collaborator's own role holds when it's higher. The Tenant (1).
+ * What every member may do here; a collaborator's own role holds when it's higher. The Tenant
+ * (1), and the directory for its agents (1).
  */
 async function setBaseRole(
   ctx: ProjectContext,
@@ -3525,6 +3738,10 @@ async function setBaseRole(
   const { project, role } = await allowed(ctx, "admin");
   if (project.ownerType !== "Organization")
     invalid("only an organization's Project has a base role");
+  const gone = await goneAmong(
+    ctx,
+    ProjectsSql.selectCollaborators(ctx.sql).map((c) => c.person),
+  );
   ProjectsAudit.act(
     ctx.storage,
     { actor: ctx.actor, ownerId: project.ownerId, now: ctx.now },
@@ -3535,7 +3752,7 @@ async function setBaseRole(
   return {
     ...framed(ctx),
     role,
-    collaborators: ProjectsSql.selectCollaborators(ctx.sql),
+    collaborators: collaboratorsBut(ctx, gone),
     teams: ProjectsSql.selectTeamCollaborators(ctx.sql),
   };
 }
@@ -3566,7 +3783,7 @@ function copied(ctx: ProjectContext): Projects.ItemVal[] {
 
 /**
  * Whether a table read is in the Project's own order and nothing more: no filter, sort, grouping,
- * slice or sums, saved or asked. Its page is then read down items_open, not cut from the copy.
+ * slice or summed field, saved or asked (Count only shows the counts the page already has). Its page is then read down items_open, not cut from the copy.
  */
 function inOrderOnly(view: Projects.ViewVal, q: Projects.GridQuery): boolean {
   const sums = q.fieldSums ?? view.fieldSums;
@@ -3576,7 +3793,6 @@ function inOrderOnly(view: Projects.ViewVal, q: Projects.GridQuery): boolean {
     (q.sortBy ?? view.sortBy).length === 0 &&
     (q.groupBy ?? view.groupBy).length === 0 &&
     (q.sliceBy === null ? view.sliceBy : q.sliceBy.field) === null &&
-    !sums.count &&
     sums.fields.length === 0
   );
 }
@@ -3652,7 +3868,6 @@ function pagedColumns(
     applied.groupBy.length > 0 ||
     second !== undefined ||
     (q.sliceBy === null ? view.sliceBy : q.sliceBy.field) !== null ||
-    sums.count ||
     sums.fields.length > 0 ||
     // A cursor the copy gave counts from the column's start: the copy goes on from it.
     ("cell" in q.page && Projects.parseItemCursor(q.page.cell.after) === null)
@@ -4085,6 +4300,7 @@ function defaultChart(
       0,
     groupField: null,
     sumField: null,
+    measure: "sum",
     filter: null,
   };
 }
@@ -4175,6 +4391,7 @@ async function insights(
       to: null,
       sumField: q.sumField,
       filter: q.filter,
+      zone: q.zone,
     });
   const live = copied(ctx);
   const { project, role, readable } = await allowed(ctx, "read", reposOf(live));
@@ -4208,6 +4425,7 @@ async function insights(
     xField: q.xField ?? base.xField,
     groupField: q.groupField === null ? base.groupField : q.groupField.field,
     sumField: q.sumField === null ? base.sumField : q.sumField.field,
+    measure: q.measure ?? base.measure,
     filter: q.filter === null ? base.filter : q.filter === "" ? null : q.filter,
   };
   // With the iterations the drawn filter names by title (an older sprint's).
@@ -4313,6 +4531,7 @@ async function burnup(
   const from = cut ?? begins;
   // A custom range may end before the oldest change read: nothing in it is known.
   const unknown = from > to;
+  const zone = q.zone ?? "UTC";
   const drawn =
     logFrom === undefined
       ? ProjectsBurnup.burnupPoints({
@@ -4321,6 +4540,7 @@ async function burnup(
           states,
           from,
           to,
+          zone,
         })
       : ProjectsBurnup.loggedPoints({
           now: countsNow(items),
@@ -4328,6 +4548,7 @@ async function burnup(
           states: counted(items, states),
           from,
           to,
+          zone,
           changesAfter: (times) => ProjectsSql.changesAfter(ctx.sql, times),
         });
   return {
@@ -4610,6 +4831,8 @@ export {
   contains,
   workflows,
   patchWorkflow,
+  duplicateWorkflow,
+  deleteWorkflow,
   setAutoArchive,
   archiveNext,
   archiveDue,

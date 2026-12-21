@@ -56,7 +56,13 @@ mod tests {
         while let Some(d) = dirs.pop() {
             for e in std::fs::read_dir(d).unwrap() {
                 let p = e.unwrap().path();
-                let name = p.strip_prefix(&source).unwrap().display().to_string();
+                // As FILES names them, with `/` on Windows too.
+                let name = p
+                    .strip_prefix(&source)
+                    .unwrap()
+                    .display()
+                    .to_string()
+                    .replace('\\', "/");
                 if name == "test" || name.ends_with(".DS_Store") {
                     continue;
                 } else if p.is_dir() {

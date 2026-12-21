@@ -122,6 +122,7 @@ async function machine(
     "content-length",
     "content-digest",
     "if-none-match",
+    "x-githost-find",
     // Who auth let in, for the container's own check (a machine holding a person's secrets).
     "x-githost-by",
   ]) {
@@ -154,6 +155,12 @@ function portsFromEnv(env: Env): Ctx.Ports {
     },
     async sendLink(message) {
       await env.SessionMovedQueue.send(message);
+    },
+    async sendSaid(message) {
+      await env.SessionMovedQueue.send(message);
+    },
+    async sendBacks(messages) {
+      await env.SessionMovedQueue.sendBatch(messages.map((body) => ({ body })));
     },
     async sendRemoved(message) {
       await env.SessionMovedQueue.send(message);

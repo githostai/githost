@@ -48,6 +48,7 @@ import {
 import { exactly, type Paged } from "../paging";
 import { peopleStanding } from "../repo/collab";
 import { namedOf, readReviews, repoNames } from "../reviews/read";
+import { runShown } from "./condition";
 import { PULLS_READ, pullOf, type AgentPull } from "./agent-pulls";
 import { readSaidTo, type SaidTo } from "../said-to";
 import { readStatusLinks } from "../status-links";
@@ -79,12 +80,12 @@ import {
 } from "./page-parts";
 import { viewerRef } from "./read";
 import { needsYou, spokeOfListed } from "./spoke";
+import { workingIn } from "./stopped-together";
 import { outranOf, workSeen, type Outran } from "./spend-since";
 import type { Spoke } from "./spoke-words";
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
-import { startingAgents } from "./grant-change";
 import { mayDo, mayDoRepos, type MayDo } from "./may-do";
 
 const accountAccess = async (s: Services, on: string | null) => ({
@@ -516,6 +517,8 @@ export interface AgentProfile {
   readonly stopped: { readonly org: string } | null;
   /** Someone stopped it (its Stop): on the overview, what that did; null when nobody has. */
   readonly halt: AgentHalt | null;
+  /** It's stopped, and the viewer isn't told by whom or why: only that it isn't available. */
+  readonly unavailable: boolean;
   /** Why it rests with its goal unmet, for whoever reads its sessions (rest-words.ts). */
   readonly resting: RestShown | null;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
@@ -584,6 +587,8 @@ export interface AgentProfile {
   readonly needsYou: readonly Spoke[];
   /** More agents are below it than the page read (BELOW_READ), so `needsYou` may not be all of them. */
   readonly belowMore: boolean;
+  /** How many of those below it are working now; null off the overview, or past what the page read. */
+  readonly belowWorking: number | null;
   /**
    * What it has spent since its work last showed, where that has outrun the work (spend-since.ts):
    * overview only, from its own budget, and never for one with agents below it, whose work is theirs.
@@ -643,7 +648,7 @@ export type StreamEntry =
     }
   | {
       /**
-       * A person in its codespace (program#394): its machine acts as one line, from the first to the
+       * A person on its machine (program#394): its machine acts as one line, from the first to the
        * last, with how many shells they opened and files they took out and put in.
        */
       readonly kind: "visit";
@@ -683,8 +688,10 @@ export interface StartedAgent {
   readonly said: StreamStatus | null;
   /** The viewer may not read its statuses, nor what it spends: `said` and `spent` null say nothing. */
   readonly saidWithheld: boolean;
-  /** Its budget ran out, said to every reader though the figures may be withheld. */
+  /** Its budget ran out. */
   readonly exhausted: boolean;
+  /** Something holds it, and the viewer isn't told what. */
+  readonly unavailable: boolean;
 }
 
 export interface AgentStream {
@@ -731,6 +738,12 @@ export interface AgentHalt {
   readonly by: string;
   /** In the suspender's words: '' when they gave none. */
   readonly why: string;
+  /** Every stop on it: its own first, then those it's under with others (githost#428). */
+  readonly stops: readonly {
+    readonly at: number;
+    readonly by: string;
+    readonly top: string | null;
+  }[];
   /** From its home; null off the overview, or where its home doesn't answer the viewer. */
   readonly left: {
     /** Every repository it worked in lately answered; otherwise the counts are so far. */
@@ -1029,7 +1042,7 @@ async function profileOf(
             return Tenant.agentTimeline(await tenantAccess(s, on), home, {
               accountId: agent.id,
               with: null,
-              // A person in its codespace: its machine acts, read folded into visits.
+              // A person on its machine: its machine acts, read folded into visits.
               kinds: ["message", "status", "session", "act"],
               what: ["machine"],
               steering: false,
@@ -1392,6 +1405,7 @@ async function profileOf(
       const name = repo(id);
       return name !== undefined && reads(name) ? name : undefined;
     }),
+    unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null
         ? null
@@ -1399,6 +1413,7 @@ async function profileOf(
             at: halted.at,
             by: halted.by,
             why: halted.why,
+            stops: halted.stops.map(({ at, by, top }) => ({ at, by, top })),
             left:
               left === null
                 ? null
@@ -1443,6 +1458,21 @@ async function profileOf(
       },
       agent.ownerType === "Organization",
       Date.now(),
+      // Its home lists every repository it has a role in, unless there are more pages of them.
+      (id) => {
+        const name = repo(id);
+        return name === undefined ||
+          !reads(name) ||
+          repos === null ||
+          repos.next !== null ||
+          tab !== "overview" ||
+          agent.ownerType === "Organization" ||
+          repos.repos.some((r) => r.repoId === id)
+          ? undefined
+          : isPublic(name)
+            ? "public"
+            : "private";
+      },
     ),
     narrowed: narrowed.map((n) => {
       const name = repo(n.repoId);
@@ -1519,6 +1549,8 @@ async function profileOf(
         : { ...spoke, said: { ...said, issue: null } };
     }),
     belowMore: belowRead !== null && belowRead.next !== null,
+    belowWorking:
+      belowRead === null || belowRead.next !== null ? null : workingIn(below),
     outran:
       tab !== "overview" ||
       budget === null ||
@@ -1542,7 +1574,7 @@ async function profileOf(
     started: made.map((m): StartedAgent => ({
       login: `${agent.owner}/${m.login}`,
       name: m.login,
-      state: m.run.state,
+      state: runShown(m),
       spent: m.spend === null ? null : m.spend.spent / 1_000_000,
       budget:
         m.spend === null || m.spend.budget === null
@@ -1552,10 +1584,10 @@ async function profileOf(
       said: m.status === null ? null : statusOf(m.status),
       saidWithheld: m.statusWithheld,
       exhausted:
-        m.budgetSpentAt !== null ||
-        (m.spend !== null &&
-          m.spend.budget !== null &&
-          m.spend.spent >= m.spend.budget),
+        m.spend !== null &&
+        (m.spend.exhaustedAt !== null ||
+          (m.spend.budget !== null && m.spend.spent >= m.spend.budget)),
+      unavailable: m.unavailable,
     })),
     uses,
     links,
@@ -1674,7 +1706,14 @@ export async function personCutOff(s: Services, login: string): Promise<void> {
 
 /** What the agent's page asks of it, each one call at its Account. */
 export type AgentAct =
-  | { readonly kind: "fund"; readonly dollars: number }
+  | {
+      readonly kind: "fund";
+      readonly dollars: number;
+      /** Its budget as whoever funds it saw it, in dollars, null for none: changed since, nothing moves (409). */
+      readonly was?: number | null | undefined;
+      /** Names this funding: sent again under it, nothing more is added (`already`). */
+      readonly key?: string | undefined;
+    }
   | {
       readonly kind: "start";
       readonly runner: string | null;
@@ -1724,6 +1763,10 @@ export type AgentAct =
 /** What an act did, for the page's flash: a fund's resume, a start's session. */
 export interface Acted {
   readonly resumed: boolean;
+  /** A funding's, sent before under the same key: that one stands and this one added nothing. */
+  readonly already: boolean;
+  /** A funding's: what the agent has left now, in dollars. */
+  readonly left: number | null;
   readonly session: string | null;
   /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
   readonly place: "computer" | "codespace" | null;
@@ -1845,33 +1888,18 @@ export async function giveBudget(
 }
 
 /**
- * Say whether agent `login` may make and start agents, on the version of its grant the viewer read
- * (3 calls: the directory, its grant, the save). Everything else in the grant goes back as it is. False
- * where somebody changed it since, and nothing was saved.
+ * Say whether agent `login` may make and start agents (githost#530), for it alone (2 calls: the
+ * directory, the switch). auth decides who may, and its refusal throws.
  */
 export async function setStartsAgents(
   s: Services,
   login: string,
   may: boolean,
-  version: number,
-): Promise<boolean> {
+): Promise<void> {
   const agent = await agentNamed(s, login);
-  const ref = { accountId: agent.id };
-  const read = await onAccount(s, "auth agent grant", (a) =>
-    AgentsClient.getGrant(a, ref),
+  await onAccount(s, "auth set may start", (a) =>
+    AgentsClient.setMayStart(a, { accountId: agent.id }, may),
   );
-  if (read.version !== version) return false;
-  const grant = startingAgents(read, may, agent.ownerType === "Organization");
-  if (grant === undefined) return true;
-  try {
-    await onAccount(s, "auth set agent grant", (a) =>
-      AgentsClient.setGrant(a, ref, { grant, version }),
-    );
-    return true;
-  } catch (e) {
-    if (e instanceof HttpError && e.type === "grant-changed") return false;
-    throw e;
-  }
 }
 
 /**
@@ -1888,6 +1916,8 @@ export async function agentAct(
   const ref = { accountId: agent.id };
   const none: Acted = {
     resumed: false,
+    already: false,
+    left: null,
     session: null,
     place: null,
     overflowed: null,
@@ -1911,9 +1941,18 @@ export async function agentAct(
           ref,
           // auth keeps micro-dollars.
           Math.round(act.dollars * 1_000_000),
+          act.was === undefined || act.was === null
+            ? act.was
+            : Math.round(act.was * 1_000_000),
+          act.key,
         ),
       );
-      return { ...none, resumed: r.resumed };
+      return {
+        ...none,
+        resumed: r.resumed,
+        already: r.replayed === true,
+        left: budgetFrom(r.state).headroom,
+      };
     }
     case "start":
     case "renew": {
@@ -1932,7 +1971,7 @@ export async function agentAct(
         }),
       );
       return {
-        resumed: false,
+        ...none,
         session: started.id,
         place: started.place,
         overflowed: started.overflowed ?? null,
