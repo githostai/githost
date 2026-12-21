@@ -577,6 +577,105 @@ describe("reclaim", () => {
     }
   });
 
+  it("checks a rewrite's roots a page a swap message, and refuses it when a root is made between pages (#651)", async () => {
+    // More roots than a page, so the check takes several messages.
+    const BRANCHES = 3 * 512 - 100;
+    const run = async (repoId: number, between: boolean): Promise<void> => {
+      const started: JobRequest[] = [];
+      const keys = await repository(repoId, 2, started);
+      const [, pick] = keys;
+      if (pick === undefined) throw new Error("two packs");
+      await inRepo(repoId, (c) => {
+        c.storage.transactionSync(() => {
+          for (let i = 1; i <= BRANCHES; i++)
+            moveRef(c.sql, `refs/heads/b${String(i)}`, oid(1_000 + i));
+          PacksSql.replaceLive(
+            c.sql,
+            [
+              {
+                key: pick,
+                bytes: 1000,
+                live: 500,
+                unreachable: 500,
+                hidden: 0,
+                duplicates: 0,
+              },
+            ],
+            1,
+          );
+        });
+      });
+      await step(repoId);
+      const req = started.at(-1);
+      if (req === undefined) throw new Error("no job");
+      const job = rewriteOf(req);
+      const report: PackJobReport = {
+        repo: "r" + String(repoId),
+        job_id: req.job_id,
+        kind: req.job.kind,
+        ...rootsRead(req.job_id),
+        result: {
+          ok: true,
+          kind: "rewrite",
+          value: {
+            key: job.key,
+            objects: 4,
+            bytes: 400,
+            deduplicated: 0,
+            kept: null,
+            extras: [],
+          },
+        },
+      };
+      expect((await post(repoId, req.job_id, report)).status).toBe(200);
+      await inRepo(repoId, async (c) => {
+        // What the swap sent itself, to go on from where its page ended.
+        const goesOn = (): SwapMessage[] =>
+          c.sql
+            .exec<{ payload: string }>(
+              "SELECT payload FROM actor_queue WHERE type = 'packs/swap'",
+            )
+            .toArray()
+            .flatMap((r): SwapMessage[] => {
+              const m: unknown = JSON.parse(r.payload);
+              return typeof m === "object" &&
+                m !== null &&
+                "after" in m &&
+                typeof m.after === "string"
+                ? [{ type: "packs/swap", jobId: req.job_id, after: m.after }]
+                : [];
+            });
+        const state = (): string | undefined =>
+          PacksSql.selectJob(c.sql, req.job_id)?.state;
+        await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+        let pages = 1;
+        for (let next = goesOn(); next.length > 0; next = goesOn()) {
+          expect(next.length).toBe(1);
+          expect(state(), "nothing swaps before the last page").toBe(
+            "reported",
+          );
+          c.sql.exec("DELETE FROM actor_queue WHERE type = 'packs/swap'");
+          // A push between the first page and the next: a root the first page never saw.
+          if (between && pages === 1)
+            moveRef(c.sql, "refs/heads/between", oid(9_999));
+          const [message] = next;
+          if (message === undefined) throw new Error("no message");
+          await JobsOps.swap(c, message);
+          pages += 1;
+        }
+        expect(pages).toBe(3);
+        const ended = PacksSql.selectJob(c.sql, req.job_id);
+        if (between) {
+          expect(ended?.state).toBe("refused");
+          expect(ended?.lastError).toMatch(/a root moved/);
+          expect(PacksSql.select(c.sql).map((p) => p.key)).toEqual(keys);
+        } else expect(ended?.state).toBe("swapped");
+      });
+    };
+    await run(9305, false);
+    await run(9306, true);
+  });
+
   it("puts a newer scan's set in force after the newest pack left the list (#690)", async () => {
     // A kept tip removed for good: the scan after it no longer reaches its commits, but the rewrites
     // between the two scans had taken the newest packs out of the list, so the highest seq listed

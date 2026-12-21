@@ -352,8 +352,12 @@ const rootsChanged = (sql: SqlStorage, repoId: number): boolean =>
  * COMPARE_ROWS however many roots there are (JobsOps.swap). Nothing folds while the rewrite's job is
  * there, so every page is held against the list it was given, with the log as it stands. A root made
  * between pages, or after the last, is in the log, and the swap asks it in the same transaction
- * (rootsChanged, in swapRewrite). → the ids wrong, and where the next page starts, undefined past
- * the last.
+ * (rootsChanged, in swapRewrite). A root that only changes side on a page already compared isn't
+ * asked again, and needn't be: a rewrite drops only what reaches no root, and a root on either side
+ * is one. One made visible leaves what it reaches in the hidden output, which is listed marked
+ * (UNKNOWN_TIP) so a fetch's grant still lists it until a scan clears it; one made hidden leaves its
+ * objects in a visible pack, as they were before the rewrite, until the next scan. → the ids wrong,
+ * and where the next page starts, undefined past the last.
  */
 function wrongPage(
   sql: SqlStorage,
