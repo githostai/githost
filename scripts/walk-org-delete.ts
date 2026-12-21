@@ -72,11 +72,24 @@ export default async function walk(w: Walk): Promise<void> {
   await says("it lands on Your organizations", "harbor is deleted.");
   await four("org-deleted-list");
 
-  // Its repositories are found by nobody.
-  const repo = await fetch(base + "/api/v3/repos/harbor/host", {
-    headers: { Authorization: "Bearer " + seed.token },
-  });
-  check("its repository answers 404", repo.status === 404, repo.status);
+  // Nothing of it is found: over REST, git and the web, by its owner or by anyone, nor made in it.
+  const token = { Authorization: "Bearer " + seed.token };
+  const git = {
+    Authorization:
+      "Basic " + Buffer.from("mara:" + seed.token).toString("base64"),
+  };
+  const refs = "/harbor/host.git/info/refs?service=git-upload-pack";
+  for (const [what, path, headers] of [
+    ["its repository, over REST", "/api/v3/repos/harbor/host", token],
+    ["the organization, over REST", "/api/v3/orgs/harbor", token],
+    ["its repositories, over REST", "/api/v3/orgs/harbor/repos", token],
+    ["its agents, over REST", "/api/v3/orgs/harbor/agents", token],
+    ["its repository, over git", refs, git],
+    ["its repository's page, signed out", "/harbor/host", {}],
+  ] as const) {
+    const got = await fetch(base + path, { headers, redirect: "manual" });
+    check(`${what}, answers 404`, got.status === 404, got.status);
+  }
 
   await page.goto(base + "/harbor");
   await says("its page says who deleted it", "Deleted by you");
@@ -89,9 +102,12 @@ export default async function walk(w: Walk): Promise<void> {
   await four("org-restore-confirm");
   await page.getByRole("button", { name: "Restore harbor" }).click();
   await says("it's restored", "harbor is restored.");
-  const back = await fetch(base + "/api/v3/repos/harbor/host", {
-    headers: { Authorization: "Bearer " + seed.token },
-  });
-  check("its repository is found again", back.status === 200, back.status);
+  for (const [what, path, headers] of [
+    ["its repository, over REST", "/api/v3/repos/harbor/host", token],
+    ["its repository, over git", refs, git],
+  ] as const) {
+    const got = await fetch(base + path, { headers });
+    check(`${what}, is found again`, got.status === 200, got.status);
+  }
   await four("org-restored");
 }

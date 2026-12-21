@@ -213,6 +213,27 @@ describe("ci/dispatch", () => {
     expect(w.started).toEqual([]);
   });
 
+  it("starts nothing in a deleted organization, whatever asked, and shows no run for it", async () => {
+    const w = await world();
+    w.admit = {
+      ok: false,
+      reason: "org-deleted",
+      message: "Its organization was deleted, so nothing of it starts",
+    };
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    expect(await rows(w)).toMatchObject([
+      {
+        state: "refused",
+        error: "Its organization was deleted, so nothing of it starts",
+      },
+    ]);
+    await expect(runNow(w)).rejects.toThrow("no such run");
+    expect(w.started).toEqual([]);
+    // Not tried again.
+    expect(await queued(w)).toEqual([]);
+  });
+
   it("tries again with backoff while the files can't be read, then fails it past the horizon", async () => {
     const w = await world();
     w.files = null;
