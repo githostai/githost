@@ -30,9 +30,10 @@ WORKDIR /src
 # builds them. A member added to the workspace fails this build until it's named here.
 COPY Cargo.toml Cargo.lock ./
 COPY crates/engine/Cargo.toml crates/engine/Cargo.toml
-COPY crates/runner/Cargo.toml crates/runner/Cargo.toml
-COPY crates/workflow/Cargo.toml crates/workflow/Cargo.toml
 COPY crates/githostd crates/githostd
+# githostd runs a person's own workflow jobs with the job runner's code (workflows.rs), and that with the workflow crate.
+COPY crates/runner crates/runner
+COPY crates/workflow crates/workflow
 COPY crates/wire crates/wire
 COPY crates/commit crates/commit
 COPY crates/source-hash.rs crates/source-hash.rs

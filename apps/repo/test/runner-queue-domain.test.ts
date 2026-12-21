@@ -59,6 +59,7 @@ interface Fakes {
   readonly said: Inbound.RunnerSaidMessage[];
   readonly removed: Inbound.RunnerRemovedMessage[];
   readonly backs: Inbound.RunnerBackMessage[];
+  readonly helds: Inbound.RunnerHeldMessage[];
   readonly machines: (
     | Inbound.RunnerMachineMessage
     | Inbound.RunnerCodespaceMessage
@@ -98,6 +99,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     said: [],
     removed: [],
     backs: [],
+    helds: [],
     machines: [],
     reads: [],
     boots: [],
@@ -209,6 +211,10 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async sendBacks(messages) {
         if (f.failSends) throw new Error("queue unavailable");
         f.backs.push(...messages);
+      },
+      async sendHelds(messages) {
+        if (f.failSends) throw new Error("queue unavailable");
+        f.helds.push(...messages);
       },
       async orgOwners(orgId, ids) {
         f.reads.push("owners " + String(orgId));
@@ -3857,6 +3863,7 @@ describe("a person's own codespace", () => {
     runnerId: "cs-1",
     ownerId: A.person,
     name: "harbor-3",
+    displayName: "harbor",
     capacity: 4,
     size: "standard-2",
     idleMinutes: 30,
@@ -4200,6 +4207,100 @@ describe("a person's own codespace", () => {
     expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: null });
     expect(await takeOne()).toMatchObject({ session: "a-1" });
     expect(await takeOne()).toMatchObject({ session: "b-1" });
+  });
+
+  it("tells each held start's agent what it waits on its person for, again as that changes, and clears it once nothing holds it (program#474)", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    await enqueue("a-1", 901);
+    await later(0);
+    expect(f.helds).toEqual([
+      {
+        kind: "runner/held",
+        agentId: 901,
+        runner: "cs-1",
+        ask: {
+          account: A.person,
+          on: "codespace",
+          reason: "runner",
+          runner: { name: "harbor-3", displayName: "harbor" },
+          at: expect.any(Number) as unknown,
+        },
+      },
+    ]);
+    const at: unknown = Reflect.get(Object(f.helds[0]?.ask), "at");
+    // Nothing changed: nothing more is told.
+    await later(60_000);
+    await report({ claude_signed_in: false });
+    await later(0);
+    expect(f.helds).toHaveLength(1);
+    // Standing by with nobody signed in: the sign-in holds it now, held since the same moment.
+    await putOk({ press: true, start: true });
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({
+      agentId: 901,
+      ask: { reason: "sign-in", at },
+    });
+    // A start held later is told for itself.
+    await enqueue("b-1", 902);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({
+      agentId: 902,
+      ask: { reason: "sign-in" },
+    });
+    const before = f.helds.length;
+    // Signed in: nothing holds either, and each is cleared once.
+    await report({ claude_signed_in: true });
+    await later(0);
+    expect(f.helds.slice(before)).toEqual(
+      expect.arrayContaining([
+        { kind: "runner/held", agentId: 901, runner: "cs-1", ask: null },
+        { kind: "runner/held", agentId: 902, runner: "cs-1", ask: null },
+      ]),
+    );
+    expect(f.helds).toHaveLength(before + 2);
+    expect(await takeOne()).toMatchObject({ session: "a-1" });
+    await later(0);
+    expect(f.helds).toHaveLength(before + 2);
+  });
+
+  it("clears a held start's ask when the start ends while held, and never tells one it took at once", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await enqueue("a-1", 901);
+    await later(0);
+    expect(f.helds).toEqual([]);
+    expect(await takeOne()).toMatchObject({ session: "a-1" });
+    await report({ claude_signed_in: true, sandbox_refused: "no namespaces" });
+    await enqueue("b-1", 902);
+    await later(0);
+    expect(f.helds).toEqual([
+      expect.objectContaining({
+        agentId: 902,
+        ask: expect.objectContaining({ reason: "sandbox" }) as unknown,
+      }),
+    ]);
+    await ok(CS, "POST", "/jobs", session("session"), {
+      spec: {
+        kind: "stop",
+        agent: {
+          login: "a902",
+          name: "a902",
+          email: "a902@x.test",
+          budget: false,
+        },
+        session: "b-1",
+      },
+      agentId: 902,
+      ownerId: A.person,
+    });
+    await later(0);
+    expect(f.helds.at(-1)).toEqual({
+      kind: "runner/held",
+      agentId: 902,
+      runner: "cs-1",
+      ask: null,
+    });
   });
 
   it("asleep, starts its container for what it held once it's let go", async () => {

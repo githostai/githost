@@ -728,6 +728,8 @@ const CALLS = {
       after: null,
       limit: 30,
     }),
+  "GET /codespaces/use": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.mayUse(account(f, sent), refOf(f), 31),
   "GET /codespaces/:name": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.get(account(f, sent), refOf(f), arg(f, 0)),
   "POST /codespaces": (f: Fixture<Codespace.Make, unknown>, sent: Sent[]) =>
@@ -1124,6 +1126,10 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.sessionHeard(access, ref, f.body);
   },
+  "PUT /session/machine-ask": (
+    f: Fixture<Session.MachineAskBody, unknown>,
+    sent: Sent[],
+  ) => SessionClient.setMachineAsk(account(f, sent), refOf(f), f.body.ask),
   "PUT /session/listed": (
     f: Fixture<Session.ListedBody, unknown>,
     sent: Sent[],

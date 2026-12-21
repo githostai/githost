@@ -20,7 +20,7 @@
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
 import * as Ending from "./ending.ts";
-import { causeOfWire } from "@githost/lib/causes";
+import { causeOfWire, isCause } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
   CLAUDE_CODE_SMALL_MODEL,
@@ -552,17 +552,21 @@ function compactNow(context: Account.Context): Session.Compact {
 }
 
 /**
- * After a change to the agent's sessions or its marks: its home hears each change of the compact state,
- * against the state the first change since the last found it (SessionSql.noteCompact), or of what stops
- * it. Its owner hears only that the computer it runs on changed: then the listed mark is set, and the
- * one session/listed message queued if it wasn't. SessionState is written only when a mark changes, so
- * a move writes the session's row alone, and its open session is read once for all of it. Call it in the
- * transaction of the change. Whether its home is told, which queues the stream's delivery.
+ * After a change to the agent's sessions or its marks: its home hears each change of its run, against
+ * the run it was last told (SessionState's told columns), and each session that ended since, once
+ * (SessionSql.takeUntold): an end with another session after it is told as its own run first, so
+ * nothing that reads runs loses its conclusion. A blip between two tellings (running, asleep, running
+ * again) is told as where it came to. Its owner hears only that the computer it runs on changed: then
+ * the listed mark is set, and the one session/listed message queued if it wasn't. SessionState is
+ * written only when it's told or a mark changes. Call it in the transaction of the change, or from
+ * session/told for a runner's move (sessionMoved). Whether its home is told, which queues the stream's
+ * delivery. `always`: told its run as it stands, changed or not.
  */
 function recompact(
   context: Account.Context,
   /** A session of the agent as the change left it: the open one when it's live (SessionSql.isLive). */
   known?: Session.Val,
+  always?: boolean,
 ): boolean {
   const { sql } = context;
   const accountId = context.entity.accountId;
@@ -571,8 +575,14 @@ function recompact(
       ? known
       : SessionSql.selectOpen(sql, accountId);
   const next = SessionSql.compactOf(sql, accountId, open);
-  const before = SessionSql.takeCompactBefore(sql) ?? next;
+  const computer =
+    open === undefined || next.state === "none" || next.state === "stopping"
+      ? null
+      : computerOf(open);
+  const ends = tellEnds(context, next);
   const row = SessionSql.ensureState(sql, accountId);
+  // Nothing told yet: its home has heard of no run, as for an agent just made.
+  const before = Session.toldOf(row) ?? NOTHING_TOLD;
   // Held by a spent budget only while it's asleep: anything else it does is past that.
   const heldAt = next.state === "asleep" ? row.heldAt : null;
   const stopped = stoppedOf(context, heldAt, open);
@@ -583,6 +593,9 @@ function recompact(
     before.session !== next.session;
   // Why its run isn't working changes without a move when a sleeping session's wake is refused.
   const told =
+    always === true ||
+    row.toldState === null ||
+    ends ||
     moved ||
     said !== row.stopped ||
     before.cause !== next.cause ||
@@ -590,11 +603,14 @@ function recompact(
   // Between turns is said of the session as it was: a move of its state is past it.
   const resting = moved ? null : row.restingSince;
   const listed =
-    moved &&
-    context.entity.type === "Bot" &&
-    computerAt(context, before, open) !== computerAt(context, next, open);
-  if (said !== row.stopped || heldAt !== row.heldAt || listed)
-    SessionSql.writeState(sql, accountId, { stopped: said, heldAt, listed });
+    moved && context.entity.type === "Bot" && before.computer !== computer;
+  if (said !== row.stopped || heldAt !== row.heldAt || listed || told)
+    SessionSql.writeState(sql, accountId, {
+      stopped: said,
+      heldAt,
+      listed,
+      told: told ? { ...next, computer } : undefined,
+    });
   if (moved && row.restingSince !== null)
     SessionSql.setResting(sql, accountId, null);
   if (listed && row.listedDirty === 0) queueListed(context);
@@ -603,6 +619,55 @@ function recompact(
   if (moved && before.state === "stopping") StopOps.tellRoots(context);
   if (moved && next.state === "none") BudgetToldOps.ended(context);
   recordRun(context, next, stopped, resting, open);
+  return true;
+}
+
+/** The run its home knows of before it's told one: none, on no computer. */
+const NOTHING_TOLD: Session.Told = {
+  state: "none",
+  since: null,
+  session: null,
+  cause: null,
+  last: null,
+  computer: null,
+};
+
+/**
+ * Each session that ended since its home was last told, other than the one its run now names, told
+ * as a run of its own, oldest first: what it came to and why. Whether any was. In recompact's
+ * transaction, before the run as it stands.
+ */
+function tellEnds(context: Account.Context, next: Session.Run): boolean {
+  const { entity } = context;
+  const ends = SessionSql.takeUntold(context.sql, entity.accountId).filter(
+    (e) => e.id !== next.last,
+  );
+  if (entity.type !== "Bot" || ends.length === 0) return false;
+  const now = Date.now();
+  for (const end of ends)
+    StreamOps.record(
+      context,
+      {
+        type: "account/run",
+        accountId: entity.accountId,
+        state: "none",
+        since: end.endedAt,
+        session: null,
+        resting: null,
+        cause: isCause(end.stopCause) ? end.stopCause : null,
+        last: end.id,
+        asks: null,
+        asksAt: null,
+        asksOn: null,
+        asksRepo: null,
+        asksThing: null,
+        asksMachine: null,
+        asksMachineName: null,
+        goal: null,
+        stopped: null,
+      },
+      now,
+    );
   return true;
 }
 
@@ -616,24 +681,6 @@ function computerOf(session: Session.Val | undefined): string | null {
     Machine.onMachine(session.runner)
     ? null
     : session.runner;
-}
-
-/**
- * As computerOf, for a compact state; undefined: its session's row is gone, so nobody can say. The
- * session `open` isn't read again: what it runs on never changes.
- */
-function computerAt(
-  { sql, entity }: Account.Context,
-  { state, session }: Session.Compact,
-  open: Session.Val | undefined,
-): string | null | undefined {
-  if (session === null || state === "none" || state === "stopping") return null;
-  if (open?.id === session) return computerOf(open);
-  const kept = SessionSql.select(sql, {
-    accountId: entity.accountId,
-    id: session,
-  });
-  return kept === undefined ? undefined : computerOf(kept);
 }
 
 /**
@@ -756,6 +803,9 @@ function aboutOf(
   }
 }
 
+/** How far apart a machine's queue's clock and the Account's may be, for whether a hold is about this start. */
+const CLOCKS_APART_MS = 5_000;
+
 /**
  * Tell the agent's home Tenant its run (account/run): its compact state and what its live session
  * is on, where either changes. The listing row's run until step 5's run transitions replace it.
@@ -777,7 +827,19 @@ function recordRun(
   const now = Date.now();
   const rest =
     live === undefined ? null : GoalSql.selectRest(context.sql, live);
-  const asks = asksOf(rest);
+  // A start held on its person stands for its ask while its live session is starting: it can't run to ask.
+  // One kept from an earlier start, held before this one began, isn't about it.
+  const kept =
+    live?.state === "starting"
+      ? SessionSql.selectMachineAsk(context.sql, agent.accountId)
+      : null;
+  const held =
+    kept !== null &&
+    live !== undefined &&
+    kept.at >= live.since - CLOCKS_APART_MS
+      ? kept
+      : null;
+  const asks = held === null ? asksOf(rest) : null;
   StreamOps.record(
     context,
     {
@@ -789,12 +851,27 @@ function recordRun(
       resting: compact.state === "running" ? resting : null,
       cause: compact.cause,
       last: compact.last,
-      asks: asks?.account ?? null,
-      asksAt: asks === null || rest === null ? null : rest.at,
-      // What it asked on: a message, or a mention in a repository's issue or pull request.
-      asksOn: asks?.on ?? null,
-      asksRepo: asks?.repoId ?? null,
-      asksThing: asks?.thing ?? null,
+      ...(held !== null
+        ? {
+            asks: held.account,
+            asksAt: held.at,
+            // On their codespace or computer, why, and which.
+            asksOn: held.on,
+            asksRepo: null,
+            asksThing: held.reason,
+            asksMachine: held.runner.name,
+            asksMachineName: held.runner.displayName,
+          }
+        : {
+            asks: asks?.account ?? null,
+            asksAt: asks === null || rest === null ? null : rest.at,
+            // What it asked on: a message, or a mention in a repository's issue or pull request.
+            asksOn: asks?.on ?? null,
+            asksRepo: asks?.repoId ?? null,
+            asksThing: asks?.thing ?? null,
+            asksMachine: null,
+            asksMachineName: null,
+          }),
       goal:
         live === undefined || live.goal === null
           ? null
@@ -841,50 +918,69 @@ function setRest(
   live: Session.Ref,
   rest: Session.Rest,
 ): void {
-  const before = asksOf(GoalSql.selectRest(context.sql, live));
-  GoalSql.setRest(context.sql, live, rest);
-  if (!sameAsk(asksOf(rest), before)) recordNow(context);
+  const prior = GoalSql.selectRest(context.sql, live);
+  const before = asksOf(prior);
+  const asks = asksOf(rest);
+  const same = sameAsk(asks, before);
+  // The same ask still standing keeps the time it was first said: its page counts "Waiting for you"
+  // from it, as its home's row does (githost#684), whatever else the rest now says beside it. Not from
+  // before its goal last moved (a "not yet", a new version), whose rest goes with it (goal-ops restFor):
+  // said again since, it's said anew. The goal is read only then, so a rest that changes costs no more rows.
+  const keeps =
+    same && asks !== null && prior !== null && goalStill(context, prior.at);
+  GoalSql.setRest(context.sql, live, keeps ? { ...rest, at: prior.at } : rest);
+  if (!same) recordNow(context);
 }
+
+// Whether the agent's goal hasn't moved since `at`: no goal, or one last moved at or before it.
+function goalStill(context: Account.Context, at: number): boolean {
+  const goal = GoalSql.select(context.sql, context.entity.accountId);
+  return goal === undefined || at >= goal.stateAt;
+}
+
+/**
+ * A start of its held on its person, or no longer (null), as its codespace's or computer's queue says
+ * (PUT /session/machine-ask, githost/program#474): kept, and its home hears where that changed, as
+ * setRest's ask does. Said again with the same ask, nothing is written.
+ */
+function setMachineAsk(
+  access: Account.ContextAccess,
+  ask: Session.MachineAsk | null,
+): void {
+  const { context } = access;
+  const { accountId } = context.entity;
+  context.storage.transactionSync(() => {
+    const before = SessionSql.selectMachineAsk(context.sql, accountId);
+    if (sameMachineAsk(before, ask)) return;
+    SessionSql.setMachineAsk(context.sql, accountId, ask);
+    recordNow(context);
+  });
+}
+
+/** Whether two machine asks say the same; `at` moves nothing a reader sees while the rest stands. */
+const sameMachineAsk = (
+  a: Session.MachineAsk | null,
+  b: Session.MachineAsk | null,
+): boolean =>
+  a === null || b === null
+    ? a === b
+    : a.account === b.account &&
+      a.on === b.on &&
+      a.reason === b.reason &&
+      a.runner.name === b.runner.name &&
+      a.runner.displayName === b.runner.displayName;
 
 /**
  * Its money moved: what stopped it may have changed, though its run didn't. Its home hears when it
  * did. Call it in the transaction of the change.
  */
 function restop(context: Account.Context): void {
-  const { accountId } = context.entity;
-  const row = SessionSql.ensureState(context.sql, accountId);
-  const open = SessionSql.selectOpen(context.sql, accountId);
-  const stopped = stoppedOf(context, row.heldAt, open);
-  const said = stopped === null ? null : JSON.stringify(stopped);
-  if (said === row.stopped) return;
-  SessionSql.setStopped(context.sql, accountId, said);
-  recordRun(
-    context,
-    SessionSql.compactOf(context.sql, accountId, open),
-    stopped,
-    row.restingSince,
-    open,
-  );
+  recompact(context);
 }
 
 /** Tell the agent's home its run as it stands, changed or not. */
 function recordNow(context: Account.Context): void {
-  const { accountId } = context.entity;
-  const row = SessionSql.ensureState(context.sql, accountId);
-  const open = SessionSql.selectOpen(context.sql, accountId);
-  const stopped = stoppedOf(context, row.heldAt, open);
-  SessionSql.setStopped(
-    context.sql,
-    accountId,
-    stopped === null ? null : JSON.stringify(stopped),
-  );
-  recordRun(
-    context,
-    SessionSql.compactOf(context.sql, accountId, open),
-    stopped,
-    row.restingSince,
-    open,
-  );
+  recompact(context, undefined, true);
 }
 
 /**
@@ -4720,6 +4816,13 @@ async function portsOpen(
       type: typeof said.type === "string" ? said.type : "forbidden",
       message: said.message,
     });
+  console.error(
+    "session/ports: the machine's answer",
+    agent.accountId,
+    res.status,
+    typeof said.type === "string" ? said.type : typeof body,
+    typeof said.message === "string" ? said.message.slice(0, 200) : "",
+  );
   throw new HttpError({
     status: 502,
     type: "machine-unanswered",
@@ -6371,6 +6474,16 @@ async function tellRested(
 }
 
 /**
+ * session/told: tell the agent's home what its runner's moves did since it was last told (recompact),
+ * and deliver whatever else waits for it.
+ */
+function tellMoved(context: Account.Context, now: number): void {
+  context.storage.transactionSync(() => {
+    if (!recompact(context)) StreamOps.schedulePending(context, now);
+  });
+}
+
+/**
  * POST /session/moved: a runner moved the session (the githost-session-moved consumer, auth
  * `runner-queue/moved` for this agent). Applied when its seq is past the last applied, by the runner
  * the session is on; anything else changes nothing. A move to asleep tells the agent's Inbox, from its
@@ -6562,10 +6675,23 @@ async function sessionMoved(
         },
         now,
       );
-    // Delivered to its home off this request (1, from the queue): recorded alone, a moment waited for
-    // whatever else of the agent's was next delivered, and most never reached its timeline. Any move
-    // sends what's still waiting. The run's own delivery (recompact) is this one too.
-    if (!recompact(context, after)) StreamOps.schedulePending(context, now);
+    // Its home is told off this request (session/told): the move wrote its row as untold, and the
+    // pass tells its run from the rows, with every end since told once (recompact). Only the telling
+    // moves there. What the move decides (whether it applies, a refused wake, what a stop holds) is
+    // decided here and reads the rows here: don't move a check into the pass for the read it saves.
+    // Ensured, so a burst of moves leaves one pass; it also delivers a moment recorded here.
+    if (
+      after !== undefined ||
+      caught.resaid ||
+      caught.notRenewed ||
+      moment !== undefined ||
+      linked
+    )
+      QueueSql.ensure(
+        context.sql,
+        { type: "session/told" },
+        { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+      );
     if (after?.state === "asleep" && until !== null)
       QueueSql.enqueue(
         context.sql,
@@ -7938,6 +8064,7 @@ export {
   runnerBack,
   machineLimited,
   sessionMoved,
+  tellMoved,
   reachOf,
   endedOf,
   endsOf,
@@ -7945,6 +8072,7 @@ export {
   sessionToken,
   followGoal,
   keepRest,
+  setMachineAsk,
   setRest,
   tellRested,
   tellUnheard,
