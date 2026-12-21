@@ -27,6 +27,7 @@ import turns0001 from "../../migrations/session-turns/0001-marks.sql";
 import state0001 from "../../migrations/session-state/0001-no-compact.sql";
 import stops0001 from "../../migrations/session-stops/0001-stops-by.sql";
 import resting0001 from "../../migrations/session-resting/0001-told.sql";
+import machineAsk0001 from "../../migrations/session-machine-ask/0001-ask.sql";
 import stopCause0001 from "../../migrations/session-stop-cause/0001-stop-cause.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
@@ -78,6 +79,13 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-state", version: 1, name: "no-compact", sql: state0001 },
   // When its home was told it's between turns: a column of SessionState, after session-state.
   { aspect: "session-resting", version: 1, name: "told", sql: resting0001 },
+  // A start held on its person: a column of SessionState, after session-resting.
+  {
+    aspect: "session-machine-ask",
+    version: 1,
+    name: "ask",
+    sql: machineAsk0001,
+  },
 ];
 
 const COLUMNS =
@@ -1646,6 +1654,38 @@ function setStopped(
     .toArray();
 }
 
+/** The start held on its person, as its queue last said; null for none, or a row that never had one. */
+function selectMachineAsk(
+  sql: SqlStorage,
+  accountId: number,
+): Session.MachineAsk | null {
+  const row = sql
+    .exec<{ machineAsk: string | null }>(
+      "SELECT machineAsk FROM SessionState WHERE accountId = ?",
+      accountId,
+    )
+    .toArray()[0];
+  if (row === undefined || row.machineAsk === null) return null;
+  const parsed: unknown = JSON.parse(row.machineAsk);
+  return Session.machineAskOf(parsed);
+}
+
+/** Keep the start held on its person (null: none). */
+function setMachineAsk(
+  sql: SqlStorage,
+  accountId: number,
+  ask: Session.MachineAsk | null,
+): void {
+  ensureState(sql, accountId);
+  sql
+    .exec(
+      "UPDATE SessionState SET machineAsk = ? WHERE accountId = ? RETURNING accountId",
+      ask === null ? null : JSON.stringify(ask),
+      accountId,
+    )
+    .toArray();
+}
+
 /** Since when a spent budget keeps it from waking for what waits for it; null: nothing does. */
 function setHeld(
   sql: SqlStorage,
@@ -1857,6 +1897,8 @@ function setMachineState(
 }
 
 export {
+  selectMachineAsk,
+  setMachineAsk,
   noteCompact,
   selectCompact,
   takeCompactBefore,

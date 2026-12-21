@@ -16,6 +16,8 @@ interface Env {
   readonly TOKEN_SESSION: string;
   readonly VERIFIED_BY_TOKEN: string;
   readonly SIGN_IN: string;
+  /** "none": ada has made no codespace. */
+  readonly CODESPACES: string;
   readonly TOKEN: string;
   readonly OPENED: string;
   readonly ACCOUNT: string;
@@ -40,6 +42,205 @@ const json = (body: string, status = 200): Response =>
     status,
     headers: { "content-type": "application/json" },
   });
+
+/**
+ * ada's codespaces, as GET /codespaces and /codespaces/:name answer them, last used first: one waiting for
+ * its sign-in, one up, one asleep with work never pushed, one that couldn't start, one asleep nobody has
+ * looked in, near its deletion, on a repository she can't open any more, and one with no repository.
+ */
+function ownCodespaces(url: URL, none: boolean): Response | undefined {
+  const path = url.pathname;
+  if (path !== "/codespaces" && !path.startsWith("/codespaces/"))
+    return undefined;
+  const now = Date.now();
+  const HOUR = 3_600_000;
+  const on = (
+    repoId: number,
+    ref: string,
+  ): ({ readonly repoId: number } & Record<string, unknown>) | null => ({
+    repoId,
+    ownerId: repoId === 7 ? 1 : 101,
+    ref,
+    devcontainerPath: null,
+    setupCommit: null,
+  });
+  const one = (
+    n: number,
+    displayName: string,
+    of: { state: string; used: number } & Record<string, unknown>,
+  ) => {
+    const { used, ...rest } = of;
+    return {
+      id: `r${String(900 + n)}`,
+      number: 2 ** 52 + n,
+      name: `${displayName}-${String(n).repeat(16).slice(0, 16)}`,
+      displayName,
+      on: on(7, "main"),
+      size: "standard-1",
+      idleMinutes: 30,
+      retentionMinutes: 43_200,
+      createdAt: now - 200 * HOUR,
+      lastUsedAt: now - used * HOUR,
+      expiresAt:
+        of.state === "Shutdown" ? now - used * HOUR + 708 * HOUR : null,
+      stateAt: now - used * HOUR,
+      stateWhy: null,
+      stoppedBy: null,
+      signedIn: true,
+      everSignedIn: true,
+      agents: 0,
+      standingBy: false,
+      seq: 1,
+      accessEndedAt: null,
+      git: null,
+      ...rest,
+    };
+  };
+  const clean = {
+    ref: "main",
+    ahead: 0,
+    behind: 0,
+    uncommitted: false,
+    at: now - HOUR,
+  };
+  const all = none
+    ? []
+    : [
+        one(1, "harbor-2", {
+          standingBy: true,
+          state: "Available",
+          used: 0.1,
+          signedIn: false,
+          everSignedIn: false,
+        }),
+        one(2, "harbor", {
+          state: "Available",
+          used: 0.4,
+          git: clean,
+          standingBy: true,
+          agents: 2,
+        }),
+        one(3, "week-numbers", {
+          state: "Shutdown",
+          used: 20,
+          on: on(7, "week-numbers"),
+          size: "standard-3",
+          git: { ...clean, ref: "week-numbers", ahead: 3, uncommitted: true },
+        }),
+        one(4, "notes", {
+          state: "Failed",
+          used: 26,
+          on: on(10, "main"),
+          stateWhy: "No machine was free. Start it again to try once more.",
+        }),
+        one(5, "ledger", {
+          state: "Shutdown",
+          used: 600,
+          on: on(999, "main"),
+          accessEndedAt: now - 48 * HOUR,
+        }),
+        one(6, "scratch", {
+          state: "Shutdown",
+          used: 300,
+          on: null,
+          standingBy: true,
+        }),
+        one(7, "docs", {
+          state: "Available",
+          used: 2,
+          signedIn: false,
+          everSignedIn: false,
+        }),
+      ];
+  if (path === "/codespaces") {
+    const repo = url.searchParams.get("repo");
+    const here = all.filter(
+      (c) => repo === null || (c.on !== null && String(c.on.repoId) === repo),
+    );
+    const limit = Number(url.searchParams.get("limit") ?? "30");
+    const last = here[limit - 1];
+    return json(
+      JSON.stringify({
+        codespaces: here.slice(0, limit),
+        next:
+          here.length > limit && last !== undefined
+            ? `${String(last.lastUsedAt)}.${String(last.number)}`
+            : null,
+        all: { count: all.length, more: false },
+        waiting: { count: none ? 0 : 1, more: false },
+        up: { count: none ? 0 : 2, more: false },
+      }),
+    );
+  }
+  const name = decodeURIComponent(path.slice("/codespaces/".length));
+  const found = all.find((c) => c.name === name);
+  return found === undefined
+    ? json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404)
+    : json(JSON.stringify(found));
+}
+
+/** Whether ada may use codespaces on a repository, by its id: on every other, she may. */
+const USE: Readonly<Record<string, unknown>> = {
+  "8": { may: false, why: "not-chosen", by: 1, owner: true },
+  "14": { may: false, why: "off", by: 1, owner: false },
+};
+
+/** The keys of presses that made some already, with what they made. */
+const pressed = new Map<string, unknown>();
+
+/**
+ * What a press on ada's codespaces answers: makes them, one press once, refusing a branch named "gone" as auth
+ * does; acts on those named, one named "gone" not being there; and changes one,
+ * asking first where it's asleep longer than she'd keep it.
+ */
+async function codespacePress(
+  request: Request,
+  path: string,
+): Promise<Response | undefined> {
+  if (!path.startsWith("/codespaces") || path === "/codespaces/claim")
+    return undefined;
+  const body = (await request.clone().json()) as Record<string, unknown>;
+  const refuse = (status: number, type: string, message: string): Response =>
+    json(JSON.stringify({ type, message }), status);
+  if (path === "/codespaces") {
+    if (body["ref"] === "gone")
+      return refuse(422, "no-branch", "The repository has no branch gone");
+    const key = String(body["key"]);
+    const base = String(body["displayName"]);
+    const count = Number(body["count"]);
+    const made =
+      pressed.get(key) ??
+      Array.from({ length: count }, (_, i) => {
+        const displayName = count === 1 ? base : `${base}-${String(i + 1)}`;
+        return {
+          ...body,
+          displayName,
+          name: `${displayName}-${"9".repeat(16)}`,
+        };
+      });
+    pressed.set(key, made);
+    return json(JSON.stringify(made), 201);
+  }
+  if (request.method === "PATCH")
+    return Number(body["retentionMinutes"] ?? 43_200) < 1440 * 2 &&
+      body["evenIfDue"] !== true
+      ? refuse(
+          409,
+          "deletes-now",
+          "It has been asleep longer than that, so it would be deleted now, with everything on its disk",
+        )
+      : json(JSON.stringify(body));
+  const names = body["names"] as string[];
+  return json(
+    JSON.stringify(
+      names.map((name) =>
+        name.startsWith("gone-")
+          ? { name, done: false, why: "not-found" }
+          : { name, done: true },
+      ),
+    ),
+  );
+}
 
 /** An Account: POST /verify answers every session with the one fixture Verified (builder-1's, as the
  * agent); POST /sessions
@@ -68,6 +269,25 @@ export class AccountDomain {
           headers: { "content-type": "application/json", "retry-after": "5" },
         },
       );
+    if (request.method === "GET" && this.name === "a101") {
+      const url = new URL(request.url);
+      if (url.pathname === "/codespaces/use")
+        return json(
+          JSON.stringify(
+            USE[url.searchParams.get("repo") ?? ""] ?? { may: true },
+          ),
+        );
+      const answer = ownCodespaces(url, this.env.CODESPACES === "none");
+      if (answer !== undefined) return answer;
+    }
+    if (path === "/codespaces/owner-stop")
+      return request.headers.get("authorization") === "Bearer stop-claim"
+        ? json(JSON.stringify({ state: "ShuttingDown", stateAt: Date.now() }))
+        : json(JSON.stringify({ type: "claims-invalid", message: "" }), 401);
+    if (this.name === "a101" && request.method !== "GET") {
+      const answer = await codespacePress(request, path);
+      if (answer !== undefined) return answer;
+    }
     // ada decides on her own secrets and the acceptance org's.
     if (request.method === "POST" && path === "/codespaces/claim")
       return json(

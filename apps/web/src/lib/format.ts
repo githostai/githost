@@ -10,6 +10,15 @@ export const isZero = (oid: string | null | undefined) =>
 export const shortRef = (ref: string) =>
   ref.replace(/^refs\/(heads|tags)\//, "");
 
+/** The branch a full ref names, or the default (a full ref too) on a tag or a commit; undefined with neither. */
+export const branchOr = (
+  ref: string,
+  byDefault: string | null,
+): string | undefined =>
+  [ref, byDefault ?? ""]
+    .find((r) => r.startsWith("refs/heads/"))
+    ?.slice("refs/heads/".length);
+
 /** `refs/heads/main` → `main`; tags and other refs keep enough to stay unambiguous. */
 export function refName(ref: string): string {
   if (ref.startsWith("refs/heads/")) return ref.slice(11);
@@ -366,6 +375,17 @@ export const settingsPath = (
 ) => `/settings${section !== undefined ? `/${section}` : ""}`;
 /** The notifications inbox (platform). */
 export const notificationsPath = () => "/notifications";
+/** A person's own codespaces, at GitHub's address; each one's own page, and its settings. */
+export const codespacesPath = () => "/codespaces";
+export const newCodespacePath = (repo?: string, ref?: string) =>
+  `/codespaces/new${repo === undefined ? "" : `?${new URLSearchParams({ repo, ...(ref === undefined ? {} : { ref }) }).toString()}`}`;
+/** The viewer's codespaces on a repository, as its Code menu shows them. */
+export const codespacesMenuPath = (repo: string) =>
+  `${repoPath(repo)}/codespaces/menu`;
+export const terminalsPath = () => "/codespaces/terminals";
+export const ownCodespacePath = (name: string) => `/codespaces/${seg(name)}`;
+export const codespaceSettingsPath = (name: string) =>
+  `${ownCodespacePath(name)}/settings`;
 /** Search (search stream); `q` is the query. */
 /** A repository's own search (`/:owner/:repo/search`), with a query and a kind. */
 export function repoSearchPath(

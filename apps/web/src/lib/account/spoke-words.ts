@@ -43,6 +43,14 @@ export interface Spoke {
     readonly on: string | null;
     readonly repoId: number | null;
     readonly thing: string | null;
+    /**
+     * For a start held on their codespace or computer (on "codespace" or "computer", `thing` its
+     * reason), which machine: its name, for the link, and the name it shows. Null otherwise.
+     */
+    readonly machine: {
+      readonly name: string;
+      readonly displayName: string;
+    } | null;
   } | null;
   readonly retired: boolean;
   readonly trouble: Trouble | null;
@@ -79,6 +87,37 @@ export function asksYou(a: Spoke, selfId: number | null): boolean {
   if (a.asks === null || selfId === null || a.asks.id !== selfId) return false;
   const inMessage = a.asks.on === null || a.asks.on === "message";
   return !inMessage || (a.withMe?.asked ?? null) !== null;
+}
+
+/**
+ * A start held on the viewer's codespace or computer, in the words every page says it with (settings-pages'
+ * heldWords heads), and where to go to move it. Null for any other ask.
+ */
+export function heldAsk(asks: Spoke["asks"]): {
+  readonly head: string;
+  readonly href: string;
+  readonly place: string;
+} | null {
+  if (asks === null || asks.machine === null) return null;
+  const d = asks.machine.displayName;
+  const head =
+    asks.thing === "sign-in"
+      ? `Waiting for you to sign in to Claude in ${d}`
+      : asks.thing === "runner"
+        ? `Waiting for you to run githost-runner in ${d}`
+        : asks.thing === "sandbox"
+          ? `Waiting: Claude Code's sandbox can't start in ${d}`
+          : asks.thing === "offline"
+            ? `Waiting for you to start ${d}`
+            : null;
+  if (head === null) return null;
+  return asks.on === "codespace"
+    ? {
+        head,
+        href: `/codespaces/${encodeURIComponent(asks.machine.name)}`,
+        place: d,
+      }
+    : { head, href: "/settings/runners", place: d };
 }
 
 /** How long the viewer's words stay under a line once the agent has said something since. */
