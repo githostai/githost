@@ -10,6 +10,9 @@
 //   /items/facts. The drain runs as many as the alarm's budget covers (routes.ts ALARM_BUDGETS) and
 //   leaves the rest for the next alarm, so no invocation's subrequests grow with the number of
 //   Projects. A burst of changes is one message per Project, since a waiting one reads them all.
+// - An issue deleted here (githost#551) is told as deleted: its Project keeps the item out of sight, and
+//   the membership stays, so a restore tells it the issue again and the item goes back. One deleted
+//   for good is told so, and the membership ends.
 // - A Project that answers 404 (deleted, or the item gone) ends the membership here; otherwise it
 //   answers its item's id and Status, which the membership keeps.
 //
@@ -93,6 +96,8 @@ const CHANGES_FACTS: ReadonlySet<Events.Type> = new Set<Events.Type>([
   "issues.blocked_by_added",
   "issues.blocked_by_removed",
   "issues.restored",
+  "issues.deleted",
+  "issues.undeleted",
   "pulls.edited",
   "pulls.renamed",
   "pulls.closed",
@@ -147,12 +152,14 @@ const OPENS: ReadonlySet<Events.Type> = new Set<Events.Type>([
 ]);
 
 /**
- * An issue closing or reopening changes its parent's summary (subIssues.completed) and whether each
- * issue it blocks is blocked (at most Issues.MAX_DEPENDENCIES) too.
+ * An issue closing, reopening, deleted or restored changes its parent's summary (subIssues.completed)
+ * and whether each issue it blocks is blocked (at most Issues.MAX_DEPENDENCIES) too.
  */
 const CHANGES_OTHERS: ReadonlySet<Events.Type> = new Set<Events.Type>([
   "issues.closed",
   "issues.reopened",
+  "issues.deleted",
+  "issues.undeleted",
 ]);
 
 function queueFactsTo(
@@ -281,8 +288,13 @@ function recorded(
   queueOffers(sql, number, now);
   if (opens) return;
   queueFacts(sql, number, now);
-  // A new title is its sub-issues' parent title too (extrasOf): at most Issues.MAX_SUB_ISSUES.
-  if (event.type === "issues.edited" && retitled(event))
+  // A new title, or one deleted or restored, is its sub-issues' parent title too (extrasOf): at most
+  // Issues.MAX_SUB_ISSUES.
+  if (
+    event.type === "issues.deleted" ||
+    event.type === "issues.undeleted" ||
+    (event.type === "issues.edited" && retitled(event))
+  )
     for (const child of IssuesSql.selectSubKeys(sql, number))
       if (child.repoId === null) queueFacts(sql, child.number, now);
   // A new sub-issue is offered to its parent's Projects, for "Auto-add sub-issues to project".
@@ -300,7 +312,10 @@ function recorded(
     for (const issue of ProjectItemsSql.issuesNamedBy(sql, repoId, number))
       queueFacts(sql, issue, now);
   if (CHANGES_OTHERS.has(event.type)) {
-    const parent = IssuesSql.selectRow(sql, number)?.parent ?? null;
+    // One just deleted is hidden by now: its parent is in the row kept for a restore.
+    const parent =
+      IssuesSql.selectRow(sql, number)?.parent ??
+      IssuesSql.selectHiddenParent(sql, number);
     if (parent !== null) queueFacts(sql, parent, now);
     for (const blocked of IssuesSql.selectBlockedNumbers(sql, number))
       queueFacts(sql, blocked, now);
@@ -319,8 +334,9 @@ function retitled(event: Events.Def): boolean {
 }
 
 /**
- * project-items/facts: the issue as it is now, to its Project, one call. A membership already gone
- * (the item deleted since) or an issue gone sends nothing; a Project that answers "gone" ends it.
+ * project-items/facts: the issue as it is now, to its Project, one call: its facts, or that it's
+ * deleted. A membership already gone (the item deleted since) sends nothing; a Project that answers
+ * "gone", or an issue deleted for good, ends it.
  */
 async function factsStep(
   context: Repo.Context,
@@ -332,19 +348,36 @@ async function factsStep(
     claims: undefined,
     iss: undefined,
   };
-  const issue = context.storage.transactionSync(() =>
-    ProjectItemsSql.take(sql, message.number, message.projectId) &&
-    IssuesSql.selectRow(sql, message.number) !== undefined
-      ? IssuesOps.mustIssue(access, message.number)
-      : undefined,
-  );
-  if (issue === undefined) return;
+  const { number, projectId } = message;
+  const readAt = Date.now();
+  const found = context.storage.transactionSync(() => {
+    if (!ProjectItemsSql.take(sql, number, projectId)) return undefined;
+    if (IssuesSql.selectRow(sql, number) !== undefined)
+      return { issue: IssuesOps.mustIssue(access, number) };
+    const hidden = IssuesSql.selectHidden(sql, number);
+    return hidden === undefined ? undefined : { hidden };
+  });
+  if (found === undefined) return;
+  if (found.hidden !== undefined) {
+    const purged = found.hidden.purgedAt !== null;
+    const answer = await context.ports.projectFacts.deleted(projectId, {
+      repoId: entity.repoId,
+      number,
+      deletedAt: found.hidden.hiddenAt,
+      purged,
+    });
+    if (purged || answer === "gone")
+      ProjectItemsSql.leave(sql, number, projectId);
+    return;
+  }
+  const { issue } = found;
   const told = await context.ports.projectFacts.tell(message.projectId, {
     repoId: entity.repoId,
     repo: entity.name,
     ownerId: entity.ownerId,
     issue,
     extras: extrasOf(sql, entity.repoId, issue),
+    readAt,
   });
   context.storage.transactionSync(() => {
     if (told === "gone")
@@ -418,6 +451,7 @@ async function offerStep(
     claims: undefined,
     iss: undefined,
   };
+  const readAt = Date.now();
   const issue = context.storage.transactionSync(() =>
     ProjectItemsSql.takeOffer(sql, number, projectId) &&
     IssuesSql.selectRow(sql, number) !== undefined
@@ -431,6 +465,7 @@ async function offerStep(
     ownerId: entity.ownerId,
     issue,
     extras: extrasOf(sql, entity.repoId, issue),
+    readAt,
   });
   context.storage.transactionSync(() => {
     if (answer === "gone") ProjectItemsSql.setAutoAdd(sql, projectId, false);
@@ -561,6 +596,7 @@ export type {
 export {
   MAX_AUTO_ADD_PROJECTS,
   offerStep,
+  queueFacts,
   extrasOf,
   CHANGES_FACTS,
   factsStep,
