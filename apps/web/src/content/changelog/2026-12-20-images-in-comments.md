@@ -5,6 +5,9 @@ order: 3
 docs:
   label: "Images in a conversation"
   href: "/docs/using/markdown"
+shot:
+  name: comment-image
+  alt: "A comment that says these two are next on the board, with a picture of a Project's Todo column and its two issues."
 ---
 
 In a comment, a review or a description, press **Add an image**, paste one or drop it in the box. githost

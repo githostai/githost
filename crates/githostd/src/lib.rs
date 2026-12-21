@@ -11,6 +11,7 @@ pub mod config;
 pub mod devcontainer;
 pub mod disk;
 pub mod ended;
+mod find;
 pub mod harness;
 pub mod helper;
 pub mod join;
@@ -26,6 +27,7 @@ pub mod runner;
 pub mod screen;
 pub mod secrets;
 pub mod session_env;
+pub mod sign_in;
 pub mod socket;
 #[cfg(unix)]
 pub mod standing_by;

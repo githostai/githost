@@ -19,6 +19,15 @@
 // - `ports`: what listens in the machine, githost's own left out: `{ports:[{port,program,since}]}`.
 //   The whole file's answer has its `ETag`, its sha-256 as base64 in quotes.
 // - `watch`: a WebSocket that tells a page when what it has open changes (crates/githostd/src/watch.rs).
+// - `names?ignored`: every file's path, sorted: `{files:[path], truncated}`. For a list that was `truncated`, the
+//   header `x-githost-find` gives letters, and only the paths that hold them in order come back. It has an
+//   `ETag`: asked again with `If-None-Match`, a list that hasn't changed is a 304. A page may ask it by itself,
+//   each time after the last has answered: it's no visit.
+// - `search?case&word&regex&include&ignored&page`: what's in the files, as NDJSON, a file a line as it's
+//   found: `{path, lines:[{line, text, at, hits:[[start,end]]}], more}`, then `{done, files, lines, stopped}`.
+//   Empty lines between mean only that it's still looking. `hits` are offsets in `text`, which starts at `at` in its
+//   line. What to search for is the header `x-githost-find`, `encodeURIComponent` of it, never the address,
+//   which logs keep. The next search with the same `page`, an id the page makes up, ends this one.
 // - PUT `file?path`: the body written there; `If-None-Match: *` answers 412 when it exists. Recorded as put in.
 //   `If-Match: <ETag>` saves it only while the file is still as it was opened: 200 with its new `ETag`, else 412
 //   with the file's bytes now and their `ETag` (past 1 MiB, JSON and the `ETag`), or 410 when it's gone.
@@ -55,6 +64,8 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   ports: ["GET"],
   watch: ["GET"],
   draft: ["GET", "PUT"],
+  names: ["GET"],
+  search: ["GET"],
 };
 
 /** Whether `op` is one of the door's, called with a method it takes. */
