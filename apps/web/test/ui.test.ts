@@ -642,6 +642,12 @@ void describe("server rendering", () => {
     // Deleting asks first, then the replaced text is gone.
     const asked = await (await fetch(`${at}&delete=1`, { headers: as })).text();
     assert.match(asked, /Delete version 1 from the history\?/);
+    // A deleted comment is a line in the timeline, with a way back to it for who may restore it.
+    assert.match(issue, /deleted their comment/);
+    assert.match(
+      issue,
+      /href="[^"]*\/history\?thing=comment%2F77[^"]*"[^>]*>Restore it from its history</,
+    );
     const done = await fetch(at, {
       method: "POST",
       body: new URLSearchParams({ action: "delete-version", version: "1" }),
@@ -1860,10 +1866,10 @@ void describe("server rendering", () => {
       main,
       /href="\/acceptance\/atlas\/pull\/8"[^>]*>Time the header row</,
     );
-    // An issue it closed says so before its title, with its closing words and what closed it.
+    // A bug it fixed says so before its title, with its closing words and what closed it.
     assert.match(
       main,
-      />Closed<\/span> <a href="\/acceptance\/atlas\/issues\/6"[^>]*>The header row is read twice</,
+      />Fixed<\/span> <a href="\/acceptance\/atlas\/issues\/6"[^>]*>The header row is read twice</,
     );
     assert.match(main, /It(&#39;|')s read once now\./);
     assert.match(main, /closed by <a[^>]*>pull request #8</);

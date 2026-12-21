@@ -151,6 +151,8 @@ async function askDoor(
   try {
     return await port.fetch(url, init);
   } catch (error) {
+    // A port's own refusal, as a computer's says it's offline (repo's computer-door.ts), is its to say.
+    if (error instanceof HttpError) throw error;
     console.error("machine-door: the door didn't answer", what, error);
     throw new HttpError({
       status: 503,
