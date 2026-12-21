@@ -53,6 +53,7 @@ import * as OrgPeople from "../src/rest/org-people-ops.ts";
 import * as AdminOwners from "../src/admin/admin-owners.ts";
 import * as OrgCodespacesList from "../src/rest/org-codespaces-list-ops.ts";
 import * as OrgCodespaces from "../src/rest/org-codespaces-ops.ts";
+import * as BlocksOps from "../src/rest/blocks-ops.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
 import * as MachineTimeOps from "../src/rest/machine-time-ops.ts";
 import * as ProjectsOps from "../src/rest/projects-ops.ts";
@@ -274,7 +275,7 @@ const pullsRoute = (path: string): boolean =>
 
 /** A write of the accounts and repositories area: its key is `METHOD path`. */
 const accountRoute = (key: string): boolean =>
-  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream|transfer)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path)$/.test(
+  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|GET \/api\/v3\/users\/:username\/received_events|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream|transfer)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path)$/.test(
     key,
   );
 
@@ -1993,6 +1994,62 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
 const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
   [
     [
+      "GET",
+      "/api/v3/user/blocks",
+      "/api/v3/user/blocks",
+      undefined,
+      BlocksOps.BOUNDS.listBlocks,
+    ],
+    [
+      "GET",
+      "/api/v3/user/blocks/:username",
+      "/api/v3/user/blocks/mona",
+      undefined,
+      BlocksOps.BOUNDS.block,
+    ],
+    [
+      "PUT",
+      "/api/v3/user/blocks/:username",
+      "/api/v3/user/blocks/mona",
+      undefined,
+      BlocksOps.BOUNDS.block,
+    ],
+    [
+      "DELETE",
+      "/api/v3/user/blocks/:username",
+      "/api/v3/user/blocks/mona",
+      undefined,
+      BlocksOps.BOUNDS.block,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/blocks",
+      "/api/v3/orgs/acceptance/blocks",
+      undefined,
+      BlocksOps.BOUNDS.listBlocks,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/blocks/:username",
+      "/api/v3/orgs/acceptance/blocks/mona",
+      undefined,
+      BlocksOps.BOUNDS.block,
+    ],
+    [
+      "PUT",
+      "/api/v3/orgs/:org/blocks/:username",
+      "/api/v3/orgs/acceptance/blocks/mona",
+      undefined,
+      BlocksOps.BOUNDS.block,
+    ],
+    [
+      "DELETE",
+      "/api/v3/orgs/:org/blocks/:username",
+      "/api/v3/orgs/acceptance/blocks/mona",
+      undefined,
+      BlocksOps.BOUNDS.block,
+    ],
+    [
       "PATCH",
       "/api/v3/orgs/:org",
       "/api/v3/orgs/acceptance",
@@ -3362,6 +3419,64 @@ const CASES: readonly Case[] = [
           auth: "Bearer " + w.accounts.admin.token,
         },
       );
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/v3/users/:username/received_events",
+    name: "what others did, as gh status asks it, and never another's",
+    exact: false,
+    async run() {
+      const event = (seq: number, actorId: number, kind: string) => ({
+        tenantId: 1,
+        seq,
+        at: Date.now(),
+        repoId: 501,
+        actorId,
+        kind,
+        payload: { action: "opened", number: 5 },
+        subject: { kind: "issue", id: "5" },
+        title: "It breaks",
+      });
+      const w = fakeWorld({
+        service: (s) =>
+          s.path.startsWith("/reads/events?")
+            ? {
+                status: 200,
+                body: {
+                  events: [
+                    event(9, 1, "issues.opened"),
+                    event(8, 101, "issues.opened"),
+                  ],
+                  cursor: null,
+                },
+              }
+            : undefined,
+      });
+      const auth = "Bearer " + w.accounts.admin.token;
+
+      const ask = (who: string) =>
+        call(w, "GET", "/api/v3/users/" + who + "/received_events", { auth });
+      expect((await ask("somebody-else")).status).toBe(404);
+      w.sent.length = 0;
+      const r = await ask("mona");
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      // Their own isn't received.
+      expect(r.body).toMatchObject([
+        {
+          id: "1:9",
+          type: "IssuesEvent",
+          // What gh status --org keeps by.
+          org: { id: 1, login: "acceptance" },
+          repo: { name: "acceptance/pin" },
+          payload: {
+            action: "opened",
+            issue: { number: 5, title: "It breaks" },
+          },
+        },
+      ]);
+      expect(r.body).toHaveLength(1);
       return w;
     },
   },
@@ -5732,6 +5847,8 @@ describe("each route's subrequest bound", () => {
         CALLER + Activity.BOUNDS.listActivity,
       "GET /api/v3/repos/:owner/:repo/events":
         CALLER + Events.BOUNDS.listRepoEvents,
+      "GET /api/v3/users/:username/received_events":
+        CALLER + Events.BOUNDS.listReceivedEvents,
       "POST /api/v3/repos/:owner/:repo/forks": CALLER + Forks.BOUNDS.createFork,
       "GET /api/v3/repos/:owner/:repo/forks": CALLER + Forks.BOUNDS.listForks,
       "POST /api/v3/repos/:owner/:repo/merge-upstream":
