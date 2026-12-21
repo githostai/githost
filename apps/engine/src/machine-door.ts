@@ -49,6 +49,7 @@ const OPS = new Set([
   "ports",
   "watch",
   "draft",
+  "commit",
   "health",
 ]);
 type MachineOp =
@@ -65,6 +66,7 @@ type MachineOp =
   | "ports"
   | "watch"
   | "draft"
+  | "commit"
   | "health";
 
 /** What a page left open asks by itself (what changed, what's listening, the files' names): that's nobody in it. */
@@ -81,6 +83,7 @@ const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
 
 /** The method each op takes: `file` and `draft` both read and write. */
 function allowed(op: MachineOp, method: string): boolean {
+  if (op === "commit") return method === "PUT";
   if (op === "file" || op === "draft")
     return method === "GET" || method === "PUT";
   return method === "GET";
@@ -129,6 +132,8 @@ const PASSED = [
   "from",
   "tab",
   "saved",
+  "author_name",
+  "author_email",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {

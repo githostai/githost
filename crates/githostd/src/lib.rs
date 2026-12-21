@@ -7,6 +7,7 @@ pub mod changes;
 pub mod claude_login;
 pub mod cli;
 pub mod clones;
+pub mod commit;
 pub mod config;
 pub mod devcontainer;
 pub mod disk;

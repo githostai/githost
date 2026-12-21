@@ -4162,6 +4162,23 @@ function runnerMachine(
   });
 }
 
+/** A commit asked for from a page, by the person who asked: whatever the page said of its author is replaced. */
+function committedBy(
+  access: Account.ContextAccess,
+  person: MachineOpener["principal"],
+  request: Request,
+): Request {
+  const { name, email } = gitIdentity(
+    person.login,
+    person.id,
+    access.context.env.PUBLIC_ORIGIN,
+  );
+  const url = new URL(request.url);
+  url.searchParams.set("author_name", name);
+  url.searchParams.set("author_email", email);
+  return new Request(url, request);
+}
+
 /** What a machine call records on the agent's stream: arriving, a shell, a file taken out, put in or changed. */
 function machineActOf(
   op: string,
@@ -4169,6 +4186,7 @@ function machineActOf(
 ): "open" | "shell" | "take" | "put" | "change" | null {
   const url = new URL(request.url);
   if (op === "shell" || op === "tunnel") return "shell";
+  if (op === "commit") return "change";
   // A save of what was opened, and a folder made or something moved or deleted, is work on what's there.
   if (op === "file" && request.method === "PUT")
     return request.headers.has("if-match") || url.searchParams.has("act")
@@ -4203,8 +4221,14 @@ async function openMachine(
   // A tunnel comes only by its own route, on its token (openTunnel).
   if (op === "tunnel") throw notFound();
   const { principal, agent } = await requireMachineOpener(access);
-  return await carryMachine(access, principal.id, agent, op, request, now, () =>
-    requireMachineOpener(access),
+  return await carryMachine(
+    access,
+    principal.id,
+    agent,
+    op,
+    op === "commit" ? committedBy(access, principal, request) : request,
+    now,
+    () => requireMachineOpener(access),
   );
 }
 
