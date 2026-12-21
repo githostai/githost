@@ -1,28 +1,14 @@
 // The usage aspect's contract: the payer's limits and counters. Every repository a payer pays for,
 // its agents' included, is in the payer's Tenant, so admission is local and exact: Repo reserves
 // before accepting a push or an upload, in one transaction that serializes the payer's concurrent
-// pushes, and settles when it's done. Limits arrive on Account's stream (`account/plan`). Account
+// pushes, and settles when it's done. The payer's plan arrives on Account's stream
+// (`account/plan`), and its limits are worked out here from PLANS. Account
 // reads usage from here for billing.
+import type * as PlanConfig from "@githost/lib/plan-config";
 import type * as MachineTime from "../machine-time/machine-time.ts";
 
 /** A plan's limits, or none at all (self-host's default, with plans off). */
-type Limits =
-  | { readonly unlimited: true; readonly plan: string }
-  | {
-      readonly unlimited: false;
-      readonly plan: string;
-      /** The plan's name for people ("Free"). */
-      readonly label: string;
-      /** The payer's login, and its plan page whole: what a refusal and a warning name. */
-      readonly account: string;
-      readonly page: string;
-      /** A refusal starts at limit × grace (PLANS.grace, 1.1 by default). */
-      readonly grace: number;
-      readonly storageBytes: number;
-      readonly repoCount: number;
-      /** CI compute, per monthly period. */
-      readonly ciSeconds: number;
-    };
+type Limits = PlanConfig.TenantLimits;
 
 /** What the bytes are for, which a refusal names: every one the reservations table's CHECK admits (usage/6). */
 const USES = [
