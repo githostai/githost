@@ -227,7 +227,6 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     renew_agent: { agent: "scout" },
     retire_agent: { agent: "scout" },
     reassign: { agent: "scout", to: "mona/lookout" },
-    adopt: { agent: "scout" },
     transcript: { agent: "scout" },
     budget: { agent: "scout" },
     fund: { agent: "scout", amount_usd: 2 },
@@ -739,6 +738,7 @@ function accountAnswer(s: Sent): Answer {
               version: 2,
               covers: null,
               chosen: null,
+              mayStart: true,
             } satisfies Agents.GrantAnswer),
     };
   if (s.path.startsWith("/goal"))
@@ -1460,6 +1460,7 @@ const KIOSK: Reads.ReadableAnswer["found"][number]["repo"] = {
   refs: 1,
   openPulls: 0,
   archived: false,
+  hasWiki: true,
   role: "admin",
 };
 
@@ -4842,6 +4843,7 @@ describe("the supervisor tools", () => {
                 version: 7,
                 covers: null,
                 chosen: null,
+                mayStart: true,
               } satisfies Agents.GrantAnswer,
             }
           : accountAnswer(s),
@@ -5153,6 +5155,7 @@ describe("the supervisor tools", () => {
         expiresAt: null,
         makesRepos: false,
       },
+      mayStart: true,
     });
     expect(
       await Promise.all(
@@ -5457,6 +5460,28 @@ describe("the supervisor tools", () => {
 });
 
 describe("send", () => {
+  it("names a person's own agent when they write its name alone and no account has it, and sends nothing there", async () => {
+    const w = fakeWorld({ inbox: answerFor });
+    const r = await callTool(w, w.accounts.person.token, "send", {
+      to: ["scout"],
+      text: "the build is green",
+    });
+    // The one batch, and no Inbox called.
+    expect(w.repoCalls().map((s) => [s.to, s.path])).toEqual([
+      ["directory", "2"],
+    ]);
+    expect(at(r.body, "result", "structuredContent")).toEqual({
+      sent: [],
+      refused: [
+        {
+          to: "scout",
+          status: 404,
+          error: "no such account; your agent is mona/scout",
+        },
+      ],
+    });
+  });
+
   it("resolves people and owned agents in one batch, messages each Inbox, and names who refused", async () => {
     const w = fakeWorld({
       inbox: (s) =>
@@ -6713,6 +6738,76 @@ describe("the code tools", () => {
     expect(matches).toHaveLength(5);
     expect(String(at(matches[0], "fragment"))).toHaveLength(300);
     expect(at(out, "matches_truncated")).toBe(true);
+  });
+
+  it("search with no repository finds pages in every wiki the caller reads, and reads nothing for what it can't apply", async () => {
+    const asked: URLSearchParams[] = [];
+    const w = fakeWorld({
+      repos: [],
+      repo: repoAnswer,
+      reads: (s) => {
+        if (!s.path.startsWith("/reads/wikis?")) return answerFor(s);
+        asked.push(new URL("http://x" + s.path).searchParams);
+        return {
+          status: 200,
+          body: {
+            pages: [
+              {
+                repoId: 1,
+                ownerId: 101,
+                ownerLogin: "mona",
+                repoName: "kiosk",
+                visibility: "private",
+                name: "Release-Process",
+                path: "ops/Release-Process.md",
+                title: "Release Process",
+                titleRanges: [],
+                lines: [
+                  {
+                    text: "Ship the kiosk",
+                    ranges: [[9, 14]],
+                    before: false,
+                    after: false,
+                  },
+                ],
+                updatedAt: null,
+                updatedBy: null,
+              },
+            ],
+            more: true,
+          },
+        };
+      },
+    });
+    const ask = async (query: string, more = {}) =>
+      (await callTool(w, w.accounts.person.token, "search", { query, ...more }))
+        .body;
+    const out = at(
+      await ask("kiosk in:title user:mona", { page: 2 }),
+      "result",
+      "structuredContent",
+    );
+    expect(Object.fromEntries(asked[0] ?? [])).toEqual({
+      q: "kiosk",
+      in: "title",
+      owner: "mona",
+      page: "2",
+      perPage: "10",
+    });
+    const [page] = arrayAt(at(out, "pages"));
+    expect(page).toMatchObject({
+      repo: "mona/kiosk.wiki",
+      path: "ops/Release-Process.md",
+      matches: [{ fragment: "Ship the kiosk", ranges: [[9, 14]] }],
+    });
+    expect(at(page, "page")).toMatch(/\/mona\/kiosk\/wiki\/Release-Process$/);
+    expect(at(out, "next_page")).toBe(3);
+    for (const [query, more] of [
+      ["kiosk path:docs/", {}],
+      ["kiosk", { page: 11 }],
+    ] as const)
+      expect(at(await ask(query, more), "result", "isError")).toBe(true);
+    expect(asked).toHaveLength(1);
   });
 
   it("search has the wiki's pages beside the files, from its own index, read as the caller; with no wiki, or one unread, the files still answer", async () => {

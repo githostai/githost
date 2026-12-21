@@ -48,8 +48,31 @@ const fn same(a: &str, b: &str) -> bool {
 }
 
 use std::ffi::OsStr;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+
+/// The time of day here, as a person reads it beside a line: `14:05`, in this computer's own zone.
+pub fn clock() -> String {
+    #[cfg(unix)]
+    {
+        let t = now() as libc::time_t;
+        // SAFETY: tm is plain data, which the call fills in.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: both pointers are to live locals.
+        if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+            return String::new();
+        }
+        format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+    }
+    #[cfg(windows)]
+    {
+        // SAFETY: SYSTEMTIME is plain data, which the call fills in.
+        let mut st: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
+        // SAFETY: a pointer to a live local.
+        unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut st) };
+        format!("{:02}:{:02}", st.wHour, st.wMinute)
+    }
+}
 
 pub fn now() -> i64 {
     std::time::SystemTime::now()
@@ -59,10 +82,9 @@ pub fn now() -> i64 {
 }
 
 pub fn rand_bytes<const N: usize>() -> [u8; N] {
+    // The system's own source, as /dev/urandom is on a Mac and Linux, on Windows too.
     let mut b = [0u8; N];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut b))
-        .expect("/dev/urandom");
+    rand::fill(&mut b);
     b
 }
 
@@ -147,8 +169,17 @@ pub fn stamp(t: i64) -> String {
     )
 }
 
+/// Whether records are echoed to stderr: in a container, where its output is its log. On a person's
+/// computer the terminal is theirs, for the lines meant for them, and the record stays in its file.
+static ECHO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Echo records to stderr, or don't (`ECHO`).
+pub fn echo_records(on: bool) {
+    ECHO.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Append one JSON line to the runner's record of what it did (`records.jsonl`), and echo
-/// [`echo`]'s outline of it to stderr.
+/// [`echo`]'s outline of it to stderr where that's its log (`ECHO`).
 pub fn record(home: &Path, v: serde_json::Value) {
     let mut v = v;
     v["at"] = serde_json::json!(now());
@@ -159,7 +190,9 @@ pub fn record(home: &Path, v: serde_json::Value) {
     {
         let _ = writeln!(f, "{v}");
     }
-    eprintln!("githost-runner: {}", echo(&v));
+    if ECHO.load(std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("githost-runner: {}", echo(&v));
+    }
 }
 
 /// Fields whose values are ids, counts or githostd's own words, and so may be echoed.
@@ -262,7 +295,7 @@ impl Write for Bounded {
 /// `name` is `argv[0]`, which whoever runs a program chooses, so a path is taken only when it leads
 /// to this very program.
 pub fn run_as(exe: PathBuf, name: &OsStr, cwd: &Path, path: &OsStr) -> PathBuf {
-    let Ok(real) = exe.canonicalize() else {
+    let Ok(real) = exe.real() else {
         return exe;
     };
     let name = Path::new(name);
@@ -274,8 +307,40 @@ pub fn run_as(exe: PathBuf, name: &OsStr, cwd: &Path, path: &OsStr) -> PathBuf {
             .find(|p| p.is_file())
     };
     found
-        .filter(|p| p.canonicalize().is_ok_and(|r| r == real))
+        .filter(|p| p.real().is_ok_and(|r| r == real))
         .unwrap_or(exe)
+}
+
+/// A path's real form, every link followed, as `canonicalize` gives it. On Windows without its
+/// `\\?\` prefix where the path is an ordinary one (`C:\...` or `\\server\share\...`): Claude Code
+/// names folders, and Git Bash takes paths, in that form.
+pub trait Real {
+    fn real(&self) -> std::io::Result<PathBuf>;
+}
+
+impl<P: AsRef<Path> + ?Sized> Real for P {
+    fn real(&self) -> std::io::Result<PathBuf> {
+        let p = std::fs::canonicalize(self)?;
+        #[cfg(windows)]
+        {
+            let s = p.to_string_lossy();
+            if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+                return Ok(PathBuf::from(format!(r"\\{rest}")));
+            }
+            if let Some(rest) = s.strip_prefix(r"\\?\")
+                && rest.as_bytes().get(1) == Some(&b':')
+            {
+                return Ok(PathBuf::from(rest));
+            }
+        }
+        Ok(p)
+    }
+}
+
+/// The person's home folder: `$HOME` on a Mac and Linux, their profile (`%USERPROFILE%`) on Windows.
+/// Empty when there's none, as an unset `HOME` was.
+pub fn person_home() -> PathBuf {
+    std::env::home_dir().unwrap_or_default()
 }
 
 /// The lock one githostd holds on its home while it works there (`run`, `leave`): `<home>/githostd.lock`.
@@ -284,40 +349,49 @@ pub struct HomeLock(#[allow(dead_code)] std::fs::File);
 
 /// Take the home's lock, or `Ok(None)` when another process holds it (a `githostd run` there).
 pub fn lock_home(home: &Path) -> std::io::Result<Option<HomeLock>> {
-    use std::os::fd::AsRawFd;
     std::fs::create_dir_all(home)?;
     let f = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(home.join("githostd.lock"))?;
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-        return Ok(Some(HomeLock(f)));
-    }
-    let e = std::io::Error::last_os_error();
-    if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
-        Ok(None)
-    } else {
-        Err(e)
+    // flock on a Mac and Linux, LockFileEx on Windows.
+    match f.try_lock() {
+        Ok(()) => Ok(Some(HomeLock(f))),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
     }
 }
 
 /// Write a file readable only by this user, atomically.
 pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
     // A new file, never one already there or a link's target: private from its first byte.
     let _ = std::fs::remove_file(&tmp);
     {
-        let mut f = std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(&tmp)?;
+        let mut o = std::fs::OpenOptions::new();
+        o.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        }
+        // On Windows a new file takes its folder's permissions: in the person's own profile, theirs,
+        // the system's and administrators', and nobody else's. create_new never follows a link.
+        let mut f = o.open(&tmp)?;
         f.write_all(data)?;
     }
     std::fs::rename(&tmp, path)
+}
+
+/// As `write_private`, but only if nothing is at `path` yet: `AlreadyExists` if something is. Whole
+/// from its first appearance, since it's linked in place, never written there.
+pub fn create_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension(format!("new{}", std::process::id()));
+    write_private(&tmp, data)?;
+    let linked = std::fs::hard_link(&tmp, path);
+    let _ = std::fs::remove_file(&tmp);
+    linked
 }
 
 #[cfg(test)]
@@ -406,6 +480,7 @@ mod tests {
         assert!(a_version(super::version()).is_some());
     }
 
+    #[cfg(unix)]
     #[test]
     fn it_names_itself_by_the_path_it_was_run_as_when_that_leads_to_it() {
         use super::run_as;

@@ -125,6 +125,12 @@ interface AccountGrantEvent extends StreamEventBase {
   readonly grant: Reach.AgentGrant | null | "unreadable";
   /** The agent's stop, while one stands (auth's src/stop/). One off its shape makes the grant unreadable. */
   readonly stopped: Reach.AgentStop | null;
+  /**
+   * On the first grant of an agent a restore made: when its access last ended on the instance it was
+   * backed up from, null if never. Its home keeps that end as it is and infers none from the restore's
+   * empty grant. Absent on every other grant, and on a restore whose backup couldn't say.
+   */
+  readonly restoredEnd?: number | null | undefined;
 }
 
 /**
@@ -230,6 +236,8 @@ interface AccountRunEvent extends StreamEventBase {
   readonly state: Listing.RunState;
   readonly since: number | null;
   readonly session: string | null;
+  /** Since when its running session has been between turns, as Listing.Run's `resting`; null otherwise. */
+  readonly resting: number | null;
   /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */
@@ -418,6 +426,8 @@ interface RepoFactsEvent extends StreamEventBase {
    * repository shows a status that names this one only then. Absent as `archived` is.
    */
   readonly publicStatuses?: boolean;
+  /** Whether its wiki is on: a search across wikis leaves one that's off out. Absent as `archived` is. */
+  readonly hasWiki?: boolean;
 }
 
 /** Whether the default branch passes its checks, as it stands after a change. Each replaces the last. */

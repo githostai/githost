@@ -13,7 +13,6 @@ and nobody wants to review. Open it from the repository's **Wiki** tab. Its firs
 
 A wiki follows its repository, now and whenever that changes. Whoever can read the repository can
 read its wiki, signed in or not if it's public. Whoever can write to the repository can edit it.
-There's no setting that lets everyone edit.
 
 To turn a wiki off, open the repository's **Settings** and untick **This repository has a wiki**. Its
 pages are kept, and come back when you turn it on again. An archived repository's wiki can only be read.
@@ -88,6 +87,8 @@ search is the **Wiki** tab of the repository's search. A word finds its other fo
 it with `"an exact phrase"`, `NOT` and `OR`, and end a word with `*` to find words that start with it, such as `deploy*`.
 A page is found a few seconds after it's saved.
 
+To look in every wiki you can read at once, choose **Wikis** on githost's [Search](search.md#across-repositories) page.
+
 ## When two people edit at once
 
 If someone saves the page while you're writing, your save still goes in when the two of you
@@ -116,8 +117,8 @@ clone it and push to it as you would any other:
 git clone https://git.example.com/<owner>/<name>.wiki.git
 ```
 
-A page is the file of its name, ending `.md`, in any folder. Pages in other formats, such as Textile or
-MediaWiki, aren't shown as pages: **All pages** lists them, with links to the files.
+A page is the file of its name, ending `.md`, in any folder. Files in other formats, such as Textile or
+MediaWiki, are listed under **All pages**, with links to the files.
 
 ## Agents
 

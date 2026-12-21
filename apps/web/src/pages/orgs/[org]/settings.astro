@@ -5,6 +5,7 @@
 // and Teams tabs, as on GitHub. Subrequests: the org, and saving its description.
 import Button from "../../../components/Button.astro";
 import Flash from "../../../components/Flash.astro";
+import PageHeader from "../../../components/PageHeader.astro";
 import SettingsLayout from "../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { orgPeoplePath, orgSettingsPath, teamPath } from "../../../lib/format";
@@ -33,11 +34,10 @@ if (Astro.request.method === "POST") {
 const note = flash(Astro.url);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="General" current="general">
+  <PageHeader title="General">
+    <Fragment slot="description">What {o.login} says about itself on its page. Who's in it is on its <a href={orgPeoplePath(o.login)}>People</a> and <a href={teamPath(o.login)}>Teams</a> tabs.</Fragment>
+  </PageHeader>
   <div class="stack-lg">
-    <div class="og-head">
-      <h1 class="og-h">General</h1>
-      <p class="og-d ink-links">Who's in {o.login} and what they can do: its <a href={orgPeoplePath(o.login)}>People</a> and <a href={teamPath(o.login)}>Teams</a>.</p>
-    </div>
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
     <section class="set-sec" aria-labelledby="desc-h">
       <h2 id="desc-h">Description</h2>
@@ -46,7 +46,7 @@ const note = flash(Astro.url);
           <div class="field">
             <label for="org-description">What {o.login} is, in a line</label>
             <input id="org-description" name="description" type="text" maxlength="160" value={o.description ?? ""} autocomplete="off" aria-describedby="org-description-hint" />
-            <span class="hint" id="org-description-hint">Shown on its page. At most 160 characters; empty shows none.</span>
+            <span class="hint" id="org-description-hint">Shown on its page. At most 160 characters. Leave it empty to show none.</span>
           </div>
         </div>
         <div class="set-foot">
@@ -56,8 +56,3 @@ const note = flash(Astro.url);
     </section>
   </div>
 </SettingsLayout>
-<style>
-  .og-head { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); }
-  .og-h { margin: 0; font-size: var(--text-lg); }
-  .og-d { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
-</style>

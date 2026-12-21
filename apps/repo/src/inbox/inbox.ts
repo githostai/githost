@@ -67,7 +67,12 @@ type SubjectType =
   | "OrganizationInvitation"
   | "Hook"
   /** An agent's ask for a key, at its repository (`id` is the ask's): answered on its own page. */
-  | "KeyAsk";
+  | "KeyAsk"
+  /**
+   * A computer of the person's asking whether its agents' transcripts come to githost (`id` is the
+   * computer's): no repository, answered on the computer's own page (githost#481).
+   */
+  | "TranscriptAsk";
 
 interface Subject {
   readonly type: SubjectType;
@@ -448,6 +453,11 @@ interface Withheld {
 /** `POST /deliveries/take`: what was ready, handed to the taker; null when nothing is. */
 interface TakeAnswer extends Withheld {
   readonly delivery: Taken | null;
+  /**
+   * The taker's window isn't the agent's live one any more (githost#315): the agent went on in
+   * another, and nothing was handed over. Absent otherwise.
+   */
+  readonly moved?: true | undefined;
 }
 
 type ChannelFrame =
@@ -789,6 +799,7 @@ type AskKind =
   | "review"
   | "approval"
   | "key"
+  | "transcripts"
   | "invitation"
   | "assigned"
   | "mention"
@@ -801,6 +812,7 @@ const ASK_KIND_NAMES: readonly AskKind[] = [
   "review",
   "approval",
   "key",
+  "transcripts",
   "invitation",
   "assigned",
   "mention",

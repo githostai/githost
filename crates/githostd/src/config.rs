@@ -15,11 +15,6 @@ pub struct Config {
     /// Whether that account is an organization, whose computers are in its own settings.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub organization: bool,
-    /// Whether the person said yes, as the computer joined, to agents running without Claude Code's
-    /// sandbox while it can't run here (`join`). Agents use the sandbox whenever it runs. Only `join` sets
-    /// it, after telling them what it means.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub without_sandbox: bool,
     /// Sessions running at once, at most. githost never sends more; the runner refuses past it too.
     pub capacity: usize,
     /// Where agents' folders live (one per agent, kept across its sessions). Default `<home>/agents`.
@@ -125,7 +120,6 @@ impl Default for Config {
             host: String::new(),
             account: None,
             organization: false,
-            without_sandbox: false,
             capacity: 4,
             root: None,
             helper: None,
@@ -154,16 +148,32 @@ impl Default for Config {
     }
 }
 
+/// On Windows, a bare program name as a program can be started by it: the first `<name>.exe` or
+/// `<name>.cmd` on PATH, whole. A program starts another only by an `.exe`'s name; npm installs
+/// `claude` as `claude.cmd`, which std runs (through cmd, its arguments escaped) only by its path.
+/// Anything else, and everywhere but Windows, as it is.
+pub fn windows_program(name: &str) -> String {
+    if !cfg!(windows) || name.is_empty() || name.contains(['/', '\\', '.']) {
+        return name.to_string();
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .flat_map(|d| ["exe", "cmd"].map(|x| d.join(format!("{name}.{x}"))))
+        .find(|p| p.is_file())
+        .map_or_else(|| name.to_string(), |p| p.display().to_string())
+}
+
 impl Config {
     pub fn load(home: &Path) -> Result<Config, String> {
         let p = home.join("config.json");
         let raw = std::fs::read(&p)
             .map_err(|e| format!("{}: {e} (run `githost-runner join` first)", p.display()))?;
-        let c: Config =
+        let mut c: Config =
             serde_json::from_slice(&raw).map_err(|e| format!("{}: {e}", p.display()))?;
         if c.host.is_empty() {
             return Err(format!("{}: `host` is required", p.display()));
         }
+        c.claude = windows_program(&c.claude);
         Ok(c)
     }
 
@@ -180,10 +190,16 @@ impl Config {
         self.root.clone().unwrap_or_else(|| home.join("agents"))
     }
 
+    /// Where the helpers reach the runner: a Unix socket in the home, or on Windows, where std has
+    /// none, a loopback port the system chooses (kept across restarts, `Runner::bind_helper`).
     pub fn helper(&self, home: &Path) -> String {
-        self.helper
-            .clone()
-            .unwrap_or_else(|| home.join("githostd.sock").display().to_string())
+        self.helper.clone().unwrap_or_else(|| {
+            if cfg!(windows) {
+                "tcp:127.0.0.1:0".into()
+            } else {
+                home.join("githostd.sock").display().to_string()
+            }
+        })
     }
 
     /// In a container, from the environment githost starts it with: `GITHOST_URL` (its public
@@ -262,7 +278,7 @@ impl Config {
 pub fn home(arg: Option<PathBuf>, container: bool) -> PathBuf {
     arg.or_else(|| std::env::var_os("GITHOSTD_HOME").map(PathBuf::from))
         .unwrap_or_else(|| {
-            let person = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+            let person = crate::util::person_home();
             default_home(&person, container)
         })
 }

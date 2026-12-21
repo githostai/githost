@@ -29,7 +29,12 @@
 //!   name that leads to the computer it's on. The made-up githost listens at that port on every
 //!   address, and something elsewhere that answers to the name has to relay to it.
 
+// On Windows, where Claude Code has no sandbox, only the test of agents working without it runs, and
+// what the others share goes unused.
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
+
 mod support;
+use githostd::util::Real;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -395,7 +400,17 @@ struct Computer {
 impl Drop for Computer {
     fn drop(&mut self) {
         if let Some(c) = &mut self.githostd {
-            unsafe { libc::kill(c.id() as i32, libc::SIGTERM) };
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(c.id() as i32, libc::SIGTERM)
+            };
+            // Its switch to an upgrade runs the new version as its child, which killing it alone leaves.
+            #[cfg(windows)]
+            let _ = Command::new("taskkill")
+                .args(["/F", "/T", "/PID", &c.id().to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
             let _ = c.wait();
         }
         for c in &mut self.others {
@@ -462,6 +477,7 @@ fn answer(fake: &Fake, job: &str, ask: impl FnOnce()) -> Value {
         .unwrap_or_default()
 }
 
+#[cfg(unix)]
 #[test]
 #[ignore = "needs Claude Code, outside any sandbox"]
 fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
@@ -492,7 +508,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     fake.hold("slow");
 
     // Short: a Unix socket's path has about 100 bytes.
-    let base = std::env::temp_dir().canonicalize().unwrap().join(format!(
+    let base = std::env::temp_dir().real().unwrap().join(format!(
         "walls-{}",
         githostd::util::hex(&githostd::util::rand_bytes::<3>())
     ));
@@ -556,7 +572,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     };
     let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../plugins/githost")
-        .canonicalize()
+        .real()
         .expect("githost's plugin, in the repository");
     // githost's tools, from the plugin's own stand-in: it holds a session until githost answers.
     let port = std::net::TcpListener::bind("127.0.0.1:0")
@@ -597,7 +613,10 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     let log = std::fs::File::create(base.join("githostd.log")).unwrap();
     let run = |cmd: &str| {
         let mut x = Command::new(&githostd);
-        x.args([cmd, "--home"]).arg(&home).env_clear();
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home)
+            .env_clear();
         x.envs(env.iter().cloned()).stdin(Stdio::null());
         x
     };
@@ -608,13 +627,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
             .unwrap()
             .success()
     );
-    c.githostd = Some(
-        run("run")
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap(),
-    );
+    c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
 
     // Another agent, there first, with a file in each of its places.
     let notes = word("another-agents-file");
@@ -1224,6 +1237,16 @@ fn claude_code_says_whether_anyone_is_signed_in() {
             .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
             .collect();
         env.push(("HOME".into(), d.display().to_string()));
+        // What Windows' own programs need to start, as githostd gives claude (runner::env_kept).
+        if cfg!(windows) {
+            env.extend(
+                githostd::runner::WINDOWS_ENV
+                    .iter()
+                    .filter(|k| **k != "USERPROFILE")
+                    .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))),
+            );
+            env.push(("USERPROFILE".into(), d.display().to_string()));
+        }
         env.push(("CLAUDE_CONFIG_DIR".into(), config.display().to_string()));
         env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         let out = githostd::walls::signed_out(&claude, &env);
@@ -1262,6 +1285,7 @@ fn claude_code_says_whether_anyone_is_signed_in() {
 /// as Ubuntu 24.04 comes, and both have to say so. `WALLS_SANDBOX=shadowed` is one where the bubblewrap first
 /// on PATH works and the system's doesn't: `srt` uses the first, but an agent's shell can reach the other, so
 /// the check has to say no where `srt` runs.
+#[cfg(unix)]
 #[test]
 #[ignore = "needs Claude Code"]
 fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
@@ -1309,16 +1333,17 @@ fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
     }
 }
 
-/// Where Claude Code's sandbox can't start (`WALLS_SANDBOX=restricted`: Ubuntu 24.04 as it comes) and the person
-/// said yes at join to agents working without it, an agent works with nobody there: its commands run and nothing
+/// Where Claude Code's sandbox can't start (`WALLS_SANDBOX=restricted`: Ubuntu 24.04 as it comes), an agent works with nobody there: its commands run and nothing
 /// waits on a prompt, Claude Code's file-writing tools stay off, and the computer says its agents run without the
 /// sandbox. Where the sandbox runs, the same start is in it. Claude Code in its own permission mode for a person's
 /// computer, not the bypass the walls' test asks for, since what's tried is that nothing asks.
 #[test]
 #[ignore = "needs Claude Code"]
 fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
+    #[cfg(unix)]
     assert_ne!(unsafe { libc::geteuid() }, 0, "not as root");
-    let restricted = std::env::var("WALLS_SANDBOX").as_deref() == Ok("restricted");
+    // Windows has no sandbox of Claude Code's at all.
+    let restricted = cfg!(windows) || std::env::var("WALLS_SANDBOX").as_deref() == Ok("restricted");
     let claude = std::env::var("WALLS_CLAUDE").unwrap_or_else(|_| "claude".into());
     let fake = match std::env::var("WALLS_GITHOST") {
         Ok(url) => {
@@ -1328,91 +1353,9 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
         Err(_) => Fake::start(),
     };
     fake.agent("works", "unused-until-minted");
-    let base = std::env::temp_dir().canonicalize().unwrap().join(format!(
-        "bare-{}",
-        githostd::util::hex(&githostd::util::rand_bytes::<3>())
-    ));
-    let (home, config, person) = (base.join("g"), base.join("c"), base.join("p"));
-    for d in [&home, &config, &person] {
-        std::fs::create_dir_all(d).unwrap();
-    }
-    let seen = Arc::new(Mutex::new(Model::default()));
-    let mut env: Vec<(String, String)> = ["PATH", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"]
-        .iter()
-        .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
-        .collect();
-    for (k, v) in [
-        ("HOME", person.display().to_string()),
-        ("CLAUDE_CONFIG_DIR", config.display().to_string()),
-        ("ANTHROPIC_BASE_URL", model(seen.clone())),
-        ("CLAUDE_CODE_OAUTH_TOKEN", "made-up".into()),
-        ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
-        ("DISABLE_AUTOUPDATER", "1".into()),
-    ] {
-        env.push((k.into(), v));
-    }
-    let mut c = Computer {
-        base: base.clone(),
-        claude: claude.clone(),
-        env: env.clone(),
-        githostd: None,
-        others: Vec::new(),
-    };
-    write(
-        &config.join(".claude.json"),
-        &json!({ "numStartups": 1, "hasCompletedOnboarding": true }).to_string(),
-    );
-    let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../plugins/githost")
-        .canonicalize()
-        .expect("githost's plugin, in the repository");
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .unwrap()
-        .port();
-    let tools = Command::new("node")
-        .arg(plugin.join("test/stub.ts"))
-        .args(["--port", &port.to_string(), "--session", "s-works"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .spawn()
-        .expect("node on PATH");
-    c.others.push(tools);
-    fake.state.0.lock().unwrap().mcp_url = Some(format!("http://127.0.0.1:{port}/mcp"));
-    write(
-        &home.join("config.json"),
-        &json!({
-            "host": fake.url, "capacity": 2, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
-            "report_secs": 2, "without_sandbox": true,
-            "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"]
-        })
-        .to_string(),
-    );
-    write(&home.join("runner-token"), &fake.runner_token);
     let githostd =
         std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
-    let run = |cmd: &str| {
-        let mut x = Command::new(&githostd);
-        x.args([cmd, "--home"]).arg(&home).env_clear();
-        x.envs(env.iter().cloned()).stdin(Stdio::null());
-        x
-    };
-    assert!(
-        run("trust")
-            .stdout(Stdio::null())
-            .status()
-            .unwrap()
-            .success()
-    );
-    let log = std::fs::File::create(base.join("githostd.log")).unwrap();
-    c.githostd = Some(
-        run("run")
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap(),
-    );
-
+    let Bare { c, home, seen, .. } = bare(&fake, &claude, |_| PathBuf::from(&githostd));
     let work = home.join("agents/works");
     let bash = |command: &str| {
         (
@@ -1432,7 +1375,7 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
         ];
         m.answers = vec![None; 3];
     }
-    start(&fake, "works", TRIES, json!([]));
+    let native = start(&fake, "works", TRIES, json!([]));
     let finished = within(180, || seen.lock().unwrap().done);
     let m = seen.lock().unwrap();
     for (n, said) in m.answers.iter().enumerate() {
@@ -1475,6 +1418,232 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
     });
     assert_eq!(says, restricted, "what the computer's page says of it");
     drop(m);
+
+    // Stopped, resumed with a word, and stopped again: its conversation goes on where it was.
+    let stop = |job: &str, session: &str| {
+        let a = answer(&fake, job, || {
+            fake.push_job(json!({ "id": job, "kind": "stop", "agent": { "login": "works" }, "session": session, "by": "owner" }));
+        });
+        assert_eq!(a["ok"], true, "stopping it ({job}): {a}");
+    };
+    stop("stop-1", "s-works");
+    let asked = seen.lock().unwrap().seen.len();
+    let a = answer(&fake, "resume-1", || {
+        fake.push_job(json!({
+            "id": "resume-1", "kind": "resume", "session": "s-works-2", "resumes": "s-works", "native_id": native,
+            "message": "Carry on.", "by": "owner", "repos": [],
+            "agent": { "login": "works", "name": "works", "email": "1+works@noreply.githost.test" }
+        }));
+    });
+    assert_eq!(a["ok"], true, "resuming it: {a}");
+    assert_eq!(a["resumed"], true, "the conversation went on: {a}");
+    assert!(
+        within(120, || seen.lock().unwrap().seen.len() > asked),
+        "the resumed session never asked the model"
+    );
+    stop("stop-2", "s-works-2");
+    drop(c);
+}
+
+/// A person's computer made up in a folder of its own, for an agent that works with nobody there:
+/// Claude Code signed in to the made-up model, githost's tools for session `s-works`, and
+/// githost-runner, which `program` gives a path to inside that folder, running and told to work
+/// without the sandbox.
+struct Bare {
+    c: Computer,
+    #[cfg_attr(
+        not(windows),
+        expect(dead_code, reason = "only the Windows upgrade test reads it")
+    )]
+    base: PathBuf,
+    home: PathBuf,
+    seen: Arc<Mutex<Model>>,
+}
+
+fn bare(fake: &Fake, claude: &str, program: impl FnOnce(&Path) -> PathBuf) -> Bare {
+    let base = std::env::temp_dir().real().unwrap().join(format!(
+        "bare-{}",
+        githostd::util::hex(&githostd::util::rand_bytes::<3>())
+    ));
+    let (home, config, person) = (base.join("g"), base.join("c"), base.join("p"));
+    for d in [&home, &config, &person] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let seen = Arc::new(Mutex::new(Model::default()));
+    let mut env: Vec<(String, String)> = ["PATH", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"]
+        .iter()
+        .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
+        .collect();
+    // What Windows' own programs need to start, and its name for the person's home.
+    if cfg!(windows) {
+        env.extend(
+            githostd::runner::WINDOWS_ENV
+                .iter()
+                .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))),
+        );
+        env.retain(|(k, _)| k != "USERPROFILE");
+        env.push(("USERPROFILE".into(), person.display().to_string()));
+    }
+    for (k, v) in [
+        ("HOME", person.display().to_string()),
+        ("CLAUDE_CONFIG_DIR", config.display().to_string()),
+        ("ANTHROPIC_BASE_URL", model(seen.clone())),
+        ("CLAUDE_CODE_OAUTH_TOKEN", "made-up".into()),
+        ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
+        ("DISABLE_AUTOUPDATER", "1".into()),
+    ] {
+        env.push((k.into(), v));
+    }
+    let mut c = Computer {
+        base: base.clone(),
+        claude: claude.to_string(),
+        env: env.clone(),
+        githostd: None,
+        others: Vec::new(),
+    };
+    write(
+        &config.join(".claude.json"),
+        &json!({ "numStartups": 1, "hasCompletedOnboarding": true }).to_string(),
+    );
+    let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugins/githost")
+        .real()
+        .expect("githost's plugin, in the repository");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .unwrap()
+        .port();
+    let tools = Command::new("node")
+        .arg(plugin.join("test/stub.ts"))
+        .args(["--port", &port.to_string(), "--session", "s-works"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("node on PATH");
+    c.others.push(tools);
+    fake.state.0.lock().unwrap().mcp_url = Some(format!("http://127.0.0.1:{port}/mcp"));
+    write(
+        &home.join("config.json"),
+        &json!({
+            "host": fake.url, "capacity": 2, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
+            "report_secs": 2,
+            "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"]
+        })
+        .to_string(),
+    );
+    write(&home.join("runner-token"), &fake.runner_token);
+    let githostd = program(&base);
+    let run = |cmd: &str| {
+        let mut x = Command::new(&githostd);
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home)
+            .env_clear();
+        x.envs(env.iter().cloned()).stdin(Stdio::null());
+        x
+    };
+    assert!(
+        run("trust")
+            .stdout(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    );
+    let log = std::fs::File::create(base.join("githostd.log")).unwrap();
+    c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
+
+    Bare {
+        c,
+        base,
+        home,
+        seen,
+    }
+}
+
+/// A computer that upgrades while its agent works: `WALLS_NEXT` is githost-runner stamped another version, put
+/// where the running one was run from as install.ps1 puts it (the running one renamed aside, since Windows
+/// won't overwrite a program that runs). The runner switches to it with the session still going: its
+/// computer's page says the new version runs, and the session started before the switch still fetches
+/// through the helper, on the port the old one held.
+#[cfg(windows)]
+#[test]
+#[ignore = "needs Claude Code and WALLS_NEXT"]
+fn an_upgrade_installed_while_an_agent_works_is_switched_to_and_its_git_still_fetches() {
+    let next = PathBuf::from(
+        std::env::var("WALLS_NEXT").expect("WALLS_NEXT: githost-runner stamped another version"),
+    );
+    let said = Command::new(&next).arg("--version").output().unwrap();
+    let to = String::from_utf8_lossy(&said.stdout)
+        .split_whitespace()
+        .nth(1)
+        .expect("WALLS_NEXT says its version")
+        .to_string();
+    assert_ne!(to, githostd::util::version(), "WALLS_NEXT is this version");
+    let claude = std::env::var("WALLS_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let fake = Fake::start();
+    fake.agent("works", "unused-until-minted");
+    let url = fake.repo("work");
+    let built =
+        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
+    let Bare {
+        c,
+        base,
+        home,
+        seen,
+    } = bare(&fake, &claude, |base| {
+        let at = base.join("bin/githost-runner.exe");
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::copy(&built, &at).unwrap();
+        at
+    });
+    let go = home.join("agents/works/go");
+    {
+        let mut m = seen.lock().unwrap();
+        // A start doesn't wait for its clones: `work` is moved into place, whole, when it's made.
+        m.steps = vec![(
+            "Bash".to_string(),
+            json!({
+                "command": "until [ -d work ]; do sleep 1; done; git -C work fetch -q origin && echo fetched-before && touch before; until [ -f go ]; do sleep 1; done; git -C work fetch -q origin && echo fetched-after",
+                "description": "x", "timeout": 600000
+            }),
+        )];
+        m.answers = vec![None];
+    }
+    start(&fake, "works", TRIES, json!([{ "url": url }]));
+    assert!(
+        within(120, || home.join("agents/works/before").exists()),
+        "its git didn't fetch before the switch"
+    );
+
+    // As install.ps1 does it.
+    let at = base.join("bin/githost-runner.exe");
+    std::fs::rename(&at, base.join("bin/githost-runner.old.exe")).unwrap();
+    std::fs::copy(&next, &at).unwrap();
+    let switched = within(120, || {
+        fake.calls("/api/runner/report")
+            .iter()
+            .any(|c| c.2["versions"]["running"] == to)
+    });
+    if !switched {
+        last_of(&home.join("records.jsonl"), 20);
+        last_of(&base.join("githostd.log"), 20);
+    }
+    assert!(switched, "its page never said {to} runs");
+
+    std::fs::write(&go, "").unwrap();
+    let fetched = within(180, || seen.lock().unwrap().done);
+    let said = seen.lock().unwrap().answers[0].clone();
+    println!("  its command: {said:?}");
+    assert!(fetched, "the agent didn't finish");
+    assert!(
+        said.as_deref()
+            .is_some_and(|a| a.contains("fetched-before") && a.contains("fetched-after")),
+        "its git didn't fetch on both sides of the switch"
+    );
+    let a = answer(&fake, "stop-1", || {
+        fake.push_job(json!({ "id": "stop-1", "kind": "stop", "agent": { "login": "works" }, "session": "s-works", "by": "owner" }));
+    });
+    assert_eq!(a["ok"], true, "stopping it: {a}");
     drop(c);
 }
 
@@ -1516,6 +1685,7 @@ const CLAUDES: &[&str] = &[
 /// `claude` is the same after agents' sessions as before them, their own sessions still update it, and
 /// nothing of an agent's is in those. Once with Claude Code's background service started by a session of
 /// theirs, and once by the runner's.
+#[cfg(unix)]
 #[test]
 #[ignore = "installs Claude Code in a made-up home folder, and needs to be outside any sandbox"]
 fn a_persons_claude_stays_theirs() {
@@ -1537,7 +1707,7 @@ fn a_persons_claude_stays_theirs() {
 /// was wrong.
 fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
     println!("== the person's own session comes {login} the agent's");
-    let base = std::env::temp_dir().canonicalize().unwrap().join(format!(
+    let base = std::env::temp_dir().real().unwrap().join(format!(
         "own-{}",
         githostd::util::hex(&githostd::util::rand_bytes::<3>())
     ));
@@ -1720,11 +1890,13 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
     let run = |cmd: &str| {
         let mut x = as_them(Path::new(&built));
-        x.args([cmd, "--home"]).arg(&home);
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home);
         x
     };
     assert!(run("trust").status().unwrap().success());
-    c.githostd = Some(run("run").spawn().unwrap());
+    c.githostd = Some(run("").spawn().unwrap());
 
     // It tries to update Claude Code itself, then stays long enough for the updater to have.
     let bash = |command: &str| {

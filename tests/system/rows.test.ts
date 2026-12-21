@@ -90,6 +90,8 @@ const WORKS = 2;
 const BRANCHES = 3;
 /** Drafts with values added to the Project each step of history: 288 open items by the grown round. */
 const PROJECT_ITEMS = 12;
+/** Private wikis whose pages the round's search doesn't match, each step of history: 48 by the grown round. */
+const WIKIS = 2;
 /** How long the receiver's long-poll waits for nothing, in the round (the plugin's waits 25 s). */
 const LONG_POLL_S = 2;
 /** The idle listens held to 0 written (docs/contributing/events.md), each a long-poll of LONG_POLL_S. */
@@ -177,12 +179,13 @@ void describe("rows read and written per use", () => {
       await w.saveWiki();
       for (let k = 0; k < WORKS; k++) await w.growWork(BRANCHES);
       await w.growProject(PROJECT_ITEMS);
+      await w.growWikis(WIKIS, "Nothing the round searches for.");
     }
     await alarmsQuiet(w.base);
     grownUses = (await measure(w, 3)).held;
     grown = summarize(ownCost(grownUses));
     console.log(
-      `fresh repository:\n${table(fresh)}\n\nafter ${String(HISTORY)} pushes, issues, comments and wiki saves, ${String(HISTORY * WORKS)} pull requests, ${String(HISTORY * WORKS * BRANCHES)} branches and ${String(HISTORY * PROJECT_ITEMS)} Project items:\n${table(grown)}`,
+      `fresh repository:\n${table(fresh)}\n\nafter ${String(HISTORY)} pushes, issues, comments and wiki saves, ${String(HISTORY * WORKS)} pull requests, ${String(HISTORY * WORKS * BRANCHES)} branches, ${String(HISTORY * PROJECT_ITEMS)} Project items and ${String(HISTORY * WIKIS)} other wikis:\n${table(grown)}`,
     );
     console.log(`routes declaring rows:\n${declaredRoutes().join("\n")}`);
     if (process.env.ROWS_CEILINGS === "1")
@@ -272,10 +275,13 @@ void describe("rows read and written per use", () => {
       const runs: Share[][] = [];
       const lefts: Record<string, number>[] = [];
       const background: Share[] = [];
+      // Drained once here and then after each run, which is also the next run's before: draining on both
+      // sides of a run doubled the gap between runs past the code's 10 s caches, and a push read 542 to
+      // 575 rows where it reads about 300 warm.
+      stillDue.push(
+        ...(await actionsDrained(w.base)).map((d) => `${name}, before: ${d}`),
+      );
       for (let i = 0; i < WHOLE_RUNS; i++) {
-        stillDue.push(
-          ...(await actionsDrained(w.base)).map((d) => `${name}, before: ${d}`),
-        );
         const since = await traceNow(w.base);
         const before = await waitingBefore(w.base, since);
         await act();

@@ -2,6 +2,7 @@
 // budget, what its page says, and what its Inbox hears of it. What a budget is and how it adds up is
 // ledger.ts's; asking it before a call and writing what the call cost, budget-spend-ops.ts; moving money,
 // budget-money-ops.ts; saying it's running low or spent, budget-low-ops.ts.
+import { countItems } from "@githost/lib/row-meter-part";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -9,9 +10,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as InboxClient from "@githost/repo/inbox";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
-import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
-import * as DeputyOps from "../agents/deputy-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as Session from "../session/session.ts";
 import { signService } from "../sign.ts";
@@ -124,8 +123,7 @@ async function isInChainOrOrgOwner(
 /**
  * Who may read an agent's budget: the agent itself, its person owner, an
  * account in its chain (its creator and those above), or an owner of its organization, who may fund
- * it (1 call); or a deputy, another agent of its owner that may fund it too (DeputyOps, 2). An
- * administrator would cost one more, so isn't asked about.
+ * it (1 call). An administrator would cost one more, so isn't asked about.
  */
 async function requireBudgetReader(
   access: Account.ContextAccess,
@@ -141,8 +139,6 @@ async function requireBudgetReader(
   )
     return;
   if (await isInChainOrOrgOwner(access, tree)) return;
-  // A deputy may fund it, so it reads what its funding changes: whether a top-up was made already.
-  if ((await DeputyOps.deputyOf(access, Date.now())) !== undefined) return;
   throw forbidden();
 }
 
@@ -169,11 +165,9 @@ async function readerOf(access: Account.ContextAccess): Promise<Budget.Reader> {
  * - (a) the agent itself; (b) its person owner;
  * - (c) the caller in its chain, read from this owner's record (AgentsSql.selectChains), entitled as
  *   isChainMember says: an agent or the owner at once, a person while a member of the organization;
- * - (d) otherwise, a person who owns the organization;
- * - (e) failing those, a deputy (DeputyOps.deputyOf), whose standing doesn't depend on the agent but
- *   for the two chains: never one in the agent's chain, nor one the agent is above.
- * The organization's Tenant is asked once, for the caller and a deputy's person together, and only
- * when some agent needs it (1); a deputy's grant at its own Account once (1). Two calls in all.
+ * - (d) otherwise, a person who owns the organization.
+ * A peer agent outside its chain reads none (githost#530). The organization's Tenant is asked once,
+ * and only when some agent needs it (1).
  * The auth-service bypass of requireBudgetReader isn't reachable here: the route takes a principal
  * or the fronts.
  */
@@ -182,6 +176,7 @@ async function readersOf(
   params: URLSearchParams,
 ): Promise<Budget.Readers> {
   const ids = readerIds(params);
+  countItems(ids.length);
   const { context } = access;
   const { entity } = context;
   const principal = AccountOps.principalOf(access);
@@ -189,12 +184,6 @@ async function readersOf(
   const owner = entity.accountId;
   const isOrg = entity.type === "Organization";
   const chains = AgentsSql.selectChains(context.sql, ids);
-  // The person a deputy is rooted in (deputyOf): this owner, for a person's agents (#105); for an
-  // organization's, one who must own the organization still.
-  const deputyPerson =
-    principal.kind === "agent" && principal.owner === owner
-      ? principal.chain.find((id) => !isAgentId(id))
-      : undefined;
   let standings:
     | {
         readonly owners: ReadonlySet<number>;
@@ -205,25 +194,10 @@ async function readersOf(
     readonly owners: ReadonlySet<number>;
     readonly members: ReadonlySet<number>;
   }> => {
-    standings ??= await AccountOps.orgStandingsOf(
-      access,
-      owner,
-      deputyPerson === undefined
-        ? [principal.id]
-        : [...new Set([principal.id, deputyPerson])],
-    );
+    standings ??= await AccountOps.orgStandingsOf(access, owner, [
+      principal.id,
+    ]);
     return standings;
-  };
-  let deputyGrant: boolean | undefined;
-  const deputyCovers = async (): Promise<boolean> => {
-    if (deputyGrant === undefined) {
-      const { covers: grant } = await AgentsOps.grantAt(access, principal.id);
-      deputyGrant =
-        grant === null ||
-        (grant.scopes["agents"] === "write" &&
-          (grant.expiresAt === null || grant.expiresAt > Date.now()));
-    }
-    return deputyGrant;
   };
   const readers: number[] = [];
   for (const id of ids) {
@@ -249,17 +223,7 @@ async function readersOf(
       // (d): isOrgOwner.
       if ((await standing()).owners.has(principal.id)) return true;
     }
-    // (e): deputyOf.
-    if (
-      deputyPerson === undefined ||
-      principal.kind !== "agent" ||
-      principal.chain.includes(id) ||
-      chain.includes(principal.id)
-    )
-      return false;
-    if (deputyPerson !== owner && !(await standing()).owners.has(deputyPerson))
-      return false;
-    return await deputyCovers();
+    return false;
   }
 }
 
@@ -564,19 +528,13 @@ async function requireFunder(access: Account.ContextAccess): Promise<number> {
 
 /**
  * Who funds an agent as one, on auth's word for what it handed on (POST /budget/fundable): the agent that
- * made this one, or an agent of its organization outside its chain with agents: write (DeputyOps, 2).
+ * made this one, never a peer outside its chain (githost#530).
  */
-async function requireAgentFunder(
-  access: Account.ContextAccess,
-  now: number,
-): Promise<void> {
+function requireAgentFunder(access: Account.ContextAccess): void {
   const tree = treeOf(access.context);
   const principal = AccountOps.principalOf(access);
   if (principal?.kind === "agent" && principal.id === tree.creatorId) return;
-  if ((await DeputyOps.deputyOf(access, now)) !== undefined) return;
-  throw forbidden(
-    "An agent funds the agents it made, and, with agents: write on their organization, its other agents not above it",
-  );
+  throw forbidden("An agent funds the agents it made");
 }
 
 /** What was left when the agent retired, given back then; null when it had no budget, or hasn't. */

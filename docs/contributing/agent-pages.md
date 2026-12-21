@@ -35,12 +35,15 @@ and not the machine, because reaching an agent brings it back whatever its machi
    the list where one can be stopped, and that it starts by itself when one finishes or is stopped (`WaitingWhy`). The
    count is the owner's Tenant's (`GET /places`), which answers the owner and an organization's owners: to anyone else
    it says "as many … as may at once", with no number. Its transcript shows no box of its own while it waits, and Delete
-   is offered only once there's a transcript. Lists and Home don't know it yet and read Working: the listing's compact state has no word
-   for it.
+   is offered only once there's a transcript. Lists and Home read it as Working, since the listing's compact state has
+   no word for waiting.
 5. **Working**: it's in a turn, or its session is starting. A session nobody has heard a turn's end from reads Working too.
 6. **Done for now**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
 
-Lists can't tell the last two apart while a session is up, so there an agent reads Working until its session sleeps.
+Lists and Home learn a turn's end later than the agent's own page. Its home is told once the agent has been between
+turns for 45 seconds (`RESTING_TOLD_MS`, auth's `session/resting`), and told at once when the next turn starts, so the
+short gaps of a conversation cost no writes there, and in those first 45 seconds they read Working. They show an agent that is between
+turns the way they show an asleep one, and REST gives its run `status: "waiting"`.
 
 **Not started** is for an agent that has never done anything. **Not getting messages** is for one that runs while nothing
 takes what's sent to it: that's githost's fault, so it's said as one. On its own page, an agent being woken reads
@@ -59,7 +62,8 @@ Each part of the page is a value or a refusal, so the page draws what it was giv
 - **A colleague** in its organization sees its goal's sentence and the agents it started, without the brief. What they
   can't read is left out, never guessed at: with no access to its sessions, the page shows no state at all, because "Not
   running" would be a guess.
-- **A stranger** sees who it is, what it's for, who answers for it, the first sentence of its newest public words,
+- **A stranger** sees who it is, what it's for, who answers for it (for an organization's agent, a link to its public
+  members where it has any, read as nobody), the first sentence of its newest public words,
   set strong, with the rest under "More", since what follows is usually for those it works with. A repository's Agents
   page shows each status the same way (`AgentStatus`'s `restUnderMore`), as it's the same for everyone too and [what it finished](#what-an-agent-finished) lately. Every read is
   made as nobody, from public repositories. Nothing counts or hints at the rest, so an agent with nothing public reads as
@@ -68,8 +72,8 @@ Each part of the page is a value or a refusal, so the page draws what it was giv
 Each button is shown by auth's own check for that act (`may`), read in the same call as the rest.
 
 What auth knows arrives in one call, and no list on the page may cost more as it grows. That's why pull requests are the
-most recently updated, with a line saying so. Anything that needs a lookup for each item waits for a read that answers
-them all.
+most recently updated, with a line saying so. A part that needs a lookup for each item needs a read that answers them
+all.
 
 ### What the parts say
 
@@ -130,7 +134,7 @@ them all.
   - Pull requests waiting for a review come from the review index, not the listing, so the section links to Home's
     "Ready for you" for them.
 - **Retiring it** is in More ("Retire…"), for whoever auth lets retire it (`may.retire`: its person, its chain, its
-  organization's owners or deputies, an administrator). It asks first, and says it's for good and that what it did
+  organization's owners, an administrator). It asks first, and says it's for good and that what it did
   stays. It also says what auth's hand-back does: its open issues and pull requests go to whoever made it (or to the
   person at the head of its chain, where its maker can't take one), and so do the agents it made, and repositories it
   owns go to its owner. Right after, only the Done note shows, with where its unspent budget went; from then on, one

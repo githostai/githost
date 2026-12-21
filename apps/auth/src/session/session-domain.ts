@@ -313,10 +313,7 @@ async function postRemove(
   const { path } = SessionOps.parseRemoveBody(
     await AccountOps.readJson(request),
   );
-  return AccountOps.json(
-    await SessionOps.removeFolder(access, path, Date.now()),
-    202,
-  );
+  return AccountOps.json(await SessionOps.removeFolder(access, path), 202);
 }
 
 /** POST /session/removed: a runner/removed message, as the githost-session-moved consumer passes it on. */
@@ -332,6 +329,22 @@ async function postRemoved(
       message: "A runner/removed message",
     });
   await SessionOps.runnerRemoved(access, body, Date.now());
+  return new Response(null, { status: 204 });
+}
+
+/** POST /session/back: a runner/back message, as the githost-session-moved consumer passes it on. */
+async function postBack(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isRunnerBackMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A runner/back message",
+    });
+  await SessionOps.runnerBack(access, body);
   return new Response(null, { status: 204 });
 }
 
@@ -433,6 +446,7 @@ export {
   postMachineState,
   postRemove,
   postRemoved,
+  postBack,
   postMoved,
   postSession,
   postUndo,

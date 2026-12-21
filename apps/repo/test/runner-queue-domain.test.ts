@@ -57,6 +57,7 @@ interface Fakes {
   readonly disks: Inbound.RunnerDiskMessage[];
   readonly links: Inbound.RunnerLinkMessage[];
   readonly removed: Inbound.RunnerRemovedMessage[];
+  readonly backs: Inbound.RunnerBackMessage[];
   readonly machines: Inbound.RunnerMachineMessage[];
   readonly reads: string[];
   readonly boots: Ctx.Boot[];
@@ -91,6 +92,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     disks: [],
     links: [],
     removed: [],
+    backs: [],
     machines: [],
     reads: [],
     boots: [],
@@ -191,6 +193,10 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async sendRemoved(message) {
         if (f.failSends) throw new Error("queue unavailable");
         f.removed.push(message);
+      },
+      async sendBacks(messages) {
+        if (f.failSends) throw new Error("queue unavailable");
+        f.backs.push(...messages);
       },
       async orgOwners(orgId, ids) {
         f.reads.push("owners " + String(orgId));
@@ -463,6 +469,7 @@ function written(report: RunnerQueue.Report): Promise<number> {
       instance.context = {
         ...context,
         heard: counted.heard,
+        reconciled: counted.reconciled,
         entity: counted.entity,
       };
       return cursors.reduce((n, c) => n + c.rowsWritten, 0);
@@ -1931,6 +1938,59 @@ describe("sessions", () => {
     expect(await written(body(40e9, 11e6))).toBeGreaterThan(0);
   });
 
+  it("reads only its runner's row for a report that changes nothing, until something here does (#373)", async () => {
+    const f = await buildWorld();
+    await take();
+    await ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true });
+    await drain();
+    const told = f.sent.length;
+    // As githostd says it every few minutes: its link, whether it's live, and what it ran on.
+    const body: RunnerQueue.Report = {
+      sessions: [
+        {
+          session: "s-1",
+          agent: "mona-agent",
+          state: "running",
+          native_id: "n-1",
+          remote_control_url:
+            "https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrStUv",
+          remote_control_link: { live: true, since: 1_000 },
+          ran: { model: "claude-opus-5-5", effort: "high" },
+        },
+      ],
+      folders: [{ agent: "mona-agent", bytes: 10e6 }],
+      disk_free: 50e9,
+      budgets: true,
+      conditions: [],
+    };
+    const stub = env.RunnerQueueDomain.getByName(RN1);
+    const report = () =>
+      rowsOf(stub, () => ok(RN1, "POST", "/report", runnerSeal, body));
+    // The first since the object started writes what it heard; the next, which finds it so, writes
+    // nothing and reads each session; after that the same report reads only the runner's row.
+    expect((await report()).written).toBeGreaterThan(0);
+    expect((await report()).written).toBe(0);
+    // Measured for #373: 12 R before (the runner's row twice, and for its one session: the row three
+    // times, its open jobs, three updates that found nothing new, and the live sessions), 1 R since.
+    expect(await report()).toEqual({ read: 1, written: 0 });
+    expect(await report()).toEqual({ read: 1, written: 0 });
+    // Anything written here since, such as the session asleep by another way, is reconciled again.
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+    });
+    await drain();
+    const moved = f.sent.length;
+    expect(moved).toBeGreaterThan(told);
+    const again = await report();
+    expect(again.read).toBeGreaterThan(1);
+    await drain();
+    // It's running again, as the report says, and its Account hears that.
+    expect(f.sent.length).toBeGreaterThan(moved);
+    expect(await ok(RN1, "GET", "/", runnerSeal)).toMatchObject({
+      sessions: [{ id: "s-1", state: "running" }],
+    });
+  });
+
   it("keeps what the computer runs, writes it only when it changes, and shows it", async () => {
     await buildWorld();
     const body = (
@@ -2499,6 +2559,42 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     // Said again (an answer lost on the way): settled, so it isn't woken twice.
     await stopped();
     expect(f.sent.length).toBe(told + 2);
+  });
+
+  it("a computer its person stopped, off past the grace, puts its sessions to sleep there, not lost (githost#237)", async () => {
+    const f = await buildWorld();
+    const { ws } = await connect();
+    await ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true });
+    ws.close(1000, "shutdown");
+    await settle();
+    await inside(async (instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = scheduled - ?",
+        LinkActor.GRACE_MS,
+      );
+      instance.context = undefined;
+      await instance.alarm();
+    });
+    await drain();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why: LinkActor.stoppedWhy("studio"),
+    });
+    expect(
+      f.sent.some(
+        (s) => Reflect.get(Object(s), "why") === LinkActor.lostWhy("studio"),
+      ),
+    ).toBe(false);
+    // Nobody was told it went offline, so nobody is told it's back.
+    expect(
+      await inside(
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ n: number }>("SELECT count(*) AS n FROM link_lost")
+            .one().n,
+      ),
+    ).toBe(0);
   });
 
   it("a job taken over HTTP before the socket came up is held, not failed when its lease lapses", async () => {
@@ -3102,6 +3198,59 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     ]);
     expect(f.links[2]?.at).toBeGreaterThan(leftAt);
     second.ws.close(1000, "shutdown");
+    await settle();
+  });
+
+  it("lost with a session running, then back: each agent it stopped is told, once, so its maker's line says so (githost#229)", async () => {
+    const f = await buildWorld();
+    const first = await connect();
+    await ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true });
+    await pass(ToldActor.TELL_MS);
+    first.ws.close(4003, "dropped");
+    await settle();
+    await leftLongAgo();
+    await pass(0);
+    const leftAt = await inside(
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ at: number }>("SELECT left_at AS at FROM runner")
+          .one().at,
+    );
+    const asleep = f.sent.find((m) => m.state === "asleep");
+    expect(asleep?.why).toBe(LinkActor.lostWhy("studio"));
+    await pass(ToldActor.TELL_MS);
+    expect(f.backs).toEqual([]);
+    const second = await connect();
+    await pass(ToldActor.TELL_MS);
+    await pass(0);
+    expect(f.backs).toEqual([
+      {
+        kind: "runner/back",
+        agentId: asleep?.agentId,
+        runner: "rn1",
+        ownerId: expect.any(Number) as unknown,
+        name: "studio",
+        leftAt,
+        at: expect.any(Number) as unknown,
+      },
+    ]);
+    expect(
+      await inside(
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ n: number }>("SELECT count(*) AS n FROM link_lost")
+            .one().n,
+      ),
+    ).toBe(0);
+    // Gone and back again with nothing running: nobody to tell.
+    second.ws.close(1000, "shutdown");
+    await settle();
+    await pass(ToldActor.TELL_MS);
+    const third = await connect();
+    await pass(ToldActor.TELL_MS);
+    await pass(0);
+    expect(f.backs).toHaveLength(1);
+    third.ws.close(1000, "shutdown");
     await settle();
   });
 

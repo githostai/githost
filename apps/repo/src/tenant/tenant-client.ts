@@ -23,6 +23,7 @@ import type * as SettingsBackup from "./settings/settings-backup.ts";
 import type * as Projects from "../projects/projects.ts";
 import type * as Reach from "./reach/reach.ts";
 import type * as WaitingBackup from "./reach/waiting-backup.ts";
+import * as WikiTextQuery from "./wiki-text/wiki-text-query.ts";
 import * as DirectoryNarrow from "./directory/directory-narrow.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import type * as Reviews from "./reviews/reviews.ts";
@@ -586,6 +587,70 @@ async function listTenantMembers(
         }),
     )
   ).json<Reach.MembersAnswer>();
+}
+
+/**
+ * `GET /reach/public-members` (anyone, signed out too): the org's public members, paged as
+ * listTenantMembers is; `total` counts the public ones of the role asked.
+ */
+async function listTenantPublicMembers(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  q: Reach.MembersQuery,
+): Promise<Reach.MembersAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/public-members" +
+        query({
+          after: q.after,
+          limit: q.limit,
+          skip: skipOf(q),
+          role: q.role,
+          sort: q.sort === "login" ? q.sort : null,
+          cursor: q.cursor ?? null,
+        }),
+    )
+  ).json<Reach.MembersAnswer>();
+}
+
+/** `GET /reach/public-members/:accountId` (anyone, signed out too): whether their membership is public. */
+async function isTenantPublicMember(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+): Promise<boolean> {
+  return (
+    await (
+      await callTenant(
+        access,
+        ref,
+        "GET",
+        "/reach/public-members/" + seg(accountId),
+      )
+    ).json<Reach.PublicAnswer>()
+  ).public;
+}
+
+/**
+ * `PUT` (`shown`) or `DELETE /reach/public-members/:accountId` (that member alone): their own
+ * membership made public or private. 403 `forbidden` for anyone else, 403 `not-a-member`, 422
+ * `not-a-user` for an agent.
+ */
+async function setTenantPublicMember(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  shown: boolean,
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    shown ? "PUT" : "DELETE",
+    "/reach/public-members/" + seg(accountId),
+  );
 }
 
 /** `PUT /reach/members/:accountId` (an org owner). 409 `last-owner`, 422 `not-a-user`. */
@@ -1193,6 +1258,46 @@ async function removeTenantStatusFrom(
   );
 }
 
+/** `GET /reach/grants/:accountId/backup` (api `admin`): when an agent homed here last had its access end. */
+async function backupAgentEnd(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+): Promise<Reach.EndAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/grants/" + seg(accountId) + "/backup",
+    )
+  ).json<Reach.EndAnswer>();
+}
+
+/**
+ * `PUT /reach/grants/:accountId/backup` (api `instance-restore`): an agent's end as its backup has it
+ * (undefined: as it is here), and the repositories whose restored keys were given to it.
+ */
+async function restoreAgentHome(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  body: {
+    readonly endedAt?: number | null;
+    readonly keyRepos: readonly number[];
+  },
+): Promise<Reach.EndAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "PUT",
+      "/reach/grants/" + seg(accountId) + "/backup",
+      body,
+    )
+  ).json<Reach.EndAnswer>();
+}
+
 /** `GET /settings/backup` (api `admin`): what someone set at this home. */
 async function backupTenantSettings(
   access: Tenant.DomainAccess,
@@ -1556,7 +1661,7 @@ async function getTenantUsage(
 
 // feed
 
-/** `GET /feed/pull` (a principal): one source's page for the merge. */
+/** `GET /feed/pull`, or `/feed/wikis` for kind wikis (a principal): one source's page for the merge. */
 async function pullTenantFeed(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
@@ -1567,7 +1672,7 @@ async function pullTenantFeed(
       access,
       ref,
       "GET",
-      "/feed/pull" +
+      (q.kind === "wikis" ? "/feed/wikis" : "/feed/pull") +
         query({
           kind: q.kind,
           cursor: q.cursor,
@@ -1585,6 +1690,7 @@ async function pullTenantFeed(
           ...(q.search === undefined
             ? {}
             : DirectoryNarrow.searchParams(q.search)),
+          ...(q.wikis === undefined ? {} : WikiTextQuery.narrowParams(q.wikis)),
         }),
     )
   ).json<Feed.PullAnswer>();
@@ -2258,6 +2364,9 @@ export {
   hideTenantView as hideView,
   listTenantInvitations as invitations,
   listTenantMembers as members,
+  listTenantPublicMembers as publicMembers,
+  isTenantPublicMember as isPublicMember,
+  setTenantPublicMember as setPublicMember,
   listTenantRepos as listRepos,
   listTenantTeams as teams,
   pullTenantFeed as pull,
@@ -2320,6 +2429,8 @@ export {
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
+  backupAgentEnd as agentEnd,
+  restoreAgentHome,
   backupTenantSettings as backupSettings,
   restoreTenantSettings as restoreSettings,
   backupTenantStatuses as backupStatuses,

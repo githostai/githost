@@ -36,7 +36,32 @@ pub const BLANK: &[&str] = &[
     "SSH_ASKPASS",
     "GIT_SSH",
     "GIT_SSH_COMMAND",
+    // A GitHub token exported in whatever shell started the daemon, or the folder that person's `gh`
+    // keeps its sign-in in, made an agent's `gh` act as them. gh treats an empty value as unset. One
+    // the person means their agents to have stands (`github_given`).
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GH_CONFIG_DIR",
 ];
+
+/// Those of BLANK that `gh` signs in with.
+pub const GITHUB_SIGN_IN: &[&str] = &[
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GH_CONFIG_DIR",
+];
+
+/// The value of `name` that the person gives Claude Code in their own settings (`env` in its
+/// settings.json, whose text is `settings`): given on purpose, so their agents have it too.
+pub fn github_given(settings: &str, name: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(settings).ok()?;
+    let given = v.get("env")?.get(name)?.as_str()?;
+    (!given.is_empty()).then(|| given.to_string())
+}
 
 /// The person's own values, from githostd's environment (the person's terminal): the daemon's
 /// may be another session's.
@@ -61,6 +86,12 @@ pub struct Paths<'a> {
     pub workdir: &'a Path,
 }
 
+/// `s` as a value in a git config file: quoted, with its backslashes (all of a Windows path's) and
+/// quotes escaped, which git otherwise reads as escapes of its own and refuses.
+fn git_quoted(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 /// Every variable githostd sets for a session beyond githost's own (GITHOST_*, git's credential
 /// helper and identity): name, value, and why. Makes the files and folders they name.
 pub fn vars(
@@ -78,6 +109,11 @@ pub fn vars(
     set("TMPPREFIX", format!("{tmp}/zsh"));
     set("CLAUDE_CODE_TMPDIR", tmp.clone());
     set("XDG_RUNTIME_DIR", tmp.clone());
+    // Windows' own programs take their temporary folder from these.
+    if cfg!(windows) {
+        set("TEMP", tmp.clone());
+        set("TMP", tmp.clone());
+    }
     // Sourced before every Bash command: an empty file of githostd's, which the sandbox can't
     // write. Another session's would run its commands in this one.
     let envf = p.files.join("env.sh");
@@ -94,7 +130,7 @@ pub fn vars(
         &gitconfig,
         format!(
             "[push]\n\tdefault = current\n[core]\n\texcludesFile = {}\n",
-            ignore.display()
+            git_quoted(&ignore.display().to_string())
         ),
     )?;
     set("GIT_CONFIG_GLOBAL", gitconfig.display().to_string());
@@ -133,8 +169,53 @@ pub fn vars(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::*;
 
+    #[test]
+    fn git_reads_a_windows_path_back_as_it_was_written() {
+        let d = std::env::temp_dir().join(format!(
+            "gq-{}",
+            crate::util::hex(&crate::util::rand_bytes::<4>())
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        let path = r#"C:\Data\work\a "b"\gitignore"#;
+        let f = d.join("gitconfig");
+        std::fs::write(
+            &f,
+            format!("[core]\n\texcludesFile = {}\n", super::git_quoted(path)),
+        )
+        .unwrap();
+        let out = std::process::Command::new("git")
+            .args(["config", "--file"])
+            .arg(&f)
+            .args(["core.excludesFile"])
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end(), path);
+    }
+
+    #[test]
+    fn a_github_token_is_the_persons_only_where_their_settings_give_it() {
+        for k in super::GITHUB_SIGN_IN {
+            assert!(super::BLANK.contains(k), "{k}");
+        }
+        let settings = r#"{ "env": { "GH_TOKEN": "theirs", "GITHUB_TOKEN": "" } }"#;
+        let given = |s: &str, k: &str| super::github_given(s, k);
+        assert_eq!(given(settings, "GH_TOKEN"), Some("theirs".into()));
+        assert_eq!(given(settings, "GITHUB_TOKEN"), None);
+        assert_eq!(given(settings, "GH_ENTERPRISE_TOKEN"), None);
+        assert_eq!(given("{}", "GH_TOKEN"), None);
+        assert_eq!(given("not JSON", "GH_TOKEN"), None);
+    }
+
+    #[cfg(unix)]
     #[test]
     fn every_variable_is_the_sessions_own_or_the_persons_or_blank() {
         let d = std::env::temp_dir().join(format!("githostd-env-{}", std::process::id()));

@@ -19,13 +19,17 @@ pub mod memory;
 pub mod plugin;
 pub mod runner;
 pub mod secrets;
-pub mod service;
 pub mod session_env;
 pub mod socket;
 pub mod sweep;
+pub mod sys;
 pub mod trust;
+// githost's containers, which are Linux, serve `gh codespace ssh`; nothing else does.
+#[cfg(unix)]
 pub mod tunnel;
+#[cfg(unix)]
 pub mod tunnel_grpc;
+#[cfg(unix)]
 pub mod tunnel_sshd;
 pub mod util;
 pub mod walls;

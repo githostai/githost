@@ -595,6 +595,23 @@ function asleep(context: Ctx.Context, at: number): void {
   armJudge(context, at);
 }
 
+/**
+ * The window a take or channel names, by the live generation its session began with (githost#315):
+ * `live` when it's the newest the Inbox has heard of, `newer` when it's newer than that (kept now: 1 W;
+ * the caller closes the older windows' channels), `moved` when a later window has been heard of since.
+ * Call it in a transaction.
+ */
+function windowOf(
+  context: Ctx.Context,
+  gen: number,
+): "live" | "newer" | "moved" {
+  const known = WakeSql.selectLiveWindow(context.sql);
+  if (gen < known) return "moved";
+  if (gen === known) return "live";
+  WakeSql.setLiveWindow(context.sql, gen);
+  return "newer";
+}
+
 export type { JudgeMessage };
 /**
  * A take or an offer handed a line for the first time: whether it's taken in is judged UNHEARD_AFTER_MS
@@ -616,6 +633,7 @@ function heardAgain(context: Ctx.Context, at: number): void {
 }
 
 export {
+  windowOf,
   GONE_AFTER_MS,
   LISTEN_GAP_MS,
   UNHEARD_AFTER_MS,

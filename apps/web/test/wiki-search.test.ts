@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pagesFound, pagesQuery, passage } from "../src/lib/wiki-search.ts";
+import {
+  pagesFound,
+  pagesQuery,
+  passage,
+  wikiNamed,
+  wikisFound,
+} from "../src/lib/wiki-search.ts";
 
 const TERM = /(?:[^\s"]|"[^"]*"?)+/g;
 const at = (line: string, word: string) => ({
@@ -83,6 +89,26 @@ void test("a line reads without its Markdown, and its match stays marked", () =>
   );
 });
 
+void test("a table's row reads as its cells, and its match stays marked", () => {
+  const row = "| Lobby kiosk | **TM-30** |";
+  assert.deepEqual(passage(row, [at(row, "kiosk")]), [
+    ["Lobby ", false],
+    ["kiosk", true],
+    [" · TM-30", false],
+  ]);
+  const last = "|Printer|Lobby kiosk|";
+  assert.deepEqual(passage(last, [at(last, "kiosk")]), [
+    ["Printer·Lobby ", false],
+    ["kiosk", true],
+  ]);
+  // A bar in a sentence is the writer's own.
+  const said = "Run a | b on the kiosk";
+  assert.deepEqual(passage(said, [at(said, "kiosk")]), [
+    ["Run a | b on the ", false],
+    ["kiosk", true],
+  ]);
+});
+
 void test("a long paragraph is shown around its first match", () => {
   const line = `${"before ".repeat(100)}needle ${"after ".repeat(100)}`;
   const p = passage(line, [at(line, "needle")]);
@@ -154,4 +180,82 @@ void test("what's found is a page by its name, with the folder it's in, its line
     ).incomplete_results,
     true,
   );
+});
+
+void test("across wikis, each page names its repository and links to itself there", () => {
+  const line = "Deploy the **kiosk** at dawn";
+  const row = {
+    repoId: 1,
+    ownerId: 2,
+    titleRanges: [],
+    updatedAt: null,
+    updatedBy: null,
+  };
+  const pages = [
+    {
+      ...row,
+      ownerLogin: "geo",
+      repoName: "atlas",
+      visibility: "private",
+      name: "Release-Process",
+      path: "ops/Release-Process.md",
+      title: "Release Process",
+      lines: [
+        {
+          text: line,
+          ranges: [[line.indexOf("kiosk"), line.indexOf("kiosk") + 5]],
+          before: false,
+          after: true,
+        },
+      ],
+    },
+    {
+      ...row,
+      ownerLogin: "mona",
+      repoName: "kiosk",
+      visibility: "public",
+      name: "Home",
+      path: "Home.md",
+      title: "Home",
+      lines: [],
+    },
+  ] as const;
+  const found = wikisFound({ pages, more: true });
+  const [first, second] = found.items;
+  assert.equal(first?.repo, "geo/atlas");
+  assert.equal(first.folder, "ops");
+  assert.equal(first.href, "/geo/atlas/wiki/Release-Process");
+  // Read as words, its match marked, and "…" where the line goes on.
+  assert.deepEqual(first.passages[0], [
+    ["Deploy the ", false],
+    ["kiosk", true],
+    [" at dawn", false],
+    [" …", false],
+  ]);
+  // A match in the title alone has no lines, and a wiki's home is the wiki.
+  assert.deepEqual(second?.passages, []);
+  assert.equal(second.href, "/mona/kiosk/wiki");
+  // Nothing was missed, and nothing is said of more than a page that follows.
+  assert.equal(found.missed, false);
+});
+
+void test("across wikis, it says when some weren't searched", () => {
+  const none = { pages: [], more: false };
+  assert.equal(wikisFound({ ...none, omitted: 2 }).missed, true);
+  assert.equal(wikisFound({ ...none, incomplete: true }).missed, true);
+  assert.equal(wikisFound({ ...none, withheld: ["contents"] }).missed, true);
+  assert.equal(wikisFound(none).missed, false);
+});
+
+void test("a repo: in a search across wikis is that wiki's own search, with the other words", () => {
+  assert.deepEqual(wikiNamed("deploy repo:geo/atlas kiosk"), {
+    repo: "geo/atlas",
+    q: "deploy kiosk",
+  });
+  assert.deepEqual(wikiNamed("repo:geo/atlas.wiki"), {
+    repo: "geo/atlas",
+    q: "",
+  });
+  assert.equal(wikiNamed("deploy user:geo"), null);
+  assert.equal(wikiNamed("norepo:geo/atlas"), null);
 });

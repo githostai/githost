@@ -18,8 +18,8 @@ import ChartHead from "./ChartHead.astro";
 import ChartUnsaved from "./ChartUnsaved.astro";
 import InsightsChart from "./InsightsChart.astro";
 import InsightsSide from "./InsightsSide.astro";
-import type { ChartLayout } from "@githost/repo/projects";
-import type { InsightsPage } from "../../lib/projects/project-insights";
+import type { ChartLayout, ChartMeasure } from "@githost/repo/projects";
+import { MEASURE_NAMES, type InsightsPage } from "../../lib/projects/project-insights";
 import { chartModel, goesAcross, numberText } from "../../lib/projects/insights-chart";
 import { flash } from "../../lib/page";
 import { orgPath, profilePath } from "../../lib/format";
@@ -49,11 +49,14 @@ const numbers = fields.filter((f) => f.dataType === "NUMBER");
 const nameOf = (id: number | null) => fields.find((f) => f.fieldId === id)?.name;
 const sumName = nameOf(chart.sumField);
 const unit = sumName ?? "items";
+/** A table cell: empty where there's nothing to measure, as an average of no numbers. */
+const cellText = (v: number | null | undefined): string => (v === null || v === undefined ? "" : numberText(v));
 const xName = nameOf(chart.xField) ?? "";
 const model = chartModel(read);
 const chartHref = (n: number) => `${here}?chart=${n > 0 ? String(n) : "status"}`;
 const status = fields.find((f) => f.name === "Status" && f.dataType === "SINGLE_SELECT") ?? groupable[0];
-const subtitle = `${sumName === undefined ? "Items" : `Sum of ${sumName}`} by ${xName}${chart.groupField === null ? "" : `, grouped by ${nameOf(chart.groupField) ?? ""}`}${chart.filter === null ? "" : ` · ${chart.filter}`}`;
+const MEASURES = Object.entries(MEASURE_NAMES) as [ChartMeasure, string][];
+const subtitle = `${sumName === undefined ? "Items" : `${MEASURE_NAMES[chart.measure]} of ${sumName}`} by ${xName}${chart.groupField === null ? "" : `, grouped by ${nameOf(chart.groupField) ?? ""}`}${chart.filter === null ? "" : ` · ${chart.filter}`}`;
 ---
 <Layout title={`Insights · ${project.title}`} crumbs={[{ label: owner, href: ownerHref }, { label: project.title, href: base }, { label: "Insights" }]}>
   <div class="pji">
@@ -96,7 +99,13 @@ const subtitle = `${sumName === undefined ? "Items" : `Sum of ${sumName}`} by ${
               <label for="pji-y" class="pji-label">Y-axis</label>
               <select id="pji-y" name="sumField">
                 <option value="none" selected={chart.sumField === null}>Count of items</option>
-                {numbers.map((f) => <option value={String(f.fieldId)} selected={f.fieldId === chart.sumField}>Sum of {f.name}</option>)}
+                {numbers.map((f) => <option value={String(f.fieldId)} selected={f.fieldId === chart.sumField}>{f.name}</option>)}
+              </select>
+            </div>
+            <div class="pji-set pji-measure">
+              <label for="pji-measure" class="pji-label">Measure</label>
+              <select id="pji-measure" name="measure">
+                {MEASURES.map(([m, l]) => <option value={m} selected={m === chart.measure}>{l}</option>)}
               </select>
             </div>
             <div class="pji-apply"><Button type="submit">Apply</Button></div>
@@ -114,6 +123,7 @@ const subtitle = `${sumName === undefined ? "Items" : `Sum of ${sumName}`} by ${
               xField: String(chart.xField),
               groupField: chart.groupField === null ? "" : String(chart.groupField),
               sumField: chart.sumField === null ? "" : String(chart.sumField),
+              measure: chart.measure,
               filter: chart.filter ?? "",
             }}
           />
@@ -145,15 +155,15 @@ const subtitle = `${sumName === undefined ? "Items" : `Sum of ${sumName}`} by ${
                   <tr>
                     <th scope="col">{xName}</th>
                     {model.series.length > 1 && model.series.map((s) => <th scope="col" class="num">{s.name}</th>)}
-                    <th scope="col" class="num">{sumName === undefined ? "Items" : `Sum of ${sumName}`}{model.series.length > 1 ? ", in all" : ""}</th>
+                    <th scope="col" class="num">{sumName === undefined ? "Items" : `${MEASURE_NAMES[chart.measure]} of ${sumName}`}{model.series.length > 1 ? ", in all" : ""}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {model.x.map((h, xi) => (
                     <tr>
                       <th scope="row">{h.name}</th>
-                      {model.series.length > 1 && model.series.map((s) => <td class="num">{numberText(s.values[xi] ?? 0)}</td>)}
-                      <td class="num">{numberText(model.totals[xi] ?? 0)}</td>
+                      {model.series.length > 1 && model.series.map((s) => <td class="num">{cellText(s.values[xi])}</td>)}
+                      <td class="num">{cellText(model.totals[xi])}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -166,6 +176,8 @@ const subtitle = `${sumName === undefined ? "Items" : `Sum of ${sumName}`} by ${
   </div>
 </Layout>
 <style>
+  /* Counting has nothing to measure: Measure shows once a number field is on the Y-axis. */
+  .pji-sets:has(#pji-y option[value="none"]:checked) .pji-measure { display: none; }
   :global(.pji-flash) { margin-bottom: var(--gap-rows); }
   .pji-grid { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: var(--gap-section); align-items: start; }
   .pji-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); min-width: 0; }

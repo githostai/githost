@@ -371,7 +371,7 @@ void describe("accounts' writes", () => {
     const block = await takeIdBlock(w, owner);
     assert.ok(block !== undefined);
     const at = (n: number): number => block.first + n;
-    // Octo made lead, which made mid, which made low; and an old agent the directory knows no maker of.
+    // Octo made lead, which made mid, which made low; Octo made old, and acme made orphan.
     const chain = [owner, at(0), at(1), at(2)];
     for (const [i, name] of ["lead", "mid", "low"].entries())
       await putAgent(w, {
@@ -380,8 +380,18 @@ void describe("accounts' writes", () => {
         name,
         makerId: chain[i] ?? owner,
       });
-    await putAgent(w, { id: at(3), ownerId: owner, name: "old" });
-    await putAgent(w, { id: at(4), ownerId: acme, name: "orphan" });
+    await putAgent(w, {
+      id: at(3),
+      ownerId: owner,
+      name: "old",
+      makerId: owner,
+    });
+    await putAgent(w, {
+      id: at(4),
+      ownerId: acme,
+      name: "orphan",
+      makerId: acme,
+    });
     const low = async (): Promise<number | undefined> =>
       (await standIns(w.reads, [at(2)])).get(at(2))?.id;
     assert.equal(await low(), undefined, "live: no one stands in for it");

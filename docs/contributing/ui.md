@@ -196,9 +196,9 @@ updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it 
 ### Saves
 
 - **A refused save answers the POST with the page:** status 422, the reason in a `Flash`, and the fields filled from what was
-  sent. A redirect would lose the words. Redirect only when the save worked. For a page that still redirects, the middleware
-  shows the words on a page of their own (`lib/kept-words.ts`), so a new text area's name goes in `PROSE` there, or in
-  `NOT_PROSE`.
+  sent. A redirect would lose the words. Redirect only when the save worked. For a page that redirects a refused save, the
+  middleware shows the words on a page of their own (`lib/kept-words.ts`), so a new text area's name goes in `PROSE` there,
+  or in `NOT_PROSE`.
 - **Text not yet sent stays in its box.** Give the box `data-keep="<its name on the page>"` and it's kept in the browser tab
   (`lib/box-keep.ts`) until it's sent, canceled (`data-keep-cancel`) or the person signs out.
 - **Markdown has Write and Preview.** Put a conversation's text area in `components/MarkdownBox.astro`: its preview is drawn by
@@ -237,6 +237,8 @@ says what two things are to each other.
 - `--gap-section`: sections, and the blocks of a page.
 - `--pad-row` and `--pad-sheet`: inside a row, and inside a sheet's head, body and foot. They share one inset,
   `--pad-inline`.
+- `--tap`: a link on its own in a row, padded to its 24px target and given the room back by a negative margin
+  (`components/target.css`).
 
 Components have no outer margin: the stack around them spaces them. A control's own padding keeps its value with its reason
 beside it, in a `/* spacing: … */` comment, as do a nudge that sets an icon on its line and the marks of a drawing.
@@ -327,7 +329,12 @@ see:
 - **Nothing rests on color alone.** A state is a word and an icon, and a link in running text is underlined.
 - **Forms work without JavaScript.** Every act is a `<form method="post">`. Scripts only add to it.
 - **Never remove the focus outline.**
-- **Every control is at least 24 by 24.**
+- **Every control is at least 24 by 24,** or has room around it. A link that stands alone in a row (a title, a name in
+  a line of facts, a link in a table) gets its height from `components/target.css`: give one the class `tap` where the
+  file doesn't already reach it. The padding widens where it can be clicked, not how the row looks. Links inside a
+  sentence are left as they are.
+- **A link and the control that folds it stay two controls,** side by side, never one inside the other.
+- **A control's name starts with the words it shows,** so someone speaking it can say what they see.
 - **One `<main>`,** and each `<nav>` and search has its own `aria-label`. An icon on its own needs a name.
 
 ## Long lists

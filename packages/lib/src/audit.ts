@@ -201,6 +201,8 @@ type AuditWhat =
   | "team-member"
   | "invitation"
   | "grant"
+  /** Whether an agent may make and start agents (githost#530). */
+  | "may-start"
   | "token"
   /** The key itself: saved, pasted again (its version), where it may go, deleted. */
   | "key"

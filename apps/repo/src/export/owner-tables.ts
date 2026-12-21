@@ -47,7 +47,8 @@ const AUDIT = {
 const TENANT_TABLES: OwnerTables = {
   carried: {
     base: "accounts.jsonl: the organization's base role",
-    members: "accounts.jsonl: its members and their roles",
+    members:
+      "accounts.jsonl: its members and their roles, though not yet whether each membership is public (docs/selfhost/backup.md)",
     teams: "accounts.jsonl: its teams, by slug",
     team_members: "accounts.jsonl: each team's members",
     team_grants: "each repository's grants.json: its teams and their roles",
@@ -140,6 +141,9 @@ const TENANT_TABLES: OwnerTables = {
     owners_told:
       "whether the directory has this organization's owners: the target's starts untold and tells it",
     facts_state: "how far those are sent",
+    wiki_store:
+      "which of its repositories' wikis the fact store holds, and how far each is sent",
+    wiki_out: "wiki pages in flight to the fact store",
     agent_listing: "derived: what each agent's account and its statuses say",
     agent_retired:
       "derived: the retired agents by when each last spoke, from their statuses",
@@ -149,6 +153,7 @@ const TENANT_TABLES: OwnerTables = {
       "derived: each agent's chain of makers, as its account and its requests say",
     agent_homes: "derived: whose each other owner's agent is, by its id",
     reach_counts: "derived: counts of the rows that give access",
+    public_counts: "derived: counts of the public members, by role",
 
     // Streams between objects, and what they brought.
     streams:
@@ -223,6 +228,8 @@ const PROJECT_TABLES: OwnerTables = {
     item_ids: "the last item id given out, so none is given out twice",
     views: "its views: layout, filter, sorting and grouping",
     collaborators: "who may read or change it besides its owner",
+    team_collaborators:
+      "which of its organization's teams may read or change it, by each team's slug: a team that isn't back has no role",
     workflows: "its workflows: which are on, and what each sets",
     charts: "its insights charts: what each counts, by what, and its filter",
     status_updates:
@@ -235,8 +242,6 @@ const PROJECT_TABLES: OwnerTables = {
   },
   missing: {
     ...AUDIT.missing,
-    team_collaborators:
-      "which of its organization's teams may read or change it: a team id is its organization's own, and an export doesn't name teams yet",
   },
   leftOut: {
     ...INTERNAL,

@@ -1216,6 +1216,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
             makesRepos: false,
           },
         },
+        mayStart: true,
       } satisfies Agents.GrantAnswer,
     };
   if (s.method === "GET" && s.path === "/plan/usage")
@@ -1949,6 +1950,11 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
         total: { count: 0, capped: false },
       } satisfies Reads.SearchAnswer,
     };
+  if (s.method === "GET" && s.path.startsWith("/reads/wikis?"))
+    return {
+      status: 200,
+      body: { pages: [], more: false } satisfies Reads.WikisAnswer,
+    };
   if (s.method === "GET" && s.path.startsWith("/reads/reviews?"))
     return {
       status: 200,
@@ -2022,6 +2028,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       ownerLogin: "acceptance",
       visibility: "public",
       archived: false,
+      hasWiki: true,
       createdAt: 1,
       description: "The pin",
       topics: [],
@@ -2258,7 +2265,9 @@ function fakeOrgPeople(s: Sent): Answer | undefined {
     return {
       status: 200,
       body: {
-        members: [{ accountId: 101, role: "owner", state: "active" }],
+        members: [
+          { accountId: 101, role: "owner", state: "active", public: false },
+        ],
         next: null,
         cursor: null,
         total: 1,
@@ -2560,7 +2569,7 @@ async function fakeTenant(
             created: 0,
             revokedAt: null,
             retiredAt: null,
-            run: { state: "none", since: null, session: null },
+            run: { state: "none", since: null, session: null, resting: null },
             goal: null,
             held: null,
             stop: null,
@@ -5479,8 +5488,14 @@ const ORG_TEAM: Reach.Team = {
   members: 1,
 };
 
-async function fakeOrgReach(s: Sent): Promise<Answer | undefined> {
+async function fakeOrgReach(
+  s: Sent,
+  shown: Set<number>,
+): Promise<Answer | undefined> {
   const [path, search] = s.path.split("?");
+  const publicOne = /^\/reach\/public-members\/(\d+)$/.exec(path ?? "");
+  if (path === "/reach/public-members" || publicOne !== null)
+    return await fakePublicMembers(s, shown, publicOne?.[1]);
   const bySlug = /^\/reach\/teams\/by-slug\/([^/]+)$/.exec(path ?? "");
   const teamMembers = /^\/reach\/teams\/(\d+)\/members$/.exec(path ?? "");
   const which = s.method === "POST" && path === "/reach/members/which";
@@ -5545,6 +5560,59 @@ async function fakeOrgReach(s: Sent): Promise<Answer | undefined> {
   };
 }
 
+/**
+ * The acceptance org's public members, as its Tenant answers them: `shown` holds those who made
+ * theirs public. The list and one member's to anyone, signed out too; a change only by that member,
+ * mona (101), the one member: anyone else 403, an agent 422.
+ */
+async function fakePublicMembers(
+  s: Sent,
+  shown: Set<number>,
+  one: string | undefined,
+): Promise<Answer> {
+  if (s.method === "GET" && one === undefined)
+    return {
+      status: 200,
+      body: {
+        members: [...shown].map((accountId) => ({
+          accountId,
+          role: "owner",
+          state: "active",
+          public: true,
+        })),
+        next: null,
+        cursor: null,
+        total: shown.size,
+      } satisfies Reach.MembersAnswer,
+    };
+  const accountId = Number(one);
+  if (s.method === "GET")
+    return {
+      status: 200,
+      body: { public: shown.has(accountId) } satisfies Reach.PublicAnswer,
+    };
+  const opened = await openAt(s.authorization, "repo");
+  const id =
+    opened !== undefined && "id" in opened.claims ? opened.claims.id : null;
+  if (id === null)
+    return { status: 401, body: { type: "unauthenticated", message: "No" } };
+  if (accountId >= 2 ** 40)
+    return {
+      status: 422,
+      body: { type: "not-a-user", message: "An agent's is never public" },
+    };
+  if (id !== accountId)
+    return { status: 403, body: { type: "forbidden", message: "Not yours" } };
+  if (id !== 101)
+    return {
+      status: 403,
+      body: { type: "not-a-member", message: "Not a member" },
+    };
+  if (s.method === "PUT") shown.add(id);
+  else shown.delete(id);
+  return { status: 204, body: null };
+}
+
 /** A Tenant's `POST /reach/roles` for the reach read: S(api, reach). */
 async function fakeTenantRoles(s: Sent, reach: FakeReach): Promise<Answer> {
   const opened = await claimsOr(s, "repo", REACH);
@@ -5605,6 +5673,8 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
   const known = Object.values(accounts);
   const log = options.log ?? [];
   const grantFailures = { left: options.grantFailures ?? 0 };
+  // The acceptance org's members who made theirs public (fakeOrgReach): none to start.
+  const shown = new Set<number>();
   return {
     accounts,
     bindings: {
@@ -5683,25 +5753,32 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
               options.tenant?.(s) ??
               (s.path === "/settings/backup"
                 ? { status: 200, body: SETTINGS }
-                : s.path === "/places"
-                  ? { status: 200, body: PLACES_STATE }
-                  : s.path === "/usage/machines"
-                    ? { status: 200, body: MACHINES_STATE }
-                    : s.path === "/reach/roles"
-                      ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
-                      : s.path.startsWith("/reach/mentioned?")
-                        ? await fakeTenantMentioned(
-                            s,
-                            options.reach ?? REACH_DEFAULT,
-                          )
-                        : ((options.orgReads === true
-                            ? await fakeOrgReach(s)
-                            : undefined) ??
-                          (await fakeTenant(
-                            s,
-                            grantFailures,
-                            options.granted,
-                          )))),
+                : /^\/reach\/grants\/\d+\/backup$/.test(s.path)
+                  ? { status: 200, body: { endedAt: null } }
+                  : /^\/reach\/grants\/\d+\/backup$/.test(s.path)
+                    ? { status: 200, body: { endedAt: null } }
+                    : s.path === "/places"
+                      ? { status: 200, body: PLACES_STATE }
+                      : s.path === "/usage/machines"
+                        ? { status: 200, body: MACHINES_STATE }
+                        : s.path === "/reach/roles"
+                          ? await fakeTenantRoles(
+                              s,
+                              options.reach ?? REACH_DEFAULT,
+                            )
+                          : s.path.startsWith("/reach/mentioned?")
+                            ? await fakeTenantMentioned(
+                                s,
+                                options.reach ?? REACH_DEFAULT,
+                              )
+                            : ((options.orgReads === true
+                                ? await fakeOrgReach(s, shown)
+                                : undefined) ??
+                              (await fakeTenant(
+                                s,
+                                grantFailures,
+                                options.granted,
+                              )))),
           ),
       },
       RepoDomain: {

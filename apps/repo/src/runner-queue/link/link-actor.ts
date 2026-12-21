@@ -10,11 +10,20 @@
 // the sessions' moves, in one incident.
 //
 // Must not be lost: nothing else notices a computer that dropped without a word. The receiver makes no
-// subrequest; its moves go to the outbox.
+// subrequest; its moves go to the outbox. Each agent it stopped is kept (link_lost), so that once the
+// computer is back each one's maker hears that too.
+//
+// And `link/back`: a lost computer is connected again and its owner told so (told-actor.ts). Each agent
+// its going stopped is told, up to 100 in one sendBatch to githost-session-moved, the rest in the next
+// message; the agent's Account turns its maker's line to "<computer> is back online". Telling each agent,
+// not the computer's owners, reaches whoever got the line: an organization's member whose agent ran on
+// the organization's computer as well as its owners. Must not be lost: a line that's never told stays
+// saying a computer is offline. A send that fails is tried again with backoff.
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as JobsOps from "../jobs/jobs-ops.ts";
+import * as RunnerSql from "../runner-queue-sql.ts";
 import * as LinkOps from "./link-ops.ts";
 import * as ToldActor from "./told-actor.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
@@ -25,6 +34,18 @@ interface LostMessage {
   /** When it left: a later leaving queues its own, and this one finds the row moved on. */
   readonly leftAt: number;
 }
+
+interface BackMessage {
+  readonly type: "link/back";
+  /** When it connected again. */
+  readonly at: number;
+}
+
+type LinkMessage = LostMessage | BackMessage;
+
+/** Agents told it's back in one send: a sendBatch takes at most 100. */
+const BACK_BATCH = 100;
+const BACK_RETRY_MS = 30_000;
 
 /** How long a runner may be gone before it's lost. */
 const GRACE_MS = 5 * 60_000;
@@ -38,6 +59,13 @@ const LOST_PREFIX = "machine-lost: ";
 const LOST_SUFFIX = " went offline";
 const lostWhy = (computer: string): string =>
   LOST_PREFIX + computer + LOST_SUFFIX;
+/**
+ * Why a session is asleep on a computer its person stopped (githostd closed with "shutdown") and didn't
+ * start again within the grace. Not a lost computer's: its makers aren't told, and the session isn't moved
+ * elsewhere (auth's LOST_WHY doesn't match it). It waits for that computer, as its person meant.
+ */
+const stoppedWhy = (computer: string): string =>
+  computer + " was stopped by its person";
 /** Whether `why` is a lost computer's, as lostWhy writes it. */
 const isLostWhy = (why: string | null): boolean =>
   why !== null && why.startsWith(LOST_PREFIX) && why.endsWith(LOST_SUFFIX);
@@ -51,51 +79,118 @@ function queueLost(context: Ctx.Context, now: number): void {
   );
 }
 
-function receiveLostMessage(
+/** In the caller's transaction: a lost computer is back, at `at`, and the agents it stopped are to hear. */
+function queueBack(context: Ctx.Context, at: number): void {
+  QueueSql.ensure<BackMessage>(
+    context.sql,
+    { type: "link/back", at },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
+
+async function receiveLinkMessage(
   access: Queue.ReceiveAccess<Ctx.Context>,
-  message: LostMessage,
+  message: LinkMessage,
 ): Promise<void> {
-  const { context } = access;
+  if (message.type === "link/lost") {
+    receiveLost(access.context, message);
+    return;
+  }
+  await receiveBack(access.context, message);
+}
+
+async function receiveBack(
+  context: Ctx.Context,
+  message: BackMessage,
+): Promise<void> {
+  const rows = RunnerSql.selectLost(context.sql, BACK_BATCH);
+  const last = rows.at(-1);
+  if (last === undefined) return;
+  const { runnerId, name } = context.entity;
+  try {
+    await context.ports.sendBacks(
+      rows.map((r) => ({
+        kind: "runner/back",
+        agentId: r.agentId,
+        runner: runnerId,
+        ownerId: context.entity.ownerId,
+        name,
+        leftAt: r.leftAt,
+        at: message.at,
+      })),
+    );
+  } catch (error) {
+    console.error(
+      "runner " + runnerId + ": telling its agents it's back",
+      error,
+    );
+    QueueSql.ensure<BackMessage>(context.sql, message, {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: Date.now() + BACK_RETRY_MS,
+    });
+    return;
+  }
+  context.storage.transactionSync(() => {
+    RunnerSql.deleteLostThrough(context.sql, last);
+    if (rows.length === BACK_BATCH) queueBack(context, message.at);
+  });
+}
+
+function receiveLost(context: Ctx.Context, message: LostMessage): void {
   // Back since, or gone again later (that leaving has its own message).
   if (LinkOps.online(context) || context.entity.leftAt !== message.leftAt)
-    return Promise.resolve();
+    return;
   const now = Date.now();
   const incident =
     "runner-lost:" + context.entity.runnerId + ":" + String(message.leftAt);
+  const lost = context.entity.leftHow !== "shutdown";
   context.storage.transactionSync(() => {
     JobsOps.requeueHeld(context, now);
     for (const s of SessionsSql.selectLive(context.sql))
-      if (s.state === "running")
+      if (s.state === "running") {
         SessionsOps.moveSession(context, s.id, "asleep", now, {
-          why: lostWhy(context.entity.name),
+          why: lost
+            ? lostWhy(context.entity.name)
+            : stoppedWhy(context.entity.name),
           incident,
         });
+        // Its maker hears it went offline (auth's lostFold), and so, once it's back, that it is.
+        if (lost) RunnerSql.insertLost(context.sql, message.leftAt, s.agentId);
+      }
     // A shutdown was told as it left.
-    if (context.entity.leftHow !== "shutdown")
-      ToldActor.queueToldLost(context, now, message.leftAt);
+    if (lost) ToldActor.queueToldLost(context, now, message.leftAt);
   });
-  return Promise.resolve();
 }
 
-const lostPolicies: Queue.Policies<LostMessage> = {
+const linkPolicies: Queue.Policies<LinkMessage> = {
   "link/lost": {
     kind: "must-not-be-lost",
     why: "A computer that dropped without a word leaves its sessions running and its jobs held: nothing else notices.",
     cost: 0,
-    // A computer back, or gone again since, reads nothing. One lost puts each running session to sleep
-    // and tells its Account (about 10 R and 5 W a session), so it's priced at the most live sessions a
-    // runner keeps (MAX_LIVE_SESSIONS, 200), all running: 2006 read and 1004 written (measured
-    // 2026-12-20), and a fifth more. A runner's capacity, 64 at most, keeps it well under that.
-    rows: { read: 2410, written: 1205 },
+    // A computer back, or gone again since, reads nothing. One lost puts each running session to sleep,
+    // tells its Account and keeps its agent for when it's back (about 10 R and 6 W a session), so it's
+    // priced at the most live sessions a runner keeps (MAX_LIVE_SESSIONS, 200), all running: 2006 read
+    // and 1404 written (measured 2026-12-20), and a fifth more. A runner's capacity, 64 at most, keeps it
+    // well under that.
+    rows: { read: 2410, written: 1685 },
+  },
+  "link/back": {
+    kind: "must-not-be-lost",
+    why: "A person told a computer went offline, with their agent on it, is never told it's back: the line goes on saying it's offline.",
+    cost: 1,
+    // A page of 100 agents read, and deleted, by the primary key.
+    rows: { read: 220, written: 220 },
   },
 };
 
-export type { LostMessage as Message };
+export type { LinkMessage as Message };
 export {
   GRACE_MS,
   isLostWhy,
   lostWhy,
-  lostPolicies as policies,
+  stoppedWhy,
+  linkPolicies as policies,
+  queueBack,
   queueLost,
-  receiveLostMessage as receive,
+  receiveLinkMessage as receive,
 };

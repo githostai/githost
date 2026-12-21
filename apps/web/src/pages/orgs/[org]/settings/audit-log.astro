@@ -5,13 +5,14 @@
 import PageHeader from "../../../../components/PageHeader.astro";
 import Pagination from "../../../../components/Pagination.astro";
 import Time from "../../../../components/Time.astro";
+import Value from "../../../../components/AuditValue.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { auditOf, auditWord } from "../../../../lib/account/audit";
 import { readOrg } from "../../../../lib/account/orgs";
 
 import { keyAt, keyLinks, seqKey } from "../../../../lib/paging";
 
-const { services } = Astro.locals;
+const { services, me } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!);
 if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
 const word = (name: string): string | null => {
@@ -21,7 +22,7 @@ const word = (name: string): string | null => {
 const what = word("what");
 const why = word("why");
 const at = keyAt(Astro.url, seqKey);
-const page = await auditOf(services, o.login, o.id, { before: at.after === null ? null : Number(at.after), what, why });
+const page = await auditOf(services, o.login, o.id, { before: at.after === null ? null : Number(at.after), what, why }, me?.name ?? null);
 const links = keyLinks(Astro.url, at, page.next);
 const narrowed = what !== null || why !== null;
 ---
@@ -49,7 +50,7 @@ const narrowed = what !== null || why !== null;
                       <caption class="sr-only">What changed</caption>
                       <tbody>
                         {r.changes.map((c) => (
-                          <tr><th scope="row">{c.name}</th><td>{c.before === "—" ? c.after : <><span class="al-was">{c.before}</span> → {c.after}</>}</td></tr>
+                          <tr><th scope="row">{c.name}</th><td>{c.before === "—" ? <Value v={c.after} /> : <><span class="al-was"><Value v={c.before} /></span> → <Value v={c.after} /></>}</td></tr>
                         ))}
                       </tbody>
                     </table>

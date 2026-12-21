@@ -1219,7 +1219,7 @@ describe("an organization's agent", () => {
       await state.storage.put("listing", {
         [String(id)]: {
           accountId: id,
-          run: { state: "none", since: null, session: null },
+          run: { state: "none", since: null, session: null, resting: null },
           spend: {
             spent: 2_000_000,
             budget: 5_000_000,
@@ -1610,7 +1610,7 @@ describe("an organization's agents whose creator leaves", () => {
         displayName: null,
         budget: null,
         grant: {
-          scopes: { contents: "read", agents: "write" },
+          scopes: { contents: "read" },
           repos: "all",
           refs: null,
           paths: null,
