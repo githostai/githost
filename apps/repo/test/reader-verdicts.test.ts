@@ -306,36 +306,37 @@ describe("a reader's verdict", () => {
     });
   });
 
-  it("is never stored without a role, and one from before roles were kept counts while its giver can write", async () => {
-    const out = await withCollab(async (access) => {
-      const n = pull(access);
-      const none = thrown(() => review(access, n, PERSON, null, "APPROVE"));
-      const { reviewId } = review(access, n, PERSON, "write", "APPROVE");
-      const { sql } = access.context;
-      sql.exec(
+  it("is never stored without a role, and one whose act holds none decides nothing and is named as not counting", async () => {
+    const out = await withCollab(async (base) => {
+      const n = pull(base);
+      const none = thrown(() => review(base, n, PERSON, null, "APPROVE"));
+      const { reviewId } = review(base, n, PERSON, "write", "APPROVE");
+      const { access } = tenant(base, { [PERSON]: "write" });
+      const given = await reasonsNow(access, n);
+      access.context.sql.exec(
         "UPDATE acts SET role = NULL WHERE id = (SELECT act FROM reviews WHERE review_id = ?)",
         reviewId,
       );
-      const writes = await reasonsNow(
-        tenant(access, { [PERSON]: "write" }).access,
+      const { notCounted } = MergeOps.mergeBox(
+        access,
+        {
+          ...merger,
+          reviewers: await MergeReviewers.reviewersToShow(access, [n]),
+        },
         n,
       );
-      const reads = await reasonsNow(
-        tenant(access, { [PERSON]: "read" }).access,
-        n,
-      );
-      sql.exec("UPDATE reviews SET act = 0 WHERE review_id = ?", reviewId);
-      const nobodys = await reasonsNow(
-        tenant(access, { [PERSON]: "write" }).access,
-        n,
-      );
-      return { none: none.status, writes, reads, nobodys };
+      return {
+        none: none.status,
+        given,
+        without: await reasonsNow(access, n),
+        notCounted,
+      };
     });
     expect(out).toEqual({
       none: 403,
-      writes: [],
-      reads: ["approval required"],
-      nobodys: ["approval required"],
+      given: [],
+      without: ["approval required"],
+      notCounted: [PERSON],
     });
   });
 
