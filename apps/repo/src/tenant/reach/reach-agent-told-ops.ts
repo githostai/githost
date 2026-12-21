@@ -151,7 +151,9 @@ function deliveriesOf(
         : {
             accountId: m.by,
             kind: isAgentId(m.by) ? "Bot" : "User",
-            ownerId: null,
+            ownerId: isAgentId(m.by)
+              ? (DirectorySql.selectAccount(sql, m.by)?.ownerId ?? null)
+              : null,
           },
     retiredMentionId: null,
     watch: null,
