@@ -6,6 +6,9 @@
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
 import { isAgentSize } from "@githost/lib/agent-size";
+import type { GitIdentity } from "@githost/lib/git-identity";
+import type { JobDevcontainer } from "@githost/lib/devcontainer";
+import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 
 /** Most made in one press, and most named in one stop or delete. */
@@ -100,6 +103,8 @@ interface CodespaceVal extends CodespaceSettings {
   readonly accessEndedAt: number | null;
   /** The names of the repository's organization's secrets it has been given. */
   readonly orgSecrets: readonly string[];
+  /** How its setup stands; null: its machine hasn't said. */
+  readonly setup: MachineSetup | null;
   /** Null: nobody has looked, so there may be work that was never pushed. */
   readonly git: CodespaceGit | null;
 }
@@ -139,6 +144,19 @@ type CodespaceActed = { readonly name: string } & (
 
 /** Its machine's word of itself, or its queue's (Inbound.RunnerCodespaceMessage). */
 type CodespaceTold = Omit<RunnerCodespaceMessage, "kind" | "ownerId">;
+
+/** POST /codespaces/opened: what its machine makes ready. */
+interface CodespaceOpened {
+  /** What its person calls it. */
+  readonly name: string;
+  /** What their commits there are made as, until they set their own. */
+  readonly git: GitIdentity;
+  readonly on: { readonly repoId: number; readonly ref: string } | null;
+  /** Why its repository isn't to be cloned, in words its person reads; null: it is, or there's none. */
+  readonly refused: string | null;
+  /** The setup its person said to run, as it was at the commit they saw; null: none. */
+  readonly devcontainer: JobDevcontainer | null;
+}
 
 /** What its queue is still to be asked: up or down, and what they pressed about standing by. */
 interface CodespaceAsk {
@@ -219,6 +237,7 @@ type CodespaceRow = {
   readonly seq: number;
   readonly accessEndedAt: number | null;
   readonly orgSecrets: string;
+  readonly setup: string | null;
 };
 
 function onOfRow(row: CodespaceRow): CodespaceOn | null {
@@ -263,6 +282,10 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     seq: row.seq,
     accessEndedAt: row.accessEndedAt,
     orgSecrets: JSON.parse(row.orgSecrets) as string[],
+    setup:
+      row.setup === null
+        ? null
+        : (machineSetupOf(JSON.parse(row.setup)) ?? null),
     git:
       row.gitAt === null
         ? null
@@ -343,6 +366,7 @@ export type {
   CodespaceCount as Count,
   CodespaceGit as Git,
   CodespaceOn as On,
+  CodespaceOpened as Opened,
   CodespacePage as Page,
   CodespaceQuery as Query,
   CodespaceRow as Row,

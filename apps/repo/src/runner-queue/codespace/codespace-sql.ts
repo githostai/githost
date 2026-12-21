@@ -4,11 +4,14 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/runner-queue/codespace/0001-tables.sql";
 import migration0002 from "../../../migrations/runner-queue/codespace/0002-standing-by.sql";
+import migration0003 from "../../../migrations/runner-queue/codespace/0003-setup.sql";
+import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import type * as RunnerQueue from "../runner-queue.ts";
 
 const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 1, name: "tables", sql: migration0001 },
   { aspect: "codespace", version: 2, name: "standing-by", sql: migration0002 },
+  { aspect: "codespace", version: 3, name: "setup", sql: migration0003 },
 ];
 
 interface CodespaceVal {
@@ -20,6 +23,8 @@ interface CodespaceVal {
   /** Whether it's standing by for its person's agents, as they last chose, and how many times they have. */
   readonly standingBy: boolean;
   readonly choice: number;
+  /** How its setup stands; null: githostd hasn't said. */
+  readonly setup: MachineSetup | null;
 }
 
 function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
@@ -30,8 +35,9 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly signedIn: number | null;
       readonly standingBy: number;
       readonly choice: number;
+      readonly setup: string | null;
     }>(
-      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, signed_in AS signedIn, standing_by AS standingBy, choice FROM codespace WHERE k = 1",
+      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, signed_in AS signedIn, standing_by AS standingBy, choice, setup FROM codespace WHERE k = 1",
     )
     .toArray()[0];
   return row === undefined
@@ -40,6 +46,10 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
         ...row,
         signedIn: row.signedIn === null ? null : row.signedIn === 1,
         standingBy: row.standingBy === 1,
+        setup:
+          row.setup === null
+            ? null
+            : (machineSetupOf(JSON.parse(row.setup)) ?? null),
       };
 }
 
@@ -83,11 +93,16 @@ function setSignedIn(sql: SqlStorage, signedIn: boolean): void {
   sql.exec("UPDATE codespace SET signed_in = ? WHERE k = 1", signedIn ? 1 : 0);
 }
 
+function setSetup(sql: SqlStorage, setup: MachineSetup): void {
+  sql.exec("UPDATE codespace SET setup = ? WHERE k = 1", JSON.stringify(setup));
+}
+
 export type { CodespaceVal as Val };
 export {
   codespaceMigrations as migrations,
   putSettings,
   selectCodespace as select,
+  setSetup,
   setSignedIn,
   setStanding,
   setWanted,

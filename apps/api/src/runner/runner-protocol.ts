@@ -5,6 +5,7 @@
 //
 //   GET  /api/runner                         → the runner, as githost has it
 //   POST /api/runner/join, /join/answer, /join/collect → how a computer gets its credential (runner-join.ts)
+//   GET  /api/runner/codespace               → {codespace}: what a person's codespace is opened on, for its githostd as it comes up
 //   DELETE /api/runner                       → 204: the computer removes itself (githostd's `leave`); then its credential is the one 401
 //   GET  /api/runner/channel (WebSocket)     → a computer's jobs pushed down it, {"kind":"job","job"}; "ping" → "pong"
 //   POST /api/runner/jobs/take {wait}        → {job} or {job: null} after waiting ≤ 50 s; leased (a container's)
@@ -62,7 +63,8 @@ import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client"
 import * as RunnerClient from "@githost/auth/runner-client";
 import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
-import { namedByIds, type Reads } from "@githost/directory/read";
+import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
+import { machineSetupOf } from "@githost/lib/machine-setup";
 import { ranOnOf } from "@githost/lib/agent-model";
 import { BodyChanged } from "@githost/lib/body-changed";
 import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
@@ -655,6 +657,7 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       typeof b["claude_signed_in"] === "boolean"
         ? b["claude_signed_in"]
         : undefined,
+    setup: machineSetupOf(b["setup"]),
     standing_by: chosenOf(b["standing_by"]),
   };
 }
@@ -684,6 +687,37 @@ function lastHeard(
 ): number | null {
   const heard = Math.max(seenAt ?? 0, askedAt ?? 0);
   return heard > 0 ? heard : null;
+}
+
+/**
+ * GET /api/runner/codespace: what a person's own codespace is opened on, asked once as its githostd comes up. Apart
+ * from GET /api/runner, which the engine asks each minute and which reads no repository.
+ */
+async function codespace(call: ProtocolCall, who: Verified): Promise<Response> {
+  const { on, ...opened } = await CodespaceClient.opened(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: who.ownerId },
+  );
+  const repo =
+    on === null
+      ? undefined
+      : (await reposByIds(call.directory, [on.repoId])).get(on.repoId);
+  return answer({
+    codespace: {
+      name: opened.name,
+      git: opened.git,
+      repository:
+        on === null || repo === undefined
+          ? null
+          : { name: repo.owner + "/" + repo.name, ref: on.ref },
+      // Deleted since: there's no name left to say.
+      refused:
+        on !== null && repo === undefined
+          ? "Its repository isn't there any more"
+          : opened.refused,
+      devcontainer: opened.devcontainer,
+    },
+  });
 }
 
 /** GET /api/runner: the runner and its live sessions, each agent by its login. */
@@ -1229,6 +1263,8 @@ async function dispatch(
     if (m === "GET") return await view(call, who);
     throw refuse(404, "Not Found");
   }
+  if (parts.length === 1 && p0 === "codespace" && m === "GET")
+    return await codespace(call, who);
   if (parts.length === 1 && p0 === "channel" && m === "GET")
     return await channel(call, who);
   if (parts.length === 3 && p0 === "sessions" && p1 !== undefined) {

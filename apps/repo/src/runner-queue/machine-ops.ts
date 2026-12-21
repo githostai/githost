@@ -13,6 +13,7 @@
 // Interleaving: requests run during the send. The caller's next word is compared with what's recorded,
 // so two sends of one transition can cross; the second changes nothing at the Account.
 import type * as Inbound from "@githost/lib/inbound";
+import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { MachineState } from "@githost/lib/machine-state";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -57,17 +58,20 @@ function messageOf(
   why: string | null,
 ): MachineMessage["told"] | undefined {
   const { kind, agentId, ownerId, runnerId } = context.entity;
-  if (kind === "codespace")
+  if (kind === "codespace") {
+    const row = CodespaceSql.select(context.sql);
     return {
       kind: "runner/codespace",
       ownerId,
       runner: runnerId,
       state,
       why: state === "Failed" ? why : null,
-      signedIn: CodespaceSql.select(context.sql)?.signedIn ?? null,
+      signedIn: row?.signedIn ?? null,
+      setup: row?.setup ?? null,
       standing: StandingBy.standing(context) ?? { on: false, choice: 0 },
       at,
     };
+  }
   if (kind !== "container" || agentId === null) return undefined;
   return {
     kind: "runner/machine",
@@ -173,7 +177,8 @@ async function noteReport(
   const idleMinutes = report.machine?.idle_timeout_minutes ?? null;
   // One message says all of it: the Account takes the newest by `at`, so a second at the same moment is dropped.
   const moved = signedInMoved(context, report.claude_signed_in) || chose;
-  if (moved) await tell(context, state, idleMinutes, now, null);
+  const setUp = setupMoved(context, report.setup);
+  if (moved || setUp) await tell(context, state, idleMinutes, now, null);
   else await noteMachine(context, state, idleMinutes, now);
   return moved;
 }
@@ -187,6 +192,18 @@ function signedInMoved(
     return false;
   if (CodespaceSql.select(context.sql)?.signedIn === signedIn) return false;
   CodespaceSql.setSignedIn(context.sql, signedIn);
+  return true;
+}
+
+/** Whether a codespace's report changed how its setup stands; kept if so (1 R, 1 W). */
+function setupMoved(
+  context: Ctx.Context,
+  setup: MachineSetup | undefined,
+): boolean {
+  if (context.entity.kind !== "codespace" || setup === undefined) return false;
+  const kept = CodespaceSql.select(context.sql)?.setup ?? null;
+  if (JSON.stringify(kept) === JSON.stringify(setup)) return false;
+  CodespaceSql.setSetup(context.sql, setup);
   return true;
 }
 

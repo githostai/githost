@@ -4375,6 +4375,39 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "GET",
+    route: "/api/runner/codespace",
+    name: "what a codespace is opened on: verify, its person's Account, the repository's name",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runner/verify"
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+              }
+            : s.path === "/codespaces/opened"
+              ? {
+                  status: 200,
+                  body: {
+                    name: "harbor",
+                    git: { name: "Mara", email: "9+mara@noreply.example" },
+                    on: { repoId: 501, ref: "main" },
+                    refused: null,
+                    devcontainer: null,
+                  },
+                }
+              : undefined,
+      });
+      const r = await call(w, "GET", "/api/runner/codespace", {
+        auth: "Bearer " + RUNNER_CREDENTIAL,
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return w;
+    },
+  },
+  {
     method: "DELETE",
     route: "/api/runner",
     name: "a computer removes itself, on its credential",
@@ -6110,6 +6143,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/repos/:owner/:repo/mirror/push": CALLER + 2,
       "GET /api/runner": 4,
       "GET /api/runner/channel": 2,
+      "GET /api/runner/codespace": 3,
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,

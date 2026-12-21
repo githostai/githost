@@ -3905,6 +3905,35 @@ describe("a person's own codespace", () => {
     });
   });
 
+  it("tells how its setup stands when that changes, whatever it was before", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const failed = { state: "failed", why: "no such branch", log: "/log" };
+    const running = { state: "running", step: "postCreateCommand" };
+    for (const setup of [
+      { state: "cloning" },
+      { state: "cloning" },
+      failed,
+      running,
+      { state: "done" },
+      // Its disk was never saved, so it's set up again.
+      { state: "cloning" },
+      "nonsense",
+    ])
+      await report({ setup });
+    await report();
+    expect(f.machines.map((m): unknown => Reflect.get(m, "setup"))).toEqual([
+      null,
+      { state: "cloning" },
+      failed,
+      running,
+      { state: "done" },
+      { state: "cloning" },
+    ]);
+  });
+
   const enqueue = (id: string, agentId: number) =>
     ok(CS, "POST", "/jobs", session("session"), job(id, agentId));
   /** What was last told to its person's Account of it. */

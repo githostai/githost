@@ -314,6 +314,13 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         (await this.ctx.storage.get<unknown>("devcontainer")) ?? null,
       );
     }
+    // A codespace's setup at a commit: what a test stored (`setup`), which `setupAsked` says was asked for.
+    if (request.method === "GET" && url.pathname === "/starts/setup") {
+      await this.ctx.storage.put("setupAsked", url.search);
+      return Response.json(
+        (await this.ctx.storage.get<unknown>("setup")) ?? null,
+      );
+    }
     if (request.method === "GET" && url.pathname === "/starts/guide") {
       if ((await this.ctx.storage.get<boolean>("down")) === true) {
         await this.ctx.storage.delete("down");

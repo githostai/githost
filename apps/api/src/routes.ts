@@ -6390,6 +6390,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner",
+    method: "GET",
+    path: "/api/runner/codespace",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "What a person's own codespace is opened on, for its githostd as it comes up: verify (1), the person's Account's POST /codespaces/opened (1), the repository's name from the directory (1). {codespace: {name, git: {name, email}, repository: {name, ref} | null, refused, devcontainer}}. 404 for any other runner.",
+  },
+  {
+    aspect: "runner",
     method: "DELETE",
     path: "/api/runner",
     accepts: [raw],
