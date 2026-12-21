@@ -400,7 +400,7 @@ const ITEM_REPO_PARENTS: ReadonlySet<string> = new Set([
 ]);
 
 const FORK_VIEW_FIELDS: ReadonlySet<string> = new Set(
-  "isPrivate visibility isArchived hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed viewerPermission description defaultBranchRef updatedAt pushedAt".split(
+  "isPrivate visibility isArchived hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed viewerPermission description defaultBranchRef updatedAt pushedAt viewerCanAdminister repositoryTopics archivedAt deleteBranchOnMerge homepageUrl isEmpty forkCount watchers viewerSubscription".split(
     " ",
   ),
 );
@@ -442,7 +442,7 @@ const NEEDS: ReadonlyMap<string, string> = new Map([
   ...fields("PullRequest", SHARED + " comments userContentEdits", "issue"),
   ...fields(
     "PullRequest",
-    "merged mergedAt mergedBy isDraft maintainerCanModify baseRef baseRefName headRefName headRefOid baseRefOid isCrossRepository headRepository headRepositoryOwner mergeable additions deletions changedFiles reviewRequests",
+    "merged mergedAt mergedBy mergeCommit isDraft maintainerCanModify baseRef baseRefName headRefName headRefOid baseRefOid isCrossRepository headRepository headRepositoryOwner mergeable additions deletions changedFiles reviewRequests",
     "pullBase",
   ),
   ...fields(
