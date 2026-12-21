@@ -237,6 +237,8 @@ says what two things are to each other.
 - `--gap-section`: sections, and the blocks of a page.
 - `--pad-row` and `--pad-sheet`: inside a row, and inside a sheet's head, body and foot. They share one inset,
   `--pad-inline`.
+- `--tap`: a link on its own in a row, padded to its 24px target and given the room back by a negative margin
+  (`components/target.css`).
 
 Components have no outer margin: the stack around them spaces them. A control's own padding keeps its value with its reason
 beside it, in a `/* spacing: … */` comment, as do a nudge that sets an icon on its line and the marks of a drawing.
