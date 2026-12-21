@@ -128,7 +128,7 @@ export function Changes({
         <p>Nothing has changed here since the default branch.</p>
       ) : !isOwn(whose) ? (
         // An agent's place doesn't push from the page; a person's own codespace does (pages/codespaces).
-        <p className="ws-ch-note">
+        <p>
           These are {short}'s files. A commit you make here is under your name,
           and goes out when {short} pushes.
         </p>
@@ -138,9 +138,11 @@ export function Changes({
         const held = c.files.filter((f) => f.committed);
         // Somebody else may be halfway through theirs: what you typed in is ticked, and everything only when you've
         // typed in nothing here, as after a change made in the terminal. Once yours are committed, theirs stay out.
+        // In an agent's place what you didn't type is the agent's, and goes in only by a tick.
         const at = (f: ChangedFile): string => joinPath(c.path, f.path);
         const ticked = (path: string): boolean =>
-          picked.get(path) ?? (mine.size === 0 || mine.has(path));
+          picked.get(path) ??
+          (mine.has(path) || (mine.size === 0 && isOwn(whose)));
         const going = loose.filter((f) => ticked(at(f)));
         const waiting = c.commits.filter((x) => !x.pushed);
         return (
