@@ -770,7 +770,9 @@ mod tests {
         // The files just written go to the disk now, on the same processor, and would count against searches.
         // SAFETY: sync takes nothing.
         unsafe { libc::sync() };
-        let idle = one();
+        // Each on a thread of its own, as the door answers each: a search lowers the priority of the thread it
+        // runs on, so one made here would slow what's counted after it as much.
+        let idle = std::thread::scope(|s| s.spawn(one).join().unwrap());
         let alone = count();
         let over = AtomicBool::new(false);
         let (beside, busy, searches) = std::thread::scope(|s| {
