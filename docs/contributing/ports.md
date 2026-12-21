@@ -37,12 +37,21 @@ githost's session never reaches the address. Three short-lived things do, each m
    sends the browser to githost's `/-/port` with the state's hash.
 2. There githost knows who it is. If they may open the machine and it's up, it sends the browser back with a code.
 3. `ports` trades the code and the state for a pass, in a cookie of that address alone, and goes on to the app.
-4. With the pass, it asks the agent's Account for a grant at most once a minute, and sends each request to the
-   machine's `ContainerDomain`, which checks the grant itself. githostd's door hands it to the app.
+4. With the pass, it asks the agent's Account for a grant about once a minute (requests that arrive together as one
+   ends may each ask), and sends each request to the machine's `ContainerDomain`, which checks the grant itself.
+   githostd's door hands it to the app.
 
-So a page of hundreds of requests asks the accounts once a minute, each request makes two calls at most, and
-someone who signs out or may no longer open the machine stops seeing it within a minute. A live connection asks
-again every five minutes it's used.
+So a page of hundreds of requests asks the accounts about once a minute, each request makes two calls, and someone
+who signs out or may no longer open the machine stops seeing new pages within a minute. **What goes on is asked about
+again every five minutes:** a live connection while it's used, and an answer still streaming (an event stream, a chat
+app's reply, a long download), which is ended mid-way once they may not. A live connection quiet for longer than that
+holds what comes next until the answer, so a quiet one shows nobody anything.
+
+**The app's connection is one request long.** The runtime keeps the connection it asked the door on, for its next
+request, unless the answer says `Connection: close`. So githostd sends the app only this request's own body, drops
+anything after it, and makes the app's answer say `Connection: close`, without any `x-githost-*` header of the app's
+(`crates/githostd/src/app_port.rs`). Otherwise an app that kept its connection open could be handed the door's next
+request: somebody's file or terminal, with the door's key.
 
 **Only a browser its person signed in to gets a code.** A token, an agent, a connected app and a session that a token
 opened don't: a leaked token shouldn't also open what runs in somebody's machines.
@@ -55,8 +64,20 @@ opened don't: a leaked token shouldn't also open what runs in somebody's machine
   judges where a request comes from before it looks at the pass (`apps/ports/src/admit.ts`): an address takes its own
   page's requests, and a person going to it, and nothing else. Two ports of one machine count as two apps. A front end
   that calls an API on another port has to send those requests through its own server, such as Vite's `server.proxy`.
-- **Learn who's looking, or keep the way in.** The app is sent neither the pass nor the person's name, and can't set or
-  read githost's cookies at its address.
+- **Read the pass or githost's cookies.** The app is sent neither, nor the person's name, and can't set or read
+  githost's cookies at its address (they're `__Host-` cookies, sent to `ports` and taken off what goes to the app).
+
+**What it can do, which an app on your own computer could too:**
+
+- **Learn who opened it, and catch their way in.** A service worker the app left at its address sees
+  `/.githost/open?code=…` before `ports` does, and a code ends in the account's id. Whoever runs the app could send
+  its person a link to githost's `/-/port` and catch the code, for a pass to that one port as them. It's an app they
+  already control, so we don't add a step for everyone to close this (program#474, 1235).
+- **Set cookies for the other apps.** Until the apps domain is on the [Public Suffix List](https://publicsuffix.org),
+  every address under it is one site to a browser, so a page's script can set a cookie for the whole domain and every
+  other app is sent it: its session or form cookie, or so many that it stops answering. `ports` takes `Domain` off what
+  an app sets, but a script doesn't go through `ports`. githost's own cookies are safe, by their `__Host-` names. Being
+  listed is the fix, and asking is the owner's call, with the domain.
 
 ## What the app sees
 

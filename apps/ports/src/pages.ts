@@ -50,13 +50,17 @@ function page(
   );
 }
 
-/** Nothing listens there yet. It asks again every two seconds, and becomes the app once there is one. */
+/**
+ * Nothing listens there yet. It asks again every two seconds, and becomes the app once there is one: for ten
+ * minutes, and not for as long as a forgotten tab stays open (each ask is a call to the machine).
+ */
 function nothingListens(port: number): Response {
   return page(
     502,
     `Nothing is running on port ${String(port)} yet`,
-    `<p>Start your app on this machine and it opens here by itself. It can listen on <code>localhost</code>.</p>`,
-    `setInterval(async()=>{try{const r=await fetch(location.href,{cache:"no-store"});if(!r.headers.has("x-githost-app"))location.reload()}catch{}},2000)`,
+    `<p id="said">Start your app on this machine and it opens here by itself. It can listen on <code>localhost</code>.</p>`,
+    `const t=setInterval(async()=>{try{const r=await fetch(location.href,{cache:"no-store"});if(!r.headers.has("x-githost-app"))location.reload()}catch{}},2000);` +
+      `setTimeout(()=>{clearInterval(t);document.getElementById("said").textContent="Start your app on this machine, then reload this page."},600000)`,
   );
 }
 

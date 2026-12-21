@@ -20,6 +20,7 @@ if (Astro.request.method === "POST") {
   await wakeFor(services, asked.at);
   const next = new URL(Astro.url);
   next.searchParams.set("why", "waking");
+  next.searchParams.set("since", String(Date.now()));
   return Astro.redirect(next.pathname + next.search, 303);
 }
 
@@ -31,14 +32,20 @@ if (standing.kind === "go")
     headers: { location: standing.to, "cache-control": "no-store", "referrer-policy": "no-referrer" },
   });
 if (standing.kind === "none") Astro.response.status = 404;
-const waking = standing.kind === "waking" || (standing.kind === "asleep" && why === "waking" && !standing.failed);
-// It asks again by itself, and goes on to the app once the machine is up.
+// It asks again by itself, and goes on to the app once the machine is up: for three minutes, a wake's worst by
+// far (program#474, 1195), and not for as long as the tab is open.
+const since = Number(Astro.url.searchParams.get("since") ?? "");
+const tooLong = why === "waking" && since > 0 && Date.now() - since > 180_000;
+const waking =
+  !tooLong &&
+  (standing.kind === "waking" || (standing.kind === "asleep" && why === "waking" && !standing.failed));
 if (waking) Astro.response.headers.set("refresh", "2");
 const agent = "agent" in standing ? standing.agent : "";
 const short = agent.slice(agent.indexOf("/") + 1);
 const { port } = asked.at;
 const retry = new URL(Astro.url);
 retry.searchParams.delete("why");
+retry.searchParams.delete("since");
 ---
 {standing.kind === "none" ? (
   <Layout title="Nothing here you can open">
@@ -66,10 +73,12 @@ retry.searchParams.delete("why");
 ) : (
   <Layout title={`${short}'s machine is asleep`} section="agents">
     <section class="port">
-      <h1>{short}'s machine is asleep</h1>
+      <h1>{tooLong && standing.kind === "waking" ? `${short}'s machine is still waking` : `${short}'s machine is asleep`}</h1>
       <p>{standing.kind === "asleep" && standing.failed
         ? "Its last start didn't work. You can try again."
-        : `Wake it to open port ${String(port)}. The app has to be started again if nothing starts it for you.`}</p>
+        : tooLong
+          ? "It hasn't come up after three minutes. You can try again."
+          : `Wake it to open port ${String(port)}. The app has to be started again if nothing starts it for you.`}</p>
       <form method="post" action={here}>
         <Button variant="primary" type="submit" icon="play">Wake it</Button>
         <Button href={retry.pathname + retry.search}>Try the app again</Button>
