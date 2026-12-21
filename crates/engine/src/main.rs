@@ -4222,6 +4222,11 @@ struct RepackReq {
     merge: Vec<String>,
     /// Key for the merged pack.
     key: String,
+    /// What a read by id is checked against, for a merge of packs that may vouch for what they hold
+    /// themselves (readable.rs): then only a copy a read may be given elsewhere is a duplicate to
+    /// leave out. Absent: every copy in a kept pack is.
+    #[serde(default)]
+    readable: Option<readable::Readable>,
 }
 
 /// The repack merge cap R_max in bytes: GITHOST_REPACK_MAX_BYTES, else 4 GiB, the gateway's
@@ -4233,9 +4238,12 @@ fn repack_max() -> u64 {
 }
 
 /// Geometric repack step: merge `merge` into one pack under `key`, holding each object once
-/// and none that a kept pack holds, so the live packs never overlap. Stored in R2 through the
-/// gateway (never in this response) and recorded in the cache. → `{key, objects, bytes}`
-/// (`objects: 0` when every object is already in a kept pack: nothing is stored).
+/// and none that a kept pack holds, so the live packs never overlap. But a kept pack's copy may be
+/// one no read by id is given (what the last scan found unreachable, a refused push's), when a merged
+/// pack listed since vouched for its own: that one stays (`selected`), and is counted in
+/// `duplicates`, there only above 0. Stored in R2 through the gateway (never in this response) and
+/// recorded in the cache. → `{key, objects, bytes, duplicates?}` (`objects: 0` when every object is
+/// already in a kept pack: nothing is stored).
 fn repack(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     use gix_pack::data::output::count::objects::ObjectExpansion::AsIs;
     let r: RepackReq = serde_json::from_slice(body)?;
@@ -4273,14 +4281,9 @@ fn repack(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
         merging += u64::from(idx(k)?.num_objects());
     }
     let permit = flight::builds().admit_merge(merged, merging)?;
-    let mut ids = HashSet::new();
-    for k in &r.merge {
-        for e in idx(k)?.iter() {
-            if !kept.iter().any(|p| p.idx.lookup(e.oid).is_some()) {
-                ids.insert(e.oid);
-            }
-        }
-    }
+    let inputs = r.merge.iter().map(idx).collect::<Res<Vec<_>>>()?;
+    let (ids, duplicates) = selected(cfg, repo, &inputs, &kept, r.readable.as_ref())?;
+    drop(inputs);
     if ids.is_empty() {
         drop_merged(cfg, repo, &r, None);
         return Ok(serde_json::json!({"key": r.key, "objects": 0, "bytes": 0}));
@@ -4296,13 +4299,47 @@ fn repack(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     // A finished flight built from the merged packs is never joined again (its key names them).
     flight::forget(repo);
     eprintln!(
-        "repack {repo}: {} packs into {} objects, {bytes} bytes, in {:?} ({filled}; {permit:?}; select {selected:?}, count {counted:?}, {stored}); {freed} cache bytes freed; {}",
+        "repack {repo}: {} packs into {} objects ({duplicates} kept beside a copy no read is given), {bytes} bytes, in {:?} ({filled}; {permit:?}; select {selected:?}, count {counted:?}, {stored}); {freed} cache bytes freed; {}",
         r.merge.len(),
         o.index.num_objects,
         t.elapsed(),
         flight::line()
     );
-    Ok(serde_json::json!({"key": r.key, "objects": o.index.num_objects, "bytes": bytes}))
+    let mut said = serde_json::json!({"key": r.key, "objects": o.index.num_objects, "bytes": bytes});
+    if duplicates > 0 {
+        said["duplicates"] = duplicates.into();
+    }
+    Ok(said)
+}
+
+/// The objects a merge writes, and how many of them a kept pack holds too: every object of `inputs`
+/// but those `kept` holds, unless `readable` says a read by id is given none of the kept copies. Left
+/// out, such an object would be refused to a read that was given it before the merge.
+///
+/// The reachable set is read only when some object needs it: a merge that shares nothing with a pack
+/// that can't vouch for itself (nearly every one) never fetches it.
+fn selected(cfg: &Cfg, repo: &str, inputs: &[gix_pack::index::File], kept: &[ranged::Pack], readable: Option<&readable::Readable>) -> Res<(HashSet<ObjectId>, usize)> {
+    let mut ids = HashSet::new();
+    let mut unsure = HashSet::new();
+    for e in inputs.iter().flat_map(|idx| idx.iter()) {
+        let mut holders = kept.iter().filter(|p| p.idx.lookup(e.oid).is_some()).peekable();
+        if holders.peek().is_none() {
+            ids.insert(e.oid);
+        } else if let Some(r) = readable
+            && !holders.any(|p| r.fresh.iter().any(|k| k == p.key()))
+        {
+            unsure.insert(e.oid);
+        }
+    }
+    if let Some(r) = readable
+        && !unsure.is_empty()
+    {
+        let judge = readable::Judge::of_packs(cfg, repo, kept, r)?;
+        unsure.retain(|id| !judge.holds(id));
+    }
+    let duplicates = unsure.len();
+    ids.extend(unsure);
+    Ok((ids, duplicates))
 }
 
 /// Write the pack of `counts`, store it in R2 under `key`, and put it in the cache, marked: a
@@ -6014,7 +6051,7 @@ mod drop_merged_tests {
         put(&cfg, r, &k("fresh"), "ffff"); // a push not yet in the pack list
         let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
         std::fs::File::options().write(true).open(marker(&cfg, r, &k("stray"))).unwrap().set_modified(hour_ago).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("m1"), k("m2"), k("same")], merge: vec![k("m1"), k("m2"), k("same")], key: k("out") };
+        let req = RepackReq { packs: vec![k("kept"), k("m1"), k("m2"), k("same")], merge: vec![k("m1"), k("m2"), k("same")], key: k("out"), readable: None };
         let freed = drop_merged(&cfg, r, &req, Some("dddd"));
         let pack = objects_dir(&cfg, r).join("pack");
         let has = |n: &str| pack.join(format!("pack-{n}.pack")).exists() && pack.join(format!("pack-{n}.idx")).exists();
@@ -6047,7 +6084,7 @@ mod drop_merged_tests {
         let readable = |n: &str| file(n, "pack").exists();
         let gone = |n: &str| !file(n, "pack").exists() && !file(n, "idx").exists() && !file(n, "idx.retired").exists();
         let receive = ensure_packs(&cfg, r, &[k("kept"), k("m1")]).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("m1")], merge: vec![k("m1")], key: k("out") };
+        let req = RepackReq { packs: vec![k("kept"), k("m1")], merge: vec![k("m1")], key: k("out"), readable: None };
         drop_merged(&cfg, r, &req, Some("dddd"));
         assert!(!marker(&cfg, r, &k("m1")).exists(), "the merged key's marker goes at once");
         assert!(!listed("bbbb"), "a request beginning now doesn't list the merged pack");
@@ -6059,7 +6096,7 @@ mod drop_merged_tests {
         // A pack fetched again before the older requests end (its marker back) stays.
         put(&cfg, r, &k("m2"), "cccc");
         let fetch = ensure_packs(&cfg, r, &[k("kept"), k("m2")]).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("m2")], merge: vec![k("m2")], key: k("out") };
+        let req = RepackReq { packs: vec![k("kept"), k("m2")], merge: vec![k("m2")], key: k("out"), readable: None };
         drop_merged(&cfg, r, &req, Some("dddd"));
         put(&cfg, r, &k("again"), "cccc");
         drop(later);
@@ -6212,7 +6249,7 @@ mod drop_merged_tests {
         put(&cfg, r, &k("same"), "aaaa");
         // With a request in progress (the retire waits on it), and without.
         let using = ensure_packs(&cfg, r, &[k("kept"), k("old"), k("same")]).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("old")], merge: vec![k("old")], key: k("out") };
+        let req = RepackReq { packs: vec![k("kept"), k("old")], merge: vec![k("old")], key: k("out"), readable: None };
         drop_merged(&cfg, r, &req, Some("bbbb"));
         assert!(file("aaaa", "idx").exists(), "still named: not hidden");
         drop(using);
@@ -6268,7 +6305,7 @@ mod drop_merged_tests {
         let m1 = put_real(&cfg, r, &k("m1"), "merged\n");
         let out = put_real(&cfg, r, &k("out"), "the repack's output\n");
         let receive = ensure_packs(&cfg, r, &[k("kept"), k("m1")]).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("m1")], merge: vec![k("m1")], key: k("out") };
+        let req = RepackReq { packs: vec![k("kept"), k("m1")], merge: vec![k("m1")], key: k("out"), readable: None };
         drop_merged(&cfg, r, &req, Some(&out));
         let idx = live_indexes(&cfg, r, &[k("kept"), k("m1")]).expect("the receive's listed packs, merged since it began");
         assert_eq!(idx.iter().map(|i| i.num_objects()).sum::<u32>(), 2);

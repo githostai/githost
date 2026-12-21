@@ -81,7 +81,12 @@ const stop = {
   body: { why: "It's pushing to the wrong branch" },
   status: 200,
   answer: {
-    stopped: { at: 0, by: "mona", why: "It's pushing to the wrong branch" },
+    stopped: {
+      at: 0,
+      by: "mona",
+      why: "It's pushing to the wrong branch",
+      top: null,
+    },
     session: null,
   },
   match: ["session"],
