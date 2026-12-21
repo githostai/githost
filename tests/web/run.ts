@@ -12910,6 +12910,9 @@ jobs:
         ],
         [`${R}/releases`, []],
         [`${R}/actions`, []],
+        // An owner's repositories, searched by someone with no account (#587).
+        [`${R}/search?type=code&q=plaza%20user:ada`, []],
+        [`${R}/search?type=commits&q=begins%20user:ada`, []],
       ];
       const out = browser();
       // What only a viewer has: the session's own links and the repository's people panels.

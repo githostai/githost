@@ -3330,6 +3330,32 @@ async function main() {
         // A private repository answers a stranger as a missing one does (404), as its pages do
         // (docs/api/code.md, "Signed out").
         eq(anon.status, 404, "anonymous, private");
+        // By its owner, it isn't there: no match, no name, and nothing said to be left unindexed. Its
+        // members find the word in it (above).
+        for (const [kind, words] of [
+          ["code", "zebra_unicorn"],
+          ["commits", '"search fixture"'],
+        ] as const)
+          for (const [who, auth] of [
+            ["outsider", bearer(olga)],
+            ["anonymous", null],
+          ] as const) {
+            const owned = await call<Search>(
+              "GET",
+              `/api/v3/search/${kind}?q=${encodeURIComponent(words + " org:acceptance")}`,
+              { auth },
+            );
+            eq(
+              [
+                owned.status,
+                owned.json.total_count,
+                owned.json.incomplete_results,
+              ],
+              [200, 0, false],
+              `${who}, ${kind} by org: ${owned.text}`,
+            );
+            expect(!owned.text.includes(S), `${who}: ${owned.text}`);
+          }
       },
     );
     await check(
@@ -3657,7 +3683,7 @@ async function main() {
       auth: bearer(rita),
       body: {
         title: `Crash in the ${iw} parser`,
-        body: `ping @${alice.name} zb${R}`,
+        body: `ping @${alice.name} zbody${R}`,
       },
     });
     await ok("POST", ia(`/issues/${i1.number}/labels`), {
@@ -3799,9 +3825,9 @@ async function main() {
         );
         // Each in: matches its own text alone: zb is a word of i1's description, zc of its comment.
         for (const [q, found] of [
-          [`zb${R} in:title`, []],
-          [`zb${R} in:body`, [i1.number]],
-          [`zb${R} in:comments`, []],
+          [`zbody${R} in:title`, []],
+          [`zbody${R} in:body`, [i1.number]],
+          [`zbody${R} in:comments`, []],
           [`zc${R} in:title`, []],
           [`zc${R} in:body`, []],
           [`zc${R} in:comments`, [i1.number]],
