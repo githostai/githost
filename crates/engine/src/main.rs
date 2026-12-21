@@ -454,6 +454,11 @@ fn respond_json<T: Serialize>(req: tiny_http::Request, status: u16, body: &T) {
 fn respond_api(req: tiny_http::Request, out: api::Out) {
     match out {
         api::Out::Json(status, v) => respond_json(req, status, &v),
+        api::Out::ReachChanged(changed) => {
+            let body = serde_json::json!({"type": "reach-changed", "error": changed.to_string()}).to_string();
+            let h = tiny_http::Header::from_bytes("content-type", "application/json").unwrap();
+            answer(req, tiny_http::Response::from_data(body).with_status_code(503).with_header(h).with_header(changed.header()));
+        }
         api::Out::Bytes(data, oid) => {
             let h = tiny_http::Header::from_bytes("x-githost-oid", oid).unwrap();
             answer(req, tiny_http::Response::from_data(data).with_header(h));
@@ -4217,6 +4222,11 @@ struct RepackReq {
     merge: Vec<String>,
     /// Key for the merged pack.
     key: String,
+    /// What a read by id is checked against, for a merge of packs that may vouch for what they hold
+    /// themselves (readable.rs): then only a copy a read may be given elsewhere is a duplicate to
+    /// leave out. Absent: every copy in a kept pack is.
+    #[serde(default)]
+    readable: Option<readable::Readable>,
 }
 
 /// The repack merge cap R_max in bytes: GITHOST_REPACK_MAX_BYTES, else 4 GiB, the gateway's
@@ -4228,9 +4238,12 @@ fn repack_max() -> u64 {
 }
 
 /// Geometric repack step: merge `merge` into one pack under `key`, holding each object once
-/// and none that a kept pack holds, so the live packs never overlap. Stored in R2 through the
-/// gateway (never in this response) and recorded in the cache. → `{key, objects, bytes}`
-/// (`objects: 0` when every object is already in a kept pack: nothing is stored).
+/// and none that a kept pack holds, so the live packs never overlap. But a kept pack's copy may be
+/// one no read by id is given (what the last scan found unreachable, a refused push's), when a merged
+/// pack listed since vouched for its own: that one stays (`selected`), and is counted in
+/// `duplicates`, there only above 0. Stored in R2 through the gateway (never in this response) and
+/// recorded in the cache. → `{key, objects, bytes, duplicates?}` (`objects: 0` when every object is
+/// already in a kept pack: nothing is stored).
 fn repack(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     use gix_pack::data::output::count::objects::ObjectExpansion::AsIs;
     let r: RepackReq = serde_json::from_slice(body)?;
@@ -4268,14 +4281,9 @@ fn repack(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
         merging += u64::from(idx(k)?.num_objects());
     }
     let permit = flight::builds().admit_merge(merged, merging)?;
-    let mut ids = HashSet::new();
-    for k in &r.merge {
-        for e in idx(k)?.iter() {
-            if !kept.iter().any(|p| p.idx.lookup(e.oid).is_some()) {
-                ids.insert(e.oid);
-            }
-        }
-    }
+    let inputs = r.merge.iter().map(idx).collect::<Res<Vec<_>>>()?;
+    let (ids, duplicates) = selected(cfg, repo, &inputs, &kept, r.readable.as_ref())?;
+    drop(inputs);
     if ids.is_empty() {
         drop_merged(cfg, repo, &r, None);
         return Ok(serde_json::json!({"key": r.key, "objects": 0, "bytes": 0}));
@@ -4291,13 +4299,48 @@ fn repack(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     // A finished flight built from the merged packs is never joined again (its key names them).
     flight::forget(repo);
     eprintln!(
-        "repack {repo}: {} packs into {} objects, {bytes} bytes, in {:?} ({filled}; {permit:?}; select {selected:?}, count {counted:?}, {stored}); {freed} cache bytes freed; {}",
+        "repack {repo}: {} packs into {} objects ({duplicates} kept beside a copy no read is given), {bytes} bytes, in {:?} ({filled}; {permit:?}; select {selected:?}, count {counted:?}, {stored}); {freed} cache bytes freed; {}",
         r.merge.len(),
         o.index.num_objects,
         t.elapsed(),
         flight::line()
     );
-    Ok(serde_json::json!({"key": r.key, "objects": o.index.num_objects, "bytes": bytes}))
+    let mut said = serde_json::json!({"key": r.key, "objects": o.index.num_objects, "bytes": bytes});
+    if duplicates > 0 {
+        said["duplicates"] = duplicates.into();
+    }
+    Ok(said)
+}
+
+/// The objects a merge writes, and how many of them a kept pack holds too: every object of `inputs`
+/// but those `kept` holds, unless `readable` says a read by id is given none of the kept copies. Left
+/// out, such an object would be refused to a read that was given it before the merge.
+///
+/// The reachable set is read only when some object needs it: a merge that shares nothing with a pack
+/// that can't vouch for itself (nearly every one) never fetches it.
+fn selected(cfg: &Cfg, repo: &str, inputs: &[gix_pack::index::File], kept: &[ranged::Pack], readable: Option<&readable::Readable>) -> Res<(HashSet<ObjectId>, usize)> {
+    let mut ids = HashSet::new();
+    let mut unsure = HashSet::new();
+    for e in inputs.iter().flat_map(|idx| idx.iter()) {
+        let mut holders = kept.iter().filter(|p| p.idx.lookup(e.oid).is_some()).peekable();
+        if holders.peek().is_none() {
+            ids.insert(e.oid);
+        } else if let Some(r) = readable
+            && !holders.any(|p| r.fresh.iter().any(|k| k == p.key()))
+        {
+            unsure.insert(e.oid);
+        }
+    }
+    if let Some(r) = readable
+        && !unsure.is_empty()
+    {
+        let judge = readable::Judge::of_packs(cfg, repo, kept, r)?;
+        // A set that isn't what its scan stored vouches for nothing: what only it could say stays.
+        unsure.retain(|id| !judge.holds(id).unwrap_or(false));
+    }
+    let duplicates = unsure.len();
+    ids.extend(unsure);
+    Ok((ids, duplicates))
 }
 
 /// Write the pack of `counts`, store it in R2 under `key`, and put it in the cache, marked: a
@@ -4604,8 +4647,15 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
     if let Some(id) = wants.iter().find(|id| !db.exists(id)) {
         return refuse(req, &format!("upload-pack: not our ref {id}"));
     }
-    if let Some(id) = judge.and_then(|(j, ids)| j.refused(ids)) {
-        return refuse(req, &format!("upload-pack: not our ref {id}"));
+    match judge.map_or(Ok(None), |(j, ids)| j.refused(ids)) {
+        Ok(None) => {}
+        Ok(Some(id)) => return refuse(req, &format!("upload-pack: not our ref {id}")),
+        Err(changed) => {
+            let ctype = tiny_http::Header::from_bytes("content-type", "application/x-git-upload-pack-result").unwrap();
+            let line = githost_wire::pkt(format!("ERR {changed}\n").as_bytes());
+            answer(req, tiny_http::Response::from_data(line).with_header(ctype).with_header(changed.header()));
+            return None;
+        }
     }
     let spec = FetchSpec {
         wants,
@@ -5623,10 +5673,10 @@ mod drop_merged_tests {
         put_real(&cfg, "r", "r/first.pack", "as read\n");
         let view = View::of(&cfg, "r", &["r/first.pack".into()]).unwrap();
         put_real(&cfg, "r", "r/later.pack", "pushed since\n");
-        let readable = readable::Readable { reach: None, fresh: vec!["r/first.pack".into(), "r/later.pack".into()], ids: Vec::new() };
+        let readable = readable::Readable { reach: None, reach_sha256: None, fresh: vec!["r/first.pack".into(), "r/later.pack".into()], ids: Vec::new() };
         let judge = readable::Judge::of(&cfg, "r", &view, &readable).unwrap();
-        assert!(judge.holds(&id("as read\n")));
-        assert!(!judge.holds(&id("pushed since\n")));
+        assert!(judge.holds(&id("as read\n")).unwrap());
+        assert!(!judge.holds(&id("pushed since\n")).unwrap());
         drop(view);
         std::fs::remove_dir_all(data).ok();
     }
@@ -5643,70 +5693,133 @@ mod drop_merged_tests {
         let view = View::of(&cfg, "r", &["r/saved.pack".into()]).unwrap();
         // As `unmark` leaves it between its two steps.
         std::fs::remove_file(marker(&cfg, "r", "r/saved.pack")).unwrap();
-        let readable = readable::Readable { reach: None, fresh: vec!["r/saved.pack".into()], ids: Vec::new() };
+        let readable = readable::Readable { fresh: vec!["r/saved.pack".into()], ..readable::Readable::default() };
         let judge = readable::Judge::of(&cfg, "r", &view, &readable).unwrap();
-        assert!(judge.holds(&page));
+        assert!(judge.holds(&page).unwrap());
         drop(view);
         std::fs::remove_dir_all(data).ok();
+    }
+
+    /// A wiki in one listed pack, `r/all.pack`, that nothing vouches for: Home.md saved twice on main
+    /// beside another page, then once more on a branch nobody may read.
+    struct Wiki {
+        cfg: Cfg,
+        /// Home.md at main's tip.
+        home: serde_json::Value,
+        /// Home.md as first saved, and as main has it.
+        base: String,
+        theirs: String,
+        /// The other page as first saved.
+        other: String,
+        /// Home.md on the hidden branch.
+        hidden: String,
+    }
+
+    impl Wiki {
+        fn made(name: &str, gateway: String) -> Wiki {
+            let data = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+            let cfg = Cfg { data: data.clone(), gateway, inbound: String::new(), egress: String::new(), grants: Arc::default(), fill: Arc::default(), wait: crate::flight::WAIT_CAP };
+            let src = data.join("src");
+            std::fs::create_dir_all(&src).unwrap();
+            let git = |args: &[&str]| {
+                let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+                let out = std::process::Command::new("git").arg("-C").arg(&src).args(who).args(args).output().unwrap();
+                assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+                String::from_utf8(out.stdout).unwrap().trim().to_owned()
+            };
+            let save = |files: &[(&str, &str)], message: &str| {
+                for (f, text) in files {
+                    std::fs::write(src.join(f), text).unwrap();
+                }
+                git(&["add", "-A"]);
+                git(&["commit", "-qm", message]);
+                git(&["rev-parse", "HEAD"])
+            };
+            git(&["init", "-q", "-b", "main"]);
+            save(&[("Home.md", "one\ntwo\nthree\n"), ("Other.md", "another page\n")], "first");
+            let base = git(&["rev-parse", "HEAD:Home.md"]);
+            let tip = save(&[("Home.md", "ONE\ntwo\nthree\n"), ("Other.md", "another page, changed\n")], "second");
+            let theirs = git(&["rev-parse", "HEAD:Home.md"]);
+            let other = git(&["rev-parse", "HEAD~1:Other.md"]);
+            git(&["checkout", "-q", "-b", "hidden"]);
+            save(&[("Home.md", "what nobody may read\n")], "hidden");
+            let hidden = git(&["rev-parse", "HEAD:Home.md"]);
+            git(&["repack", "-adq"]);
+            let from = src.join(".git/objects/pack");
+            let name = std::fs::read_dir(&from).unwrap().flatten().find_map(|e| e.file_name().to_str()?.strip_prefix("pack-")?.strip_suffix(".idx").map(str::to_owned)).unwrap();
+            let to = objects_dir(&cfg, "r").join("pack");
+            std::fs::create_dir_all(&to).unwrap();
+            for e in ["pack", "idx"] {
+                std::fs::copy(from.join(format!("pack-{name}.{e}")), to.join(format!("pack-{name}.{e}"))).unwrap();
+            }
+            let m = marker(&cfg, "r", "r/all.pack");
+            std::fs::create_dir_all(m.parent().unwrap()).unwrap();
+            write_marker(&cfg, "r", &m, &name).unwrap();
+            Wiki { cfg, home: serde_json::json!({"commit": tip, "path": "Home.md"}), base, theirs, other, hidden }
+        }
+
+        /// A save's merge from `base`, judged by the set `reach` names, a key and its hash.
+        fn save(&self, base: &str, at: &serde_json::Value, reach: Option<(&str, &str)>) -> api::Out {
+            let ours = code::base64(b"one\ntwo\nTHREE\n");
+            let readable = serde_json::json!({"reach": reach.map(|r| r.0), "reachSha256": reach.map(|r| r.1), "fresh": [], "ids": [base]});
+            let body = serde_json::json!({"repo": "r", "packs": ["r/all.pack"], "base": base, "theirs": self.theirs, "ours": ours, "at": at, "readable": readable});
+            code::handle(&self.cfg, "merge3", &serde_json::to_vec(&body).unwrap(), None)
+        }
+    }
+
+    impl Drop for Wiki {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.cfg.data).ok();
+        }
+    }
+
+    fn json_of(out: api::Out) -> (u16, serde_json::Value) {
+        match out {
+            api::Out::Json(status, v) => (status, v),
+            _ => panic!("not a JSON answer"),
+        }
+    }
+
+    /// Both saves' changes, merged.
+    fn assert_merged(out: api::Out) {
+        let (status, v) = json_of(out);
+        assert_eq!((status, &v["merged"]), (200, &serde_json::json!(code::base64(b"ONE\ntwo\nTHREE\n"))), "{v}");
     }
 
     /// A save's base is merged when it's the page's own text in its branch's history, though nothing
     /// vouches for the pack that holds it; another file's text, and what only a hidden branch had, aren't.
     #[test]
     fn a_save_reads_its_pages_own_history_and_nothing_else_unvouched_for() {
-        let data = std::env::temp_dir().join(format!("page-history-{}", std::process::id()));
-        let cfg = Cfg { data: data.clone(), gateway: String::new(), inbound: String::new(), egress: String::new(), grants: Arc::default(), fill: Arc::default(), wait: crate::flight::WAIT_CAP };
-        let src = data.join("src");
-        std::fs::create_dir_all(&src).unwrap();
-        let git = |args: &[&str]| {
-            let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-            let out = std::process::Command::new("git").arg("-C").arg(&src).args(who).args(args).output().unwrap();
-            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        let w = Wiki::made("page-history", String::new());
+        assert_merged(w.save(&w.base, &w.home, None));
+        assert_eq!(json_of(w.save(&w.base, &serde_json::Value::Null, None)).0, 404, "no page said");
+        assert_eq!(json_of(w.save(&w.other, &w.home, None)).0, 404, "another page's text");
+        assert_eq!(json_of(w.save(&w.hidden, &w.home, None)).0, 404, "a branch this one doesn't reach");
+    }
+
+    /// While the reachable set isn't what its scan stored, a save it would judge hears to try again,
+    /// its page's own history or not. Judged by the next scan's set, each is answered: one the set
+    /// holds, one only its page's history has, and one neither does.
+    #[test]
+    fn a_save_waits_while_the_set_differs_and_goes_through_by_the_next_one() {
+        use sha2::Digest;
+        let hash = |set: &[u8]| checked::hex(&sha2::Sha256::digest(set));
+        let set = |id: &str| gix::ObjectId::from_hex(id.as_bytes()).unwrap().as_bytes().to_vec();
+        // The next scan's set holds the other page's text and nothing else.
+        let next = {
+            let w = Wiki::made("page-set-ids", String::new());
+            set(&w.other)
         };
-        let save = |files: &[(&str, &str)], message: &str| {
-            for (f, text) in files {
-                std::fs::write(src.join(f), text).unwrap();
-            }
-            git(&["add", "-A"]);
-            git(&["commit", "-qm", message]);
-            git(&["rev-parse", "HEAD"])
-        };
-        git(&["init", "-q", "-b", "main"]);
-        save(&[("Home.md", "one\ntwo\nthree\n"), ("Other.md", "another page\n")], "first");
-        let base = git(&["rev-parse", "HEAD:Home.md"]);
-        let tip = save(&[("Home.md", "ONE\ntwo\nthree\n"), ("Other.md", "another page, changed\n")], "second");
-        let theirs = git(&["rev-parse", "HEAD:Home.md"]);
-        let other = git(&["rev-parse", "HEAD~1:Other.md"]);
-        git(&["checkout", "-q", "-b", "hidden"]);
-        save(&[("Home.md", "what nobody may read\n")], "hidden");
-        let hidden = git(&["rev-parse", "HEAD:Home.md"]);
-        git(&["repack", "-adq"]);
-        let from = src.join(".git/objects/pack");
-        let name = std::fs::read_dir(&from).unwrap().flatten().find_map(|e| e.file_name().to_str()?.strip_prefix("pack-")?.strip_suffix(".idx").map(str::to_owned)).unwrap();
-        let to = objects_dir(&cfg, "r").join("pack");
-        std::fs::create_dir_all(&to).unwrap();
-        for e in ["pack", "idx"] {
-            std::fs::copy(from.join(format!("pack-{name}.{e}")), to.join(format!("pack-{name}.{e}"))).unwrap();
+        let (url, _) = readable::tests::serving(vec![Some(vec![7; 20]), Some(vec![7; 20]), Some(next.clone())]);
+        let w = Wiki::made("page-set", url);
+        let stored = hash(&next);
+        for base in [&w.base, &w.other, &w.hidden] {
+            assert!(matches!(w.save(base, &w.home, Some(("r/1-s.reach", &stored))), api::Out::ReachChanged(_)), "{base}");
         }
-        let m = marker(&cfg, "r", "r/all.pack");
-        std::fs::create_dir_all(m.parent().unwrap()).unwrap();
-        write_marker(&cfg, "r", &m, &name).unwrap();
-        let ask = |base: &str, at: serde_json::Value| {
-            let ours = code::base64(b"one\ntwo\nTHREE\n");
-            let body = serde_json::json!({"repo": "r", "packs": ["r/all.pack"], "base": base, "theirs": theirs, "ours": ours, "at": at, "readable": {"reach": null, "fresh": [], "ids": [base]}});
-            match code::handle(&cfg, "merge3", &serde_json::to_vec(&body).unwrap(), None) {
-                api::Out::Json(status, v) => (status, v),
-                _ => panic!("merge3 answers JSON"),
-            }
-        };
-        let home = serde_json::json!({"commit": tip, "path": "Home.md"});
-        let (status, v) = ask(&base, home.clone());
-        assert_eq!((status, &v["merged"]), (200, &serde_json::json!(code::base64(b"ONE\ntwo\nTHREE\n"))), "{v}");
-        assert_eq!(ask(&base, serde_json::Value::Null).0, 404, "no page said");
-        assert_eq!(ask(&other, home.clone()).0, 404, "another page's text");
-        assert_eq!(ask(&hidden, home).0, 404, "a branch this one doesn't reach");
-        std::fs::remove_dir_all(data).ok();
+        let after = Some(("r/2-s.reach", stored.as_str()));
+        assert_merged(w.save(&w.base, &w.home, after));
+        assert_eq!(json_of(w.save(&w.other, &w.home, after)).0, 200, "the set holds it");
+        assert_eq!(json_of(w.save(&w.hidden, &w.home, after)).0, 404, "neither the set nor the history has it");
     }
 
     /// A fork pull's head fetched from its base, with the fork's packs lent for the call: what the
@@ -5725,7 +5838,7 @@ mod drop_merged_tests {
         let (head, other) = (id("the pull's head\n"), id("another fork branch\n"));
         let keys: Vec<String> = ["r/own.pack", "r/lent-head.pack", "r/lent-other.pack"].map(String::from).to_vec();
         // As the Repo DO grants it: the base's packs fresh, the lent ones in the view alone.
-        let readable = readable::Readable { reach: None, fresh: vec!["r/own.pack".into()], ids: Vec::new() };
+        let readable = readable::Readable { reach: None, reach_sha256: None, fresh: vec!["r/own.pack".into()], ids: Vec::new() };
         let fetch = |wants: &[ObjectId], ids: Vec<String>| {
             let body = wants.iter().map(|w| format!("0032want {w}\n")).collect::<String>() + "00000009done\n";
             let (cfg, keys, readable) = (cfg.clone(), keys.clone(), readable.clone());
@@ -5939,7 +6052,7 @@ mod drop_merged_tests {
         put(&cfg, r, &k("fresh"), "ffff"); // a push not yet in the pack list
         let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
         std::fs::File::options().write(true).open(marker(&cfg, r, &k("stray"))).unwrap().set_modified(hour_ago).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("m1"), k("m2"), k("same")], merge: vec![k("m1"), k("m2"), k("same")], key: k("out") };
+        let req = RepackReq { packs: vec![k("kept"), k("m1"), k("m2"), k("same")], merge: vec![k("m1"), k("m2"), k("same")], key: k("out"), readable: None };
         let freed = drop_merged(&cfg, r, &req, Some("dddd"));
         let pack = objects_dir(&cfg, r).join("pack");
         let has = |n: &str| pack.join(format!("pack-{n}.pack")).exists() && pack.join(format!("pack-{n}.idx")).exists();
@@ -5972,7 +6085,7 @@ mod drop_merged_tests {
         let readable = |n: &str| file(n, "pack").exists();
         let gone = |n: &str| !file(n, "pack").exists() && !file(n, "idx").exists() && !file(n, "idx.retired").exists();
         let receive = ensure_packs(&cfg, r, &[k("kept"), k("m1")]).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("m1")], merge: vec![k("m1")], key: k("out") };
+        let req = RepackReq { packs: vec![k("kept"), k("m1")], merge: vec![k("m1")], key: k("out"), readable: None };
         drop_merged(&cfg, r, &req, Some("dddd"));
         assert!(!marker(&cfg, r, &k("m1")).exists(), "the merged key's marker goes at once");
         assert!(!listed("bbbb"), "a request beginning now doesn't list the merged pack");
@@ -5984,7 +6097,7 @@ mod drop_merged_tests {
         // A pack fetched again before the older requests end (its marker back) stays.
         put(&cfg, r, &k("m2"), "cccc");
         let fetch = ensure_packs(&cfg, r, &[k("kept"), k("m2")]).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("m2")], merge: vec![k("m2")], key: k("out") };
+        let req = RepackReq { packs: vec![k("kept"), k("m2")], merge: vec![k("m2")], key: k("out"), readable: None };
         drop_merged(&cfg, r, &req, Some("dddd"));
         put(&cfg, r, &k("again"), "cccc");
         drop(later);
@@ -6137,7 +6250,7 @@ mod drop_merged_tests {
         put(&cfg, r, &k("same"), "aaaa");
         // With a request in progress (the retire waits on it), and without.
         let using = ensure_packs(&cfg, r, &[k("kept"), k("old"), k("same")]).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("old")], merge: vec![k("old")], key: k("out") };
+        let req = RepackReq { packs: vec![k("kept"), k("old")], merge: vec![k("old")], key: k("out"), readable: None };
         drop_merged(&cfg, r, &req, Some("bbbb"));
         assert!(file("aaaa", "idx").exists(), "still named: not hidden");
         drop(using);
@@ -6193,7 +6306,7 @@ mod drop_merged_tests {
         let m1 = put_real(&cfg, r, &k("m1"), "merged\n");
         let out = put_real(&cfg, r, &k("out"), "the repack's output\n");
         let receive = ensure_packs(&cfg, r, &[k("kept"), k("m1")]).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("m1")], merge: vec![k("m1")], key: k("out") };
+        let req = RepackReq { packs: vec![k("kept"), k("m1")], merge: vec![k("m1")], key: k("out"), readable: None };
         drop_merged(&cfg, r, &req, Some(&out));
         let idx = live_indexes(&cfg, r, &[k("kept"), k("m1")]).expect("the receive's listed packs, merged since it began");
         assert_eq!(idx.iter().map(|i| i.num_objects()).sum::<u32>(), 2);

@@ -150,13 +150,13 @@ interface GoalTurn {
   } | null;
 }
 
-/** POST /goal/rest: it rests, its goal unmet. */
+/** POST /goal/rest: it rests, its goal unmet, or with none. */
 interface GoalRestBody extends Pick<
   Session.Rest,
   "as" | "on" | "what" | "personOnly" | "wakeAt" | "lookAt"
 > {
-  /** The goal's version it rested on. */
-  readonly version: number;
+  /** The goal's version it rested on; null with no goal, when `as` is waiting. */
+  readonly version: number | null;
 }
 
 /** GET /goal. */

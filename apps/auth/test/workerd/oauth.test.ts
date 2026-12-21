@@ -13,6 +13,9 @@ import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as ConnectorActor from "../../src/connector/connector-actor.ts";
 import { PRUNE_GRANTS } from "../../src/connector/connector-ops.ts";
 import { NOBODY } from "@githost/lib/audit";
+import type * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
+import * as ConnectorSql from "../../src/connector/connector-sql.ts";
 import { endAccount } from "../../src/account/account-ops.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
 import { s256 } from "../../src/connector/connector-ops.ts";
@@ -232,6 +235,152 @@ async function openedAtRepo(seal: string) {
     { keys, self: "repo" },
   );
 }
+
+/** The person's own audit entries for connected apps, oldest first, and how many copies wait to go. */
+async function appEntries(): Promise<{
+  entries: readonly Audit.Entry[];
+  waiting: number;
+}> {
+  return await runInDurableObject(stubOf("person"), (_instance, state) => ({
+    entries: AuditSql.selectAfter(state.storage.sql, 0, 100)
+      .map((r) => r.entry)
+      .filter((e) => e.what === "app"),
+    waiting: state.storage.sql
+      .exec<{ n: number }>("SELECT count(*) AS n FROM audit_out")
+      .one().n,
+  }));
+}
+
+/** End the person's one connection from Settings. */
+async function endFromSettings(): Promise<void> {
+  const listed = await send(
+    asPerson("GET", "/service/connections", "connections", null),
+  );
+  const connections = field(listed.body, "connections");
+  const id = String(
+    field(Array.isArray(connections) ? connections[0] : undefined, "id"),
+  );
+  const ended = await send({
+    ...asPerson(
+      "DELETE",
+      "/service/connections/" + encodeURIComponent(id),
+      "connections",
+      null,
+    ),
+    route: "/service/connections/:id",
+  });
+  expect(ended.status).toBe(204);
+}
+
+describe("a connected app in its person's audit log", () => {
+  beforeEach(async () => {
+    await makeWorld(SERVICE_FIXTURES.connections);
+  });
+
+  it("says who connected it and what it may reach, and who ended it", async () => {
+    await exchangeCode(await approvedCode());
+    await endFromSettings();
+    const { entries, waiting } = await appEntries();
+    const [made, ended] = entries;
+    expect(entries).toHaveLength(2);
+    const account = { kind: "account", id: ACCOUNTS.person };
+    expect(made).toMatchObject({
+      who: account,
+      on: account,
+      by: { kind: "user", id: ACCOUNTS.person },
+      from: null,
+      before: null,
+      after: {
+        client: CLIENT_ID,
+        scope: "mcp offline_access",
+        resource: RESOURCE,
+      },
+    });
+    expect(ended).toMatchObject({
+      by: { kind: "user", id: ACCOUNTS.person },
+      from: null,
+      before: made?.after,
+      after: null,
+    });
+    // Its own name for itself is free text, so the entry leaves it out.
+    expect(Object.keys(made?.after ?? {}).sort()).toEqual([
+      "acts",
+      "app",
+      "client",
+      "endsAt",
+      "resource",
+      "scope",
+    ]);
+    expect(waiting).toBeGreaterThan(0);
+  });
+
+  it("says when the app gave it back, or its code or refresh token came twice", async () => {
+    const why = async (): Promise<unknown> => {
+      const last = (await appEntries()).entries.at(-1);
+      expect(last?.after).toBeNull();
+      expect(last?.by).toBeNull();
+      return last?.from?.why;
+    };
+    const given = await exchangeCode(await approvedCode());
+    await revokeCall({ token: String(field(given.body, "access_token")) });
+    expect(await why()).toBe("app-gave-back");
+
+    const code = await approvedCode();
+    await exchangeCode(code);
+    await exchangeCode(code);
+    expect(await why()).toBe("credential-reused");
+
+    const pair = await exchangeCode(await approvedCode());
+    for (let i = 0; i < 3; i++)
+      await tokenCall({
+        grant_type: "refresh_token",
+        refresh_token: String(field(pair.body, "refresh_token")),
+      });
+    expect(await why()).toBe("credential-reused");
+    // Three connected and three ended: the retry that was allowed wrote nothing.
+    expect((await appEntries()).entries).toHaveLength(6);
+  });
+
+  it("refuses a connection made with nobody said to have made it", async () => {
+    await exchangeCode(await approvedCode());
+    await runInDurableObject(stubOf("person"), (_instance, state) => {
+      const { sql } = state.storage;
+      expect(() => sql.exec("UPDATE ConnectorGrant SET revokedAt = 1")).toThrow(
+        /NOT NULL/,
+      );
+      expect(() =>
+        sql.exec(
+          "INSERT INTO ConnectorGrant SELECT 'x', clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, NULL, acts FROM ConnectorGrant",
+        ),
+      ).toThrow(/NOT NULL/);
+    });
+  });
+
+  it("starts with the apps connected before it was recorded, and not one that ran out", async () => {
+    await exchangeCode(await approvedCode());
+    await runInDurableObject(stubOf("person"), (_instance, state) => {
+      const { storage } = state;
+      storage.sql.exec("DROP TRIGGER audit_app_ai");
+      storage.sql.exec(
+        "INSERT INTO ConnectorGrant SELECT 'over', clientId, clientName, redirectUri, resource, scope, 1, 2, 1, NULL, acts FROM ConnectorGrant",
+      );
+      const start = ConnectorSql.migrations.find(
+        (m) => m.name === "audit-start",
+      );
+      if (start === undefined || !("run" in start)) throw new Error("no start");
+      start.run(storage);
+    });
+    const { entries } = await appEntries();
+    const [made, started] = entries;
+    expect(entries).toHaveLength(2);
+    expect(started).toMatchObject({
+      by: null,
+      from: { act: null, why: "already-there" },
+      before: null,
+      after: made?.after,
+    });
+  });
+});
 
 describe("connecting an OAuth client to mcp", () => {
   beforeEach(async () => {
@@ -665,6 +814,7 @@ async function oldConnections(
       .toArray();
     for (const { id } of standing)
       for (let i = 0; i < history; i++) token(id, i);
+    sql.exec("INSERT INTO audit_act (id, head, homes) VALUES (1, '{}', '[]')");
     for (let g = 0; g < grants; g++) {
       const id = "old-" + String(g);
       sql.exec(
@@ -680,6 +830,7 @@ async function oldConnections(
       );
       for (let i = 0; i < tokens; i++) token(id, i);
     }
+    sql.exec("DELETE FROM audit_act");
   });
 }
 
@@ -886,6 +1037,9 @@ describe("removing the connections that no longer stand", () => {
     await runInDurableObject(stubOf("person"), (_instance, state) => {
       const { sql } = state.storage;
       const now = Date.now();
+      sql.exec(
+        "INSERT INTO audit_act (id, head, homes) VALUES (1, '{}', '[]')",
+      );
       // One idle 31 days, one past its end; neither was ever revoked.
       for (const [id, endsAt, lastUsedAt] of [
         ["idle", now + 86_400_000, now - 31 * 86_400_000],
@@ -909,6 +1063,7 @@ describe("removing the connections that no longer stand", () => {
           now - 40 * 86_400_000,
         );
       }
+      sql.exec("DELETE FROM audit_act");
     });
     expect((await exchangeCode(await approvedCode())).status).toBe(200);
     expect(await pruneWaits()).toBe(true);

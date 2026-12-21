@@ -892,3 +892,62 @@ pub fn now() -> i64 {
         .unwrap()
         .as_secs() as i64
 }
+
+/// Every process's command line on this computer, from now until `seen`, looked at again and again: what any
+/// account here could read.
+#[cfg(unix)]
+#[allow(dead_code)]
+pub struct CommandLines {
+    seen: Arc<Mutex<std::collections::BTreeSet<String>>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[cfg(unix)]
+#[allow(dead_code)]
+impl CommandLines {
+    pub fn watch() -> Self {
+        let me = Self {
+            seen: Arc::default(),
+            stop: Arc::default(),
+        };
+        let (seen, stop) = (me.seen.clone(), me.stop.clone());
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let now = command_lines();
+                seen.lock().unwrap().extend(now);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
+        me
+    }
+
+    pub fn seen(&self) -> Vec<String> {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.seen.lock().unwrap().iter().cloned().collect()
+    }
+}
+
+#[cfg(unix)]
+#[allow(dead_code)]
+fn command_lines() -> Vec<String> {
+    if cfg!(target_os = "linux") {
+        return std::fs::read_dir("/proc")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|d| std::fs::read(d.path().join("cmdline")).ok())
+            .filter(|c| !c.is_empty())
+            .map(|c| String::from_utf8_lossy(&c).replace('\0', " "))
+            .collect();
+    }
+    let out = std::process::Command::new("ps")
+        .args(["-axwwo", "args="])
+        .output();
+    out.map(|o| {
+        String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect()
+    })
+    .unwrap_or_default()
+}

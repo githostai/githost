@@ -679,6 +679,18 @@ function settleOf(body: Json): Usage.SettleBody {
   };
 }
 
+function imagesOf(body: Json): Usage.ImagesBody {
+  if (!isInt(body.repoId) || !isInt(body.bytes))
+    return contract("images takes {repoId, bytes, reservationId?}");
+  if (body.reservationId !== undefined && !isStr(body.reservationId))
+    return contract("reservationId must be a string");
+  return {
+    repoId: body.repoId,
+    bytes: body.bytes,
+    reservationId: body.reservationId,
+  };
+}
+
 function ciChargeOf(body: Json): Usage.CiChargeBody {
   if (!isStr(body.chargeKey) || !isStr(body.period) || !isInt(body.seconds))
     return contract("charge takes {chargeKey, period, seconds}");
@@ -1371,6 +1383,14 @@ class TenantDomain extends DurableObject<Env> {
             intParam(url, "after", 0),
           ),
         );
+      case "GET /reach/keys-by/:accountId":
+        return json(
+          await ReachKeysOps.keysBy(
+            access,
+            param(params, "accountId"),
+            url.searchParams.get("after"),
+          ),
+        );
       case "GET /reach/agent-keys/:accountId":
         return json(
           ReachKeysOps.agentKeys(context, param(params, "accountId")),
@@ -2054,6 +2074,11 @@ class TenantDomain extends DurableObject<Env> {
           ),
         );
       }
+      case "GET /views/held":
+        return TenantAuth.removedId(access) === context.entity.tenantId &&
+          context.entity.kind === "User"
+          ? json(ViewsOps.held(context, Date.now()))
+          : notFound();
       case "GET /views/sources":
         return json(
           ViewsOps.sources(context, TenantAuth.principalOf(access).id),
@@ -2530,6 +2555,14 @@ class TenantDomain extends DurableObject<Env> {
         // A crossing of 80% or 100% of the plan's storage is queued with the change that made it.
         storage.transactionSync(() => {
           UsageActor.enqueueCrossing(sql, UsageOps.settle(sql, body, now), now);
+        });
+        return noContent();
+      }
+      case "POST /usage/images": {
+        const body = imagesOf(await readObject(request));
+        // Its crossing is queued with it, as a settle's is.
+        storage.transactionSync(() => {
+          UsageActor.enqueueCrossing(sql, UsageOps.countImages(sql, body), now);
         });
         return noContent();
       }

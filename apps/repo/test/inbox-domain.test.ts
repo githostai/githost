@@ -1569,6 +1569,7 @@ describe("the Inbox's edge", () => {
     const sent = (await ok(bot, "POST", "/messages", as("agent"), {
       text: "Rebased on main.\nReady for you.",
       repoId: null,
+      asks: true,
     })) as Inbox.MessageAnswer;
     const waiting = async (): Promise<number> =>
       runInDurableObject(
@@ -1599,7 +1600,9 @@ describe("the Inbox's edge", () => {
     };
     expect(
       fake.recorded.find((r) => r.homeId === A.person)?.body.messages,
-    ).toMatchObject([{ ...base, accountId: A.agent, direction: "sent" }]);
+    ).toMatchObject([
+      { ...base, accountId: A.agent, direction: "sent", asks: true },
+    ]);
     expect(
       fake.recorded.find((r) => r.homeId === A.org)?.body.messages,
     ).toMatchObject([
@@ -5124,6 +5127,34 @@ describe("the agents' channel and the wake", () => {
     await deliver(name, delivery(1, { event: "m1" }));
     await settle(name, 35_000);
     expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(1);
+  });
+
+  it("wakes one started again after a stop for what came meanwhile, though every try had failed (#428)", async () => {
+    const name = await fresh("agent");
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-1",
+      at: 0,
+    });
+    await deliver(name, delivery(1, { event: "s1" }));
+    // Stopped, it hears none of its wakes, until no more are tried.
+    for (let i = 0; i < 80; i++) await settle(name, 60_000);
+    const before = fake.wakes.filter((m) => m.kind === "wake").length;
+    expect(before).toBe(6);
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-1",
+      at: 0,
+    });
+    await settle(name, 35_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(before);
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-1",
+      at: 0,
+      again: true,
+    });
+    await settle(name, 35_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(
+      before + 1,
+    );
   });
 
   it("wakes at once one that listened, then slept with something new waiting", async () => {

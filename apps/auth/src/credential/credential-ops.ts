@@ -878,29 +878,16 @@ async function openPersonBrowser(
     !Credential.isLive(opener, now)
   )
     return undefined;
-  const { opened, tokenId } = await openSessionRow(context, opener, now, {
-    by: { kind: "user", id: accountId, owner: null, chain: [] },
-    through: { kind: "token", id: opener.tokenId, session: null },
-    login: entity.login,
-  });
-  AuditActs.act(
+  const opened = await openSession(
     context,
+    opener,
+    now,
     {
-      actor: {
-        by: { kind: "user", id: accountId, owner: null, chain: [] },
-        through: { kind: "token", id: opener.tokenId, session: null },
-        login: entity.login,
-      },
-      now,
+      by: { kind: "user", id: accountId, owner: null, chain: [] },
+      through: { kind: "token", id: opener.tokenId, session: null },
+      login: entity.login,
     },
-    () =>
-      AuditSql.entry(context.sql, {
-        what: "sign-in",
-        who: null,
-        on: { kind: "account", id: accountId },
-        before: null,
-        after: { token: opener.tokenId, link: "used", session: tokenId },
-      }),
+    true,
   );
   return {
     token: opened.session,
@@ -1660,6 +1647,8 @@ interface CredentialMint
    * moves it past the row's createdAt; before then, the new value hasn't been used. Undefined: never used.
    */
   readonly lastUsedAt?: number | null | undefined;
+  /** A session's: it was opened by following a link its opener made. */
+  readonly link?: boolean | undefined;
   /** The act this token is part of (a rotation's, which ends the old one too). Undefined: its own. */
   readonly act?: string | undefined;
 }
@@ -1743,12 +1732,14 @@ function store(
           "or ask a site administrator to raise the limit",
       });
   }
-  // A personal token's making is in the account's audit log, by whoever made it (its trigger).
+  // A personal token's making is in the account's audit log, by whoever made it (its trigger), and so
+  // is every session's opening, in the same transaction: an account whose log has neither was never
+  // signed in to, which its removal rests on (removal-ops.ts).
   const val = AuditActs.act(
     context,
     { actor: params.actor, now, act: params.act },
-    () =>
-      CredentialSql.insert(sql, {
+    () => {
+      const made = CredentialSql.insert(sql, {
         accountId: entity.accountId,
         tokenId: crypto.randomUUID(),
         kind: params.kind,
@@ -1772,7 +1763,21 @@ function store(
         ...(params.lastUsedAt === undefined
           ? {}
           : { lastUsedAt: params.lastUsedAt }),
-      }),
+      });
+      if (made.kind === "s")
+        AuditSql.entry(sql, {
+          what: "sign-in",
+          who: null,
+          on: { kind: "account", id: entity.accountId },
+          before: null,
+          after: {
+            session: made.tokenId,
+            ...(made.openedBy === null ? {} : { token: made.openedBy }),
+            ...(params.link === true ? { link: "used" } : {}),
+          },
+        });
+      return made;
+    },
   );
   if (params.kind === "p") scheduleAfterChange(context);
   return { token: text, val };
@@ -2086,33 +2091,15 @@ function expiryAt(
 
 /**
  * A web session for the account, opened by `opener`'s sign-in (null: sign-in's own), and ending no
- * later than it.
+ * later than it; `link`, when a link the opener made was followed. Its audit entry is written with it.
  */
 async function openSession(
   context: Account.Context,
   opener: Pick<Credential.Val, "tokenId" | "expiresAt"> | null,
   now: number,
+  actor: Audit.Actor = AuditActs.selfActor(context.entity),
+  link = false,
 ): Promise<Credential.SessionOpened> {
-  return (
-    await openSessionRow(
-      context,
-      opener,
-      now,
-      AuditActs.selfActor(context.entity),
-    )
-  ).opened;
-}
-
-/** openSession, with the session's own token id, and the audit log's actor for its act. */
-async function openSessionRow(
-  context: Account.Context,
-  opener: Pick<Credential.Val, "tokenId" | "expiresAt"> | null,
-  now: number,
-  actor: Audit.Actor,
-): Promise<{
-  readonly opened: Credential.SessionOpened;
-  readonly tokenId: string;
-}> {
   const expiresAt = Math.min(
     now + Credential.SESSION_MS,
     opener?.expiresAt ?? Number.MAX_SAFE_INTEGER,
@@ -2135,17 +2122,15 @@ async function openSessionRow(
       madeWith: null,
       origin: null,
       ownHands: false,
+      link,
     },
     now,
   );
   return {
-    opened: {
-      session: minted.token,
-      expiresAt,
-      slides: opener === null,
-      account: AccountOps.publicView(context.entity),
-    },
-    tokenId: minted.val.tokenId,
+    session: minted.token,
+    expiresAt,
+    slides: opener === null,
+    account: AccountOps.publicView(context.entity),
   };
 }
 

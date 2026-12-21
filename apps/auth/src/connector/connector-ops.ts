@@ -8,6 +8,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
 import * as Credential from "../credential/credential.ts";
 import type * as Service from "../service/service.ts";
 import type * as Connector from "./connector.ts";
@@ -250,7 +251,10 @@ function exchangeCode(
   const code = ConnectorSql.selectCode(sql, x.codeHash);
   if (code === undefined) return refused("invalid_grant", "unknown code");
   if (code.grantId !== null) {
-    ConnectorSql.revokeGrant(sql, code.grantId, now);
+    const { grantId } = code;
+    AuditActs.following(context, now, "credential-reused", () =>
+      ConnectorSql.revokeGrant(sql, grantId, now),
+    );
     return refused("invalid_grant", "code already used; its grant is revoked");
   }
   if (now >= code.expiresAt) return refused("invalid_grant", "code expired");
@@ -273,19 +277,23 @@ function exchangeCode(
         String(MAX_CONNECTIONS) +
         " connections; revoke one in Settings → Connections",
     );
-  const grant = ConnectorSql.insertGrant(sql, {
-    id: crypto.randomUUID(),
-    clientId: code.clientId,
-    clientName: code.clientName,
-    redirectUri: code.redirectUri,
-    resource: code.resource,
-    scope: code.scope,
-    acts: code.acts,
-    createdAt: now,
-    endsAt: now + GRANT_MS,
-    lastUsedAt: now,
-    revokedAt: null,
-  });
+  // The person's, who approved it signed in: the app only brings their code back.
+  const actor = AuditActs.selfActor(context.entity);
+  const grant = AuditActs.act(context, { actor, now }, () =>
+    ConnectorSql.insertGrant(sql, {
+      id: crypto.randomUUID(),
+      clientId: code.clientId,
+      clientName: code.clientName,
+      redirectUri: code.redirectUri,
+      resource: code.resource,
+      scope: code.scope,
+      acts: code.acts,
+      createdAt: now,
+      endsAt: now + GRANT_MS,
+      lastUsedAt: now,
+      revokedAt: null,
+    }),
+  );
   ConnectorSql.useCode(sql, code.hash, grant.id);
   // Those that ended by time, idle or past their end, say so to nobody: a new one is the moment to
   // look for them.
@@ -317,7 +325,9 @@ function refresh(
       !ConnectorSql.pairRotated(sql, token.successor) &&
       now - token.rotatedAt < REFRESH_GRACE_MS;
     if (!retry || token.successor === null) {
-      ConnectorSql.revokeGrant(sql, grant.id, now);
+      AuditActs.following(context, now, "credential-reused", () =>
+        ConnectorSql.revokeGrant(sql, grant.id, now),
+      );
       return refused(
         "invalid_grant",
         "refresh token reused; the connection is revoked",
@@ -493,7 +503,12 @@ function grants(context: Account.Context, now: number): Connector.Grants {
 
 /** DELETE /connector/grants/:id: end a connection and its tokens; 404 when it doesn't stand. */
 function revoke(context: Account.Context, id: string, now: number): void {
-  if (!ConnectorSql.revokeGrant(context.sql, id, now))
+  // Only the person, signed in, comes here (connector-domain.ts).
+  const actor = AuditActs.selfActor(context.entity);
+  const ended = AuditActs.act(context, { actor, now }, () =>
+    ConnectorSql.revokeGrant(context.sql, id, now),
+  );
+  if (!ended)
     throw new HttpError({
       status: 404,
       type: "not-found",
@@ -536,7 +551,9 @@ async function giveBack(
         type: "invalid_client",
         message: "the token was issued to another client",
       });
-    ConnectorSql.revokeGrant(sql, grant.id, now);
+    AuditActs.following(context, now, "app-gave-back", () =>
+      ConnectorSql.revokeGrant(sql, grant.id, now),
+    );
     return undefined;
   });
   if (refusal !== undefined) throw refusal;

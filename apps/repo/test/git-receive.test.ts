@@ -238,6 +238,7 @@ async function repository(
                     : "res-" + String(repoId),
               };
         },
+        countImages: () => Promise.resolve(),
         chargeCi: () => Promise.resolve(),
         places: () => Promise.reject(new Error("no places here")),
         admitCi: () => Promise.resolve({ ok: true as const }),
@@ -4182,6 +4183,31 @@ describe("push hooks on a push", () => {
       permissions: null,
     });
     expect(stored.day.count).toBe(1);
+  });
+
+  it("queues no notice of the starts it names, which the push says itself", async () => {
+    const r = await repository("private");
+    r.tenant.role = "admin";
+    const start = { ...HOOK, event: "issues.opened", start: "octo/fixer" };
+    const { leaf } = fakeLeaf({ register: { hooks: [start] } });
+    const { engine } = fakeEngine((h) => registering(h));
+    await push(
+      await pushClaim(OWNER),
+      r.name,
+      [{ ref: MAIN, old: ZERO_OID, new: A }],
+      engine,
+      false,
+      [],
+      2048,
+      leaf,
+    );
+    const got = await sql(r.repoId, (s) => ({
+      starts: PushHooksSql.selectRegistration(s)?.hooks.map((h) => h.start),
+      queued: s
+        .exec("SELECT 1 FROM actor_queue WHERE type = 'pushhooks/landed'")
+        .toArray(),
+    }));
+    expect(got).toEqual({ starts: ["octo/fixer"], queued: [] });
   });
 
   it("judges a writer's push by the registration: the matchers go to the engine, a refusal refuses the ref and is recorded", async () => {

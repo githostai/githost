@@ -70,6 +70,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 130, written: 100 },
   },
   {
+    aspect: "removal",
+    method: "DELETE",
+    path: "/",
+    accepts: [principal],
+    subrequests: 5,
+    summary:
+      "Remove a person nobody ever used, so its login can be claimed again: a site administrator, on a full credential (their own Account says so, 1); anyone else 404. Marked and queued in one transaction, then what it holds is read at its home Tenant (1) and the directory lets it go (1), its ways to sign in go (1) and the administrator's audit log hears (1). 200 {removed: true}; 202 {removed: false} when a step failed, which the `removal/step` queue finishes, with the invitations waiting for it; 422 `account_in_use`, the account as it was, when it was ever used, can't be shown not to have been, or holds anything.",
+    rows: { read: 60, written: 40 },
+  },
+  {
+    aspect: "removal",
+    method: "POST",
+    path: "/removed",
+    accepts: [service(["auth"], "removed")],
+    subrequests: 0,
+    summary:
+      "At a site administrator's own Account: {accountId, login, cause}, an account they removed, kept in their audit log. 204, and the same again changes nothing.",
+    rows: { read: 15, written: 12 },
+  },
+  {
     aspect: "account",
     method: "GET",
     path: "/",
@@ -113,7 +133,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Make or unmake a person a site administrator: an administrator on a session or full token (the caller's Account says it is one, 1), or auth's first-administrator claim (`claim`, for this account). The row first, then signin.admins (D1, 1), then the directory's display copy (D1, 1).",
-    rows: { read: 10, written: 0 },
+    // The row, and its audit entry with a copy queued for their home: 14 R, 15 W.
+    rows: { read: 20, written: 20 },
   },
   {
     aspect: "account",
@@ -155,8 +176,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/sessions",
     accepts: [raw],
     subrequests: 0,
-    // Measured in auth's own tests (rows-from-units.ts): at most 8 read and 7 written past the floor.
-    rows: { read: 20, written: 11 },
+    // The session, and its entry in the audit log with the copy for its home (removal.test.ts).
+    rows: { read: 30, written: 22 },
     summary: "Sign in with a full personal token: a web session.",
   },
   {
@@ -167,7 +188,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A web session for an account auth's sign-in resolved (GitHub, Google, OIDC).",
-    rows: { read: 10, written: 10 },
+    // As POST /sessions: 16 read and 16 written in all (removal.test.ts).
+    rows: { read: 20, written: 20 },
   },
   {
     aspect: "credential",
@@ -208,8 +230,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Each live personal token is revoked at about 9 rows read and 9 written (its row, its indexes and its
     // audit entry): at the tokens cap (5,000), 45,000 each way. Its open web sessions end by TokenSession, about
     // 3 rows read and 1 written each, as many as its sign-ins within a session's life (tests/system/rows.json).
+    // Each connected app that ends (at most 100) has an audit entry too, about 13 rows each way.
     // Measured beside 200 live tokens, 200 ended and 40 sessions: 1,933 R, 1,847 W (credential-rows.test.ts).
-    rows: { read: 46000, written: 45500 },
+    rows: { read: 47200, written: 47200 },
     accepts: [principal],
     subrequests: 1,
     summary:
@@ -325,7 +348,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tokens/replace",
     // As DELETE /credentials, with the new token: 1,978 R, 1,877 W beside 200 live tokens, 200 ended and 40
     // sessions; at the tokens cap, about 45,000 each way, and its open web sessions (tests/system/rows.json).
-    rows: { read: 46000, written: 45500 },
+    rows: { read: 47200, written: 47200 },
     accepts: [principal],
     subrequests: 4,
     summary:
@@ -484,8 +507,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/connector/token",
     // A code's exchange counts the standing connections, a row for each the person holds: at most the 100 that may
     // stand, and those ended since the last connector/prune step, which the end queued. 207 R, 12 W beside 200 ended
-    // and not yet removed; it queues that step itself. A refresh: 9 R, 10 W.
-    rows: { read: 260, written: 15 },
+    // and not yet removed; it queues that step itself, and records the connection in the audit log: 28 W beside
+    // none. A refresh: 9 R, 10 W.
+    rows: { read: 270, written: 36 },
     accepts: [raw],
     subrequests: 0,
     summary:
@@ -532,7 +556,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // As DELETE /credentials, with the account's end: 1,976 R, 1,868 W beside 200 live tokens, 200 ended and 40
     // sessions; at the tokens cap, about 45,000 each way, and its open web sessions (tests/system/rows.json). The
     // children are the saga's.
-    rows: { read: 46000, written: 45500 },
+    rows: { read: 47200, written: 47200 },
     accepts: [
       principal,
       service(FRONTS, "agents"),
@@ -681,10 +705,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       service(FRONTS, "tree"),
       // A mod's start: whether the agent that picked the one it starts is below it.
       service(["auth"], "mod-start"),
+      service(["api"], "instance-export"),
     ],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "The agent's place in its tree, by id: its creator, its chain, its owner, retirement, a cascade under way, and a stop (an organization's agent whose chain starts from someone who left: its Tenant, 1). Its grant and the roles its chain narrowed only to the near (itself, its chain, 1 for an organization's, its person owner, a site administrator, 1).",
+      "The agent's place in its tree, by id: its creator, its chain, its owner, retirement, a cascade under way, and a stop (an organization's agent whose chain starts from someone who left: its Tenant, 1). Its grant and the roles its chain narrowed only to the near (itself, its chain, 1 for an organization's, its person owner, a site administrator, 1, or api's S(api, instance-export) acting for one: the scheduled backup's read). Who stopped it, when and why to the near and to an owner of its organization (its Tenant, 1, only for a stopped agent); to anyone else a stop is `{reason: unavailable}`.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -751,7 +776,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 4 read and 5 written past the floor.
     rows: { read: 20, written: 9 },
     summary:
-      "At an organization, {name, createdAt}: a placeholder agent for an identity from before githost (an import's author), made already retired, with the empty grant and no credential, session or budget; every path that revives or empowers an agent refuses it. By an owner (its Tenant, 1) on a full credential or a token that manages its agents, or one of its agents that may start agents whose person is an owner (its Tenant, 1; its grant, 1), or a site administrator's restore (api asked auth first), for a retired agent a backup's history names. A reserved name is 422; a real agent's name, live or retired, 409 naming it; a placeholder there already 200. Then a name no team has (1), takeIdBlock (≤1), its POST / (1), and the directory's index and its retirement there (2): 201.",
+      "At an organization, {name, createdAt}: a placeholder agent for an identity from before githost (an import's author), made already retired, with the empty grant and no credential, session or budget; every path that revives or empowers an agent refuses it. By an owner (its Tenant, 1) on a full credential or a token that manages its agents, or one of its agents that may start agents whose person is an owner (its Tenant, 1; its grant, 1), or, at a person too, a site administrator's restore (api asked auth first), for a retired agent a backup's history names, with the ids it had (`formerIds`, 403 from anyone else). A reserved name is 422; a real agent's name, live or retired, 409 naming it; a placeholder there already 200. Then, at an organization, a name no team has (1), takeIdBlock (≤1), its POST / (1), and the directory's index and its retirement there (2): 201.",
   },
   {
     aspect: "agents",
@@ -1047,6 +1072,27 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. 204.",
   },
   {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces",
+    accepts: [principal],
+    subrequests: 0,
+    // A page of at most 100 and one past it by an index, and three counts that stop at 101 each.
+    rows: { read: 420, written: 0 },
+    summary:
+      "A page of this person's own codespaces, last used first (?repo=, ?waiting=1, ?after=, ?limit= to 100), each as GET /codespaces/:name, with how many there are, stand by with nobody signed in to Claude (`waiting`) and are up, counted to 100. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/:name",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "One of this person's own codespaces: its settings, repository, state, sign-in and what git last said of its clone. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
+  },
+  {
     aspect: "place",
     method: "GET",
     path: "/places/:agentId",
@@ -1192,6 +1238,71 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "stop",
+    method: "PUT",
+    path: "/stop/tree",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 4,
+    // One read for each agent it made itself, and for each it knew of from the last such stop.
+    rows: {
+      read: 120,
+      written: 60,
+      each: { read: 12, written: 5, most: 1000 },
+    },
+    summary:
+      "Stop this agent and everyone under it (githost#428), {why}: whoever may suspend it alone (2). At a person's account, all of theirs, by that person. The agent itself is stopped and its home hears (1) before this answers 202 with how far it has got (GET); the rest are asked from its queue, eight a step (stop/step). Each is put under this stop beside any of its own. Pressed again, everyone is asked again; one by someone who outranks the caller stands as it is.",
+  },
+  {
+    aspect: "stop",
+    method: "DELETE",
+    path: "/stop/tree",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 4,
+    rows: { read: 120, written: 60, each: { read: 6, written: 3, most: 1000 } },
+    summary:
+      "Start again exactly those PUT stopped: whoever made it, or someone level with them or above (403 stopped, StopOps.requireMayLift, 2). 404 not-stopped when there's no such stop. Each one's own stop, or another above it, stays; those that were working carry on (stop/resume). The agent itself first, and its home hears (1); the rest from its queue. 202, as PUT.",
+  },
+  {
+    aspect: "stop",
+    method: "GET",
+    path: "/stop/tree",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 2,
+    rows: { read: 120, written: 0, each: { read: 2, written: 0, most: 1000 } },
+    summary:
+      "How far that stop, or starting them again, has got, from this object's own rows: counts, and a page of its agents (?which=open: those not reached, still stopping, working outside githost, with a stop of their own, spared, or that couldn't carry on; all: everyone), past ?after. To whoever may make one (2). 404 when there's none.",
+  },
+  {
+    aspect: "stop",
+    method: "POST",
+    path: "/stop/tree",
+    accepts: [service(["auth"], "stop-tree")],
+    subrequests: 2,
+    rows: { read: 160, written: 40 },
+    summary:
+      "At an agent, auth acting for the one above it that's stopped with everyone under it: it's stopped too, and names a page of the agents it made (Walk.ReachBody). 404 unless that one is above it still or has stopped it already. With another owner than the top's, it judges whoever asked itself (its organization's Tenant, 1), and is spared if they may not stop it. Its home hears before this answers (1); its session's runner from its queue (session/stop).",
+  },
+  {
+    aspect: "stop",
+    method: "POST",
+    path: "/stop/tree/lift",
+    accepts: [service(["auth"], "stop-tree")],
+    subrequests: 2,
+    rows: { read: 100, written: 30 },
+    summary:
+      "At an agent, the same being started again: that stop is taken off, wherever the agent has moved since, and its home hears (1). A stop of its own stays. With another owner than the top's, it judges whoever asked itself (1).",
+  },
+  {
+    aspect: "stop",
+    method: "POST",
+    path: "/stop/told",
+    accepts: [service(["auth"], "stop-tree")],
+    subrequests: 0,
+    rows: { read: 30, written: 6, each: { read: 2, written: 0, most: 1000 } },
+    summary:
+      "At the top, from an agent under it: how it stands now, kept for GET /stop/tree, or an agent it made since, which is asked too while the stop is going through. 204.",
+  },
+  {
+    aspect: "stop",
     method: "GET",
     path: "/stop/standing",
     accepts: [service(["engine"], "key")],
@@ -1261,7 +1372,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
+      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
     rows: { read: 30, written: 12 },
   },
   {
@@ -1398,11 +1509,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/codespace/tunnel",
     accepts: [service(["api"], "tunnel")],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "{token}: a codespace's Dev Tunnels management call (api's /tunnels/{id}, program#394), the token its only credential: a `ports` tunnel token for this agent (tunnel-token.ts, no calls), then the machine rule asked now for the person it names (their organization standing 1; whose login, only on a refusal, 1). {agentId, by}; 404 for anything wrong.",
-    // Measured: 3 R.
-    rows: { read: 4, written: 0 },
+      "{token, ports?}: a codespace's Dev Tunnels management call (api's /tunnels/{id}, program#394), the token its only credential: a `ports` tunnel token for this agent (tunnel-token.ts, no calls), then the machine rule asked now for the person it names (their organization standing 1; whose login, only on a refusal, 1). {agentId, by, ports}, `ports` what listens in its machine where the call asks for it, read from its door through its runner's queue (1), none while it isn't up; else null. 404 for anything wrong.",
+    // Measured: 3 R; asked for its ports, its live session's rows too.
+    rows: { read: 14, written: 0 },
   },
   {
     aspect: "session",

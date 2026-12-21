@@ -467,6 +467,8 @@ type ChannelFrame =
 interface AsleepBody {
   readonly sessionId: string;
   readonly at: number;
+  /** The agent was stopped and is started again: what came meanwhile is judged as new. */
+  readonly again?: true | undefined;
 }
 
 /** Which watch: a repository's watches are named by their watcher, so the id is the repository's. */
@@ -728,6 +730,8 @@ interface MessageBody {
   readonly text: string;
   /** The repository it's about, if any. */
   readonly repoId: number | null;
+  /** The sender can't go on without an answer, by its own word (githost/githost#653). Absent: it didn't say. */
+  readonly asks?: true | undefined;
 }
 
 interface MessageAnswer {

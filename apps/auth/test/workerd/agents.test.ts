@@ -693,6 +693,7 @@ describe("a site administrator's restore of an agent from a backup", () => {
       by: "mona",
       rank: "person",
       why: "too costly",
+      stops: [{ by: "mona", at: 1_000, why: "too costly", top: null }],
     });
     const lifted = await agent.fetch("https://auth/stop", {
       method: "DELETE",
