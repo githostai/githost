@@ -1100,13 +1100,21 @@ impl crate::machine_door::Machine for OnDoor {
     fn env(&self) -> Vec<(String, String)> {
         self.0.door_env()
     }
-    fn first(&self) -> Option<String> {
-        self.0.first_command()
+    fn greeting(&self) -> Option<String> {
+        is_codespace().then(|| GREETING.into())
     }
     fn agent(&self, session: Option<&str>) -> Res<crate::machine_door::Agent> {
         self.0.door_agent(session)
     }
 }
+
+/// What a codespace is for, in a person's first terminal there: two lines, neither ahead of the other, and
+/// kept to 41 columns for a phone.
+const GREETING: &str = "\
+claude          work with Claude here
+githost-runner  let your agents work here
+
+";
 
 /// Whether this machine is a codespace of a person's own, and not one agent's.
 fn is_codespace() -> bool {
@@ -2244,38 +2252,6 @@ impl Runner {
             ],
             id: s.native.id,
         })
-    }
-
-    /// What a person's first terminal starts with: in a codespace of their own, Claude Code, at its
-    /// own sign-in while nobody is signed in. `/login` opens that at once with every way of signing in
-    /// it has. It runs in an empty folder that's trusted, because in a clone Claude Code asks first
-    /// whether to trust it. Nothing in an agent's machine, where the agent is at work already.
-    fn first_command(&self) -> Option<String> {
-        if !is_codespace() {
-            return None;
-        }
-        let claude = &self.cfg.claude;
-        let signed_in = std::process::Command::new(claude)
-            .args(["auth", "status"])
-            .env_clear()
-            .envs(self.door_env())
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
-        if signed_in {
-            return Some(claude.clone());
-        }
-        let folder = self.home.join("sign-in");
-        let ready = std::fs::create_dir_all(&folder).map_err(|e| e.to_string());
-        if let Err(e) = ready.and_then(|()| crate::trust::trust_root(&folder)) {
-            record(
-                &self.home,
-                json!({ "warning": format!("the sign-in's folder: {e}") }),
-            );
-        }
-        Some(format!("(cd {} && {claude} /login)", folder.display()))
     }
 
     /// The newest session here, which the machine door shows.

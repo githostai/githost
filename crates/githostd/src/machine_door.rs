@@ -101,7 +101,11 @@ pub trait Machine: Send + Sync {
     fn folder(&self) -> Result<PathBuf, String>;
     /// A shell's environment.
     fn env(&self) -> Vec<(String, String)>;
-    /// What to type into a person's first terminal, if anything. It may run a program to find out.
+    /// What a person's first terminal says before its shell does, as lines.
+    fn greeting(&self) -> Option<String> {
+        None
+    }
+    /// What to type into it, if anything. It may run a program to find out.
     fn first(&self) -> Option<String> {
         None
     }
@@ -1350,6 +1354,7 @@ fn shell(
         env: &env,
         cols: cols.clamp(2, 1000),
         rows: rows.clamp(1, 1000),
+        greeting: first.then(|| machine.greeting()).flatten(),
         first: first.then(|| Box::new(move || machine.first()) as _),
     });
     let terminal = match opened {
@@ -1449,6 +1454,9 @@ mod tests {
                 (KEY_ENV.into(), "leak".into()),
                 ("DB_URL".into(), "postgres://s3cret".into()),
             ]
+        }
+        fn greeting(&self) -> Option<String> {
+            Some("two\nlines\n".into())
         }
         fn first(&self) -> Option<String> {
             Some("echo first-$((1+1))".into())
@@ -2010,9 +2018,15 @@ mod tests {
         a.listed(2);
         // Only the first starts with something, typed as its person would.
         a.shows("first-2");
+        let seen = String::from_utf8_lossy(&a.seen).to_string();
+        assert!(seen.contains("two\r\nlines\r\n"), "{seen:?}");
         b.types("echo ready-$((1+1))\r");
         b.shows("ready-2");
-        assert!(!String::from_utf8_lossy(&b.seen).contains("first-"));
+        let seen = String::from_utf8_lossy(&b.seen).to_string();
+        assert!(
+            !seen.contains("first-") && !seen.contains("lines"),
+            "{seen:?}"
+        );
         b.types("printf '\\033]0;a title\\007'\r");
         a.until("the title", |w| {
             w.last("terminals")[1]["title"] == "a title"

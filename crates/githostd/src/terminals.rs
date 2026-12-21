@@ -57,6 +57,8 @@ pub struct Setup<'a> {
     pub env: &'a [(String, String)],
     pub cols: u16,
     pub rows: u16,
+    /// What its screen says before the shell does.
+    pub greeting: Option<String>,
     /// What to type into the shell once it's ready, as its person would. Asked off the caller's
     /// thread, since finding out may run a program.
     pub first: Option<Box<dyn FnOnce() -> Option<String> + Send>>,
@@ -238,6 +240,10 @@ impl Terminals {
         let (reads, mut writes) = (pty.master.try_clone()?, pty.master.try_clone()?);
         let (input, typed) = std::sync::mpsc::sync_channel::<Vec<u8>>(64);
         let n = self.next.fetch_add(1, Ordering::SeqCst);
+        let mut screen = Screen::new(setup.cols, setup.rows);
+        if let Some(lines) = setup.greeting.filter(|_| setup.run.is_none()) {
+            screen.feed(lines.replace('\n', "\r\n").as_bytes());
+        }
         let t = Arc::new(Terminal {
             id: format!("{}-{n}", self.start),
             by: by.to_string(),
@@ -248,7 +254,7 @@ impl Terminals {
             pty,
             input,
             state: Mutex::new(State {
-                screen: Screen::new(setup.cols, setup.rows),
+                screen,
                 windows: Vec::new(),
                 resized: None,
                 typed: Instant::now(),
