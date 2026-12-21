@@ -3,6 +3,7 @@
 // kind, with no one agent, and this record beside it. Only its person opens it (codespace-ops.ts
 // requirePerson), and its name is looked up nowhere but at the caller's own object, so somebody else's
 // is answered exactly as one that doesn't exist.
+import { isAgentImage, type AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
 import { isAgentSize } from "@githost/lib/agent-size";
@@ -210,6 +211,8 @@ interface CodespaceOn {
   readonly devcontainerPath: string | null;
   /** The commit whose setup its person said to run when they made it; null: they said none. */
   readonly setupCommit: string | null;
+  /** The image that setup's devcontainer.json names, as githost has built it; null: none, so the standard one. */
+  readonly image: AgentImage | null;
 }
 
 /** What its person chooses, and can change. */
@@ -340,6 +343,8 @@ interface CodespaceStopped {
 type CodespaceActed = { readonly name: string } & (
   | { readonly done: true }
   | { readonly done: false; readonly why: "not-found" }
+  // Its person's access to its repository ended: it doesn't come up again, as it doesn't open.
+  | { readonly done: false; readonly why: "access-ended" }
 );
 
 /**
@@ -435,6 +440,7 @@ type CodespaceRow = {
   readonly ref: string | null;
   readonly devcontainerPath: string | null;
   readonly setupCommit: string | null;
+  readonly image: string | null;
   readonly size: string;
   readonly idleMinutes: number;
   readonly retentionMinutes: number;
@@ -476,7 +482,13 @@ function onOfRow(row: CodespaceRow): CodespaceOn | null {
     ref: row.ref,
     devcontainerPath: row.devcontainerPath,
     setupCommit: row.setupCommit,
+    image: row.image === null ? null : imageOfRow(row.image),
   };
+}
+
+function imageOfRow(image: string): AgentImage {
+  if (!isAgentImage(image)) throw new Error("codespace row: malformed image");
+  return image;
 }
 
 /** A row as a codespace; one that doesn't decode throws rather than pass for one. */

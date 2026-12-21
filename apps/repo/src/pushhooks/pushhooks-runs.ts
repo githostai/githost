@@ -15,6 +15,7 @@
 import type * as Acts from "../acts/acts.ts";
 import type { EventRequest } from "@githost/hooks/contract";
 import { CALLS_WALL_MS } from "@githost/hooks/contract";
+import type { ModSecret } from "@githost/hooks/contract";
 import type { FetchTarget, RegisteredHook } from "@githost/hooks/types";
 import { CLAIMS_MS } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
@@ -35,6 +36,7 @@ import {
   TRIES,
 } from "./pushhooks-events.ts";
 import { prepareSchedule } from "./pushhooks-schedule.ts";
+import * as PushHooksSecrets from "./pushhooks-secrets.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
 import type { Landing, RunMessage, RunOf } from "./pushhooks.ts";
 
@@ -72,6 +74,8 @@ type Began =
       readonly attempt: number;
       /** Where it may call: empty once register.ts says it calls nowhere. */
       readonly to: readonly FetchTarget[];
+      /** What it may send outside, opened: only for a hook that may call there. */
+      readonly secrets: readonly ModSecret[];
       readonly request: EventRequest;
       readonly hook: Pick<RegisteredHook, "name" | "start">;
       readonly after: After;
@@ -274,6 +278,11 @@ async function begin(
       ? await prepareEvent(access, reg, at, m.of)
       : await prepareSchedule(access, at, m.of.at);
   if ("why" in got) return skip(got.why);
+  // Opened before the transaction, which can't wait: a grant changed meanwhile goes with the next run.
+  const secrets =
+    hook.fetch?.includes("https") === true
+      ? await PushHooksSecrets.forRun(context)
+      : [];
   const now = Date.now();
   return context.storage.transactionSync((): Began => {
     // Asked again: another delivery may have begun it while this one read.
@@ -298,6 +307,7 @@ async function begin(
       state: "run",
       attempt,
       to: hook.fetch ?? [],
+      secrets,
       request: requestOf(context, { bundle }, code, got.input),
       hook: {
         name: hook.name,

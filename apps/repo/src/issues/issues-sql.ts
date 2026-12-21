@@ -14,6 +14,7 @@ import migration0026 from "../../migrations/issues/0026-no-imports.sql";
 import migration0027 from "../../migrations/issues/0027-by-time.sql";
 import migration0028 from "../../migrations/issues/0028-milestone-counts.sql";
 import migration0029 from "../../migrations/issues/0029-list-orders.sql";
+import migration0030 from "../../migrations/issues/0030-hidden.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import type * as Repo from "../repo/repo.ts";
@@ -34,6 +35,7 @@ const issuesMigrations: readonly Migration[] = [
     sql: migration0028,
   },
   { aspect: "issues", version: 29, name: "list-orders", sql: migration0029 },
+  { aspect: "issues", version: 30, name: "hidden", sql: migration0030 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -2474,6 +2476,25 @@ function selectCommentRow(
     .toArray()[0];
 }
 
+/**
+ * A comment reached by its id from outside the issue (its route, a reaction, its history, the feed's
+ * words): none while its issue is deleted (githost#551). An issue's own reads come through the issue,
+ * which already answers 410, so they read selectCommentRow.
+ */
+function selectShownCommentRow(
+  sql: SqlStorage,
+  commentId: number,
+): CommentRow | undefined {
+  return sql
+    .exec<CommentRow>(
+      "SELECT " +
+        COMMENT_COLUMNS +
+        " FROM issue_comments WHERE comment_id = ? AND number NOT IN (SELECT number FROM issues_hidden)",
+      commentId,
+    )
+    .toArray()[0];
+}
+
 /** A live comment. */
 function selectComment(
   sql: SqlStorage,
@@ -2551,8 +2572,11 @@ function selectComments(
   };
 }
 
+// A deleted issue's comments wait for its purge unread (githost#551): issues_hidden is small, and
+// its primary key answers the NOT IN.
 const REPO_COMMENTS =
-  " FROM issue_comments WHERE deleted_at IS NULL AND comment_id > ? AND COALESCE(updated_at, created_at) >= ?";
+  " FROM issue_comments WHERE deleted_at IS NULL AND comment_id > ? AND COALESCE(updated_at, created_at) >= ?" +
+  " AND number NOT IN (SELECT number FROM issues_hidden)";
 
 /**
  * One page of the repository's live comments, on every issue and pull request, oldest first, after
@@ -3782,7 +3806,267 @@ function selectNextSweepDue(sql: SqlStorage): number | null {
     .one().due;
 }
 
+// ---- deleted issues (githost#551) ----
+
+/** A deleted issue: hidden, restorable until `purgeAt`, or purged (`purgedAt`), its number kept. */
+type HiddenRow = {
+  readonly number: number;
+  readonly hiddenAt: number;
+  readonly hiddenBy: number;
+  readonly hiddenByOwner: number | null;
+  readonly purgeAt: number | null;
+  readonly purgedAt: number | null;
+};
+
+/** The issues table's columns, from the table itself, so a column added later moves with the row. */
+function issueColumns(sql: SqlStorage): readonly string[] {
+  return sql
+    .exec<{ name: string }>("SELECT name FROM pragma_table_info('issues')")
+    .toArray()
+    .map((c) => c.name);
+}
+
+/** The deleted issue `number`, if it is one. */
+function selectHidden(sql: SqlStorage, number: number): HiddenRow | undefined {
+  return sql
+    .exec<HiddenRow>(
+      "SELECT number, hidden_at AS hiddenAt, hidden_by AS hiddenBy, hidden_by_owner AS hiddenByOwner, " +
+        "purge_at AS purgeAt, purged_at AS purgedAt FROM issues_hidden WHERE number = ?",
+      number,
+    )
+    .toArray()[0];
+}
+
+/**
+ * Hide issue `number`: its row moves to issues_hidden (the count triggers take it off), and a parent
+ * stops counting it among its sub-issues. Whether it was there to hide.
+ */
+function hideIssue(
+  sql: SqlStorage,
+  number: number,
+  by: { readonly accountId: number; readonly ownerId: number | null },
+  now: number,
+  purgeAt: number,
+): boolean {
+  const columns = issueColumns(sql)
+    .map((c) => "'" + c + "', " + c)
+    .join(", ");
+  const row = sql
+    .exec<{ row: string; parent: number | null; state: string }>(
+      "SELECT json_object(" +
+        columns +
+        ") AS row, parent, state FROM issues WHERE number = ? AND is_pull = 0",
+      number,
+    )
+    .toArray()[0];
+  if (row === undefined) return false;
+  if (row.parent !== null)
+    sql
+      .exec(
+        "UPDATE issues SET sub_total = sub_total - 1, sub_closed = sub_closed - ? WHERE number = ? RETURNING number",
+        row.state === "closed" ? 1 : 0,
+        row.parent,
+      )
+      .toArray();
+  sql
+    .exec(
+      "INSERT INTO issues_hidden (number, row, hidden_at, hidden_by, hidden_by_owner, purge_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?) RETURNING number",
+      number,
+      row.row,
+      now,
+      by.accountId,
+      by.ownerId,
+      purgeAt,
+    )
+    .toArray();
+  sql
+    .exec("DELETE FROM issues WHERE number = ? RETURNING number", number)
+    .toArray();
+  return true;
+}
+
+/**
+ * Bring hidden issue `number` back as it was, its parent counting it again if it's still there.
+ * Whether it could be (hidden and not yet purged).
+ */
+function restoreIssue(sql: SqlStorage, number: number): boolean {
+  const kept = sql
+    .exec<{ row: string | null }>(
+      "DELETE FROM issues_hidden WHERE number = ? AND row IS NOT NULL RETURNING row",
+      number,
+    )
+    .toArray()[0];
+  if (kept?.row === undefined || kept.row === null) return false;
+  // Only the columns the row kept: one a later migration added takes its default (the row was
+  // hidden before it), rather than an explicit NULL.
+  const keys: unknown = JSON.parse(kept.row);
+  const columns = issueColumns(sql).filter(
+    (c) => typeof keys === "object" && keys !== null && c in keys,
+  );
+  sql
+    .exec(
+      "INSERT INTO issues (" +
+        columns.join(", ") +
+        ") SELECT " +
+        columns.map((c) => "json_extract(?1, '$." + c + "')").join(", ") +
+        " RETURNING number",
+      kept.row,
+    )
+    .toArray();
+  sql
+    .exec(
+      "UPDATE issues SET sub_total = sub_total + 1, sub_closed = sub_closed + (CASE WHEN c.state = 'closed' THEN 1 ELSE 0 END) " +
+        "FROM (SELECT parent, state FROM issues WHERE number = ?) c WHERE issues.number = c.parent RETURNING issues.number",
+      number,
+    )
+    .toArray();
+  return true;
+}
+
+/** Purge hidden issue `number` when the sweep next runs: a person asked for it to go now. */
+function purgeSoon(sql: SqlStorage, number: number, now: number): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE issues_hidden SET purge_at = ? WHERE number = ? AND row IS NOT NULL RETURNING number",
+        now,
+        number,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** When the next hidden issue is due to be purged, or null. */
+function selectNextPurgeDue(sql: SqlStorage): number | null {
+  return sql
+    .exec<{ due: number | null }>(
+      "SELECT MIN(purge_at) AS due FROM issues_hidden WHERE purge_at IS NOT NULL",
+    )
+    .one().due;
+}
+
+/** One page of a due hidden issue's purge: the rows removed, the versions' bytes, and the issue if it's done. */
+interface PurgeStep {
+  readonly rows: number;
+  readonly bytes: number;
+  readonly purged: number | null;
+  readonly more: boolean;
+}
+
+/**
+ * Purge one page of the first hidden issue due by `now`: its comments (with their reactions and
+ * versions), then its own reactions, versions, events, labels, assignees, mentions, subscriptions and
+ * links, at most `page` rows of a kind a step. When nothing is left, its row keeps only that it was
+ * deleted, so the number answers 410 and stays taken.
+ */
+function purgeHiddenStep(
+  sql: SqlStorage,
+  now: number,
+  page: number,
+): PurgeStep {
+  const due = sql
+    .exec<{ number: number }>(
+      "SELECT number FROM issues_hidden WHERE purge_at IS NOT NULL AND purge_at <= ? ORDER BY purge_at LIMIT 1",
+      now,
+    )
+    .toArray()[0];
+  if (due === undefined)
+    return { rows: 0, bytes: 0, purged: null, more: false };
+  const n = due.number;
+  const comments = sql
+    .exec<{ id: number }>(
+      "SELECT comment_id AS id FROM issue_comments WHERE number = ? LIMIT ?",
+      n,
+      page,
+    )
+    .toArray()
+    .map((r) => r.id);
+  if (comments.length > 0) {
+    const ids = JSON.stringify(comments);
+    if (purgeReactions(sql, "issue-comment", comments, page))
+      return { rows: page, bytes: 0, purged: null, more: true };
+    const bytes = dropVersions(
+      sql,
+      "SELECT 'comment/' || value FROM json_each(?)",
+      ids,
+    );
+    const gone = sql
+      .exec(
+        "DELETE FROM issue_comments WHERE comment_id IN (SELECT value FROM json_each(?)) RETURNING comment_id",
+        ids,
+      )
+      .toArray().length;
+    return { rows: gone, bytes, purged: null, more: true };
+  }
+  const issue = sql
+    .exec(
+      "DELETE FROM reactions WHERE (subject_kind, subject_id, account_id, content) IN (" +
+        "SELECT subject_kind, subject_id, account_id, content FROM reactions WHERE subject_kind = 'issue' AND subject_id = ? LIMIT ?) RETURNING subject_id",
+      n,
+      page,
+    )
+    .toArray().length;
+  if (issue > 0) return { rows: issue, bytes: 0, purged: null, more: true };
+  const prefix = "issue/" + String(n) + "/";
+  const bytes = sql
+    .exec<{ bytes: number }>(
+      "DELETE FROM issues_versions WHERE (thing_id, version) IN (SELECT thing_id, version FROM issues_versions " +
+        "WHERE thing_id >= ? AND thing_id < ? LIMIT ?) RETURNING bytes",
+      prefix,
+      prefix.slice(0, -1) + "0",
+      page,
+    )
+    .toArray();
+  if (bytes.length > 0)
+    return {
+      rows: bytes.length,
+      bytes: bytes.reduce((sum, b) => sum + b.bytes, 0),
+      purged: null,
+      more: true,
+    };
+  for (const statement of [
+    "DELETE FROM issue_events WHERE event_id IN (SELECT event_id FROM issue_events WHERE number = ?1 LIMIT ?2) RETURNING event_id",
+    "DELETE FROM issue_labels WHERE (number, label_id) IN (SELECT number, label_id FROM issue_labels WHERE number = ?1 LIMIT ?2) RETURNING number",
+    "DELETE FROM issue_assignees WHERE (number, account_id) IN (SELECT number, account_id FROM issue_assignees WHERE number = ?1 LIMIT ?2) RETURNING number",
+    "DELETE FROM issue_mentions WHERE (number, account_id) IN (SELECT number, account_id FROM issue_mentions WHERE number = ?1 LIMIT ?2) RETURNING number",
+    "DELETE FROM issue_subscriptions WHERE (number, account_id) IN (SELECT number, account_id FROM issue_subscriptions WHERE number = ?1 LIMIT ?2) RETURNING number",
+    "UPDATE issues SET parent = NULL, sub_position = NULL WHERE number IN (SELECT number FROM issues WHERE parent = ?1 LIMIT ?2) RETURNING number",
+  ]) {
+    const rows = sql.exec(statement, n, page).toArray().length;
+    if (rows > 0) return { rows, bytes: 0, purged: null, more: true };
+  }
+  sql
+    .exec(
+      "UPDATE issues_hidden SET row = NULL, purge_at = NULL, purged_at = ? WHERE number = ? RETURNING number",
+      now,
+      n,
+    )
+    .toArray();
+  return {
+    rows: 1,
+    bytes: 0,
+    purged: n,
+    more: selectNextPurgeDue(sql) !== null,
+  };
+}
+
+/** Delete the versions of the things `select` names (one json argument), and their bytes. */
+function dropVersions(sql: SqlStorage, select: string, arg: string): number {
+  return sql
+    .exec<{ bytes: number }>(
+      "DELETE FROM issues_versions WHERE thing_id IN (" +
+        select +
+        ") RETURNING bytes",
+      arg,
+    )
+    .toArray()
+    .reduce((sum, b) => sum + b.bytes, 0);
+}
+
 export type {
+  HiddenRow,
+  PurgeStep,
   DependencyAway,
   Assigned,
   SliceFrom,
@@ -3893,15 +4177,16 @@ interface FinishedRow {
   readonly closedAt: number | null;
   readonly closedById: number | null;
   readonly stateReason: string | null;
+  readonly typeId: number | null;
 }
 
 /** The closed among the `among` issues and pull requests changed last. */
 function selectLastClosed(sql: SqlStorage, among: number): FinishedRow[] {
   return sql
     .exec<FinishedRow & Record<string, number | string | null>>(
-      "SELECT number, isPull, title, authorId, createdAt, mergedAt, closedAt, closedById, stateReason FROM (" +
+      "SELECT number, isPull, title, authorId, createdAt, mergedAt, closedAt, closedById, stateReason, typeId FROM (" +
         "SELECT number, is_pull AS isPull, title, author_id AS authorId, created_at AS createdAt, merged_at AS mergedAt, " +
-        "closed_at AS closedAt, closed_by_id AS closedById, state_reason AS stateReason, state " +
+        "closed_at AS closedAt, closed_by_id AS closedById, state_reason AS stateReason, type_id AS typeId, state " +
         "FROM issues ORDER BY updated_at DESC LIMIT ?) WHERE state = 'closed'",
       among,
     )
@@ -4138,6 +4423,12 @@ function withMentionedPage<
 
 export type { FinishedRow, LabelOrder, MentionHeard };
 export {
+  selectHidden,
+  hideIssue,
+  restoreIssue,
+  purgeSoon,
+  selectNextPurgeDue,
+  purgeHiddenStep,
   KEPT_FOR_GOOD,
   insertMentioned,
   selectEverSubscribed,
@@ -4248,6 +4539,7 @@ export {
   insertMentions,
   insertComment,
   selectCommentRow,
+  selectShownCommentRow,
   selectComment,
   selectKeptComment,
   selectComments,

@@ -525,6 +525,15 @@ export default function Workspace({
     else setDock(true);
   }, []);
 
+  // Arriving with `?view=`: a link that says where to land, such as an agent's page asking its person to type
+  // in the terminal (`terminal`), or to look at what changed (`changes`, `search`, `files`). Read once.
+  useEffect(() => {
+    const view = new URLSearchParams(window.location.search).get("view");
+    if (view === "terminal") showTerminal();
+    else if (view === "changes" || view === "search" || view === "files")
+      setSide(view);
+  }, [showTerminal]);
+
   const saveAll = useCallback(async (): Promise<void> => {
     await Promise.all([...files.current.values()].map((f) => f.save()));
   }, []);

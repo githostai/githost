@@ -854,6 +854,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postWakeCheck(access, request);
       case "POST /session/covered":
         return await SessionDomain.postCovered(access);
+      case "POST /session/retell":
+        return SessionDomain.postRetell(access);
       case "POST /session/heard":
         return await SessionDomain.postHeard(access, request);
       case "PUT /session/machine-ask":
@@ -899,6 +901,8 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "POST /session/machine":
         return await MachineDomain.postBegin(access, request);
+      case "POST /session/machine/back":
+        return await MachineDomain.postBack(access, request);
       case "POST /session/machine/end":
         return await MachineDomain.postEnd(access, request);
       case "POST /machines/ask":

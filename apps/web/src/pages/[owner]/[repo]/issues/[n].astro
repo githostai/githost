@@ -26,6 +26,7 @@ import IssueSpent from "../../../../components/spend/IssueSpent.astro";
 import SideProjects from "../../../../components/collab/SideProjects.astro";
 import { savedProjects } from "../../../../lib/projects/repo-projects";
 import SideLock from "../../../../components/collab/SideLock.astro";
+import SideDelete from "../../../../components/collab/SideDelete.astro";
 import Locked from "../../../../components/collab/Locked.astro";
 import SideLinked from "../../../../components/collab/SideLinked.astro";
 import SideSubscribe from "../../../../components/collab/SideSubscribe.astro";
@@ -39,9 +40,10 @@ import { bodies, dependenciesOf, dependencyRepoIds, issueIds, issueOf, labelOf, 
 import { repoIssueWrites } from "../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
+import { HttpError } from "@githost/lib/http-error";
 import OnIt from "../../../../components/collab/OnIt.astro";
 import { onIt } from "../../../../lib/repo/on-it";
-import { agentNamed, issuePath, newIssuePath, pageWhere, plural, pullPath, repoParam } from "../../../../lib/format";
+import { historyPath, agentNamed, issuePath, newIssuePath, pageWhere, plural, pullPath, repoParam } from "../../../../lib/format";
 import { editConflict } from "../../../../lib/edit-conflict";
 import { uncheckedItems, withConvert } from "../../../../lib/checklist";
 import { storedTexts } from "../../../../lib/repo/stored-texts";
@@ -53,6 +55,8 @@ const naming: PageNaming = { where: pageWhere(Astro.params, Astro.url.pathname),
 
 const name = repoParam(Astro.params);
 const n = Astro.params.n!;
+/** What the conversation's read answers for an issue an admin deleted (githost#551). */
+const DELETED = Symbol("deleted");
 const s = Astro.locals.services;
 const { me } = Astro.locals;
 const here = issuePath(name, n);
@@ -79,6 +83,22 @@ if (Astro.request.method === "POST") {
     // Project's own write, which says why when it refuses (lib/projects/repo-projects.ts).
     const saved = await savedProjects(s, form, { repoId: found.repoId, full: repo.full_name ?? repo.name, number: num });
     return Astro.redirect(after(here, saved) + "#side-projects", 303);
+  }
+  // Deleting an issue (githost#551): an admin's delete, restore, and a person's purge. The Repo
+  // judges who may, and says why not.
+  const deleting = { "delete-issue": "Deleted.", "restore-issue": "Restored.", "purge-issue": "Deleted for good." } as const;
+  const act = String(form.get("action") ?? "");
+  if (act === "delete-issue" || act === "restore-issue" || act === "purge-issue") {
+    try {
+      await onRepo(s, "repo " + act, async (a): Promise<void> => {
+        if (act === "delete-issue") await IssuesClient.deleteIssue(a, found.repoId, num);
+        else if (act === "restore-issue") await IssuesClient.restoreIssue(a, found.repoId, num);
+        else await IssuesClient.purgeIssue(a, found.repoId, num);
+      });
+      return Astro.redirect(after(here, { done: deleting[act] }), 303);
+    } catch (e) {
+      return Astro.redirect(after(here, { failed: failure(e) }), 303);
+    }
   }
   try {
     const r = await issueAction(repoIssueWrites(s, place, num), form, "issue");
@@ -114,9 +134,14 @@ const assigning = viewerCan(repo, "issues:triage") ? askAssignable() : null;
 assigning?.catch(() => undefined);
 const data = await load(Astro, async () => {
   const [page, said] = await Promise.all([
-    onRepo(s, "repo issue page", (a) => IssuesClient.page(a, found.repoId, num, timelineAfter === undefined ? {} : { timelineAfter })),
+    onRepo(s, "repo issue page", (a) => IssuesClient.page(a, found.repoId, num, timelineAfter === undefined ? {} : { timelineAfter })).catch((e: unknown) => {
+      // Deleted by an admin (githost#551): its own page says so, below.
+      if (e instanceof HttpError && e.status === 410) return null;
+      throw e;
+    }),
     onIt(s, found.repoId, num),
   ]);
+  if (page === null) return DELETED;
   if (page.issue.isPull) return pullPath(name, num);
   // Found: a read that fails from here on is an error to try again, never "Not found".
   return alreadyFound(me !== null, "This issue's conversation", async () => {
@@ -145,6 +170,19 @@ const data = await load(Astro, async () => {
   });
 });
 if (data instanceof Response) return data;
+if (data === DELETED) {
+  const deleted = await onRepo(s, "repo deleted issue", (a) => IssuesClient.readDeleted(a, found.repoId, num));
+  const who = await named(s, [deleted.deletedBy]);
+  Astro.locals.issueDeleted = {
+    deleted,
+    by: who(deleted.deletedBy),
+    here,
+    admin: viewerCan(repo, "administration:write"),
+    person: me !== null && me.kind === "user",
+    repo: { name, tab: "issues", detail: repo, openPulls: found.openPulls },
+  };
+  return Astro.rewrite(new Request(new URL("/-/issue-deleted", Astro.url), { headers: { cookie: Astro.request.headers.get("cookie") ?? "" } }));
+}
 // A pull request keeps its number for good.
 if (typeof data === "string") return Astro.redirect(data, 301);
 const issue = issueOf(data.page.issue, data.who, data.page.viewer, data.issueHtml);
@@ -234,17 +272,17 @@ const open = issue.state === "open";
       <div class="conv-col">
         <section aria-labelledby="conv-h" class="conv" id="comments">
           <h2 id="conv-h" class="sr-only">Conversation</h2>
-          <Comment id="issue-body" user={issue.user} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} />
+          <Comment id="issue-body" user={issue.user} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${issue.number}/body`, here) } : undefined} />
           <ol class="conv-list" data-more-list="timeline">
             {timeline.map((x) => "more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) => it.k === "comment" ? (
               <li class="tl-c" {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
                 images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined}
-                  actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete` } : undefined}
+                  actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete`, history: historyPath(name, `comment/${it.c.id}`, here) } : undefined}
                 editing={mayChange(it.c.user.login) && editComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}` } : undefined}
                 deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined} reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={isAuthor(it.c.user.login)} /></li>
-            ) : it.k === "event" ? <EventRow repo={name} e={it.e} milestones={msNames} chunk={chunk} /> : null)(x.it, x.chunk))}
+            ) : it.k === "event" ? <EventRow repo={name} e={it.e} milestones={msNames} chunk={chunk} history={it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined} /> : null)(x.it, x.chunk))}
           </ol>
         </section>
         <Locked locked={issue.locked} reason={issue.active_lock_reason} />
@@ -259,6 +297,7 @@ const open = issue.state === "open";
         {s.viewerId !== null && <IssueSpent slot="end" server:defer repoId={found.repoId} issue={{ number: issue.number }} />}
         <SideSubscribe slot="end" subscription={data.page.viewer.subscription} noun="issue" action={here} />
         {can.can_label.ok && <SideLock slot="end" locked={issue.locked} noun="issue" action={here} />}
+        {viewerCan(repo, "administration:write") && <SideDelete slot="end" number={issue.number} action={here} />}
         <SideParticipants slot="end" people={[issue.user, ...comments.map((c) => c.user), ...events.flatMap((e) => (e.actor === null ? [] : [e.actor]))]} author={issue.user.login} owners={owners} />
       </Sidebar>
     </div>

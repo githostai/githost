@@ -14,6 +14,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import {
+  deleteVersion,
   readVersion,
   recordVersion,
   RESTORE_WINDOW_MS,
@@ -52,6 +53,20 @@ const SWEEP_ATTACHED = 500;
 
 function notFound(what: string): never {
   throw new HttpError({ status: 404, type: "not-found", message: what });
+}
+
+/**
+ * Issue `number` isn't here: 410 when an admin deleted it (githost#551), as GitHub answers for a
+ * deleted issue, and 404 when there never was one.
+ */
+function missing(sql: SqlStorage, number: number): never {
+  if (IssuesSql.selectHidden(sql, number) !== undefined)
+    throw new HttpError({
+      status: 410,
+      type: "deleted",
+      message: "This issue was deleted",
+    });
+  notFound("issue " + String(number) + " not found");
 }
 
 function forbidden(message: string): never {
@@ -133,7 +148,7 @@ function mustIssueRow(
 ): IssuesSql.IssueRow {
   return (
     IssuesSql.selectRow(access.context.sql, number) ??
-    notFound("issue " + String(number) + " not found")
+    missing(access.context.sql, number)
   );
 }
 
@@ -143,7 +158,7 @@ function mustIssue(access: Repo.ContextAccess, number: number): Issues.Val {
       access.context.sql,
       access.context.entity.repoId,
       number,
-    ) ?? notFound("issue " + String(number) + " not found")
+    ) ?? missing(access.context.sql, number)
   );
 }
 
@@ -215,6 +230,15 @@ function emit(
     acting?.full === true && Acts.standingOf(acting.act) === "writer",
     now,
   );
+}
+
+/**
+ * A history's deleted revision, as an event names it: on the repository, with the thing in its
+ * payload. On the issue itself it would tell the issue's subscribers, whose reads grow with them,
+ * of something that changed nothing they can see.
+ */
+function thingSubject(access: Repo.ContextAccess): Events.Subject {
+  return { kind: "repo", id: String(access.context.entity.repoId) };
 }
 
 function issueSubject(number: number): Events.Subject {
@@ -1293,7 +1317,7 @@ function mustCommentRow(
   access: Repo.ContextAccess,
   commentId: number,
 ): IssuesSql.CommentRow {
-  const row = IssuesSql.selectCommentRow(access.context.sql, commentId);
+  const row = IssuesSql.selectShownCommentRow(access.context.sql, commentId);
   if (row === undefined || row.deletedAt !== null)
     notFound("comment " + String(commentId) + " not found");
   return row;
@@ -1400,6 +1424,17 @@ function deleteComment(
       commentId,
       now,
       acting.actor.accountId,
+    );
+    IssuesSql.insertEvent(
+      context.sql,
+      row.number,
+      acting.actor,
+      {
+        event: "comment_deleted",
+        comment: commentId,
+        commentAuthor: row.authorId,
+      },
+      now,
     );
     const issue = IssuesSql.selectRow(context.sql, row.number);
     if (issue !== undefined)
@@ -1882,10 +1917,47 @@ function mayReadHistory(
     return triage || (authored && isAuthor(acting, row.authorId));
   }
   if (kind === "comment") {
-    const row = IssuesSql.selectCommentRow(sql, id);
+    const row = IssuesSql.selectShownCommentRow(sql, id);
     return row !== undefined && (triage || isAuthor(acting, row.authorId));
   }
   return (kind === "label" || kind === "milestone") && triage;
+}
+
+/**
+ * POST …/versions/delete: take one version out of a thing's history, as GitHub's "Delete revision
+ * from history" does, for text that shouldn't be readable there (a secret, something private). Who
+ * may is who may read the history, which is who may make the change. Its bytes come off the
+ * repository's stored bytes; 404 for a thing or version they can't reach.
+ */
+function deleteRevision(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  revision: Issues.Restore,
+  now: number,
+): void {
+  const { context } = access;
+  if (!mayReadHistory(access, acting, revision.thingId))
+    notFound("no such thing " + revision.thingId);
+  context.storage.transactionSync(() => {
+    const gone = deleteVersion(
+      context.sql,
+      IssuesSql.VERSIONS_TABLE,
+      revision.thingId,
+      revision.version,
+    );
+    if (gone === undefined)
+      notFound("no such version " + String(revision.version));
+    StoredSql.addStoredBytes(context.sql, -gone.bytes);
+    // The act stays accountable, as GitHub's "deleted a revision": who took which version out.
+    emit(
+      access,
+      acting,
+      "issues.revision_deleted",
+      thingSubject(access),
+      { thing: revision.thingId, version: revision.version },
+      now,
+    );
+  });
 }
 
 /**
@@ -2019,7 +2091,7 @@ function restoreVersion(
     }
     if (kind === "comment") {
       const row =
-        IssuesSql.selectCommentRow(sql, id) ??
+        IssuesSql.selectShownCommentRow(sql, id) ??
         notFound("comment " + String(id) + " not found");
       if (!isAuthor(acting, row.authorId) && !atLeast(acting, "triage"))
         forbidden("only the comment's author or someone with triage access");
@@ -2176,10 +2248,18 @@ function sweep(access: Repo.ContextAccess, now: number): SweepStep {
     const swept = sweepVersions(context.sql, IssuesSql.VERSIONS_TABLE, now, {
       page: SWEEP_PAGE,
     });
+    // A deleted issue whose window has passed, or whose purge a person asked for (githost#551).
+    const purged = IssuesSql.purgeHiddenStep(context.sql, now, SWEEP_PAGE);
+    const dueAt = [
+      IssuesSql.selectNextSweepDue(context.sql),
+      IssuesSql.selectNextPurgeDue(context.sql),
+    ].filter((d) => d !== null);
     const next =
-      tombstones || swept.more
+      tombstones || swept.more || purged.more
         ? now
-        : IssuesSql.selectNextSweepDue(context.sql);
+        : dueAt.length > 0
+          ? Math.min(...dueAt)
+          : null;
     IssuesSql.setSweepDue(context.sql, next);
     if (next !== null)
       QueueSql.enqueue(
@@ -2187,8 +2267,8 @@ function sweep(access: Repo.ContextAccess, now: number): SweepStep {
         { type: "issues/sweep" },
         { priority: Queue.PRIORITY_BACKGROUND, scheduled: next },
       );
-    StoredSql.addStoredBytes(context.sql, -swept.bytes);
-    return { bytes: swept.bytes, next };
+    StoredSql.addStoredBytes(context.sql, -(swept.bytes + purged.bytes));
+    return { bytes: swept.bytes + purged.bytes, next };
   });
 }
 
@@ -2469,6 +2549,7 @@ export {
   checkTitle,
   checkBody,
   emit,
+  thingSubject,
   atLeast,
   labelIssue,
   assignIssue,
@@ -2484,6 +2565,7 @@ export {
   saveMilestone,
   deleteMilestone,
   restoreVersion,
+  deleteRevision,
   sweep,
   viewerOf,
   readIssuePage,
@@ -2494,5 +2576,7 @@ export {
   mayReadHistory,
   mustIssue,
   notFound,
+  missing,
+  issueSubject,
   PICKER_LIMIT,
 };

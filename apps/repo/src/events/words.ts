@@ -78,7 +78,7 @@ function rowOf(
 ) {
   const id = Number(event.subject.id);
   return event.subject.kind === "issue-comment"
-    ? IssuesSql.selectCommentRow(sql, id)
+    ? IssuesSql.selectShownCommentRow(sql, id)
     : event.subject.kind === "review-comment"
       ? PullsSql.selectReviewCommentRow(sql, id)
       : event.subject.kind === "review"

@@ -106,6 +106,7 @@ async function run(
             attempt,
           }),
           to: began.to,
+          secrets: began.secrets,
         })
       : await react(ports.hooks, began.request);
   const ended: PushHooksRuns.Ended = {

@@ -100,6 +100,11 @@ type AuditWhy =
   | "supervisor-stopped"
   /** An agent handed by its creator to another of that one's agents; `act` is the reassign's. */
   | "reassigned"
+  /**
+   * Money that moved from another budget, landed here on auth's word: `by` is who moved it, as its
+   * Ledger row keeps them, with no credential, which the Ledger doesn't keep (githost#732).
+   */
+  | "budget-moved"
   /** An agent's start undone (its runner refused it): the stop it lifted stands again. */
   | "start-undone"
   /** The instance's first administrator, by the claim code its setup printed; nobody signed in gave it. */
@@ -316,6 +321,12 @@ type AuditWhat =
    * write of history, not of access, written since the run and its logs are gone with it.
    */
   | "run"
+  /**
+   * An issue deleted, restored or purged (githost#551), `on` the repository: its number, and whether
+   * it's deleted and until when it can be restored, before and after. Never its title or text. A
+   * write of history, not of access: an agent may delete an issue, and this says who did.
+   */
+  | "issue"
   /**
    * A sign-in, `on` the account: the web session it opened, and the token that opened it if one did.
    * And a web sign-in link a person's full personal token made for them, `on` their account (`link:

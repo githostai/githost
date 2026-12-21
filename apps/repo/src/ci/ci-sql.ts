@@ -19,6 +19,7 @@ import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import type * as Plans from "./ci-plans.ts";
+import type * as Plan from "@githost/engine/plan";
 
 const ciMigrations: readonly Migration[] = [
   { aspect: "ci", version: 29, name: "tables", sql: migration0029 },
@@ -119,6 +120,8 @@ type CheckRow = {
   readonly startError: string | null;
   readonly onComputer: number | null;
   readonly held: number | null;
+  readonly computerName: string | null;
+  readonly computerAsks: string | null;
 };
 
 const CHECK_COLUMNS =
@@ -134,14 +137,14 @@ const CHECK_COLUMNS =
   "c.log_gone_at AS logGoneAt, c.log_parts AS logParts, w.name AS workflowName, r.event AS runEvent, " +
   "(SELECT s.bytes FROM ci_summaries s WHERE s.job_id = c.check_id) AS summaryBytes, " +
   "p.phase AS phase, p.tries AS tries, p.error AS startError, p.computer_asks IS NOT NULL AS onComputer, " +
-  "(SELECT n.held FROM ci_plans n WHERE n.run_id = p.run_id) AS held";
+  "CASE WHEN c.status = 'queued' THEN (SELECT n.held FROM ci_plans n WHERE n.run_id = p.run_id) END AS held, " +
+  "p.computer_name AS computerName, p.computer_asks AS computerAsks";
 
 /**
- * A job's run and workflow, for its workflowName and runEvent (null for an app's check run), and while
- * it's queued its plan, for what it waits for.
+ * A job's run and workflow, for its workflowName and runEvent (null for an app's check run), and its
+ * plan: while it's queued, for what it waits for, and for the computer it was sent to.
  */
-const CHECK_PLAN_JOIN =
-  " LEFT JOIN ci_job_plans p ON p.job_id = c.check_id AND c.status = 'queued'";
+const CHECK_PLAN_JOIN = " LEFT JOIN ci_job_plans p ON p.job_id = c.check_id";
 const CHECK_RUN_JOIN =
   " LEFT JOIN ci_runs r ON r.run_id = c.run_id LEFT JOIN ci_workflows w ON w.workflow_id = r.workflow_id" +
   CHECK_PLAN_JOIN;
@@ -158,8 +161,29 @@ const steps = (json: string | null): Ci.Step[] => {
   return Array.isArray(v) ? (v as Ci.Step[]) : [];
 };
 
+/** GitHub's label for each system a computer says it runs (runs-on's `Linux`, `macOS`, `X64`, `ARM64`). */
+const SYSTEM_LABELS: Readonly<Record<string, string>> = {
+  linux: "Linux",
+  macos: "macOS",
+  x64: "X64",
+  arm64: "ARM64",
+};
+
+/** The computer a `self-hosted` job was sent to, and the labels it asked for; null before one was. */
+function ranOnOf(r: CheckRow): Ci.RanOn | null {
+  if (r.computerName === null || r.computerAsks === null) return null;
+  const asks = JSON.parse(r.computerAsks) as Plan.Computer;
+  const labels = ["self-hosted"];
+  for (const s of [asks.os, asks.arch]) {
+    const label = s === undefined ? undefined : SYSTEM_LABELS[s];
+    if (label !== undefined) labels.push(label);
+  }
+  return { name: r.computerName, labels };
+}
+
 /** What a queued job's plan says it waits for: null without one, and once it runs. */
 function waitOf(r: CheckRow): Ci.Wait | null {
+  if (r.status !== "queued") return null;
   const on = (what: Ci.Wait["for"]): Ci.Wait => ({
     for: what,
     tries: r.tries ?? 0,
@@ -223,6 +247,7 @@ function fromCheckRow(
     runEvent: r.runEvent,
     summaryBytes: r.summaryBytes,
     waitsFor: waitOf(r),
+    ranOn: ranOnOf(r),
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
   };

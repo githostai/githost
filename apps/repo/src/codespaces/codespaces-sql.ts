@@ -102,6 +102,12 @@ type Row = {
   readonly sealed_as: string | null;
 };
 
+/**
+ * Of the agents a secret is selected for, the first two (codespaces_agent_givings' key orders them by agent), so a
+ * list says none, one or more without reading every one.
+ */
+const SELECTED_AGENTS = `(SELECT COUNT(*) FROM (SELECT DISTINCT a.agent_id FROM codespaces_agent_givings a WHERE a.name = s.name LIMIT ${String(2)})) AS selected_agents`;
+
 /** A stored place was checked when it was written, so one that doesn't read is a damaged row. */
 function placeOf(text: string | null): KeyPlace.Place | null {
   if (text === null) return null;
@@ -149,15 +155,18 @@ function selectSecrets(
   sql: SqlStorage,
   limit: number,
   offset: number,
-): Codespaces.SecretVal[] {
+): Codespaces.SecretListed[] {
   return sql
-    .exec<Row>(
-      "SELECT * FROM codespaces_secrets ORDER BY name LIMIT ? OFFSET ?",
+    .exec<Row & { readonly selected_agents: 0 | 1 | 2 }>(
+      `SELECT s.*, ${SELECTED_AGENTS} FROM codespaces_secrets s ORDER BY s.name LIMIT ? OFFSET ?`,
       limit,
       offset,
     )
     .toArray()
-    .map(secretOf);
+    .map((r) => ({
+      ...secretOf(r),
+      selectedAgents: r.selected_agents === 2 ? "several" : r.selected_agents,
+    }));
 }
 
 const countSecrets = (sql: SqlStorage): number =>

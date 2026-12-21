@@ -244,6 +244,48 @@ const ISSUES_ROUTES: readonly Route[] = [
   },
   {
     aspect: "issues",
+    method: "DELETE",
+    path: "/issues/:number(\\d+)",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "Delete an issue (a repository admin, githost#551): hidden at once, 410 from then on, restorable until the repository's restore window ends, then purged by the issues sweep. 422 for a pull request. 200 {number, deletedAt, deletedBy, restorableUntil, purged}.",
+    // One issue's row moved and its audit entry and event written: a fixed number of rows, however
+    // large the issue, since its comments and the rest wait for the sweep's pages.
+    rows: { read: 120, written: 40 },
+  },
+  {
+    aspect: "issues",
+    method: "GET",
+    path: "/issues/:number(\\d+)/deleted",
+    accepts: read,
+    subrequests: 1,
+    summary:
+      "A deleted issue, for whoever may read the repository's issues: {number, deletedAt, deletedBy, restorableUntil, purged}. 404 for one that isn't deleted.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "issues",
+    method: "POST",
+    path: "/issues/:number(\\d+)/restore",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "Restore a deleted issue as it was (a repository admin), while its window lasts: 200 with the issue. 410 once it's purged or being purged; 404 for one that isn't deleted.",
+    rows: { read: 150, written: 40 },
+  },
+  {
+    aspect: "issues",
+    method: "POST",
+    path: "/issues/:number(\\d+)/purge",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "Purge a deleted issue now rather than at its window's end: a repository admin who is a person (403 for an agent). The sweep clears it in pages. 200 {number, deletedAt, deletedBy, restorableUntil: null, purged}.",
+    rows: { read: 40, written: 20 },
+  },
+  {
+    aspect: "issues",
     method: "PUT",
     path: "/issues/:number(\\d+)/lock",
     accepts: write,
@@ -810,6 +852,18 @@ const ISSUES_ROUTES: readonly Route[] = [
       "Restore `{thingId, version}` as the current value, under the same rules as the change it undoes. The restore is a new version; history is never rewritten.",
     // Rows: 56 R / 10 W beside a few issues, 153 R / 10 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
     rows: { read: 200, written: 20 },
+  },
+  {
+    aspect: "issues",
+    method: "POST",
+    path: "/issues/versions/delete",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "Delete `{thingId, version}` from the thing's history, as GitHub's \"Delete revision from history\": for text that shouldn't stay readable there. Who may is who may read the history. 204; 404 for a thing or version they can't reach.",
+    // Rows: 24 R / 6 W beside a few issues and beside 120 with as many comments (collab-http.test.ts): who
+    // may, the version, the stored bytes and the event that records it, on the repository. And a quarter more.
+    rows: { read: 30, written: 8 },
   },
 ];
 

@@ -5,7 +5,7 @@
 import type { DomainResponse, DomainStub } from "@githost/lib/domain-fetch";
 import { fetchDomain, formatAuthorization } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
-import type { VersionSummary } from "@githost/lib/versions";
+import type { VersionListed } from "@githost/lib/versions";
 import {
   pageQuery,
   pathSegment as seg,
@@ -197,6 +197,50 @@ async function promoteItem(
 }
 
 /** `PUT /issues/:n/lock`, or `DELETE` to unlock. */
+/** `DELETE /issues/:n`: an admin deletes the issue; it's restorable until the window ends. */
+async function deleteIssue(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+): Promise<Issues.Deleted> {
+  return (
+    await callRepo(access, repoId, "DELETE", issuePath(number))
+  ).json<Issues.Deleted>();
+}
+
+/** `GET /issues/:n/deleted`: who deleted it, when, and until when it can come back. */
+async function readDeleted(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+): Promise<Issues.Deleted> {
+  return (
+    await callRepo(access, repoId, "GET", issuePath(number) + "/deleted")
+  ).json<Issues.Deleted>();
+}
+
+/** `POST /issues/:n/restore`: an admin brings a deleted issue back as it was. */
+async function restoreIssue(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+): Promise<Issues.Val> {
+  return (
+    await callRepo(access, repoId, "POST", issuePath(number) + "/restore")
+  ).json<Issues.Val>();
+}
+
+/** `POST /issues/:n/purge`: a person who is an admin makes a deleted issue go for good now. */
+async function purgeIssue(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+): Promise<Issues.Deleted> {
+  return (
+    await callRepo(access, repoId, "POST", issuePath(number) + "/purge")
+  ).json<Issues.Deleted>();
+}
+
 async function lockIssue(
   access: CollabAccess,
   repoId: number,
@@ -1114,7 +1158,7 @@ async function listVersions(
   repoId: number,
   thing: string,
   page: { readonly before?: number; readonly limit?: number } = {},
-): Promise<{ readonly items: readonly VersionSummary[] }> {
+): Promise<{ readonly items: readonly VersionListed[] }> {
   return (
     await callRepo(
       access,
@@ -1127,7 +1171,7 @@ async function listVersions(
           limit: page.limit ?? null,
         }),
     )
-  ).json<{ readonly items: readonly VersionSummary[] }>();
+  ).json<{ readonly items: readonly VersionListed[] }>();
 }
 
 /** `POST /issues/versions/restore`. */
@@ -1139,8 +1183,22 @@ async function restoreVersion(
   await callRepo(access, repoId, "POST", "/issues/versions/restore", restore);
 }
 
+/** `POST /issues/versions/delete`: one version out of a thing's history. */
+async function deleteRevision(
+  access: CollabAccess,
+  repoId: number,
+  revision: Issues.Restore,
+): Promise<void> {
+  await callRepo(access, repoId, "POST", "/issues/versions/delete", revision);
+}
+
 export type { CollabAccess, Mentions, Method };
 export {
+  deleteIssue,
+  readDeleted,
+  restoreIssue,
+  purgeIssue,
+  deleteRevision,
   subscribeIssue,
   listSubscriptions,
   callRepo,

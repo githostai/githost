@@ -294,8 +294,11 @@ interface ReviewNarrow {
    * (web's Add item `#` picker); absent, every word is whole, as GitHub's search reads them.
    */
   readonly prefix?: boolean | undefined;
-  /** The words are matched in titles alone (in:title); absent, in titles and text. */
-  readonly inTitle?: boolean | undefined;
+  /**
+   * Where the words are matched (in:title, in:body, in:comments): some of an entry's title, body
+   * and comments; absent or empty, all three.
+   */
+  readonly in?: readonly ReviewTextIn[] | undefined;
   /** sort: the matches' order; absent, newest update first. */
   readonly order?: ReviewSearchOrder | undefined;
 }
@@ -367,7 +370,24 @@ interface ReviewsAnswer {
   readonly incomplete?: true | undefined;
 }
 
+/**
+ * What search finds words in besides an entry's title: its body, and its comments oldest first,
+ * together at most the ingest's SEARCH_TEXT characters.
+ */
+interface ReviewText {
+  readonly body: string;
+  readonly comments: string;
+}
+
+/** Where a search matches its words: an entry's title, its body, or its comments. */
+type ReviewTextIn = "title" | "body" | "comments";
+
+/** Each of them, in the order a narrowing names them. */
+const TEXT_IN: readonly ReviewTextIn[] = ["body", "comments", "title"];
+
 export type {
+  ReviewText as Text,
+  ReviewTextIn as TextIn,
   ReviewsAnswer,
   ReviewEntry as Entry,
   ReviewListed as Listed,
@@ -403,6 +423,7 @@ const relationOf = (v: unknown): Issues.AuthorRelation | null =>
 
 export {
   relationOf,
+  TEXT_IN,
   MAX_AMONG,
   MAX_BLOCKS,
   MAX_COUNT,

@@ -14,10 +14,23 @@ export interface FinishedPart {
 const COMMIT =
   /(?<![\w/.#-])(?=[a-f]*\d)(?=\d*[a-f])([0-9a-f]{7,40})(?![\w/-]|\.\w)/;
 
-/** `words` as one line of at most `max` characters, ending at a whole word. */
+/** A sentence's end: its stop, any closing quote or bracket, then a space. */
+const SENTENCE_END = /[.!?]["'”’)\]]*(?=\s)/g;
+/** The shortest a whole sentence may be and still stand for the rest: shorter, a cut word reads better. */
+const SENTENCE_MIN = 24;
+
+/**
+ * `words` as one line of at most `max` characters: whole sentences where one fits, since a sentence and a half
+ * reads as a thought broken off; else ending at a whole word.
+ */
 function oneLine(words: string, max: number): string {
   const line = statusWords(words).replace(/\s+/g, " ").trim();
   if (line.length <= max) return line;
+  const whole = [...line.matchAll(SENTENCE_END)]
+    .map((m) => m.index + m[0].length)
+    .filter((end) => end <= max && end >= SENTENCE_MIN)
+    .at(-1);
+  if (whole !== undefined) return line.slice(0, whole);
   const cut = line.slice(0, max + 1).replace(/\s*\S*$/, "");
   // One word longer than the row, such as an address: cut inside it.
   return `${(cut === "" ? line.slice(0, max) : cut).replace(/[\s.,:;·–—-]+$/, "")}…`;

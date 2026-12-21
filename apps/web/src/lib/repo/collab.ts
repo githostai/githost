@@ -525,6 +525,7 @@ export function timelineIds(w: Issues.TimelineWindow): number[] {
       ...("reviewer" in d && d.reviewer !== null ? [d.reviewer] : []),
       ...("handedFrom" in d ? [d.handedFrom.accountId] : []),
       ...("stopped" in d ? [d.stopped.accountId] : []),
+      ...("commentAuthor" in d ? [d.commentAuthor] : []),
     ];
   });
 }
@@ -767,6 +768,11 @@ export function eventOf(
       return { ...base, milestone: d.milestone };
     case "renamed":
       return { ...base, rename: { from: d.from, to: d.to } };
+    case "comment_deleted":
+      return {
+        ...base,
+        comment: { id: d.comment, author: who(d.commentAuthor) },
+      };
     case "locked":
       return { ...base, lock_reason: d.lockReason };
     case "sub_issue_added":

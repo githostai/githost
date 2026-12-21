@@ -731,6 +731,16 @@ type IssueEventData =
       readonly repoId?: number;
     }
   | {
+      /**
+       * A comment was deleted (GitHub's timeline event of the same name). It stays in its history for
+       * the restore window, so the page can link who may restore it there: the comment's author, or
+       * someone with triage.
+       */
+      readonly event: "comment_deleted";
+      readonly comment: number;
+      readonly commentAuthor: Repo.AccountId;
+    }
+  | {
       /** A prior version was restored from the history (undo). */
       readonly event: "restored";
       readonly thing: string;
@@ -1048,6 +1058,8 @@ interface FinishedItem {
   readonly pull: number | null;
   /** Whose work it was, where that isn't `by`: an issue it closed by hand that was assigned to someone else. */
   readonly for: Repo.AccountId | null;
+  /** An issue whose type is Bug, closed as completed: fixed, so its title never reads as broken now. */
+  readonly fixed: boolean;
 }
 
 /** GET /issues/finished: what agents finished, newest first. */
@@ -1105,7 +1117,18 @@ interface IssueTemplates {
   readonly more: boolean;
 }
 
+/** A deleted issue (githost#551): who deleted it, when, and until when an admin may restore it. */
+interface IssueDeleted {
+  readonly number: number;
+  readonly deletedAt: number;
+  readonly deletedBy: number;
+  /** Until when an admin may restore it; null once it's purged, or being purged. */
+  readonly restorableUntil: number | null;
+  readonly purged: boolean;
+}
+
 export type {
+  IssueDeleted as Deleted,
   IssueTexts as Texts,
   IssueTemplate as Template,
   IssueTemplates as Templates,
