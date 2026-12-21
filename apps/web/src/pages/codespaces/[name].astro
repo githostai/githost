@@ -30,9 +30,9 @@ const back = next === "/" ? "/codespaces" : next;
 const backTo = next === "/" ? undefined : (backNameOf(next, new Set(TOP_LEVEL)) ?? "where you were");
 const mark = critter(codespace.name, false, 64, critterId());
 // Not running: its files show from its repository while it starts, so opening it is never an empty page.
-const standIn = await standInOf(services, codespace);
+const standIn = codespace.accessEndedAt === null ? await standInOf(services, codespace) : undefined;
 ---
 <Layout title={`Codespace ${short}`} section={null} bare>
-  <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} />
+  <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} />
   <noscript><p class="mc-noscript">A codespace opens in the browser, with JavaScript on. <a href={back}>Your codespaces</a></p></noscript>
 </Layout>

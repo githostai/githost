@@ -51,7 +51,8 @@ function endRow(
   number: number,
 ): IssuesSql.IssueRow {
   const row = IssuesSql.selectRow(access.context.sql, number);
-  if (row === undefined || row.isPull !== 0)
+  if (row === undefined) return IssuesOps.missing(access.context.sql, number);
+  if (row.isPull !== 0)
     return IssuesOps.notFound("issue " + String(number) + " not found");
   return row;
 }

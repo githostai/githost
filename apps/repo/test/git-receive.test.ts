@@ -2098,6 +2098,20 @@ describe("RepoService POST /git/receive", () => {
           .map((e): unknown => JSON.parse(e.skipped)),
       ),
     ).toEqual([["required_status_checks"]]);
+    // So does the push's own event, which the feed reads: "bypass" for the push past the rule, the
+    // writer's checked push a plain one.
+    expect(
+      await sql(r.repoId, (q) =>
+        q
+          .exec<{ reason: string }>(
+            "SELECT json_extract(payload, '$.reason') AS reason FROM repo_events " +
+              "WHERE type = 'refs.pushed' AND subject_id = ? ORDER BY seq",
+            main,
+          )
+          .toArray()
+          .map((e) => e.reason),
+      ),
+    ).toEqual(["push", "bypass"]);
   });
 
   it("reads the branch rules once for a push, however many refs it updates", async () => {

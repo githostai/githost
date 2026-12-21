@@ -25,6 +25,12 @@ void describe("prices", () => {
       lengths.toSorted((a, b) => b - a),
     );
     assert.equal(priceOf("claude-opus-5-5").price.input, 4);
+    assert.deepEqual(priceOf("claude-opus-5-6"), priceOf("claude-opus-5-5"));
+    assert.deepEqual(
+      priceOf("claude-sonnet-5-6"),
+      priceOf("claude-sonnet-5-5"),
+    );
+    assert.equal(priceOf("claude-sonnet-5-6").known, true);
     assert.equal(priceOf("claude-opus-5").price.input, 5);
   });
 
