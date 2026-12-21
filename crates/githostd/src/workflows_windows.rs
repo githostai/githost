@@ -40,6 +40,12 @@ impl Workflows {
         json!({ "refused": WHY })
     }
 
+    pub fn here(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    pub fn take_back(&self, _: &[String]) {}
+
     pub fn busy(&self) -> bool {
         false
     }

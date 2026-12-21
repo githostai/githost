@@ -405,9 +405,14 @@ async function workflowsPost(
         repoId,
       );
     });
+    // The computer's own side is done: it takes no more and stops what's running. The repository's list
+    // follows when this person administers it, and otherwise at the next job it tries to send here.
     await onRepo(s, "repo ci computers withdraw", (a) =>
       CiComputersClient.withdraw(a, { repoId }, id),
-    );
+    ).catch((e: unknown) => {
+      if (!(e instanceof HttpError) || (e.status !== 403 && e.status !== 404))
+        throw e;
+    });
     return {
       done: `Workflows in ${shown} no longer run on this computer.`,
     };

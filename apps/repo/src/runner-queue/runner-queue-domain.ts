@@ -401,6 +401,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         storage.transactionSync(() =>
           WorkflowsOps.withdraw(context, opened, repoId),
         );
+        LinkOps.askReport(context, now);
         return noContent();
       }
       case "GET /machine/:op":
@@ -501,7 +502,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
             report.disk_total,
             now,
           );
-        return json(out.answer);
+        const stopping = WorkflowsOps.toStop(context, report);
+        return json(
+          stopping.length === 0
+            ? out.answer
+            : { ...out.answer, stop_workflows: stopping },
+        );
       }
       case "POST /limit/lifted":
         storage.transactionSync(() => LimitOps.lifted(context, now));

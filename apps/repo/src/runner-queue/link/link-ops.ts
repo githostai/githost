@@ -201,6 +201,12 @@ function give(
   return newest !== undefined && send(newest, { kind: "job", job });
 }
 
+/** Ask the connected runner for a report now, not at its next: something its answer says can't wait. */
+function askReport(context: Ctx.Context, now: number): void {
+  const newest = liveSockets(context, now)[0];
+  if (newest !== undefined) send(newest, { kind: "report" });
+}
+
 /**
  * The last socket went, at `now` and `how`: the row says so (1 W) and the grace starts, at whose end its
  * owner hears. It hears now of a shutdown, which is meant, and of a socket found silent, long quiet.
@@ -297,6 +303,7 @@ export {
   STALE_MS,
   WATCH_MS,
   accept,
+  askReport,
   closed,
   connected,
   give,

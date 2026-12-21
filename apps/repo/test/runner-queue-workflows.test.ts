@@ -207,6 +207,8 @@ async function connect(owner: number = A.person): Promise<{
         kind: "job",
         job: Reflect.get(Object(frame), "job") as RunnerQueue.Job,
       });
+    if (Reflect.get(Object(frame), "kind") === "report")
+      frames.push({ kind: "report" });
   });
   ws.accept();
   await settle();
@@ -417,6 +419,35 @@ describe("a workflow job at a computer's queue (githost#463)", () => {
     expect(second.frames).toMatchObject([
       { kind: "job", job: { kind: "workflow", lease_until: held } },
     ]);
+  });
+
+  it("asks githostd for a report as a repository is taken off, whose answer names its jobs to stop", async () => {
+    const owner = await as(person(A.person));
+    const kept = { repoId: 502, fullName: "mona/kept" };
+    await report(TAKES);
+    await RunnerQueueClient.offerWorkflows(owner, REF, REPO);
+    await RunnerQueueClient.offerWorkflows(owner, REF, kept);
+    const { frames } = await connect();
+    const running = {
+      sessions: [],
+      folders: [],
+      budgets: true,
+      workflows: { refused: null, running: ["501/7", "502/8"] },
+    };
+    const runner = await as(runnerSub(A.person));
+    expect(await RunnerQueueClient.report(runner, REF, running)).toEqual({
+      stop: [],
+      unknown: [],
+    });
+    // Nothing here asks the repository: its person needs no role there to stop its jobs.
+    await RunnerQueueClient.withdrawWorkflows(owner, REF, REPO.repoId);
+    await settle();
+    expect(frames).toEqual([{ kind: "report" }]);
+    expect(await RunnerQueueClient.report(runner, REF, running)).toEqual({
+      stop: [],
+      unknown: [],
+      stop_workflows: ["501/7"],
+    });
   });
 
   it("asks for nothing else on repo's dispatch seal, and only that seal asks for one", async () => {

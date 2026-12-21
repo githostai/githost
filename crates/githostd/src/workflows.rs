@@ -48,9 +48,16 @@ pub struct Workflows {
     slots: Arc<Slots>,
     /// The jobs here by `<repoId>/<jobId>`, from the moment one is asked for until it ends: what it
     /// runs under once githost has handed it over.
-    running: Arc<Mutex<HashMap<String, Option<Arc<Shared>>>>>,
+    running: Arc<Mutex<HashMap<String, Here>>>,
     /// The computer's name, as its jobs' logs say who ran them.
     name: OnceLock<String>,
+}
+
+/// A job here: what it runs under, once githost has handed it over, and whether it's to stop.
+#[derive(Default)]
+struct Here {
+    shared: Option<Arc<Shared>>,
+    stop: bool,
 }
 
 /// A job githost handed over, to run once its answer is given (`Workflows::go`).
@@ -63,7 +70,14 @@ pub struct Go {
 /// A job's place in `running`, given up when it's dropped: when a take fails, or the job ends.
 struct Held {
     id: String,
-    running: Arc<Mutex<HashMap<String, Option<Arc<Shared>>>>>,
+    running: Arc<Mutex<HashMap<String, Here>>>,
+}
+
+impl Held {
+    fn told_to_stop(&self) -> bool {
+        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        running.get(&self.id).is_some_and(|h| h.stop)
+    }
 }
 
 impl Drop for Held {
@@ -72,6 +86,14 @@ impl Drop for Held {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.id);
+    }
+}
+
+/// Cancel what runs under `sh`: its steps stop.
+fn cancel(sh: &Shared) {
+    let jobs = sh.jobs.lock().unwrap_or_else(PoisonError::into_inner);
+    for flag in jobs.values() {
+        flag.store(true, Ordering::Relaxed);
     }
 }
 
@@ -127,6 +149,26 @@ impl Workflows {
         json!({ "refused": self.refused })
     }
 
+    /// The jobs here, as `<repoId>/<jobId>`, for a report: its answer names those to stop.
+    pub fn here(&self) -> Vec<String> {
+        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        running.keys().cloned().collect()
+    }
+
+    /// Stop these: the computer isn't offered to their repositories any more. Each ends cancelled, and
+    /// says so to githost itself. The computer's side does this alone, so it needs nothing of the repository.
+    pub fn take_back(&self, ids: &[String]) {
+        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        for id in ids {
+            if let Some(here) = running.get_mut(id) {
+                here.stop = true;
+                if let Some(sh) = &here.shared {
+                    cancel(sh);
+                }
+            }
+        }
+    }
+
     /// Whether a job is being taken or runs here: githostd neither upgrades nor stops under one.
     pub fn busy(&self) -> bool {
         !self
@@ -160,7 +202,7 @@ impl Workflows {
             if running.contains_key(&id) {
                 return Some((ok(), None));
             }
-            running.insert(id.clone(), None);
+            running.insert(id.clone(), Here::default());
         }
         let held = Held {
             id: id.clone(),
@@ -218,7 +260,9 @@ impl Workflows {
         self.running
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(id, Some(shared.clone()));
+            .entry(id)
+            .or_default()
+            .shared = Some(shared.clone());
         Some((ok(), Some(Go { req, shared, held })))
     }
 
@@ -233,6 +277,10 @@ impl Workflows {
             let what = format!("{} · {} · {}", req.repo, req.workflow.path, req.name);
             let page = page_of(&req);
             let flag = one::take(&shared, &req);
+            // Taken back while githost was handing it over: it ends cancelled, before its first step.
+            if held.told_to_stop() {
+                flag.store(true, Ordering::Relaxed);
+            }
             // `one::run` ends the job, deletes its objects, and the job's workspace goes with it
             // (job.rs `cleanup`). Whatever goes wrong is in the job's log.
             one::run(&shared, req, flag, || {
@@ -260,18 +308,10 @@ impl Workflows {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .values()
-            .flatten()
-            .cloned()
+            .filter_map(|h| h.shared.clone())
             .collect();
         for sh in &all {
-            for flag in sh
-                .jobs
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .values()
-            {
-                flag.store(true, Ordering::Relaxed);
-            }
+            cancel(sh);
         }
         let until = Instant::now() + within;
         while self.busy() && Instant::now() < until {
@@ -363,7 +403,10 @@ fn page_of(req: &one::JobReq) -> String {
 impl Workflows {
     /// Job `id` as if it were running here.
     pub(crate) fn hold(&self, id: &str) {
-        self.running.lock().unwrap().insert(id.to_string(), None);
+        self.running
+            .lock()
+            .unwrap()
+            .insert(id.to_string(), Here::default());
     }
 }
 

@@ -95,7 +95,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "What the computer does with workflow jobs (githost#463): its system and processor, why githostd takes none (null: it takes them), its sandbox, the repositories its person offered it to (at most 50) and the folders its jobs may also read.",
+      "What the computer does with workflow jobs (githost#463): its system and processor, why githostd takes none (null: it takes them), and the repositories its person offered it to (at most 50).",
     rows: { read: 60, written: 0 },
   },
   {
@@ -105,7 +105,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "Offer the computer for a repository's workflow jobs, {fullName}: its owner as a person on a full credential (403 otherwise). Written after the repository's own list. 409 workflows-full past 50.",
+      "Offer the computer for a repository's workflow jobs, {fullName}: its owner as a person on a full credential (403 otherwise). Written after the repository's own list. 409 workflows-full past 50. For an organization's computer that's any of its owners: that only whoever added it may offer it is the page's check (web's workflowsPost), since the queue doesn't know who did, so another caller has to check it too.",
     rows: { read: 10, written: 2 },
   },
   {
@@ -115,7 +115,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "Take a repository off the computer's workflows: its owner as a person on a full credential. Written before the repository's own list. 204, idempotent.",
+      "Take a repository off the computer's workflows: its owner as a person on a full credential. Written before the repository's own list. Its jobs running there stop: githostd is asked for a report, whose answer names them. 204, idempotent.",
     rows: { read: 10, written: 2 },
   },
   {
@@ -240,7 +240,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
       "The runner's reconcile: what it holds. 413 past the report caps. A container's renews its place among its owner's agents running at once when it nears its end (the Tenant's places, 1), and a container's free disk dropping past a mark tells its agent and whoever made it (githost-session-moved, 1).",
     // At the caps: its folders replaced whole (REPORT_MAX_FOLDERS), its live sessions reconciled
     // (MAX_LIVE_SESSIONS), and what's ready offered to its socket (PUSH_BURST).
-    rows: { read: 2700, written: 560 },
+    rows: { read: 2800, written: 560 },
   },
   {
     aspect: "limit",

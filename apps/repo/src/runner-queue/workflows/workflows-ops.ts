@@ -95,8 +95,9 @@ function offer(
 }
 
 /**
- * `DELETE /workflows/repos/:repoId`: the repository taken off; it takes none of its jobs from now. A
- * job it holds already ends as the repository's own list drops the computer, next. Idempotent.
+ * `DELETE /workflows/repos/:repoId`: the repository taken off; it takes none of its jobs from now, and
+ * githostd, asked for a report at once, is told to stop those running (`toStop`). The repository has no
+ * say in it: whoever's computer this is may hold no role there any more. Idempotent.
  */
 function withdraw(
   context: Ctx.Context,
@@ -107,4 +108,16 @@ function withdraw(
   WorkflowsSql.deleteRepo(context.sql, repoId);
 }
 
-export { offer, view, withdraw };
+/** Of the workflow jobs a report says are running, those whose repository it isn't offered to now. */
+function toStop(
+  context: Ctx.Context,
+  report: RunnerQueue.Report,
+): readonly string[] {
+  return (report.workflows?.running ?? []).filter(
+    (j) =>
+      WorkflowsSql.selectRepo(context.sql, Number(j.split("/")[0])) ===
+      undefined,
+  );
+}
+
+export { offer, toStop, view, withdraw };

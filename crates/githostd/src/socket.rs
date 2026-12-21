@@ -1,5 +1,6 @@
 //! A computer's socket to githost (docs/contributing/runners.md): `GET /api/runner/channel`, a WebSocket githost
-//! pushes this runner's jobs down, `{"kind":"job","job":…}`, so githostd never polls for work. It pings
+//! pushes this runner's jobs down, `{"kind":"job","job":…}`, so githostd never polls for work, and asks for a
+//! report now, `{"kind":"report"}`, when its answer has something to stop. It pings
 //! each minute ("ping"; githost's runtime answers "pong" without waking anything), and githost sees it
 //! gone by the socket closing or its pings stopping: no heartbeat is written anywhere.
 //!
@@ -64,6 +65,7 @@ pub struct Channel {
     jobs: Receiver<Job>,
     connected: Arc<AtomicBool>,
     connects: Arc<AtomicU64>,
+    asked: Arc<AtomicBool>,
     stopping: Arc<AtomicBool>,
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// The last thing that went wrong connecting, once, for the record.
@@ -76,15 +78,17 @@ impl Channel {
         let (tx, rx) = channel();
         let connected = Arc::new(AtomicBool::new(false));
         let connects = Arc::new(AtomicU64::new(0));
+        let asked = Arc::new(AtomicBool::new(false));
         let stopping = Arc::new(AtomicBool::new(false));
         let problems = Arc::new(Mutex::new(Vec::new()));
-        let (c, n) = (connected.clone(), connects.clone());
+        let (c, n, a) = (connected.clone(), connects.clone(), asked.clone());
         let (s, p) = (stopping.clone(), problems.clone());
-        let thread = std::thread::spawn(move || hold(&url, &token, &tx, (&c, &n), &s, &p));
+        let thread = std::thread::spawn(move || hold(&url, &token, &tx, (&c, &n, &a), &s, &p));
         Channel {
             jobs: rx,
             connected,
             connects,
+            asked,
             stopping,
             thread: Mutex::new(Some(thread)),
             problems,
@@ -100,6 +104,11 @@ impl Channel {
     /// runner lost meanwhile.
     pub fn connects(&self) -> u64 {
         self.connects.load(Ordering::Relaxed)
+    }
+
+    /// Whether githost has asked for a report since this was last called.
+    pub fn report_asked(&self) -> bool {
+        self.asked.swap(false, Ordering::Relaxed)
     }
 
     /// The next job pushed, waiting at most `wait`; None when none came (or the socket dropped).
@@ -234,7 +243,7 @@ fn hold(
     url: &str,
     token: &str,
     jobs: &Sender<Job>,
-    (connected, connects): (&AtomicBool, &AtomicU64),
+    (connected, connects, asked): (&AtomicBool, &AtomicU64, &AtomicBool),
     stopping: &AtomicBool,
     problems: &Mutex<Vec<String>>,
 ) {
@@ -246,7 +255,7 @@ fn hold(
                 let since = Instant::now();
                 connects.fetch_add(1, Ordering::Relaxed);
                 connected.store(true, Ordering::Relaxed);
-                let end = serve(&mut ws, jobs, stopping);
+                let end = serve(&mut ws, jobs, asked, stopping);
                 connected.store(false, Ordering::Relaxed);
                 // One that drops as soon as it opens waits longer each time, as one refused does.
                 if since.elapsed() >= LIVED {
@@ -277,7 +286,12 @@ fn hold(
 }
 
 /// Read jobs until the socket closes or githostd stops, pinging on time. Ok when it closed as asked.
-fn serve(ws: &mut Socket, jobs: &Sender<Job>, stopping: &AtomicBool) -> Result<(), String> {
+fn serve(
+    ws: &mut Socket,
+    jobs: &Sender<Job>,
+    asked: &AtomicBool,
+    stopping: &AtomicBool,
+) -> Result<(), String> {
     let mut pinged = Instant::now();
     // The last ping with nothing heard since.
     let mut unanswered = Some(pinged);
@@ -329,6 +343,9 @@ fn serve(ws: &mut Socket, jobs: &Sender<Job>, stopping: &AtomicBool) -> Result<(
                         if jobs.send(job).is_err() {
                             return Ok(());
                         }
+                    }
+                    Ok(Frame { kind, .. }) if kind == "report" => {
+                        asked.store(true, Ordering::Relaxed);
                     }
                     Ok(_) => {}
                     Err(e) => return Err(format!("a frame githost-runner can't read: {e}")),

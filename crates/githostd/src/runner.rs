@@ -6315,6 +6315,8 @@ impl Runner {
             }
         }
         let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"], "workflows": said["workflows"], "platform": said["platform"] });
+        // Not in `said`: a job starting or ending is no reason of its own to report.
+        body["workflows"]["running"] = json!(self.workflows.here());
         for k in ["claude_signed_in", "standing_by"] {
             if let Some(v) = said.get(k) {
                 body[k] = v.clone();
@@ -6324,6 +6326,7 @@ impl Runner {
             Ok(a) => {
                 *self.last_sent.lock().unwrap() = Some(said);
                 self.heard_watched(a.watched.clone());
+                self.workflows.take_back(&a.stop_workflows);
                 for sid in a.stop {
                     let Some(s) = self.session(&sid) else {
                         continue;
@@ -7095,6 +7098,12 @@ impl Runner {
                     }
                     connects = seen;
                     owed_at = Instant::now();
+                }
+                if ch.report_asked() {
+                    let me = self.clone();
+                    std::thread::spawn(move || {
+                        let _ = me.report();
+                    });
                 }
             }
             jobs.retain(|j| !j.is_finished());
@@ -8950,6 +8959,52 @@ mod tests {
             "{seen:?}"
         );
         assert!(!r.workflows.busy());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_workflow_job_taken_back_stops_though_githost_still_takes_its_reports() {
+        let source = "on: push\njobs:\n  hi:\n    runs-on: self-hosted\n    steps:\n      - run: sleep 600\n";
+        let req = json!({
+            "repoId": "r1", "jobId": 7, "repo": "o/n", "sha": "0".repeat(40), "reportToken": "rt",
+            "workflow": { "path": ".github/workflows/ci.yml", "source": source },
+            "job": "hi", "key": "hi", "name": "hi", "github": {}
+        });
+        let (host, seen) = ci_githost((200, req.to_string()));
+        let home = std::env::temp_dir().join(format!("githostd-wf-back-{}", std::process::id()));
+        let r = Runner::new(
+            home.clone(),
+            Config {
+                host,
+                ..Config::default()
+            },
+            "t",
+            None,
+        );
+        assert!(r.workflow(&workflow_job("q5")));
+        assert_eq!(r.workflows.here(), ["r1/7"]);
+        let began = |seen: &Vec<(String, serde_json::Value)>| {
+            seen.iter()
+                .any(|(_, b)| b["steps"][0]["status"] == "in_progress")
+        };
+        let until = Instant::now() + Duration::from_secs(60);
+        while !began(&seen.lock().unwrap()) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // Another's isn't this one's to stop.
+        r.workflows.take_back(&["r1/8".into()]);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(r.workflows.busy());
+        r.workflows.take_back(&["r1/7".into()]);
+        while r.workflows.busy() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!r.workflows.busy(), "the job went on");
+        let seen = seen.lock().unwrap().clone();
+        assert!(
+            seen.iter().any(|(_, b)| b["conclusion"] == "cancelled"),
+            "{seen:?}"
+        );
         let _ = std::fs::remove_dir_all(&home);
     }
 

@@ -325,6 +325,37 @@ describe("a self-hosted job", () => {
     expect([job?.status, job?.conclusion]).toEqual(["completed", "cancelled"]);
   });
 
+  it("ends when its computer's queue refuses the next one, whoever took the repository off there", async () => {
+    const w = await world();
+    await offered(w);
+    const running = await selfHosted(w);
+    const taken = await call(
+      w,
+      "POST",
+      "/ci/computer-jobs/" + String(running) + "/take",
+      await runnerSeal("rstudio"),
+    );
+    expect(taken.status).toBe(200);
+    w.computerAnswer = () => ({ kind: "not-offered" });
+    const next = await selfHosted(w);
+    expect(next).not.toBe(running);
+    const ended = await inRepo(w, (ctx) =>
+      CiSql.selectCheck(ctx.sql, ctx.entity.repoId, running),
+    );
+    expect([ended?.status, ended?.conclusion]).toEqual([
+      "completed",
+      "cancelled",
+    ]);
+    // The withdrawal's second half comes after, and finds nothing left to do.
+    const off = await call(
+      w,
+      "DELETE",
+      "/ci/computers/rstudio",
+      await personSeal(),
+    );
+    expect(off.status).toBe(204);
+  });
+
   it("passes over a computer that's offline, and takes one whose queue refuses off the list", async () => {
     const w = await world();
     await offered(w);

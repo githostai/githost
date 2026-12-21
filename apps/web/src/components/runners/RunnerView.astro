@@ -186,7 +186,7 @@ const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
                     {removing && (
                       <Confirm id="take-off-repo" neutral title={`Stop running ${w.fullName}'s workflows here?`} action={here} value="workflows-withdraw" confirm={`Take ${w.fullName} off`} cancel={`${here}#workflows`}>
                         <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repoId" value={String(w.repoId)} /><input type="hidden" name="repo" value={w.fullName} /></Fragment>
-                        Its jobs won't come to this computer from now on, and one running here is cancelled.
+                        Its jobs won't come to this computer from now on, and one running here is cancelled. What it has already changed on the computer stays changed.
                       </Confirm>
                     )}
                   </li>

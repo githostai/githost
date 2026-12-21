@@ -934,7 +934,14 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
     { runnerId: who.runnerId },
     body,
   );
-  return answer({ stop: out.stop, unknown: out.unknown });
+  return answer({
+    stop: out.stop,
+    unknown: out.unknown,
+    // Workflow jobs of repositories the computer was taken back from (githost#463).
+    ...(out.stop_workflows === undefined
+      ? {}
+      : { stop_workflows: out.stop_workflows }),
+  });
 }
 
 /** POST /api/runner/ended: the engine's word that a container is gone, on its claim and nothing else. */

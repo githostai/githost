@@ -610,7 +610,7 @@ async function startOnComputer(
     case "not-offered":
       // Removed, revoked, or no longer taking this repository's jobs: it's off the list, and the
       // job goes to another at once.
-      CiComputersOps.computerGone(context, computer.runnerId, now);
+      CiComputersOps.computerGone(accessOf(context), computer.runnerId, now);
       CiPlansSql.setRetry(
         sql,
         job.jobId,

@@ -193,10 +193,11 @@ function endJobsOn(
  * not possible (the audit opens its own), so it's its own.
  */
 function computerGone(
-  context: Repo.Context,
+  access: Repo.ContextAccess,
   runnerId: string,
   now: number,
 ): void {
+  const { context } = access;
   const { sql, entity } = context;
   const before = CiComputersSql.selectComputer(sql, runnerId);
   if (before === undefined) return;
@@ -215,6 +216,8 @@ function computerGone(
         before: { name: before.name },
         after: null,
       });
+      // Its jobs too, as a withdrawal here ends them: that one, coming second, finds it gone already.
+      endJobsOn(access, before, now);
     },
   );
 }

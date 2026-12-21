@@ -127,6 +127,10 @@ pub struct ReportAnswer {
     /// Sessions githost has no record of on this runner.
     #[serde(default)]
     pub unknown: Vec<String>,
+    /// Workflow jobs it said it's running, `<repoId>/<jobId>`, for repositories its person has taken it
+    /// back from.
+    #[serde(default)]
+    pub stop_workflows: Vec<String>,
     /// Sessions someone has open now (the run page's viewers): only these upload a running turn's
     /// transcript as it grows. Absent from a githost that doesn't say, and then every session does.
     #[serde(default)]

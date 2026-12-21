@@ -31,7 +31,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { servePort } from "../port.ts";
-import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
+import {
+  claimFirstAdminSession,
+  claimIdp,
+  signInByLink,
+} from "../signin/claim.ts";
 import { joinComputer, writeRunnerHome } from "./join.ts";
 
 if (process.env["GITHUB_ACTIONS"] !== "true")
@@ -48,6 +52,8 @@ const PORT = await servePort();
 const BASE = `http://127.0.0.1:${String(PORT)}`;
 const CLAIM = randomBytes(24).toString("hex");
 const PERSON = "ada";
+/** Whoever owns a repository the person offers their computer to, and then takes their role away. */
+const OTHER = "ole";
 const COMPUTER = "studio";
 /** Left in the person's home folder, for a job to read: jobs run as them. */
 const mark = join(homedir(), ".computer-walk");
@@ -150,7 +156,7 @@ final class WalkTests: XCTestCase { func testBuilt() { XCTAssertEqual(built(), "
 
 // ---- githost, the person and their computer
 
-const idp = await claimIdp(BASE, [PERSON]);
+const idp = await claimIdp(BASE, [PERSON, OTHER]);
 const served: string[] = [];
 const serve = spawn("pnpm", ["serve:system"], {
   cwd: root,
@@ -208,11 +214,12 @@ async function walk(): Promise<void> {
     method: string,
     path: string,
     body?: unknown,
+    as = token,
   ): Promise<string> => {
     const r = await fetch(`${BASE}/api/v3${path}`, {
       method,
       headers: {
-        authorization: `Bearer ${token}`,
+        authorization: `Bearer ${as}`,
         "content-type": "application/json",
       },
       body: body === undefined ? null : JSON.stringify(body),
@@ -595,6 +602,87 @@ async function walk(): Promise<void> {
     off?.conclusion === "cancelled",
     String(off?.conclusion),
   );
+  // Offered to somebody else's repository, by someone who administers it then and holds no role there
+  // by the time they take it back: the computer is theirs, so the job running there stops all the same.
+  await api("POST", "/admin/users", { login: OTHER });
+  const link = await fetch(`${BASE}/api/admin/signin/links`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${session}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ login: OTHER }),
+  });
+  const ole = await signInByLink(
+    BASE,
+    String(field(await link.json(), "url")),
+    OTHER,
+    OTHER,
+  );
+  const theirs = String(
+    field(
+      JSON.parse(
+        await api("POST", "/user/repos", { name: "theirs" }, ole.token),
+      ),
+      "full_name",
+    ),
+  );
+  await api(
+    "PUT",
+    `/repos/${theirs}/contents/.github/workflows/long.yml`,
+    {
+      message: "Long",
+      content: Buffer.from(LONG).toString("base64"),
+      branch: "main",
+    },
+    ole.token,
+  );
+  const member = `/repos/${theirs}/collaborators/${PERSON}`;
+  await api("PUT", member, { permission: "admin" }, ole.token);
+  for (const i of JSON.parse(
+    await api("GET", "/user/repository_invitations"),
+  ) as readonly unknown[])
+    await api(
+      "PATCH",
+      `/user/repository_invitations/${String(field(i, "id"))}`,
+    );
+  await page(computer, {
+    action: "workflows-offer",
+    id: joined.id,
+    repo: theirs,
+  });
+  from = said.length;
+  await api(
+    "POST",
+    `/repos/${theirs}/actions/workflows/long.yml/dispatches`,
+    { ref: "main" },
+    ole.token,
+  );
+  await running(from);
+  const theirsId = String(
+    field(
+      JSON.parse(await api("GET", `/repos/${theirs}`, undefined, ole.token)),
+      "id",
+    ),
+  );
+  await api("DELETE", member, undefined, ole.token);
+  const back = await page(computer, {
+    action: "workflows-withdraw",
+    id: joined.id,
+    repoId: theirsId,
+    repo: theirs,
+  });
+  check(
+    "someone with no role at the repository any more can take it off",
+    back.includes("no longer run on this computer"),
+    back.slice(0, 300),
+  );
+  await until("and its job there stops", 30, () =>
+    said
+      .slice(from)
+      .some((l) => l.includes("Workflow job ended") && l.includes("long")),
+  );
+
   const left = ["work", "jobs"].flatMap((d) => {
     const at = join(home, "workflows", d);
     return existsSync(at) ? readdirSync(at) : [];

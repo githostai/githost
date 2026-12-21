@@ -107,6 +107,8 @@ interface ReportPlatform {
 /** A report's `workflows`: why githostd takes no workflow jobs (null: it takes them). */
 interface ReportWorkflows {
   readonly refused: string | null;
+  /** The jobs it's running, as `<repoId>/<jobId>`: the answer names those to stop (`stop_workflows`). */
+  readonly running?: readonly string[] | undefined;
 }
 
 /** A repository a computer takes workflow jobs for, as its person offered it. */
@@ -181,13 +183,25 @@ function platformOf(value: unknown): ReportPlatform | undefined {
   return isWorkflowOs(os) && isWorkflowArch(arch) ? { os, arch } : undefined;
 }
 
+/** The most workflow jobs a report names as running: past what githostd runs at once (workflows.rs), waiting ones included. */
+const MAX_WORKFLOWS_RUNNING = 100;
+
 /** A report's `workflows`, its sentence cut; undefined when it says none or isn't one: never refused. */
 function reportWorkflowsOf(value: unknown): ReportWorkflows | undefined {
   const refused: unknown = Reflect.get(Object(value), "refused");
+  const running: unknown = Reflect.get(Object(value), "running");
   if (refused !== null && typeof refused !== "string") return undefined;
   return {
     refused:
       refused === null || refused.trim() === "" ? null : refused.slice(0, 500),
+    running: Array.isArray(running)
+      ? running
+          .filter(
+            (j): j is string =>
+              typeof j === "string" && /^\d{1,15}\/\d{1,15}$/.test(j),
+          )
+          .slice(0, MAX_WORKFLOWS_RUNNING)
+      : [],
   };
 }
 
@@ -584,6 +598,8 @@ const REPORT_MAX_FOLDERS = 500;
 interface ReportAnswer {
   readonly stop: readonly string[];
   readonly unknown: readonly string[];
+  /** The workflow jobs it said it's running for repositories it's no longer offered to: it stops them. Left out with none. */
+  readonly stop_workflows?: readonly string[] | undefined;
 }
 
 /** An agent's folder on the runner, as it last reported it: its size, and when it said so (ms). */
@@ -621,10 +637,12 @@ interface CapacityBody {
 /**
  * What the queue says down a socket. `ready`: api's take channel, which then takes over HTTP. `job`: a
  * self-hosted runner's own socket (`GET /socket`), the job itself, leased to it while it's connected.
+ * `report`: the same socket, asking for a report now, whose answer says what to stop.
  */
 type ChannelFrame =
   | { readonly kind: "ready"; readonly queued: number }
-  | { readonly kind: "job"; readonly job: Job };
+  | { readonly kind: "job"; readonly job: Job }
+  | { readonly kind: "report" };
 
 /** What a client needs to call a RunnerQueue (backend-client): the namespace, and the caller's seal (the owner's, the runner's, or a service's for this call). */
 interface RunnerQueueDomainAccess {
