@@ -26,7 +26,9 @@ export interface Spoke {
   /** Who made it, by login: an agent has an owner in its. Null where that's unknown. */
   readonly creator: string | null;
   readonly working: boolean;
-  /** Its session is asleep: something sent to it wakes it. */
+  /** It waits for a place among its owner's agents running at once, and starts by itself. */
+  readonly waiting: boolean;
+  /** It's between turns, its session up or asleep: something sent to it brings it back. */
   readonly asleep: boolean;
   readonly retired: boolean;
   readonly trouble: Trouble | null;
@@ -92,7 +94,9 @@ export function whenRead(a: Spoke, viewer: string | null): string {
       : "It's stopped. It reads this when it's started again.";
   }
   if (a.working) return "It reads this after the step it's on.";
-  if (a.asleep) return "It's asleep. This wakes it.";
+  if (a.waiting)
+    return "It's waiting for a place to run in. It reads this once it starts.";
+  if (a.asleep) return "It's done for now. This brings it back.";
   return "It isn't running. It reads this when it next starts.";
 }
 

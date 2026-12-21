@@ -344,6 +344,8 @@ describe("replication: recording", () => {
         state: "open",
         title: "Broken",
         authorId: OWNER,
+        // How it stood to the repository when it wrote it: search's author_association.
+        authorRelation: "owner",
         assignees: [],
         requested: [],
         labelIds: [],
