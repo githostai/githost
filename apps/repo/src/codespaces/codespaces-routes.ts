@@ -72,12 +72,12 @@ const CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 1 /* Anthropic, asked whether it takes a Claude API key */,
     summary:
       "Codespaces.PutBody: its value sealed to the engine and kept, with visibility, selection and place; 422 `key-refused` for a Claude API key Anthropic refuses. Codespaces.PutAnswer.",
-    // Rows: 11 R / 13 W for 4 selected, 2,007 R / 6,001 W for MAX_SELECTED repositories and MAX_SELECTED_AGENTS agents in place of as many (the old selections go, at most those caps, and each new one is written with its index) (codespaces-rows.test.ts), and a quarter more.
+    // Rows: 21 R / 11 W for 4 selected, 7,007 R / 5,001 W for MAX_SELECTED repositories and MAX_SELECTED_AGENTS agents in place of as many (the old selections go, at most those caps, and each new one is written with its index) (codespaces-rows.test.ts), and a quarter more.
     rows: {
       read: 2_600,
       written: 2_600,
       each: {
-        read: 1,
+        read: 4,
         written: 3,
         most: 2_000 /* MAX_SELECTED + MAX_SELECTED_AGENTS */,
       },
@@ -192,12 +192,12 @@ const CODESPACES_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "codespaces-user")],
     subrequests: 0,
     summary:
-      "A person's own account only: give a newly made agent each named secret, {names} (a secret already for all their agents needs nothing). 204; 404 for a name that isn't there, giving none.",
-    // Rows: 3 R / 4 W for 3 names, 98 R / 100 W for 98 (each secret read, and the agent added where it's for those selected) (codespaces-rows.test.ts), and a quarter more.
+      "A person's own account only: give an agent being made each named secret, {names, makerId} (a secret for all their agents needs nothing). makerId is the agent making it, which gives only what it uses, or null for the person. In place of any it was given before. 204; 404 for a name that isn't there, or 403 where an agent gives it, giving none.",
+    // Rows: 17 R / 4 W for 3 names by an agent, 446 R / 100 W for 98 where few have each, and 1,001 R for one name MAX_SELECTED_AGENTS have, all counted against the cap; 250 R / 50 W to take back 50 and give none, and twice the writes for ones an agent gave, which are in its index too: 100 at most (codespaces-rows.test.ts), and a quarter more.
     rows: {
-      read: 10,
-      written: 10,
-      each: { read: 2, written: 3, most: 100 /* MAX_SECRETS */ },
+      read: 380,
+      written: 250,
+      each: { read: 1_300, written: 3, most: 100 /* MAX_SECRETS */ },
     },
   },
   {
@@ -219,11 +219,11 @@ const CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A person's own secret: exactly these agents, {agentIds}, and the secret for those selected. 204.",
-    // Rows: 4 R / 7 W for 2 in place of 2, 1,002 R / 3,001 W for MAX_SELECTED_AGENTS in place of as many (the old go, at most MAX_SELECTED_AGENTS, and each new one is written with its index) (codespaces-rows.test.ts), and a quarter more.
+    // Rows: 14 R / 5 W for 2 in place of 2, 6,002 R / 2,001 W for MAX_SELECTED_AGENTS in place of as many (the old go, at most MAX_SELECTED_AGENTS, each checked against the list) (codespaces-rows.test.ts), and a quarter more.
     rows: {
       read: 1_300,
       written: 1_300,
-      each: { read: 1, written: 3, most: 1_000 /* MAX_SELECTED_AGENTS */ },
+      each: { read: 7, written: 3, most: 1_000 /* MAX_SELECTED_AGENTS */ },
     },
   },
   {
@@ -242,9 +242,14 @@ const CODESPACES_ROUTES: readonly Route[] = [
     path: "/codespaces/secrets/" + NAME + "/agents/:agentId(\\d+)",
     accepts: [service(["auth"], "codespaces-user")],
     subrequests: 0,
-    summary: "A person's own secret: remove one agent. 204.",
-    // Rows: 2 R / 1 W at either size (codespaces-rows.test.ts), and a quarter more.
-    rows: { read: 5, written: 5 },
+    summary:
+      "A person's own secret: take it from one agent, and from each it gave it to as it made them. 204.",
+    // Rows: 9 R / 1 W for one that gave it to none, 5,005 R / 1,000 W for one that gave it to the rest of MAX_SELECTED_AGENTS (codespaces-rows.test.ts), and a quarter more.
+    rows: {
+      read: 12,
+      written: 5,
+      each: { read: 7, written: 2, most: 1_000 /* MAX_SELECTED_AGENTS */ },
+    },
   },
 ];
 

@@ -1602,6 +1602,22 @@ function repoGrants(
     .toArray();
 }
 
+/** The accounts known here for a membership, a grant or being the owner's own, by id past `after` (`logins`). */
+function standingAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): readonly number[] {
+  return sql
+    .exec<{ readonly id: number }>(
+      "SELECT account_id AS id FROM logins WHERE account_id > ? ORDER BY account_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
+}
+
 /** Whether the account holds any direct grant here, or an agent "all of" it. */
 function hasAccess(sql: SqlStorage, accountId: number): boolean {
   return (
@@ -2952,6 +2968,7 @@ export {
   teamsAmong,
   ownsHere,
   hasAccess,
+  standingAfter,
   putTeamGrant,
   selectTeamGrant,
   removeTeamGrant,

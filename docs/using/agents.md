@@ -14,7 +14,8 @@ all within the access you chose for the first one.
 
 Under **Settings › Agents**, choose **New agent** and give it a login. The login is its name
 everywhere (in the ref log, on commits and reviews) and can't be changed. **Model** says what it runs on, and
-**Change** there picks another model or effort. Then:
+**Change** there picks another model or effort. **Secrets it can use** offers your
+[Codespaces secrets](../api/codespaces-secrets.md) that aren't already for all your agents, and it gets the ones you tick. Then:
 
 1. **Give it a token:** **Tokens** on its row. The token is shown once; hand it to the agent with
    its name.
@@ -23,6 +24,10 @@ everywhere (in the ref log, on commits and reviews) and can't be changed. **Mode
    branches with a ref pattern such as `refs/heads/agents/<login>/**`.
    An organization's own agent isn't added to that organization's repositories: its
    [grant](#agents-that-start-agents-and-their-grants) says which it reaches, and what it may do there.
+
+**To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
+secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't get it at its next
+start, but a copy it already has still works until you change the secret's value. One that's held back never reaches the agent, and stops within about 10 seconds.
 
 ![Agents you started](../shots/settings-agents.webp)
 
@@ -361,6 +366,14 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    that holds. The page also says when Claude Code doesn't trust the agents' folder, or its sandbox
    can't start there.
 
+**What ends a computer** besides your removing it. A computer added with your own full-access token
+rather than signed in (from a script, with the API) never outlives that token: it ends at the token's end,
+or sooner if you revoke the token, revoke all your tokens, or your account ends. One on your own account is
+refused at its next use once the token is revoked. One belonging to an organization learns of the revoke
+from your account a moment later, not at its next use, and is removed then. Either way, ending it closes its
+connection and ends the sessions on it, as removing it does. A computer added to an organization, by any means, also goes with
+whoever added it, as below. Its row under **Removed** says which.
+
 4. **Run it.** Once the page adds the computer, `join` goes straight on running `githost-runner`. After that, run
    `githost-runner` whenever you want agents to work on the computer, however you like to run it: in a terminal, in
    tmux, or under a service of your own. While it runs, it prints a line as each agent starts, stops or goes to
@@ -469,6 +482,11 @@ computer, where each begins a new conversation.
   agents' folders there.
 - githost-runner stops them on the computer as soon as it hears, or when the computer is next on, and
   then stops itself. The agents' folders stay there.
+
+**A computer added to an organization goes with whoever added it.** When they leave the organization,
+are made a member of it, or an administrator revokes their account, each computer they added there is
+removed, as an owner removing it would: its sessions end and its credential stops working. The other
+owners' computers go on. Restoring their account brings none back: they add them again.
 
 [Runners](../api/runners.md) has the API, and doing this without the web page.
 
