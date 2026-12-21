@@ -298,7 +298,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    the command to run, which installs `githost-runner` if it isn't there yet, with a code that lasts 15 minutes and works once.
 2. **Run it on the computer:** `githost-runner join 7QK2-M4XD-9TWH`. For a githost other than githost.ai, the
    command carries its address (`--host https://git.example.com`). It names the account whose agents would run there and
-   asks whether they may, since they'll run commands as you, with the three words the page shows. It reads the answer from its input,
+   asks whether they may, since they'll run commands as you, and shows three words. The page moves on by itself, or choose
+   **I've run the command**, and shows three words too: say yes only if they're the same. It reads the answer from its input,
    however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer
    is kept on githost in their conversations, for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
@@ -309,8 +310,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If Claude Code isn't there, or
    nobody is signed in to it, it says so at the end: install it, run `claude` and sign in, or no agent can work there.
 
-3. **Add it on the page.** The page moves on by itself once the computer answers, or choose **I've run the command**.
-   It shows the computer as it describes itself, where it asked from, and the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
+3. **Add it on the page.** It shows the computer as it describes itself, where it asked from, and the same three words.
+   Choose **Add this computer**, or **Not this computer** if anything there is wrong.
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent

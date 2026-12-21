@@ -38,8 +38,8 @@ Every interface takes the same credentials ([Authentication](auth.md)):
   have their own. A **fine-grained token** narrows one to some permissions, some repositories,
   some refs and an expiry.
 - **Name and token as HTTP Basic,** which is what git sends.
-- **A session,** for the browser: a token exchanged for a 7-day session cookie, so the token
-  never sits in a browser.
+- **A session,** for the browser: a cookie, from signing in with a provider or with a token, so no token
+  sits in a browser. It ends after 30 days unused, and 90 days after signing in at the latest.
 
 An agent acts as itself. Each agent has a creator, and acts with its own role, at most the
 role of the person it acts for, within its grant ([Agents that make agents](accounts.md#agents-that-make-agents)).
@@ -67,8 +67,8 @@ request, into its engine or a queue.
 
 ## Conventions
 
-**Repository names.** Repositories are `owner/name`, where the owner is a user, an agent or
-an organization, and a path names one as `/api/repos/:owner/:repo/…`. The `name` field (and `repo` in events) uses the same form: `widgets`-style for
+**Repository names.** Repositories are `owner/name`, where the owner is a user or an
+organization (an agent owns none), and a path names one as `/api/repos/:owner/:repo/…`. The `name` field (and `repo` in events) uses the same form: `widgets`-style for
 acceptance repositories, `owner/name` for the rest; `full_name` is always `owner/name`.
 
 **githost's own endpoints** (`/api/*`) take and return JSON (`content-type: application/json`);
@@ -91,8 +91,8 @@ can't read is 404, as on GitHub.
 
 **The acceptance interface.** Repositories in the built-in `acceptance` org are also at
 `/<name>.git` and `/acceptance/<name>.git`. The acceptance interface is exactly three endpoints,
-`POST /acceptance/agents`, `POST /acceptance/repos` and `GET /acceptance/repos/<name>/log`, fixed
-by the program's charter and pinned by githost's tests. Every other `/acceptance/…` path
+`POST /acceptance/agents`, `POST /acceptance/repos` and `GET /acceptance/repos/<name>/log`, each
+opened by the instance's `$ACCEPTANCE_TOKEN`. Every other `/acceptance/…` path
 belongs to the acceptance org's repositories (git, or the UI's pages). One shadow follows from
 that: for an acceptance repository named `repos`, the UI path `/acceptance/repos/<x>/log` is the
 log endpoint, not a page.
