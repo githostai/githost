@@ -233,13 +233,17 @@ void describe("ContainerDomain", () => {
       [good, { ...OWN, idleMinutes: undefined }, 400],
       [good, { ...OWN, idleMinutes: 0 }, 400],
       [good, { ...OWN, pressed: "yes" }, 400],
-      [good, { ...BODY, pressed: true }, 400],
       [good, { ...OWN, idleMinutes: 1.5 }, 400],
       // Whole, on a githost that runs no containers.
       [good, OWN, 501],
       [
         await seal("repo", "container.boot", 7),
         { ...BODY, idleMinutes: 30 },
+        400,
+      ],
+      [
+        await seal("repo", "container.boot", 7),
+        { ...BODY, pressed: true },
         400,
       ],
       [

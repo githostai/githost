@@ -941,10 +941,12 @@ void describe("an agent's container", () => {
     w.saving = held.promise;
     await w.life.askStop("stopped");
     await settle();
-    await w.tick();
+    // A check meanwhile waits for it.
+    const check = w.tick();
+    await settle();
     assert.equal((await w.life.boot(OWN, true)).kind, "up");
     held.resolve();
-    await settle();
+    await check;
     await w.tick();
     assert.deepEqual(w.slept, ["rest", "save", "rise"]);
     // While it waits for what's under way there to end.
