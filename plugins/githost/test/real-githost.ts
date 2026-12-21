@@ -156,6 +156,8 @@ function environment(token: string): NodeJS.ProcessEnv {
 }
 
 const windows = new Set<ChildProcess>();
+/** What each session's calls were answered, and what the plugin did, for a check that fails to show. */
+const traces = new Map<string, () => string[]>();
 process.on("exit", () => {
   for (const w of windows) w.kill("SIGKILL");
 });
@@ -198,6 +200,13 @@ function open(
     },
   );
   windows.add(child);
+  const answers: string[] = [];
+  traces.set(name, () => [
+    ...answers,
+    ...(existsSync(debug) ? readFileSync(debug, "utf8").split("\n") : [])
+      .filter((l) => /\$\.(mcp|store|ui\.log)|\(githost\)|githost: /.test(l))
+      .slice(-60),
+  ]);
   let printed = "";
   let turns = 0;
   let said: string[] = [];
@@ -220,6 +229,13 @@ function open(
     if (!line.startsWith("{")) return;
     const e = obj(JSON.parse(line));
     if (e["type"] === "result") turns++;
+    if (e["type"] === "user") {
+      const content = obj(e["message"])["content"];
+      if (Array.isArray(content))
+        for (const c of content.map((x) => obj(x)))
+          if (c["type"] === "tool_result")
+            answers.push(`a call was answered ${JSON.stringify(c["content"])}`);
+    }
     if (e["type"] !== "assistant") return;
     for (const c of arr(obj(e["message"])["content"]).map((x) => obj(x)))
       if (typeof c["text"] === "string") said.push(c["text"]);
@@ -654,6 +670,7 @@ try {
     if (checks[name] === undefined) throw new Error(`no check named ${name}`);
   for (const name of wanted) {
     const from = Date.now();
+    traces.clear();
     const wrong = await (checks[name]?.() ?? Promise.resolve([])).catch(
       (error: unknown): Wrong => [String(error)],
     );
@@ -662,6 +679,10 @@ try {
       `${wrong.length === 0 ? "pass" : "FAIL"}  ${name}  ${String(Math.round((Date.now() - from) / 1000))} s`,
     );
     for (const w of wrong) console.log(`      ${w}`);
+    if (wrong.length > 0)
+      for (const [window, lines] of traces)
+        for (const l of lines())
+          console.log(`        ${window}: ${l.slice(0, 400)}`);
   }
 } finally {
   for (const w of windows) w.kill("SIGKILL");
