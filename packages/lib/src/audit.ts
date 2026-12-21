@@ -87,6 +87,8 @@ type AuditWhy =
   | "started-above"
   /** A deleted team's memberships and grants, gone after it from the queue; `act` is the deletion's. */
   | "team-deleted"
+  /** An agent its person brought, gone after the organization said no to them from the queue; `act` is the no's. */
+  | "writers-said-no"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */
   | "agent-retired"
   /** A revoked or retired agent's role on the repositories it made, taken back. */
@@ -232,6 +234,8 @@ type AuditWhat =
   | "computer-use"
   /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
   | "codespaces"
+  /** Whether people who write to an organization's private repositories may bring their own agents there (githost#648): its setting (everyone). */
+  | "writers-bring"
   /**
    * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own
    * full-access token it was added with, null when they were signed in), and removed (`before`, with

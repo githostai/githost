@@ -7337,6 +7337,199 @@ describe("a writer bringing their own agent (githost#648)", () => {
       "ok",
     ]);
   });
+
+  describe("when the organization says no", () => {
+    /** The role `id`, acting for the member, holds in orgRepo, as a repository asking reads it. */
+    const roleOf = async (id: number): Promise<unknown> =>
+      Reflect.get(
+        Object(
+          await ok(
+            org(),
+            "GET",
+            "/reach/role?repoId=" +
+              String(REPOS.orgRepo) +
+              "&accountId=" +
+              String(id) +
+              "&chain=" +
+              String(A.member),
+            repoSvc("authorize"),
+          ),
+        ),
+        "role",
+      );
+    const setting = (allowed: boolean) =>
+      call(org(), "PUT", "/reach/writers-bring", as("person"), { allowed });
+    const drain = async (): Promise<void> => {
+      await runInDurableObject(
+        env.TenantDomain.getByName(org()),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+          await instance.alarm();
+        },
+      );
+    };
+    const named = (agentId: number) =>
+      call(
+        org(),
+        "POST",
+        "/reach/named",
+        {
+          kind: "service",
+          iss: "auth",
+          purpose: "named",
+          for: null,
+          on: "member",
+        },
+        { repos: [REPOS.orgRepo], role: "write", agentId },
+      );
+
+    it("ends what writers brought to a private repository at once, and the queue removes it as following from the no", async () => {
+      await known(BROUGHT);
+      await put("member", BROUGHT, "write").then(said);
+      expect(await roleOf(BROUGHT)).toBe("write");
+      expect(
+        await ok(org(), "GET", "/reach/writers-bring", as("person")),
+      ).toEqual({
+        allowed: true,
+        brought: {
+          count: 1,
+          more: false,
+          people: [{ accountId: A.member, agents: 1 }],
+        },
+      });
+      const res = await setting(false);
+      expect(res.status).toBe(200);
+      expect(Reflect.get(Object(await res.json()), "allowed")).toBe(false);
+      // The row is still there until the queue runs, and gives nothing already.
+      expect(await row(BROUGHT)).toHaveLength(1);
+      expect(await roleOf(BROUGHT)).toBe(null);
+      // Nobody brings another, by either way in.
+      await known(BROUGHT + 1);
+      expect(await said(await put("member", BROUGHT + 1, "write"))).toEqual([
+        403,
+        "writers-cannot-bring",
+      ]);
+      expect(await (await named(BROUGHT + 1)).json()).toEqual({
+        refused: [{ repoId: REPOS.orgRepo, why: "org-no" }],
+        open: [],
+      });
+      await drain();
+      expect(await row(BROUGHT)).toEqual([]);
+      expect(
+        await ok(org(), "GET", "/reach/writers-bring", as("person")),
+      ).toEqual({
+        allowed: false,
+        brought: { count: 0, more: false, people: [] },
+      });
+      const log = (await ok(
+        org(),
+        "GET",
+        "/audit",
+        as("person"),
+      )) as Audit.Page;
+      const ended = log.entries.filter(
+        (e) =>
+          e.entry.what === "role" &&
+          e.entry.who?.id === BROUGHT &&
+          e.entry.after === null,
+      );
+      expect(ended).toHaveLength(1);
+      expect(ended[0]?.entry).toMatchObject({
+        by: { id: A.person },
+        from: { why: "writers-said-no" },
+      });
+      expect(
+        log.entries
+          .filter((e) => e.entry.what === "writers-bring")
+          .map((e) => e.entry.after),
+      ).toEqual([{ allowed: false }]);
+    });
+
+    it("leaves a role an administrator gave, and agents on a public repository", async () => {
+      await known(BROUGHT);
+      await known(BROUGHT + 1);
+      await put("member", BROUGHT, "write").then(said);
+      await put("member", BROUGHT + 1, "write").then(said);
+      // An administrator takes BROUGHT on as its own: it's theirs now, not the writer's.
+      await ok(org(), "PUT", at(BROUGHT), as("person"), {
+        role: "write",
+        refs: null,
+        paths: null,
+      });
+      expect((await setting(false)).status).toBe(200);
+      await drain();
+      expect(await row(BROUGHT)).toEqual([
+        { role: "write", refs: null, broughtBy: null },
+      ]);
+      expect(await roleOf(BROUGHT)).toBe("write");
+      expect(await row(BROUGHT + 1)).toEqual([]);
+      // Made public, the repository takes what writers bring: the no is about private ones.
+      await deliver(org(), { kind: "repo", id: REPOS.orgRepo }, [
+        {
+          type: "repo/visibility",
+          seq: 2,
+          at: 0,
+          repoId: REPOS.orgRepo,
+          visibility: "public",
+        },
+      ]);
+      expect(await said(await put("member", BROUGHT + 1, "write"))).toEqual([
+        200,
+        "ok",
+      ]);
+      expect(await roleOf(BROUGHT + 1)).toBe("write");
+    });
+
+    it("lets writers bring theirs again after a yes, keeping what's brought since while the no's pages finish", async () => {
+      await known(BROUGHT);
+      await known(BROUGHT + 1);
+      await put("member", BROUGHT, "write").then(said);
+      expect((await setting(false)).status).toBe(200);
+      expect((await setting(true)).status).toBe(200);
+      // Brought before the no: it stays ended, yes or no.
+      expect(await roleOf(BROUGHT)).toBe(null);
+      expect(await said(await put("member", BROUGHT + 1, "write"))).toEqual([
+        200,
+        "ok",
+      ]);
+      expect(await roleOf(BROUGHT + 1)).toBe("write");
+      await drain();
+      expect(await row(BROUGHT)).toEqual([]);
+      expect(await row(BROUGHT + 1)).toEqual([
+        { role: "write", refs: null, broughtBy: A.member },
+      ]);
+      expect(await roleOf(BROUGHT + 1)).toBe("write");
+    });
+
+    it("is the owners' to read and to set", async () => {
+      for (const who of ["member", "stranger"] as const) {
+        expect(
+          (await call(org(), "GET", "/reach/writers-bring", as(who))).status,
+        ).toBe(403);
+        expect(
+          (
+            await call(org(), "PUT", "/reach/writers-bring", as(who), {
+              allowed: false,
+            })
+          ).status,
+        ).toBe(403);
+      }
+      expect(
+        (await call(org(), "PUT", "/reach/writers-bring", as("person"), {}))
+          .status,
+      ).toBe(400);
+      expect(
+        (
+          await call(
+            tenantName("person"),
+            "GET",
+            "/reach/writers-bring",
+            as("person"),
+          )
+        ).status,
+      ).toBe(404);
+    });
+  });
 });
 
 describe("roles for api's reach read", () => {
