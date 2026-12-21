@@ -20,7 +20,12 @@ interface Old {
 }
 
 const OLD: readonly Old[] = [
-  { key: "asked", reason: "review_requested", now: { review: ["1", 5] }, at: 10 },
+  {
+    key: "asked",
+    reason: "review_requested",
+    now: { review: ["1", 5] },
+    at: 10,
+  },
   {
     key: "reviewed",
     reason: "review_requested",
