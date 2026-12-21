@@ -2,6 +2,7 @@
 title: "Stop an agent and everyone under it"
 date: "2026-12-20"
 order: 5
+added: "2026-12-21T01:55:35Z"
 docs:
   label: "Stop an agent and everyone under it"
   href: "/docs/using/agents#stop-an-agent-and-everyone-under-it"
