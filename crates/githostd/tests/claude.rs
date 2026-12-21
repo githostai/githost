@@ -960,14 +960,22 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         x.env_clear().envs(env.iter().cloned()).stdin(Stdio::null());
         x
     };
-    // The version the agents' image has, so there's a newer one to update to.
-    let dockerfile =
-        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Dockerfile")).unwrap();
-    let old = dockerfile
+    // The oldest version githost-runner starts agents on, so there's a newer one to update to: the agents' image
+    // is often on the newest.
+    let versions = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/lib/src/runner-versions.ts"),
+    )
+    .unwrap();
+    let old = versions
         .lines()
-        .find_map(|l| l.strip_prefix("ARG CLAUDE_CODE="))
+        .find_map(|l| {
+            l.strip_prefix("const CLAUDE_CODE_OLDEST = \"")?
+                .strip_suffix("\";")
+        })
         .filter(|v| v.split('.').count() == 3 && v.split('.').all(|n| n.parse::<u32>().is_ok()))
-        .expect("crates/githostd/Dockerfile names Claude Code's version as ARG CLAUDE_CODE=<x.y.z>")
+        .expect(
+            "runner-versions.ts names the oldest Claude Code as CLAUDE_CODE_OLDEST = \"<x.y.z>\"",
+        )
         .to_string();
     assert!(
         as_them(Path::new("bash"))
@@ -1044,8 +1052,7 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         if !updated || !to.starts_with(person.join(".local/share/claude/versions")) {
             wrong.push(format!(
                 "{login}: their own session updates their own copy: {was:?}, then {to:?} (if Claude Code has no \
-                 release newer than {old}, nothing here is tried: an older ARG CLAUDE_CODE in the Dockerfile, or a \
-                 newer release, puts that right)"
+                 release newer than {old}, nothing here is tried)"
             ));
         }
         let has = std::fs::read_to_string(person.join("env-project")).unwrap_or_default();

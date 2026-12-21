@@ -15,7 +15,7 @@
 # of these per common base, with BASE pinned by digest.
 ARG BASE=mcr.microsoft.com/devcontainers/base:latest
 # Claude Code's version, pinned, so an image is one version of it; it never updates itself in here.
-ARG CLAUDE_CODE=2.1.348
+ARG CLAUDE_CODE=2.1.354
 
 FROM rust:1.98-slim-trixie AS rust
 
