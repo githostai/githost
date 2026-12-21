@@ -741,7 +741,7 @@ void describe("server rendering", () => {
     // page opens, would only spend.
     assert.match(
       ledger,
-      /It has no role yet in <a href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<\/a>\. Someone who administers it can give it one\./,
+      /It has no role yet in <a href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<\/a>\. Whoever administers it can give it one: its <a href="\/acceptance\/atlas\/people"[^>]*>People<\/a> page says who\./,
     );
     assert.match(ledger, /<a [^>]*href="#write-text"[^>]*>[\s\S]*?Answer/);
     assert.match(ledger, /id="write-text"/);
