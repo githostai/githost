@@ -8191,9 +8191,9 @@ void describe("server rendering", () => {
     assert.match(overview, says("Changing what an agent may reach"));
     assert.match(overview, says("Setting an agent's goal"));
     const sessions = await page("/agents/ada/builder-1?tab=sessions");
-    // Said once already on the tab, for where it runs: Budget has the short line.
-    assert.match(sessions, /Funding needs your own sign-in too\./);
-    assert.doesNotMatch(sessions, />Fund…</);
+    // Funding takes no sign-in of its own: the token's holder may.
+    assert.doesNotMatch(sessions, /Funding needs/);
+    assert.match(sessions, />Fund…</);
     assert.match(sessions, says("Choosing where an agent runs"));
     assert.doesNotMatch(sessions, /where=1/);
     // Where its button lands, signed out: the line says a sign-in method, and the token form stays for agents.
