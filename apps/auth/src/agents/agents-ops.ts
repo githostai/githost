@@ -828,7 +828,7 @@ async function requireMayStartSetter(
   }
   AccountOps.requireFullCredential(access);
   const chain = AgentsSql.selectTree(sql, entity.accountId)?.chain ?? [];
-  if (principal.kind !== "agent" || !chain.includes(principal.id))
+  if (!chain.includes(principal.id))
     throw forbidden(
       "Only its owner, an owner of its organization or an agent above it says whether it may start agents",
     );
@@ -1391,11 +1391,7 @@ async function requireCreator(
     if (!AccountOps.isSelf(access)) throw forbidden();
     return entity.accountId;
   }
-  if (
-    entity.type !== "Organization" ||
-    principal === undefined ||
-    principal.kind !== "user"
-  )
+  if (entity.type !== "Organization" || principal === undefined)
     throw forbidden();
   AccountOps.requireNotSession(access);
   const token = await signService({
@@ -2255,8 +2251,7 @@ async function requirePlaceholderMaker(
       throw refused;
     return principal.id;
   }
-  if (principal.kind !== "agent" || principal.owner !== org.accountId)
-    throw refused;
+  if (principal.owner !== org.accountId) throw refused;
   AccountOps.requireFullCredential(access);
   const person = principal.chain.find(
     (id) => !isAgentId(id) && id !== org.accountId,
@@ -2629,11 +2624,7 @@ async function listTree(
     if (principal.kind === "agent") return isMine(r, principal.id);
     if (reader === "self") return true;
     if (reader === null) return false;
-    // A connector acts for a person, never as an organization's owner.
-    return (
-      (reader.owner && principal.kind === "user") ||
-      (reader.member && r.top === principal.id)
-    );
+    return reader.owner || (reader.member && r.top === principal.id);
   };
   const depthText = params.get("depth");
   const depth = depthText === null ? TREE_DEPTH : Number(depthText);

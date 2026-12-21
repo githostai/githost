@@ -498,9 +498,12 @@ interface CredentialSessionOpened {
  * for an agent's, or with the token that gives it), a time within a
  * year (MAX_TOKEN_MS), or never, which an agent's token may be (an agent supervisor runs for months
  * on one token) and a person's fine-grained one (as GitHub's), but never a person's full token.
+ * `in` is a length from now, as a form offers: where what gives the token ends sooner, it ends then.
+ * `at` names a time, so one past that is refused, never moved.
  */
 type TokenExpiry =
   | { readonly kind: "default" }
+  | { readonly kind: "in"; readonly ms: number }
   | { readonly kind: "at"; readonly at: number }
   | { readonly kind: "never" };
 

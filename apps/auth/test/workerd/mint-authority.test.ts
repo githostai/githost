@@ -215,6 +215,13 @@ describe("a person's full-access token", () => {
       const child = await post("/tokens/full", credential, MADE);
       expect(child.status).toBe(201);
       expect(child.body["view"]).toMatchObject({ expiresAt: end });
+      // A length, as the Tokens page's form asks, is cut to that end; a time past it is refused.
+      const week = await post("/tokens/full", credential, {
+        ...MADE,
+        expires: { kind: "in", ms: 7 * 86_400_000 },
+      });
+      expect(week.status).toBe(201);
+      expect(week.body["view"]).toMatchObject({ expiresAt: end });
       const longer = { kind: "at", at: end + 86_400_000 };
       expect(
         (await post("/tokens/full", credential, { ...MADE, expires: longer }))

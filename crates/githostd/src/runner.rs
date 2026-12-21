@@ -902,9 +902,9 @@ pub struct Runner {
     workflows: crate::workflows::Workflows,
     /// Whether somebody is signed in to Claude here, unless this is an agent's own container.
     sign_in: Mutex<SignIn>,
-    /// In a codespace, what its person's own terminals present for their credential (`GITHOST_SESSION`), one
-    /// for each disk, kept in githostd's own folder, which no agent here reads. Empty elsewhere.
-    /// Their credential while it has time left, as githost last gave it.
+    /// In a codespace, its person's login, once githost has said it since this started.
+    persons_login: Mutex<Option<String>>,
+    /// In a codespace, its person's credential while it has time left, as githost last gave it.
     persons: Mutex<Option<(String, crate::api::Token)>>,
     /// In a codespace, whether it stands by for its person's agents (choice.rs), kept on its disk; and
     /// whether githost has said so since this started, before which nothing is taken.
@@ -2138,6 +2138,7 @@ impl Runner {
             behind: Mutex::default(),
             workflows,
             sign_in: Mutex::default(),
+            persons_login: Mutex::default(),
             persons: Mutex::default(),
             choice: Mutex::new(choice),
             known: AtomicBool::new(!codespace),
@@ -2736,6 +2737,11 @@ impl Runner {
             env.retain(|(n, _)| n != "GITHOST_URL");
             env.push(("GITHOST_URL".into(), self.cfg.host().to_string()));
             env.extend(self.persons_git());
+            // As Codespaces sets it, and what the shell's prompt names them by (prompt.sh).
+            if let Some(login) = &*self.persons_login.lock().unwrap() {
+                env.retain(|(n, _)| n != "GITHUB_USER");
+                env.push(("GITHUB_USER".into(), login.clone()));
+            }
         }
         Ok(env)
     }
@@ -3774,6 +3780,10 @@ impl Runner {
             }
         };
         if let Some(opened) = opened {
+            self.persons_login
+                .lock()
+                .unwrap()
+                .clone_from(&opened.login);
             if let Some(git) = &opened.git {
                 self.name_commits(git);
             }
@@ -9725,6 +9735,7 @@ mod tests {
             claude_token: false,
             login_door: String::new(),
         });
+        *r.persons_login.lock().unwrap() = Some("ada".into());
         let mine = r.door_env(None).unwrap();
         let agents = r.door_env(Some("s1")).unwrap();
         let of_agent = settings["env"].as_object().unwrap();
@@ -9754,6 +9765,9 @@ mod tests {
             assert_eq!(value(env, "DB_URL").as_deref(), Some("postgres://s3cret"));
             assert_eq!(value(env, "ANTHROPIC_API_KEY").as_deref(), Some("sk-it's"));
         }
+        // The prompt names the person in their terminal, and nobody in an agent's.
+        assert_eq!(value(&mine, "GITHUB_USER").as_deref(), Some("ada"));
+        assert_eq!(value(&agents, "GITHUB_USER"), None);
         // What the person saves in their terminal goes in their home, never an agent's folder.
         assert_eq!(value(&mine, "GITHOST_URL"), value(&agents, "GITHOST_URL"));
         assert!(value(&mine, "GITHOST_URL").is_some());

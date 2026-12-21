@@ -80,7 +80,7 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
     cost: 0,
     // A page of MADE_WITH_PAGE (20) tokens revoked, each with its audit entry and the sessions it
     // opened, as the revoke's own page (DELETE /tokens/:tokenId), and the walk to them by
-    // TokenMadeWithToken through the ones this revoke already ended.
+    // TokenMadeWithId through the ones this revoke already ended.
     rows: { read: 600, written: 300 },
   },
   "credential/runners-end": {

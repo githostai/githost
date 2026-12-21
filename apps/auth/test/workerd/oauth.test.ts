@@ -478,7 +478,7 @@ describe("connecting an OAuth client to mcp", () => {
         )
       ).status,
     ).toBe(403);
-    // The seal reaches repo as mcp's: nested in mcp's service claim, a connector.
+    // The seal reaches repo as mcp's: nested in mcp's service claim, its person, through the app.
     const opened = await openedAtRepo(String(verified.seal));
     expect(opened?.iss).toBe("mcp");
     expect(opened?.claims).toMatchObject({
@@ -487,7 +487,7 @@ describe("connecting an OAuth client to mcp", () => {
       acting: {
         kind: "on",
         claims: {
-          kind: "connector",
+          kind: "user",
           id: ACCOUNTS.person,
           // The app as they approved it: its cleaned name, and the host its document is from.
           credential: {

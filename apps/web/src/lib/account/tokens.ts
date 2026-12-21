@@ -232,11 +232,37 @@ export async function tokenRepositories(
   return { ids: repositories };
 }
 
-/** When a token of `days` ends (null: never), as auth takes it. */
+/** How long a token lasts (null: never), as auth takes it: cut to the end of the token that opened this session. */
 const expiryOf = (days: number | null): Credential.Expiry =>
   days === null
     ? { kind: "never" }
-    : { kind: "at", at: Date.now() + days * 86_400_000 };
+    : { kind: "in", ms: days * 86_400_000 };
+
+/** A token just made or renewed: its secret is shown this once. */
+export interface MadeToken {
+  readonly name: string;
+  readonly secret: string;
+  /** null: never. */
+  readonly expiresAt: number | null;
+  /** It ends sooner than was chosen, when the token that opened this session does. */
+  readonly cut: boolean;
+}
+
+function madeToken(
+  made: { readonly view: Credential.TokenView; readonly token: string },
+  days: number | null,
+): MadeToken {
+  const { name, expiresAt, createdAt } = made.view;
+  return {
+    name,
+    secret: made.token,
+    expiresAt,
+    cut:
+      days !== null &&
+      expiresAt !== null &&
+      expiresAt < createdAt + days * 86_400_000,
+  };
+}
 
 /**
  * Makes a token: its name and secret, shown once, or the form's error (tokenRepositories). auth's
@@ -246,7 +272,7 @@ export async function createToken(
   s: Services,
   owner: TokenOwner,
   form: TokenForm,
-): Promise<{ name: string; secret: string } | { formError: string }> {
+): Promise<MadeToken | { formError: string }> {
   const found = await tokenRepositories(s, form.repositories);
   if ("formError" in found) return found;
   const made = await s.withSeal(async (on) => {
@@ -262,19 +288,19 @@ export async function createToken(
       expires: expiryOf(form.days),
     });
   });
-  return { name: made.view.name, secret: made.token };
+  return madeToken(made, form.days);
 }
 
 /**
  * Makes the viewer their own full-access token. It takes their session cookie's text, passed on
- * unread: auth makes one only for a session the person signed in to themselves, which a seal can't
- * show, and refuses any token and any session a token opened (403, its message for the page).
+ * unread, so auth sees the session itself: signed in, or opened by the person's full-access token,
+ * whose end the new token's can't pass.
  */
 export async function createFullToken(
   s: Services,
   session: string | null,
   form: { readonly name: string; readonly days: number },
-): Promise<{ name: string; secret: string }> {
+): Promise<MadeToken> {
   if (s.viewerId === null || session === null)
     throw new HttpError({
       status: 401,
@@ -290,7 +316,7 @@ export async function createFullToken(
       expires: expiryOf(form.days),
     },
   );
-  return { name: made.view.name, secret: made.token };
+  return madeToken(made, form.days);
 }
 
 /** Revokes the owner's token `tokenId`. */
@@ -363,7 +389,7 @@ export async function renewToken(
   owner: TokenOwner,
   tokenId: string,
   days: number | null,
-): Promise<{ name: string; secret: string }> {
+): Promise<MadeToken> {
   const rotated = await s.withSeal(async (on) => {
     s.budget.spend("auth rotate token");
     return CredentialClient.rotateToken(
@@ -373,7 +399,7 @@ export async function renewToken(
       { expires: expiryOf(days) },
     );
   });
-  return { name: rotated.view.name, secret: rotated.token };
+  return madeToken(rotated, days);
 }
 
 /** The most agents one form revokes, a call each: the page lists as many. */

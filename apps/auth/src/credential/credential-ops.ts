@@ -1370,7 +1370,7 @@ async function mintSessionToken(
  * stands (connector-ops.ts standing). Only mcp may verify one, and its seal names mcp among the
  * Workers it is for; it carries the rest of mcp's aud, so repo and auth open it nested in mcp's
  * service claim (lib's openClaims checks the nested seal's aud too). It acts as its person with their own
- * reach, as a session would, but under kind `connector`, so a route can tell. Refusals are the one 401.
+ * reach, as a session would: kind `user`, with a `connector` credential that names the app. Refusals are the one 401.
  */
 async function verifyConnector(
   context: Account.Context,
@@ -1432,7 +1432,8 @@ async function verifyConnector(
     key,
     {
       sub: {
-        kind: "connector",
+        // Its person, through the app (githost#583).
+        kind: "user",
         id: entity.accountId,
         login: entity.login,
         owner: null,
@@ -1600,8 +1601,16 @@ function isRepositories(value: unknown): value is "all" | number[] {
 /** A token's `expires`: the default, a time in the next year, or never (422 otherwise). */
 function parseExpiry(value: unknown, now: number): Credential.Expiry {
   if (AccountOps.isRecord(value)) {
-    const { kind, at } = value;
+    const { kind, at, ms } = value;
     if (kind === "default" || kind === "never") return { kind };
+    if (
+      kind === "in" &&
+      typeof ms === "number" &&
+      Number.isSafeInteger(ms) &&
+      ms > 0 &&
+      ms <= Credential.MAX_TOKEN_MS
+    )
+      return { kind, ms };
     if (
       kind === "at" &&
       typeof at === "number" &&
@@ -1612,7 +1621,7 @@ function parseExpiry(value: unknown, now: number): Credential.Expiry {
       return { kind, at };
   }
   throw invalid(
-    'expires: {"kind": "default"}, {"kind": "never"}, or {"kind": "at", "at"} within a year',
+    'expires: {"kind": "default"}, {"kind": "never"}, or {"kind": "in", "ms"} or {"kind": "at", "at"} within a year',
   );
 }
 
@@ -2213,7 +2222,8 @@ const earlier = (a: number | null, b: number | null): number | null =>
 /**
  * When a token with this body's `expires` ends: null never, which an agent's may, and a person's
  * fine-grained one, as GitHub's; a person's full token always ends (422). `end`, when the token
- * giving it ends, is the latest: the default is cut to it, and asking for longer is 422 with it.
+ * giving it ends, is the latest: the default and a length are cut to it, and a time past it is 422
+ * with it.
  */
 function expiryAt(
   context: Account.Context,
@@ -2224,6 +2234,7 @@ function expiryAt(
   const person = context.entity.type !== "Bot";
   if (expires.kind === "default")
     return earlier(person ? now + Credential.DEFAULT_TOKEN_MS : null, end);
+  if (expires.kind === "in") return earlier(now + expires.ms, end);
   if (expires.kind === "never" && full && person)
     throw invalid("A person's full-access token always expires");
   const at = expires.kind === "at" ? expires.at : null;

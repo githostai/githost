@@ -3655,7 +3655,10 @@ async function main() {
       await ok("POST", ia("/labels"), { auth: bearer(alice), body: { name } });
     const i1 = await ok<{ number: number }>("POST", ia("/issues"), {
       auth: bearer(rita),
-      body: { title: `Crash in the ${iw} parser`, body: `ping @${alice.name}` },
+      body: {
+        title: `Crash in the ${iw} parser`,
+        body: `ping @${alice.name} zb${R}`,
+      },
     });
     await ok("POST", ia(`/issues/${i1.number}/labels`), {
       auth: bearer(alice),
@@ -3794,15 +3797,16 @@ async function main() {
           [pr.number],
           "no:label",
         );
-        // in:title matches titles alone: a comment's word isn't a title's. in:body isn't served,
-        // and is refused by name rather than answer more than was asked (packages/rest/src/search.ts).
-        const inTitle = await isearch(`zc${R} in:title repo:${IF}`, alice);
-        eq([inTitle.status, inTitle.json.total_count], [200, 0], "in:title");
-        const inBody = await isearch(`zc${R} in:body repo:${IF}`, alice);
-        expect(
-          inBody.status === 422 && /in:body/.test(inBody.text),
-          `in:body: ${inBody.status} ${inBody.text.slice(0, 200)}`,
-        );
+        // Each in: matches its own text alone: zb is a word of i1's description, zc of its comment.
+        for (const [q, found] of [
+          [`zb${R} in:title`, []],
+          [`zb${R} in:body`, [i1.number]],
+          [`zb${R} in:comments`, []],
+          [`zc${R} in:title`, []],
+          [`zc${R} in:body`, []],
+          [`zc${R} in:comments`, [i1.number]],
+        ] as const)
+          eq(nums(await isearch(`${q} repo:${IF}`, alice)), [...found], q);
         eq(
           (await isearch(`${iw} is:sometimes repo:${IF}`, alice)).status,
           422,

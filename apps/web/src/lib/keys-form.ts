@@ -328,7 +328,7 @@ export function refusal(
       return { agent: e.message + "." };
     case "sign-in-needed":
       return {
-        form: "Only a person gives or changes a key: not an agent or a connected app.",
+        form: "Only a person gives or changes a key: not an agent.",
       };
     case "repo-moved":
       return {

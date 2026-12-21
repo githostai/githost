@@ -205,8 +205,11 @@ const waiting = !!qa && !entry && !!pull.auto_merge;
 const base = pull.base.ref;
 const group = entry?.merge_group ?? null;
 // The group head's required checks (with the entry): each to its job, else its own link.
-const groupRuns = new Map((entry?.checks?.contexts ?? []).map((c) => [c.name, { href: c.workflow && c.check_run_id ? jobPath(repo, c.check_run_id) : safe(c.url), ok: c.state === "success", bad: c.state === "failure", reportedBy: c.state === "reported" ? (c.reported_by ?? "someone") : null }]));
+const groupRuns = new Map((entry?.checks?.contexts ?? []).map((c) => [c.name, { href: c.workflow && c.check_run_id ? jobPath(repo, c.check_run_id) : safe(c.url), ok: c.state === "success", bad: c.state === "failure", missing: c.state === "missing", reportedBy: c.state === "reported" ? (c.reported_by ?? "someone") : null }]));
 const groupBad = [...groupRuns.values()].some((x) => x.bad);
+// The queued merge's checks that haven't passed: when nothing has reported any of them, none is running (as at a pull request's own head).
+const groupOpen = [...groupRuns.values()].filter((x) => !x.ok);
+const groupUnreported = groupOpen.length > 0 && groupOpen.every((x) => x.missing);
 // Nothing the rule asks of the pull request itself stands in the way (reviews, its own checks):
 // "Merge when ready" puts it in line at once.
 const ready = !!qa && !conflict && !pull.draft && blockers.length === 0;
@@ -220,7 +223,7 @@ const q = entry
           ? { tone: "wait", headline: "Checks failed on its queued merge", sub: `Its queued merge holds the pull requests ahead of it in ${REF}'s queue, and one of them is still being checked: if it passes, this one leaves the queue; if it fails, this one is rebuilt without it.` }
           : { tone: "bad", headline: "Checks failed on its queued merge", sub: `It leaves ${REF}'s queue; those behind it are rebuilt without it.` }
       : entry.state === "AWAITING_CHECKS"
-        ? { tone: groupBad ? "bad" : "wait", headline: groupBad ? "Checks failing on its queued merge" : "Checks running on its queued merge", sub: `${ordinal(entry.position)} in line for ${REF}.${groupBad ? " It leaves the queue; those behind it are rebuilt without it." : ""}` }
+        ? { tone: groupBad ? "bad" : "wait", headline: groupBad ? "Checks failing on its queued merge" : groupUnreported ? "Waiting for checks on its queued merge" : "Checks running on its queued merge", sub: `${ordinal(entry.position)} in line for ${REF}.${groupBad ? " It leaves the queue; those behind it are rebuilt without it." : ""}` }
         : { tone: "wait", headline: `Queued: ${ordinal(entry.position)} in line for ${REF}`, sub: "It's merged with the pull requests ahead of it when its turn comes." }
   : waiting
     ? { tone: "wait", headline: "Merge when ready", sub: `Joins ${REF}'s merge queue once it's ready.` }
@@ -271,10 +274,10 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
         <li class:list={[group ? (groupBad ? "bad" : entry.state === "AWAITING_CHECKS" || entry.state === "QUEUED" ? "wait" : "ok") : "wait"]} data-queue={entry.state}>
           <span class="disc" aria-hidden="true"><Icon name={group ? (groupBad ? "x" : entry.state === "AWAITING_CHECKS" ? "clock" : "check") : "clock"} /></span>
           <div class="mb-row">
-            <span class="mb-row-t">{group ? (groupBad ? "Required checks failing" : groupRuns.size > 0 && [...groupRuns.values()].every((x) => x.ok) ? "Required checks passed" : "Required checks running") : "Not built yet"}</span>
+            <span class="mb-row-t">{group ? (groupBad ? "Required checks failing" : groupRuns.size > 0 && [...groupRuns.values()].every((x) => x.ok) ? "Required checks passed" : groupUnreported ? (groupOpen.length === 1 ? "Required check not reported yet" : "Required checks not reported yet") : "Required checks running") : "Not built yet"}</span>
             <span class="mb-row-d ink-links">
               {group ? (
-                <>Onto <span class="ref"><span class="ref-t">{base}</span></span> at <Oid oid={group.base_sha} href={commitPath(repo, group.base_sha)} />{groupRuns.size > 0 ? <>: {[...groupRuns].map(([nm, x], i) => <>{i > 0 && ", "}{x.href ? <a href={x.href} class="mono">{nm}</a> : <span class="mono">{nm}</span>} {x.ok ? "passed" : x.bad ? "failed" : x.reportedBy ? `reported by ${x.reportedBy}, waiting for githost's run` : "running"}</>)}.</> : <>. Waiting for its checks.</>}</>
+                <>Onto <span class="ref"><span class="ref-t">{base}</span></span> at <Oid oid={group.base_sha} href={commitPath(repo, group.base_sha)} />{groupRuns.size > 0 ? <>: {[...groupRuns].map(([nm, x], i) => <>{i > 0 && ", "}{x.href ? <a href={x.href} class="mono">{nm}</a> : <span class="mono">{nm}</span>} {x.ok ? "passed" : x.bad ? "failed" : x.reportedBy ? `reported by ${x.reportedBy}, waiting for githost's run` : x.missing ? "not reported yet" : "running"}</>)}.</> : <>. Waiting for its checks.</>}</>
               ) : <>Built with the ones ahead of it.</>}
             </span>
           </div>

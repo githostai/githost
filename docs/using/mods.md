@@ -540,7 +540,7 @@ Each comment and notice names them, and so does each run.
 
 `GET …/push-hooks` shows what the bot may do, as `registration.permissions`, and who answers for it, as
 `registration.landed`: `{by, pull_request, start_problem, starts}`. `start_problem` says the credential it was put in
-place with couldn't start an agent by hand (a fine-grained token's, or a connected app's), when a hook in it
+place with couldn't start an agent by hand (a fine-grained token's), when a hook in it
 starts one. Then its hooks start nothing, and each run says why, until someone pushes or merges the file again signed
 in or with a full-access token.
 
@@ -558,7 +558,7 @@ is asked about again when the hook runs. The answer goes stale, so `registration
 `GET …/push-hooks` says how each start stands as you read it: `[{hook, agent, checked, problem}]`.
 `problem` is the same clause as the line, or null.
 
-You hear only about agents you could start by hand yourself, and only on a credential that could start one: signed in, an agent's session, or a full-access token. A fine-grained token or a connected app hears nothing about any agent. For any other agent, `checked` is false
+You hear only about agents you could start by hand yourself, and only on a credential that could start one: signed in, an agent's session, a full-access token, or an app you connected. A fine-grained token hears nothing about any agent. For any other agent, `checked` is false
 and nothing is said, the same as for an agent that doesn't exist. So whoever puts the file in place
 hears `there's no agent of that name that you can start, …` either way. A reader who
 could start the agent hears what would stop it: it's retired, it's stopped, it has no budget or none

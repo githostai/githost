@@ -217,7 +217,7 @@ sign-ins under **Settings → Sign-in**. The API around them:
 Narrow, expiring, revocable credentials (these paths are
 ours, under the GitHub-shaped `/api/v3`, with `{"message"}` errors). Listing and revoking them needs a
 session or a full-access token. **Making one for a person takes the person themselves**: signed in,
-their full-access token, or a browser it opened. A fine-grained token and a connected app get `403`
+their full-access token, a browser it opened, or an app they connected. A fine-grained token gets `403`
 `sign-in-required`. An agent makes its own with its full token, and its owner may make them for it.
 
 - `POST /api/v3/admin/users/:username/authorizations` `{"note"?}` → `201` your own full-access token,
