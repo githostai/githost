@@ -231,7 +231,7 @@ describe("an assignment's start", () => {
       session: null,
       why: expect.stringMatching(
         / is in a window on its machine, and hears the assignment there$/,
-      ),
+      ) as unknown,
     });
     expect(await jobs()).toEqual([]);
     expect(await newest()).toMatchObject({ id: session, state: "asleep" });
