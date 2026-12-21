@@ -1682,7 +1682,7 @@ describe("POST /commits", () => {
   });
 
   it("refuses a token without workflows: write each path that runs with secrets, before anything is called, naming what it takes", async () => {
-    const lacking = heldScope("workflows", "this token", "token");
+    const lacking = heldScope("workflows", "this token");
     const out = await withCollab(async (base) => {
       const w = world(base);
       const told: (readonly [number, unknown, unknown])[] = [];

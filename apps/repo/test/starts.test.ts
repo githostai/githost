@@ -628,17 +628,17 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
                   paths: [],
                   countsAs: null,
                   cappedBy: null,
-                  grantVersion: null,
+                  version: null,
+                  ended: false,
                   stopped: null,
                   teams: [],
-                  grant: null,
                 });
               },
-              grant: (_home, accountId) =>
+              standing: (_home, accountId) =>
                 Promise.resolve({
                   accountId,
                   version: 0,
-                  grant: null,
+                  ended: false,
                   stopped: null,
                   stoppedBy: null,
                   resumedAt: null,
@@ -790,8 +790,8 @@ describe("rows a start's reads cost (#220)", () => {
                 paths: [],
                 countsAs: null,
                 cappedBy: null,
-                grantVersion: null,
-                grant: null,
+                version: null,
+                ended: false,
                 stopped: null,
                 teams: [],
               }),

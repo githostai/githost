@@ -139,13 +139,13 @@ function fakes(
             // Production's answer for an unrestricted agent (and ignored for a person).
             countsAs: null,
             cappedBy: null,
-            grantVersion: 0,
-            grant: null,
+            version: 0,
+            ended: false,
             stopped: null,
             teams: [],
           };
         },
-        grant: () => Promise.reject(new Error("no grant reads here")),
+        standing: () => Promise.reject(new Error("no standing reads here")),
         reserve: async () => ({ ok: true, reservationId: "res-1" }),
         countImages: () => Promise.resolve(),
         chargeCi: () => Promise.resolve(),

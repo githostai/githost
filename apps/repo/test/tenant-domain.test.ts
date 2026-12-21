@@ -89,12 +89,9 @@ import {
   type Caller,
   type Fixture,
 } from "./fixtures/fixture.ts";
-import {
-  AGENT_GRANT,
-  ORG_AGENT_GRANT,
-  TENANT_FIXTURES,
-} from "./fixtures/tenant.ts";
+import { TENANT_FIXTURES } from "./fixtures/tenant.ts";
 import { isAgentId } from "@githost/directory/read";
+import type { Given } from "@githost/lib/agent-roles";
 import { creatorPath } from "@githost/lib/creator-path";
 import { expectFixtureAnswer } from "./domain-replay.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -120,8 +117,8 @@ const KEYS: Partial<Readonly<Record<IssuerName, string>>> = {
   web: TEST_KEYS.webPrivate,
 };
 
-/** The grant versions auth seals in the world: person's agent was narrowed to 3. */
-const WORLD_GRANT_VERSIONS: Partial<Readonly<Record<Account, number>>> = {
+/** Each agent's version, as auth seals it in the world: person's agent had something taken from it, thrice. */
+const WORLD_VERSIONS: Partial<Readonly<Record<Account, number>>> = {
   agent: 3,
   orgAgent: 0,
 };
@@ -142,9 +139,7 @@ function principal(as: Account, grantVersion?: number | null): Principal {
     credential: { kind: "signed-in" },
     session: null,
     grantVersion:
-      agentOwner === null
-        ? null
-        : (grantVersion ?? WORLD_GRANT_VERSIONS[as] ?? 0),
+      agentOwner === null ? null : (grantVersion ?? WORLD_VERSIONS[as] ?? 0),
   };
 }
 
@@ -322,22 +317,24 @@ const limits: Usage.Limits = {
   ciSeconds: 120_000,
 };
 
-/** auth's account/grant: the agent's grant, whole, at `version` (null: unrestricted). */
-function grantEvent(
+/** auth's account/standing: whether the agent may act, at `version`. */
+function standingEvent(
   seq: number,
   accountId: number,
   version: number,
-  grant: Reach.AgentGrant | null,
+  state: "live" | "ended" = "live",
   stopped: Reach.AgentStop | null = null,
+  given: Given | null = null,
 ): Ingest.StreamEvent {
   return {
-    type: "account/grant",
+    type: "account/standing",
     seq,
     at: 0,
     accountId,
     version,
-    grant,
+    state,
     stopped,
+    given,
   };
 }
 
@@ -363,7 +360,7 @@ interface Unreadable {
   readonly type:
     | "repo/from-a-newer-deploy"
     | "repo/facts"
-    | "account/grant"
+    | "account/standing"
     | "feed/event";
   readonly seq: number;
   readonly at: number;
@@ -410,15 +407,15 @@ async function buildWorld(): Promise<void> {
     kind: "Organization",
     firstOwner: A.person,
   });
-  // person's Tenant: person (created, then the plan), its agent at grant version 3 with
-  // AGENT_GRANT, personRepo.
+  // person's Tenant: person (created, then the plan), its agent at version 3, given
+  // nothing, personRepo.
   await deliver(t101, { kind: "account", id: A.person }, [
     created("person", "User", null),
     { type: "account/plan", seq: 2, at: 0, accountId: A.person, limits },
   ]);
   await deliver(t101, { kind: "account", id: A.agent }, [
     created("agent", "Bot", A.person),
-    grantEvent(2, A.agent, 3, AGENT_GRANT),
+    standingEvent(2, A.agent, 3),
   ]);
   await deliver(t101, { kind: "repo", id: REPOS.personRepo }, [
     {
@@ -431,14 +428,14 @@ async function buildWorld(): Promise<void> {
       visibility: "public",
     },
   ]);
-  // org's Tenant: org, its agent (ORG_AGENT_GRANT, version 0, as auth delivers it at construction),
+  // org's Tenant: org, its agent (version 0, as auth delivers it at construction),
   // the people it knows, orgRepo; base read; member joined.
   await deliver(t104, { kind: "account", id: A.org }, [
     created("org", "Organization", null),
   ]);
   await deliver(t104, { kind: "account", id: A.orgAgent }, [
     created("orgAgent", "Bot", A.org),
-    grantEvent(2, A.orgAgent, 0, ORG_AGENT_GRANT),
+    standingEvent(2, A.orgAgent, 0),
   ]);
   await deliver(t104, { kind: "repo", id: REPOS.orgRepo }, [
     {
@@ -482,7 +479,7 @@ async function buildWorld(): Promise<void> {
         "DELETE FROM actor_queue WHERE type = 'told/invited'",
       );
       // The org's agent as its making leaves it (reach/made-copy): made by person, its chain known,
-      // and "all of" the org's as its grant says. Written here, so the stream's next seq stays 3.
+      // and "all of" the org's, as admin. Written here, so the stream's next seq stays 3.
       seeded(state, () => {
         state.storage.sql.exec(
           "UPDATE accounts SET chain = ? WHERE account_id = ?",
@@ -791,7 +788,7 @@ describe("the one rule", () => {
     ).toMatchObject({
       role: null,
       inside: false,
-      grantVersion: 3,
+      version: 3,
     });
     expect(
       await role(
@@ -802,14 +799,14 @@ describe("the one rule", () => {
         A.person,
       ),
     ).toMatchObject({ role: null, inside: false });
-    // org's agent on org's private repository: its grant is its role there, and an unrestricted
-    // one may do all the organization may, capped by whoever is in its chain (an owner: admin; a
+    // org's agent on org's private repository: its "all of" the organization's is
+    // its role there, capped by whoever is in its chain (an owner: admin; a
     // member: the base's read). With no person in its chain, nothing.
     expect(
       await role(tenantName("org"), REPOS.orgRepo, A.orgAgent, [], A.org),
     ).toMatchObject({
       role: null,
-      grantVersion: 0,
+      version: 0,
     });
     expect(
       await role(
@@ -829,7 +826,7 @@ describe("the one rule", () => {
         A.org,
       ),
     ).toMatchObject({ role: "read" });
-    // Granted admin by its owner, each agent holds exactly that grant.
+    // Given admin by its owner, each agent holds exactly that.
     await ok(
       tenantName("person"),
       "PUT",
@@ -849,7 +846,7 @@ describe("the one rule", () => {
     ).toMatchObject({
       role: "admin",
       inside: true,
-      grantVersion: 3,
+      version: 3,
     });
     expect(
       await role(
@@ -860,7 +857,7 @@ describe("the one rule", () => {
         A.person,
       ),
     ).toMatchObject({ role: "admin", inside: true });
-    // Someone with no role on the public repository has none here, and neither does the granted agent
+    // Someone with no role on the public repository has none here, and neither does the agent given one
     // acting for them: that they read it is the repository's own to say.
     expect(
       await ok(
@@ -893,7 +890,7 @@ describe("the one rule", () => {
       ),
     ).toMatchObject({
       role: "admin",
-      grantVersion: 0,
+      version: 0,
     });
     // With an org member in its chain, it's capped at the member's base read.
     expect(
@@ -910,14 +907,12 @@ describe("the one rule", () => {
       await role(tenantName("org"), REPOS.orgRepo, A.agent, [], A.person),
     ).toMatchObject({
       role: null,
-      grantVersion: 3,
+      version: 3,
     });
   });
 
-  it("lets an agent whose grant names no metadata read the people of a repository it holds a role on", async () => {
-    // Any grant that reaches a repository sees its metadata, as repo's can() and GitHub hold;
-    // AGENT_GRANT names contents and issues only. The Overview reads this list for everyone
-    // inside, so a refusal here was a 404 page (program#392).
+  it("lets an agent read the people of a repository it holds a role on", async () => {
+    // The Overview reads this list for everyone inside, so a refusal here was a 404 page (program#392).
     await buildWorld();
     await ok(
       tenantName("person"),
@@ -937,7 +932,7 @@ describe("the one rule", () => {
     );
   });
 
-  it("gives an org's agent its grant as its role in the org's repositories, whatever the base or a direct role says", async () => {
+  it("gives an org's agent the role its own rows say, whatever the base or its membership", async () => {
     await buildWorld();
     const t = tenantName("org");
     const roleNow = async (chain: readonly number[] = [A.person]) =>
@@ -954,63 +949,30 @@ describe("the one rule", () => {
           String(A.org),
         repoSvc("authorize"),
       );
-    const grant = (
-      scopes: Reach.AgentGrant["scopes"],
-      repos: Reach.AgentGrant["repos"],
-    ): Reach.AgentGrant => ({
-      scopes,
-      repos,
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: false,
-    });
-    let seq = 3;
-    const give = async (g: Reach.AgentGrant) => {
-      await deliver(t, { kind: "account", id: A.orgAgent }, [
-        grantEvent(seq, A.orgAgent, seq, g),
-      ]);
-      seq += 1;
-    };
-    // Base read, but its grant says write here: write.
-    await give(grant({ contents: "write" }, [REPOS.orgRepo]));
-    expect(await roleNow()).toMatchObject({ role: "write", inside: true });
-    // Every repository, administration: admin.
-    await give(grant({ contents: "write", administration: "write" }, "all"));
-    expect(await roleNow()).toMatchObject({ role: "admin" });
-    // Read only: read, though a direct role says admin.
-    await ok(
-      t,
-      "PUT",
-      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent),
-      as("person"),
-      { role: "admin", refs: null, paths: null },
-    );
-    await give(grant({ contents: "read" }, [REPOS.orgRepo]));
+    const at =
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent);
+    const give = (role: Reach.Role) =>
+      ok(t, "PUT", at, as("person"), { role, refs: null, paths: null });
+    // "All of" the organization's, at admin.
+    expect(await roleNow()).toMatchObject({ role: "admin", inside: true });
+    // A row of its own here decides alone, below "all of" too.
+    await give("read");
     expect(await roleNow()).toMatchObject({ role: "read" });
-    // A grant that doesn't name the repository: none, whatever the base gives a member.
-    await give(grant({ contents: "write" }, [REPOS.orgRepo + 1]));
+    // Taken off here, it has none, whatever "all of" says and the base gives a member.
+    await ok(t, "DELETE", at, as("person"));
     expect(await roleNow()).toMatchObject({ role: null, inside: false });
+    await give("write");
     // Whoever is in its chain still caps it, and is named: a member at the base's read.
-    await give(grant({ contents: "write" }, [REPOS.orgRepo]));
     expect(await roleNow([A.member])).toMatchObject({
       role: "read",
       cappedBy: { accountId: A.member, role: "read" },
     });
     expect(await roleNow()).toMatchObject({ role: "write", cappedBy: null });
-    // No grant: what the org's members read under its base role, and no more. Never admin, though
-    // a direct role said so. It's a row of its own, so the base role moving later leaves it.
-    await deliver(t, { kind: "account", id: A.orgAgent }, [
-      grantEvent(seq, A.orgAgent, seq, null),
-    ]);
-    seq += 1;
-    expect(await roleNow()).toMatchObject({ role: "read" });
-    await ok(t, "PUT", "/reach/base", as("person"), { base: null });
-    expect(await roleNow()).toMatchObject({ role: "read" });
-    await ok(t, "PUT", "/reach/base", as("person"), { base: "write" });
-    expect(await roleNow()).toMatchObject({ role: "read" });
-    await ok(t, "PUT", "/reach/base", as("person"), { base: "read" });
-    await give(grant({ contents: "write" }, [REPOS.orgRepo]));
+    // The base role moving leaves it.
+    for (const base of [null, "maintain", "read"]) {
+      await ok(t, "PUT", "/reach/base", as("person"), { base });
+      expect(await roleNow()).toMatchObject({ role: "write" });
+    }
     // The repository's people list it by its row, with the role it acts with.
     const listed = await ok(
       t,
@@ -1033,7 +995,7 @@ describe("the one rule", () => {
       maker: A.person,
       person: A.person,
     });
-    // In a team whose role is above its grant's, the team is named apart: it doesn't reach agents.
+    // In a team whose role is above its own, the team is named apart: it doesn't reach agents.
     await ok(t, "PUT", "/reach/members/" + String(A.orgAgent), as("person"), {
       role: "member",
     });
@@ -1357,7 +1319,7 @@ describe("ingest", () => {
     // denied (its grant reads as none until one applies) and the stream carries on, rather than stalling
     // everything behind it. buildWorld left A.agent acked at 2.
     const badGrant = (seq: number): Unreadable => ({
-      type: "account/grant",
+      type: "account/standing",
       seq,
       at: 0,
       accountId: A.agent,
@@ -1421,7 +1383,7 @@ describe("ingest", () => {
     await inTenant((_d, sql) => {
       sql.exec("DROP TRIGGER refuse_bad");
       // Kept as an older code would have kept them: a feed entry, which may apply unattended, and
-      // a visibility and a grant, which wait for an administrator whatever the code.
+      // a visibility and a standing, which wait for an administrator whatever the code.
       IngestSql.insertRejected(sql, stream, 51, keptAt, {
         type: "feed/event",
         seq: 51,
@@ -1447,7 +1409,7 @@ describe("ingest", () => {
         agent,
         53,
         keptAt,
-        grantEvent(53, A.agent, 9, null),
+        standingEvent(53, A.agent, 9),
       );
     });
     const queued = (sql: SqlStorage): number =>
@@ -1468,7 +1430,7 @@ describe("ingest", () => {
     });
     expect(first).toEqual([1, 1]);
     const before = await inTenant((_d, sql) => ({
-      grant: ReachSql.selectGrant(sql, A.agent)?.version,
+      standing: ReachSql.selectStanding(sql, A.agent)?.version,
       visibility: sql
         .exec<{ v: string }>(
           "SELECT visibility AS v FROM repos WHERE repo_id = ?",
@@ -1481,7 +1443,7 @@ describe("ingest", () => {
       await d.alarm();
     });
     // 4 applied and is forgotten, as is the feed entry. 3 has applied since 2, so 2 stays kept for
-    // whoever looks into it; the visibility and the grant stay kept and changed nothing.
+    // whoever looks into it; the visibility and the standing stay kept and changed nothing.
     const after = await inTenant((_d, sql) => ({
       checks: sql
         .exec<{ c: string }>(
@@ -1489,7 +1451,7 @@ describe("ingest", () => {
           REPOS.personRepo,
         )
         .one().c,
-      grant: ReachSql.selectGrant(sql, A.agent)?.version,
+      standing: ReachSql.selectStanding(sql, A.agent)?.version,
       visibility: sql
         .exec<{ v: string }>(
           "SELECT visibility AS v FROM repos WHERE repo_id = ?",
@@ -1498,7 +1460,7 @@ describe("ingest", () => {
         .one().v,
     }));
     expect(after.checks).toContain("bad-4");
-    expect({ grant: after.grant, visibility: after.visibility }).toEqual(
+    expect({ standing: after.standing, visibility: after.visibility }).toEqual(
       before,
     );
     const kept = (await ok(t, "GET", "/ingest/refused", ADMIN)) as {
@@ -1702,7 +1664,7 @@ describe("membership", () => {
   beforeEach(buildWorld);
   const t = (): string => tenantName("org");
 
-  it("judges an agent an org's owner by its people and its grant as well as its row", async () => {
+  it("judges an agent an org's owner by its people and its role on every repository as well as its row", async () => {
     const at = (id: number) => "/reach/members/" + String(id);
     // The org's agent holds an owner's row, as none of the routes writes now but older rows may.
     await ok(t(), "PUT", at(A.orgAgent), as("person"), { role: "member" });
@@ -1717,25 +1679,19 @@ describe("membership", () => {
         );
       },
     );
-    let version = 3;
-    const give = async (scopes: Reach.AgentGrant["scopes"]) => {
-      await deliver(t(), { kind: "account", id: A.orgAgent }, [
-        grantEvent(version, A.orgAgent, version, {
-          scopes,
-          repos: "all",
-          refs: null,
-          paths: null,
-          expiresAt: null,
-          makesRepos: false,
-        }),
-      ]);
-      version += 1;
-    };
+    const give = (role: Reach.Role) =>
+      ok(
+        t(),
+        "PUT",
+        "/reach/agents/" + String(A.orgAgent) + "/all",
+        as("person"),
+        { role },
+      );
     const changeRole = async (chain: readonly number[]): Promise<number> => {
       const seal = await testSeal({
         iss: "auth",
         key: TEST_KEYS.authPrivate,
-        sub: { ...principal("orgAgent", version - 1), chain },
+        sub: { ...principal("orgAgent"), chain },
       });
       const res = await env.TenantDomain.getByName(t()).fetch(
         "https://tenant.local" + at(A.member),
@@ -1751,20 +1707,18 @@ describe("membership", () => {
       await res.text();
       return res.status;
     };
-    await give({ metadata: "read", administration: "write" });
     // Made by one who is only a member: no owner, whatever its row says.
     expect(await changeRole([A.member])).toBe(403);
-    // Made by an owner, with administration: write on every repository, as the leads are: an owner.
+    // Made by an owner, an administrator of every repository, as the leads are: an owner.
     expect(await changeRole([A.person])).toBe(200);
-    // The same agent, its grant without administration: no owner.
-    await give({ metadata: "read", contents: "write" });
-    expect(await changeRole([A.person])).toBe(403);
-    // Administration read only: no owner's write either.
-    await give({ metadata: "read", administration: "read" });
-    expect(await changeRole([A.person])).toBe(403);
-    // Taken out of the organization, it's outside, though its grant and people would allow it: what it
+    // The same agent, with less on every repository: no owner.
+    for (const role of ["write", "maintain"] as const) {
+      await give(role);
+      expect(await changeRole([A.person])).toBe(403);
+    }
+    // Taken out of the organization, it's outside, though its role and people would allow it: what it
     // held here went with its row, and it's answered as anyone outside is (githost#609).
-    await give({ metadata: "read", administration: "write" });
+    await give("admin");
     await ok(t(), "DELETE", at(A.orgAgent), as("person"));
     expect(await changeRole([A.person])).toBe(404);
   });
@@ -2897,16 +2851,12 @@ describe("the instance's repository cap", () => {
 describe("agents' grants", () => {
   beforeEach(buildWorld);
 
-  const grants = async (object: string, id: number): Promise<unknown> =>
-    ok(object, "GET", "/reach/grants/" + String(id), repoSvc("authorize"));
+  const standing = async (object: string, id: number): Promise<unknown> =>
+    ok(object, "GET", "/reach/standings/" + String(id), repoSvc("authorize"));
 
-  it("denies an agent whose narrower grant throws as it applies, never leaving it the old one, and applies it replayed", async () => {
+  it("denies an agent whose end throws as it applies, never leaving it to act, and applies it replayed", async () => {
     const t = tenantName("person");
     const stream = { kind: "account" as const, id: A.agent };
-    const narrower: Reach.AgentGrant = {
-      ...AGENT_GRANT,
-      repos: [REPOS.personRepo],
-    };
     const sql = (q: string) =>
       runInDurableObject(
         env.TenantDomain.getByName(t),
@@ -2915,16 +2865,16 @@ describe("agents' grants", () => {
         },
       );
     await sql(
-      "CREATE TRIGGER refuse_v9 BEFORE UPDATE ON agent_grants WHEN NEW.version = 9 " +
+      "CREATE TRIGGER refuse_v9 BEFORE UPDATE ON agent_standing WHEN NEW.version = 9 " +
         "BEGIN SELECT RAISE(ABORT, 'no version 9'); END",
     );
     expect(
-      await deliver(t, stream, [grantEvent(3, A.agent, 9, narrower)]),
+      await deliver(t, stream, [standingEvent(3, A.agent, 9, "ended")]),
     ).toEqual({
       acked: 3,
       refused: [3],
     });
-    // Refused everything here (no-grant), as an unreadable grant is, never left the wider one.
+    // Refused everything here (no-grant), as one whose standing can't be read is, never left live.
     const role = await call(
       t,
       "GET",
@@ -2938,7 +2888,7 @@ describe("agents' grants", () => {
     );
     expect(role.status).toBe(403);
     expect(await role.json()).toMatchObject({ type: "no-grant" });
-    // Replayed once the cause is gone, it applies, and the agent works within it.
+    // Replayed once the cause is gone, it applies: the agent has ended.
     await sql("DROP TRIGGER refuse_v9");
     expect(
       await ok(t, "POST", "/ingest/replay", ADMIN, { stream, seq: 3 }),
@@ -2947,9 +2897,9 @@ describe("agents' grants", () => {
       stream,
       seq: 3,
     });
-    expect(await grants(t, A.agent)).toMatchObject({
+    expect(await standing(t, A.agent)).toMatchObject({
       version: 9,
-      grant: narrower,
+      ended: true,
     });
   });
 
@@ -2997,9 +2947,8 @@ describe("agents' grants", () => {
     });
   });
 
-  describe("a stream stuck before an agent's grant", () => {
+  describe("a stream stuck before an agent's standing", () => {
     const stream = { kind: "account" as const, id: A.agent };
-    const two = [REPOS.personRepo, 999_001];
     const stop: Reach.AgentStop = { at: 5, by: "mona" };
     const unknown = (seq: number): Unreadable => ({
       type: "repo/from-a-newer-deploy",
@@ -3025,63 +2974,8 @@ describe("agents' grants", () => {
       return res.status;
     };
 
-    it("takes away what a later grant takes, and gives what it adds only in its turn", async () => {
-      const t = tenantName("person");
-      // Held: contents write and issues read, on every repository's agent/*. Next: contents read, pull
-      // requests besides, on two, and on bot/** in place of agent/*: no branch both allow.
-      const next: Reach.AgentGrant = {
-        ...AGENT_GRANT,
-        scopes: { contents: "read", pull_requests: "write" },
-        repos: two,
-        refs: ["refs/heads/bot/**"],
-      };
-      expect(
-        await deliver(t, stream, [
-          unknown(3),
-          grantEvent(4, A.agent, 4, next, stop),
-        ]),
-      ).toEqual({ acked: 2, refused: [] });
-      expect(await grants(t, A.agent)).toMatchObject({
-        version: 4,
-        grant: { ...next, scopes: { contents: "read" }, refs: [] },
-        stopped: stop,
-      });
-      // Lifted and given everything, still behind it: nothing is given back.
-      await deliver(t, stream, [
-        unknown(3),
-        grantEvent(4, A.agent, 4, next, stop),
-        grantEvent(5, A.agent, 5, null),
-      ]);
-      expect(await grants(t, A.agent)).toMatchObject({
-        version: 5,
-        grant: { scopes: { contents: "read" }, repos: two },
-        stopped: stop,
-      });
-      // Its turn comes: each applies in order, and the newest stands whole.
-      expect(
-        await deliver(t, stream, [
-          { ...chain, seq: 3 },
-          grantEvent(4, A.agent, 4, next, stop),
-          grantEvent(5, A.agent, 5, null),
-        ]),
-      ).toEqual({ acked: 5, refused: [] });
-      expect(await grants(t, A.agent)).toMatchObject({
-        version: 5,
-        grant: null,
-        stopped: null,
-      });
-    });
-
     it("hears one carried past the batch's end, and one behind an event that throws", async () => {
       const t = tenantName("person");
-      const none: Reach.AgentGrant = {
-        scopes: {},
-        repos: [],
-        refs: null,
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
-      };
       const sql = (q: string) =>
         runInDurableObject(
           env.TenantDomain.getByName(t),
@@ -3095,10 +2989,10 @@ describe("agents' grants", () => {
       );
       expect(
         await post({
-          events: [chain, grantEvent(4, A.agent, 4, null, stop)],
+          events: [chain, standingEvent(4, A.agent, 4, "live", stop)],
         }),
       ).toBeGreaterThanOrEqual(500);
-      expect(await grants(t, A.agent)).toMatchObject({
+      expect(await standing(t, A.agent)).toMatchObject({
         version: 4,
         stopped: stop,
       });
@@ -3106,39 +3000,34 @@ describe("agents' grants", () => {
       expect(
         await post({
           events: [chain],
-          ahead: grantEvent(150, A.agent, 9, none),
+          ahead: standingEvent(150, A.agent, 9, "ended"),
         }),
       ).toBeGreaterThanOrEqual(500);
-      expect(await grants(t, A.agent)).toMatchObject({
+      expect(await standing(t, A.agent)).toMatchObject({
         version: 9,
-        grant: none,
+        ended: true,
       });
       await sql("DROP TRIGGER refuse_chain");
     });
 
-    it("ends and stops for good what an end or a stop did, though a newer grant was heard before its turn", async () => {
+    it("ends and stops for good what an end or a stop did, though a newer standing was heard before its turn", async () => {
       const t = tenantName("person");
       const repoId = REPOS.personRepo + 900;
-      const makes: Reach.AgentGrant = {
-        ...AGENT_GRANT,
-        repos: [REPOS.personRepo],
-        makesRepos: true,
-      };
-      const none: Reach.AgentGrant = {
-        ...makes,
-        scopes: {},
-        repos: [],
-        makesRepos: false,
-      };
       const row = () =>
         runInDurableObject(
           env.TenantDomain.getByName(t),
           (_d: TenantDomain, state: DurableObjectState) => ({
-            held: ReachSql.selectGrant(state.storage.sql, A.agent),
-            made: ReachSql.selectMadeRepos(state.storage.sql, A.agent),
+            held: ReachSql.selectStanding(state.storage.sql, A.agent),
+            made: state.storage.sql
+              .exec<{ id: number }>(
+                "SELECT repo_id AS id FROM agent_made_repos WHERE agent_id = ?",
+                A.agent,
+              )
+              .toArray()
+              .map((r) => r.id),
           }),
         );
-      await deliver(t, stream, [grantEvent(3, A.agent, 3, makes)]);
+      await deliver(t, stream, [standingEvent(3, A.agent, 3)]);
       await deliver(t, { kind: "repo", id: repoId }, [
         {
           type: "repo/created",
@@ -3160,8 +3049,8 @@ describe("agents' grants", () => {
       ]);
       expect((await row()).made).toEqual([repoId]);
       // Revoked, then restored: a home stuck before both hears them together.
-      const revoked = { ...grantEvent(5, A.agent, 4, none), at: 4_000 };
-      const restored = { ...grantEvent(6, A.agent, 5, makes), at: 5_000 };
+      const revoked = { ...standingEvent(5, A.agent, 4, "ended"), at: 4_000 };
+      const restored = { ...standingEvent(6, A.agent, 5), at: 5_000 };
       await deliver(t, stream, [unknown(4), revoked, restored]);
       expect((await row()).held).toMatchObject({ version: 5, endedAt: null });
       // The end's turn, with its restore still to come: what it made is gone from what it may reach.
@@ -3170,22 +3059,22 @@ describe("agents' grants", () => {
         held: { version: 5, endedAt: 4_000, resumedAt: 4_000 },
         made: [],
       });
-      expect(await grants(t, A.agent)).toMatchObject({
-        grant: { repos: [REPOS.personRepo] },
-      });
       await deliver(t, stream, [restored]);
       expect(await row()).toMatchObject({
         held: { version: 5, endedAt: 4_000, resumedAt: 4_000 },
         made: [],
       });
-      expect(await grants(t, A.agent)).toMatchObject({
+      expect(await standing(t, A.agent)).toMatchObject({
         version: 5,
-        grant: makes,
+        ended: false,
         stopped: null,
       });
       // Stopped, then lifted, the same way: what it had going stays off, and what it has stays its own.
-      const stopped = { ...grantEvent(8, A.agent, 6, makes, stop), at: 6_000 };
-      const lifted = { ...grantEvent(9, A.agent, 7, makes), at: 7_000 };
+      const stopped = {
+        ...standingEvent(8, A.agent, 6, "live", stop),
+        at: 6_000,
+      };
+      const lifted = { ...standingEvent(9, A.agent, 7), at: 7_000 };
       await deliver(t, stream, [unknown(7), stopped, lifted]);
       await deliver(t, stream, [{ ...chain, seq: 7 }, stopped, lifted]);
       expect((await row()).held).toMatchObject({
@@ -3197,57 +3086,33 @@ describe("agents' grants", () => {
       });
     });
 
-    it("denies one whose later grant can't be read or shares no repository with the one held", async () => {
+    it("denies one whose later standing can't be read", async () => {
       const t = tenantName("person");
-      const only = (id: number): Reach.AgentGrant => ({
-        ...AGENT_GRANT,
-        repos: [id],
-      });
-      const refused = async () =>
-        (
-          await call(
-            t,
-            "GET",
-            "/reach/grants/" + String(A.agent),
-            repoSvc("authorize"),
-          )
-        ).json();
-      await deliver(t, stream, [grantEvent(3, A.agent, 4, only(999_001))]);
       await deliver(t, stream, [
-        unknown(4),
-        grantEvent(5, A.agent, 5, only(999_002)),
+        unknown(3),
+        { type: "account/standing", seq: 4, at: 0 },
       ]);
-      const denied = await refused();
-      await deliver(t, stream, [
-        { ...chain, seq: 4 },
-        grantEvent(5, A.agent, 5, only(999_002)),
-      ]);
-      expect(await grants(t, A.agent)).toMatchObject({
-        version: 5,
-        grant: only(999_002),
-      });
-      await deliver(t, stream, [
-        unknown(6),
-        { type: "account/grant", seq: 7, at: 0 },
-      ]);
-      expect(await refused()).toEqual(denied);
+      const refused = await call(
+        t,
+        "GET",
+        "/reach/standings/" + String(A.agent),
+        repoSvc("authorize"),
+      );
+      expect(refused.status).toBe(404);
+      await refused.text();
     });
   });
 
-  it("keeps the newest grant an agent's home was told, never an older one", async () => {
+  it("keeps the newest standing an agent's home was told, never an older one", async () => {
     const t = tenantName("person");
-    const narrower: Reach.AgentGrant = {
-      ...AGENT_GRANT,
-      repos: [REPOS.personRepo],
-    };
     await deliver(t, { kind: "account", id: A.agent }, [
-      grantEvent(3, A.agent, 7, narrower),
-      grantEvent(4, A.agent, 5, null),
+      standingEvent(3, A.agent, 7, "ended"),
+      standingEvent(4, A.agent, 5),
     ]);
-    expect(await grants(t, A.agent)).toEqual({
+    expect(await standing(t, A.agent)).toEqual({
       accountId: A.agent,
       version: 7,
-      grant: narrower,
+      ended: true,
       stopped: null,
       stoppedBy: null,
       resumedAt: null,
@@ -3301,13 +3166,13 @@ describe("agents' grants", () => {
       expect(await ask("POST", path, well), path).not.toBe("agent-stopped");
   });
 
-  it("keeps an agent's stop with its grant until it's started again; one it can't read refuses the agent", async () => {
+  it("keeps an agent's stop until it's started again; one it can't read refuses the agent", async () => {
     const t = tenantName("person");
     const stopped = { at: 5, by: "mona" };
     const stream = { kind: "account" as const, id: A.agent };
-    await deliver(t, stream, [grantEvent(3, A.agent, 7, null, stopped)]);
-    const held = { accountId: A.agent, grant: null };
-    expect(await grants(t, A.agent)).toEqual({
+    await deliver(t, stream, [standingEvent(3, A.agent, 7, "live", stopped)]);
+    const held = { accountId: A.agent, ended: false };
+    expect(await standing(t, A.agent)).toEqual({
       ...held,
       version: 7,
       stopped,
@@ -3316,8 +3181,8 @@ describe("agents' grants", () => {
       retiredAt: null,
     });
     const before = Date.now();
-    await deliver(t, stream, [grantEvent(4, A.agent, 8, null)]);
-    const again: unknown = await grants(t, A.agent);
+    await deliver(t, stream, [standingEvent(4, A.agent, 8)]);
+    const again: unknown = await standing(t, A.agent);
     expect(again).toEqual({
       ...held,
       version: 8,
@@ -3327,7 +3192,7 @@ describe("agents' grants", () => {
       resumedAt: ANY_NUMBER,
       retiredAt: null,
     });
-    // When it began again, which stays as it is while the grant changes otherwise.
+    // When it began again, which stays as it is while its version goes up otherwise.
     const resumedAt: unknown =
       typeof again === "object" && again !== null
         ? Reflect.get(again, "resumedAt")
@@ -3338,9 +3203,9 @@ describe("agents' grants", () => {
         stream,
         events: [event],
       });
-    // Its grant changes, with no stop: still running since then.
-    await deliver(t, stream, [grantEvent(5, A.agent, 9, null)]);
-    expect(await grants(t, A.agent)).toEqual({
+    // Something is taken from it, with no stop: still running since then.
+    await deliver(t, stream, [standingEvent(5, A.agent, 9)]);
+    expect(await standing(t, A.agent)).toEqual({
       ...held,
       version: 9,
       stopped: null,
@@ -3351,10 +3216,10 @@ describe("agents' grants", () => {
     // A stop that can't be read, or that isn't there, refuses the agent.
     const refusedAt = [
       await raw({
-        ...grantEvent(6, A.agent, 10, null),
+        ...standingEvent(6, A.agent, 10),
         stopped: { at: "now" },
       }),
-      await raw({ ...grantEvent(7, A.agent, 11, null), stopped: undefined }),
+      await raw({ ...standingEvent(7, A.agent, 11), stopped: undefined }),
     ];
     expect(refusedAt).toEqual([
       { acked: 6, refused: [6] },
@@ -3365,7 +3230,7 @@ describe("agents' grants", () => {
         await call(
           t,
           "GET",
-          "/reach/grants/" + String(A.agent),
+          "/reach/standings/" + String(A.agent),
           repoSvc("authorize"),
         )
       ).status,
@@ -3381,16 +3246,15 @@ describe("agents' grants", () => {
       at: 0,
       accountId: A.agent,
     });
-    const none = { ...AGENT_GRANT, repos: [] };
     const before = Date.now();
-    // Its session runs on to save its work: stopped, then with a grant that allows nothing.
+    // Its session runs on to save its work: stopped, then ended.
     await deliver(t, stream, [
-      grantEvent(3, A.agent, 7, null),
+      standingEvent(3, A.agent, 7),
       retired(4),
-      grantEvent(5, A.agent, 8, null, { at: 5, by: "mona" }),
-      grantEvent(6, A.agent, 9, none),
+      standingEvent(5, A.agent, 8, "live", { at: 5, by: "mona" }),
+      standingEvent(6, A.agent, 9, "ended"),
     ]);
-    const held: unknown = await grants(t, A.agent);
+    const held: unknown = await standing(t, A.agent);
     expect(held).toMatchObject({ version: 9, retiredAt: ANY_NUMBER });
     expect(
       typeof held === "object" && held !== null
@@ -3400,9 +3264,9 @@ describe("agents' grants", () => {
     // Revoked after: what it was left to finish is cut off.
     await deliver(t, stream, [
       { type: "account/revoked", seq: 7, at: 0, accountId: A.agent },
-      grantEvent(8, A.agent, 10, none),
+      standingEvent(8, A.agent, 10, "ended"),
     ]);
-    expect(await grants(t, A.agent)).toMatchObject({
+    expect(await standing(t, A.agent)).toMatchObject({
       version: 10,
       retiredAt: null,
     });
@@ -3411,11 +3275,11 @@ describe("agents' grants", () => {
   it("keeps a stopped agent's runs cut off when it's retired", async () => {
     const t = tenantName("person");
     await deliver(t, { kind: "account", id: A.agent }, [
-      grantEvent(3, A.agent, 7, null, { at: 5, by: "mona" }),
+      standingEvent(3, A.agent, 7, "live", { at: 5, by: "mona" }),
       { type: "account/retired", seq: 4, at: 0, accountId: A.agent },
-      grantEvent(5, A.agent, 8, { ...AGENT_GRANT, repos: [] }),
+      standingEvent(5, A.agent, 8, "ended"),
     ]);
-    expect(await grants(t, A.agent)).toMatchObject({
+    expect(await standing(t, A.agent)).toMatchObject({
       version: 8,
       retiredAt: null,
     });
@@ -3450,52 +3314,17 @@ describe("agents' grants", () => {
     expect((await put({ ...now, was: null })).status).toBe(200);
   });
 
-  it("holds an agent to its own grant on a repository it administers", async () => {
-    const t = tenantName("person");
-    const path = "/reach/repos/" + String(REPOS.personRepo) + "/grants";
-    await ok(
-      t,
-      "PUT",
-      "/reach/access/" + String(REPOS.personRepo) + "/" + String(A.agent),
-      as("person"),
-      { role: "admin" },
-    );
-    // The grant as the home holds it, at the version the agent's seal says.
-    const asked = async (grant: Partial<Reach.AgentGrant>): Promise<number> => {
-      await runInDurableObject(
-        env.TenantDomain.getByName(t),
-        (_i: TenantDomain, state: DurableObjectState) => {
-          state.storage.sql
-            .exec(
-              "UPDATE agent_grants SET limits = ? WHERE account_id = ? RETURNING account_id",
-              JSON.stringify({ ...AGENT_GRANT, ...grant }),
-              A.agent,
-            )
-            .toArray();
-        },
-      );
-      return (await call(t, "GET", path, as("agent"))).status;
-    };
-    const administration = { administration: "write" } as const;
-    expect({
-      lacking: await asked({}),
-      allowed: await asked({ scopes: administration }),
-      elsewhere: await asked({ scopes: administration, repos: [1] }),
-      expired: await asked({ scopes: administration, expiresAt: 1 }),
-    }).toEqual({ lacking: 403, allowed: 200, elsewhere: 404, expired: 401 });
-  });
-
   it("answers 404 for an account that isn't an agent homed there", async () => {
     const res = await call(
       tenantName("person"),
       "GET",
-      "/reach/grants/" + String(A.person),
+      "/reach/standings/" + String(A.person),
       repoSvc("authorize"),
     );
     expect(res.status).toBe(404);
   });
 
-  it("refuses an agent whose home holds no grant, at home and elsewhere (fail closed)", async () => {
+  it("refuses an agent whose home doesn't know it may act, at home and elsewhere (fail closed)", async () => {
     const home = tenantName("person");
     const lost = 2 ** 40 + 9;
     await deliver(home, { kind: "account", id: lost }, [
@@ -3513,7 +3342,7 @@ describe("agents' grants", () => {
     const res = await call(
       home,
       "GET",
-      "/reach/grants/" + String(lost),
+      "/reach/standings/" + String(lost),
       repoSvc("authorize"),
     );
     expect(res.status).toBe(404);
@@ -3533,14 +3362,20 @@ describe("agents' grants", () => {
     expect(await roleRes.json()).toMatchObject({ type: "no-grant" });
   });
 
-  it("refuses the agent, not the narrowing, when a grant is past a token's caps or off its shape", async () => {
+  it("refuses the agent when what's said of it is off its shape, until one that reads", async () => {
     const t = tenantName("person");
     let seq = 3;
     for (const bad of [
-      { ...AGENT_GRANT, repos: Array.from({ length: 101 }, (_, i) => i + 1) },
-      { ...AGENT_GRANT, scopes: { root: "write" } },
-      { ...AGENT_GRANT, refs: [""] },
-      "everything",
+      { state: "gone" },
+      { state: undefined },
+      { stopped: { at: "now" } },
+      { given: { role: "root", repos: "all" } },
+      {
+        given: {
+          role: "write",
+          repos: Array.from({ length: 101 }, (_, i) => i + 1),
+        },
+      },
     ]) {
       const answer = await ok(
         t,
@@ -3549,14 +3384,14 @@ describe("agents' grants", () => {
         auth("replication"),
         {
           stream: { kind: "account", id: A.agent },
-          events: [{ ...grantEvent(seq, A.agent, seq + 10, null), grant: bad }],
+          events: [{ ...standingEvent(seq, A.agent, seq + 10), ...bad }],
         },
       );
       expect(answer).toEqual({ acked: seq, refused: [seq] });
       const res = await call(
         t,
         "GET",
-        "/reach/grants/" + String(A.agent),
+        "/reach/standings/" + String(A.agent),
         repoSvc("authorize"),
       );
       expect(res.status, JSON.stringify(bad).slice(0, 60)).toBe(404);
@@ -3564,12 +3399,12 @@ describe("agents' grants", () => {
       seq++;
     }
     await deliver(t, { kind: "account", id: A.agent }, [
-      grantEvent(seq, A.agent, seq + 10, AGENT_GRANT),
+      standingEvent(seq, A.agent, seq + 10),
     ]);
-    expect(await grants(t, A.agent)).toEqual({
+    expect(await standing(t, A.agent)).toEqual({
       accountId: A.agent,
       version: seq + 10,
-      grant: AGENT_GRANT,
+      ended: false,
       stopped: null,
       stoppedBy: null,
       // It could do nothing until this one arrived.
@@ -3578,14 +3413,12 @@ describe("agents' grants", () => {
     });
   });
 
-  it("refuses a revoked unrestricted agent's old seal and accepts its fresh one, at home and elsewhere", async () => {
-    // auth bumps the version on revoke (account/grant on the agent's stream to its home); the
-    // fresh seal it mints carries the new version.
+  it("refuses an agent's old seal and accepts its fresh one, and none once it has ended, at home and elsewhere", async () => {
+    // auth raises the version with everything taken from an agent (account/standing on its stream to its
+    // home); the fresh seal it mints carries the new one.
     const home = tenantName("person");
-    await deliver(home, { kind: "account", id: A.agent }, [
-      { type: "account/revoked", seq: 3, at: 0, accountId: A.agent },
-      grantEvent(4, A.agent, 4, AGENT_GRANT),
-    ]);
+    const stream = { kind: "account" as const, id: A.agent };
+    await deliver(home, stream, [standingEvent(3, A.agent, 4)]);
     const getAs = async (
       object: string,
       version: number | null,
@@ -3605,32 +3438,42 @@ describe("agents' grants", () => {
       expect(await old.json()).toMatchObject({ type: "grant-stale" });
       const none = await getAs(object, null);
       expect(none.status, object + " no version").toBe(401);
+      await none.text();
       const fresh = await getAs(object, 4);
       expect(fresh.status, object + " fresh seal").toBe(200);
+      await fresh.text();
     }
     // And Repo's can() reads the same version through /reach/role.
-    const answer = await ok(
-      tenantName("org"),
-      "GET",
-      "/reach/role?repoId=" +
-        String(REPOS.orgRepo) +
-        "&accountId=" +
-        String(A.agent) +
-        "&chain=&homeId=" +
-        String(A.person),
-      repoSvc("authorize"),
-    );
-    expect(answer).toMatchObject({
-      grantVersion: 4,
-      grant: { ...AGENT_GRANT, version: 4 },
-    });
+    const role = (): Promise<unknown> =>
+      ok(
+        tenantName("org"),
+        "GET",
+        "/reach/role?repoId=" +
+          String(REPOS.orgRepo) +
+          "&accountId=" +
+          String(A.agent) +
+          "&chain=&homeId=" +
+          String(A.person),
+        repoSvc("authorize"),
+      );
+    expect(await role()).toMatchObject({ version: 4, ended: false });
+    await deliver(home, stream, [
+      { type: "account/revoked", seq: 4, at: 0, accountId: A.agent },
+      standingEvent(5, A.agent, 5, "ended"),
+    ]);
+    expect(await role()).toMatchObject({ version: 5, ended: true });
+    for (const object of [home, tenantName("org")]) {
+      const ended = await getAs(object, 5);
+      expect(ended.status, object + " ended").toBe(403);
+      await ended.text();
+    }
   });
 
-  it("refuses the agent at once while a narrowing auth sealed hasn't reached its home, and waits it out", async () => {
+  it("refuses the agent at once while a change auth sealed hasn't reached its home, and waits it out", async () => {
     const home = tenantName("person");
-    // auth narrowed the agent to version 4 and seals it; the home still holds version 3, the
-    // wider grant. A seal newer than the home's is refused (503, retry after), never served by
-    // the wider grant, at home and elsewhere alike.
+    // auth took something from the agent, at version 4, and seals it; the home still holds version 3.
+    // A seal newer than the home's is refused (503, retry after), never served by what stood before, at
+    // home and elsewhere alike.
     const getAs = async (object: string): Promise<Response> => {
       const seal = await testSeal({
         iss: "auth",
@@ -3648,7 +3491,7 @@ describe("agents' grants", () => {
       expect(await pending.json()).toMatchObject({ type: "grant-pending" });
     }
     await deliver(home, { kind: "account", id: A.agent }, [
-      grantEvent(3, A.agent, 4, { ...AGENT_GRANT, repos: [REPOS.personRepo] }),
+      standingEvent(3, A.agent, 4),
     ]);
     for (const object of [home, tenantName("org")]) {
       const res = await getAs(object);
@@ -3657,7 +3500,7 @@ describe("agents' grants", () => {
     }
   });
 
-  it("accepts an unrestricted agent never narrowed, at version 0", async () => {
+  it("accepts an agent nothing was taken from, at version 0", async () => {
     const seal = await testSeal({
       iss: "auth",
       key: TEST_KEYS.authPrivate,
@@ -3988,7 +3831,7 @@ describe("lists", () => {
     ]);
   });
 
-  it("bounds an agent by each link of its chain, by its grant, and by an expired grant to nothing", async () => {
+  it("lists an agent the repositories it holds a role on, bounded by each link of its chain", async () => {
     // Agents hold their owner's repositories by explicit grants.
     for (const id of [601, 603])
       await ok(
@@ -3998,47 +3841,19 @@ describe("lists", () => {
         as("person"),
         { role: "admin", refs: null, paths: null },
       );
-    const chained = await listSealed(
-      { ...principal("agent"), chain: [A.stranger] },
-      "limit=100",
-    );
-    const chainedAnswer: unknown = await chained.json();
-    if (!isListed(chainedAnswer)) throw new Error("not a list");
-    expect(chainedAnswer.repos).toMatchObject([
-      { name: "alpha", role: "read" },
-      { name: "kiosk", role: "read" },
-    ]);
-    const t = tenantName("person");
-    await deliver(t, { kind: "account", id: A.agent }, [
-      grantEvent(3, A.agent, 4, { ...AGENT_GRANT, repos: [601, 603] }),
-    ]);
-    const narrowed = await listSealed(principal("agent", 4), "limit=100");
-    const narrowedAnswer: unknown = await narrowed.json();
-    if (!isListed(narrowedAnswer)) throw new Error("not a list");
-    expect(names(narrowedAnswer)).toEqual(["Bravo", "charlie"]);
-    // A grant of as many repositories as one may name (MAX_GRANT_REPOS).
-    await deliver(t, { kind: "account", id: A.agent }, [
-      grantEvent(4, A.agent, 5, {
-        ...AGENT_GRANT,
-        repos: [601, 603, ...Array.from({ length: 98 }, (_, i) => 9_000 + i)],
-      }),
-    ]);
-    const widest = await listSealed(principal("agent", 5), "limit=100");
-    const widestAnswer: unknown = await widest.json();
-    if (!isListed(widestAnswer)) throw new Error("not a list");
-    expect(names(widestAnswer)).toEqual(["Bravo", "charlie"]);
-    await deliver(t, { kind: "account", id: A.agent }, [
-      grantEvent(5, A.agent, 6, { ...AGENT_GRANT, expiresAt: 1 }),
-    ]);
-    const expired = await listSealed(principal("agent", 6), "limit=100");
-    expect(await expired.json()).toEqual({
-      repos: [],
-      next: null,
-      count: null,
-    });
+    const listed = async (chain: readonly number[]): Promise<Listed> => {
+      const answer: unknown = await (
+        await listSealed({ ...principal("agent"), chain }, "limit=100")
+      ).json();
+      if (!isListed(answer)) throw new Error("not a list");
+      return answer;
+    };
+    expect(names(await listed([]))).toEqual(["Bravo", "charlie"]);
+    expect(names(await listed([A.person]))).toEqual(["Bravo", "charlie"]);
+    expect(names(await listed([A.stranger]))).toEqual([]);
   });
 
-  it("shows a token or grant that leaves a public repository out at least what a visitor sees on an owner's page, and its own list only what it names", async () => {
+  it("shows a token that leaves a public repository out, or an agent with no role, at least what a visitor sees on an owner's page", async () => {
     const token = (repos: readonly number[]): Principal => ({
       ...principal("person"),
       token: {
@@ -4086,18 +3901,9 @@ describe("lists", () => {
     }
     expect(seen).toEqual(["alpha", "Bravo", "kiosk"]);
 
-    const t = tenantName("person");
-    await deliver(t, { kind: "account", id: A.agent }, [
-      grantEvent(3, A.agent, 4, { ...AGENT_GRANT, repos: [603] }),
-    ]);
-    expect((await listed(principal("agent", 4), page)).repos).toEqual(
+    expect((await listed(principal("agent"), page)).repos).toEqual(
       visitor.repos,
     );
-    // An expired grant reaches nothing, as before.
-    await deliver(t, { kind: "account", id: A.agent }, [
-      grantEvent(4, A.agent, 5, { ...AGENT_GRANT, expiresAt: 1 }),
-    ]);
-    expect((await listed(principal("agent", 5), page)).repos).toEqual([]);
   });
 
   it("answers an org's base role with its entity, and null for a person's", async () => {
@@ -4757,15 +4563,11 @@ describe("lists", () => {
     const refused = await call(o, "GET", "/reach/users", as("stranger"));
     expect(refused.status).toBe(404);
     await refused.text();
-    // A member's own agent, whose grant reaches every repository, is inside as its person is
-    // (#64), though the grant names no metadata scope.
+    // A member's own agent is inside as its person is (#64).
     const membersAgent = await call(o, "GET", "/reach/users", as("agent"));
     expect(membersAgent.status).toBe(200);
     await membersAgent.text();
-    // Narrowed to one repository, it reads only that one, and isn't inside.
-    await deliver(tenantName("person"), { kind: "account", id: A.agent }, [
-      grantEvent(3, A.agent, 4, { ...AGENT_GRANT, repos: [REPOS.orgRepo] }),
-    ]);
+    // On a token for one repository, it reads only that one, and isn't inside.
     const narrowed = await env.TenantDomain.getByName(o).fetch(
       "https://tenant.local/reach/users",
       {
@@ -4775,7 +4577,18 @@ describe("lists", () => {
             (await testSeal({
               iss: "auth",
               key: TEST_KEYS.authPrivate,
-              sub: principal("agent", 4),
+              sub: {
+                ...principal("agent"),
+                token: {
+                  id: "t-one",
+                  scopes: { metadata: "read" },
+                  repos: [REPOS.orgRepo],
+                  refs: null,
+                  paths: null,
+                  expiresAt: null,
+                  agentsOrg: null,
+                },
+              },
             })),
         },
       },
@@ -5946,17 +5759,18 @@ describe("team maintainers", () => {
       role: "maintainer",
     });
     expect(await under([A.member])).toBe(200);
-    // A grant without administration: write on every repository makes it no maintainer.
-    await deliver(o(), { kind: "account", id: A.orgAgent }, [
-      grantEvent(3, A.orgAgent, 1, {
-        ...ORG_AGENT_GRANT,
-        scopes: { contents: "write", metadata: "read" },
-      }),
-    ]);
+    // Less than admin on every repository makes it no maintainer.
+    await ok(
+      o(),
+      "PUT",
+      "/reach/agents/" + String(A.orgAgent) + "/all",
+      as("person"),
+      { role: "write" },
+    );
     const narrowed = await testSeal({
       iss: "auth",
       key: TEST_KEYS.authPrivate,
-      sub: principal("orgAgent", 1),
+      sub: principal("orgAgent"),
     });
     const r = await env.TenantDomain.getByName(o()).fetch(
       "https://tenant.local" + on(core, A.member),
@@ -6241,7 +6055,7 @@ describe("roles for an Inbox's settle", () => {
       );
     };
     await copy("accounts", "account_id");
-    await copy("agent_grants", "account_id");
+    await copy("agent_standing", "account_id");
     await sql(
       "UPDATE accounts SET chain = ? WHERE account_id = ?",
       JSON.stringify([A.person]),
@@ -6438,19 +6252,6 @@ describe("roles for an Inbox's settle", () => {
 describe("an agent reading an org's people (#64)", () => {
   beforeEach(buildWorld);
   const t = (): string => tenantName("org");
-  const grantOf = (home: string, accountId: number, grant: object) =>
-    runInDurableObject(
-      env.TenantDomain.getByName(home),
-      (_i: TenantDomain, state: DurableObjectState) => {
-        state.storage.sql
-          .exec(
-            "UPDATE agent_grants SET limits = ? WHERE account_id = ?",
-            JSON.stringify(grant),
-            accountId,
-          )
-          .toArray();
-      },
-    );
   /** Not a member by a row of its own, whether or not the world made it one. */
   const notAMember = async (id: number) => {
     const res = await call(
@@ -6473,10 +6274,8 @@ describe("an agent reading an org's people (#64)", () => {
       which: [which.status, await which.text()],
     };
   };
-  const reads = { scopes: { metadata: "read" }, repos: "all" } as const;
-
   it("lets the org's own agent read as a member does, with no member row of its own", async () => {
-    // Its grant reads every repository; the org owns it. Whoever made it needn't still be here.
+    // It has all of the org's repositories, and the org owns it. Whoever made it needn't still be here.
     await notAMember(A.orgAgent);
     await ok(t(), "GET", "/reach/members", as("orgAgent"));
     expect(
@@ -6496,29 +6295,27 @@ describe("an agent reading an org's people (#64)", () => {
     await change.text();
   });
 
-  it("answers an agent outside exactly as a stranger: narrowed, its person gone, or retired", async () => {
+  it("answers an agent outside exactly as a stranger: without all of the org's repositories, or its person gone", async () => {
     await notAMember(A.orgAgent);
     await notAMember(A.agent);
     const stranger = await answer(as("stranger"));
     expect(stranger.members[0]).toBe(404);
-    // A grant narrowed to some repositories doesn't read who's here: "all of" goes as it's heard.
-    const narrowed: Caller = { kind: "seal", as: "orgAgent", grantVersion: 1 };
-    await deliver(t(), { kind: "account", id: A.orgAgent }, [
-      grantEvent(3, A.orgAgent, 1, {
-        ...ORG_AGENT_GRANT,
-        repos: [REPOS.orgRepo],
-      }),
-    ]);
-    expect(await answer(narrowed)).toEqual(stranger);
-    // Retired or revoked: its home holds a grant of nothing.
-    await grantOf(t(), A.orgAgent, {
-      ...ORG_AGENT_GRANT,
-      repos: [],
-      scopes: {},
-    });
-    expect(await answer(narrowed)).toEqual(stranger);
+    // One given some repositories doesn't read who's here.
+    await ok(
+      t(),
+      "DELETE",
+      "/reach/agents/" + String(A.orgAgent) + "/all",
+      as("person"),
+    );
+    await ok(
+      t(),
+      "PUT",
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent),
+      as("person"),
+      { role: "write", refs: null, paths: null },
+    );
+    expect(await answer(as("orgAgent"))).toEqual(stranger);
     // A member's agent reads while its person is a member, and not once they've left.
-    await grantOf(tenantName("person"), A.agent, { ...AGENT_GRANT, ...reads });
     expect((await answer(as("agent"))).members[0]).toBe(200);
     // The person leaves: another owner first, as an org keeps one.
     await addAccount(env.directory, { id: A.member, login: "Lisa" });
@@ -6743,7 +6540,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
           )
           .toArray(),
     );
-  /** The member's agent as the organization's Tenant hears of it: made by the member, with no grant of its own. */
+  /** The member's agent as the organization's Tenant hears of it: made by the member. */
   const known = (id: number, chain: readonly number[] = [A.member]) =>
     deliver(org(), { kind: "account", id }, [
       {
@@ -6756,7 +6553,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
         ownerId: A.member,
         name: "agent-" + String(id),
       },
-      grantEvent(2, id, 0, null),
+      standingEvent(2, id, 0),
       {
         type: "account/chain",
         seq: 3,
@@ -10921,35 +10718,40 @@ describe("the feed and reviews, as a reader sees them", () => {
       issue: null,
     });
     await ok(home, "DELETE", "/statuses/" + String(gone), as("person"));
-    const readsIssues = async (): Promise<unknown> =>
-      Reflect.get(Object(await around()), "readsIssues");
-    const limits = (sql: string, ...args: string[]) =>
-      runInDurableObject(
-        env.TenantDomain.getByName(home),
-        (_instance: TenantDomain, state: DurableObjectState) =>
-          state.storage.sql
-            .exec<{ limits: string }>(sql, ...args, A.agent)
-            .one().limits,
-      );
-    // Its grant, as its home keeps it, says whether it reads issues.
-    const was = await limits(
-      "SELECT limits FROM agent_grants WHERE account_id = ?",
-    );
-    const set = (issues: string | undefined): Promise<string> =>
-      limits(
-        "UPDATE agent_grants SET limits = ? WHERE account_id = ? RETURNING limits",
-        JSON.stringify({
-          ...Object(JSON.parse(was)),
-          scopes: {
-            metadata: "read",
-            ...(issues === undefined ? {} : { issues }),
+    // Its token, where it has one, says whether it reads issues.
+    const readsIssues = async (
+      scopes: Readonly<Record<string, "read" | "write">>,
+    ): Promise<unknown> => {
+      const on = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...principal("agent"),
+          token: {
+            id: "t-around",
+            scopes,
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
           },
-        }),
+        },
+      });
+      const seal = await testSeal({
+        iss: "mcp",
+        key: TEST_KEYS.mcpPrivate,
+        sub: { kind: "service", purpose: "status", on },
+      });
+      const res = await env.TenantDomain.getByName(home).fetch(
+        "https://tenant.local/statuses/around",
+        { headers: { Authorization: "Bearer " + seal } },
       );
-    await set(undefined);
-    expect(await readsIssues()).toBe(false);
-    await set("read");
-    expect(await readsIssues()).toBe(true);
+      return field(await res.json(), "readsIssues");
+    };
+    expect(await readsIssues({ metadata: "read" })).toBe(false);
+    expect(await readsIssues({ metadata: "read", issues: "read" })).toBe(true);
+    expect(await around()).toMatchObject({ readsIssues: true });
     expect(await around()).toMatchObject({
       own: { text: "Moving the carriers" },
       maker: { accountId: maker, status: { text: "Planning" } },
@@ -12541,17 +12343,9 @@ describe("the feed and reviews, as a reader sees them", () => {
 
   it("leaves a revoked agent out of the latest until it's restored", async () => {
     const home = tenantName("person");
-    const tell = (seq: number, grant: Reach.AgentGrant | null) =>
+    const tell = (seq: number, state: "live" | "ended") =>
       deliver(home, { kind: "account", id: A.agent }, [
-        {
-          type: "account/grant",
-          seq,
-          at: seq,
-          accountId: A.agent,
-          version: seq,
-          grant,
-          stopped: null,
-        },
+        standingEvent(seq, A.agent, seq, state),
       ]);
     const listed = async (): Promise<readonly unknown[]> =>
       Promise.all(
@@ -12576,21 +12370,14 @@ describe("the feed and reviews, as a reader sees them", () => {
       },
     ]);
     expect(await listed()).toEqual([1, 1]);
-    const grant = {
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: false,
-    };
-    // As auth tells it: nothing allowed while revoked, and its own grant again on a restore.
-    await tell(4, { ...grant, scopes: {}, repos: [] });
+    await tell(4, "ended");
     expect(await listed()).toEqual([0, 0]);
-    await tell(5, { ...grant, scopes: {}, repos: [] });
+    await tell(5, "ended");
     expect(await listed()).toEqual([0, 0]);
-    await tell(6, { ...grant, scopes: { contents: "read" }, repos: "all" });
+    await tell(6, "live");
     expect(await listed()).toEqual([1, 1]);
-    await tell(7, { ...grant, scopes: {}, repos: [] });
-    await tell(8, null);
+    await tell(7, "ended");
+    await tell(8, "live");
     expect(await listed()).toEqual([1, 1]);
   });
 
@@ -12667,7 +12454,7 @@ describe("the feed and reviews, as a reader sees them", () => {
           ownerId: A.org,
           name: "octo-" + String(id),
         },
-        grantEvent(2, id, 0, ORG_AGENT_GRANT),
+        standingEvent(2, id, 0),
         {
           type: "account/chain",
           seq: 3,
@@ -13797,27 +13584,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       await read(token({ issues: "read" }), "/feed/pull?kind=waiting"),
     ).toMatchObject({ numbers: [], withheld: ["pull_requests"] });
 
-    // An agent's grant narrows as a token does.
-    await ok(
-      t,
-      "PUT",
-      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent),
-      as("person"),
-      { role: "read", refs: null, paths: null },
-    );
     const search = "/reviews?state=all&count=1&q=zanzibar";
-    const agent = (version: number): Principal =>
-      principal("orgAgent", version);
-    expect((await read(agent(0), search)).numbers).toEqual([2, 1]);
-    await deliver(t, { kind: "account", id: A.orgAgent }, [
-      grantEvent(3, A.orgAgent, 1, {
-        ...AGENT_GRANT,
-        repos: "all",
-        scopes: { metadata: "read", contents: "write" },
-      }),
-    ]);
-    expect(await read(agent(1), search)).toEqual(none);
-
+    expect((await read(principal("orgAgent"), search)).numbers).toEqual([2, 1]);
     // A public repository's are anyone's, whatever the token holds.
     await runInDurableObject(
       env.TenantDomain.getByName(t),
@@ -13828,7 +13596,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         );
       },
     );
-    for (const by of [bare, agent(1)])
+    for (const by of [bare, principal("orgAgent")])
       expect(await read(by, search)).toMatchObject({
         numbers: [2, 1],
         total: { count: 2, capped: false },
@@ -16287,16 +16055,23 @@ describe("the feed and reviews, as a reader sees them", () => {
     await outside.text();
   });
 
-  it("tells an org's agent with a grant for some repositories where the agents it reads stand", async () => {
+  it("tells an org's agent with a role on some repositories where the agents it reads stand", async () => {
     const org = tenantName("org");
-    const narrowed: Caller = { kind: "seal", as: "orgAgent", grantVersion: 1 };
-    await deliver(org, { kind: "account", id: A.orgAgent }, [
-      grantEvent(3, A.orgAgent, 1, {
-        ...ORG_AGENT_GRANT,
-        repos: [REPOS.orgRepo],
-      }),
-    ]);
-    // The whole feed stays those inside's: its grant doesn't read every repository (and this 404
+    const narrowed = as("orgAgent");
+    await ok(
+      org,
+      "DELETE",
+      "/reach/agents/" + String(A.orgAgent) + "/all",
+      as("person"),
+    );
+    await ok(
+      org,
+      "PUT",
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent),
+      as("person"),
+      { role: "read", refs: null, paths: null },
+    );
+    // The whole feed stays those inside's: it doesn't read every repository (and this 404
     // is what MCP's `agents` read as no session known, for every agent).
     const feed = await call(
       org,
@@ -17857,7 +17632,7 @@ describe("a person's agent in their organization, on its own seal", () => {
         ownerId: A.person,
         name: "mine",
       },
-      grantEvent(2, mine, 0, null),
+      standingEvent(2, mine, 0),
     ]);
     await ok(org, "PUT", "/reach/base", as("person"), { base: "read" });
     // Its person is a member, so it reads who's here (#64); it isn't one, so not the repository.
@@ -17879,31 +17654,11 @@ describe("a person's agent in their organization, on its own seal", () => {
       await status(people, through),
       await status(repo, through),
     ]).toEqual([404, 404]);
-    // Its grant narrowed to one repository: that one, and not who's in the organization.
-    await deliver(home, events, [
-      grantEvent(3, mine, 1, {
-        scopes: { metadata: "read" },
-        repos: [REPOS.orgRepo],
-        refs: null,
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
-      }),
-    ]);
-    expect([
-      await status(people, [A.person], 1),
-      await status(repo, [A.person], 1),
-    ]).toEqual([404, 200]);
-    await deliver(home, events, [grantEvent(4, mine, 2, null)]);
-    expect(await status(people, [A.person], 2)).toBe(200);
     // Its person leaves.
     await addAccount(env.directory, { id: A.member, login: "Lisa" });
     await ok(org, "PUT", member(A.member), as("person"), { role: "owner" });
     await ok(org, "DELETE", member(A.person), as("member"));
-    expect([
-      await status(people, [A.person], 2),
-      await status(repo, [A.person], 2),
-    ]).toEqual([404, 404]);
+    expect([await status(people), await status(repo)]).toEqual([404, 404]);
   });
 
   it("the organization's own agent leaves its members when it retires, and not when it's revoked", async () => {
@@ -17962,7 +17717,7 @@ describe("a person's agent that retires", () => {
         ownerId: A.person,
         name: "mine",
       },
-      grantEvent(2, mine, 0, null),
+      standingEvent(2, mine, 0),
     ]);
     await ok(org, "PUT", member(mine), as("person"), { role: "member" });
     await drain(org, home);
@@ -17984,15 +17739,14 @@ describe("a person's agent that retires", () => {
 describe("roles given on agents: write", () => {
   beforeEach(buildWorld);
 
-  /** The token's limits: a grant's, but for makesRepos, which a token's are not given. */
-  const TOKEN_LIMITS: Omit<Reach.AgentGrant, "makesRepos"> = {
+  /** The token's limits: it amounts to write, on one repository. */
+  const TOKEN_LIMITS = {
     scopes: { contents: "write", metadata: "read" },
     repos: [REPOS.orgRepo],
     refs: null,
     paths: null,
     expiresAt: null,
-  };
-  const LIMITS: Reach.AgentGrant = { ...TOKEN_LIMITS, makesRepos: false };
+  } satisfies Partial<NonNullable<Principal["token"]>>;
 
   /** The person's token that manages org's agents, changed as the test needs. */
   async function managing(
@@ -18036,50 +17790,67 @@ describe("roles given on agents: write", () => {
     return r.status;
   }
 
-  /** auth tells org's Tenant the agent's grant. */
-  let version = 0;
-  async function granted(limits: Reach.AgentGrant | null): Promise<void> {
-    version += 1;
-    await deliver(tenantName("org"), { kind: "account", id: A.orgAgent }, [
-      grantEvent(2 + version, A.orgAgent, version, limits),
-    ]);
-  }
-  beforeEach(() => {
-    version = 0;
+  /** The agent's roles, as its owner sets them: "all of" the organization's repositories, or none. */
+  const all = (role: Reach.Role | null): Promise<unknown> =>
+    ok(
+      tenantName("org"),
+      role === null ? "DELETE" : "PUT",
+      "/reach/agents/" + String(A.orgAgent) + "/all",
+      as("person"),
+      role === null ? null : { role },
+    );
+  beforeEach(async () => {
+    await all(null);
   });
 
-  it("go up to what the agent's grant gives, where that's inside the token", async () => {
-    await granted(LIMITS);
+  it("go up to what the token's permissions amount to, never admin", async () => {
     const seal = await managing("person");
     for (const role of ["read", "write"] as const)
       expect(await give(seal, A.orgAgent, role), role).toBeLessThan(300);
-    expect(await give(seal, A.orgAgent, "maintain")).toBe(422);
+    expect(await give(seal, A.orgAgent, "maintain")).toBe(403);
     expect(await give(seal, A.orgAgent, "admin")).toBe(403);
   });
 
   it("reach an agent that goes on after the token ends", async () => {
     const seal = await managing("person", { expiresAt: Date.now() + 60_000 });
-    await granted({ ...LIMITS, expiresAt: null });
     expect(await give(seal, A.orgAgent, "write")).toBeLessThan(300);
   });
 
-  it("never reach an agent with no grant, a wider one, or a revoked agent's empty one", async () => {
+  it("never reach an agent that holds more than the token gives, nor one that's revoked", async () => {
     const seal = await managing("person");
-    // As the world has it: no grant.
+    await all("read");
     expect(await give(seal, A.orgAgent, "read")).toBe(403);
-    await granted({ ...LIMITS, scopes: { ...LIMITS.scopes, issues: "read" } });
+    await all(null);
+    await ok(
+      tenantName("org"),
+      "PUT",
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent),
+      as("person"),
+      { role: "maintain", refs: null, paths: null },
+    );
     expect(await give(seal, A.orgAgent, "read")).toBe(403);
-    await granted({ ...LIMITS, repos: "all" });
+    await ok(
+      tenantName("org"),
+      "PUT",
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent),
+      as("person"),
+      { role: "write", refs: null, paths: null },
+    );
+    expect(await give(seal, A.orgAgent, "read")).toBeLessThan(300);
+    const stream = { kind: "account", id: A.orgAgent } as const;
+    await deliver(tenantName("org"), stream, [
+      standingEvent(3, A.orgAgent, 1, "ended"),
+    ]);
     expect(await give(seal, A.orgAgent, "read")).toBe(403);
-    await granted({ ...LIMITS, scopes: {}, repos: [] });
-    expect(await give(seal, A.orgAgent, "read")).toBe(403);
-    await granted(LIMITS);
+    await deliver(tenantName("org"), stream, [standingEvent(4, A.orgAgent, 2)]);
     expect(await give(seal, A.orgAgent, "read")).toBeLessThan(300);
   });
 
   it("never bring in a person or another owner's agent, nor change an admin", async () => {
-    const scopes = { ...LIMITS.scopes, administration: "write" } as const;
-    await granted({ ...LIMITS, scopes });
+    const scopes = {
+      ...TOKEN_LIMITS.scopes,
+      administration: "write",
+    } as const;
     const seal = await managing("person", { scopes });
     for (const other of [A.member, A.stranger, A.person, A.agent])
       expect(await give(seal, other, "read")).toBe(403);
@@ -18094,7 +17865,6 @@ describe("roles given on agents: write", () => {
   });
 
   it("need the repository in the token, its own organization, and its person an owner there now", async () => {
-    await granted(LIMITS);
     expect(
       await give(
         await managing("person", { repos: [REPOS.personRepo] }),
@@ -18191,7 +17961,10 @@ describe("an agent an agent made", () => {
   async function made(
     id: number,
     chain: readonly number[],
-    grant: Reach.AgentGrant | null = null,
+    // One an agent made is given what its maker holds, unless its making says less.
+    given: Given | null = chain.length > 1
+      ? { role: "admin", repos: "all" }
+      : null,
   ): Promise<void> {
     await deliver(home, { kind: "account", id }, [
       {
@@ -18204,7 +17977,7 @@ describe("an agent an agent made", () => {
         ownerId: A.person,
         name: "worker",
       },
-      grantEvent(2, id, 0, grant),
+      standingEvent(2, id, 0, "live", null, given),
       { type: "account/chain", seq: 3, at: 0, accountId: id, chain },
     ]);
   }
@@ -18813,7 +18586,7 @@ describe("an agent an agent made", () => {
       },
     );
     await made(WORKER, [A.agent, A.person], {
-      ...AGENT_GRANT,
+      role: "write",
       repos: [REPOS.orgRepo],
     });
     await drainHome();
@@ -18876,15 +18649,6 @@ describe("an agent an agent made", () => {
       ),
     )?.accountId ?? null;
 
-  const unlimited = (scopes: Reach.AgentGrant["scopes"]): Reach.AgentGrant => ({
-    scopes,
-    repos: "all",
-    refs: null,
-    paths: null,
-    expiresAt: null,
-    makesRepos: false,
-  });
-
   it("counts an organization's agent as its maker too, until a person gives it a role", async () => {
     const id = WORKER + 40;
     const chain = [A.orgAgent, A.person];
@@ -18899,7 +18663,7 @@ describe("an agent an agent made", () => {
         ownerId: A.org,
         name: "worker",
       },
-      grantEvent(2, id, 0, unlimited({ contents: "write" })),
+      standingEvent(2, id, 0),
       { type: "account/chain", seq: 3, at: 0, accountId: id, chain },
     ]);
     const counted = (): Promise<number | null> =>
@@ -18925,16 +18689,13 @@ describe("an agent an agent made", () => {
     await give(home, DESK, OTHER_LEAD, "admin");
     // An agent holds what it's given, so the sibling that gives a role is an administrator by its own.
     await give(home, DESK, SIBLING, "admin");
-    const admin = unlimited({ administration: "write", metadata: "read" });
     for (const [id, seq] of [
       [A.agent, 4],
       [SIBLING, 4],
       [WORKER, 4],
       [OTHER_LEAD, 4],
     ] as const)
-      await deliver(home, { kind: "account", id }, [
-        grantEvent(seq, id, 9, admin),
-      ]);
+      await deliver(home, { kind: "account", id }, [standingEvent(seq, id, 9)]);
     const givenBy = async (
       id: number,
       above: readonly number[],
@@ -19458,7 +19219,7 @@ describe("a role change holds on the next read of every repository that held the
   it("an agent stopped at its home, in another owner's repository it worked in", async () => {
     const home = tenantName("person");
     await deliver(home, { kind: "account", id: A.agent }, [
-      grantEvent(3, A.agent, 3, null),
+      standingEvent(3, A.agent, 3),
     ]);
     for (const id of [706, 707, 708]) {
       await repository(id);
@@ -19571,7 +19332,7 @@ describe("a role change holds on the next read of every repository that held the
     const missing = [404, expect.objectContaining({ type: "not-found" })];
     expect(await left("person")).toEqual(missing);
     await deliver(home, { kind: "account", id: A.agent }, [
-      grantEvent(4, A.agent, 9, null, { at: 5, by: "mona" }),
+      standingEvent(4, A.agent, 9, "live", { at: 5, by: "mona" }),
     ]);
     // Each is asked as the page is opened, with nothing told of the stop; the deleted one holds nothing.
     expect(await left("person")).toEqual([
@@ -19587,11 +19348,11 @@ describe("a role change holds on the next read of every repository that held the
     expect(await left("stranger")).toEqual(missing);
     // Started again, there's nothing to say; stopped again, what it has going now.
     await deliver(home, { kind: "account", id: A.agent }, [
-      grantEvent(5, A.agent, 10, null),
+      standingEvent(5, A.agent, 10),
     ]);
     expect(await left("person")).toEqual(missing);
     await deliver(home, { kind: "account", id: A.agent }, [
-      grantEvent(6, A.agent, 11, null, { at: 6, by: "mona" }),
+      standingEvent(6, A.agent, 11, "live", { at: 6, by: "mona" }),
     ]);
     expect(await left("person")).toMatchObject([
       200,
@@ -19599,7 +19360,7 @@ describe("a role change holds on the next read of every repository that held the
     ]);
   });
 
-  it("an agent's grant replaced at this Tenant, for a seal that still names the old one", async () => {
+  it("an agent's version raised at this Tenant, for a seal that still names the old one", async () => {
     await repository(705);
     await ok(
       t(),
@@ -19612,7 +19373,7 @@ describe("a role change holds on the next read of every repository that held the
     );
     expect(await reads(705, "orgAgent")).toBe(200);
     await deliver(t(), { kind: "account", id: A.orgAgent }, [
-      grantEvent(3, A.orgAgent, 1, null),
+      standingEvent(3, A.orgAgent, 1),
     ]);
     await runDurableObjectAlarm(env.TenantDomain.getByName(t()));
     // The seal names version 0: grant-stale, for the front to fetch a fresh one.
@@ -20089,26 +19850,15 @@ describe("the record of who was given access", () => {
     });
   });
 
-  /** Two of the organization's agents, `lead` and the `maker` it started, each with a grant here. */
+  /** Two of the organization's agents, `lead` and the `maker` it started, which works in all of its repositories. */
   const lead = A.orgAgent + 70;
   const maker = A.orgAgent + 71;
-  const ADMIN_GRANT: Reach.AgentGrant = {
-    scopes: { administration: "write", contents: "write" },
-    repos: [REPOS.orgRepo],
-    refs: null,
-    paths: null,
-    expiresAt: null,
-    makesRepos: true,
-  };
   const withAgents = (): Promise<void> =>
     runInDurableObject(
       env.TenantDomain.getByName(t()),
       (_: TenantDomain, state: DurableObjectState) => {
         const { sql } = state.storage;
-        for (const [id, grant] of [
-          [lead, ADMIN_GRANT],
-          [maker, { ...ADMIN_GRANT, repos: [] }],
-        ] satisfies [number, Reach.AgentGrant][]) {
+        for (const id of [lead, maker]) {
           DirectorySql.putAccount(sql, {
             accountId: id,
             login: "octo-org/a" + String(id),
@@ -20116,18 +19866,23 @@ describe("the record of who was given access", () => {
             name: "a" + String(id),
             ownerId: A.org,
           });
-          ReachSql.putGrant(sql, id, {
+          ReachSql.putStanding(sql, id, {
             version: 1,
-            limits: JSON.stringify(grant),
-            given: null,
+            state: "live",
             stopped: null,
             stoppedBy: null,
             resumedAt: null,
             endedAt: null,
-            inTurn: null,
-            before: null,
+            early: false,
           });
         }
+        seeded(state, () => {
+          sql.exec(
+            "INSERT INTO agent_all (account_id, role, creator_path, given_at) VALUES (?, 'maintain', ?, 0)",
+            maker,
+            creatorPath(A.org, [lead, A.person], maker, isAgentId),
+          );
+        });
       },
     );
   const makeRepo = (repoId: number, person: number) =>
@@ -20159,7 +19914,8 @@ describe("the record of who was given access", () => {
           direct: true,
         }),
     );
-  const ADMIN = ReachSql.rankOf("admin");
+  /** The role it has on all of them, which let it make this one. */
+  const MADE = ReachSql.rankOf("maintain");
 
   it("gives the agent that made a repository its role there, and the agents above it none", async () => {
     await withAgents();
@@ -20167,14 +19923,12 @@ describe("the record of who was given access", () => {
     const given = await added(() => makeRepo(repoId, A.person));
     // The maker alone, never its lead.
     expect(short(given)).toEqual([
-      ["role", "account", maker, "repository", repoId, null, whole("admin")],
+      ["role", "account", maker, "repository", repoId, null, whole("maintain")],
     ]);
-    // The lead's grant names another repository, and administration: it has nothing here.
+    // The lead has no role of its own: it has nothing here.
     expect(await rankOf(repoId, [lead, A.person])).toBe(0);
     // The maker keeps what it made, though the agent above it reaches none of it.
-    expect(await rankOf(repoId, [maker, lead, A.person])).toBe(ADMIN);
-    // Nowhere else: its own grant names no other repository.
-    expect(await rankOf(REPOS.orgRepo, [maker, lead, A.person])).toBe(0);
+    expect(await rankOf(repoId, [maker, lead, A.person])).toBe(MADE);
   });
 
   it("takes what an agent made away once the person at its chain's root leaves", async () => {
@@ -20191,7 +19945,7 @@ describe("the record of who was given access", () => {
       },
     );
     await makeRepo(repoId, A.member);
-    expect(await rankOf(repoId, [maker, lead, A.member])).toBe(ADMIN);
+    expect(await rankOf(repoId, [maker, lead, A.member])).toBe(MADE);
     await ok(t(), "DELETE", "/reach/members/" + String(A.member), as("member"));
     expect(await rankOf(repoId, [maker, lead, A.member])).toBe(0);
   });

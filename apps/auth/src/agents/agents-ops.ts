@@ -486,16 +486,19 @@ async function putStarts(
       effort: body.effort === undefined ? before.effort : body.effort,
     };
     if (above !== null && own !== null) {
-      if (after.mayStart && !before.mayStart && !own.mayStart)
+      const turnedOn = after.mayStart && !before.mayStart;
+      if (turnedOn && !own.mayStart)
         throw forbidden(
           above.login +
             " may not start agents itself, so it can't let " +
             context.entity.login +
             ": whoever it answers to can",
         );
+      // Turned on, the limits it had already are given with it: what wasn't sent is judged too.
       requireLimitsWithin(above.login, own, {
-        models: body.models === undefined ? [] : body.models,
-        effort: body.effort === undefined ? own.effort : body.effort,
+        models: turnedOn || body.models !== undefined ? after.models : [],
+        effort:
+          turnedOn || body.effort !== undefined ? after.effort : own.effort,
       });
     }
     if (JSON.stringify(before) === JSON.stringify(after)) return before;
@@ -1509,7 +1512,9 @@ async function makeOwned(
       throw invalid(
         "An earlier attempt at " +
           login +
-          " stopped partway, asked for with other repositories, limits or budget: ask for the same again, or use another name",
+          (asked === null
+            ? " stopped partway, and what it asked for isn't known: use another name"
+            : " stopped partway, asked for with other repositories, limits or budget: ask for the same again, or use another name"),
       );
     }
   }

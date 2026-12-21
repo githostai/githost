@@ -2022,7 +2022,7 @@ async function putAccess(
       access,
       repoId,
       accountId,
-      withinBringer(sql, repoId, brought, change),
+      withinBringer(sql, repoId, brought, accountId, change, true),
       home,
       path,
     );
@@ -2044,7 +2044,7 @@ async function putAccess(
     access,
     repoId,
     accountId,
-    withinBringer(sql, repoId, bringer, change),
+    withinBringer(sql, repoId, bringer, accountId, change, false),
     home,
     path,
     undefined,
@@ -2053,29 +2053,47 @@ async function putAccess(
 }
 
 /**
- * A role a person brings their agent at, within their own limits here (githost#648): a limit they don't
- * name is theirs, and one they name lies inside theirs, or it's refused.
+ * A role a person brings their agent at, or an agent hands down (`handsDown`), within the giver's own limits
+ * here (githost#648): a limit they name lies inside theirs, or it's refused. One they leave out stays as the
+ * agent has it, or is theirs where it has none. An agent never lifts or widens a limit the one below it has,
+ * which an administrator may have set (githost#734).
  */
 function withinBringer(
   sql: SqlStorage,
   repoId: number,
-  personId: number,
+  giverId: number,
+  accountId: number,
   change: GrantChange,
+  handsDown: boolean,
 ): GrantChange {
-  // Their own row alone: an invitation they haven't accepted gives their agent nothing.
-  const row = ReachSql.selectAccess(sql, repoId, personId);
-  const theirs = {
-    refs: row === undefined ? null : ReachSql.patterns(row.refs),
-    paths: row === undefined ? null : ReachSql.patterns(row.paths),
-  };
+  // The giver's own row alone: an invitation they haven't accepted gives their agent nothing.
+  const own = ReachSql.selectAccess(sql, repoId, giverId);
+  const has = ReachSql.limitsInForce(sql, repoId, accountId, Date.now());
+  const inside = (
+    asked: readonly string[] | null,
+    limit: readonly string[] | null,
+  ): boolean =>
+    limit === null ||
+    (asked !== null && asked.every((pattern) => limit.includes(pattern)));
   const within = (
     asked: readonly string[] | null | undefined,
     held: readonly string[] | null,
+    theirs: readonly string[] | null,
     name: string,
-  ): readonly string[] | null => {
-    if (held === null) return asked ?? null;
-    if (asked === undefined || asked === null) return held;
-    if (!asked.every((x) => held.includes(x)))
+  ): readonly string[] | null | undefined => {
+    if (asked === undefined && theirs !== null) {
+      if (inside(theirs, held)) return undefined;
+      refuse(
+        403,
+        "forbidden",
+        "This agent is kept to other " +
+          name +
+          " here than you are: name the ones it may have",
+      );
+    }
+    // Everything, asked for or left out, is all the giver has.
+    const given = asked ?? held;
+    if (!inside(given, held))
       refuse(
         403,
         "forbidden",
@@ -2083,12 +2101,30 @@ function withinBringer(
           name +
           " here don't reach that far, so your agent's can't (a narrower one inside yours isn't taken yet: name one of yours)",
       );
-    return asked;
+    if (handsDown && !inside(given, theirs))
+      refuse(
+        403,
+        "forbidden",
+        "This agent is kept to fewer " +
+          name +
+          " here, and only an administrator widens that",
+      );
+    return given;
   };
   return {
     ...change,
-    refs: within(change.refs, theirs.refs, "refs"),
-    paths: within(change.paths, theirs.paths, "paths"),
+    refs: within(
+      change.refs,
+      ReachSql.patterns(own?.refs ?? null),
+      has.refs,
+      "refs",
+    ),
+    paths: within(
+      change.paths,
+      ReachSql.patterns(own?.paths ?? null),
+      has.paths,
+      "paths",
+    ),
   };
 }
 
@@ -2170,7 +2206,7 @@ async function giveNamed(
           access,
           repoId,
           agentId,
-          withinBringer(context.sql, repoId, p.id, { role }),
+          withinBringer(context.sql, repoId, p.id, agentId, { role }, false),
           home,
           path,
           undefined,

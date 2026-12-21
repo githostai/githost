@@ -2,8 +2,8 @@
 // another Tenant and the merge in repo; the fronts with a principal seal). The world: person's and
 // org's Tenants constructed, person owns org (its first owner), member is its member (invited and
 // accepted), personRepo is public in person's Tenant and orgRepo private in org's, the org's base
-// role is read, person's plan is delivered, person's agent is at grant version 3 with AGENT_GRANT, org's
-// agent holds ORG_AGENT_GRANT at version 0, and stranger holds invitation 1 to org. test/tenant-domain.test.ts builds it through the routes.
+// role is read, person's plan is delivered, person's agent stands at version 3 and holds no role, org's
+// agent stands at version 0 with "all of" org's at admin, and stranger holds invitation 1 to org. test/tenant-domain.test.ts builds it through the routes.
 
 import type * as Directory from "../../src/tenant/directory/directory.ts";
 import type * as Feed from "../../src/tenant/feed/feed.ts";
@@ -14,7 +14,6 @@ import type * as Tenant from "../../src/tenant/tenant.ts";
 import type * as Places from "../../src/tenant/places/places.ts";
 import type * as Usage from "../../src/tenant/usage/usage.ts";
 import type * as Views from "../../src/tenant/views/views.ts";
-import { GRANT_PERMISSIONS } from "@githost/lib/claims";
 import { ACCOUNTS, REPOS, type Fixture } from "./fixture.ts";
 
 const tenant = (as: keyof typeof ACCOUNTS) => ({
@@ -51,29 +50,6 @@ const limits: Usage.Limits = {
   storageBytes: 1_000_000_000,
   repoCount: 100,
   ciSeconds: 120_000,
-};
-
-/** Person's agent's grant in the world: what its owner let it do. */
-/**
- * org's agent: every permission a grant may name, at write, on every repository: what an org's
- * owner gives an agent meant to do all its organization may (a null grant reads, and no more).
- */
-const ORG_AGENT_GRANT: Reach.AgentGrant = {
-  scopes: Object.fromEntries(GRANT_PERMISSIONS.map((p) => [p, "write"])),
-  repos: "all",
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: true,
-};
-
-const AGENT_GRANT: Reach.AgentGrant = {
-  scopes: { contents: "write", issues: "read" },
-  repos: "all",
-  refs: ["refs/heads/agent/*"],
-  paths: null,
-  expiresAt: null,
-  makesRepos: false,
 };
 
 const TENANT_FIXTURES = {
@@ -586,8 +562,8 @@ const TENANT_FIXTURES = {
       paths: [],
       countsAs: null,
       cappedBy: null,
-      grantVersion: null,
-      grant: null,
+      version: null,
+      ended: false,
       stopped: null,
       teams: [],
     },
@@ -615,8 +591,8 @@ const TENANT_FIXTURES = {
       paths: [],
       countsAs: null,
       cappedBy: null,
-      grantVersion: null,
-      grant: null,
+      version: null,
+      ended: false,
       stopped: null,
       teams: [],
     },
@@ -669,8 +645,8 @@ const TENANT_FIXTURES = {
       paths: [],
       countsAs: null,
       cappedBy: null,
-      grantVersion: null,
-      grant: null,
+      version: null,
+      ended: false,
       stopped: null,
       teams: [],
     },
@@ -706,12 +682,12 @@ const TENANT_FIXTURES = {
       paths: [],
       countsAs: null,
       cappedBy: null,
-      grantVersion: 3,
-      grant: { ...AGENT_GRANT, version: 3 },
+      version: 3,
+      ended: false,
       stopped: null,
       teams: [],
     },
-    match: ["role", "grantVersion", "grant"],
+    match: ["role", "version", "ended"],
   } satisfies Fixture<null, Reach.RoleAnswer>,
   aWorkingAgentLeftNothing: {
     name: "its owner asks what a stopped agent had going, and it isn't stopped",
@@ -725,11 +701,11 @@ const TENANT_FIXTURES = {
     answer: { type: "not-found", message: "This agent isn't stopped" },
     match: ["type", "message"],
   } satisfies Fixture<null, unknown>,
-  repoReadsAnAgentsGrant: {
-    name: "Repo reads an agent's grant at its home",
+  repoReadsWhetherAnAgentMay: {
+    name: "Repo reads at its home whether an agent may act",
     method: "GET",
-    route: "/reach/grants/:accountId",
-    path: "/reach/grants/" + String(ACCOUNTS.agent),
+    route: "/reach/standings/:accountId",
+    path: "/reach/standings/" + String(ACCOUNTS.agent),
     object: tenant("person"),
     caller: {
       kind: "service",
@@ -742,7 +718,7 @@ const TENANT_FIXTURES = {
     answer: {
       accountId: ACCOUNTS.agent,
       version: 3,
-      grant: AGENT_GRANT,
+      ended: false,
       stopped: null,
       stoppedBy: null,
       resumedAt: null,
@@ -751,13 +727,13 @@ const TENANT_FIXTURES = {
     match: [
       "accountId",
       "version",
-      "grant",
+      "ended",
       "stopped",
       "stoppedBy",
       "resumedAt",
       "retiredAt",
     ],
-  } satisfies Fixture<null, Reach.GrantAnswer>,
+  } satisfies Fixture<null, Reach.StandingAnswer>,
   accountAsksWhichAccountsAreThe: {
     name: "Account asks which accounts are the org's members",
     method: "POST",
@@ -904,8 +880,8 @@ const TENANT_FIXTURES = {
     status: 200,
     // An owner's agent holds its owner's repositories only by explicit grants: ungranted,
     // it lists none.
-    answer: { repos: [], next: null },
-    match: ["repos", "next"],
+    answer: { every: null, repos: [], next: null },
+    match: ["every", "repos", "next"],
   } satisfies Fixture<null, Views.AgentReposAnswer>,
   aPersonReadsTheirAgentsActivity: {
     name: "a person reads their agent's activity at its home: newest first, from what's kept (none yet)",
@@ -1169,4 +1145,4 @@ const TENANT_FIXTURES = {
   } satisfies Fixture<null, Usage.UsageAnswer>,
 };
 
-export { AGENT_GRANT, ORG_AGENT_GRANT, TENANT_FIXTURES };
+export { TENANT_FIXTURES };

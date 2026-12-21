@@ -400,22 +400,12 @@ function standingWorld(access0: Repo.ContextAccess, standing: Standing) {
         hooks,
         tenant: {
           ...access0.context.ports.tenant,
-          grant: async (_home, accountId) => {
+          standing: async (_home, accountId) => {
             homes.push(accountId);
             return {
               accountId,
               version: 1,
-              grant:
-                standing.ended === undefined
-                  ? null
-                  : {
-                      repos: [],
-                      scopes: {},
-                      refs: [],
-                      paths: [],
-                      expiresAt: null,
-                      makesRepos: false,
-                    },
+              ended: standing.ended !== undefined,
               stopped: standing.stopped,
               stoppedBy: standing.stopped?.by ?? null,
               resumedAt: null,
@@ -432,8 +422,8 @@ function standingWorld(access0: Repo.ContextAccess, standing: Standing) {
               paths: [],
               countsAs: null,
               cappedBy: null,
-              grantVersion: 1,
-              grant: null,
+              version: 1,
+              ended: false,
               teams: [],
               stopped: standing.stopped,
             };

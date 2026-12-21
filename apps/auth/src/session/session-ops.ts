@@ -1665,7 +1665,7 @@ async function startSession(
   if (body.remoteControl !== undefined)
     requireMaySetRemoteControl(access, by, body.remoteControl);
   // Being above it lets an agent steer and stop it; a new session takes its switch (may start agents),
-  // and runs on what its grant lets it give (#236).
+  // and runs on the models and effort it may start agents on (#236).
   const limit =
     by.rank === "agent"
       ? limitOf(await AgentsOps.requireStartsAgents(access, by))
@@ -3507,8 +3507,8 @@ function endOverdue(
 }
 
 /**
- * A session just ended. A retired agent's home held its grant only so this session could save its
- * work, so now it hears the empty one (AgentsOps.homeGrant), from the agent's queue. Call it in the
+ * A session just ended. A retired agent stood at its home only so this session could save its
+ * work, so now its home hears it has ended, from the agent's queue. Call it in the
  * transaction that ends the session.
  */
 function endSeals(context: Account.Context, now: number): void {
