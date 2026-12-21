@@ -61,35 +61,42 @@ fn gh_is_signed_in_as_git_is() {
     fs::remove_dir_all(home).unwrap();
 }
 
+/// A person's own terminal in their codespace: while agents there run unwalled as the same user, nothing
+/// the person saves is used, and signing in says why, for GitHub too (githost/program#474, 1282).
 #[test]
-fn signing_in_and_out_is_left_to_gh() {
-    let home = home("login");
-    for act in ["login", "logout", "refresh", "switch", "setup-git"] {
-        assert_eq!(
-            gh(&home, &["auth", act], &[OWN]),
-            format!("auth {act} | token=none host=none")
-        );
-    }
-    // Asking who it is isn't changing it.
-    assert_eq!(
-        gh(&home, &["auth", "status"], &[OWN]),
-        "auth status | token=ours host=githost.example"
-    );
-    fs::remove_dir_all(home).unwrap();
-}
-
-#[test]
-fn a_sign_in_saved_by_the_person_is_used() {
-    let home = home("saved");
+fn their_own_terminal_signs_in_as_nobody_yet() {
+    let home = home("own");
     fs::write(home.join("saved"), "").unwrap();
     assert_eq!(
         gh(&home, &["pr", "list"], &[OWN]),
-        "pr list | token=none host=githost.example"
+        "pr list | token=ours host=githost.example"
     );
-    // A GitHub token saved as a key still says the session means GitHub.
+    for args in [
+        &["auth", "login"][..],
+        &["auth", "login", "--hostname", "github.com"],
+        &["auth", "refresh"],
+    ] {
+        let out = Command::new(home.join("gh"))
+            .args(args)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", &home)
+            .env("GITHOST_URL", "https://githost.example")
+            .env(OWN.0, OWN.1)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert_eq!(out.stdout, b"", "gh itself never ran for {args:?}");
+        assert!(
+            String::from_utf8(out.stderr)
+                .unwrap()
+                .starts_with("gh can't sign in here yet")
+        );
+    }
+    // Asking who it is isn't signing in.
     assert_eq!(
-        gh(&home, &["pr", "list"], &[OWN, ("GH_TOKEN", "github")]),
-        "pr list | token=none host=none"
+        gh(&home, &["auth", "status"], &[OWN]),
+        "auth status | token=ours host=githost.example"
     );
     fs::remove_dir_all(home).unwrap();
 }
@@ -121,11 +128,10 @@ fn without_the_mark_a_saved_sign_in_is_never_used_and_signing_in_is_refused() {
             )
         );
     }
-    // Their own terminal is left with none, so gh says how to sign in.
-    fs::remove_file(home.join("saved")).unwrap();
+    // Nor in their own terminal: a sign-in they saved stays unused.
     assert_eq!(
         gh(&home, &["pr", "list"], &[OWN]),
-        "pr list | token=none host=none"
+        "pr list | token=no-credential-from-githost host=none"
     );
     fs::remove_dir_all(home).unwrap();
 }
