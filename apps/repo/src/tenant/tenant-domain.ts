@@ -197,6 +197,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...WaitingSql.migrations,
   ...TimelineSql.migrations,
   ...ListingSql.migrations,
+  // After the listing's own: listing-run-cause/0002 reads the table it drops.
+  ...TimelineSql.migrationsAfterListing,
   ...RefusedReplaySql.migrations,
   ...OutcomesSql.migrations,
   // After the audit log's and reach's: its triggers write audit_entry and read `tenant`.

@@ -771,7 +771,8 @@ computer offered that matches fails at once, saying what to offer.
   labels. Its size is a label of Cloudflare's instance names
   (`standard-4`), not GitHub's larger-runner names, which run at the default size.
 - `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact` and `actions/cache` are
-  built in; other actions come from github.com. A job that calls a reusable workflow fails, saying so.
+  built in; other actions come from github.com. A [reusable workflow](#reusable-workflows) is called
+  only from the same commit, and can't call another.
 - Artifacts download only within their run; the archive endpoint streams the zip instead of
   redirecting.
 - Pull request runs use the head commit, not a merge commit; `paths` for pull requests
