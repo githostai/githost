@@ -146,7 +146,8 @@ export const WORKERS: readonly WorkerSpec[] = [
     // Strangers' pages of public repositories (apps/web/src/lib/stranger-pages.ts).
     cached: ["Pages"],
     binds: [
-      edge("auth", ["AccountDomain"]),
+      // AddressDomain: what a stranger's address has spent of its limits this minute.
+      edge("auth", ["AccountDomain", "AddressDomain"]),
       // KeysDomain: a person's and an organization's secrets, on their Settings pages.
       edge("repo", [...REPO_DOMAINS, "KeysDomain"]),
       edge("git"),
@@ -198,7 +199,8 @@ export const WORKERS: readonly WorkerSpec[] = [
   {
     role: "auth",
     dir: "apps/auth",
-    defines: ["AccountDomain"],
+    // AddressDomain: strangers' addresses, counted exactly (src/address/address-domain.ts).
+    defines: ["AccountDomain", "AddressDomain"],
     // Its credential endpoints (sign-in, the OAuth server, Stripe's webhook): auth's own list.
     apex: PUBLIC_PATTERNS,
     // KeysDomain: whether an agent's owner keeps a model credential for it, as its session starts.

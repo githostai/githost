@@ -514,6 +514,11 @@ in each Cloudflare location. It allows periods of 10 or 60 seconds only
 so the limit is 60 a minute rather than GitHub's 60 an hour. For GitHub's figure, add a WAF
 rate-limiting rule for `/api/v3/*` and `/api/graphql` requests without an `Authorization` header.
 
+A stranger's page views and raw files, and what the web UI charges a stranger's address, are
+counted on auth's `AddressDomain`: one Durable Object for each address (an IPv6 client is its /64),
+created near its first request, which keeps the minute's counts in memory. Each charged request
+costs one Durable Object request and nothing written; a page kept at the edge isn't charged.
+
 ### Web crawlers
 
 `/robots.txt` asks crawlers for what GitHub's does. They may read a public repository's front page, its

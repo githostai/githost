@@ -2,9 +2,6 @@
 import {
   APPS_DOMAIN,
   appsDomain,
-  anonLimiter,
-  pageLimiter,
-  rawLimiter,
   NONE,
   VERIFY_VARS,
   type ResourcesOf,
@@ -25,7 +22,8 @@ export const resources: ResourcesOf = (mode) => ({
     { owner: "repo", kind: "d1", binding: "directory" },
     { owner: "repo", kind: "d1", binding: "facts" },
   ],
-  ratelimits: [anonLimiter(mode), pageLimiter(mode), rawLimiter(mode)],
+  // A stranger's address is counted exactly on auth's AddressDomain, not on a rate-limiting
+  // binding (@githost/auth/address).
   secrets: ["SERVICE_KEYS", "IMAGE_PROXY_KEYS"],
   required: ["SERVICE_KEYS", "IMAGE_PROXY_KEYS"],
   // Its route table's largest bound (src/routes.ts): a page's Budget.
