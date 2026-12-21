@@ -28,6 +28,7 @@ const soon = c.expiresAt !== null && c.expiresAt - Date.now() < 7 * DAY ? c.expi
   {c.agents > 0 && <span>{plural(c.agents, "agent")} there</span>}
   {c.standing === "standing_by" && c.state === "Shutdown" ? <span>Asleep until an agent starts</span> : <span>Last used <Time at={c.lastUsedAt} /></span>}
 </p>
+{c.repo === "lost" && <p class="cs-note">It still opens as yours, and it can't fetch from or push to that repository any more.</p>}
 {c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
 {soon !== null && <p class="cs-note">It's deleted <Time at={soon} format="moment" /> unless you use it before then.</p>}
 <style>

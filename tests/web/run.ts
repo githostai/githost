@@ -16496,6 +16496,28 @@ jobs:
       // This serve has no plans, so it's Usage: the cloud machines' month. Its ceiling counts the plan
       // and subscription too.
       await asked("/orgs/guild/settings/billing", 200, [guild]);
+      // A person's own codespaces: the list, the form (filled in from a repository's Code button), the menu's read,
+      // and one made here, whose settings read it. Making one asks auth, which asks the repository and its owner.
+      await asked("/codespaces", 200);
+      await asked("/codespaces/new", 200);
+      await asked(
+        `/codespaces/new?repo=${encodeURIComponent("acceptance/atlas")}`,
+        200,
+      );
+      await asked(`${atlas}/codespaces/menu`, 200);
+      await at("/codespaces/new", [], async () => {
+        const made = await b.post("/codespaces/new", {
+          repo: "acceptance/atlas",
+          setupFor: "acceptance/atlas",
+          size: "standard-1",
+          count: "1",
+          key: "run-ts",
+        });
+        const name = /^\/codespaces\/([^/?]+)/.exec(made.location ?? "")?.[1];
+        // Where this serve can't make one, the page still reads as for a name that isn't theirs.
+        await b.get(`/codespaces/${name ?? "none-0000000000000000"}/settings`);
+        await b.get("/codespaces?select=1");
+      });
       // Secrets and variables: each level's list and new-secret form, and one secret's
       // form with what it's selected for (the most a page reads), then a refused save.
       await asked("/settings/codespaces", 200);
