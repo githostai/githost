@@ -925,6 +925,8 @@ describe("carrying an agent on", () => {
     );
     for (const { id } of [mine, given, child]) await wakes(id, Date.now());
     const fine = { madeWith: null, givenWith: null };
+    const like = (row: Readonly<Record<string, unknown>>): unknown =>
+      expect.objectContaining(row);
     /** The list as it's read, and in order: those to look at first, then the rest. */
     const first = async (): Promise<readonly number[][]> => {
       const read: unknown = await listed();
@@ -939,9 +941,7 @@ describe("carrying an agent on", () => {
     };
     expect(await listed()).toEqual(
       expect.arrayContaining(
-        [mine, given, child].map(({ id }) =>
-          expect.objectContaining({ agentId: id, ...fine }),
-        ),
+        [mine, given, child].map(({ id }) => like({ agentId: id, ...fine })),
       ),
     );
     // Revoked after the agents told their person: the list asks as it's read.
@@ -979,7 +979,7 @@ describe("carrying an agent on", () => {
     expect(await listed()).toEqual(
       expect.arrayContaining(
         [given, child].map(({ id }) =>
-          expect.objectContaining({ agentId: id, givenWith: "unknown" }),
+          like({ agentId: id, givenWith: "unknown" }),
         ),
       ),
     );
