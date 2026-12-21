@@ -2044,6 +2044,77 @@ fn a_runner_that_lost_its_record_takes_back_asleep_sessions_from_githost() {
 }
 
 #[test]
+fn a_sleeping_session_claude_code_brings_back_with_no_turn_stays_asleep_and_wakes_as_itself() {
+    let fake = Fake::start();
+    fake.agent("gail", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/gail")).unwrap();
+    std::fs::write(
+        r.home.join("agents/gail/.fake-claude.json"),
+        json!({ "idleMs": 500 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(
+        json!({ "id": "g1", "kind": "start", "agent": { "login": "gail" }, "session": "s-gail-1" }),
+    );
+    let a = ack_of(&fake, "g1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/sessions/s-gail-1/state" && c.2["state"] == "asleep"
+    });
+    fake.state.0.lock().unwrap().calls.clear();
+
+    // Its machine stopped under it, and on the next boot Claude Code's supervisor brings the process
+    // back, idle, with no turn: as a machine started for a person's visit does (githost#470).
+    let mut back = std::process::Command::new("sleep")
+        .arg("300")
+        .spawn()
+        .unwrap();
+    let roster = r.home.join("claude/fake/roster.json");
+    let mut rows: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&roster).unwrap()).unwrap();
+    rows[0]["pid"] = json!(back.id());
+    rows[0]["status"] = json!("idle");
+    std::fs::write(&roster, rows.to_string()).unwrap();
+
+    // githostd stops it again and githost hears nothing: it was never resumed.
+    let gone = std::time::Instant::now();
+    while back.try_wait().unwrap().is_none() {
+        assert!(
+            gone.elapsed() < std::time::Duration::from_secs(30),
+            "the process brought back with no turn was left running"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let records = std::fs::read_to_string(r.home.join("records.jsonl")).unwrap();
+    assert!(
+        records.contains("brought back by Claude Code with no turn"),
+        "{records}"
+    );
+    assert!(
+        !fake
+            .state
+            .0
+            .lock()
+            .unwrap()
+            .calls
+            .iter()
+            .any(|c| { c.1 == "/api/runner/sessions/s-gail-1/state" && c.2["state"] == "running" }),
+        "githost was told it runs"
+    );
+
+    // And the next wake goes on with the same conversation.
+    fake.push_job(
+        json!({ "id": "g2", "kind": "wake", "agent": { "login": "gail" }, "session": "s-gail-1" }),
+    );
+    let a = ack_of(&fake, "g2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let rows: serde_json::Value = serde_json::from_slice(&std::fs::read(&roster).unwrap()).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
+    assert_eq!(rows[0]["runs"], 2, "{rows}");
+}
+
+#[test]
 fn a_running_sessions_transcript_reaches_githost_once_its_turn_goes_quiet() {
     let fake = Fake::start();
     fake.agent("finn", "x");

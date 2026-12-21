@@ -857,6 +857,8 @@ pub struct Runner {
     machine_door: Mutex<Option<Arc<crate::machine_door::Door>>>,
     /// A person's visit to the machine (an `open` job): when it was taken, and whose machine.
     visit: Mutex<Option<(Instant, String)>>,
+    /// Sessions a wake job is bringing back now: launched, and not yet marked running.
+    waking: Mutex<std::collections::HashSet<String>>,
     /// Where a sandboxed session's git asks, on Linux: loopback TCP, reached through the sandbox's
     /// own network proxy, since Linux's sandbox refuses every Unix socket (seccomp can't tell them
     /// apart by path, so `allowUnixSockets` is ignored there). Empty: the Unix socket, as anywhere
@@ -2171,6 +2173,7 @@ impl Runner {
             helper: Mutex::default(),
             machine_door: Mutex::default(),
             visit: Mutex::default(),
+            waking: Mutex::default(),
             secrets: cfg_secrets,
             sandbox_helper: Mutex::default(),
             mcp: Mutex::default(),
@@ -4535,6 +4538,17 @@ impl Runner {
     }
 
     /// Note what a session is about to be launched with (`Session::unheard`).
+    /// The session is asleep in the record now, not only when the watch's tick began: a wake that
+    /// finished since has marked it running.
+    fn still_asleep(&self, session: &str) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .sessions
+            .get(session)
+            .is_some_and(|x| x.state == "asleep")
+    }
+
     fn telling(&self, session: &str, text: String) -> String {
         self.told(session, &text, false);
         text
@@ -5184,7 +5198,13 @@ impl Runner {
         let r = match job.kind.as_str() {
             "start" => self.start(job),
             "resume" => self.resume(job),
-            "wake" => self.wake(job),
+            "wake" => {
+                let session = job.session.clone().unwrap_or_default();
+                self.waking.lock().unwrap().insert(session.clone());
+                let woke = self.wake(job);
+                self.waking.lock().unwrap().remove(&session);
+                woke
+            }
             "fresh" => self.fresh(job),
             "stop" => self.stop(job),
             "retire" => self.retire(job),
@@ -7245,6 +7265,30 @@ impl Runner {
                         record(
                             &self.home,
                             json!({ "warning": format!("stopping {} after a crash: {e}", s.session) }),
+                        );
+                    }
+                    continue;
+                }
+                // Back with no turn under way: Claude Code's own supervisor brought back a process
+                // that ended without githostd stopping it (its machine stopped under it), as a
+                // machine started for a visit lists its sessions. Nobody resumed it, so it isn't
+                // running: stopped again, keeping its conversation for the next wake, and githost
+                // hears nothing (githost#470). One resumed for real (from Remote Control, say) is
+                // in a turn, and reads running below.
+                if s.state == "asleep"
+                    && alive
+                    && row.is_some_and(|r| r.status.as_deref() != Some("busy"))
+                    && !self.waking.lock().unwrap().contains(&s.session)
+                    && self.still_asleep(&s.session)
+                {
+                    record(
+                        &self.home,
+                        json!({ "session": s.session, "agent": s.agent.login, "stopped": "brought back by Claude Code with no turn" }),
+                    );
+                    if let Err(e) = self.stop_here(&s, &env) {
+                        record(
+                            &self.home,
+                            json!({ "warning": format!("stopping {} brought back with no turn: {e}", s.session) }),
                         );
                     }
                     continue;
