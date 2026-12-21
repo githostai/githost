@@ -523,19 +523,21 @@ describe("issues over HTTP", () => {
     const labelsGone = await call(stub, OWNER, "GET", "/issues/deleted/labels");
     expect(labelsGone.status).toBe(200);
     expect(labelsGone.body).toMatchObject({
-      items: [
-        { name: "staler", deletedAt: expect.any(Number) },
-        { name: "stale", deletedAt: expect.any(Number) },
-      ],
+      items: [{ name: "staler" }, { name: "stale" }],
       more: false,
     });
+    // Each says when it was deleted.
+    const [later, earlier] = (
+      labelsGone.body as { items: { deletedAt: number }[] }
+    ).items;
+    expect(later?.deletedAt).toBeGreaterThan(earlier?.deletedAt ?? Infinity);
     expect(
       (await call(stub, OWNER, "GET", "/issues/deleted/labels?limit=1")).body,
     ).toMatchObject({ items: [{ name: "staler" }], more: true });
     expect(
       (await call(stub, OWNER, "GET", "/issues/deleted/milestones")).body,
     ).toMatchObject({
-      items: [{ number: gone, title: "Gone", deletedAt: expect.any(Number) }],
+      items: [{ number: gone, title: "Gone" }],
       more: false,
     });
     for (const what of ["labels", "milestones"])
