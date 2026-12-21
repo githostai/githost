@@ -65,6 +65,8 @@ type AuditWhy =
   | "repository-transferred"
   /** A deleted repository's window ended; `act` is the deletion's. */
   | "window-ended"
+  /** A person's codespace, asleep for as long as they keep one; it's deleted. */
+  | "codespace-kept"
   /** A wiki following the repository it belongs to, whose own log says who changed it. */
   | "with-repository"
   | "key-deleted"
