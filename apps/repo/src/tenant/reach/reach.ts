@@ -378,6 +378,34 @@ interface BulkAccessBody {
 }
 
 const MAX_BULK_GRANTS = 100;
+
+/**
+ * `POST /reach/named` (auth `named`, on the seal of the person making the agent): the repositories here that
+ * a new agent's grant names, each to be given at `role` (githost#648). `agentId` null asks which couldn't be,
+ * before the agent is made, and writes nothing. At most MAX_BULK_GRANTS.
+ */
+interface NamedBody {
+  readonly repos: readonly number[];
+  readonly role: Role;
+  readonly agentId: number | null;
+}
+
+/**
+ * Those that can't be given, or weren't: `not-found` where the person can't read it, as for one that isn't
+ * here at all; `not-admin` where they read it, on this credential, and don't administer it.
+ */
+interface NamedAnswer {
+  readonly refused: readonly {
+    readonly repoId: number;
+    readonly why: "not-found" | "not-admin";
+  }[];
+  /**
+   * Those the person reads that are public, whether or not they may give them. An agent with no role still
+   * reads one, and opens issues and comments there as its grant allows; in any other it can do nothing. By the
+   * repository being public, never by the person reading it.
+   */
+  readonly open: readonly number[];
+}
 const MAX_ROLES_ACCOUNTS = 64;
 
 /** Each (repository, account) pair with a role by the one rule; a pair without one is left out. */
@@ -1056,6 +1084,8 @@ export type {
   MentionedQuery,
   MentionedAnswer,
   BulkAccessBody,
+  NamedAnswer,
+  NamedBody,
   MemberPut,
   Member,
   ListedMember,

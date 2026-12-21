@@ -25,6 +25,28 @@ async function putGrant(
   return AccountOps.json(await AgentsOps.setGrant(access, body, now));
 }
 
+/** POST /grant/repositories {repoId}: one repository more in the list its grant keeps it to. */
+async function postGrantRepository(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const repoId = AccountOps.isRecord(body) ? body["repoId"] : undefined;
+  if (
+    typeof repoId !== "number" ||
+    !Number.isSafeInteger(repoId) ||
+    repoId <= 0
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "repoId: a repository's id",
+    });
+  return AccountOps.json(
+    await AgentsOps.addGrantRepository(access, repoId, Date.now()),
+  );
+}
+
 /** PUT /may-start {mayStart}: whether the agent may make and start agents (githost#530). */
 async function putMayStart(
   access: Account.ContextAccess,
@@ -162,6 +184,7 @@ export {
   postAcceptanceAgents,
   postAgents,
   postTokensReplace,
+  postGrantRepository,
   putGrant,
   putMayStart,
   putListed,

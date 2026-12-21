@@ -14,6 +14,8 @@ interface Caller {
   readonly principal: Principal;
   /** The account's rate state after this request's charge (null when nothing was metered). */
   readonly rate: RateState | null;
+  /** What an agent's grant lets it do, as auth said it beside the seal: for its headers alone, never to decide by. */
+  readonly grantScopes?: Readonly<Record<string, "read" | "write">> | undefined;
 }
 
 /** What authenticating a request came to. */
