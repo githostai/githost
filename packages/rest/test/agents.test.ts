@@ -6,11 +6,23 @@ import type { Listing } from "@githost/repo/tenant";
 import { listedShape } from "../src/agents.ts";
 import { AGENT, LISTED_ROW, ORIGIN } from "./fakes.ts";
 
-const statusOf = (run: Listing.Run): string | undefined =>
+const QUEUED = {
+  size: "standard-1",
+  state: "Queued",
+  since: 5,
+  idleMinutes: null,
+  repoId: null,
+  mayOpen: false,
+} as const;
+
+const statusOf = (
+  run: Listing.Run,
+  machine: Listing.Listed["machine"] = null,
+): string | undefined =>
   listedShape(
     ORIGIN,
     { login: "mona", type: "User" },
-    { ...LISTED_ROW, accountId: AGENT, login: "helper", run },
+    { ...LISTED_ROW, accountId: AGENT, login: "helper", run, machine },
     undefined,
     { accounts: new Map(), agents: new Map() },
   ).run?.status;
@@ -21,4 +33,11 @@ void test("a running session is in progress in a turn, and waiting between turns
   assert.equal(statusOf({ ...run, state: "running", resting: 25 }), "waiting");
   assert.equal(statusOf({ ...run, state: "asleep" }), "waiting");
   assert.equal(statusOf({ ...run, state: "starting" }), "queued");
+});
+
+void test("one asked awake and waiting for a place to run in is queued, and one that's running isn't", () => {
+  const run = { since: 10, session: "s1", resting: null } as const;
+  assert.equal(statusOf({ ...run, state: "asleep" }, QUEUED), "queued");
+  assert.equal(statusOf({ ...run, state: "starting" }, QUEUED), "queued");
+  assert.equal(statusOf({ ...run, state: "running" }, QUEUED), "in_progress");
 });
