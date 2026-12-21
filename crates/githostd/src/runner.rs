@@ -7174,8 +7174,12 @@ impl Runner {
             Report::ended(Cause::Stopped, LEFT_WHY.to_string()).put(&mut e);
             e
         });
-        self.unresumable.lock().unwrap().extend(entries);
-        let told = self.report();
+        let mut owed = self.unresumable.lock().unwrap();
+        owed.extend(entries);
+        // With no session to tell of, there's nothing for githost to hear before the computer goes.
+        let any = !owed.is_empty();
+        drop(owed);
+        let told = if any { self.report() } else { Ok(()) };
         Leaving {
             ended,
             unsaved,
