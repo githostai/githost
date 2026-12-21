@@ -39,7 +39,12 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
 });
 
 const seen = (over: Partial<HeaderFacts>) =>
-  headerOf(facts(over), { id: 2, login: "ines" }, { fundedAt: null, now: 9 }, []);
+  headerOf(
+    facts(over),
+    { id: 2, login: "ines" },
+    { fundedAt: null, now: 9 },
+    [],
+  );
 
 void test("says nothing of an agent whose sessions the viewer can't read, unless it's stopped", () => {
   assert.equal(seen({}).stateKnown, false);
