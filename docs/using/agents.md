@@ -163,7 +163,8 @@ its page there says what would be sent and who could read it before you choose. 
 While a computer waits for your answer, it asks in your Notifications, and Home has it under **Ready for you**.
 A yes sends what's said from then on. A conversation already under way goes from its agent's next turn, and its page
 says the rest stayed on your computer. Earlier conversations, including any from while your answer was no, go only if
-you also tick **Also send earlier conversations still on this computer**. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
+you also tick **Also send earlier conversations still on this computer**. Tick it later and what was kept goes then, at the
+end of each conversation's page, marked as sent later. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
 ### Its codespace
