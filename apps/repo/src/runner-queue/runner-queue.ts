@@ -79,8 +79,6 @@ interface RunnerQueueVal extends RunnerQueueDef {
   readonly arch: WorkflowArch | null;
   /** Why githostd takes no workflow jobs, as it last said (`workflows.refused`); null: it takes them, or hasn't said. */
   readonly workflowsRefused: string | null;
-  /** The sandbox it runs workflow jobs in, as it last said (`workflows.sandbox`); null: it hasn't said. */
-  readonly workflowsSandbox: string | null;
 }
 
 /** A computer's system, as githostd reports it and a workflow's `runs-on` matches it. */
@@ -92,9 +90,6 @@ type WorkflowArch = (typeof WORKFLOW_ARCH)[number];
 
 /** Most repositories one computer takes workflow jobs for (githost#463). */
 const MAX_WORKFLOW_REPOS = 50;
-/** Most folders outside the job's own that its jobs may also read, and the longest one. */
-const MAX_WORKFLOW_READ = 20;
-const MAX_WORKFLOW_PATH = 1000;
 
 /**
  * What a githostd that never said whether it takes workflow jobs is taken to say: an older one, which
@@ -109,10 +104,9 @@ interface ReportPlatform {
   readonly arch: WorkflowArch;
 }
 
-/** A report's `workflows`: why githostd takes no workflow jobs (null: it takes them), and its sandbox. */
+/** A report's `workflows`: why githostd takes no workflow jobs (null: it takes them). */
 interface ReportWorkflows {
   readonly refused: string | null;
-  readonly sandbox: string;
 }
 
 /** A repository a computer takes workflow jobs for, as its person offered it. */
@@ -120,21 +114,13 @@ interface WorkflowRepo {
   readonly repoId: number;
   /** `owner/name` when it was offered: for the page, never for deciding. */
   readonly fullName: string;
-  /** Pull requests from forks may run here too (once someone who can write approves the run). */
-  readonly forks: boolean;
   readonly offeredBy: number;
   readonly offeredAt: number;
 }
 
-/** `PUT /workflows/repos/:repoId`: a repository offered, or its offer changed. */
+/** `PUT /workflows/repos/:repoId`: a repository offered. */
 interface WorkflowOfferBody {
   readonly fullName: string;
-  readonly forks: boolean;
-}
-
-/** `PUT /workflows/read`: the folders outside its own a workflow job may also read, each absolute or `~/…`. */
-interface WorkflowReadBody {
-  readonly paths: readonly string[];
 }
 
 /** `GET /workflows`: what a computer does with workflow jobs. */
@@ -145,9 +131,7 @@ interface WorkflowsAnswer {
   readonly arch: WorkflowArch | null;
   /** Why it takes none (WORKFLOWS_UNSAID when githostd never said); null: it takes them. */
   readonly refused: string | null;
-  readonly sandbox: string | null;
   readonly repos: readonly WorkflowRepo[];
-  readonly read: readonly string[];
 }
 
 /**
@@ -160,11 +144,6 @@ interface WorkflowSpec {
   readonly job_id: number;
   /** `owner/name`, for githostd's log and folder name. */
   readonly repo: string;
-}
-
-/** A workflow job as githostd is handed it: with the folders outside its own it may also read. */
-interface JobWorkflow extends WorkflowSpec {
-  readonly read: readonly string[];
 }
 
 /** `POST /jobs` for a workflow job: the job's own part; the queue fills the rest. */
@@ -202,19 +181,13 @@ function platformOf(value: unknown): ReportPlatform | undefined {
   return isWorkflowOs(os) && isWorkflowArch(arch) ? { os, arch } : undefined;
 }
 
-/** A report's `workflows`, each sentence cut; undefined when it says none or isn't one: never refused. */
+/** A report's `workflows`, its sentence cut; undefined when it says none or isn't one: never refused. */
 function reportWorkflowsOf(value: unknown): ReportWorkflows | undefined {
   const refused: unknown = Reflect.get(Object(value), "refused");
-  const sandbox: unknown = Reflect.get(Object(value), "sandbox");
-  if (
-    typeof sandbox !== "string" ||
-    (refused !== null && typeof refused !== "string")
-  )
-    return undefined;
+  if (refused !== null && typeof refused !== "string") return undefined;
   return {
     refused:
       refused === null || refused.trim() === "" ? null : refused.slice(0, 500),
-    sandbox: sandbox.slice(0, 200),
   };
 }
 
@@ -348,19 +321,15 @@ interface Job {
    */
   readonly idle_timeout_minutes?: number | undefined;
   /**
-   * A `workflow` job's: which job, of which repository, and the folders outside its own it may also
-   * read (the computer's list, filled as it's handed). Its `agent` is empty and its `session` is
+   * A `workflow` job's: which job, of which repository. Its `agent` is empty and its `session` is
    * `<repo_id>/<job_id>`.
    */
-  readonly workflow?: JobWorkflow | undefined;
+  readonly workflow?: WorkflowSpec | undefined;
   readonly lease_until: number;
 }
 
-/** What a job asks, before it is queued: a workflow job's without its `read`, which is filled as it's handed. */
-type JobSpec = Omit<
-  Job,
-  "id" | "lease_until" | "idle_timeout_minutes" | "workflow"
-> & { readonly workflow?: WorkflowSpec | undefined };
+/** What a job asks, before it is queued. */
+type JobSpec = Omit<Job, "id" | "lease_until" | "idle_timeout_minutes">;
 
 /** `POST /jobs`: a job, and the ids githost keys it by. The row's owner must be `ownerId`. */
 interface EnqueueBody {
@@ -552,7 +521,7 @@ interface Report {
   /** Its system and processor (githost#463). Left out, as a githostd older than it does, neither is known. */
   readonly platform?: ReportPlatform | undefined;
   /**
-   * Whether it takes workflow jobs, and in what sandbox (githost#463). Left out, as a githostd older than
+   * Whether it takes workflow jobs (githost#463). Left out, as a githostd older than
    * it does, it takes none (WORKFLOWS_UNSAID).
    */
   readonly workflows?: ReportWorkflows | undefined;
@@ -723,17 +692,13 @@ export type {
   ReportWorkflows,
   WorkflowRepo,
   WorkflowOfferBody,
-  WorkflowReadBody,
   WorkflowsAnswer,
   WorkflowSpec,
-  JobWorkflow,
   WorkflowEnqueueBody,
   WorkflowEnqueued,
 };
 export {
   JOB_KINDS,
-  MAX_WORKFLOW_PATH,
-  MAX_WORKFLOW_READ,
   MAX_WORKFLOW_REPOS,
   NO_AGENT,
   WORKFLOW_ARCH,

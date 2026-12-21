@@ -392,10 +392,7 @@ function sameWorkflows(
   said: RunnerQueue.ReportWorkflows | undefined,
   stored: RunnerQueue.Val,
 ): boolean {
-  return (
-    (said?.refused ?? null) === stored.workflowsRefused &&
-    (said?.sandbox ?? null) === stored.workflowsSandbox
-  );
+  return (said?.refused ?? null) === stored.workflowsRefused;
 }
 
 /** The runner row with what was heard since the object started in place of what's stored. */

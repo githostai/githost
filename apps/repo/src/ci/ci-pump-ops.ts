@@ -464,7 +464,7 @@ function listed(names: readonly string[]): string {
     : names.slice(0, -1).join(", ") + " and " + (names.at(-1) ?? "");
 }
 
-/** Why no computer here can take a job asking `asks`: none matches, or none takes forks' runs. */
+/** Why no computer here can take a job asking `asks`: none matches, or its run isn't trusted. */
 function noComputer(
   context: Repo.Context,
   asks: Plan.Computer,
@@ -478,15 +478,10 @@ function noComputer(
       : [asks.arch === "arm64" ? "ARM64" : "X64"]),
   ].join(", ");
   const any = CiComputersSql.countComputers(context.sql) > 0;
-  const matching =
-    !trusted &&
-    CiComputersSql.selectMatching(context.sql, asks, true).length > 0;
   return {
     title: "No computer for this job",
-    why: matching
-      ? "This run is from a fork's pull request, and none of the computers offered to this repository for " +
-        wanted +
-        " take those. Its person can allow forks on the computer's page."
+    why: !trusted
+      ? "A run from a fork's pull request, or one that needed approval, never runs on somebody's own computer"
       : any
         ? "None of the computers offered to this repository is " +
           wanted +
@@ -543,7 +538,7 @@ async function startOnComputer(
     });
     return;
   }
-  const matching = CiComputersSql.selectMatching(sql, asks, plan.trusted);
+  const matching = plan.trusted ? CiComputersSql.selectMatching(sql, asks) : [];
   const computer = matching[0];
   if (computer === undefined) {
     storage.transactionSync(() => {
@@ -626,7 +621,7 @@ type ComputerJob = Omit<Jobs.Job, "instance" | "keys"> & {
 
 /**
  * POST /ci/computer-jobs/:jobId/take, on a computer's runner claims: the job, whole, with its secrets
- * opened now and never before. Only the computer it was sent to may take it, while it waits to be
+ * opened now and never before, once whoever set it going is seen to be able to push here still. Only the computer it was sent to may take it, while it waits to be
  * taken or (a lost answer) is that computer's already; 403 for another computer, 409 once it's over.
  * Taking it counts as hearing from it, so it isn't sent again.
  */
@@ -644,7 +639,9 @@ async function takeOnComputer(
     runnerId === undefined ||
     job === undefined ||
     job.computerAsks === undefined ||
-    job.computer?.id !== runnerId
+    job.computer?.id !== runnerId ||
+    // Taken off since it was sent: the yes has to stand as the job is handed over.
+    CiComputersSql.selectComputer(sql, runnerId) === undefined
   )
     throw new HttpError({
       status: 403,
@@ -668,6 +665,17 @@ async function takeOnComputer(
       type: "conflict",
       message: why + ", so this job doesn't start",
     });
+  // Asked as it's handed over, not only as it was queued: a job runs as the computer's person, so it's
+  // set going only by someone who can push here still (an outsider's comment or issue, or a pull
+  // request's `pull_request_target`, sets one going too).
+  if (!(await CiStopOps.setGoingByWriters(accessOf(context), jobId))) {
+    const refusal =
+      "Whoever set this run going can't push to this repository, so it doesn't run on somebody's own computer";
+    context.storage.transactionSync(() => {
+      fail(context, jobId, { title: "Not started", why: refusal }, now);
+    });
+    throw new HttpError({ status: 409, type: "conflict", message: refusal });
+  }
   const req = await jobFor(context, job, now);
   if (req === undefined || !CiPlansSql.heard(sql, jobId, now))
     throw new HttpError({

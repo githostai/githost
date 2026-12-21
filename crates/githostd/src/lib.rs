@@ -33,5 +33,6 @@ pub mod tunnel_grpc;
 pub mod tunnel_sshd;
 pub mod util;
 pub mod walls;
-pub mod workflows;
 pub mod web_door;
+#[cfg_attr(windows, path = "workflows_windows.rs")]
+pub mod workflows;

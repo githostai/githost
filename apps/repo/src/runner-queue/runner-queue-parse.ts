@@ -26,8 +26,6 @@ import {
   REPORT_MAX_FOLDERS,
   REPORT_MAX_SESSIONS,
   isRemoteControlUrl,
-  MAX_WORKFLOW_PATH,
-  MAX_WORKFLOW_READ,
   NO_AGENT,
   platformOf,
   reportWorkflowsOf,
@@ -48,7 +46,6 @@ import {
   type StateBody,
   type WorkflowEnqueueBody,
   type WorkflowOfferBody,
-  type WorkflowReadBody,
   type WorkflowSpec,
 } from "./runner-queue.ts";
 
@@ -352,42 +349,7 @@ function parseRepoId(v: string): number {
 function parseWorkflowOffer(body: Json): WorkflowOfferBody {
   if (!isText(body.fullName) || !isRepositoryName(body.fullName))
     return contract("fullName must be the repository's owner/name");
-  if (typeof body.forks !== "boolean")
-    return contract("forks must be true or false");
-  return { fullName: body.fullName, forks: body.forks };
-}
-
-/**
- * A folder a workflow job may also read: absolute or under the home folder (`~/…`), with no `..` and
- * no NUL; its trailing slash dropped. githostd resolves `~` and checks again as it runs the job.
- */
-function workflowPathOf(v: unknown): string {
-  if (
-    typeof v !== "string" ||
-    v.length > MAX_WORKFLOW_PATH ||
-    v.includes("\0") ||
-    !(v.startsWith("/") || v.startsWith("~/")) ||
-    v.split("/").some((p) => p === "..")
-  )
-    return contract(
-      "each path must be absolute or start with ~/, without .., at most " +
-        String(MAX_WORKFLOW_PATH) +
-        " characters",
-    );
-  const trimmed = v.length > 1 ? v.replace(/\/+$/, "") : v;
-  return trimmed === "~" || trimmed === ""
-    ? contract("a path must name a folder inside ~ or /")
-    : trimmed;
-}
-
-/** `PUT /workflows/read`: at most MAX_WORKFLOW_READ paths, each said once. */
-function parseWorkflowRead(body: Json): WorkflowReadBody {
-  const paths = body.paths;
-  if (!Array.isArray(paths) || paths.length > MAX_WORKFLOW_READ)
-    return contract(
-      "paths must be a list of at most " + String(MAX_WORKFLOW_READ),
-    );
-  return { paths: [...new Set(paths.map(workflowPathOf))] };
+  return { fullName: body.fullName };
 }
 
 function parseEnqueue(body: Json): EnqueueBody {
@@ -681,9 +643,7 @@ export {
   parseRepoId,
   parseWorkflowEnqueue,
   parseWorkflowOffer,
-  parseWorkflowRead,
   workflowJobSpec,
-  workflowPathOf,
   parseRan,
   keptOf,
   parseCapacity,

@@ -40,7 +40,6 @@ const runnerVal: RunnerQueue.Val = {
   os: null,
   arch: null,
   workflowsRefused: null,
-  workflowsSandbox: null,
 };
 
 const agent: RunnerQueue.JobAgent = {

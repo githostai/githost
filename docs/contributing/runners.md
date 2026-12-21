@@ -66,11 +66,18 @@ On the computer's side, only an answered ping proves a connection: writes into a
 A computer also takes the `self-hosted` workflow jobs of the repositories its person offered it to
 ([#463](https://githost.ai/githost/githost/issues/463); [How a workflow runs](ci-runner.md#a-job-on-a-persons-computer)).
 A `workflow` job in its queue carries only the job's id. githostd takes the job itself on its own credential,
-answers the queue at once, and runs it on a thread with `githost-job-runner`'s `one::run`, in that runner's
-sandbox, never unisolated. The job's folder is under githostd's home and is deleted when the job ends. The
-sandbox denies the person's home folder and githostd's own, except the folders the person listed. A workflow
-job is work in flight, so an upgrade waits for it. A workflow job never waits in line on a computer that's
-offline: when the computer is lost, its workflow jobs are dropped, and githost's pump sends them elsewhere.
+answers the queue at once, and runs it on a thread with `githost-job-runner`'s `one::run` (`workflows.rs`).
+The job's folder is under githostd's home and is deleted when the job ends. Going on as a newer version waits
+for a workflow job, which nothing could adopt. Stopping githostd cancels its jobs before its socket closes. A
+workflow job never waits in line on a computer that's offline: when the computer is lost, its workflow jobs are
+dropped, and githost's pump sends them elsewhere. Windows takes none (`workflows_windows.rs`): the job runner
+is Unix's.
+
+**A job runs as the person, with nothing walling it off.** A wall around githostd's folder and the agents'
+would look like protection and not be it: a job can write to the person's home folder, where builds keep their
+caches, and what it leaves there the person or an agent may run later. Closing the home folder would break the
+builds people offer a computer for. So the offer says what's true, and what protects the person is whose jobs
+come ([How a workflow runs](ci-runner.md#a-job-on-a-persons-computer)).
 
 ## Keeping agents on one computer apart
 

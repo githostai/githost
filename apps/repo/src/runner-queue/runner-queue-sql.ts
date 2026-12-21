@@ -52,7 +52,6 @@ type RunnerRow = {
   readonly os: RunnerQueue.WorkflowOs | null;
   readonly arch: RunnerQueue.WorkflowArch | null;
   readonly workflowsRefused: string | null;
-  readonly workflowsSandbox: string | null;
 };
 
 const COLUMNS =
@@ -61,7 +60,7 @@ const COLUMNS =
   "created_at AS createdAt, revoked_at AS revokedAt, seen_at AS seenAt, asked_at AS askedAt, disk_free AS diskFree, budgets, size, image, left_at AS leftAt, left_how AS leftHow, " +
   "machine_state AS machineState, machine_idle_minutes AS machineIdleMinutes, conditions, " +
   "runner_version AS runnerVersion, runner_installed_version AS runnerInstalledVersion, claude_code_version AS claudeCodeVersion, " +
-  "os, arch, workflows_refused AS workflowsRefused, workflows_sandbox AS workflowsSandbox";
+  "os, arch, workflows_refused AS workflowsRefused";
 
 const valOf = (row: RunnerRow | undefined): RunnerQueue.Val | undefined =>
   row === undefined
@@ -187,7 +186,7 @@ function seen(
     .exec<RunnerRow>(
       "UPDATE runner SET seen_at = ?, disk_free = ?, budgets = ?, conditions = ?, " +
         "runner_version = ?, runner_installed_version = ?, claude_code_version = ?, " +
-        "os = ?, arch = ?, workflows_refused = ?, workflows_sandbox = ? WHERE k = 1 RETURNING " +
+        "os = ?, arch = ?, workflows_refused = ? WHERE k = 1 RETURNING " +
         COLUMNS,
       now,
       said.diskFree,
@@ -199,7 +198,6 @@ function seen(
       platform?.os ?? null,
       platform?.arch ?? null,
       workflows?.refused ?? null,
-      workflows?.sandbox ?? null,
     )
     .toArray();
   return valOf(rows[0]);

@@ -27,6 +27,8 @@ import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
 const AGENT = 2 ** 40 + 7;
+/** Someone who pushes here, with the role each test gives them. */
+const PUSHER = 77;
 
 /** `fn` on the repository's own rows, inside its object. */
 const inRepo = <T>(w: World, fn: (context: Repo.Context) => T): Promise<T> =>
@@ -41,7 +43,6 @@ const offer: Ci.ComputerOffer = {
   name: "studio",
   os: "macos",
   arch: "arm64",
-  forks: false,
 };
 
 /** An agent of OWNER's, which administers the repository through the Tenant's answer. */
@@ -129,9 +130,9 @@ const offered = async (w: World, runnerId = "rstudio", o = offer) => {
 };
 
 /** A push's run with one `self-hosted` job asking for a Mac: its id once the pump has had it. */
-async function selfHosted(w: World): Promise<number> {
+async function selfHosted(w: World, by?: Repo.Actor): Promise<number> {
   w.files = [workflow({ jobs: { build: { computer: { os: "macos" } } } })];
-  await pushed(w, "refs/heads/main", ZERO, A);
+  await pushed(w, "refs/heads/main", ZERO, A, by);
   await drive(w);
   const id = (await jobsNow(w))["build"]?.id;
   if (id === undefined) throw new Error("a build job");
@@ -160,9 +161,9 @@ describe("a computer offered to a repository", () => {
     expect(byToken.status).toBe(403);
     await offered(w);
     const list = await call(w, "GET", "/ci/computers", await personSeal());
-    expect(
-      (await list.json<Ci.Computer[]>()).map((c) => [c.runnerId, c.forks]),
-    ).toEqual([["rstudio", false]]);
+    expect((await list.json<Ci.Computer[]>()).map((c) => c.runnerId)).toEqual([
+      "rstudio",
+    ]);
     const off = await call(
       w,
       "DELETE",
@@ -174,7 +175,7 @@ describe("a computer offered to a repository", () => {
     expect(await after.json()).toEqual([]);
   });
 
-  it("matches by system and processor, and takes forks' runs only where its offer says so", async () => {
+  it("matches by system and processor", async () => {
     const w = await world();
     await offered(w, "rmac");
     await offered(w, "rlinux", {
@@ -182,22 +183,14 @@ describe("a computer offered to a repository", () => {
       name: "box",
       os: "linux",
       arch: "x64",
-      forks: true,
     });
-    const ids = (
-      asks: Parameters<typeof CiComputersSql.selectMatching>[1],
-      trusted: boolean,
-    ) =>
+    const ids = (asks: Parameters<typeof CiComputersSql.selectMatching>[1]) =>
       inRepo(w, (ctx) =>
-        CiComputersSql.selectMatching(ctx.sql, asks, trusted).map(
-          (c) => c.runnerId,
-        ),
+        CiComputersSql.selectMatching(ctx.sql, asks).map((c) => c.runnerId),
       );
-    expect(await ids({ os: "macos" }, true)).toEqual(["rmac"]);
-    expect(await ids({ arch: "x64" }, true)).toEqual(["rlinux"]);
-    expect((await ids({}, true)).sort()).toEqual(["rlinux", "rmac"]);
-    expect(await ids({}, false)).toEqual(["rlinux"]);
-    expect(await ids({ os: "macos" }, false)).toEqual([]);
+    expect(await ids({ os: "macos" })).toEqual(["rmac"]);
+    expect(await ids({ arch: "x64" })).toEqual(["rlinux"]);
+    expect((await ids({})).sort()).toEqual(["rlinux", "rmac"]);
   });
 });
 
@@ -280,6 +273,55 @@ describe("a self-hosted job", () => {
       { status: "in_progress" },
     );
     expect(res.status).toBe(403);
+  });
+
+  it("isn't handed over once whoever set it going can't push any more", async () => {
+    const w = await world();
+    await offered(w);
+    w.roles.set(PUSHER, "write");
+    const jobId = await selfHosted(w, { accountId: PUSHER, ownerId: null });
+    w.roles.set(PUSHER, "read");
+    const refused = await call(
+      w,
+      "POST",
+      "/ci/computer-jobs/" + String(jobId) + "/take",
+      await runnerSeal("rstudio"),
+    );
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain("can't push to this repository");
+    // It ended there, rather than being sent again.
+    expect((await jobsNow(w))["build"]?.status).toBe("completed");
+  });
+
+  it("isn't handed to a computer taken off since it was sent", async () => {
+    const w = await world();
+    await offered(w);
+    const jobId = await selfHosted(w);
+    await call(w, "DELETE", "/ci/computers/rstudio", await personSeal());
+    const res = await call(
+      w,
+      "POST",
+      "/ci/computer-jobs/" + String(jobId) + "/take",
+      await runnerSeal("rstudio"),
+    );
+    expect(res.status).toBe(403);
+    expect((await jobsNow(w))["build"]?.status).not.toBe("completed");
+  });
+
+  it("ends when its computer is taken off the repository", async () => {
+    const w = await world();
+    await offered(w);
+    const jobId = await selfHosted(w);
+    const taken = await call(
+      w,
+      "POST",
+      "/ci/computer-jobs/" + String(jobId) + "/take",
+      await runnerSeal("rstudio"),
+    );
+    expect(taken.status).toBe(200);
+    await call(w, "DELETE", "/ci/computers/rstudio", await personSeal());
+    const job = (await jobsNow(w))["build"];
+    expect([job?.status, job?.conclusion]).toEqual(["completed", "cancelled"]);
   });
 
   it("passes over a computer that's offline, and takes one whose queue refuses off the list", async () => {

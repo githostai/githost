@@ -410,6 +410,9 @@ function setStopped(sql: SqlStorage, jobId: number): void {
 
 // ---- the jobs in flight ----
 
+/** Most jobs of one computer's ended as it's taken off: it runs 4 at once at most (githostd workflows.rs). */
+const MAX_ON_COMPUTER = 20;
+
 /**
  * The jobs in flight, by their index. SQLite uses a partial index only where the query repeats the
  * index's own condition, so each read below starts with this and then narrows it: by `phase` alone it
@@ -465,6 +468,23 @@ function placeComputerJobs(
       now,
       now,
       limit,
+    )
+    .toArray()
+    .map((r) => r.jobId);
+}
+
+/**
+ * The jobs a computer has taken and not finished, oldest first. One only sent to it isn't its yet: it
+ * can't take it once it's off the list, and the pump sends it elsewhere.
+ */
+function selectOnComputer(sql: SqlStorage, runnerId: string): number[] {
+  return sql
+    .exec<{ readonly jobId: number }>(
+      "SELECT job_id AS jobId " +
+        IN_FLIGHT +
+        " AND phase = 'running' AND computer_id = ? ORDER BY job_id LIMIT ?",
+      runnerId,
+      MAX_ON_COMPUTER,
     )
     .toArray()
     .map((r) => r.jobId);
@@ -621,6 +641,7 @@ export {
   selectUntold,
   selectWanting,
   placeComputerJobs,
+  selectOnComputer,
   setComputer,
   setCancel,
   setCancelSent,

@@ -13,7 +13,7 @@
 //                                                                  until: asleep on a Claude limit till then (ms)
 //   POST /api/runner/ci/take {repoId, jobId} → a workflow job its queue handed this computer, whole (ci-take.ts)
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, platform?: {os, arch},
-//        workflows?: {refused: string | null, sandbox}} → {stop, unknown}
+//        workflows?: {refused: string | null}} → {stop, unknown}
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)

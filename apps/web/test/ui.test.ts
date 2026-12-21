@@ -4384,25 +4384,22 @@ void describe("server rendering", () => {
       unsaid,
       />githost-runner<\/dt>|>Claude Code<\/dt>|is still running\. It goes on/,
     );
-    // Workflows (githost#463): the laptop runs atlas's, with its read list; the rack says why it runs none,
+    // Workflows (githost#463): the laptop runs atlas's, with what that means said beside it; the rack says why it runs none,
     // and offers nothing.
     assert.match(
       one,
-      /id="rv-wf-h"[^>]*>Workflows<[\s\S]*href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<[\s\S]*not from forks/,
+      /id="rv-wf-h"[^>]*>Workflows<[\s\S]*href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<[\s\S]*Workflows in acceptance\/atlas will run on this computer as you\. Anyone who can push there can change what they run\./,
     );
-    assert.match(one, /name="paths"[^>]*>~\/\.cargo<\/textarea>/);
     assert.match(
       unsaid,
-      /can(&#39;|')t take workflow jobs\.<\/strong> bubblewrap is installed but can(&#39;|')t start here/,
+      /can(&#39;|')t take workflow jobs\.<\/strong> githost-runner runs workflow jobs on Linux and macOS\./,
     );
-    assert.doesNotMatch(unsaid, /name="offer"|name="paths"/);
-    // An offer is said in words before the yes, forks' sentence included when they're asked for.
-    const offering = await get(
-      "/settings/runners/r1?offer=acceptance/atlas&forks=1",
-    );
+    assert.doesNotMatch(unsaid, /name="offer"/);
+    // An offer is said in words before the yes.
+    const offering = await get("/settings/runners/r1?offer=acceptance/atlas");
     assert.match(
       offering,
-      /Workflows in acceptance\/atlas will run on this computer\. They can change files outside your home folder and reach any host on the network\. acceptance\/atlas(&#39;|')s secrets come to this computer while a job runs\. Your saved keys don(&#39;|')t\. Anyone who opens a pull request from a fork/,
+      /id="offer"[\s\S]*Workflows in acceptance\/atlas will run on this computer as you\. Anyone who can push there can change what they run\./,
     );
     assert.match(offering, /name="action" value="workflows-offer"/);
     // An agent holds no runners, and signed in by its session it can't manage its tokens: each page

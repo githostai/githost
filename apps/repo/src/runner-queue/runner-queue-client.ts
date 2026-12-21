@@ -125,7 +125,7 @@ async function enqueueRunnerJob(
 /**
  * `POST /jobs` for a workflow job (repo's `dispatch` seal; githost#463): taken, and pushed to the computer
  * at once; or refused, with nothing queued: no socket is open (`offline`); the repository isn't on its
- * list, it's removed or a container, or it has no queue (`not-offered`); or githostd said its sandbox can't
+ * list, it's removed or a container, or it has no queue (`not-offered`); or githostd said it can't
  * run jobs, or never said (`refused`, its words). The same job asked again while it's held is taken
  * again, and pushed nothing. Throws only for a 5xx, a failed call, or a body it doesn't take (400).
  */
@@ -188,12 +188,10 @@ async function offerWorkflows(
   offer: {
     readonly repoId: number;
     readonly fullName: string;
-    readonly forks: boolean;
   },
 ): Promise<RunnerQueue.WorkflowRepo> {
   const body: RunnerQueue.WorkflowOfferBody = {
     fullName: offer.fullName,
-    forks: offer.forks,
   };
   return (
     await callRunnerQueue(
@@ -218,20 +216,6 @@ async function withdrawWorkflows(
     "DELETE",
     "/workflows/repos/" + seg(String(repoId)),
   );
-}
-
-/** `PUT /workflows/read` (the owner, as offering): the folders outside its own a job may also read. */
-async function setWorkflowRead(
-  access: RunnerQueue.DomainAccess,
-  ref: RunnerQueue.Ref,
-  paths: readonly string[],
-): Promise<readonly string[]> {
-  const body: RunnerQueue.WorkflowReadBody = { paths };
-  return (
-    await (
-      await callRunnerQueue(access, ref, "PUT", "/workflows/read", body)
-    ).json<RunnerQueue.WorkflowReadBody>()
-  ).paths;
 }
 
 /** `POST /jobs/take` (the runner), saying the size of the container it runs in, when it knows. */
@@ -381,7 +365,6 @@ async function machineCall(
 export {
   enqueueWorkflow,
   offerWorkflows,
-  setWorkflowRead,
   withdrawWorkflows,
   workflowsOf,
   machineCall as machine,

@@ -12,6 +12,9 @@ import { callerOf, can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import * as CiComputersSql from "./ci-computers-sql.ts";
+import * as CiJobsOps from "./ci-jobs-ops.ts";
+import * as CiPlansSql from "./ci-plans-sql.ts";
+import * as CiStopOps from "./ci-stop-ops.ts";
 
 const OS: readonly Ci.Computer["os"][] = ["linux", "macos"];
 const ARCH: readonly Ci.Computer["arch"][] = ["x64", "arm64"];
@@ -27,20 +30,18 @@ const isArch = (v: unknown): v is Ci.Computer["arch"] =>
 /** PUT /ci/computers/:runnerId's body, else 422. */
 function parseOffer(body: unknown): Ci.ComputerOffer {
   if (typeof body !== "object" || body === null)
-    throw invalid("an offer is {ownerId, name, os, arch, forks}");
+    throw invalid("an offer is {ownerId, name, os, arch}");
   const ownerId: unknown = Reflect.get(body, "ownerId");
   const name: unknown = Reflect.get(body, "name");
   const os: unknown = Reflect.get(body, "os");
   const arch: unknown = Reflect.get(body, "arch");
-  const forks: unknown = Reflect.get(body, "forks");
   if (typeof ownerId !== "number" || !Number.isSafeInteger(ownerId))
     throw invalid("ownerId is the computer's owner's account id");
   if (typeof name !== "string" || name === "" || name.length > MAX_NAME)
     throw invalid("name is the computer's name, 1 to 100 characters");
   if (!isOs(os)) throw invalid("os is linux or macos");
   if (!isArch(arch)) throw invalid("arch is x64 or arm64");
-  if (typeof forks !== "boolean") throw invalid("forks is true or false");
-  return { ownerId, name, os, arch, forks };
+  return { ownerId, name, os, arch };
 }
 
 /** A runner's id, as its queue is named: what may go in a path. Else 404. */
@@ -63,8 +64,8 @@ async function listComputers(
 }
 
 /**
- * PUT /ci/computers/:runnerId: offer a computer for this repository's workflow jobs, or change whether
- * forks' runs reach it. An admin of the repository, as a person on their own full credential; 403
+ * PUT /ci/computers/:runnerId: offer a computer for this repository's workflow jobs, or again as
+ * it is now. An admin of the repository, as a person on their own full credential; 403
  * otherwise. In the audit log here and at the computer's owner.
  */
 async function offerComputer(
@@ -111,13 +112,13 @@ async function offerComputer(
             " computers offered to it; take one off first",
         });
       CiComputersSql.putComputer(sql, computer);
-      if (before?.forks !== computer.forks)
+      if (before === undefined)
         AuditSql.entry(sql, {
           what: "computer-workflows",
           who: { kind: "workflows", id: "r" + String(entity.repoId) },
           on: { kind: "computer", id: runnerId },
-          before: before === undefined ? null : { forks: before.forks },
-          after: { forks: computer.forks },
+          before: null,
+          after: { name: computer.name },
         });
       return computer;
     },
@@ -126,7 +127,8 @@ async function offerComputer(
 
 /**
  * DELETE /ci/computers/:runnerId: take a computer off. Any admin of the repository, agents included,
- * since it only narrows. 204 whether or not it was offered.
+ * since it only narrows. 204 whether or not it was offered. The jobs it holds end, cancelled: their
+ * runner hears so at its next report, within 30 seconds, and stops them.
  */
 async function withdrawComputer(
   access: Repo.ContextAccess,
@@ -149,11 +151,40 @@ async function withdrawComputer(
         what: "computer-workflows",
         who: { kind: "workflows", id: "r" + String(entity.repoId) },
         on: { kind: "computer", id: runnerId },
-        before: { forks: before.forks },
+        before: { name: before.name },
         after: null,
       });
+      endJobsOn(access, before, now);
     },
   );
+}
+
+/** Every job a computer taken off here still holds ends, in the caller's transaction. */
+function endJobsOn(
+  access: Repo.ContextAccess,
+  computer: Ci.Computer,
+  now: number,
+): void {
+  for (const jobId of CiPlansSql.selectOnComputer(
+    access.context.sql,
+    computer.runnerId,
+  )) {
+    const found = CiStopOps.liveJob(access.context, jobId);
+    if (found !== undefined)
+      CiJobsOps.failJob(
+        access,
+        found.check,
+        found.run,
+        {
+          title: "Stopped",
+          why:
+            computer.name +
+            " was taken off this repository's workflows, so this job was cancelled",
+          cancelled: true,
+        },
+        now,
+      );
+  }
 }
 
 /**
@@ -181,7 +212,7 @@ function computerGone(
         what: "computer-workflows",
         who: { kind: "workflows", id: "r" + String(entity.repoId) },
         on: { kind: "computer", id: runnerId },
-        before: { forks: before.forks },
+        before: { name: before.name },
         after: null,
       });
     },

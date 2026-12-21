@@ -65,17 +65,10 @@ export interface RunnerPage extends Runner {
 /** The repositories one computer takes workflow jobs for, at most (the queue's MAX_WORKFLOW_REPOS). */
 export const MAX_WORKFLOW_REPOS = RunnerQueueClient.MAX_WORKFLOW_REPOS;
 
-/**
- * What an offer gives, before the yes, in product-head's words (githost#463): said on the form, and
- * again with forks when they're turned on.
- */
+/** What an offer gives, said before the yes and beside each repository for as long as it's offered (githost#463). */
 export function offerWords(repo: string): string {
-  return `Workflows in ${repo} will run on this computer. They can change files outside your home folder and reach any host on the network. ${repo}'s secrets come to this computer while a job runs. Your saved keys don't.`;
+  return `Workflows in ${repo} will run on this computer as you. Anyone who can push there can change what they run.`;
 }
-
-/** What turning on pull requests from forks adds to an offer. */
-export const FORKS_WORDS =
-  "Anyone who opens a pull request from a fork can then run code here, once someone who can write to the repository approves the run.";
 
 /** One repository's work left on a computer: whose, and the repository's name or folder. */
 export interface Unsaved {
@@ -383,18 +376,9 @@ function repoNameOf(v: string): { owner: string; name: string } | null {
   return m === null ? null : { owner: m[1]!, name: m[2]! };
 }
 
-/** The folders a workflow job may also read, from the form's box: one a line, blank lines let go. */
-function readPathsOf(v: string): string[] {
-  return v
-    .split(/\r?\n/)
-    .map((p) => p.trim())
-    .filter((p) => p !== "");
-}
-
 /**
  * The computer's Workflows section's writes (githost#463): offer a repository (`workflows-offer`,
- * `repo` as owner/name and `forks`), turn forks on or off (`workflows-forks`), take a repository off
- * (`workflows-withdraw`), or set what jobs may also read (`workflows-read`). An offer is written to the
+ * `repo` as owner/name), or take a repository off (`workflows-withdraw`). An offer is written to the
  * repository's list first and the computer's queue second, and taking off the other way round, so a
  * change half done leaves the computer refusing. The repository decides whether this person may offer
  * it (an admin, as a person on a full credential), the queue whether they may offer the computer.
@@ -407,23 +391,6 @@ async function workflowsPost(
   form: FormData,
 ): Promise<{ done: string } | { failed: string }> {
   const ref = { runnerId: id };
-  if (action === "workflows-read") {
-    const paths = readPathsOf(field(form, "paths"));
-    const set = await s.withSeal(async (on) => {
-      s.budget.spend("runner queue workflow read");
-      return RunnerQueueClient.setWorkflowRead(
-        await queueAccess(s, on),
-        ref,
-        paths,
-      );
-    });
-    return {
-      done:
-        set.length === 0
-          ? "Jobs on this computer read nothing outside their own folder but what any program may."
-          : `Jobs on this computer may also read ${set.join(", ")}.`,
-    };
-  }
   if (action === "workflows-withdraw") {
     const repoId = Number(field(form, "repoId"));
     if (!Number.isSafeInteger(repoId) || repoId <= 0)
@@ -442,10 +409,10 @@ async function workflowsPost(
       CiComputersClient.withdraw(a, { repoId }, id),
     );
     return {
-      done: `Workflows in ${shown} won't run on this computer any more.`,
+      done: `Workflows in ${shown} no longer run on this computer.`,
     };
   }
-  // An offer, or its forks changed: what the computer is comes from its own queue, never the form.
+  // An offer: what the computer is comes from its own queue, never the form.
   const workflows = await s.withSeal(async (on) => {
     s.budget.spend("runner queue workflows");
     return RunnerQueueClient.workflowsOf(await queueAccess(s, on), ref);
@@ -459,31 +426,16 @@ async function workflowsPost(
       failed:
         "This computer hasn't said what system it runs yet. Start githost-runner on it, and try again once it's online.",
     };
-  const forks = field(form, "forks") === "1";
-  let repoId: number;
-  let fullName: string;
-  if (action === "workflows-forks") {
-    repoId = Number(field(form, "repoId"));
-    const listed = workflows.repos.find((r) => r.repoId === repoId);
-    if (listed === undefined)
-      return { failed: "That isn't a repository on the list." };
-    fullName = listed.fullName;
-  } else {
-    const asked = repoNameOf(field(form, "repo"));
-    if (asked === null) return { failed: "Name a repository as owner/name." };
-    s.budget.spend("directory repo by name");
-    const found = await repoByName(
-      await s.directory(),
-      asked.owner,
-      asked.name,
-    );
-    if (found === undefined)
-      return {
-        failed: `There's no repository called ${asked.owner}/${asked.name} that you can see.`,
-      };
-    repoId = found.id;
-    fullName = `${found.owner}/${found.name}`;
-  }
+  const asked = repoNameOf(field(form, "repo"));
+  if (asked === null) return { failed: "Name a repository as owner/name." };
+  s.budget.spend("directory repo by name");
+  const found = await repoByName(await s.directory(), asked.owner, asked.name);
+  if (found === undefined)
+    return {
+      failed: `There's no repository called ${asked.owner}/${asked.name} that you can see.`,
+    };
+  const repoId = found.id;
+  const fullName = `${found.owner}/${found.name}`;
   const { os, arch } = workflows;
   await onRepo(s, "repo ci computers offer", (a) =>
     CiComputersClient.offer(
@@ -495,7 +447,6 @@ async function workflowsPost(
         name: workflows.name,
         os,
         arch,
-        forks,
       },
     ),
   );
@@ -504,16 +455,10 @@ async function workflowsPost(
     return RunnerQueueClient.offerWorkflows(await queueAccess(s, on), ref, {
       repoId,
       fullName,
-      forks,
     });
   });
   return {
-    done:
-      action === "workflows-forks"
-        ? forks
-          ? `Pull requests from forks of ${fullName} can run here too, once someone who can write approves the run.`
-          : `Pull requests from forks of ${fullName} won't run here.`
-        : `Workflows in ${fullName} that ask for self-hosted run on this computer.`,
+    done: `Workflows in ${fullName} that ask for self-hosted run on this computer.`,
   };
 }
 

@@ -335,22 +335,12 @@ type HandMode =
  * A job as its runner is handed it, first or again: what was asked, with what's decided only now, its
  * machine's idle timeout (idle-timeout.ts).
  */
-function handed(
-  context: Ctx.Context,
-  j: JobsSql.JobRow,
-  until: number,
-): RunnerQueue.Job {
-  const { workflow, ...spec } = JobsSql.stored(j).spec;
+function handed(j: JobsSql.JobRow, until: number): RunnerQueue.Job {
+  const spec = JobsSql.stored(j).spec;
   const idle = idleTimeoutOf(spec);
   return {
     ...spec,
     ...(idle === undefined ? {} : { idle_timeout_minutes: idle }),
-    // A workflow job's folders to read are the computer's list as it's handed, not as it was asked.
-    ...(workflow === undefined
-      ? {}
-      : {
-          workflow: { ...workflow, read: WorkflowsSql.selectRead(context.sql) },
-        }),
     id: j.id,
     lease_until: until,
   };
@@ -403,7 +393,7 @@ function hand(
     SessionsSql.selectSession(sql, leased.session)?.state === "asleep"
   )
     SessionsOps.moveSession(context, leased.session, "running", now);
-  return handed(context, leased, until);
+  return handed(leased, until);
 }
 
 /**
@@ -454,7 +444,7 @@ function push(
   if (context.entity.revokedAt !== null) return [];
   const jobs: RunnerQueue.Job[] = again
     ? JobsSql.renewHeld(context.sql, now, now + JobsSql.SILENT_MS).map((j) =>
-        handed(context, j, j.leaseUntil ?? now),
+        handed(j, j.leaseUntil ?? now),
       )
     : [];
   // Counted once, not for each job handed: it reads every session running. Each job that needs room
@@ -524,10 +514,7 @@ const WORKFLOW_HOLD_MS = 6 * 3_600_000 + JobsSql.SILENT_MS;
 
 /** Why a computer takes no workflow jobs, as it last said; WORKFLOWS_UNSAID when it never said. */
 function workflowsRefused(r: RunnerQueue.Val): string | null {
-  return (
-    r.workflowsRefused ??
-    (r.workflowsSandbox === null ? WORKFLOWS_UNSAID : null)
-  );
+  return r.workflowsRefused ?? (r.os === null ? WORKFLOWS_UNSAID : null);
 }
 
 /**
@@ -538,7 +525,7 @@ function workflowsRefused(r: RunnerQueue.Val): string | null {
  * held is the one, handed nothing new (`job` undefined). Each refusal queues nothing:
  * - 403 `workflows-not-offered`: the repository isn't on its list, or it's removed, or a container;
  * - 409 `runner-offline`: no socket is open;
- * - 403 `workflows-refused`: githostd said its sandbox can't run jobs (its words), or never said.
+ * - 403 `workflows-refused`: githostd said it can't run jobs (its words), or never said.
  */
 function enqueueWorkflow(
   context: Ctx.Context,
@@ -584,7 +571,7 @@ function enqueueWorkflow(
   const until = now + WORKFLOW_HOLD_MS;
   return {
     jobId: id,
-    job: handed(context, JobsSql.lease(sql, inserted.seq, until), until),
+    job: handed(JobsSql.lease(sql, inserted.seq, until), until),
   };
 }
 

@@ -263,7 +263,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
                   <div class="set-row">
                     <div class="set-row-main">
                       <p class="set-row-h">{c.name}</p>
-                      <p class="set-row-d">{OS[c.os] ?? c.os} on {ARCH[c.arch] ?? c.arch} · {c.forks ? "pull requests from forks too, once approved" : "not for pull requests from forks"} · offered <Time at={c.offeredAt} /></p>
+                      <p class="set-row-d">{OS[c.os] ?? c.os} on {ARCH[c.arch] ?? c.arch} · offered <Time at={c.offeredAt} /></p>
                     </div>
                     {q.get("confirm") !== `computer-${c.runnerId}` && (
                       <div class="set-row-side"><Button size="sm" href={`${withQ({ confirm: `computer-${c.runnerId}` })}#take-off`} aria-label={`Take ${c.name} off`}>Remove…</Button></div>
@@ -271,7 +271,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
                   </div>
                   {q.get("confirm") === `computer-${c.runnerId}` && (
                     <Confirm id="take-off" neutral title={`Take ${c.name} off?`} action={back} value="computer-withdraw" confirm={`Take ${c.name} off`} cancel={`${back}#computers`}>
-                      This repository's jobs won't go to {c.name} from now on. A job already running there finishes. Only its person can offer it again.
+                      This repository's jobs won't go to {c.name} from now on, and one running there is cancelled. Only its person can offer it again.
                       <Fragment slot="fields"><input type="hidden" name="runner" value={c.runnerId} /><input type="hidden" name="computer" value={c.name} /></Fragment>
                     </Confirm>
                   )}

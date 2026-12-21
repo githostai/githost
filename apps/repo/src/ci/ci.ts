@@ -871,7 +871,7 @@ export interface CachePolicy {
 /**
  * A computer offered to this repository for workflow jobs (GET/PUT/DELETE /ci/computers; githost#463):
  * somebody's own, running githost-runner, offered by whoever both holds it and administers the
- * repository. `forks`: runs of pull requests from forks may reach it too.
+ * repository.
  */
 export interface Computer {
   readonly runnerId: string;
@@ -879,7 +879,6 @@ export interface Computer {
   readonly name: string;
   readonly os: "linux" | "macos";
   readonly arch: "x64" | "arm64";
-  readonly forks: boolean;
   readonly offeredBy: Repo.AccountId;
   readonly offeredAt: Repo.Millis;
 }

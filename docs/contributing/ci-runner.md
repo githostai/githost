@@ -49,6 +49,13 @@ and result read the same.
   administers the repository offers, as a person on their full credential (`ci-computers-ops.ts`), because the
   computer runs what the repository's writers write, and the repository's secrets go to whoever holds the
   computer.
+- **Only work set going by someone who can push reaches it,** because a job runs there as the computer's
+  person. The pump sends no untrusted run (a fork's, or one that needed approval). `takeOnComputer` asks again
+  as the job is handed over: that the offer still stands, and that whoever caused the run, and whoever ran it
+  again, can push now (`setGoingByWriters`). That covers what a fork check doesn't, such as an outsider's
+  comment, or their pull request's `pull_request_target`.
+- **Taking a computer off ends the jobs it has taken here** (`endJobsOn`). Their runner hears so at its next
+  report. One only sent to it goes to another computer.
 - **A computer whose queue refuses is taken off the repository's list** (`computerGone`). That's how a
   removed or revoked computer leaves every repository without a call to each.
 - **No places, no minutes, no saved keys.** The places are githost's Containers. A key's stand-in is

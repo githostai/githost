@@ -5712,18 +5712,17 @@ export class RunnerQueueDomain {
     // Its person stops every session on it (githost#245): the rack's two.
     if (own !== null && key === "POST /sessions/stop")
       return json({ stopped: this.name === "rr2" ? 2 : 1 });
-    // What it does with workflow jobs (githost#463): the laptop takes them for atlas; the rack's sandbox
-    // can't start, so it takes none.
+    // What it does with workflow jobs (githost#463): the laptop takes them for atlas; the rack is
+    // Windows, so it takes none.
     if (own !== null && key === "GET /workflows")
       return json({
         name: this.name === "rr2" ? "rack" : "laptop",
-        os: this.name === "rr2" ? "linux" : "macos",
-        arch: this.name === "rr2" ? "x64" : "arm64",
+        os: this.name === "rr2" ? null : "macos",
+        arch: this.name === "rr2" ? null : "arm64",
         refused:
           this.name === "rr2"
-            ? "bubblewrap is installed but can't start here: Ubuntu restricts user namespaces"
+            ? "githost-runner runs workflow jobs on Linux and macOS. On Windows, run it in WSL for them"
             : null,
-        sandbox: this.name === "rr2" ? "bwrap" : "sandbox-exec",
         repos:
           this.name === "rr2"
             ? []
@@ -5731,12 +5730,10 @@ export class RunnerQueueDomain {
                 {
                   repoId: 7,
                   fullName: "acceptance/atlas",
-                  forks: false,
                   offeredBy: 101,
                   offeredAt: now - 3 * H,
                 },
               ],
-        read: this.name === "rr2" ? [] : ["~/.cargo"],
       });
     if (own !== null && url.pathname.startsWith("/workflows/")) {
       if (request.method === "DELETE")

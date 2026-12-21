@@ -2,9 +2,13 @@
 // is asked (can.ts cutOffAgent) before the job starts, and each time its runner reports, which a
 // running job does every 30 seconds. So a job ends within one report of the stop, and the pump stops
 // its container at once: it isn't given the minutes a person's cancel gives its `always()` steps.
-import { cutOffAgent } from "../repo/can.ts";
+import { HttpError } from "@githost/lib/http-error";
+import * as ActsSql from "../acts/acts-sql.ts";
+import type * as Acts from "../acts/acts.ts";
+import { canStill, cutOffAgent } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
+import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import { messageOf } from "./ci-retry.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
@@ -57,6 +61,46 @@ async function cutOff(
 }
 
 /**
+ * Whether `author`, as an act recorded earlier has them (a fork pull's author, whoever set a run going),
+ * may write this repository's contents now (can.ts canStill), its agent chain capping it as a seal's would: a refusal is a no.
+ */
+async function writesHere(
+  access: Repo.ContextAccess,
+  author: Acts.Def,
+): Promise<boolean> {
+  try {
+    await canStill(access, author, "contents:write");
+    return true;
+  } catch (e) {
+    if (e instanceof HttpError && e.status < 500) return false;
+    throw e;
+  }
+}
+
+/**
+ * Whether everyone who set job `jobId`'s run going can push here now: who caused it, and who ran it
+ * again, since a re-run would otherwise vouch for an outsider's (≤ 2). Throws when that can't be learned.
+ */
+async function setGoingByWriters(
+  access: Repo.ContextAccess,
+  jobId: number,
+): Promise<boolean> {
+  const { sql } = access.context;
+  const run = liveJob(access.context, jobId)?.run;
+  if (run === undefined) return false;
+  const first = CiDispatchSql.selectActOf(sql, run.runId, 1);
+  const last =
+    run.attempt === 1
+      ? first
+      : CiDispatchSql.selectActOf(sql, run.runId, run.attempt);
+  if (first === undefined || last === undefined) return false;
+  return (
+    (await writesHere(access, ActsSql.select(sql, first))) &&
+    (last === first || (await writesHere(access, ActsSql.select(sql, last))))
+  );
+}
+
+/**
  * A running job just reported: whether it ended here, because its agent was stopped (≤ 1). While the
  * agent's home can't say, it goes on for UNSURE_MS, then ends, so a home that's away doesn't keep a
  * stopped agent's job going.
@@ -101,4 +145,11 @@ async function endIfCutOff(
   });
 }
 
-export { UNSURE_MS, cutOff, endIfCutOff, liveJob };
+export {
+  UNSURE_MS,
+  cutOff,
+  endIfCutOff,
+  liveJob,
+  setGoingByWriters,
+  writesHere,
+};

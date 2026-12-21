@@ -18,7 +18,7 @@ import type { RunnerPage } from "../../lib/account/runners";
 import { names, onIt } from "../../lib/account/removal";
 import { bytesWords } from "../../lib/sessions";
 import { versionNotices, versionRows } from "../../lib/account/runner-versions";
-import { FORKS_WORDS, MAX_WORKFLOW_REPOS, offerWords } from "../../lib/account/runners";
+import { MAX_WORKFLOW_REPOS, offerWords } from "../../lib/account/runners";
 import { repoPath } from "../../lib/format";
 
 interface Props {
@@ -26,8 +26,8 @@ interface Props {
   here: string;
   list: string;
   /**
-   * `remove`, `allowed-<id>` to take someone off the list, `workflows-<repoId>` to take a repository off
-   * its workflows, or `forks-<repoId>` to let a repository's forks run here.
+   * `remove`, `allowed-<id>` to take someone off the list, or `workflows-<repoId>` to take a
+   * repository off its workflows.
    */
   confirm: string | null;
   /** Who's reading, so their own acts read as "you". */
@@ -59,9 +59,9 @@ const wf = r.workflows;
 const OS: Record<string, string> = { linux: "Linux", macos: "macOS" };
 const ARCH: Record<string, string> = { x64: "X64", arm64: "ARM64" };
 const platform = wf.os !== null && wf.arch !== null ? `${OS[wf.os] ?? wf.os} on ${ARCH[wf.arch] ?? wf.arch}` : null;
-/** An offer asked for and not yet said yes to: `?offer=owner/name[&forks=1]`, shown in words first. */
+/** An offer asked for and not yet said yes to: `?offer=owner/name`, shown in words first. */
 const asked = Astro.url.searchParams.get("offer")?.trim() ?? "";
-const offering = asked !== "" && wf.refused === null ? { repo: asked.replace(/^@/, ""), forks: Astro.url.searchParams.get("forks") === "1" } : null;
+const offering = asked !== "" && wf.refused === null ? { repo: asked.replace(/^@/, "") } : null;
 const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
 ---
 <div class="stack-lg">
@@ -156,12 +156,11 @@ const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
       <div class="set-sheet">
         <div class="set-body stack-sm">
           <p><strong>This computer can't take workflow jobs.</strong> {wf.refused}{/[.!?]$/.test(wf.refused) ? "" : "."}</p>
-          <p class="rv-small">A job runs only inside githost-runner's sandbox, so until it can start one here, no repository's workflows can run on it.</p>
         </div>
       </div>
     ) : (
       <>
-        <p class="set-sub">Jobs that ask for <code>runs-on: self-hosted</code> run here, one at a time, for the repositories listed{platform !== null && <>, as <code>{platform}</code></>}. Each job's folder is deleted when it ends. Pull requests from forks don't reach this computer unless you say so for a repository.</p>
+        <p class="set-sub">Jobs that ask for <code>runs-on: self-hosted</code> run here, one at a time, for the repositories listed{platform !== null && <>, as <code>{platform}</code></>}. Each job's folder is deleted when it ends. A pull request from a fork never runs here.</p>
         <div class="set-sheet">
           {wf.repos.length === 0 ? (
             <p class="set-empty"><Icon name="gear" /> No repository's workflows run here. Name one below.</p>
@@ -169,36 +168,22 @@ const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
             <ul class="set-rows" aria-labelledby="rv-wf-h">
               {wf.repos.map((w) => {
                 const removing = confirm === `workflows-${w.repoId}`;
-                const forking = confirm === `forks-${w.repoId}`;
                 return (
                   <li>
                     <div class="rv-row rv-allowed">
                       <a class="rv-repo" href={repoPath(w.fullName)}>{w.fullName}</a>
-                      <span class="rv-small">{w.forks ? "pull requests from forks too" : "not from forks"} · offered <Time at={w.offeredAt} /></span>
-                      {!removing && !forking && (
+                      <span class="rv-small">offered <Time at={w.offeredAt} /></span>
+                      {!removing && (
                         <span class="rv-off">
-                          {w.forks ? (
-                            <form method="post" action={here} class="rv-inline">
-                              <input type="hidden" name="id" value={r.id} /><input type="hidden" name="repoId" value={String(w.repoId)} /><input type="hidden" name="forks" value="0" />
-                              <Button size="sm" type="submit" name="action" value="workflows-forks" aria-label={`Stop pull requests from forks of ${w.fullName} running here`}>Not from forks</Button>
-                            </form>
-                          ) : (
-                            <Button size="sm" href={`${here}?confirm=forks-${w.repoId}#forks`} aria-label={`Let pull requests from forks of ${w.fullName} run here`}>From forks too…</Button>
-                          )}
                           <Button size="sm" href={`${here}?confirm=workflows-${w.repoId}#take-off-repo`} aria-label={`Take ${w.fullName} off`}>Remove…</Button>
                         </span>
                       )}
                     </div>
-                    {forking && (
-                      <Confirm id="forks" title={`Let pull requests from forks of ${w.fullName} run here?`} action={here} value="workflows-forks" confirm="Let forks run here" cancel={`${here}#workflows`}>
-                        <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repoId" value={String(w.repoId)} /><input type="hidden" name="forks" value="1" /></Fragment>
-                        {FORKS_WORDS}
-                      </Confirm>
-                    )}
+                    <p class="rv-small rv-words">{offerWords(w.fullName)}</p>
                     {removing && (
                       <Confirm id="take-off-repo" neutral title={`Stop running ${w.fullName}'s workflows here?`} action={here} value="workflows-withdraw" confirm={`Take ${w.fullName} off`} cancel={`${here}#workflows`}>
                         <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repoId" value={String(w.repoId)} /><input type="hidden" name="repo" value={w.fullName} /></Fragment>
-                        Its jobs won't come to this computer from now on. A job already running here finishes.
+                        Its jobs won't come to this computer from now on, and one running here is cancelled.
                       </Confirm>
                     )}
                   </li>
@@ -208,8 +193,8 @@ const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
           )}
           {offering !== null ? (
             <Confirm id="offer" title={`Run ${offering.repo}'s workflows on ${r.name}?`} action={here} value="workflows-offer" confirm={`Run ${offering.repo}'s workflows here`} cancel={`${here}#workflows`}>
-              <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repo" value={offering.repo} /><input type="hidden" name="forks" value={offering.forks ? "1" : "0"} /></Fragment>
-              {offerWords(offering.repo)}{offering.forks && <> {FORKS_WORDS}</>}
+              <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repo" value={offering.repo} /></Fragment>
+              {offerWords(offering.repo)}
             </Confirm>
           ) : full ? (
             <p class="set-empty">This computer runs workflows for {MAX_WORKFLOW_REPOS} repositories, its most. Take one off to add another.</p>
@@ -219,23 +204,11 @@ const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
                 <label for="rv-wf-repo">Repository</label>
                 <input id="rv-wf-repo" name="offer" type="text" class="mono" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="owner/name" aria-describedby="rv-wf-hint" />
               </div>
-              <label class="rv-check"><input type="checkbox" name="forks" value="1" /> Pull requests from forks too</label>
               <Button type="submit">Continue…</Button>
-              <p class="hint" id="rv-wf-hint">One you administer. Next, you'll read what running its workflows here gives it before you say yes.</p>
+              <p class="hint" id="rv-wf-hint">One you administer.</p>
             </form>
           )}
         </div>
-        <form method="post" action={here} class="set-sheet rv-read">
-          <div class="set-body">
-            <input type="hidden" name="id" value={r.id} />
-            <div class="field">
-              <label for="rv-wf-read">Jobs may also read</label>
-              <textarea id="rv-wf-read" name="paths" class="mono" rows={Math.min(8, Math.max(2, wf.read.length + 1))} autocomplete="off" spellcheck="false" placeholder="~/.cargo" aria-describedby="rv-wf-read-hint">{wf.read.join("\n")}</textarea>
-              <p class="hint" id="rv-wf-read-hint">{wf.read.length === 0 ? "Nothing yet. " : ""}Home folders, yours and your agents', are closed to jobs unless they're listed here. One folder a line, starting with <code>/</code> or <code>~/</code>, 20 at most: a toolchain under your home, such as <code>~/.cargo</code> or <code>~/.rustup</code>.</p>
-            </div>
-          </div>
-          <div class="set-foot"><Button type="submit" name="action" value="workflows-read">Save</Button></div>
-        </form>
       </>
     )}
   </section>
@@ -359,10 +332,8 @@ const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
   }
   .rv-kind { font-weight: var(--fw-medium); min-width: 4.5rem; }
   .rv-size { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .rv-words { margin: 0; padding: 0 var(--space-parts) var(--space-parts); }
   .rv-failed { color: var(--fg-danger); }
   .rv-repo { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
   .rv-off { display: inline-flex; flex-wrap: wrap; gap: var(--space-pair); }
-  .rv-inline { display: contents; }
-  .rv-check { display: inline-flex; align-items: center; gap: var(--space-pair); align-self: center; }
-  .rv-read { margin-top: var(--space-parts); }
 </style>

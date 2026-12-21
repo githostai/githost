@@ -209,7 +209,7 @@ type AuditWhat =
   /** Who may use a key. */
   | "key-use"
   | "computer-use"
-  /** A computer offered to a repository's workflows, `who` the workflows, `on` the computer: whether forks' runs reach it too. */
+  /** A computer offered to a repository's workflows, `who` the workflows, `on` the computer. */
   | "computer-workflows"
   | "rule"
   /** A rule skipped: a push or merge the branch's rule would refuse, let through because whoever made it may bypass the rule. */

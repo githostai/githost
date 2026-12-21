@@ -403,13 +403,6 @@ class RunnerQueueDomain extends DurableObject<Env> {
         );
         return noContent();
       }
-      case "PUT /workflows/read": {
-        const read = Parse.parseWorkflowRead(await readObject(request));
-        const paths = storage.transactionSync(() =>
-          WorkflowsOps.setRead(context, opened, read),
-        );
-        return json({ paths });
-      }
       case "GET /machine/:op":
       case "PUT /machine/file":
       case "POST /machine/down":

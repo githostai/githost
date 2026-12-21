@@ -1112,7 +1112,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary:
-      "Offer a computer for this repository's workflow jobs, or change whether pull requests from forks reach it: {ownerId, name, os, arch, forks}, else 422. members:admin, as a person on their own full credential: an agent or a fine-grained token is 403. The computer's own queue is asked first, by its page, and decides. In the audit log here and at the computer's owner. Ci.Computer.",
+      "Offer a computer for this repository's workflow jobs: {ownerId, name, os, arch}, else 422. members:admin, as a person on their own full credential: an agent or a fine-grained token is 403. The computer's own queue is asked first, by its page, and decides. In the audit log here and at the computer's owner. Ci.Computer.",
     rows: { read: 16, written: 8 },
   },
   {
@@ -1122,7 +1122,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary:
-      "Take a computer off this repository's workflow jobs (members:admin, agents included: it only narrows). 204, whether or not it was offered. In the audit log here and at the computer's owner.",
+      "Take a computer off this repository's workflow jobs (members:admin, agents included: it only narrows). 204, whether or not it was offered. The jobs it holds here end, cancelled, 20 at most. In the audit log here and at the computer's owner.",
     rows: { read: 12, written: 8 },
   },
   {
@@ -1130,9 +1130,9 @@ const CI_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/ci/computer-jobs/:jobId(\\d+)/take",
     accepts: [runner],
-    subrequests: 4,
+    subrequests: 6,
     summary:
-      "A person's computer takes a workflow job sent to it (its runner claims, passed on by api's POST /api/runner/ci/take): the job, whole, as crates/runner one.rs JobReq, with its secrets opened now (the repository's secrets object, 1), its GITHUB_TOKEN and its report claims made here, and the agent that set it going asked first (its home, 1). 403 for a job sent to another computer, 409 for one that's over or no longer waits to be taken.",
+      "A person's computer takes a workflow job sent to it (its runner claims, passed on by api's POST /api/runner/ci/take): the job, whole, as crates/runner one.rs JobReq, with its secrets opened now (the repository's secrets object, 1), its GITHUB_TOKEN and its report claims made here, and the agent that set it going asked first (its home, 1), then whether whoever set it going can push here now (2). 403 for a job sent to another computer, 409 for one that's over, no longer waits to be taken, or was set going by someone who can't push here.",
     rows: { read: 40, written: 4 },
   },
   {

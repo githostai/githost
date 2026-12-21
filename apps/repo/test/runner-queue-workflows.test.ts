@@ -19,7 +19,7 @@ import { testSeal } from "./seal.ts";
 const A = ACCOUNTS;
 const OBJECT = "rwf1";
 const REF = { runnerId: "wf1" };
-const REPO = { repoId: 501, fullName: "mona/app", forks: false };
+const REPO = { repoId: 501, fullName: "mona/app" };
 
 /** Ports that answer and record nothing: no test here reaches outside the queue but for an org's owners. */
 function ports(orgOwners: readonly number[] = []): Ctx.Ports {
@@ -173,9 +173,8 @@ async function report(
   });
 }
 
-const SANDBOXED: RunnerQueue.ReportWorkflows = {
+const TAKES: RunnerQueue.ReportWorkflows = {
   refused: null,
-  sandbox: "sandbox-exec",
 };
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 50));
@@ -250,14 +249,10 @@ describe("a workflow job at a computer's queue (githost#463)", () => {
     await register();
   });
 
-  it("is taken while the computer is connected and pushed down its socket at once, with its read list", async () => {
-    await report(SANDBOXED);
+  it("is taken while the computer is connected and pushed down its socket at once", async () => {
+    await report(TAKES);
     const owner = await as(person(A.person));
     await RunnerQueueClient.offerWorkflows(owner, REF, REPO);
-    await RunnerQueueClient.setWorkflowRead(owner, REF, [
-      "~/.cargo/",
-      "/opt/homebrew",
-    ]);
     const { frames } = await connect();
     expect(await enqueue()).toEqual({ kind: "taken" });
     await settle();
@@ -271,7 +266,6 @@ describe("a workflow job at a computer's queue (githost#463)", () => {
         repo_id: "501",
         job_id: 7,
         repo: "mona/app",
-        read: ["~/.cargo", "/opt/homebrew"],
       },
     });
     // Held for the hours a job may run, not a session's lease.
@@ -297,7 +291,7 @@ describe("a workflow job at a computer's queue (githost#463)", () => {
   });
 
   it("is offline when no socket is open, and nothing is queued", async () => {
-    await report(SANDBOXED);
+    await report(TAKES);
     await RunnerQueueClient.offerWorkflows(
       await as(person(A.person)),
       REF,
@@ -311,7 +305,7 @@ describe("a workflow job at a computer's queue (githost#463)", () => {
   });
 
   it("is not offered for a repository that isn't on the list, removed, or with no queue at all", async () => {
-    await report(SANDBOXED);
+    await report(TAKES);
     const { frames } = await connect();
     expect(await enqueue()).toEqual({ kind: "not-offered" });
     await settle();
@@ -340,7 +334,7 @@ describe("a workflow job at a computer's queue (githost#463)", () => {
     ).toEqual({ kind: "not-offered" });
   });
 
-  it("is refused, in githostd's words, when its sandbox can't run jobs, or when it never said", async () => {
+  it("is refused, in githostd's words, when it can't run jobs, or when it never said", async () => {
     const owner = await as(person(A.person));
     await RunnerQueueClient.offerWorkflows(owner, REF, REPO);
     await connect();
@@ -349,32 +343,29 @@ describe("a workflow job at a computer's queue (githost#463)", () => {
       kind: "refused",
       why: RunnerQueue.WORKFLOWS_UNSAID,
     });
-    await report({ refused: "bubblewrap isn't installed", sandbox: "bwrap" });
+    await report({ refused: "it can't here" });
     expect(await enqueue()).toEqual({
       kind: "refused",
-      why: "bubblewrap isn't installed",
+      why: "it can't here",
     });
     expect(await workflowJobs()).toEqual([]);
     expect(await RunnerQueueClient.workflowsOf(owner, REF)).toEqual({
       name: "studio",
       os: "macos",
       arch: "arm64",
-      refused: "bubblewrap isn't installed",
-      sandbox: "bwrap",
+      refused: "it can't here",
       repos: [
         expect.objectContaining({
           repoId: 501,
           fullName: "mona/app",
-          forks: false,
           offeredBy: A.person,
         }),
       ],
-      read: [],
     });
   });
 
   it("is dropped, not requeued, when its computer is lost, so a computer that comes back isn't handed it", async () => {
-    await report(SANDBOXED);
+    await report(TAKES);
     await RunnerQueueClient.offerWorkflows(
       await as(person(A.person)),
       REF,
@@ -408,7 +399,7 @@ describe("a workflow job at a computer's queue (githost#463)", () => {
   });
 
   it("is handed again to a socket that comes back within the grace, keeping its hold", async () => {
-    await report(SANDBOXED);
+    await report(TAKES);
     await RunnerQueueClient.offerWorkflows(
       await as(person(A.person)),
       REF,
@@ -428,7 +419,7 @@ describe("a workflow job at a computer's queue (githost#463)", () => {
   });
 
   it("asks for nothing else on repo's dispatch seal, and only that seal asks for one", async () => {
-    await report(SANDBOXED);
+    await report(TAKES);
     await RunnerQueueClient.offerWorkflows(
       await as(person(A.person)),
       REF,
@@ -483,11 +474,6 @@ describe("who offers a computer for workflows (githost#463)", () => {
       RunnerQueueClient.offerWorkflows(await as(person(A.stranger)), REF, REPO),
     ).rejects.toMatchObject({ status: 404 });
     await expect(
-      RunnerQueueClient.setWorkflowRead(await as(agentOf(A.person)), REF, [
-        "/opt",
-      ]),
-    ).rejects.toMatchObject({ status: 404 });
-    await expect(
       RunnerQueueClient.withdrawWorkflows(
         await as(agentOf(A.person)),
         REF,
@@ -498,11 +484,9 @@ describe("who offers a computer for workflows (githost#463)", () => {
     expect((await RunnerQueueClient.workflowsOf(owner, REF)).repos).toEqual([]);
     const offered = await RunnerQueueClient.offerWorkflows(owner, REF, {
       ...REPO,
-      forks: true,
     });
     expect(offered).toMatchObject({
       repoId: 501,
-      forks: true,
       offeredBy: A.person,
     });
   });
@@ -518,7 +502,7 @@ describe("who offers a computer for workflows (githost#463)", () => {
     ).resolves.toMatchObject({ repoId: 501 });
   });
 
-  it("takes at most 50 repositories, and read paths only absolute or under ~", async () => {
+  it("takes at most 50 repositories", async () => {
     await fresh();
     await register();
     const owner = await as(person(A.person));
@@ -526,7 +510,6 @@ describe("who offers a computer for workflows (githost#463)", () => {
       await RunnerQueueClient.offerWorkflows(owner, REF, {
         repoId: 1000 + i,
         fullName: "mona/r" + String(i),
-        forks: false,
       });
     await expect(
       RunnerQueueClient.offerWorkflows(owner, REF, REPO),
@@ -536,20 +519,7 @@ describe("who offers a computer for workflows (githost#463)", () => {
       RunnerQueueClient.offerWorkflows(owner, REF, {
         repoId: 1001,
         fullName: "mona/r1",
-        forks: true,
       }),
-    ).resolves.toMatchObject({ forks: true });
-    for (const bad of ["relative/dir", "~", "/a/../b", "~user/x"])
-      await expect(
-        RunnerQueueClient.setWorkflowRead(owner, REF, [bad]),
-      ).rejects.toMatchObject({ status: 400 });
-    await expect(
-      RunnerQueueClient.setWorkflowRead(
-        owner,
-        REF,
-        Array.from({ length: 21 }, (_, i) => "/p" + String(i)),
-      ),
-    ).rejects.toMatchObject({ status: 400 });
-    expect(await RunnerQueueClient.setWorkflowRead(owner, REF, [])).toEqual([]);
+    ).resolves.toMatchObject({ fullName: "mona/r1" });
   });
 });

@@ -8,15 +8,10 @@ import type * as Ci from "./ci.ts";
 /** The most computers one repository has offered to it: what a page lists and a pump matches over. */
 const MAX_COMPUTERS = 20;
 
-type ComputerRow = Omit<Ci.Computer, "forks"> & { readonly forks: number };
+type ComputerRow = { readonly [K in keyof Ci.Computer]: Ci.Computer[K] };
 
 const COLUMNS =
-  "runner_id AS runnerId, owner_id AS ownerId, name, os, arch, forks, offered_by AS offeredBy, offered_at AS offeredAt";
-
-const fromRow = (r: ComputerRow): Ci.Computer => ({
-  ...r,
-  forks: r.forks !== 0,
-});
+  "runner_id AS runnerId, owner_id AS ownerId, name, os, arch, offered_by AS offeredBy, offered_at AS offeredAt";
 
 /** Every computer offered here, the longest offered first. */
 function selectComputers(sql: SqlStorage): Ci.Computer[] {
@@ -27,8 +22,7 @@ function selectComputers(sql: SqlStorage): Ci.Computer[] {
         " FROM ci_computers ORDER BY offered_at, runner_id LIMIT ?",
       MAX_COMPUTERS,
     )
-    .toArray()
-    .map(fromRow);
+    .toArray();
 }
 
 function selectComputer(
@@ -41,7 +35,7 @@ function selectComputer(
       runnerId,
     )
     .toArray()[0];
-  return row === undefined ? undefined : fromRow(row);
+  return row;
 }
 
 function countComputers(sql: SqlStorage): number {
@@ -53,16 +47,15 @@ function countComputers(sql: SqlStorage): number {
 function putComputer(sql: SqlStorage, c: Ci.Computer): Ci.Computer | undefined {
   const before = selectComputer(sql, c.runnerId);
   sql.exec(
-    "INSERT INTO ci_computers (runner_id, owner_id, name, os, arch, forks, offered_by, offered_at) " +
+    "INSERT INTO ci_computers (runner_id, owner_id, name, os, arch, offered_by, offered_at) " +
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (runner_id) DO UPDATE SET owner_id = excluded.owner_id, " +
-      "name = excluded.name, os = excluded.os, arch = excluded.arch, forks = excluded.forks, " +
+      "name = excluded.name, os = excluded.os, arch = excluded.arch, " +
       "offered_by = excluded.offered_by, offered_at = excluded.offered_at",
     c.runnerId,
     c.ownerId,
     c.name,
     c.os,
     c.arch,
-    c.forks ? 1 : 0,
     c.offeredBy,
     c.offeredAt,
   );
@@ -80,32 +73,25 @@ function deleteComputer(
       runnerId,
     )
     .toArray()[0];
-  return row === undefined ? undefined : fromRow(row);
+  return row;
 }
 
 /**
  * The computers a job may go to: those whose system and processor are what it asks (any, where it
- * names none), and only those that take forks' runs when its run isn't trusted. The one sent a job
- * longest ago first, so jobs take turns.
+ * names none). The one sent a job longest ago first, so jobs take turns.
  */
-function selectMatching(
-  sql: SqlStorage,
-  asks: Plan.Computer,
-  trusted: boolean,
-): Ci.Computer[] {
+function selectMatching(sql: SqlStorage, asks: Plan.Computer): Ci.Computer[] {
   return sql
     .exec<ComputerRow>(
       "SELECT " +
         COLUMNS +
-        " FROM ci_computers WHERE (?1 IS NULL OR os = ?1) AND (?2 IS NULL OR arch = ?2) AND (?3 = 1 OR forks = 1) " +
-        "ORDER BY tried_at, offered_at, runner_id LIMIT ?4",
+        " FROM ci_computers WHERE (?1 IS NULL OR os = ?1) AND (?2 IS NULL OR arch = ?2) " +
+        "ORDER BY tried_at, offered_at, runner_id LIMIT ?3",
       asks.os ?? null,
       asks.arch ?? null,
-      trusted ? 1 : 0,
       MAX_COMPUTERS,
     )
-    .toArray()
-    .map(fromRow);
+    .toArray();
 }
 
 /** A job was sent to the computer now: the others that match go first next time. */

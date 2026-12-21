@@ -105,7 +105,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "Offer the computer for a repository's workflow jobs, or change the offer ({fullName, forks}): its owner as a person on a full credential (403 otherwise). Written after the repository's own list. 409 workflows-full past 50.",
+      "Offer the computer for a repository's workflow jobs, {fullName}: its owner as a person on a full credential (403 otherwise). Written after the repository's own list. 409 workflows-full past 50.",
     rows: { read: 10, written: 2 },
   },
   {
@@ -116,16 +116,6 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Take a repository off the computer's workflows: its owner as a person on a full credential. Written before the repository's own list. 204, idempotent.",
-    rows: { read: 10, written: 2 },
-  },
-  {
-    aspect: "workflows",
-    method: "PUT",
-    path: "/workflows/read",
-    accepts: [principal],
-    subrequests: 1,
-    summary:
-      "Set the folders outside its own a workflow job may also read ({paths}: at most 20, each absolute or ~/…): its owner as a person on a full credential.",
     rows: { read: 10, written: 2 },
   },
   {

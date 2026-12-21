@@ -21,7 +21,7 @@ async function listComputers(
 
 /**
  * `PUT /ci/computers/:runnerId` (an admin, as a person on their own full credential): offer a
- * computer, or change whether forks' runs reach it. 403 for anyone else.
+ * computer. 403 for anyone else.
  */
 async function offerComputer(
   access: CollabAccess,

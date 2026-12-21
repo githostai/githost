@@ -5,15 +5,13 @@
 -- administers the repository. The pump routes a `self-hosted` job by this list with no call out; the
 -- computer's own queue keeps its list of repositories too, and decides (a computer that refuses is
 -- taken off here). `os`, `arch`: as githostd last said when it was offered ("linux"/"macos",
--- "x64"/"arm64"). `forks`: runs of pull requests from forks may reach it too. `tried_at`: when the pump
--- last sent a job to it, so jobs take turns among the computers that match.
+-- "x64"/"arm64"). `tried_at`: when the pump last sent a job to it, so jobs take turns among the computers that match.
 CREATE TABLE ci_computers (
   runner_id TEXT PRIMARY KEY,
   owner_id INTEGER NOT NULL,
   name TEXT NOT NULL,
   os TEXT NOT NULL CHECK (os IN ('linux', 'macos')),
   arch TEXT NOT NULL CHECK (arch IN ('x64', 'arm64')),
-  forks INTEGER NOT NULL DEFAULT 0,
   offered_by INTEGER NOT NULL,
   offered_at INTEGER NOT NULL,
   tried_at INTEGER NOT NULL DEFAULT 0

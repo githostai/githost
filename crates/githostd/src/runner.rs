@@ -1732,7 +1732,7 @@ impl Runner {
             .http_status_as_error(false)
             .build()
             .into();
-        let workflows = crate::workflows::Workflows::new(&home);
+        let workflows = crate::workflows::Workflows::new(&home, cfg.container.is_some());
         Arc::new(Runner {
             home,
             cfg,
@@ -6703,14 +6703,7 @@ impl Runner {
             record(&self.home, json!({ "warning": w }));
             self.conditions.lock().unwrap().push(homeless(&w));
         }
-        self.workflows.prepare(
-            self.cfg.container.is_some(),
-            vec![self.home.clone(), self.root()],
-            self.person.clone(),
-        );
-        if self.cfg.container.is_none() {
-            self.workflows.announce(&self.api);
-        }
+        self.workflows.prepare();
         // Restored and listening: what reaches it now is answered.
         self.machine_is("Available");
         // Said before anyone starts an agent here, not only when one can't.
@@ -6753,6 +6746,7 @@ impl Runner {
                 self.cfg.capacity
             );
         }
+        self.workflows.announce(&self.api);
         let mut backoff = 1;
         let mut jobs: Vec<std::thread::JoinHandle<()>> = Vec::new();
         // The jobs this githostd has, by id: the socket hands again what's held when it connects anew.
@@ -8384,7 +8378,7 @@ mod tests {
     fn workflow_job(id: &str) -> Job {
         serde_json::from_value(json!({
             "id": id, "kind": "workflow",
-            "workflow": { "repo_id": "r1", "job_id": 7, "repo": "o/n", "read": ["~/tools"] }
+            "workflow": { "repo_id": "r1", "job_id": 7, "repo": "o/n" }
         }))
         .unwrap()
     }
@@ -8405,8 +8399,6 @@ mod tests {
             "t",
             None,
         );
-        r.workflows
-            .ready_with(githost_job_runner::exec::Sandbox::none("a test"));
         assert!(r.workflow(&workflow_job("q1")));
         let seen = seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 2, "{seen:?}");
@@ -8440,8 +8432,6 @@ mod tests {
             "t",
             None,
         );
-        r.workflows
-            .ready_with(githost_job_runner::exec::Sandbox::none("a test"));
         r.workflows.hold("r1/7");
         assert!(r.workflow(&workflow_job("q2")));
         let seen = seen.lock().unwrap().clone();
@@ -8468,8 +8458,6 @@ mod tests {
             "t",
             None,
         );
-        r.workflows
-            .ready_with(githost_job_runner::exec::Sandbox::none("a test"));
         let r2 = r.clone();
         let stopper = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(300));
@@ -8505,9 +8493,6 @@ mod tests {
             "t",
             None,
         );
-        // This test may itself run in a sandbox, where none can be nested.
-        r.workflows
-            .ready_with(githost_job_runner::exec::Sandbox::none("a test"));
         assert!(r.workflow(&workflow_job("q4")));
         let until = Instant::now() + Duration::from_secs(60);
         while r.workflows.busy() && Instant::now() < until {
@@ -8550,19 +8535,7 @@ mod tests {
     fn a_report_says_whether_this_computer_takes_workflow_jobs() {
         let home = std::env::temp_dir().join(format!("githostd-wf-said-{}", std::process::id()));
         let r = Runner::new(home.clone(), Config::default(), "t", None);
-        r.workflows
-            .ready_with(githost_job_runner::exec::Sandbox::refused(
-                "bwrap isn't installed",
-            ));
-        let w = &r.said()["workflows"];
-        assert!(
-            w["refused"]
-                .as_str()
-                .unwrap()
-                .contains("bwrap isn't installed"),
-            "{w}"
-        );
-        assert!(w["sandbox"].is_string(), "{w}");
+        assert!(r.said()["workflows"]["refused"].is_null());
         let _ = std::fs::remove_dir_all(&home);
     }
 
