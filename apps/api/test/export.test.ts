@@ -7,7 +7,7 @@ import { call } from "./http.ts";
 const ID = "00000000-0000-4000-8000-000000000002";
 
 describe("export", () => {
-  it("starts, reads a manifest, a page, objects and an object, and ends, on S(api, export), as backup.ts does", async () => {
+  it("starts, reads a manifest, a page, objects and an object, and ends, on S(api, export), as pnpm data does", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.person.token;
     const base = "/api/repos/acme/pin/export";
@@ -26,7 +26,7 @@ describe("export", () => {
       // Who its rows name only inside their JSON, by login (#197): nobody here.
       people: [],
     });
-    // Its digest, of the bytes as sent (RFC 9530), for backup.ts to hold the page to.
+    // Its digest, of the bytes as sent (RFC 9530), for pnpm data to hold the page to.
     const sum = new Uint8Array(
       await crypto.subtle.digest(
         "SHA-256",
@@ -180,7 +180,7 @@ describe("export", () => {
     expect(w.sent.filter((s) => s.to === "tenant")).toEqual([]);
   });
 
-  it("says who had access to a deleted repository to a backup alone, and tells the Tenant it's deleted", async () => {
+  it("says who had access to a deleted repository to a site administrator alone, and tells the Tenant it's deleted", async () => {
     const world = () =>
       fakeWorld({
         repos: [{ id: 777, owner_id: 1, name: "gone", deleted_at: 5 }],
@@ -204,22 +204,13 @@ describe("export", () => {
     expect(p.sent.filter((s) => s.to === "tenant")).toEqual([]);
   });
 
-  it("takes a site administrator's export on S(api, admin) acting for them, and anyone else's on their own seal; a restore on their own token is refused", async () => {
+  it("takes a site administrator's export on S(api, admin) acting for them, and anyone else's on their own seal", async () => {
     const w = fakeWorld();
     const admin = "Bearer " + w.accounts.admin.token;
     expect(
       (await call(w, "POST", "/api/repos/acme/pin/export", { auth: admin }))
         .status,
     ).toBe(201);
-    // Only the instance's own restore writes a backup in (admin/instance-restore.ts): never a token.
-    expect(
-      (
-        await call(w, "POST", "/api/repos/acme/pin/restore", {
-          auth: admin,
-          body: { manifest: {} },
-        })
-      ).status,
-    ).toBe(403);
     const sent = w.sent.filter((s) => s.to === "repo-service");
     expect(sent.map((s) => s.method + " " + s.path)).toEqual([
       "POST /export/acme/pin",

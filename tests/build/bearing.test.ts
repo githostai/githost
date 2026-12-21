@@ -58,17 +58,17 @@ void test("a test that names a file runs for it and for all it imports, however 
     "scripts/lib.ts": `import "./leaf.ts";`,
     "scripts/leaf.ts": "",
     "scripts/image.Dockerfile": "COPY scripts/entry.ts /",
-    "tests/backup/lib.test.ts": `import "../../scripts/lib.ts";`,
-    "tests/backup/image.test.ts": `const ENTRY = "scripts/entry.ts"; const FILE = "scripts/image.Dockerfile";`,
+    "tests/data/lib.test.ts": `import "../../scripts/lib.ts";`,
+    "tests/data/image.test.ts": `const ENTRY = "scripts/entry.ts"; const FILE = "scripts/image.Dockerfile";`,
   });
   const runs = (...files: string[]): string[] => bearing(named, files).run;
   // lib.ts has a nearer test, which still runs; the one that reads what entry.ts imports runs too.
   assert.deepEqual(runs("scripts/leaf.ts"), [
-    "tests/backup/image.test.ts",
-    "tests/backup/lib.test.ts",
+    "tests/data/image.test.ts",
+    "tests/data/lib.test.ts",
   ]);
   assert.deepEqual(runs("scripts/image.Dockerfile"), [
-    "tests/backup/image.test.ts",
+    "tests/data/image.test.ts",
   ]);
 });
 

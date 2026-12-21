@@ -34,10 +34,7 @@ import {
 } from "../caller/job-caller.ts";
 import { bearerOf, malformedAuthorization } from "../caller/caller.ts";
 import { chargeAddress, chargeNow, NOW_LIMIT } from "@githost/lib/shed";
-import { exportReader } from "../admin/instance-export.ts";
-import { restoreWriter } from "../admin/instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
-import { exportTokenReader } from "../admin/export-token.ts";
 import type { Bindings } from "../cloudflare.ts";
 import {
   MAX_BODY_BYTES,
@@ -119,18 +116,6 @@ interface RestCaller {
   readonly principal: Principal | undefined;
   /** The CI job whose token (GITHUB_TOKEN) `seal` is, or the mod's run: no account. */
   readonly job?: WorkClaims | undefined;
-  /**
-   * The instance's scheduled backup, on the engine's claim (admin/instance-export.ts): no seal and
-   * no principal, acting for site administrator `adminId`. Only its reads get here, and the one
-   * that serves them (export-ops.ts claimFor) looks for it first.
-   */
-  readonly instanceExport?:
-    | {
-        readonly adminId: number;
-        /** A backup token's id (program#375), whose exports are recorded; undefined for the scheduled backup. */
-        readonly token: string | undefined;
-      }
-    | undefined;
   readonly rid: string;
   readonly now: number;
 }
@@ -213,27 +198,6 @@ async function resolveCaller(
     return { seal: undefined, principal: undefined, rid, now };
   }
   if (isSeal(credential)) {
-    const reader = await exportReader(call);
-    if (reader !== undefined)
-      return {
-        seal: undefined,
-        principal: undefined,
-        instanceExport: {
-          adminId: reader.caller.principal.id,
-          token: undefined,
-        },
-        rid: reader.req.rid,
-        now: reader.req.now,
-      };
-    // A restore's request, as the administrator who started it (admin/instance-restore.ts).
-    const writer = await restoreWriter(call);
-    if (writer !== undefined)
-      return {
-        seal: writer.caller.seal,
-        principal: writer.caller.principal,
-        rid: writer.req.rid,
-        now: writer.req.now,
-      };
     return await jobCaller(call, credential, meter, { ip, rid, now });
   }
   const who = await authenticate(env, credential, { ip, rid, meter, now });
@@ -252,15 +216,7 @@ async function resolveCaller(
       who.rate,
     );
   recordCredential(request, who.caller);
-  const backup = await exportTokenReader(
-    env,
-    who.caller.principal,
-    { rid, now },
-    request,
-  );
-  // A backup's token's one write is starting and ending an export, which it's held to already.
-  if (backup === undefined)
-    refuseFineGrainedWrite(request, call.url, who.caller.principal);
+  refuseFineGrainedWrite(request, call.url, who.caller.principal);
   if (meter.conditional)
     recordLate(request, () => chargeAfter(env, who.caller.principal, rid));
   if (who.caller.rate !== null)
@@ -274,15 +230,6 @@ async function resolveCaller(
       },
       who.caller.rate,
     );
-  // A backup's token (#375): served as the scheduled backup is, for the administrator who made it.
-  if (backup !== undefined)
-    return {
-      seal: undefined,
-      principal: undefined,
-      instanceExport: { adminId: backup.id, token: backup.token },
-      rid,
-      now,
-    };
   return {
     seal: who.caller.seal,
     principal: who.caller.principal,
@@ -348,6 +295,10 @@ function refuseFineGrainedWrite(
   if (token === null || request.method === "GET" || request.method === "HEAD")
     return;
   const path = url.pathname;
+  // Making a codespace spends its person's machine time, and no Repo decides it: githost has no codespaces
+  // permission to give a token, so a repository's path is refused as /user/codespaces is.
+  if (/^\/api\/v3\/repos\/[^/]+\/[^/]+\/codespaces\/?$/.test(path))
+    throw accountWrite();
   // A deleted repository is one still, by its id: its Repo decides, as for a live one.
   if (/^\/api\/v3\/(repos|repositories|deleted-repos)\//.test(path)) return;
   if (/^\/api\/v3\/notifications(\/|$)/.test(path)) return;
@@ -382,13 +333,17 @@ function refuseFineGrainedWrite(
     refuseNarrowCreate(principal);
     return;
   }
-  throw new HttpError({
+  throw accountWrite();
+}
+
+/** What a fine-grained token gets for a write of an account's own. */
+const accountWrite = (): HttpError =>
+  new HttpError({
     status: 403,
     type: "forbidden",
     message:
       "this token can't change accounts or organizations: sign in on the web, or use a full-access token from Settings › Tokens",
   });
-}
 
 /** 403 for a fine-grained token that can't create a repository: it needs every one, and administration: write. */
 function refuseNarrowCreate(principal: Principal): void {

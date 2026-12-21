@@ -168,6 +168,7 @@ const TIER_OF: Record<string, Tier> = {
   next: "ready_for_you",
   budget: "ready_for_you",
   invitation: "ready_for_you",
+  role: "ready_for_you",
   ci_activity: "ready_for_you",
   comment: "in_it",
   author: "in_it",
@@ -367,6 +368,7 @@ const WHY: Record<string, string> = {
   next: "you're next",
   goal_closed: "a goal you set was closed",
   goal: "your goal changed",
+  role: "your role changed",
   key_ask: "an agent would like a key you may give it",
 };
 

@@ -26,8 +26,8 @@ interface AuditThrough {
     | "session"
     | "browser"
     | "connector"
-    | "instance-restore";
-  /** A token's id; a restore's (instance-restore), so what a restore wrote can be found by its run. */
+    | "keep";
+  /** A token's id; a keep's codespace (keep), so what was kept of it can be found. */
   readonly id: string | null;
   readonly session: string | null;
 }
@@ -40,7 +40,7 @@ type AuditWhy =
   | AuditedCause
   /** It stood when recording began. */
   | "already-there"
-  /** A site administrator's restore from a backup. */
+  /** A repository put back as it was at an earlier moment. */
   | "restored"
   /** Nobody who could act owned the organization, so a site administrator named an owner. */
   | "no-owner"
@@ -162,7 +162,7 @@ const THROUGH_KINDS: readonly AuditThrough["kind"][] = [
   "session",
   "browser",
   "connector",
-  "instance-restore",
+  "keep",
 ];
 const isId = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v);
@@ -283,12 +283,6 @@ type AuditWhat =
   | "goal"
   /** The model and effort chosen for an agent's next session, as they stood; null where nobody chose. */
   | "model"
-  /**
-   * An export a backup token (`instance_export`, program#375) started, at its account: which token,
-   * and the repository (its id) or the accounts (null). A read, not a change of access, written so
-   * whoever sees an export can tell which token did it and revoke that one.
-   */
-  | "export"
   /**
    * Someone in an agent's machine (program#394), `on` the agent, by them: `{op}` is `open` (arriving at its
    * files), `shell` (a shell opened), `closed` (a shell ended), `take` (a file or folder taken out), `put`
@@ -484,8 +478,8 @@ function actorOfClaims(outer: Claims | undefined): AuditActor {
       id:
         c.credential.kind === "token"
           ? c.credential.id
-          : c.credential.kind === "instance-restore"
-            ? c.credential.restore
+          : c.credential.kind === "keep"
+            ? c.credential.codespace
             : null,
       session: c.session,
     },
@@ -521,18 +515,5 @@ export type {
   AuditListed as Listed,
   AuditPage as Page,
 };
-/**
- * The origin of an entry a restore of the instance put back from its backup (repo's audit-backup-ops.ts):
- * no object's copies can have it, since theirs are a letter and a number.
- */
-const RESTORED_ORIGIN = "restored";
 
-export {
-  NOBODY,
-  RESTORED_ORIGIN,
-  actorOf,
-  actorOfClaims,
-  causeOf,
-  parseActor,
-  parseCause,
-};
+export { NOBODY, actorOf, actorOfClaims, causeOf, parseActor, parseCause };

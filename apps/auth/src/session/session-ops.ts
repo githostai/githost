@@ -1604,7 +1604,15 @@ async function startSession(
   const again = startedAgain(access, key);
   if (again !== undefined) return again;
   const budget = await BudgetSpendOps.standing(context, access.rid);
-  return await startAs(access, by, body, { budget, limit }, null, now, key);
+  return await startAs(
+    access,
+    by,
+    body,
+    { budget, limit, asked: true },
+    null,
+    now,
+    key,
+  );
 }
 
 /**
@@ -1693,6 +1701,11 @@ async function startAs(
     readonly budget: Budget.Standing;
     /** What the agent that starts it may start agents on; undefined where nothing limits it. */
     readonly limit: Session.ModelLimit | undefined;
+    /**
+     * The start is `by`'s own act just now (a start by hand, an issue they assigned), not githost
+     * starting it again in their name: only then does it bring their own codespace up (program#474).
+     */
+    readonly asked: boolean;
   },
   cause: Session.Cause | null,
   now: number,
@@ -1745,6 +1758,10 @@ async function startAs(
     // woken where it stopped, with its memory, rather than refused as busy (githost#126).
     if (live !== undefined && Session.waitsOnBudget(live))
       return await wakeHeld(access, live, by);
+    // Failed because its Claude Code kept crashing: started again where it stopped, with its memory,
+    // as its page's Start it again does (githost#240).
+    if (live !== undefined && Session.keptCrashing(live))
+      return await wakeHeld(access, live, by);
     // Asleep only for want of a Claude secret: the same, once its owner keeps one it can use. Until
     // then the pick refuses, saying which to choose (1 call).
     if (live !== undefined && Session.waitsOnKey(live)) {
@@ -1752,6 +1769,7 @@ async function startAs(
         runner: live.runner,
         renews: true,
         resumes: null,
+        asked: false,
       });
       return await wakeHeld(access, live, by);
     }
@@ -1780,6 +1798,7 @@ async function startAs(
     runner: body.runner ?? renewed?.runner ?? null,
     renews: renewed !== undefined,
     resumes: resumes?.runner ?? null,
+    asked: was.asked,
   });
   if (renewed !== undefined && runner !== renewed.runner)
     throw new HttpError({
@@ -2765,7 +2784,8 @@ async function assignStart(
     access,
     by,
     body,
-    { budget, limit },
+    // An issue a person assigned is their act; an agent's assigning is not.
+    { budget, limit, asked: m.by.kind !== "agent" },
     cause,
     now,
     undefined,
@@ -2895,7 +2915,8 @@ async function modStart(
     access,
     lander,
     body,
-    { budget, limit },
+    // A mod lands it, not the person just now.
+    { budget, limit, asked: false },
     cause,
     now,
     undefined,
@@ -3045,7 +3066,10 @@ function requireUnspent(
   });
 }
 
-/** A start on a session asleep for want of a budget or a secret it has since: its wake, and the session. */
+/**
+ * A start on a session asleep for want of a budget or a secret it has since, or Failed because its Claude
+ * Code kept crashing: its wake, and the session.
+ */
 async function wakeHeld(
   access: Account.ContextAccess,
   live: Session.Val,
@@ -3147,6 +3171,7 @@ async function pickRunner(
     readonly runner: string | null;
     readonly renews: boolean;
     readonly resumes: string | null;
+    readonly asked: boolean;
   },
 ): Promise<{
   readonly id: string;
@@ -7036,7 +7061,8 @@ async function wakeCanceled(
         fresh: false,
         resume: true,
       },
-      { budget, limit },
+      // githost wakes it in the starter's name: nobody acts now.
+      { budget, limit, asked: false },
       null,
       now,
       undefined,
@@ -7155,7 +7181,8 @@ async function goOnAfterStop(
       access,
       by,
       { runner: null, goal: null, message: null, fresh: false, resume: true },
-      { budget, limit },
+      // githost goes on in the starter's name: nobody acts now.
+      { budget, limit, asked: false },
       null,
       now,
       undefined,
@@ -7226,7 +7253,8 @@ async function startElsewhere(
         fresh: false,
         resume: false,
       },
-      { budget, limit },
+      // githost moves it in the starter's name: nobody acts now.
+      { budget, limit, asked: false },
       null,
       now,
       undefined,

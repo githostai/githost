@@ -5,6 +5,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0007 from "../../../migrations/status/0007-tables.sql";
 import migration0008 from "../../../migrations/status/0008-said-at.sql";
 import migration0009 from "../../../migrations/status/0009-shown.sql";
+import migration0010 from "../../../migrations/status/0010-no-said-at.sql";
 import type * as Status from "./status.ts";
 
 const statusMigrations: readonly Migration[] = [
@@ -13,6 +14,7 @@ const statusMigrations: readonly Migration[] = [
   { aspect: "status", version: 7, name: "tables", sql: migration0007 },
   { aspect: "status", version: 8, name: "said-at", sql: migration0008 },
   { aspect: "status", version: 9, name: "shown", sql: migration0009 },
+  { aspect: "status", version: 10, name: "no-said-at", sql: migration0010 },
 ];
 
 type StatusRow = {
@@ -162,19 +164,6 @@ function selectStatus(sql: SqlStorage, id: number): Status.Val | undefined {
     .toArray()[0];
   return row === undefined ? undefined : fromRow(row);
 }
-
-/** The number of what an agent said at one moment; undefined for nothing. One seek of status_said_at. */
-const selectSaidAt = (
-  sql: SqlStorage,
-  said: { readonly agentId: number; readonly at: number },
-): number | undefined =>
-  sql
-    .exec<{ seq: number }>(
-      "SELECT seq FROM status WHERE agent_id = ? AND at = ? ORDER BY seq DESC LIMIT 1",
-      said.agentId,
-      said.at,
-    )
-    .toArray()[0]?.seq;
 
 /** Every repository given a copy of one, by id: its issue's first. None where it has a scope. */
 function selectCopies(sql: SqlStorage, id: number): readonly number[] {
@@ -469,7 +458,6 @@ export {
   selectMadeNow,
   selectRecent,
   selectShown,
-  selectSaidAt,
   selectScopes,
   selectNow,
   selectUser,

@@ -102,6 +102,7 @@ export async function addToProject(
             repo: full.slice(at + 1),
             numbers,
             values: [],
+            named: [],
           }),
         );
         const said = addedSaid(
