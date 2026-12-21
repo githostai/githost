@@ -706,6 +706,29 @@ table.code tr.note td {
   line-height: var(--lh-tight);
   scroll-margin-top: var(--space-8);
 }
+/* A heading's link to itself (lib/heading-links.ts), just after its last word. It's out of the flow, so
+   showing it moves nothing, and the heading keeps room for it where its words fill the line. Where
+   nothing hovers it's always shown. */
+.markdown :is(h1, h2, h3, h4, h5, h6):has(> .heading-link) {
+  position: relative; /* so a README folded short clips its links with their headings */
+  padding-inline-end: var(--space-6);
+}
+.markdown .heading-link {
+  position: absolute;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 1lh;
+  margin-inline-start: var(--space-1);
+  color: var(--fg-muted);
+  border-radius: var(--radius-control);
+}
+.markdown .heading-link:hover { color: var(--fg-default); }
+@media (hover: hover) {
+  .markdown .heading-link { opacity: 0; }
+  .markdown :is(h1, h2, h3, h4, h5, h6):hover > .heading-link,
+  .markdown .heading-link:focus-visible { opacity: 1; }
+}
 .markdown h1 { font-size: 2em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border-muted); } /* spacing: scales with its text */
 .markdown h2 { font-size: 1.5em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border-muted); } /* spacing: scales with its text */
 .markdown h3 { font-size: 1.25em; }
