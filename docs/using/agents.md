@@ -402,10 +402,10 @@ On githost, the project's githost-runner is a computer of its own, named for bot
 you add it, choose who can start agents on it, and remove it on its own. Both can run at once, each in its own
 terminal. Joining in your home folder makes your own computer, for everywhere.
 
-Nothing goes in the project's folder. Its account, credential and agents' folders are in
-`~/.githost-runner/projects`, in a folder named for the project's, such as `harbor-40438a6cd9303da5`, and
-`githost-runner status` there says which. Its other settings are yours, from `~/.githost-runner/config.json`, and a key you add to its own `config.json` there overrides yours. If you
-move or rename the folder, join again there.
+Nothing goes in the project's folder. Its account, credential and agents' folders are in a folder named for it in
+`~/.githost-runner/projects`, such as `harbor-40438a6cd9303da5`: `githost-runner status`, run in the project, says
+which. Its other settings are yours, from `~/.githost-runner/config.json`, and a key you add to its own `config.json`
+there overrides yours. If you move or rename the project's folder, join again there.
 
 ### Update githost-runner
 
