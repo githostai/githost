@@ -10,7 +10,7 @@ Read this before you add an event, a notification, a watch or anything else that
 
 ## One log, and everything reads it
 
-**A write records its event once, in the transaction that makes the change** (`apps/repo/src/events/record.ts`). The repository's log is therefore in order, with no gaps. Webhooks, notifications, feeds, mods and workflow runs are all fed from it, and none of them is a second source. An event has GitHub's webhook event name where GitHub has one. Events leave the log's rows for R2 after 90 days. Accounts and agents have events of their own, such as a grant or a goal, which `apps/auth/src/stream/` sends to the account's home Tenant ([the row every list reads](agents.md#the-row-every-list-reads)).
+**A write records its event once, in the transaction that makes the change** (`apps/repo/src/events/record.ts`). The repository's log is therefore in order, with no gaps. Webhooks, notifications, feeds, mods and workflow runs are all fed from it, and none of them is a second source. An event has GitHub's webhook event name where GitHub has one. Events leave the log's rows for R2 after 90 days. Accounts and agents have events of their own, such as a stop or a goal, which `apps/auth/src/stream/` sends to the account's home Tenant ([the row every list reads](agents.md#the-row-every-list-reads)).
 
 **What each reader should get is worked out then too,** as things stood, and kept on the event's own row. One queued message, `replication/fanout`, then reads the log a page at a time and calls each destination once (`apps/repo/src/replication/`). So an event costs its writer its log row and at most one message, however many people hear it.
 

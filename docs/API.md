@@ -30,7 +30,7 @@ The API reference lives in [`docs/api/`](api/index.md), one page per part, and i
 - REST API v3 (GitHub's shapes): [api/v3.md](api/v3.md#rest-api-v3-githubs-shapes)
 - Code search (/api/v3, GitHub's shapes): [api/code.md](api/code.md#code-search-apiv3-githubs-shapes)
 - Actions, checks and statuses (CI): [api/ci.md](api/ci.md)
-- Path grants: [api/auth.md](api/auth.md#path-grants)
+- Path limits: [api/auth.md](api/auth.md#path-limits)
 - Repository, commit and issue search: [api/code.md](api/code.md#repository-commit-and-issue-search-apiv3-githubs-shapes)
 
 Edit the page under `docs/api/`, not this file.

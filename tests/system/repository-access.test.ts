@@ -1282,7 +1282,7 @@ function asNone(r: Answer): Answer {
   return {
     ...r,
     text: r.text.replace(
-      / \((?:this token is not granted this repository|this agent's grant doesn't include this repository)\)","code":"(?:token_limit|agent_grant)"/,
+      / \(this token is not granted this repository\)","code":"token_limit"/,
       '"',
     ),
   };
