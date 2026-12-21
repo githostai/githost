@@ -26,6 +26,7 @@ shlex = "2"
 githost-wire = { path = "../wire" }
 githost-workflow = { path = "../workflow" }
 regex = "1"
+fancy-regex = "0.22"
 
 [build-dependencies]
 sha2 = "0.11"

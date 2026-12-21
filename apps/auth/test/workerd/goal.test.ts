@@ -416,6 +416,7 @@ describe("an agent's goal", () => {
         version: 1,
         state: "working",
       },
+      remoteControlLive: false,
     });
     // Waiting on something, or said of a goal since changed: still working, and nobody hears.
     expect((await rest({ as: "waiting", on: ["check"] })).status).toBe(204);
@@ -454,7 +455,10 @@ describe("an agent's goal", () => {
     ).toEqual({ nudges: 2, nudgesWorked: 1 });
     expect((await rest({ on: ["Lunch!"] })).status).toBe(422);
     await set(null);
-    expect((await turn(null)).body).toEqual({ goal: null });
+    expect((await turn(null)).body).toEqual({
+      goal: null,
+      remoteControlLive: false,
+    });
   });
 
   it("wakes an asleep session at the time its newest rest asked for, and no other", async () => {
@@ -813,7 +817,8 @@ describe("an agent's goal", () => {
       return { status: 204 };
     });
     expect(looked).toEqual([6, 4]);
-    // A plain turn reads the goal and writes nothing: what it reads is what any request here does.
+    // A plain turn reads the goal and the live session (whether its Remote Control link is live, #412) and
+    // writes nothing: what it reads is the floor the rest are counted from.
     const floor = turns.plain[0];
     const past = Object.fromEntries(
       Object.entries({ ...spent, ...turns }).map(([act, [read, written]]) => [
@@ -825,19 +830,19 @@ describe("an agent's goal", () => {
     // state is read from its sessions, not written (session-state/0001). A set and a call are audited
     // too (10), and a claim queues the word to whoever set the goal (2).
     expect(past).toEqual({
-      set: [27, 13],
-      claim: [15, 5],
-      call: [27, 13],
+      set: [26, 13],
+      claim: [14, 5],
+      call: [26, 13],
       plain: [0, 0],
-      rest: [2, 1],
-      again: [2, 0],
+      rest: [1, 1],
+      again: [1, 0],
       // When to look again, queued, and the one before it taken back; and the rest it had, read so that its
       // home hears only when whom it asks changes (githost#653).
-      look: [5, 3],
-      relook: [7, 4],
+      look: [4, 3],
+      relook: [6, 4],
       // Its state, its rest (the one before it read, as above), the look taken back, its home told, and the
       // word to whoever set the goal.
-      idle: [18, 8],
+      idle: [17, 8],
     });
   });
 });
