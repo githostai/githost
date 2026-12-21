@@ -1,6 +1,6 @@
 // An answer that goes on (an event stream, a chat app's reply, a large download), ended when its person may no
 // longer open the machine (program#474, 1232). The body goes through a native pipe, so no code runs for each
-// chunk; beside it, a timer asks again every few minutes for as long as it's open, as a live connection does
+// chunk; beside it, a timer asks again every minute for as long as it's open, as a live connection does
 // (socket.ts). An answer that ends sooner never asks.
 import { CHECK_MS, MAX_CHECKS } from "./routes.ts";
 import type { Standing } from "./serve.ts";
