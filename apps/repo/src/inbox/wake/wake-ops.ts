@@ -705,11 +705,7 @@ function sleeps(
  * `session` isn't asleep: its runner's queue says it runs again, or it ended. Given `at`, only the
  * mark made then goes: a newer `/asleep` that landed while the queue was asked stays. In a transaction.
  */
-function awake(
-  context: Ctx.Kept,
-  session: string,
-  at?: number | undefined,
-): void {
+function awake(context: Ctx.Kept, session: string, at?: number): void {
   WakeSql.clearAsleep(context.sql, session, at);
   // The cache is dropped rather than judged, so the next refusal reads the row as it stands.
   context.asleepSession = undefined;

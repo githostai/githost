@@ -264,13 +264,12 @@ function setAsleep(
  * `session` isn't asleep now: woken, or ended (1 W when it was the asleep one). Given `at`, only the
  * mark made then goes, so an answer that predates a newer `/asleep` can't clear it.
  */
-function clearAsleep(
-  sql: SqlStorage,
-  session: string,
-  at?: number | undefined,
-): void {
+function clearAsleep(sql: SqlStorage, session: string, at?: number): void {
   if (at === undefined)
-    sql.exec("DELETE FROM asleep_session WHERE id = 1 AND session = ?", session);
+    sql.exec(
+      "DELETE FROM asleep_session WHERE id = 1 AND session = ?",
+      session,
+    );
   else
     sql.exec(
       "DELETE FROM asleep_session WHERE id = 1 AND session = ? AND at = ?",
