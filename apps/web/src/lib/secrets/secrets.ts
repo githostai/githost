@@ -72,8 +72,12 @@ export interface Secret {
   readonly heldBack: HeldBack | null;
   /** A person's own: all their agents, or those selected. */
   readonly agents: "all" | "selected" | undefined;
-  /** How many agents it's selected for: those `agents` "selected" gives it to, named on its own page. */
-  readonly selectedAgents: number;
+}
+
+/** A secret as its level's list shows it. */
+export interface ListedSecret extends Secret {
+  /** Whether it's selected for no agent, one or several: those `agents` "selected" gives it to, named on its own page. */
+  readonly selectedAgents: Codespaces.SecretListed["selectedAgents"];
 }
 
 /** The most a level keeps (GitHub's 100), so one page lists them all. */
@@ -167,7 +171,6 @@ const secretOf = (l: Level, v: Codespaces.SecretVal): Secret => ({
   visibility: l.kind === "repository" ? undefined : v.visibility,
   heldBack: v.place,
   agents: l.kind === "user" ? v.agents : undefined,
-  selectedAgents: v.selectedAgents,
 });
 
 /** A repository's own Actions secret: a name and a date. */
@@ -177,29 +180,34 @@ const ciSecretOf = (v: { name: string; updatedAt: number }): Secret => ({
   visibility: undefined,
   heldBack: null,
   agents: undefined,
-  selectedAgents: 0,
 });
 
 /** The place's secrets, all of them. */
-export async function listSecrets(s: Services, p: Place): Promise<Secret[]> {
+export async function listSecrets(
+  s: Services,
+  p: Place,
+): Promise<ListedSecret[]> {
   const l = p.level;
   if (l.kind !== "repository")
     return (
       await onKeys(s, "keys secrets", mayRead(s, l), (a) =>
         CodespacesClient.list(a, scopeOf(p, l), SECRETS_LISTED, 0),
       )
-    ).secrets.map((v) => secretOf(l, v));
+    ).secrets.map((v) => ({
+      ...secretOf(l, v),
+      selectedAgents: v.selectedAgents,
+    }));
   if (p.kind === "actions")
     return (
       await onRepo(s, "repo ci secrets", (a) =>
         CiClient.listSecrets(a, l.id, SECRETS_LISTED, 0),
       )
-    ).secrets.map(ciSecretOf);
+    ).secrets.map((v) => ({ ...ciSecretOf(v), selectedAgents: 0 as const }));
   return (
     await onRepo(s, "repo codespaces secrets", (a) =>
       CodespacesRepo.list(a, l.id, SECRETS_LISTED, 0),
     )
-  ).secrets.map((v) => secretOf(l, v));
+  ).secrets.map((v) => ({ ...secretOf(l, v), selectedAgents: 0 as const }));
 }
 
 /** A person's Codespaces secrets as making an agent offers them (2 calls). */

@@ -100,13 +100,13 @@ type Row = {
   /** Set with every value (putSecret), so never null. */
   readonly shape: string;
   readonly sealed_as: string | null;
-  /** SECRET_COLUMNS' count of the agents it's selected for. */
-  readonly selected_agents: number;
 };
 
-/** A secret's row, with how many agents it's selected for (codespaces_agent_givings). */
-const SECRET_COLUMNS =
-  "s.*, (SELECT COUNT(DISTINCT a.agent_id) FROM codespaces_agent_givings a WHERE a.name = s.name) AS selected_agents";
+/**
+ * Of the agents a secret is selected for, the first two (codespaces_agent_givings' key orders them by agent), so a
+ * list says none, one or more without reading every one.
+ */
+const SELECTED_AGENTS = `(SELECT COUNT(*) FROM (SELECT DISTINCT a.agent_id FROM codespaces_agent_givings a WHERE a.name = s.name LIMIT ${String(2)})) AS selected_agents`;
 
 /** A stored place was checked when it was written, so one that doesn't read is a damaged row. */
 function placeOf(text: string | null): KeyPlace.Place | null {
@@ -125,7 +125,6 @@ const secretOf = (r: Row): Codespaces.SecretVal => ({
   visibility: r.visibility,
   place: placeOf(r.place),
   agents: r.agents,
-  selectedAgents: r.selected_agents,
 });
 
 /** A stored shape was made by keyShapeOf as the value was set; one that doesn't read says nothing of the key. */
@@ -147,10 +146,7 @@ function selectSecret(
   name: string,
 ): Codespaces.SecretVal | undefined {
   const [row] = sql
-    .exec<Row>(
-      `SELECT ${SECRET_COLUMNS} FROM codespaces_secrets s WHERE s.name = ?`,
-      name,
-    )
+    .exec<Row>("SELECT * FROM codespaces_secrets WHERE name = ?", name)
     .toArray();
   return row === undefined ? undefined : secretOf(row);
 }
@@ -159,15 +155,18 @@ function selectSecrets(
   sql: SqlStorage,
   limit: number,
   offset: number,
-): Codespaces.SecretVal[] {
+): Codespaces.SecretListed[] {
   return sql
-    .exec<Row>(
-      `SELECT ${SECRET_COLUMNS} FROM codespaces_secrets s ORDER BY s.name LIMIT ? OFFSET ?`,
+    .exec<Row & { readonly selected_agents: 0 | 1 | 2 }>(
+      `SELECT s.*, ${SELECTED_AGENTS} FROM codespaces_secrets s ORDER BY s.name LIMIT ? OFFSET ?`,
       limit,
       offset,
     )
     .toArray()
-    .map(secretOf);
+    .map((r) => ({
+      ...secretOf(r),
+      selectedAgents: r.selected_agents === 2 ? "several" : r.selected_agents,
+    }));
 }
 
 const countSecrets = (sql: SqlStorage): number =>

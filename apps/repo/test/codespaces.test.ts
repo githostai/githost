@@ -866,14 +866,15 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     expect(await forAgent(OTHER + 1)).toEqual(["ANTHROPIC_API_KEY"]);
   });
 
-  it("counts the agents each secret is selected for, in its list and on its own", async () => {
+  it("says in its list whether each secret is selected for no agent, one or several", async () => {
     const p = await person();
     await p.put("EVERY", { value: { value: VALUE }, agents: "all" });
     await p.put("NONE", { value: { value: VALUE }, agents: "selected" });
     await p.put("DEPLOY", {
       value: { value: VALUE },
-      selectedAgents: [AGENT, OTHER],
+      selectedAgents: [AGENT, OTHER, OTHER + 1],
     });
+    await p.put("ONE", { value: { value: VALUE }, selectedAgents: [AGENT] });
     const listed = await call<Codespaces.Secrets>(
       p.name,
       p.token,
@@ -883,17 +884,11 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     expect(
       listed.body.secrets.map((x) => [x.name, x.agents, x.selectedAgents]),
     ).toEqual([
-      ["DEPLOY", "selected", 2],
+      ["DEPLOY", "selected", "several"],
       ["EVERY", "all", 0],
       ["NONE", "selected", 0],
+      ["ONE", "selected", 1],
     ]);
-    const one = await call<Codespaces.SecretVal>(
-      p.name,
-      p.token,
-      "GET",
-      "/secrets/DEPLOY",
-    );
-    expect(one.body.selectedAgents).toBe(2);
   });
 
   it("lets an agent give what it makes only what it uses, and takes that back with its own", async () => {
