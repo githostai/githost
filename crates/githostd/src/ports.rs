@@ -343,7 +343,7 @@ mod tests {
             named(
                 &[
                     "/usr/bin/node",
-                    "/home/agent/app/node_modules/.bin/vite",
+                    "/srv/app/node_modules/.bin/vite",
                     "--port",
                     "5173"
                 ],
