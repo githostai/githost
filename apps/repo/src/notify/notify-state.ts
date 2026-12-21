@@ -208,6 +208,7 @@ function subjectChange(
       const unblocked: Inbox.Unblocked = {
         number: typeof p.by === "number" ? p.by : 0,
         title: typeof p.title === "string" ? p.title : "",
+        how: p.how === "unlinked" ? "unlinked" : "closed",
       };
       return facet(
         "unblocked",

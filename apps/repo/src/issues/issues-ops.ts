@@ -628,7 +628,12 @@ function setState(
 function unblocked(
   access: Repo.ContextAccess,
   number: number,
-  by: { readonly number: number; readonly title: string },
+  by: {
+    readonly number: number;
+    readonly title: string;
+    /** How it stopped blocking (Inbox.Unblocked). */
+    readonly how: "closed" | "unlinked";
+  },
   actor: Repo.Actor | null,
   now: number,
 ): void {
@@ -641,7 +646,7 @@ function unblocked(
       type: "issues.unblocked",
       actor,
       subject: issueSubject(number),
-      payload: { by: by.number, title: by.title },
+      payload: { by: by.number, title: by.title, how: by.how },
     },
     now,
     { act: Acts.NOBODY },

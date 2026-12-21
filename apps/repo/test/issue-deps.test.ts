@@ -380,6 +380,7 @@ describe("an issue unblocked (githost#640)", () => {
     expect(JSON.parse(one?.told[0]?.now.unblocked ?? "null")).toMatchObject({
       number: out.c,
       title: "c",
+      how: "closed",
     });
     // Told again, with a value of its own, so it's news even to whoever read the first.
     expect(out.afterAgain).toHaveLength(1);
@@ -397,6 +398,50 @@ describe("an issue unblocked (githost#640)", () => {
       ["inbox:" + String(PERSON), "manual"],
       ["inbox:" + String(AGENT), "comment"],
     ]);
+  });
+
+  it("tells its assignee when its last open blocker is unlinked, and nobody while another stays open (githost#640)", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const a = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "Ship it", assignees: [AGENT] }, mentions: [] },
+        T0,
+      ).number;
+      const [b, c, d] = [
+        open(access, "b"),
+        open(access, "c"),
+        open(access, "d"),
+      ];
+      change(access, a, [b, c, d]);
+      setState(access, d, "closed");
+      const unblockedAfter = (fn: () => void) => {
+        const before = EventsSql.lastSeq(sql);
+        fn();
+        drainUnblocked(access);
+        return heard(access, before).filter(
+          (e) => e.type === "issues.unblocked",
+        );
+      };
+      // c still open: nothing.
+      const firstOff = unblockedAfter(() => change(access, a, [], [b]));
+      // Taking off a closed one with the last open one: told once, naming the open one.
+      const lastOff = unblockedAfter(() => change(access, a, [], [d, c]));
+      // Taken off and another put on in one change: still blocked, nothing.
+      change(access, a, [b]);
+      const swapped = unblockedAfter(() => change(access, a, [c], [b]));
+      return { c, firstOff, lastOff, swapped };
+    });
+    expect(out.firstOff).toEqual([]);
+    expect(out.lastOff).toHaveLength(1);
+    expect(out.lastOff[0]?.told.map((t) => [t.to, t.reason])).toEqual([
+      ["inbox:" + String(AGENT), "assign"],
+    ]);
+    expect(
+      JSON.parse(out.lastOff[0]?.told[0]?.now.unblocked ?? "null"),
+    ).toMatchObject({ number: out.c, title: "c", how: "unlinked" });
+    expect(out.swapped).toEqual([]);
   });
 
   it("tells nobody of an issue closed, or blocked again, since, nor of one still blocked from another repository", async () => {

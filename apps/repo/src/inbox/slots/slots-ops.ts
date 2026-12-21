@@ -1193,10 +1193,10 @@ function say(c: Inbox.Change): string {
       );
     case "unblocked":
       return (
-        "unblocked: #" +
+        "Nothing blocks this now: #" +
         String(c.number) +
         (c.title === "" ? "" : ' "' + c.title + '"') +
-        " closed"
+        (c.how === "closed" ? " closed" : " no longer blocks it")
       );
     case "edited":
       return c.field + " edited";

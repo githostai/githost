@@ -165,9 +165,30 @@ function changeBlockedBy(
 ): Issues.Val {
   mayChange(acting);
   return access.context.storage.transactionSync(() => {
-    issueRow(access, number);
-    for (const by of change.remove) unlink(access, acting, number, by, now);
+    const before = issueRow(access, number);
+    // The open blockers taken off, so one that leaves nothing blocking it is told (githost#640).
+    const removedOpen: IssuesSql.IssueRow[] = [];
+    for (const by of change.remove) {
+      const blocking = IssuesSql.selectRow(access.context.sql, by);
+      unlink(access, acting, number, by, now);
+      if (blocking?.state === "open") removedOpen.push(blocking);
+    }
     for (const by of change.add) link(access, acting, number, by, now);
+    // Nothing open blocks it now, where something did before this change: the same news as the last
+    // blocker closing, naming the last open one taken off. IssuesOps.unblocked checks it's so.
+    const last = removedOpen.at(-1);
+    if (
+      before.state === "open" &&
+      before.blockedByOpen > 0 &&
+      last !== undefined
+    )
+      IssuesOps.unblocked(
+        access,
+        number,
+        { number: last.number, title: last.title, how: "unlinked" },
+        acting.actor,
+        now,
+      );
     return IssuesOps.mustIssue(access, number);
   });
 }
@@ -208,7 +229,7 @@ function unblockedStep(
     IssuesOps.unblocked(
       access,
       number,
-      { number: message.by, title: message.title },
+      { number: message.by, title: message.title, how: "closed" },
       message.actor,
       now,
     );
