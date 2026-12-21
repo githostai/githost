@@ -43,11 +43,15 @@ pub fn trusted(file: &Path, root: &Path) -> bool {
 
 pub enum Outcome {
     Already,
-    Trusted { backup: PathBuf },
+    /// Trusted, with the file as it was kept at `backup`; none where there was no file yet.
+    Trusted {
+        backup: Option<PathBuf>,
+    },
 }
 
-/// Trust `root` (made if missing) in `file`. Refuses when the file doesn't exist (Claude Code
-/// hasn't run on this login yet) or isn't JSON, rather than writing a file of its own.
+/// Trust `root` (made if missing) in `file`. Where the file doesn't exist yet (Claude Code hasn't run
+/// on this login), it's made with that one entry, which Claude Code keeps when it first runs, so the
+/// trust join promised holds. Refuses when it isn't JSON.
 ///
 /// Live sessions rewrite the file whole, often, so the write is a merge: read, add the one key,
 /// write a copy beside it, then read the file again just before renaming the copy into place.
@@ -73,6 +77,7 @@ fn trust_with(file: &Path, root: &Path, before_rename: impl FnMut()) -> Result<O
     let key = key(root);
     merge_with(
         file,
+        true,
         |v| {
             if v["projects"][&key]["hasTrustDialogAccepted"] == json!(true) {
                 return Ok(false);
@@ -119,6 +124,7 @@ pub fn forget(file: &Path, root: &Path, ours: bool) -> Result<Outcome, String> {
     };
     merge_with(
         file,
+        false,
         |v| {
             let Some(projects) = v["projects"].as_object_mut() else {
                 return Ok(false);
@@ -148,6 +154,7 @@ pub fn forget(file: &Path, root: &Path, ours: bool) -> Result<Outcome, String> {
 pub fn consent_to_remote_control(file: &Path) -> Result<Outcome, String> {
     merge_with(
         file,
+        false,
         |v| {
             if v[REMOTE_DIALOG_SEEN] == json!(true) {
                 return Ok(false);
@@ -167,17 +174,34 @@ pub const REMOTE_DIALOG_SEEN: &str = "remoteDialogSeen";
 /// Change the state file with `apply` (false: nothing to change), as a merge.
 fn merge_with(
     file: &Path,
+    make: bool,
     apply: impl Fn(&mut Value) -> Result<bool, String>,
     mut before_rename: impl FnMut(),
 ) -> Result<Outcome, String> {
     const TRIES: usize = 8;
     for _ in 0..TRIES {
-        let raw = std::fs::read(file).map_err(|e| {
-            format!(
-                "{}: {e}. Run `claude` once on this login first, then `githost-runner trust`",
-                file.display()
-            )
-        })?;
+        let raw = match std::fs::read(file) {
+            Ok(raw) => raw,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !make => {
+                return Err(format!(
+                    "{}: {e}. Run `claude` once on this login first",
+                    file.display()
+                ));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let mut v = json!({});
+                apply(&mut v)?;
+                let mut out = serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?;
+                out.push(b'\n');
+                // Made only if it's still missing: Claude Code may be making it now.
+                match crate::util::create_private(file, &out) {
+                    Ok(()) => return Ok(Outcome::Trusted { backup: None }),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(format!("{}: {e}", file.display())),
+                }
+            }
+            Err(e) => return Err(format!("{}: {e}", file.display())),
+        };
         let mut v: Value = serde_json::from_slice(&raw)
             .map_err(|e| format!("{} isn't JSON ({e}); not changing it", file.display()))?;
         if !apply(&mut v)? {
@@ -206,7 +230,9 @@ fn merge_with(
         crate::util::write_private(&backup, &raw)
             .map_err(|e| format!("{}: {e}", backup.display()))?;
         std::fs::rename(&tmp, file).map_err(|e| format!("{}: {e}", file.display()))?;
-        return Ok(Outcome::Trusted { backup });
+        return Ok(Outcome::Trusted {
+            backup: Some(backup),
+        });
     }
     Err(format!(
         "{} kept changing while githost-runner merged its change in ({TRIES} tries); not changing it. Try `githost-runner trust` again when fewer sessions are running",
@@ -253,9 +279,11 @@ pub fn trust_root(root: &Path) -> Result<(), String> {
             file.display()
         ),
         Outcome::Trusted { backup } => println!(
-            "Claude Code now trusts the agents' folder, {}, or no session would start there. (Its settings as they were: {})",
+            "Claude Code now trusts the agents' folder, {}, which it needs before a session can start there.{}",
             root.display(),
-            backup.display()
+            backup
+                .map(|b| format!(" (Its settings as they were: {})", b.display()))
+                .unwrap_or_default()
         ),
     }
     Ok(())
@@ -271,11 +299,13 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let f = d.join(".claude.json");
         let root = d.join("agents");
-        assert!(
-            trust(&f, &root).is_err(),
-            "no file: refused, nothing written"
-        );
-        assert!(!f.exists());
+        // No file yet (Claude Code never ran here): made, with the one entry.
+        assert!(matches!(
+            trust(&f, &root).unwrap(),
+            Outcome::Trusted { backup: None }
+        ));
+        assert!(trusted(&f, &root));
+        std::fs::remove_file(&f).unwrap();
         std::fs::write(
             &f,
             r#"{"numStartups": 3, "projects": {"/x": {"allowedTools": []}}}"#,

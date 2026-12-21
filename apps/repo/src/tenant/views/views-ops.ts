@@ -680,6 +680,7 @@ function receive(
           break;
         case "acted":
           ViewsSql.putActed(sql, item.accountId, body.from, item.event);
+          ViewsSql.putElsewhere(sql, item.accountId, body.from, item.event.at);
           RetentionOps.written(context, Date.now());
           break;
         case "reworded":

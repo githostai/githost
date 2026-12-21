@@ -41,6 +41,7 @@ const OPS = new Set([
   "file",
   "tar",
   "lately",
+  "ports",
   "health",
 ]);
 type MachineOp =
@@ -50,6 +51,7 @@ type MachineOp =
   | "file"
   | "tar"
   | "lately"
+  | "ports"
   | "health";
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
@@ -133,8 +135,8 @@ async function relay(
 ): Promise<Response> {
   const url = doorUrl(op, new URL(request.url).searchParams);
   const headers = new Headers({ [DOOR_HEADER]: key });
-  // A page left open asks what changed lately by itself, to hear of the month's limit: that's nobody in it.
-  if (op !== "lately") visits.touch(now());
+  // A page left open asks what changed lately, and what's listening, by itself: that's nobody in it.
+  if (op !== "lately" && op !== "ports") visits.touch(now());
   if (op === "shell" || op === "tunnel") {
     headers.set("Upgrade", "websocket");
     const res = await port.fetch(url, { headers });

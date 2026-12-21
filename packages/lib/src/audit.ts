@@ -91,6 +91,14 @@ type AuditWhy =
   | "reassigned"
   /** An agent's start undone (its runner refused it): the stop it lifted stands again. */
   | "start-undone"
+  /** The instance's first administrator, by the claim code its setup printed; nobody signed in gave it. */
+  | "instance-claimed"
+  /** An app gave its own connection back (RFC 7009). */
+  | "app-gave-back"
+  /** An app's one-use code or refresh token came a second time, so someone else may have it. */
+  | "credential-reused"
+  /** A credential was found somewhere public. */
+  | "credential-leaked"
   /** A Project's creator, its admin as the Project was made (GitHub's rule, githost#133). */
   | "project-made"
   /** A Project made before its creator was its admin: the creator made its admin since (githost#133). */
@@ -264,7 +272,15 @@ type AuditWhat =
    * "made"`, when it expires), and its use (`link: "used"`, the web session it opened). Names the
    * token by its id, never the link or its code.
    */
-  | "sign-in";
+  | "sign-in"
+  /** Whether a person administers the instance, `on` their account: `{siteAdmin: true}`, or null. */
+  | "site-admin"
+  /**
+   * An app a person connected, `on` their account: the connection's id (`app`), its metadata document's
+   * URL (`client`), its scope, what it may reach (`resource`) and when it ends at the latest. Never the name
+   * it gave itself. One that runs out writes nothing, as a token's end does.
+   */
+  | "app";
 
 /** Whose access it is. `everyone` in the organization `id`. */
 interface AuditWho {

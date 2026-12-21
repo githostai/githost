@@ -26,7 +26,8 @@ import type * as Events from "./events.ts";
  * request among them. It waits for the agent's next turn (docs/contributing/access.md, "A mention
  * wakes only from a writer"). So does an act a stranger's set off: a workflow job's token holds write,
  * but its run is whoever's act started it, a stranger's comment that runs a workflow among them. A
- * mod's act keeps its own (pushhooks-effects.ts). Local reads only:
+ * mod's act wakes only whom its event names, which `$.comment` does, within its hook's hour
+ * (pushhooks-effects.ts): what a mod does by calling the API names no one, so it wakes no one. Local reads only:
  * the act and its causes, at most MAX_CAUSES.
  */
 function heardAs(
@@ -37,11 +38,11 @@ function heardAs(
   // No actor, or no act to judge (githost's own doing, recorded as nobody's): as it always was.
   if (event.actor === null || by.act === Acts.NOBODY) return event;
   const act = ActsSql.select(context.sql, by.act);
-  if (act.hook !== null) return event;
+  if (act.hook !== null && "reach" in event.payload) return event;
   const stranger = [act, ...ActsSql.selectCauses(context.sql, act)].some(
     (a) => a.hook === null && Acts.standingOf(a) === "stranger",
   );
-  if (!stranger) return event;
+  if (!stranger && act.hook === null) return event;
   return {
     ...event,
     payload: { ...event.payload, reach: { [IssuesReach.EVERYONE]: "send" } },
