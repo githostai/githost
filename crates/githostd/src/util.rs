@@ -343,6 +343,13 @@ pub fn person_home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
 }
 
+/// The folder this was run in, as the disk has it: links resolved, and on a Mac and Windows in the case
+/// it was made with, however it was typed, so one folder is always the same path.
+pub fn here() -> PathBuf {
+    let here = std::env::current_dir().unwrap_or_default();
+    here.real().unwrap_or(here)
+}
+
 /// The lock one githostd holds on its home while it works there (`run`, `leave`): `<home>/githostd.lock`.
 /// The system lets go of it when the process ends, however it ends, so a crash leaves nothing held.
 pub struct HomeLock(#[allow(dead_code)] std::fs::File);

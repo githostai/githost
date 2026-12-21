@@ -53,6 +53,7 @@ import * as AdminOwners from "../src/admin/admin-owners.ts";
 import * as OrgCodespacesList from "../src/rest/org-codespaces-list-ops.ts";
 import * as OrgCodespaces from "../src/rest/org-codespaces-ops.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
+import * as MachineTimeOps from "../src/rest/machine-time-ops.ts";
 import * as ProjectsOps from "../src/rest/projects-ops.ts";
 import * as AdminOrgs from "../src/admin/admin-orgs.ts";
 import * as Credential from "@githost/auth/credential";
@@ -62,6 +63,7 @@ import {
   CALLER_CALLS,
   GRAPHQL_SUBREQUESTS,
   REST_ROUTES,
+  REFUSAL_CALLS,
   apiMaxSubrequests,
 } from "../src/routes.ts";
 import {
@@ -75,7 +77,7 @@ import {
   update,
   type FakeWorld,
 } from "./fakes.ts";
-import { ADMIN_AUTH, ORIGIN, call } from "./http.ts";
+import { ADMIN_AUTH, ORIGIN, call, lastStatus } from "./http.ts";
 import { SESSION, sessionAccount } from "./session-fakes.ts";
 import { TOKEN_ID, tokenAccount } from "./token-fakes.ts";
 
@@ -117,11 +119,13 @@ function runnerWorld(): FakeWorld {
         ? { status: 200, body: { seal: "seal", runner: "rn-1", ownerId: 9 } }
         : s.path.startsWith("/session/token")
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
-          : s.path.startsWith("/transcripts/")
-            ? { status: 200, body: { bytes: 1, final: false } }
-            : s.path === "/session/ends"
-              ? { status: 200, body: {} }
-              : undefined,
+          : s.path === "/transcripts/s-1/changes"
+            ? { status: 200, body: { at: 1 } }
+            : s.path.startsWith("/transcripts/")
+              ? { status: 200, body: { bytes: 1, final: false } }
+              : s.path === "/session/ends"
+                ? { status: 200, body: {} }
+                : undefined,
     runnerQueue: (s) =>
       s.path === "/"
         ? {
@@ -218,6 +222,13 @@ const RUNNER_CALLS: readonly (readonly [
     "/api/runner/sessions/:id/transcript",
     "/api/runner/sessions/s-1/transcript?offset=0",
     "x",
+    true,
+  ],
+  [
+    "PUT",
+    "/api/runner/sessions/:id/changes",
+    "/api/runner/sessions/s-1/changes",
+    '{"clones":[]}',
     true,
   ],
 ];
@@ -1994,6 +2005,7 @@ const RESTORE_CASES: readonly Case[] = (
           jobs: null,
           sessions: null,
           machineMicros: null,
+          ownMachineMicros: null,
         },
         issueTypes: null,
       },
@@ -2090,6 +2102,34 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/plan",
       undefined,
       OrgV3.BOUNDS.orgPlan,
+    ],
+    [
+      "GET",
+      "/api/v3/user/machine-time",
+      "/api/v3/user/machine-time",
+      undefined,
+      MachineTimeOps.BOUNDS.user,
+    ],
+    [
+      "PUT",
+      "/api/v3/user/machine-time",
+      "/api/v3/user/machine-time",
+      { limit_usd: 20 },
+      MachineTimeOps.BOUNDS.user,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/machine-time",
+      "/api/v3/orgs/acceptance/machine-time",
+      undefined,
+      MachineTimeOps.BOUNDS.org,
+    ],
+    [
+      "PUT",
+      "/api/v3/orgs/:org/machine-time",
+      "/api/v3/orgs/acceptance/machine-time",
+      { limit_usd: null },
+      MachineTimeOps.BOUNDS.org,
     ],
     [
       "GET",
@@ -3177,6 +3217,32 @@ const CASES: readonly Case[] = [
     async run() {
       const w = fakeWorld();
       await call(w, "POST", "/api/admin/repos/pin/kept/expire", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "POST",
+    route: "/api/admin/repos/:repo/retell",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/admin/repos/pin/retell", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/admin/repos/:repo/retell",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "GET", "/api/admin/repos/pin/retell", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -4600,6 +4666,13 @@ const CASES: readonly Case[] = [
       ],
       [
         "GET",
+        "/:session_id/changes",
+        "/" + SESSION + "/changes",
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
         "/:session_id/transcript.jsonl",
         "/" + SESSION + "/transcript.jsonl",
         undefined,
@@ -5295,7 +5368,11 @@ describe("each route's subrequest bound", () => {
   for (const c of CASES)
     it(c.method + " " + c.route + ": " + c.name, async () => {
       const w = await c.run();
-      const bound = boundOf(c.method, c.route);
+      // A refusal under a repository's path is checked once more on its way out.
+      const refused =
+        /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(c.route) &&
+        lastStatus(w) >= 400;
+      const bound = boundOf(c.method, c.route) + (refused ? REFUSAL_CALLS : 0);
       if (c.exact) expect(w.subrequests()).toBe(bound);
       else expect(w.subrequests()).toBeLessThanOrEqual(bound);
     });
@@ -6035,6 +6112,8 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/repos": 6 + FOUND_RETRIES,
       "GET /api/admin/export/accounts": 6 + FOUND_RETRIES,
       "POST /api/admin/repos/:repo/kept/expire": 6 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/retell": 6 + FOUND_RETRIES,
+      "GET /api/admin/repos/:repo/retell": 6 + FOUND_RETRIES,
       "GET /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
       "POST /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
       "GET /api/admin/repos/:repo/check": 6 + FOUND_RETRIES,
@@ -6168,6 +6247,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
+      "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [
           "POST ",

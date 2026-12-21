@@ -71,6 +71,8 @@ const TENANT_TABLES: OwnerTables = {
       "accounts.jsonl: how many jobs and agents' sessions a site administrator let the account run at once",
     machine_limit:
       "accounts.jsonl: the most a site administrator let the account's cloud machines cost a month",
+    machine_own_limit:
+      "accounts.jsonl: the most the account let its own cloud machines cost a month",
     invitations:
       "accounts.jsonl and each repository's grants.json: the invitations nobody had answered, to the organization and to its repositories, until each would have lapsed",
     agent_made_repos:
@@ -99,6 +101,10 @@ const TENANT_TABLES: OwnerTables = {
       "the newest withdrawal mark's time, kept only so a mark is never stamped before a row given just ahead of it: a restore starts it again from now, past every time the backup holds",
     teams_gone:
       "work in flight: deleted teams whose members and grants the queue is still deleting. A backup reads teams through the API, which lists neither a deleted team nor what it left",
+    team_ranks:
+      "derived from team_members and team_grants (the best role someone's teams give them on each repository), so it's made again as those are restored",
+    team_ranks_due:
+      "work in flight: changes of a team that team_ranks hasn't caught up with",
     agent_keys_above:
       "derived from agent_keys and each agent's chain by triggers, so it's made again as those are restored",
     codespaces_access:
@@ -206,6 +212,7 @@ const TENANT_TABLES: OwnerTables = {
     ci_charges: "which CI charges are counted: with usage_periods",
     machine_months: "what its cloud machines cost each month on the source",
     machine_spend: "the same for each agent",
+    machine_codespaces: "the same for each codespace of a person's own",
     machines: "which cloud machines are running now",
     machine_waits: "which agents wait for that limit to be lifted",
     ci_notices: "which warnings about its CI limit were sent",

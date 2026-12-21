@@ -294,6 +294,22 @@ interface InboundRunnerLinkMessage {
 }
 
 /**
+ * What a computer says of itself changed (RunnerQueue's said/said-actor.ts): its owner's Account keeps it,
+ * for wherever a computer is picked.
+ */
+interface InboundRunnerSaidMessage {
+  readonly kind: "runner/said";
+  readonly ownerId: number;
+  readonly runner: string;
+  /** Whether Claude Code is signed in there; null: it hasn't said. */
+  readonly claudeSignedIn: boolean | null;
+  /** What stands on it, a sentence each. */
+  readonly conditions: readonly string[];
+  /** When it was told, ms: an older word than the one kept changes nothing. */
+  readonly at: number;
+}
+
+/**
  * A computer gone past its grace is back (RunnerQueue's link/back): to each agent its going stopped,
  * whose maker's line for the incident (`runner-lost:<runner>:<leftAt>`) now says it's back online.
  */
@@ -524,15 +540,17 @@ function isMemberLeftMessage(
   );
 }
 
-/** An agent's share of the month's machine time, in micro-dollars. */
-interface InboundUsageAgent {
-  readonly id: number;
-  readonly micros: number;
-}
+/** A share of the month's machine time, in micro-dollars: an agent's, or a person's own codespace's. */
+type InboundUsageBy = { readonly micros: number } & (
+  | { readonly id: number }
+  | { readonly codespace: string }
+);
 
-const isUsageAgent = (v: unknown): v is InboundUsageAgent =>
+const isUsageBy = (v: unknown): v is InboundUsageBy =>
   isRecord(v) &&
-  isId(v["id"]) &&
+  (v["codespace"] === undefined
+    ? isId(v["id"])
+    : typeof v["codespace"] === "string") &&
   typeof v["micros"] === "number" &&
   Number.isSafeInteger(v["micros"]) &&
   v["micros"] >= 0;
@@ -552,8 +570,8 @@ interface InboundUsageNoticeMessage {
   /** Used and included, in the metric's unit (CI: minutes; storage: bytes; machine: micro-dollars). */
   readonly used: number;
   readonly included: number;
-  /** machine: the agents that used the most, most first, at most USAGE_AGENTS. */
-  readonly agents?: readonly InboundUsageAgent[] | undefined;
+  /** machine: the agents and codespaces that used the most, most first, at most USAGE_AGENTS. */
+  readonly agents?: readonly InboundUsageBy[] | undefined;
   /** The plan's label, as the payer's limits carry it. */
   readonly plan: string;
   readonly at: number;
@@ -578,7 +596,7 @@ function isUsageNoticeMessage(v: unknown): v is InboundUsageNoticeMessage {
     (v["agents"] === undefined ||
       (Array.isArray(v["agents"]) &&
         v["agents"].length <= USAGE_AGENTS &&
-        v["agents"].every(isUsageAgent))) &&
+        v["agents"].every(isUsageBy))) &&
     typeof v["plan"] === "string" &&
     v["plan"].length <= 100 &&
     isTime(v["at"])
@@ -721,6 +739,21 @@ function isRunnerLinkMessage(v: unknown): v is InboundRunnerLinkMessage {
   );
 }
 
+/** Is `v` what a computer says of itself, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerSaidMessage(v: unknown): v is InboundRunnerSaidMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/said" &&
+    isId(v["ownerId"]) &&
+    typeof v["runner"] === "string" &&
+    (v["claudeSignedIn"] === null ||
+      typeof v["claudeSignedIn"] === "boolean") &&
+    Array.isArray(v["conditions"]) &&
+    v["conditions"].every((c) => typeof c === "string") &&
+    isBytes(v["at"])
+  );
+}
+
 /** Is `v` a computer's being back, to an agent it stopped, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerBackMessage(v: unknown): v is InboundRunnerBackMessage {
   return (
@@ -847,13 +880,14 @@ export type {
   InboundRunnerDiskMessage as RunnerDiskMessage,
   InboundRunnerMachineMessage as RunnerMachineMessage,
   InboundRunnerLinkMessage as RunnerLinkMessage,
+  InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
   InboundCodespaceLookMessage as CodespaceLookMessage,
   InboundMemberLeftMessage as MemberLeftMessage,
   InboundOwnerDemotedMessage as OwnerDemotedMessage,
-  InboundUsageAgent as UsageAgent,
+  InboundUsageBy as UsageBy,
   InboundUsageMetric as UsageMetric,
   InboundUsageNoticeMessage as UsageNoticeMessage,
   InboundModStartMessage as ModStartMessage,
@@ -886,6 +920,7 @@ export {
   isRunnerDiskMessage,
   isRunnerMachineMessage,
   isRunnerLinkMessage,
+  isRunnerSaidMessage,
   isRunnerBackMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,

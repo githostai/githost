@@ -33,7 +33,12 @@ async function left(
       type: "not-found",
       message: "This agent isn't stopped",
     });
-  const worked = ViewsSql.selectWorkedIn(sql, accountId, Stops.MAX_ASKED + 1);
+  const worked = ViewsSql.selectWorkedIn(
+    sql,
+    accountId,
+    Stops.MAX_LOOKED,
+    Stops.MAX_ASKED + 1,
+  );
   const asked = await askAll(
     access.context,
     accountId,

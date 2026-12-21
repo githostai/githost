@@ -48,6 +48,7 @@
     "./names": "./src/names.ts",
     "./webhooks": "./src/webhooks.ts",
     "./search-query": "./src/search-query.ts",
+    "./search-linked": "./src/search-linked.ts",
     "./push": "./src/push.ts",
     "./agents": "./src/agents.ts",
     "./suspensions": "./src/suspensions.ts",
