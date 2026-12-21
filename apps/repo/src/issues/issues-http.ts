@@ -22,6 +22,7 @@ import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesFinished from "./issues-finished.ts";
 import * as IssuesSimilar from "./issues-similar.ts";
+import * as PushHooksCalls from "../pushhooks/pushhooks-calls-ops.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as Issues from "./issues.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
@@ -334,7 +335,22 @@ async function routeIssues(
         acting.actor.accountId,
       );
       return json(
-        IssuesOps.openIssue(access, acting, { ...open, teamMentions }, now),
+        IssuesOps.openIssue(
+          access,
+          acting,
+          {
+            ...open,
+            create: {
+              ...open.create,
+              body:
+                open.create.body === undefined && !PushHooksCalls.isMod(access)
+                  ? undefined
+                  : PushHooksCalls.signed(access, open.create.body ?? ""),
+            },
+            teamMentions,
+          },
+          now,
+        ),
         201,
       );
     }
@@ -380,6 +396,13 @@ async function routeIssues(
       const { patch, mentions, teams } = Parse.parseIssuePatch(
         await readBody(request),
       );
+      PushHooksCalls.mustOnly(access, patch, [
+        "state",
+        "stateReason",
+        "labels",
+        "assignees",
+        "milestone",
+      ]);
       const acting = await writerOrJob(
         access,
         issueAction("issues:write", "pulls:write"),
@@ -842,7 +865,15 @@ async function routeIssues(
       const posted = IssuesOps.commentOn(
         access,
         acting,
-        { number: n, body, mentions, teamMentions },
+        {
+          number: n,
+          // A blank one stays blank, and is refused as one.
+          body: body.trim() === "" ? body : PushHooksCalls.signed(access, body),
+          mentions,
+          teamMentions,
+          // A mod's asks no one to look now: `$.comment` does, within its hook's hour.
+          ...(PushHooksCalls.isMod(access) ? { now: [] } : {}),
+        },
         at,
       );
       // A reply can hand the turn back: the pull's stored waiting-on follows it.

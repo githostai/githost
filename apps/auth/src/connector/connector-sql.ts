@@ -2,16 +2,46 @@
 // the grants, codes and tokens githost issues as mcp's OAuth authorization server. Plain synchronous
 // statements; connector-ops.ts runs each exchange in one transaction, so two refreshes of one token
 // can't both see it unused.
-import type { SqlStorage } from "@cloudflare/workers-types";
+import type {
+  DurableObjectStorage,
+  SqlStorage,
+} from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import migration0001 from "../../migrations/connector/0001-initial.sql";
+import migration0002 from "../../migrations/connector/0002-audit.sql";
+import * as AuditStart from "../audit/audit-start.ts";
 
 /** The connector aspect's migrations, spread into the Domain's list. Append only. */
 const connectorMigrations: readonly Migration[] = [
   { aspect: "connector", version: 1, name: "initial", sql: migration0001 },
+  { aspect: "connector", version: 2, name: "audit", sql: migration0002 },
+  { aspect: "connector", version: 3, name: "audit-start", run: startApps },
 ];
+
+/** The apps connected before connecting one was recorded, those that haven't run out. */
+function startApps(storage: DurableObjectStorage): void {
+  const { sql } = storage;
+  const now = Date.now();
+  const [account] = sql
+    .exec<{ accountId: number }>(
+      "SELECT accountId FROM Account WHERE EXISTS " +
+        "(SELECT 1 FROM ConnectorGrant WHERE revokedAt IS NULL AND endsAt > ?)",
+      now,
+    )
+    .toArray();
+  if (account === undefined) return;
+  const { accountId } = account;
+  AuditStart.alreadyThere(storage, accountId, now, () => {
+    sql.exec(
+      "INSERT INTO audit_entry SELECT 'app', 'account', a.accountId, 'account', a.accountId, NULL, " +
+        "json_object('app', g.id, 'client', g.clientId, 'scope', g.scope, 'resource', g.resource, 'endsAt', g.endsAt) " +
+        "FROM Account a, ConnectorGrant g WHERE g.revokedAt IS NULL AND g.endsAt > ? ORDER BY g.createdAt",
+      now,
+    );
+  });
+}
 
 type GrantRow = {
   id: string;
