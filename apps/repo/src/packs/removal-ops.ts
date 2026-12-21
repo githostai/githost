@@ -643,7 +643,7 @@ function swapped(context: Repo.Context, jobId: string, now: number): void {
         sql,
         removal.id,
         "stopped",
-        `${String(answer.value.broken_total)} kept tips, pulls or made objects that may hold it have history that isn't all stored, so whether they hold it can't be known: ${someOf(answer.value.broken, answer.value.broken_total)}`,
+        `Some history here isn't all stored, so githost can't tell whether these ${String(answer.value.broken_total)} saved copies of replaced branches, pull requests or previews have it: ${someOf(answer.value.broken, answer.value.broken_total)}`,
       );
       return;
     }
@@ -692,7 +692,7 @@ function round(
     );
   if (answer.broken_total > 0)
     return stop(
-      `${String(answer.broken_total)} roots have history that isn't all stored, so whether they hold it can't be known: ${someOf(answer.broken, answer.broken_total)}`,
+      `Some history here isn't all stored, so githost can't tell whether these ${String(answer.broken_total)} have it: ${someOf(answer.broken, answer.broken_total)}`,
     );
   if (answer.holding_total === 0) {
     // A root that appeared during the round (a branch pushed) may hold it: look again first, a few
@@ -714,11 +714,11 @@ function round(
   const blocking = Holders.inTheWay(sql, answer.holding);
   if (blocking.length > 0)
     return stop(
-      `In the way since the look: ${someOf(blocking.map(Holders.nameOf), blocking.length)}. Clear it and ask again.`,
+      `Somebody gave it to ${someOf(blocking.map(Holders.nameOf), blocking.length)} after this began`,
     );
   if (removal.rounds >= MAX_ROUNDS)
     return stop(
-      `Still held after ${String(MAX_ROUNDS)} rounds, by ${String(answer.holding_total)} kept tips, pulls or made objects: something keeps coming back`,
+      `Something with it keeps coming back: after ${String(MAX_ROUNDS)} tries, ${String(answer.holding_total)} saved copies of replaced branches, pull requests or previews still have it`,
     );
   const n = letGoOf(
     sql,

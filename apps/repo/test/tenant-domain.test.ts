@@ -11213,6 +11213,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       number: number,
       mentions: readonly number[],
       at: number,
+      asks = false,
     ) => ({
       type: "feed/event",
       at,
@@ -11220,7 +11221,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       actorId: A[actor],
       actorHome: actor === "agent" ? A.person : null,
       kind: "issues.comment_created",
-      payload: { issue: number, isPull: false },
+      payload: { issue: number, isPull: false, ...(asks ? { asks } : {}) },
       involved: mentions,
       subject: { kind: "issue-comment", id: String(seq) },
       title: null,
@@ -11433,6 +11434,14 @@ describe("the feed and reviews, as a reader sees them", () => {
     });
     await tell(wrote("person", 14, [], hours(0.1)));
     expect((await answer()).lapsed).toEqual(null);
+    // A comment it said asks counts so; its next word there, a report, is its last one.
+    await tell(wrote("agent", 15, [A.person], hours(0.09), true));
+    expect(asks(await answer())).toEqual([[A.person, true]]);
+    await tell(wrote("agent", 15, [A.person], hours(0.08)));
+    expect(asks(await answer())).toEqual([[A.person, false]]);
+    await tell(wrote("agent", 15, [A.person], hours(0.07), true));
+    await tell(wrote("person", 15, [], hours(0.06)));
+    expect(asks(await answer())).toEqual([]);
 
     // Only the agent itself.
     const other = await call(home, "GET", "/waiting", {
