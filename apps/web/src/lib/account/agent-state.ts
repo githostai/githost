@@ -150,6 +150,9 @@ export function notHeard(st: AgentState): string {
     return "Not heard yet: nothing is taking its messages.";
   if (st.state === "running")
     return "Not heard yet. It reads this after the step it's on.";
+  // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
+  if (st.state === "starting" && st.why === null)
+    return "Not heard yet. It's waking, and reads this as it starts.";
   return "Not heard yet";
 }
 
