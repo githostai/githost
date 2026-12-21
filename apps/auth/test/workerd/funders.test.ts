@@ -358,3 +358,81 @@ describe("funding by an organization's agents", () => {
     expect((await set(target, plain.seal, 0, 1)).status).toBe(403);
   });
 });
+
+describe("the audit log's record of an agent's money (githost#732)", () => {
+  /** The `funds` entries at `id`, oldest first: who did it, through what, why, and its budget before and after. */
+  const funds = async (id: number): Promise<unknown[]> =>
+    await inAgent(id, ({ sql }) =>
+      sql
+        .exec<{ entry: string }>(
+          "SELECT entry FROM audit_log WHERE origin IS NULL AND json_extract(entry, '$.what') = 'funds' ORDER BY seq",
+        )
+        .toArray()
+        .map((r) => {
+          const e: unknown = JSON.parse(r.entry);
+          return {
+            by: field(e, "by", "id"),
+            through: field(e, "through", "kind") ?? null,
+            why: field(e, "from", "why") ?? null,
+            on: field(e, "on", "id"),
+            before: field(e, "before"),
+            after: field(e, "after", "allotted"),
+          };
+        }),
+    );
+
+  it("a person's funding, setting and lowering each write one, as them, with the budget before and after", async () => {
+    const agent = await ofOrg("kept", PLAIN, 10);
+    const made = await funds(agent.id);
+    const seal = await person();
+    const funded = await send(agent.id, seal, "POST", "/budget/fund", {
+      amount: 5e6,
+      key: "k1",
+    });
+    expect(funded.status, JSON.stringify(funded.body)).toBe(200);
+    // The same funding again moves nothing, and writes nothing.
+    await send(agent.id, seal, "POST", "/budget/fund", {
+      amount: 5e6,
+      key: "k1",
+    });
+    expect((await set(agent, seal, 8, 15)).status).toBe(200);
+    const after = (await funds(agent.id)).slice(made.length);
+    expect(after).toEqual([
+      {
+        by: ACCOUNTS.person,
+        through: "signed-in",
+        why: null,
+        on: agent.id,
+        before: { allotted: 10e6 },
+        after: 15e6,
+      },
+      {
+        by: ACCOUNTS.person,
+        through: "signed-in",
+        why: null,
+        on: agent.id,
+        before: { allotted: 15e6 },
+        after: 8e6,
+      },
+    ]);
+  });
+
+  it("an agent handing on its budget writes one at the agent it funds, by it, and none for its own share", async () => {
+    const funder = await ofOrg("funder", FUNDER, 10);
+    const target = await ofOrg("target", PLAIN, 1);
+    const before = (await funds(target.id)).length;
+    const own = (await funds(funder.id)).length;
+    expect((await fund(funder, target, 2)).status).toBe(200);
+    expect((await funds(target.id)).slice(before)).toEqual([
+      {
+        by: funder.id,
+        through: null,
+        why: "budget-moved",
+        on: target.id,
+        before: { allotted: 1e6 },
+        after: 3e6,
+      },
+    ]);
+    expect(await funds(funder.id)).toHaveLength(own);
+  });
+});
