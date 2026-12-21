@@ -35,7 +35,7 @@ import { compare, RULES, snapshot } from "../backup/snapshot.ts";
 import { addStray } from "../backup/stray.ts";
 import type * as Join from "../runner/join.ts";
 import { carryOn } from "./carry-on.ts";
-import { seedMore } from "./seed-more.ts";
+import { seedMore, type More } from "./seed-more.ts";
 import { changedSince } from "./shipped.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -133,15 +133,21 @@ async function main(): Promise<void> {
     throw new Error(
       `the seed didn't finish its workflow run (${manifest.incomplete}); run again when the machine is less loaded`,
     );
-  const more = await seedMore({
-    base: before.base,
-    admin: before.admin,
-    adminSession: before.adminSession,
-    manifest,
-    client,
-    project,
-    join: joining,
-  });
+  // A part of it that can't be made is a failure, and what the seed made is still carried and read.
+  let more: More | undefined;
+  try {
+    more = await seedMore({
+      base: before.base,
+      admin: before.admin,
+      adminSession: before.adminSession,
+      manifest,
+      client,
+      project,
+      join: joining,
+    });
+  } catch (e) {
+    check("seed-more.ts makes the rest", [told(e)]);
+  }
   const tw = Date.now();
   let left = unsettledCi(state);
   while (left.length > 0 && Date.now() - tw < SETTLE_MS) {
@@ -160,7 +166,7 @@ async function main(): Promise<void> {
       work: join(work, name),
     });
   const was = await read("snap-from");
-  const wasMore = await more.facts();
+  const wasMore = await more?.facts();
   await before.stop();
   log(`seeded, read and stopped after ${since(t0)}`);
 
@@ -172,7 +178,7 @@ async function main(): Promise<void> {
     );
     check(
       "and of what the backup's seed leaves out (seed-more.ts)",
-      compare(wasMore, await more.facts(), SAME),
+      compare(wasMore, await more?.facts(), SAME),
     );
     check("used on, it takes new work", [
       ...(await carryOn({
@@ -180,7 +186,7 @@ async function main(): Promise<void> {
         manifest,
         work: join(work, "on"),
       })),
-      ...(await more.append()),
+      ...((await more?.append()) ?? []),
     ]);
     // round-trip.ts looks for it in what it exports.
     addStray(state);
