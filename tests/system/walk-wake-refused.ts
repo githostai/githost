@@ -251,9 +251,18 @@ try {
     `the page ${words.includes(why.slice(0, 40)) ? "says" : "doesn't say"} "${why.slice(0, 80)}"; its state line: ${/id="ah-state"[^>]*>(?:\s*<svg[\s\S]*?<\/svg>)?\s*([^<]+)/.exec(html)?.[1]?.trim() ?? "none"}`,
   );
   const form =
-    /<form\b[^>]*>(?:(?!<\/form>)[\s\S])*name="action"\s+value="wake"(?:(?!<\/form>)[\s\S])*<\/form>/.exec(
+    /<form\b[^>]*>(?:(?!<\/form>)[\s\S])*<button\b[^>]*\bvalue="wake"(?:(?!<\/form>)[\s\S])*<\/form>/.exec(
       html,
     )?.[0] ?? "";
+  const state =
+    /id="ah-state"[^>]*>(?:\s*<svg[\s\S]*?<\/svg>)?\s*([^<]+)/
+      .exec(html)?.[1]
+      ?.trim() ?? "none";
+  check(
+    "its page doesn't call it Waking",
+    state !== "Waking",
+    `its state line: ${state}`,
+  );
   check(
     "its page offers to start it again",
     form !== "",
@@ -261,13 +270,22 @@ try {
   );
 
   // Its person was told, once.
-  const told = JSON.stringify(await rest("GET", "/notifications?all=true"));
+  const notices = async (): Promise<string[]> => {
+    const res = await fetch(BASE + "/api/v3/user/notices?all=true", {
+      headers: { cookie: `githost_session=${session}` },
+    });
+    const all = (await res.json()) as { subject: { title: string } }[];
+    return all.map((n) => n.subject.title).filter((t) => t.includes(login));
+  };
+  let heard: string[] = [];
+  await until(30, async () => {
+    heard = await notices();
+    return heard.length > 0;
+  });
   check(
-    "its person heard it",
-    told.includes("sleeper"),
-    told.includes("sleeper")
-      ? "a notification names it"
-      : `none names it: ${told.slice(0, 300)}`,
+    "its person heard it, once",
+    heard.length === 1,
+    heard.length === 0 ? "nothing names it" : heard.join(" | "),
   );
 
   // Put right, and started again from its page: it runs.
@@ -281,6 +299,8 @@ try {
     /<input\b[^>]*name="([^"]+)"[^>]*value="([^"]*)"/g,
   ))
     posted.set(m[1] ?? "", (m[2] ?? "").replace(/&amp;/g, "&"));
+  // The button pressed says what it does.
+  posted.set("action", "wake");
   const res = await fetch(BASE + (to === "" ? `/agents/${login}` : to), {
     method: "POST",
     redirect: "manual",

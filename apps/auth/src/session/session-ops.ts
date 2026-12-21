@@ -1110,6 +1110,9 @@ async function enqueueWake(
   // A session on a person's own machine has no runner githost can ask: it wakes when they resume it.
   if (Machine.onMachine(session.runner)) return;
   const agent = refreshAgent(context);
+  // Marked as asked: a refusal can come back while the queue is still answering, and one marked after
+  // it would read as a wake still on its way (the page's Waking) for one already refused.
+  const asked = Date.now();
   const queue = await runnerQueueAccess(access, "session");
   await RunnerQueueClient.enqueue(
     queue,
@@ -1127,9 +1130,8 @@ async function enqueueWake(
     },
   );
   // Queued: the session says who woke it ("Woken by …").
-  const now = Date.now();
   context.storage.transactionSync(() => {
-    SessionSql.markWoken(context.sql, session, by.id, now);
+    SessionSql.markWoken(context.sql, session, by.id, asked);
   });
 }
 
