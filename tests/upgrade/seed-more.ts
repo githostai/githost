@@ -69,8 +69,9 @@ export async function seedMore({
     throw new Error("seed-more: the seed's issues aren't in its manifest");
 
   // ---- A Project: its fields, views and values, a chart, and a workflow turned off ----
+  // Its issue is svc's: a restore leaves the acceptance interface's repositories out, and an item of theirs
+  // would come back without its repository.
   const project = await makeProject(asHal, [
-    { owner: "acceptance", repo: "upa", number: docs },
     { owner: "uporg", repo: "svc", number: port },
   ]);
   const pages = `/orgs/${PROJECT_OWNER}/projects/${project.split("/")[1] ?? ""}`;
