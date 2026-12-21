@@ -149,14 +149,15 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
       landing?.focus();
       // A page loaded with a fragment (a searched menu's #filter-labels) scrolls to it once it's
       // loaded, and that takes the focus away in both engines: give it back afterwards.
-      // Where the fragment names what was made (a posted comment) and the outcome is out of view
-      // above it, focus goes to the made thing instead, described by the outcome: focus nobody can
-      // see would send the next Tab back to the top of the page.
+      // Where the fragment names what was made (a posted comment) and the outcome isn't wholly in
+      // view above it, focus goes to the made thing instead, described by the outcome: focus nobody
+      // can see would send the next Tab back to the top of the page, and an outcome cut at the
+      // window's top edge (scrolled there by the fragment) reads as half a line.
       if (landing !== null && location.hash !== "") {
         addEventListener("load", () => setTimeout(() => {
           const made = document.querySelector<HTMLElement>(":target");
           const at = landing.getBoundingClientRect();
-          if (made === null || made.contains(landing) || (at.bottom > 0 && at.top < innerHeight)) {
+          if (made === null || made.contains(landing) || (at.top >= 0 && at.bottom <= innerHeight)) {
             landing.focus({ preventScroll: true });
             return;
           }

@@ -166,6 +166,11 @@ interface AgentsNowAnswer {
   readonly agents: readonly {
     readonly agentId: number;
     readonly now: Status.AgentNow | null;
+    /**
+     * Whether it's starting, or asked awake, and waits for a place among its owner's agents running at
+     * once (its listing's run and machine, as `waitsForPlace` reads them for the lists and REST).
+     */
+    readonly waitsForPlace: boolean;
   }[];
   readonly refused: readonly number[];
 }
