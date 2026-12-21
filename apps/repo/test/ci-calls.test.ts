@@ -186,6 +186,19 @@ describe("a call of a reusable workflow", () => {
     expect((await runNow(w)).noSecrets).toContain("may not change workflows");
     await end(w, "lint");
     expect(sent(w, "deploy / steal")?.secrets).toEqual({});
+
+    // Nor when an administrator runs it again: it's judged by who pushed it.
+    await end(w, "deploy / steal", "failure");
+    const before = w.started.length;
+    await rerun(w, { kind: "all" });
+    await drive(w);
+    await end(w, "lint");
+    expect(w.started.slice(before).map((j) => j.key)).toEqual([
+      "lint",
+      "deploy / steal",
+    ]);
+    expect((await runNow(w)).noSecrets).toContain("may not change workflows");
+    expect(sent(w, "deploy / steal")?.secrets).toEqual({});
   });
 
   it("runs a call's failed jobs again, with what needs them, and carries the rest over", async () => {
