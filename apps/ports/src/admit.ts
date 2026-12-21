@@ -2,7 +2,7 @@
 // cookie, which a browser also sends with requests another site's page makes, so where a request comes from
 // is judged first, by the headers a page can't set (Sec-Fetch-*, and Origin on a WebSocket). An address
 // takes its own page's requests, and a person going there; nothing from another page, another port's or
-// another codespace's included: each is an origin of its own.
+// another machine's included: each is an origin of its own.
 
 /** Why a request is refused, as said to whoever is building the app. */
 type Refusal = "from-elsewhere" | "no-origin" | "no-fetch-headers";

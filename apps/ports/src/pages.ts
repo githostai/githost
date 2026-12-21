@@ -55,7 +55,7 @@ function nothingListens(port: number): Response {
   return page(
     502,
     `Nothing is running on port ${String(port)} yet`,
-    `<p>Start your app in the codespace and it opens here by itself. It can listen on <code>localhost</code>.</p>`,
+    `<p>Start your app on this machine and it opens here by itself. It can listen on <code>localhost</code>.</p>`,
     `setInterval(async()=>{try{const r=await fetch(location.href,{cache:"no-store"});if(!r.headers.has("x-githost-app"))location.reload()}catch{}},2000)`,
   );
 }
@@ -72,14 +72,14 @@ function cantOpen(githost: string): Response {
   return page(
     404,
     "There's nothing here you can open",
-    `<p>Either the codespace is gone or it isn't one you can open. <a href="${escapeHtml(githost)}/">Go to githost</a></p>`,
+    `<p>Either the machine is gone or it isn't one you can open. <a href="${escapeHtml(githost)}/">Go to githost</a></p>`,
   );
 }
 
 function unavailable(): Response {
   return page(
     503,
-    "githost couldn't reach the codespace",
+    "githost couldn't reach the machine",
     `<p>It may be back in a moment. <a href="">Try again</a></p>`,
   );
 }

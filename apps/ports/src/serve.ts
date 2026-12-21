@@ -222,10 +222,10 @@ async function serve(
     if (status === 409)
       return page
         ? await toGithost(req, deps, at, secure, "asleep")
-        : plain(503, "The codespace is asleep");
+        : plain(503, "The machine is asleep");
     return page
       ? Pages.unavailable()
-      : plain(503, "githost couldn't reach the codespace");
+      : plain(503, "githost couldn't reach the machine");
   };
   let granted: Granted;
   try {

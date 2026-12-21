@@ -4,7 +4,7 @@
 // browser, and the browser goes back with it. The address is built here from what `at` names, never taken
 // from the request, so this page can't be made to send anybody, or a code, anywhere else.
 //
-// Bounds, in subrequests: 3 for the page (the agent's codespace; its name, when there's a page to show; the
+// Bounds, in subrequests: 3 for the page (the agent's machine; its name, when there's a page to show; the
 // code), 1 for a wake.
 import * as PortClient from "@githost/auth/port-client";
 import * as SessionClient from "@githost/auth/session-client";

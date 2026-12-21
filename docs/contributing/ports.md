@@ -1,3 +1,8 @@
+---
+title: Apps in an agent's machine
+description: How an app on a port opens in the browser of somebody who may open that machine, and why it's built this way.
+---
+
 # Apps in an agent's machine
 
 An app that listens on a port in an agent's machine opens in a browser at an address of its own, for a person who
