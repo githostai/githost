@@ -96,7 +96,7 @@ const openOf = (d: number) => withParam(Astro.url, "delivery", d, `delivery-${St
       </PageHeader>
       <div class="stack-lg">
         {confirming && (
-          <Confirm title={`Delete the webhook to ${target}?`} action={here} value="delete" confirm="Delete webhook" cancel={here}>
+          <Confirm level={2} title={`Delete the webhook to ${target}?`} action={here} value="delete" confirm="Delete webhook" cancel={here}>
             githost stops sending {name}'s events there at once, and its deliveries are gone with it. The address itself isn't told.
           </Confirm>
         )}
