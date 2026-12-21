@@ -27,18 +27,18 @@ import {
   restoreRepo,
   verifyExport,
 } from "../../scripts/backup.ts";
-import type { Manifest, SeedPrincipal } from "./seed.ts";
+import type { Manifest, SeedPrincipal } from "../upgrade/seed.ts";
 import {
   backupStatuses,
   statusesDir,
   statusOwners,
 } from "../../scripts/backup-statuses.ts";
 import { comparedWhole } from "./compared.ts";
-import { makeProject, projectFacts } from "./project.ts";
+import { makeProject, projectFacts } from "../upgrade/project.ts";
 import { backupAudit } from "../../scripts/backup-audit.ts";
 import { compareAudit } from "../../scripts/backup-compare.ts";
-import { compare, snapshot, withoutItsId } from "./snapshot.ts";
-import type { Snapshot } from "./snapshot.ts";
+import { compare, snapshot, withoutItsId } from "../upgrade/snapshot.ts";
+import type { Snapshot } from "../upgrade/snapshot.ts";
 import { signInByLink } from "../signin/claim.ts";
 import { restoreLocally, restoreSession } from "./restore-local.ts";
 

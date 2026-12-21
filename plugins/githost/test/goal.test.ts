@@ -316,7 +316,7 @@ void describe("continue or rest", () => {
 
   void test("the second look says whose answer never came; what each wait is goes back with the rest", async () => {
     const { check, rested, githost } = setUp();
-    const what = { account: 7, repo_id: 8, thing: "issue/12" };
+    const what = { account: 7, repo_id: 8, thing: "issue/12", asks: true };
     githost(async () => ({
       ...answer(),
       waiting: [{ on: "mention", person: true, ...what }],
