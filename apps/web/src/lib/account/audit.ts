@@ -698,6 +698,32 @@ function sentenceOf(
           ? `${by} retired ${r.on}`
           : `${by} changed ${r.on}`;
     }
+    case "account": {
+      // Made (by itself, as it signed up, or by whoever made it), removed, an organization deleted or
+      // brought back, or suspended, retired or restored.
+      const its = me(r.on) ? "your account" : `${r.on}'s account`;
+      const deleted = after?.["deleted"];
+      if (
+        !made &&
+        typeof deleted === "boolean" &&
+        before["deleted"] !== deleted
+      )
+        return deleted ? `${by} deleted ${r.on}` : `${by} restored ${r.on}`;
+      const end = ENDINGS.find(
+        (e) => !made && !gone && before[e.field] !== after[e.field],
+      );
+      if (end !== undefined)
+        return typeof after?.[end.field] === "number"
+          ? `${by} ${end.ended === "revoked" ? "suspended" : end.ended} ${its}`
+          : `${by} restored ${its}`;
+      if (made)
+        return r.by === r.on
+          ? `${me(r.on) ? "You" : r.on} signed up`
+          : `${by} made ${its}`;
+      return gone
+        ? `${its[0]?.toUpperCase()}${its.slice(1)} was removed`
+        : `${by} changed ${its}`;
+    }
     case "team-member":
       return made
         ? `${by} added ${who} to ${r.on}`

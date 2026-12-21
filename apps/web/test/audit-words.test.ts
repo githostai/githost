@@ -481,3 +481,46 @@ void test("a repository's mods say who landed them, by which commit, and what th
     { name: "Pull request", before: "none", after: "#12" },
   ]);
 });
+
+void test("an account's own entries say it was made, suspended, restored or removed", () => {
+  const mona = { kind: "account", id: 101 } as const;
+  const self = { kind: "user", id: 101, owner: null, chain: [] } as const;
+  const say = (e: Partial<Audit.Entry>, viewer: string | null = null): string =>
+    rowOf(
+      "geo",
+      listed({ what: "account", on: mona, who: mona, ...e }),
+      false,
+      viewer,
+    ).sentence;
+  const open = { revokedAt: null, retiredAt: null };
+  strictEqual(say({ after: open }, "mona"), "You signed up");
+  strictEqual(say({ after: open }), "mona signed up");
+  strictEqual(
+    say({ by: null, after: open }, "mona"),
+    "githost made your account",
+  );
+  strictEqual(
+    say(
+      { by: null, before: open, after: { revokedAt: 5, retiredAt: null } },
+      "mona",
+    ),
+    "githost suspended your account",
+  );
+  strictEqual(
+    say({ by: null, before: { revokedAt: 5, retiredAt: null }, after: open }),
+    "githost restored mona's account",
+  );
+  strictEqual(
+    say({ by: self, before: { login: "mona" } }, "mona"),
+    "Your account was removed",
+  );
+  strictEqual(
+    say({
+      on: { kind: "organization", id: 104 },
+      who: null,
+      before: { deleted: false },
+      after: { deleted: true, restorableUntil: 9 },
+    }),
+    "mona deleted geo",
+  );
+});
