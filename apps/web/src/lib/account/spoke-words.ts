@@ -140,6 +140,8 @@ export type Trouble =
       readonly by: string;
       readonly why: string | null;
       readonly since: number | null;
+      /** The agent, or person, it was stopped with (githost#428); null for a stop of its own. */
+      readonly top: string | null;
     }
   /** Something holds it, and the viewer isn't told what: whoever answers for it is. */
   | { readonly kind: "unavailable" }

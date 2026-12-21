@@ -120,6 +120,18 @@ interface AgentsCreateBody {
    * maker is always on, since it couldn't make otherwise, so this never gives more than it has.
    */
   readonly mayStart: boolean;
+  /**
+   * False: make it with no token, for a caller that starts it and has nobody to show one to
+   * (githost/program#191). Its session gets a credential of its own.
+   */
+  readonly firstToken?: false | undefined;
+}
+
+/** POST /agents' answer where no first token was asked for. */
+interface AgentsCreatedWithoutToken {
+  readonly agent: AgentsKey;
+  /** Who made it, up to the root: its creator first. */
+  readonly chain: readonly number[];
 }
 
 /** POST /agents' answer: the agent, and its first token, shown once. */
@@ -801,6 +813,7 @@ export type {
   TreeStopped as Stopped,
   TreeRetired as Retired,
   AgentsCreateBody as CreateBody,
+  AgentsCreatedWithoutToken as CreatedWithoutToken,
   AgentsCreated as Created,
   AgentsPlaceholderBody as PlaceholderBody,
   AgentsPlaceholderMade as PlaceholderMade,

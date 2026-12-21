@@ -177,7 +177,7 @@ function events(
         "That page of the feed is older than its window; start again from the newest.",
     });
   const as = DirectoryOps.readerOn(context, reader, q.repoId, now);
-  const rank = DirectoryOps.readerRank(as);
+  const rank = DirectoryOps.readerRank(as, q.repoId !== null);
   const granted = DirectoryOps.readerGrants(as, now);
   const lacks = EventPermissions.missing(as);
   const ranks = new Map<number, FeedSql.RepoRank>();
@@ -232,7 +232,7 @@ function tail(
         "Events after that position were pruned from the feed; start again from the newest.",
     });
   const as = DirectoryOps.readerOn(context, reader, q.repoId, now);
-  const rank = DirectoryOps.readerRank(as);
+  const rank = DirectoryOps.readerRank(as, q.repoId !== null);
   const granted = DirectoryOps.readerGrants(as, now);
   const lacks = EventPermissions.missing(as);
   const ranks = new Map<number, FeedSql.RepoRank>();
@@ -361,8 +361,8 @@ async function signature(
     grant:
       reader.grant === null
         ? null
-        : reader.grant.repos === "all"
-          ? "all"
+        : reader.grant.repos === "all" || reader.grant.repos === "roles"
+          ? reader.grant.repos
           : sorted(reader.grant.repos),
     token: reader.tokenRepos === null ? null : sorted(reader.tokenRepos),
     // Which events a narrowed reader is shown; the same for two who lack the same.
