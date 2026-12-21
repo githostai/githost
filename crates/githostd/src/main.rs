@@ -29,11 +29,11 @@
 //!   stops it first, with the computer still joined; `--without-saving` only stops the sessions,
 //!   and goes on if githost can't be reached. Refused while `githostd run` holds the same home.
 //! - `githostd status`: sessions, folders and disk, from the runner's own record.
-//! - `githostd credential <get|store|erase> --socket <path> --session <nonce>`: git's credential
-//!   helper for a session (the session's settings name it).
+//! - `githostd credential <get|store|erase> --socket <path>`: git's credential helper for the session
+//!   whose nonce is in GITHOST_SESSION (the session's settings name both).
 //! - `githostd guard --rules <file>`: asked before each tool call of a session on a person's computer
 //!   (walls.rs); exits 2 to refuse it.
-//! - `githostd token --socket <path> --session <nonce>`: the session's MCP `headersHelper`.
+//! - `githostd token --socket <path>`: the session's MCP `headersHelper`, the same way.
 //!
 //! `--home <dir>` (or `$GITHOSTD_HOME`, default `~/.githost-runner`, and `~/.githostd` in a container)
 //! holds config.json, runner-token, state.json, records.jsonl, sessions/<id>/{settings,mcp}.json and, by
@@ -406,9 +406,14 @@ fn run(home: PathBuf, in_container: bool) {
     } else {
         let cfg =
             config::Config::in_container(|k| std::env::var(k).ok()).unwrap_or_else(|e| die(e));
-        let memory = runner::remember(&home, &cfg, &token).unwrap_or_else(|e| die(e));
+        let memory = if cfg.codespace() {
+            runner::wake_codespace(&home, &cfg).unwrap_or_else(|e| die(e));
+            None
+        } else {
+            Some(runner::remember(&home, &cfg, &token).unwrap_or_else(|e| die(e)))
+        };
         browsers(&home);
-        (cfg, Some(memory))
+        (cfg, memory)
     };
     let r = runner::Runner::new(home.clone(), cfg, &token, memory);
     r.restore_behind();
@@ -485,12 +490,13 @@ fn internal(cmd: &str, mut args: Vec<String>) {
     };
     let home = opt("--home").map(PathBuf::from);
     let socket = opt("--socket");
+    // The flag is what sessions started by an earlier githostd still run.
     let nonce = opt("--session").or_else(|| std::env::var("GITHOST_SESSION").ok());
     let rules = opt("--rules").map(PathBuf::from);
     match cmd {
         "credential" => {
             let (Some(s), Some(n)) = (socket, nonce) else {
-                die("credential needs --socket and --session")
+                die("credential needs --socket and GITHOST_SESSION")
             };
             std::process::exit(helper::credential(
                 args.get(1).map(String::as_str).unwrap_or("get"),
@@ -500,7 +506,7 @@ fn internal(cmd: &str, mut args: Vec<String>) {
         }
         "token" => {
             let (Some(s), Some(n)) = (socket, nonce) else {
-                die("token needs --socket and --session")
+                die("token needs --socket and GITHOST_SESSION")
             };
             std::process::exit(helper::token(&s, &n));
         }
@@ -555,7 +561,7 @@ fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trus
         Err(why) => left.push(why),
         Ok(()) if githostd::walls::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env)) => {
             left.push(
-                "nobody is signed in to Claude Code on this computer: run `claude` and sign in. A key \
+                "nobody is signed in to Claude Code on this computer: run `claude auth login`. A key \
                  set only in your shell doesn't count, since agents don't get it"
                     .into(),
             )
@@ -640,7 +646,17 @@ fn main() {
         Asked::Help(text) => println!("{text}"),
         Asked::Version => println!("{}", githostd::util::USER_AGENT.replace('/', " ")),
         Asked::Join { code, host, trust } => join(&home, code, host, trust),
-        Asked::Run => run(home, false),
+        Asked::Run => {
+            // In a codespace one is running already: this one stands by in front of it.
+            #[cfg(unix)]
+            if let Some(stood) = githostd::standing_by::front(
+                &config::home(None, true),
+                &config::Config::default().claude,
+            ) {
+                return stood.unwrap_or_else(|e| die(e));
+            }
+            run(home, false)
+        }
         Asked::Status => status(&home),
         Asked::Leave { saving } => leave(&home, !saving),
         Asked::Trust => {

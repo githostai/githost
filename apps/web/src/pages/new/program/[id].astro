@@ -59,9 +59,10 @@ const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
     <PageHeader title={title}>
       <Fragment slot="description"><a href={repoPath(full)}>{full}</a></Fragment>
     </PageHeader>
-    {whole !== title && <details class="fm-all"><summary>All of what you said</summary><p>{whole}</p></details>}
     {said !== null && <Flash variant={said.kind === "ok" ? "success" : "danger"} focus>{said.text}</Flash>}
 
+    <div class="fm-cols">
+    <div class="fm-main">
     <div data-live-part="lead" class="fm-parts" aria-live="polite">
       {now === null ? (
         <section class="set-sheet"><div class="set-body">
@@ -94,6 +95,7 @@ const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
             <section class:list={["set-sheet", r.by === "you" && "fm-you"]}><div class="set-body fm-said">
               <p class="fm-by">{r.by === "you" ? "You" : <a href={agentPath(now.lead)}>{lead}</a>} <Time at={r.at} /></p>
               <Body text={r.text} html={r.html} />
+              {r.by === "you" && r.toLead && <p class="fm-by">{r.heardAt !== null ? <>Your lead read this <Time at={r.heardAt} />.</> : "Your lead hasn't read this yet."}</p>}
             </div></section>
           ))}
         </>
@@ -104,19 +106,24 @@ const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
       <form method="post" action={here} class="set-sheet fm-tell"><div class="set-body">
         {unsent !== null && <p class="fm-why" id="fm-why" role="status">Your lead didn't get this: {unsent.why}</p>}
         <div class="field">
-          <label for="fm-body">{understood === undefined ? "Anything to add?" : "Is any of it wrong?"}</label>
+          <label for="fm-body">{understood === undefined ? "Anything to add?" : after.some((r) => r.by === "you") ? "Anything else?" : "Is any of it wrong?"}</label>
           <textarea id="fm-body" name="body" rows="2" maxlength="10000" required data-keep={`tell:${id}`} aria-describedby={unsent === null ? undefined : "fm-why"}>{unsent?.text ?? ""}</textarea>
         </div>
         <div><Button type="submit" variant="primary">Tell your lead</Button></div>
       </div></form>
     )}
 
+    </div>
+    <div class="fm-side">
+      {whole !== title && <section class="set-sheet"><div class="set-body"><h2>What you asked for</h2><p class="fm-asked">{whole}</p></div></section>}
     {now !== null && (
       <div class="fm-end">
         <p><strong>You can close this.</strong> Your lead keeps going. What it says and what you answer stay on <a href={issuePath(full, now.issue)}>your issue</a>, so come back there any time. <a href={settingsPath("notifications")}>Be told on this device</a></p>
         <p class="hint">It's <a href={agentPath(now.lead)}>{now.lead}</a>. It can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
       </div>
     )}
+    </div>
+    </div>
   </div>
 </Layout>
 
@@ -154,11 +161,12 @@ const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
 </script>
 
 <style>
-  .fm { display: flex; flex-direction: column; gap: var(--gap-rows); max-width: 46rem; }
+  .fm, .fm-main, .fm-side { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
+  .fm-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: var(--gap-section); align-items: start; }
+  @media (max-width: 63.24rem) { .fm-cols { grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); } }
   .fm h2 { margin: 0; font-size: var(--text-md); }
   .fm p { margin: 0; }
-  .fm-all > summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
-  .fm-all > p { margin-top: var(--space-inline); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .fm-asked { white-space: pre-wrap; overflow-wrap: anywhere; }
   .fm-parts { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .fm .set-sheet { margin: 0; }
   .fm-said { display: grid; gap: var(--space-inline); }

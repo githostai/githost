@@ -75,6 +75,8 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
     )}
     {!signedIn && <Flash variant="attention" title="Sign in yourself to start one.">This browser was opened with a token, and starting a program hands out access and money. <a href={`/signin?${new URLSearchParams({ next: action, again: "1" })}`}>Sign in</a></Flash>}
 
+    <div class="sp-cols">
+    <div class="sp-main">
     <section class="set-sheet sp-sheet">
       <div class="set-body">
         <div class="field">
@@ -180,7 +182,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
             )}
             <div class="sp-acts">
               <a class:list={["btn", needsKey && "btn-primary"]} href={state.state !== "not-chosen" ? claudeKeyPath(owner) : owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces` : secretPath(state.secret)} target="_blank" rel="noopener">{state.state !== "not-chosen" ? "Add a key" : "Open the secret"}</a>
-              <a href={computers} target="_blank" rel="noopener">Or run it on your own computer</a>
+              <a href={computers} target="_blank" rel="noopener">Or run it on your own computer, with your Claude plan</a>
             </div>
             <p class="hint">It opens beside this page, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>
           </div>
@@ -195,7 +197,8 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
       </div>
     </section>
 
-    <section class="set-sheet sp-sheet" aria-labelledby="sp-makes-h">
+    </div>
+    <section class="set-sheet sp-sheet sp-side" aria-labelledby="sp-makes-h">
       <div class="set-body">
         <h2 id="sp-makes-h">What Start makes</h2>
         <ul class="sp-makes">
@@ -217,6 +220,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         <Button type="submit" variant={needsKey ? "default" : "primary"} name="action" value="start" disabled={!canStart} aria-describedby="sp-pays" data-sp-go>{upTo === null ? "Start" : `Start, up to ${upTo}`}</Button>
       </div>
     </section>
+    </div>
   </form>
 </Layout>
 
@@ -289,7 +293,10 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
 </script>
 
 <style>
-  .sp { display: flex; flex-direction: column; gap: var(--gap-rows); max-width: 46rem; }
+  .sp, .sp-main { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
+  /* What the press makes, beside what's being filled in, so it changes in view (ui.md, "Widths"). */
+  .sp-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 25rem); gap: var(--gap-section); align-items: start; }
+  @media (min-width: 63.25rem) and (min-height: 50rem) { .sp-side { position: sticky; top: var(--space-4); } }
   .sp h2 { margin: 0; font-size: var(--text-md); }
   .sp-ask { font-size: var(--text-lg); font-weight: 600; }
   .sp-sheet { margin: 0; }
@@ -325,8 +332,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
   .sp-public[hidden] { display: none; }
   .sp-foot { flex-wrap: wrap; }
   .sp-pays { flex: 1 1 18rem; margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
-  @media (max-width: 33.99rem) {
-    .sp-two { grid-template-columns: minmax(0, 1fr); }
-    .sp-foot :global(.btn) { width: 100%; } /* global: the page's one press, across a phone (a component's root carries no scope) */
-  }
+  .sp-foot :global(.btn) { width: 100%; } /* global: the page's one press, across its sheet (a component's root carries no scope) */
+  @media (max-width: 63.24rem) { .sp-cols { grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); } }
+  @media (max-width: 33.99rem) { .sp-two { grid-template-columns: minmax(0, 1fr); } }
 </style>

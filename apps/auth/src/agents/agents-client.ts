@@ -91,7 +91,7 @@ async function createAgentWithoutToken(
 
 /**
  * `POST /agents/placeholders`: at an organization, a placeholder agent for an identity from before
- * githost, made already retired (201), or the one there already (200). 409 names a real agent of
+ * githost, or at any owner a restored backup's retired agent, made already retired (201), or the one there already (200). 409 names a real agent of
  * that name.
  */
 async function makePlaceholder(
