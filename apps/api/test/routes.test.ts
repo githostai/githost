@@ -3295,6 +3295,19 @@ const CASES: readonly Case[] = [
       return w;
     },
   },
+  {
+    method: "POST",
+    route: "/api/admin/users/:login/standing",
+    name: "a site administrator",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/admin/users/mona/standing", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
   // REST v3: each read with a person's credential on a cold seal cache (the caller's worst). The
   // fakes answer what api's own steps reach; rest's own calls are bounded by its BOUNDS (below).
   {
@@ -5939,6 +5952,7 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/accounts/:login/machines": 5 + FOUND_RETRIES,
       "PATCH /api/admin/users/:login/rate_limit": 5 + FOUND_RETRIES,
       "GET /api/admin/users/:login/notification-stats": 5 + FOUND_RETRIES,
+      "POST /api/admin/users/:login/standing": 5 + FOUND_RETRIES,
       "POST /api/admin/orgs": CALLER + AdminOrgs.ROUTE_CALLS.create,
       "GET /api/admin/orgs/:org/members":
         CALLER + AdminOrgs.ROUTE_CALLS.members,
