@@ -52,9 +52,12 @@ pub struct Places<'a> {
     pub home: &'a Path,
     /// The agents' folders of the other computers here, where they're set to be outside it.
     pub others: &'a [PathBuf],
-    /// The person's own sign-ins besides Claude Code's (`sign_ins`): an agent that read one could act
-    /// as them.
-    pub sign_ins: &'a [PathBuf],
+    /// In the person's codespace, their home: hidden whole, and only the session's own given back. An
+    /// agent there could otherwise read whatever they keep in it, their sign-ins (`gh`'s, git's, SSH
+    /// keys) among it, and act as them. Not on their own computer, where they were told the rest of it
+    /// isn't hidden, "such as your files and your keys", and where the sandbox can't start nothing
+    /// could be.
+    pub person: Option<&'a Path>,
     /// The agents' folders, which may be elsewhere.
     pub root: &'a Path,
     /// Claude Code's folder, where every session's conversation is.
@@ -65,40 +68,6 @@ pub struct Places<'a> {
     pub files: &'a Path,
     /// githostd's program, which its git runs.
     pub exe: &'a Path,
-}
-
-/// Where the person's own sign-ins are kept, from their home, besides Claude Code's: `gh`'s, git's and
-/// githost's command's, and their SSH keys. An agent that read one could push, comment or merge as them.
-/// Hidden only in their codespace (`sign_ins`): on their own computer they were told the rest of it isn't,
-/// "such as your files and your keys", and where the sandbox can't start nothing could be.
-pub const SIGN_INS: [&str; 5] = [
-    ".config/gh",
-    ".git-credentials",
-    ".netrc",
-    ".config/githost",
-    ".ssh",
-];
-
-/// In a person's codespace, their sign-ins under `person` that are there now; elsewhere none. A rule for a
-/// path that isn't there yet holds nothing once it's made, so `gh`'s folder, the one a person signs in to
-/// later, is made first, empty and theirs alone.
-pub fn sign_ins(person: &Path, codespace: bool) -> Vec<PathBuf> {
-    if !codespace {
-        return Vec::new();
-    }
-    let gh = person.join(".config/gh");
-    if std::fs::create_dir_all(&gh).is_ok() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o700));
-        }
-    }
-    SIGN_INS
-        .iter()
-        .map(|n| person.join(n))
-        .filter(|p| p.symlink_metadata().is_ok())
-        .collect()
 }
 
 impl Walls {
@@ -134,7 +103,11 @@ impl Walls {
         let mut hidden = vec![everyones, real(p.root), real(&projects)];
         hidden.extend(others.iter().map(|n| real(&p.claude.join(n))));
         hidden.extend(p.others.iter().map(|r| real(r)));
-        hidden.extend(p.sign_ins.iter().map(|r| real(r)));
+        if let Some(person) = p.person {
+            hidden.push(real(person));
+            // A session's shell starts from a snapshot Claude Code keeps there.
+            read.push(real(&p.claude.join("shell-snapshots")));
+        }
         let exe = real(p.exe);
         if hidden.iter().any(|h| under(&exe, h)) {
             read.push(exe);
@@ -167,7 +140,13 @@ impl Walls {
             return Vec::new();
         };
         let at = |p: &Path| literal(&rule_path(p));
-        let mut out: Vec<String> = claudes.iter().map(|p| at(p)).collect();
+        // Not one that holds the session's own, as the person's home in their codespace does: a rule
+        // refuses whatever is under it, whatever else allows. The guard and the sandbox hold that one.
+        let mut out: Vec<String> = claudes
+            .iter()
+            .filter(|h| !self.read.iter().any(|r| under(r, h)))
+            .map(|p| at(p))
+            .collect();
         // The session's own, as `new` has them: its folder, its temporary one, its files, and the
         // folder of its conversation.
         let [workdir, tmp, files, conversation, ..] = &self.read[..] else {
@@ -282,7 +261,7 @@ impl Walls {
         }
         if within(&self.hidden) {
             return Some(
-                "githost-runner's own files, and other agents', aren't this session's to read",
+                "githost-runner's own files, other agents' and the person's own here aren't this session's to read",
             );
         }
         if at.is_dir() && self.hidden.iter().any(|h| under(h, &at)) {
@@ -941,7 +920,7 @@ mod tests {
         let walls = Walls::new(&Places {
             home: &g,
             others: &[],
-            sign_ins: &[],
+            person: None,
             root: &g.join("agents"),
             claude: &d.join("claude"),
             workdir: &g.join("agents/o/me"),
@@ -1186,7 +1165,7 @@ mod tests {
         let walls = Walls::new(&Places {
             home: &home,
             others: std::slice::from_ref(&elsewhere),
-            sign_ins: &[],
+            person: None,
             root: &home.join("agents"),
             claude: &c.d.join("claude"),
             workdir: &mine[0],

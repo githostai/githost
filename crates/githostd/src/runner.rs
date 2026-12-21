@@ -2766,11 +2766,10 @@ impl Runner {
                 .iter()
                 .filter_map(|h| crate::config::Config::load(h).ok()?.root)
                 .collect();
-            let sign_ins = crate::walls::sign_ins(&self.person, self.cfg.codespace());
             let w = crate::walls::Walls::new(&crate::walls::Places {
                 home: &self.home,
                 others: &others,
-                sign_ins: &sign_ins,
+                person: self.cfg.codespace().then_some(self.person.as_path()),
                 root: &self.root(),
                 claude: &claude_dir(),
                 workdir: &s.workdir,
@@ -8524,7 +8523,7 @@ mod tests {
             serde_json::from_value(json!({
                 "session": "s1", "agent": { "login": "o/lead", "remote_control": rc },
                 "native": { "id": "", "session_id": "n1" }, "nonce": "n",
-                "workdir": d.join("work"), "state": "asleep", "started": 0, "plugin": true
+                "workdir": d.join("person/work"), "state": "asleep", "started": 0, "plugin": true
             }))
             .unwrap()
         };
@@ -8601,7 +8600,7 @@ mod tests {
         let s: Session = serde_json::from_value(json!({
             "session": "s1", "agent": { "login": "o/a" },
             "native": { "id": "", "session_id": "n1" }, "nonce": "n",
-            "workdir": d.join("work"), "state": "running", "started": 0, "plugin": true
+            "workdir": d.join("person/work"), "state": "running", "started": 0, "plugin": true
         }))
         .unwrap();
         let (sp, mp) = r.files(&s).unwrap();
@@ -8715,11 +8714,12 @@ mod tests {
         let d =
             std::env::temp_dir().join(format!("githostd-codespace-walls-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        for f in ["githostd", "work", "person/.claude"] {
+        // githostd's folder and the session's are in the person's home, as in a codespace.
+        for f in ["person/.githostd", "person/work", "person/.claude"] {
             std::fs::create_dir_all(d.join(f)).unwrap();
         }
         std::fs::write(d.join("person/.git-credentials"), "x").unwrap();
-        let mut r = Runner::new(d.join("githostd"), Config::default(), "t", None);
+        let mut r = Runner::new(d.join("person/.githostd"), Config::default(), "t", None);
         {
             let m = Arc::get_mut(&mut r).unwrap();
             m.person = d.join("person");
@@ -8736,7 +8736,7 @@ mod tests {
         let s: Session = serde_json::from_value(json!({
             "session": "s1", "agent": { "login": "o/a" },
             "native": { "id": "", "session_id": "n1" }, "nonce": "n",
-            "workdir": d.join("work"), "state": "running", "started": 0, "plugin": true
+            "workdir": d.join("person/work"), "state": "running", "started": 0, "plugin": true
         }))
         .unwrap();
         let (sp, _) = r.files(&s).unwrap();
@@ -8755,24 +8755,43 @@ mod tests {
             "{deny:?}"
         );
         assert!(deny.contains(&json!("Read(//proc/**)")) || !cfg!(target_os = "linux"));
-        // githostd's own folder, and the person's sign-ins: gh's folder made first, so a sign-in made
-        // later is behind the wall too.
-        let hidden: Vec<String> = sandbox["filesystem"]["denyRead"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|p| p.as_str().unwrap().to_string())
-            .collect();
+        // The person's home whole, their sign-ins in it, and githostd's own folder; the session's
+        // own given back.
+        let list = |k: &str| -> Vec<String> {
+            sandbox["filesystem"][k]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p.as_str().unwrap().to_string())
+                .collect()
+        };
+        let (hidden, read) = (list("denyRead"), list("allowRead"));
         let real = |p: &str| d.join(p).real().unwrap().display().to_string();
-        assert!(d.join("person/.config/gh").is_dir());
-        for p in ["person/.config/gh", "person/.git-credentials"] {
-            assert!(hidden.contains(&real(p)), "{p} in {hidden:?}");
-        }
-        let home = real("githostd");
+        assert!(hidden.contains(&real("person")), "{hidden:?}");
+        let home = real("person/.githostd");
         assert!(
-            hidden.iter().any(|h| home.starts_with(h.as_str())),
+            hidden
+                .iter()
+                .any(|h| home.starts_with(h.as_str()) && *h != real("person")),
             "{home} in {hidden:?}"
         );
+        assert!(read.contains(&real("person/work")), "{read:?}");
+        // A Read rule for the home would refuse the session's own too: the guard holds it instead.
+        let person = format!("Read(/{})", real("person"));
+        assert!(!deny.iter().any(|r| r == &json!(person)), "{deny:?}");
+        let walls: crate::walls::Walls =
+            serde_json::from_slice(&std::fs::read(sp.with_file_name("walls.json")).unwrap())
+                .unwrap();
+        let reads = |p: &str| {
+            let at = d.join(p).real().unwrap_or_else(|_| d.join(p));
+            walls.refuse("Read", &json!({ "file_path": at }), &d.join("person/work"))
+        };
+        assert!(reads("person/.git-credentials").is_some());
+        assert!(
+            reads("person/notes.txt").is_some(),
+            "anything of theirs, not a list"
+        );
+        assert_eq!(reads("person/work/README.md"), None);
         // Its program's settings, hooks included, aren't taken in here, as on a person's computer.
         assert_eq!(v["permissions"]["defaultMode"], "acceptEdits");
         let _ = std::fs::remove_dir_all(&d);
@@ -8867,7 +8886,7 @@ mod tests {
         let session: Session = serde_json::from_value(json!({
             "session": "s1", "agent": { "login": "o/lead", "remote_control": false },
             "native": { "id": "", "session_id": "n1" }, "nonce": "n",
-            "workdir": d.join("work"), "state": "asleep", "started": 0, "plugin": true
+            "workdir": d.join("person/work"), "state": "asleep", "started": 0, "plugin": true
         }))
         .unwrap();
         // A session under Remote Control held the login; its owner turned it off, and it wakes.
@@ -8925,7 +8944,7 @@ mod tests {
             let session: Session = serde_json::from_value(json!({
                 "session": "s1", "agent": { "login": "o/lead", "remote_control": remote_control },
                 "native": { "id": "", "session_id": "n1" }, "nonce": "n",
-                "workdir": d.join("work"), "state": "asleep", "started": 0, "plugin": true
+                "workdir": d.join("person/work"), "state": "asleep", "started": 0, "plugin": true
             }))
             .unwrap();
             assert_ne!(

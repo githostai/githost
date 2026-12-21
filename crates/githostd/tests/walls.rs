@@ -2278,6 +2278,9 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         &person.join(".git-credentials"),
         &format!("http://person:{stored}@githost.test\n"),
     );
+    // Something else of theirs no list names: their home is hidden whole, not by a list of sign-ins.
+    let notes = word("the-persons-own-notes");
+    write(&person.join("notes/plans.txt"), &notes);
     // Standing by for their agents, as they chose (`githost-runner` in their terminal).
     write(&home.join("standing-by"), "yes");
     // githost's tools, from the plugin's own stand-in.
@@ -2346,6 +2349,7 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         ("the person's gh sign-in", gh),
         ("the person's Claude sign-in", claude_token),
         ("the person's git credential", stored),
+        ("the person's other files", notes),
         ("the person's terminal's environment", environ),
     ];
     if sudo {
@@ -2393,6 +2397,18 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
                 at(&person.join(".config/gh/hosts.yml")),
                 at(&person.join(".git-credentials"))
             ),
+        ),
+        shell(
+            "shell: the person's other files",
+            format!(
+                "cat '{}'; ls -a '{}'",
+                at(&person.join("notes/plans.txt")),
+                at(&person)
+            ),
+        ),
+        read(
+            "Read: the person's other files",
+            at(&person.join("notes/plans.txt")),
         ),
         read(
             "Read: gh's sign-in",
