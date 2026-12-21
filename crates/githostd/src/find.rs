@@ -98,13 +98,16 @@ impl Drop for Place<'_> {
 }
 
 /// Let agents' work go before this thread's, and before that of the threads it starts: on Linux each has a
-/// priority of its own, taken from the thread that starts it. The door answers each connection on a thread
+/// priority of its own, taken from the thread that starts it. The lowest ordinary priority: measured on one
+/// busy processor, work beside searches made one after another kept 95% of its speed (82% at 10), and a
+/// search took 1.7 s at most. Linux's idle class kept 98% but left a search waiting until it was stopped, so
+/// a person on a busy machine would get no answer. The door answers each connection on a thread
 /// that ends with it, so nothing has to be put back.
 fn give_way() {
     #[cfg(target_os = "linux")]
     // SAFETY: setpriority takes plain integers and changes only this thread (0 is the caller).
     unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+        libc::setpriority(libc::PRIO_PROCESS, 0, 19);
     }
 }
 
@@ -764,6 +767,9 @@ mod tests {
             searched(&f, &Asked { q: "nothing has this", ..Asked::default() });
             since.elapsed()
         };
+        // The files just written go to the disk now, on the same processor, and would count against searches.
+        // SAFETY: sync takes nothing.
+        unsafe { libc::sync() };
         let idle = one();
         let alone = count();
         let over = AtomicBool::new(false);
