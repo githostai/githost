@@ -44,8 +44,19 @@ export const usesGithost = (value: string): boolean =>
   value === ON_GITHOST || value === EITHER || value.startsWith(`${EITHER}:`);
 /** The same, as a choice names it. */
 export const EITHER_PLACE = EITHER;
-/** Any of the owner's computers: a line of its own when there are several. */
+/** Any of the owner's computers, their codespaces standing by among them: a line of its own when there are several. */
 const ANY = "computer";
+
+/**
+ * Where a start that names none may go, in words: the owner's computers, and the viewer's own codespaces that are
+ * standing by (auth's startLoads). One that isn't standing by gets a start only by name.
+ */
+const anyOf = (whose: string, computers: number, standing: number): string =>
+  standing === 0
+    ? `any of ${whose} computers`
+    : computers === 0
+      ? `any of ${whose} codespaces standing by`
+      : `any of ${whose} computers and codespaces standing by`;
 
 /**
  * Why a start waits where it was sent: a computer offline or running as many as it may, or a person's own codespace
@@ -154,6 +165,8 @@ export interface WhereChoice {
   readonly label: string;
   readonly detail: string;
   readonly spend: string;
+  /** A codespace that isn't standing by: a start goes there only when it's the one chosen. */
+  readonly onlyNamed: boolean;
 }
 
 /**
@@ -189,10 +202,11 @@ export function codespaceChoice(c: WhereCodespace): WhereChoice {
     label: `On ${c.displayName}, your codespace`,
     detail: `${now} ${CODESPACE_NAMES}`,
     spend: STOPS,
+    onlyNamed: !c.standingBy,
   };
 }
 
-/** What a form offers: any of several computers, githost, the one and then the other, then each computer, one that's on first, then the viewer's own codespaces. */
+/** What a form offers: any of several computers and codespaces standing by, githost, the one and then the other, then each computer, one that's on first, then the viewer's own codespaces. */
 export function whereChoices(of: {
   readonly runners: readonly WhereRunner[];
   readonly codespaces: readonly WhereCodespace[];
@@ -225,16 +239,19 @@ export function whereChoices(of: {
   const bills = ` Anthropic bills ${whose} Claude API key for what it uses.`;
   const credit = STOPS + bills;
   const one = computers.length === 1 ? computers[0] : undefined;
-  const on = one?.name ?? `any of ${whose} computers`;
+  const standing = of.codespaces.filter((c) => c.standingBy).length;
+  const any = anyOf(whose, computers.length, standing);
+  const on = one?.name ?? any;
   return [
-    ...(computers.length > 1
+    ...(computers.length + standing > 1
       ? [
           {
             value: ANY,
-            label: `On any of ${whose} computers`,
+            label: `On ${any}`,
             detail:
               "The one its last conversation is on, else one that's standing by. With the Claude Code signed in there.",
             spend: STOPS,
+            onlyNamed: false,
           },
         ]
       : []),
@@ -248,6 +265,7 @@ export function whereChoices(of: {
                 ? `With ${whose} saved Claude credential. No computer to keep on.`
                 : `Once ${missing}${below}. No computer to keep on.`,
             spend: credit,
+            onlyNamed: false,
           },
         ]
       : []),
@@ -258,6 +276,7 @@ export function whereChoices(of: {
             label: `On ${on}, or on githost when ${one === undefined ? "they're" : "it's"} off or full`,
             detail: `Decided at each start. A start on githost is a new conversation${missing === null ? "" : `, once ${missing}${below}`}.`,
             spend: `${STOPS} On githost,${bills}`,
+            onlyNamed: false,
           },
         ]
       : []),
@@ -273,6 +292,7 @@ export function whereChoices(of: {
               ? `Offline. It starts if ${r.name} connects within 15 minutes.`
               : "Offline now.",
       spend: STOPS,
+      onlyNamed: false,
     })),
     ...of.codespaces.map(codespaceChoice),
   ];
@@ -280,7 +300,8 @@ export function whereChoices(of: {
 
 /**
  * The line a form marks for what's chosen; null when no line is that place, and the form then asks rather than mark
- * another: what's chosen never turns into spending money. A computer that's gone is any of them, as a start has it.
+ * another: what's chosen never turns into spending money. A computer that's gone is any of them, as a start has it,
+ * and never a codespace that isn't standing by.
  */
 export function heldIn(
   choices: readonly WhereChoice[],
@@ -291,7 +312,9 @@ export function heldIn(
   const line =
     choices.find((c) => c.value === where) ??
     choices.find((c) => c.value === held.place) ??
-    choices.find((c) => choiceOf(c.value)?.place === held.place);
+    choices.find(
+      (c) => !c.onlyNamed && choiceOf(c.value)?.place === held.place,
+    );
   return line?.value ?? null;
 }
 
@@ -326,10 +349,14 @@ export function placeWords(
   if (codespace !== undefined && choice.place === "computer")
     return `on ${codespace.displayName}, your codespace`;
   const computers = runners.filter((r) => r.kind !== "container");
-  const only = computers.length === 1 ? computers[0] : undefined;
-  const name = (computers.find((r) => r.id === choice.runner) ?? only)?.name;
-  const on = name ?? `any of ${whose} computers`;
   if (choice.place === "githost") return "on githost";
+  const standing = codespaces.filter((c) => c.standingBy);
+  const named = computers.find((r) => r.id === choice.runner);
+  const alone = computers.length + standing.length === 1;
+  if (named === undefined && alone && standing[0] !== undefined)
+    return `on ${standing[0].displayName}, your codespace${choice.place === "computer" ? "" : ", or on githost when it's off or full"}`;
+  const name = (named ?? (alone ? computers[0] : undefined))?.name;
+  const on = name ?? anyOf(whose, computers.length, standing.length);
   return choice.place === "computer"
     ? `on ${on}`
     : `on ${on}, or on githost when ${name === undefined ? "they're" : "it's"} off or full`;

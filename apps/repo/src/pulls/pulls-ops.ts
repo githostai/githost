@@ -544,7 +544,6 @@ function insertOpened(
     "pulls.opened",
     pullSubject(number),
     {
-      title,
       draft,
       head: pull.topic === null ? head.ref : Pulls.proposalRef(number),
       base: base.ref,
