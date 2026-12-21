@@ -385,6 +385,26 @@ describe("a start in its person's codespaces (program#474)", () => {
         why: "no-computer",
         chosen: true,
       });
+    // Nor by naming the laptop it's at work on, by its id or its name.
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO RunnerPlacement (accountId, agentId, runnerId, since) VALUES (?, ?, 'r1', 1) " +
+          "ON CONFLICT DO UPDATE SET runnerId = 'r1'",
+        ACCOUNTS.person,
+        ACCOUNTS.agent,
+      );
+    });
+    const { name } = await runInDurableObject(stubOf("person"), (_i, state) =>
+      state.storage.sql
+        .exec<{ name: string }>("SELECT name FROM Runner WHERE id = 'r1'")
+        .one(),
+    );
+    for (const runner of ["r1", name, "codespaces"])
+      expect(await pick({ by: ACCOUNTS.agent, runner }, CHILD)).toMatchObject({
+        picked: false,
+        why: "not-there",
+        name: null,
+      });
   });
 
   it("isn't renewed on a computer it was on before, and is renewed in its codespace by whoever may", async () => {

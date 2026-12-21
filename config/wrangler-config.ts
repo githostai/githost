@@ -9,6 +9,8 @@ export default defineWranglerConfig({
     // Each aspect's migration SQL, imported as strings (applyAspectMigrations).
     { type: "Text", globs: ["**/*.sql"], fallthrough: true },
     { type: "Text", globs: ["**/*.html"], fallthrough: true },
+    // The roles a program's start writes into its repository (auth's proposal-roles.ts).
+    { type: "Text", globs: ["**/*.md"], fallthrough: true },
   ],
   // Each file imports its Workers types (no generated, ambient worker-configuration.d.ts).
   types: { generate: false },

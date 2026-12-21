@@ -25,6 +25,9 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 
+/** A program's start, from its person's Account, acting for them (repo/program.ts): S(auth, program). */
+const PROGRAM = service(["auth"], "program");
+
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
 
@@ -110,11 +113,11 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "POST",
     path: "/issues",
-    accepts: writeMods,
+    accepts: [...writeMods, PROGRAM],
     // can() 2, whom it assigns 1, their logins 1, the writer's 1, the people it names 2.
     subrequests: 16,
     summary:
-      "Open an issue (issues:write). Labels, assignees and a milestone are set for triage and up, and dropped for others, as GitHub does. 201 with Issues.Val.",
+      "Open an issue (issues:write). Labels, assignees and a milestone are set for triage and up, and dropped for others, as GitHub does. 201 with Issues.Val. From a program's start, `since`: one its person opened since then with the same title and body is answered in place of a second.",
     // Rows: measured at most 400 R / 76 W past the floor (rows, system and api suites, 2026-12-20: api-1 162/37, api-2 400/76, api-3 40/15, rows 50/14, system 95/32), and a quarter more.
     rows: { read: 510, written: 97 },
   },

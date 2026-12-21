@@ -1301,13 +1301,14 @@ async function pickRunner(
       heldTo === null ||
       (heldTo.place === "codespaces"
         ? isCodespace(load) && may(load)
-        : chosen === undefined ||
+        : // One chosen that isn't here any more is still the only one it's kept to.
+          heldTo.runner === null ||
           (load === chosen && (may(load) || !isCodespace(load)))),
   );
   const mayName = (at: Place.Choice): boolean => {
     if (contained) return Place.onGithost(at.place);
     if (namesCodespaces) return at.place === "codespaces";
-    return at.place === "codespaces" || chosen !== undefined
+    return at.place === "codespaces" || at.runner !== null
       ? matches.length > 0
       : Place.onComputer(at.place);
   };

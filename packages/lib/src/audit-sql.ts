@@ -219,6 +219,23 @@ function selectLastEnded(
   return row === undefined ? undefined : (JSON.parse(row.entry) as Audit.Entry);
 }
 
+/** The entry of `what` that act `act` made in this object, if it made one: by the index on acts. */
+function selectOfAct(
+  sql: SqlStorage,
+  act: string,
+  what: Audit.What,
+): Audit.Entry | undefined {
+  const row = sql
+    .exec<{ readonly entry: string }>(
+      "SELECT entry FROM audit_log WHERE json_extract(entry, '$.act') = ? AND origin IS NULL " +
+        "AND json_extract(entry, '$.what') = ? ORDER BY seq LIMIT 1",
+      act,
+      what,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : (JSON.parse(row.entry) as Audit.Entry);
+}
+
 /** A page's entries, at most. */
 const MAX_PAGE = 100;
 /** The rows one page reads, at most, filtered or not: a filter that matches little gives a short page and `next`. */
@@ -482,6 +499,7 @@ export {
   selectAuditAfter as selectAfter,
   selectAuditPage as selectPage,
   selectLastEnded as lastEnded,
+  selectOfAct as ofAct,
   selectAuditOut as selectOut,
   ackAuditOut as ackOut,
   auditDrained as drained,

@@ -4,6 +4,7 @@
 // which answer as their contracts do and keep what they were sent. Everything else in auth runs
 // under node --test.
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { kCurrentWorker } from "miniflare";
 import { defineConfig } from "vitest/config";
 import { makeKeys } from "../../config/keys.ts";
 import { COMPATIBILITY_DATE } from "../../config/worker-config.ts";
@@ -63,7 +64,7 @@ export default defineConfig({
         compatibilityDate: COMPATIBILITY_DATE,
         compatibilityFlags: ["nodejs_compat"],
         modulesRules: [
-          { type: "Text", include: ["**/*.sql"], fallthrough: true },
+          { type: "Text", include: ["**/*.sql", "**/*.md"], fallthrough: true },
         ],
         durableObjects: {
           AccountDomain: { className: "AccountDomain", useSQLite: true },
@@ -78,6 +79,9 @@ export default defineConfig({
             useSQLite: true,
           },
           KeysDomain: { className: "FakeKeysDomain", useSQLite: true },
+        },
+        serviceBindings: {
+          RepoService: { name: kCurrentWorker, entrypoint: "FakeRepoService" },
         },
         d1Databases: ["signin", "directory"],
         r2Buckets: ["transcripts"],
@@ -113,7 +117,7 @@ export default defineConfig({
           AUTH_OIDC_ISSUER: "",
           AUTH_OIDC_NAME: "",
           // One listed plan, as the sign-in fixture shows it, and the operator's own for an
-          // administrator to set (plan/plan-config.ts).
+          // administrator to set (@githost/lib/plan-config).
           // Stripe, answered by test/fake-stripe.ts.
           STRIPE_SECRET_KEY: "sk_test_fixture",
           STRIPE_WEBHOOK_SECRET: "whsec_fixture",
