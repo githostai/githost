@@ -237,6 +237,8 @@ interface KeysOwner {
  */
 /** PUT /owner, from Repo at each transfer, with the act that did it. */
 interface MovedBody extends KeysOwner {
+  /** Its payer before the move: the same when it stayed with one, as a retired agent's hand-back does. */
+  readonly from: number;
   readonly cause: Audit.Cause | null;
 }
 
