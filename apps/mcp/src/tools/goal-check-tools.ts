@@ -182,9 +182,9 @@ const counts = (w: Waits["waiting"][number]): boolean =>
 /**
  * With no goal there's nothing for the plugin to decide, but its person still wants to know that it
  * waits for them (githost/githost#653). So what it waits on is kept here, as `turn_rest` keeps it with a
- * goal: 2 calls, and at most 2 more where other owners are asked, as with a goal. Its last word to someone counts only where it said it was asking: with
- * no goal, that's usually a report that it's done. Failing, its page says less for this turn, and the
- * turn ends as it would.
+ * goal: 2 calls, and at most 2 more where other owners are asked, as with a goal. Its last word to someone
+ * counts only where it said it was asking, at home and at another owner alike: with no goal, that's usually a
+ * report that it's done. Failing, its page says less for this turn, and the turn ends as it would.
  */
 async function restWithNoGoal(
   ctx: ToolContext,

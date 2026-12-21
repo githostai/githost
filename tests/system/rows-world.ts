@@ -933,6 +933,11 @@ export async function startWorld(): Promise<World> {
         },
       },
       {
+        // It looks at what waits as a turn's end with a goal does (githost/githost#653), and keeps nothing new.
+        name: "a turn's end, the agent with no goal and nothing waiting",
+        act: () => tool(worker, "turn_end", {}),
+      },
+      {
         // Past a turn's end with nothing waiting, what each repository costs: its asks, and the check
         // that the agent may still read it.
         name: "a turn's end, five asks waiting on the agent in five repositories",
