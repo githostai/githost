@@ -11,7 +11,7 @@ import type * as Codespace from "./codespace.ts";
 /** auth's own claim at a Tenant, for this object's person. */
 async function tenantAs(
   context: Account.Context,
-  purpose: "codespace-told" | "codespace-use",
+  purpose: "codespace-told" | "codespace-use" | "usage",
   rid: string,
 ): Promise<{
   readonly TenantDomain: Account.Context["env"]["TenantDomain"];
@@ -48,6 +48,7 @@ const toldOf = (c: Codespace.Val, repoId: number) => ({
           at: c.git.at,
         },
   secrets: c.orgSecrets,
+  accessEndedAt: c.accessEndedAt,
 });
 
 /** What a Tenant that isn't there would have heard: nobody is left to tell. Any other failure is tried again. */
@@ -146,4 +147,4 @@ async function look(access: Account.ContextAccess, id: string): Promise<void> {
   await askAccess(context, c, rid);
 }
 
-export { askAccess, look, tell };
+export { askAccess, look, tell, tenantAs };

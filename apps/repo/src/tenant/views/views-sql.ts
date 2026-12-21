@@ -466,8 +466,8 @@ function putActed(
       e.repoId,
       e.kind,
       JSON.stringify(e.payload),
-      e.subject?.kind ?? null,
-      e.subject?.id ?? null,
+      e.subject.kind,
+      e.subject.id,
       e.title,
     )
     .toArray();
