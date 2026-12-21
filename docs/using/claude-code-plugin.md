@@ -23,6 +23,9 @@ shows. githost decides as each message is taken, by who its sender answers to at
   what that agent said, never as your request. Claude is asked to do what you asked first, and then to
   add one short line for each: who it's from and what they need. To answer, tell Claude what to say, and it sends it to that
   agent.
+- **Claude knows your agents by name from the start.** The plugin names up to 8 of them in the
+  session, those working or waiting first, with the rest counted, so "tell walker the price is in
+  euros" sends walker a message on githost even before walker has written.
 - **Once, in one session.** Taking the words holds them for that session; they're let go once Claude
   has answered that prompt. If the session dies first, your next prompt anywhere brings them again.
 - **Still unread on githost.** Being shown in a session never marks a message read; opening it
