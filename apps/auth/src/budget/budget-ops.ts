@@ -381,6 +381,12 @@ async function receiveTell(
   message: Budget.TellMessage,
 ): Promise<void> {
   const { to, news: what, by, title, at } = message;
+  // The person has been asked again since, on the same line: it's that ask's now.
+  if (
+    what === "settled" &&
+    LedgerSql.selectAsk(context.sql, context.entity.accountId) !== undefined
+  )
+    return;
   const news: BudgetNews = { to, news: what, by, title, at };
   if (await tell({ context, rid: crypto.randomUUID() }, news)) return;
   const tries = (message.tries ?? 0) + 1;
@@ -504,6 +510,12 @@ async function tell(access: TellAccess, news: BudgetNews): Promise<boolean> {
     admin: false,
     at: news.at,
   };
+  // Kept before it's sent: were its answer lost, the line would stand with nothing to settle it.
+  const ask =
+    !isAgentId(news.to) && (news.news === "low" || news.news === "exhausted")
+      ? { to: news.to, news: news.news }
+      : undefined;
+  if (ask !== undefined) LedgerSql.setAsk(context.sql, entity.accountId, ask);
   try {
     const token = await signService({
       keys: context.env.SERVICE_KEYS,
@@ -517,14 +529,13 @@ async function tell(access: TellAccess, news: BudgetNews): Promise<boolean> {
       { accountId: news.to },
       delivery,
     );
-    const said = news.news;
-    if (!isAgentId(news.to) && (said === "low" || said === "exhausted"))
+    // Settled while they were being told, and that may have got there first: said again.
+    if (
+      ask !== undefined &&
+      LedgerSql.selectAsk(context.sql, entity.accountId) === undefined
+    )
       context.storage.transactionSync(() => {
-        LedgerSql.setAsk(context.sql, entity.accountId, {
-          to: news.to,
-          news: said,
-        });
-        // Funded or stopped while they were being told.
+        LedgerSql.setAsk(context.sql, entity.accountId, ask);
         settleAsk(context);
       });
     return true;
