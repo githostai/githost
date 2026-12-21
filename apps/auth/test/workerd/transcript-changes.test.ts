@@ -199,7 +199,7 @@ describe("what an agent changed and hasn't pushed", () => {
       "words",
     );
     for (const path of [
-      "/Users/mara/shop/a.ts",
+      "/srv/shop/a.ts",
       "../a.ts",
       "src/../../a.ts",
       "C:\\shop\\a.ts",
