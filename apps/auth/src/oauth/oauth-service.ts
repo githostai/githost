@@ -6,7 +6,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as AccountOps from "../account/account-ops.ts";
 import type * as Client from "../client.ts";
 import * as ConnectorClient from "../connector/connector-client.ts";
-import { personActedFor, requireSignedInFor } from "../route-guard.ts";
+import { personActedFor, requirePersonFor } from "../route-guard.ts";
 import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
 import { unseal } from "../signin/seal.ts";
@@ -170,10 +170,7 @@ async function postConsent(
     };
     return AccountOps.json(declined);
   }
-  requireSignedInFor(
-    access.caller,
-    "Connecting an app takes a session you signed in to: sign out, sign in with a provider, and connect again.",
-  );
+  requirePersonFor(access.caller, "Connecting an app takes you.");
   const code = await ConnectorClient.createConnectorCode(
     await forPerson(access, accountId, "consent"),
     { accountId },

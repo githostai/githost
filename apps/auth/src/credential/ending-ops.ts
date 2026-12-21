@@ -10,8 +10,10 @@
 // stopped, revoked or retired. An agent given a token with less than a day left isn't either: the answer
 // that gave it said when it ends.
 //
-// Carrying one on moves the end of the tokens it already has (carryOn), so there's nothing to copy. A
-// person does it, signed in: a token that could would keep its own agents going.
+// Carrying one on moves the end of the tokens it already has (carryOn), so there's nothing to copy. The
+// person does it themselves (lib's actsAsPerson): signed in, or on their full-access token, never an
+// agent's token, which could otherwise keep its own agents going.
+import { actsAsPerson } from "@githost/lib/claims";
 import { endDay } from "@githost/lib/end-day";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -109,7 +111,7 @@ const personOf = (context: Account.Context, agent: Account.BotDef): number =>
 
 /**
  * auth's own claim acting for that person: `tree` for what it records at their Account, `carry` at an
- * agent's for what they pressed, signed in, which no other claim may say.
+ * agent's for what they pressed themselves, which no other claim may say.
  */
 async function ownAccess(
   { env }: Account.Context,
@@ -401,9 +403,8 @@ function queueCarry(
 
 /**
  * PUT /tokens/ending: one press carries on any of the person's list. Each is marked and the queue
- * does them, CARRY_PAGE at a time. The person, in a session they signed in to (requireSignedIn): a
- * token, or a session one opened, could otherwise keep its own agents going. An id that isn't in
- * the list is left out.
+ * does them, CARRY_PAGE at a time. The person themselves (AccountOps.requirePerson): an agent's
+ * token could otherwise keep its own agents going. An id that isn't in the list is left out.
  */
 function carryListed(
   context: Account.Context,
@@ -457,16 +458,13 @@ async function carryStep(
 }
 
 /**
- * Who carries this agent on: a person in a session they signed in to, or the person auth's own claim
+ * Who carries this agent on: a person as themselves (actsAsPerson), or the person auth's own claim
  * acts for, whose Account checked that (carryListed). Null for anyone else.
  */
 function carrierOf(access: Account.ContextAccess): number | null {
   const principal = AccountOps.principalOf(access);
   if (principal !== undefined)
-    return principal.kind === "user" &&
-      principal.credential.kind === "signed-in"
-      ? principal.id
-      : null;
+    return actsAsPerson(principal) ? principal.id : null;
   const { caller } = access;
   return caller.kind === "claims" &&
     caller.opened.claims.kind === "service" &&

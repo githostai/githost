@@ -77,7 +77,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
     /** A `schedule` hook's: when, its `at` filled in. */
     schedule: Schedule | null;
     /** Where its `$.fetch` may call. */
-    fetch: readonly "githost"[] | null;
+    fetch: readonly ("githost" | "https")[] | null;
     fn: HookFn;
     onError: CatchFn | null;
   }
@@ -206,15 +206,22 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
   const fetchOf = (v: unknown, declares: boolean): Entry["fetch"] => {
     if (v === undefined) return null;
     const list = strings(v, "fetch") ?? [];
-    if (list.length !== 1 || list[0] !== "githost")
+    const targets = list.filter(
+      (t): t is "githost" | "https" => t === "githost" || t === "https",
+    );
+    if (
+      targets.length === 0 ||
+      targets.length !== list.length ||
+      new Set(targets).size !== targets.length
+    )
       throw new Error(
-        'fetch: ["githost"] is where a hook can call: this repository\'s API',
+        'fetch: says where a hook can call, as ["githost"] (this repository\'s API), ["https"] (any public https address) or both',
       );
-    if (!declares)
+    if (!declares && targets.includes("githost"))
       throw new Error(
         'fetch: ["githost"] needs register.ts to say what its hooks may do, as export const permissions = { issues: "write" }',
       );
-    return ["githost"];
+    return targets;
   };
 
   /** Run register(on), collecting the hooks in order. */
@@ -509,7 +516,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
         async fetch(to: unknown, init?: unknown): Promise<Response> {
           if (h.fetch === null || door === undefined)
             throw new Error(
-              `$.fetch: say where in the matcher: on(${JSON.stringify(h.event)}, { fetch: ["githost"] }, …)`,
+              `$.fetch: say where in the matcher: on(${JSON.stringify(h.event)}, { fetch: ["githost", "https"] }, …)`,
             );
           if (typeof to !== "string" && !(to instanceof URL))
             throw new Error("$.fetch(url, init?): url is a string or a URL");
