@@ -256,6 +256,47 @@ be reached:
 - **Past 200 turns waiting** (githost away for a long time), what's used goes on being summed in the
   turn that's open, and goes to disk as a turn once githost has taken some.
 
+## What the agent is doing now
+
+For somebody following an agent live, a runner can name a file (`GITHOST_NOW`), and the plugin keeps
+it saying what the agent is doing at this moment, while somebody follows it. A session whose runner
+names none, and one you start yourself, writes nothing.
+
+**With nobody following, it writes nothing and reads no call's arguments.** The runner keeps an empty
+file beside it, `$GITHOST_NOW.wanted`, while somebody follows. The plugin looks whether it's there once
+as each request goes to the model and once as each call begins, never in between and never waiting for
+the answer. When it appears, the next look writes the whole of what's true. When it goes, the plugin stops
+writing, and the runner removes the file.
+
+```json
+{
+  "turn_since": 1766280000000,
+  "running": [
+    { "id": "toolu_01", "tool": "Bash", "input": { "command": "pnpm test" }, "at": 1766280004000 }
+  ]
+}
+```
+
+- **`turn_since`:** a turn is going on.
+- **`waiting_since`:** a request went to the model, and nothing of its answer has come.
+- **`thinking_since`:** the model is thinking, and hasn't said a word or made a call yet. The file says
+  that it is, never what.
+- **`writing`:** the call the model is writing now, with its `id`, `tool` and `since`, and the `path` of
+  the file it's for as soon as that's written, which is before the text. It hasn't been made yet, and
+  may never be. Once written it can wait its turn, and is then in neither `writing` nor `running`. Its
+  `text` is what's been written so far of a command, or of the text an edit puts in (`command`,
+  `new_string`, `content`, `new_source`): the script as it's written, said again at most every 100 ms.
+  A call that began being written before somebody came has no `text`.
+- **`running`:** the commands and edits running now, several when they run at once. One with
+  `"background": true` went on in the background: its result came at once, and it's here until it ends.
+  `helper` names the subagent that made one. An input over 64 KB comes without its long arguments, with `"cut": true`
+  beside it.
+
+Each time is in the computer's own milliseconds, and absent when it isn't so. A call waiting for
+somebody's yes is in none of them. The file is replaced whole at each change, the agent's turn never
+waits for it, and it's never sent to githost by the plugin. It holds commands as they were written, so
+the runner keeps it where only the session's own user can read it.
+
 ## Holding a session to its budget
 
 When the agent has a [budget](agents.md#budgets), the plugin checks it before every request to the

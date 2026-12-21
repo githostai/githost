@@ -16,6 +16,8 @@ export const CONFIG_SAFE: readonly string[] = [
   "apps/web/src/lib/budget.ts",
   // The service claim repo's pack-job routes accept, which their table names.
   "apps/repo/src/packs/jobs.ts",
+  // The tips a commit named by its id is looked for from, which repo's routes state their rows by.
+  "apps/repo/src/objects/objects.ts",
   // How long a role may be held and how many are told at once, which repo's routes state bounds by.
   "apps/repo/src/tenant/reach/reach-askers.ts",
   // A clone's flight bounds (@githost/engine/flights), which repo's git table states the follow's

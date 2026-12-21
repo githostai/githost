@@ -36,11 +36,13 @@ import {
   checkReactions,
   checkRegistered,
 } from "../src/pushhooks/pushhooks-check.ts";
+import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
+import * as CiSql from "../src/ci/ci-sql.ts";
 import * as PushHooksEffects from "../src/pushhooks/pushhooks-effects.ts";
 import * as PushHooksEvents from "../src/pushhooks/pushhooks-events.ts";
 import * as PushHooksLanded from "../src/pushhooks/pushhooks-landed.ts";
 import * as PushHooksOps from "../src/pushhooks/pushhooks-ops.ts";
-import { routePushHooks } from "../src/pushhooks/pushhooks-http.ts";
+import { hearsRuns, routePushHooks } from "../src/pushhooks/pushhooks-http.ts";
 import * as CallsSql from "../src/pushhooks/pushhooks-calls-sql.ts";
 import * as PushHooksQueue from "../src/pushhooks/pushhooks-queue.ts";
 import * as PushHooksRuns from "../src/pushhooks/pushhooks-runs.ts";
@@ -2697,6 +2699,241 @@ describe("assigning an issue to an agent", () => {
         expect(w.assigned).toEqual([]);
       },
     );
+  });
+});
+
+describe("who reads what a mod's run said", () => {
+  const KEY = "sk-live-0123456789";
+  const quiet: Register = (on) => {
+    on("issues.labeled", { start: "octo/fixer" }, function fix() {});
+  };
+  const job = {
+    kind: "job",
+    repoId: 1,
+    run: 1,
+    job: 1,
+    attempt: 1,
+    perms: { contents: "write" },
+  } as const satisfies Repo.ContextAccess["claims"];
+  /** A job that's running here: its token is refused once it isn't. */
+  const jobIn = (w: World): Repo.ContextAccess["claims"] => {
+    const { sql, entity } = w.access.context;
+    const { repoId } = entity;
+    const by = { accountId: WRITER, ownerId: null };
+    const headOid = NEW;
+    const { workflowId } = CiRunsSql.registerWorkflow(
+      sql,
+      repoId,
+      { path: ".githost/workflows/ci.yml", name: "CI" },
+      1,
+    );
+    const { runId, suiteId } = CiRunsSql.insertRun(
+      sql,
+      repoId,
+      {
+        workflowId,
+        title: null,
+        event: "push",
+        headOid,
+        headBranch: "main",
+        actor: by,
+        triggeringActor: by,
+        status: "in_progress",
+        pulls: [],
+        act: Acts.NOBODY,
+        noSecrets: null,
+      },
+      1,
+    );
+    const { checkId } = CiSql.insertCheck(
+      sql,
+      repoId,
+      {
+        kind: "job",
+        headOid,
+        headBranch: "main",
+        name: "build",
+        creator: by,
+        status: "in_progress",
+        conclusion: null,
+        detailsUrl: null,
+        externalId: null,
+        startedAt: 1,
+        completedAt: null,
+        output: null,
+        job: { runId, suiteId, attempt: 1, key: "build", needs: [] },
+      },
+      1,
+    );
+    return { ...job, repoId, run: runId, job: checkId };
+  };
+  /** What each of `readers` is answered, on a public repository. */
+  const listed = async (
+    claims: Repo.ContextAccess["claims"],
+    role?: "read" | "triage",
+  ) =>
+    await inWorld(
+      quiet,
+      async (w) => {
+        const by = landedBy(ADMIN);
+        await land(w, quiet, {
+          ...by,
+          act: {
+            ...by.act,
+            credential: { ...by.act.credential, kind: "connector" },
+          },
+        });
+        if (role !== undefined) w.roles.set(STRANGER, role);
+        const { sql } = w.access.context;
+        const run = {
+          cause: {
+            event: "push",
+            subject: { type: "ref", id: "secret-plan" },
+            by: { accountId: WRITER, login: "wren" },
+          },
+          ref: "refs/heads/secret-plan",
+          old: OLD,
+          new: NEW,
+          hook: "noKeys",
+          event: "pre-receive",
+          outcome: "refuse",
+          message: `config.ts:3 has a key: ${KEY}`,
+          ms: 1,
+          bundle: BUNDLE,
+        } as const;
+        PushHooksSql.insertRuns(
+          sql,
+          "wren",
+          [
+            run,
+            {
+              ...run,
+              ref: "refs/heads/main",
+              event: "push",
+              outcome: "threw",
+              message: `Error: ${KEY}`,
+            },
+            {
+              ...run,
+              ref: "refs/heads/main",
+              event: "push",
+              outcome: "pass",
+              message: `didn't start octo/fixer: octo/fixer has no budget; fix: ${KEY}`,
+            },
+          ],
+          1,
+        );
+        // One that stopped partway, which is listed twice: here, and in `stopped`.
+        PushHooksSql.insertRuns(
+          sql,
+          "wren",
+          [{ ...run, hook: "out", outcome: "stopped", message: `out: ${KEY}` }],
+          0,
+        );
+        sql.exec("UPDATE push_hook_runs SET wrote = 1 WHERE hook = 'out'");
+        const response = await routePushHooks(
+          {
+            ...w.access,
+            iss:
+              claims === undefined
+                ? undefined
+                : claims.kind === "job"
+                  ? "repo"
+                  : "auth",
+            claims: claims?.kind === "job" ? jobIn(w) : claims,
+          },
+          {
+            env,
+            url: new URL("https://repo/push-hooks"),
+            path: "/push-hooks",
+            request: new Request("https://repo/push-hooks"),
+          },
+        );
+        expect(response.status).toBe(200);
+        return await response.json<Listing>();
+      },
+      "public",
+    );
+  const person = (id: number): Repo.ContextAccess["claims"] => ({
+    kind: "user",
+    id,
+    login: PEOPLE.get(id)?.login ?? "",
+    owner: null,
+    chain: [],
+    token: null,
+    grantVersion: null,
+    credential: { kind: "signed-in" },
+    session: null,
+  });
+
+  const NOTHING = { agent: "", ref: "", old: "", new: "", message: null };
+
+  it("tells someone signed out, or with less than write, how each came out and nothing it said", async () => {
+    const readers = [
+      [undefined, undefined],
+      [person(STRANGER), undefined],
+      [person(STRANGER), "read"],
+      [person(STRANGER), "triage"],
+      [job, undefined],
+    ] as const;
+    for (const [claims, role] of readers) {
+      const got = await listed(claims, role);
+      expect(got.runs.map((r) => [r.hook, r.outcome, r.message])).toEqual([
+        ["out", "stopped", null],
+        ["noKeys", "pass", null],
+        ["noKeys", "threw", null],
+        ["noKeys", "refuse", null],
+      ]);
+      expect(got.stopped).toEqual([
+        expect.objectContaining({
+          hook: "out",
+          outcome: "stopped",
+          wrote: true,
+        }),
+      ]);
+      for (const r of [...got.runs, ...got.stopped])
+        expect(r).toMatchObject(NOTHING);
+      expect(JSON.stringify([got.runs, got.stopped])).not.toMatch(
+        /secret-plan|wren|cause/,
+      );
+      expect(JSON.stringify(got)).not.toContain(KEY);
+      expect(JSON.stringify(got)).not.toContain("budget");
+      expect(got.landed?.startProblem).toBeNull();
+      expect(got.landed?.starts).toEqual([
+        { hook: "fix", agent: "octo/fixer", checked: false, problem: null },
+      ]);
+    }
+  });
+
+  it("tells a CI job or a mod nothing it said, even one whose token writes", () => {
+    const mod: Repo.ContextAccess["claims"] = {
+      kind: "mod",
+      repoId: 1,
+      run: 1,
+      attempt: 1,
+    };
+    expect(hearsRuns({ claims: job }, true)).toBe(false);
+    expect(hearsRuns({ claims: mod }, true)).toBe(false);
+    expect(hearsRuns({ claims: undefined }, true)).toBe(false);
+    expect(hearsRuns({ claims: person(WRITER) }, true)).toBe(true);
+    expect(hearsRuns({ claims: person(WRITER) }, false)).toBe(false);
+  });
+
+  it("tells whoever can write here all of it", async () => {
+    const got = await listed(person(WRITER));
+    expect(got.stopped.map((r) => [r.ref, r.message, r.wrote])).toEqual([
+      ["refs/heads/secret-plan", `out: ${KEY}`, true],
+    ]);
+    expect(got.runs.map((r) => [r.ref, r.message])).toEqual([
+      ["refs/heads/secret-plan", `out: ${KEY}`],
+      [
+        "refs/heads/main",
+        `didn't start octo/fixer: octo/fixer has no budget; fix: ${KEY}`,
+      ],
+      ["refs/heads/main", `Error: ${KEY}`],
+      ["refs/heads/secret-plan", `config.ts:3 has a key: ${KEY}`],
+    ]);
+    expect(got.landed?.startProblem).toContain("connected app");
   });
 });
 

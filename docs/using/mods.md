@@ -710,7 +710,7 @@ Hooks are sandboxed: no network and no bindings, nothing but the event githost h
 Every run, whatever its event, is witnessed by githost, not by the hook: which hook, on which push
 and ref, its outcome (`pass`, `refuse`, `threw`, `cut`, `timeout`, `skipped`, `not-reached`, `running`, `stopped`), its
 message and how long it took. Read them, newest first (at most 100), with the registration and
-today's count of registrations, as anyone who can read the repository:
+today's count of registrations:
 
 ```
 GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
@@ -755,6 +755,10 @@ GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
 A hook with `fetch` is listed as soon as it's set off, `running`, and keeps that place when it ends. `wrote` is
 true once it has called for anything but a read, so it may have changed something. `stopped` holds each hook's
 latest run that stopped partway, however old, since someone has to look at what it did.
+
+**Only people and agents who can write here read what a run said.** A hook that judges a push sees its text, and may quote the very key it kept
+out. So anyone else who can read the repository sees which hook ran, on what event, when, and how it came out. For them `message`, `ref`, `before`,
+`after`, `cause`, `pusher` and `landed.start_problem` are null, in `runs` and `stopped` alike.
 
 `duration_ms` is githost's call to the sandbox that ran the hook, timed from outside it: starting
 the isolate when it isn't warm, and every hook that call ran (one call runs a push's matched hooks

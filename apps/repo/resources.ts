@@ -114,6 +114,8 @@ export const resources: ResourcesOf = (mode) => {
       NOTIFY_SETTLE: "",
       // What a saved key is sealed to, the engine's public half (config/keys.ts). "": none is kept.
       KEYS_PUBLIC_KEYS: "",
+      // Asked whether it takes a Claude API key as one is saved (src/codespaces/codespaces-claude-key.ts).
+      CLAUDE_API: "https://api.anthropic.com",
       // Imports' direct parts (src/imports): "" is unset, and parts come through RepoService.
       R2_S3_ENDPOINT: "",
       R2_BUCKET: "",

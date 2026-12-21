@@ -81,6 +81,11 @@ interface RoleAnswer {
   /** Folders and files narrowing writes; empty when no grant narrows them. */
   readonly paths: readonly GrantScope[];
   /**
+   * The principal has a collaborator row of its own here, so it was told of this repository by name.
+   * Absent in an answer from code that predates the field: no.
+   */
+  readonly named?: boolean | undefined;
+  /**
   /**
    * Whom a required review counts the principal as, where that isn't itself: an agent an agent made,
    * holding no role here that somebody gave it, counts as the nearest agent above it that was given
@@ -151,8 +156,18 @@ interface AgentStop {
   readonly top?: string | null;
 }
 
+/**
+ * A grant as its home answers it, for whoever judges the agent by it. `repos` is "roles" for an
+ * organization's own agent: it works where it holds a role, and the list its stored grant keeps only says
+ * which roles that grant gave (githost#609). A value of its own, never "all", so every reader says what it
+ * does with it: "all" also stands for the whole organization, which "roles" never does by itself.
+ */
+type ServedGrant = Omit<AgentGrant, "repos"> & {
+  readonly repos: AgentGrant["repos"] | "roles";
+};
+
 /** A grant as /reach/role answers it: with its version. */
-type RoleGrant = AgentGrant & { readonly version: number };
+type RoleGrant = ServedGrant & { readonly version: number };
 
 /**
  * `GET /reach/grants/:accountId`: an agent homed here, its grant's version, the grant (null:
@@ -162,7 +177,7 @@ type RoleGrant = AgentGrant & { readonly version: number };
 interface GrantAnswer {
   readonly accountId: number;
   readonly version: number;
-  readonly grant: AgentGrant | null;
+  readonly grant: ServedGrant | null;
   readonly stopped: AgentStop | null;
   /** Who stopped it last, by login, kept once it begins again; null when it was revoked or retired. */
   readonly stoppedBy: string | null;
@@ -266,6 +281,28 @@ interface AgentKeyUses {
   readonly repos: readonly AgentKeyRepo[];
   /** The `after` of the next page; null: that's all. */
   readonly next: number | null;
+}
+
+/** One use somebody gave, with the login it's now called by (null for the workflows, the mirror, or one that's gone). */
+interface KeyUseGiven extends Keys.GivenUse {
+  readonly userLogin: string | null;
+}
+
+/** What somebody saved and gave in one repository. */
+interface KeysByRepo {
+  readonly repoId: number;
+  /** `rhea/ledger`; null when the directory hasn't it now. */
+  readonly fullName: string | null;
+  readonly saved: readonly Keys.SavedKey[];
+  readonly uses: readonly KeyUseGiven[];
+}
+
+/** `GET /reach/keys-by/:accountId`: the keys somebody saved here and the uses they gave, as they stand now. */
+interface KeysBy {
+  /** Those with any; a page may have none and still have a `next`. */
+  readonly repos: readonly KeysByRepo[];
+  /** The `after` of the next page; null: that's all. */
+  readonly next: string | null;
 }
 
 /** `POST /reach/members/which`: which of these accounts are the org's members, and which its owners. */
@@ -562,8 +599,18 @@ interface Person {
   readonly accountId: number;
   readonly role: Role | null;
   readonly sources: readonly Source[];
-  /** For an agent: the person or agent that made it. Absent for a person, or where no one here knows. */
+  /**
+   * For an agent: the person or agent that made it. Absent for a person, where no one here knows, and
+   * on a trimmed page: it's for the owning organization's people and those who can write here, who work
+   * beside the agent, not for someone outside who only reads.
+   */
   readonly maker?: number;
+  /**
+   * For an agent: whose role here it's held to, the person at the top of its chain. Where no one here
+   * knows the chain, its owner, which may be an organization: the directory says which. Absent for a
+   * person, and on a trimmed page.
+   */
+  readonly person?: number;
   /** A direct grant's narrowing, if it has one (null: every ref, every path). */
   readonly refs: readonly string[] | null;
   readonly paths: readonly string[] | null;
@@ -606,17 +653,22 @@ interface AssignableAnswer {
   readonly more: boolean;
 }
 
+/** An agent with "all of" the owner's repositories that's kept out of this one. */
+interface ShutOut {
+  readonly accountId: number;
+  readonly maker: number;
+  readonly person?: number;
+}
+
 /** `GET /reach/people`: a page by login, case-insensitive. */
 interface PeopleAnswer {
   readonly people: readonly Person[];
   /**
    * For the repository's administrators, the agents of this page that would act with their maker's
-   * role here but are shut out (DELETE /reach/access), with who made each: PUT lets one back in.
+   * role here but are shut out (DELETE /reach/access), with who made each and the person at the top
+   * of its chain, where this Tenant knows it: PUT lets one back in.
    */
-  readonly shutOut: readonly {
-    readonly accountId: number;
-    readonly maker: number;
-  }[];
+  readonly shutOut: readonly ShutOut[];
   /** The cursor after this page; null at the end. A page may be short, or empty, with more to come. */
   readonly next: string | null;
   /**
@@ -729,10 +781,7 @@ interface PeopleByRoleAnswer {
   /** Highest role first; a group with nobody in it, and nothing to follow, is left out. */
   readonly groups: readonly PeopleGroup[];
   /** As PeopleAnswer's, for the people this read looked at. */
-  readonly shutOut: readonly {
-    readonly accountId: number;
-    readonly maker: number;
-  }[];
+  readonly shutOut: readonly ShutOut[];
   readonly trimmed: boolean;
 }
 
@@ -948,6 +997,9 @@ export type {
   AgentKey,
   AgentKeyUses,
   AgentKeyRepo,
+  KeysBy,
+  KeysByRepo,
+  KeyUseGiven,
   KeyGrant,
   KeyQuery,
   AgentKeys,
@@ -991,6 +1043,7 @@ export type {
   EndAnswer,
   GrantAnswer,
   RoleGrant,
+  ServedGrant,
   WhichBody,
   Leaving,
   WhichAnswer,
@@ -1026,6 +1079,7 @@ export type {
   Source,
   Affiliation,
   LimitedBy,
+  ShutOut,
   Person,
   PeopleAnswer,
   PeopleByRoleAnswer,

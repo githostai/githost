@@ -41,7 +41,8 @@ const shapeRun = (r: Listed["runs"][number]) => ({
   message: r.message,
   duration_ms: r.ms,
   register_sha: r.bundle,
-  pusher: { login: r.agent },
+  // Null, as ref and cause are, for a reader who can't write here.
+  pusher: r.agent === "" ? null : { login: r.agent },
   created_at: iso(r.at),
   // It called githost for something other than a read, so it may have changed something.
   wrote: r.wrote,

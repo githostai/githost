@@ -73,6 +73,8 @@ interface RepoEnv {
   readonly SERVICE_KEYS: string;
   /** Seals CI secrets and webhook secrets at rest, with rotation slots. */
   readonly DATA_KEYS: string;
+  /** Claude's API's origin: https://api.anthropic.com, or a test's stand-in, which gets made-up keys only. */
+  readonly CLAUDE_API: string;
   /** Who a saved key is sealed to, `{kid: publicJwk}`: the engine, which alone opens one. */
   readonly KEYS_PUBLIC_KEYS: string;
   /** The Inbox's Web Push signing key pair, `{publicKey, privateKey}`; "" is unset, and nothing is pushed. */

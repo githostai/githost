@@ -301,7 +301,10 @@ SHA: …`), and a commit no pull request merged as or opened from is `[]`. One R
 
 `{"title", "head": branch|"owner:branch", "base": branch, "body"?, "draft"?, "head_repo"?:
 "name"|"owner/name"}` → `201 pull`. Both branches must exist and differ; one open pull request per
-(head, base) (422 otherwise). At most 100 open pull requests from one branch of the repository,
+(head, base) (422 otherwise). A head the base already holds has nothing to propose:
+`422 No commits between <base> and <head>`. githost knows it from the branches' own history, without
+reading commits: the base points there, or once did and has only moved forward since. Any other head
+behind its base opens with no commits. At most 100 open pull requests from one branch of the repository,
 so a push to it moves every one's head: opening or reopening one more is `422`.
 
 **From a fork.** `"head": "<owner>:<branch>"`, where `<owner>` isn't this repository's owner,
@@ -333,7 +336,8 @@ repository is made public, the commits copied from its forks' pull requests are 
 
 The response's `head` has `"label": "<owner>:<branch>"`,
 `"user"` the fork's owner, and `"repo": {"full_name", "fork": true, …}`, and so does the
-`pull_request` event payload (`head.repo`). A push to the fork's branch re-syncs the pull
+`pull_request` event payload (`head.repo`). To a reader who can't open the fork, `"repo"` is
+`null`, with the label and the owner as they are, and GraphQL's `headRepository` is `null`. A push to the fork's branch re-syncs the pull
 request within seconds: the fork's `push` event names the branch's pull requests
 (`outgoing_pulls`, at most 3), platform's events router hands it to collab's queue, the new
 commits are copied here, and the pull request gets a new revision attributed to the pusher

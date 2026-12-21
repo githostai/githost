@@ -20,7 +20,6 @@ import type {
   AlarmInvocationInfo,
   DurableObjectState,
 } from "@cloudflare/workers-types";
-import { whileStopped } from "../while-stopped.ts";
 import { ALARM_BUDGETS } from "../routes.ts";
 import type { Env } from "../cloudflare.ts";
 import {
@@ -71,7 +70,7 @@ import {
   MAX_ROLES_ACCOUNTS,
   isRole,
   isTeamRole,
-  type AgentGrant,
+  type ServedGrant,
   type BulkAccessBody,
   type GrantPut,
   type InvitationAsk,
@@ -132,6 +131,9 @@ import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
+import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
+import * as OrgCodespacesOps from "./org-codespaces/org-codespaces-ops.ts";
+import * as OrgCodespacesSql from "./org-codespaces/org-codespaces-sql.ts";
 import * as WaitingBackupOps from "./reach/waiting-backup-ops.ts";
 import * as SettingsBackupOps from "./settings/settings-backup-ops.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
@@ -182,6 +184,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...PlacesSql.migrations,
   ...MachineTimeSql.migrations,
   ...IssueTypesSql.migrations,
+  // After reach's own: its trigger is on `logins`.
+  ...OrgCodespacesSql.migrations,
   ...StatusSql.migrations,
   ...WaitingSql.migrations,
   ...TimelineSql.migrations,
@@ -232,6 +236,15 @@ function oneOf<T extends string>(
   if (v === null || v === "") return values[0];
   const found = values.find((x) => x === v);
   return found ?? contract(name + " must be one of " + values.join(", "));
+}
+
+/** The people a codespaces access call names: at most MAX_NAMED account ids. */
+function namedOf(v: unknown): readonly number[] {
+  if (!isIds(v) || v.length > OrgCodespaces.MAX_NAMED)
+    return contract(
+      "at most " + String(OrgCodespaces.MAX_NAMED) + " account ids",
+    );
+  return v;
 }
 
 /** A page cursor from the query; null when absent or empty. */
@@ -761,6 +774,14 @@ function unitOf(kept: Tenant.Kept, directory: Reads): Tenant.Context {
   };
 }
 
+/** What a deleted organization's Tenant answers a repository of its that asks to start CI. */
+const orgDeleted = (): HttpError =>
+  new HttpError({
+    status: 403,
+    type: "org-deleted",
+    message: "Its organization was deleted, so nothing of it starts",
+  });
+
 class TenantDomain extends DurableObject<Env> {
   /** What outlives a unit of work. Each unit's context is a view of it (unitOf). */
   context: Tenant.Kept | undefined;
@@ -879,7 +900,6 @@ class TenantDomain extends DurableObject<Env> {
     const opened = await getAuthClaims(request, {
       keys,
       self: "repo",
-      whileStopped,
     });
     const { route, params } = matchRoute(
       TENANT_ROUTES,
@@ -903,6 +923,10 @@ class TenantDomain extends DurableObject<Env> {
     const context = this.initContext(directory);
     if (context === undefined) return notFound();
     const access: Tenant.ContextAccess = { context, opened, grant };
+    // A deleted organization is found by nobody (githost/githost#362): only githost's own objects
+    // reach it, which its agents' stopping, its owners' standing and the purge are made of.
+    if (context.entity.deletion !== undefined && !TenantAuth.isGithost(access))
+      return notFound();
     switch (route.aspect) {
       case "tenant": {
         // An org's base role is its members' to know (main's default_repository_permission).
@@ -968,6 +992,8 @@ class TenantDomain extends DurableObject<Env> {
         return this.places(access, key, request);
       case "issue-types":
         return this.issueTypes(access, key, params, request);
+      case "org-codespaces":
+        return this.orgCodespaces(access, key, url, request);
       case "settings":
         return json(
           key === "GET /settings/backup"
@@ -1091,7 +1117,7 @@ class TenantDomain extends DurableObject<Env> {
   async requireFreshGrant(
     opened: OpenedClaims | undefined,
     directory: Reads,
-  ): Promise<AgentGrant | null> {
+  ): Promise<ServedGrant | null> {
     // The route has just read the entity: what's kept will do, with no row read again.
     const context = this.view(directory);
     const c = actingAgent(opened);
@@ -1381,6 +1407,14 @@ class TenantDomain extends DurableObject<Env> {
             access,
             param(params, "accountId"),
             intParam(url, "after", 0),
+          ),
+        );
+      case "GET /reach/keys-by/:accountId":
+        return json(
+          await ReachKeysOps.keysBy(
+            access,
+            param(params, "accountId"),
+            url.searchParams.get("after"),
           ),
         );
       case "GET /reach/agent-keys/:accountId":
@@ -2391,6 +2425,55 @@ class TenantDomain extends DurableObject<Env> {
     }
   }
 
+  /** Who may use codespaces here: the rule's answer to a service, and the setting to its owners. */
+  private async orgCodespaces(
+    access: Tenant.ContextAccess,
+    key: string,
+    url: URL,
+    request: Request,
+  ): Promise<Response> {
+    switch (key) {
+      case "GET /codespaces/use":
+        return json(
+          await OrgCodespacesOps.use(access, requiredIntParam(url, "repoId")),
+        );
+      case "GET /codespaces/use/here":
+        return json(
+          OrgCodespacesOps.useOriginal(access, requiredIntParam(url, "repoId")),
+        );
+      case "GET /codespaces/access":
+        return json(
+          OrgCodespacesOps.read(
+            access,
+            intParam(url, "after", 0),
+            limitParam(url, PAGE),
+          ),
+        );
+      case "PUT /codespaces/access": {
+        const { visibility, chosen } = await readObject(request);
+        if (!OrgCodespaces.isVisibility(visibility))
+          return contract(
+            "visibility must be one of " +
+              OrgCodespaces.VISIBILITIES.join(", "),
+          );
+        OrgCodespacesOps.set(access, {
+          visibility,
+          chosen: chosen === undefined ? undefined : namedOf(chosen),
+        });
+        return noContent();
+      }
+      default: {
+        const { ids } = await readObject(request);
+        OrgCodespacesOps.change(
+          access,
+          request.method === "POST" ? "add" : "remove",
+          namedOf(ids),
+        );
+        return noContent();
+      }
+    }
+  }
+
   async issueTypes(
     access: Tenant.ContextAccess,
     key: string,
@@ -2561,6 +2644,7 @@ class TenantDomain extends DurableObject<Env> {
       case "POST /usage/ci/admit": {
         const body = await readObject(request);
         if (!isInt(body.repoId)) return contract("admit takes {repoId}");
+        if (access.context.entity.deletion !== undefined) throw orgDeleted();
         return json(UsageOps.ciAdmit(sql, { repoId: body.repoId }, now));
       }
       case "POST /usage/minutes/admit": {
@@ -2631,6 +2715,21 @@ class TenantDomain extends DurableObject<Env> {
       case "GET /usage":
         if (!isService(access.opened)) TenantAuth.requireOwner(access, "read");
         return json(UsageOps.usage(sql, now));
+      case "GET /usage/deletion": {
+        TenantAuth.requireOwner(access, "read");
+        const { limits } = UsageOps.usage(sql, now);
+        const facts: Usage.DeletionFacts = {
+          // As its own list counts them, and not the plan's count of what it's stored.
+          repositories: DirectorySql.selectRepoCounts(
+            sql,
+            access.context.entity.tenantId,
+          ).total,
+          ...ListingSql.deletionCounts(sql),
+          paidPlan:
+            limits.unlimited || limits.plan === "free" ? null : limits.label,
+        };
+        return json(facts);
+      }
       default:
         return notFound();
     }

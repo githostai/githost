@@ -2407,6 +2407,7 @@ function atlasLog() {
 export class RepoDomain {
   /** Which repository this object is: `r7` is atlas, `r8` empty-repo (no refs, no collab), `r9`
    * hopper's private diary, which refuses the viewer as a stranger's private repository does. */
+  readonly atlas: boolean;
   readonly empty: boolean;
   readonly hidden: boolean;
   readonly notes: boolean;
@@ -2415,6 +2416,7 @@ export class RepoDomain {
   /** `r11` is ada's deleted old-notes, `r12` the org's deleted retired. */
   readonly deleted: string | null;
   constructor(ctx: { id: { name?: string | undefined } }) {
+    this.atlas = ctx.id.name === "r7";
     this.empty = ctx.id.name === "r8";
     this.hidden = ctx.id.name === "r9";
     this.notes = ctx.id.name === "r10";
@@ -2443,6 +2445,79 @@ export class RepoDomain {
               },
               403,
             );
+    if (
+      this.atlas &&
+      request.method === "GET" &&
+      new URL(request.url).pathname === "/keys/2"
+    )
+      return json({
+        id: "r7.2",
+        number: 2,
+        name: "TILE_CDN_TOKEN",
+        about: "Clears the tile cache after a release.",
+        where: {
+          hosts: ["tiles.example.com"],
+          headers: [{ header: "authorization", how: "bearer" }],
+          calls: [{ method: "POST", path: "/v1/purge" }],
+        },
+        version: 1,
+        savedBy: 101,
+        savedByKind: "User",
+        savedAt: Date.now() - 86_400_000,
+        changedBy: 101,
+        changedAt: Date.now() - 86_400_000,
+        lastUsedAt: null,
+        users: [],
+        workflows: null,
+        mirror: null,
+        taken: null,
+        restored: false,
+      });
+    // What anyone saved and gave in atlas, on two pages.
+    if (
+      this.atlas &&
+      request.method === "GET" &&
+      new URL(request.url).pathname.startsWith("/keys/by/")
+    )
+      return json(
+        new URL(request.url).searchParams.get("after") === null
+          ? {
+              saved: [{ number: 2, name: "TILE_CDN_TOKEN" }],
+              uses: [
+                {
+                  number: 2,
+                  name: "TILE_CDN_TOKEN",
+                  user: BUILDER,
+                  givenAt: 0,
+                  until: null,
+                },
+              ],
+              next: "2.5",
+            }
+          : {
+              saved: [],
+              uses: [
+                {
+                  number: 3,
+                  name: "DEPLOY_KEY",
+                  user: "workflows",
+                  givenAt: 0,
+                  until: null,
+                },
+              ],
+              next: null,
+            },
+      );
+    // atlas's key taken from builder-1, and nothing else, as Start it again's list asks it.
+    if (
+      this.atlas &&
+      request.method === "POST" &&
+      new URL(request.url).pathname === "/keys/take"
+    )
+      return (await request.text()) ===
+        JSON.stringify({ uses: [{ number: 2, user: BUILDER }] })
+        ? new Response(null, { status: 204 })
+        : json({ type: "validation", message: "other uses" }, 422);
     if (this.deleted !== null)
       return new URL(request.url).pathname === "/restore" &&
         request.method === "POST"
@@ -4149,6 +4224,27 @@ const TENANTS: Record<
               repositories: { count: 3, more: false, names: ["atlas", "site"] },
             },
       );
+    if (method === "GET" && url.pathname.startsWith("/reach/keys-by/"))
+      return json({
+        repos: [
+          {
+            repoId: 7,
+            fullName: "acceptance/atlas",
+            saved: [{ number: 2, name: "TILE_CDN_TOKEN" }],
+            uses: [
+              {
+                number: 2,
+                name: "TILE_CDN_TOKEN",
+                user: BUILDER,
+                userLogin: "ada/builder-1",
+                givenAt: 0,
+                until: null,
+              },
+            ],
+          },
+        ],
+        next: null,
+      });
     if (method === "GET" && url.pathname === "/reach/members") {
       const after = Number(url.searchParams.get("after") ?? "0");
       const role = url.searchParams.get("role");
@@ -4350,14 +4446,15 @@ const TENANTS: Record<
             sources: [{ kind: "direct", role: "write" }],
             refs: ["refs/heads/feature/*"],
             paths: ["docs/", "AGENTS.md"],
-            // A stand-in's cap, to show the line: an owner with no role here (hopper).
-            limitedBy: { accountId: 103, role: null },
           },
           {
             accountId: LOOKOUT,
             role: "write",
             sources: [{ kind: "direct", role: "write" }],
             maker: SCOUT,
+            // Acts for someone with no role here (hopper), so it has none.
+            person: 103,
+            limitedBy: { accountId: 103, role: null },
             refs: null,
             paths: null,
           },
@@ -4433,6 +4530,16 @@ const TENANTS: Record<
             type: "above-grant",
             message:
               "This agent's grant gives it at most write on any repository, so admin wouldn't last. Give its grant more first, or choose a lower role",
+          },
+          422,
+        );
+      // scout works only where its grant says: asked for maintain, this repository isn't there.
+      if (method === "PUT" && Reflect.get(Object(body), "role") === "maintain")
+        return json(
+          {
+            type: "outside-grant",
+            message:
+              "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again",
           },
           422,
         );
@@ -4711,6 +4818,7 @@ const TENANTS: Record<
       });
     if (method === "GET" && url.pathname === "/views/sources")
       return json({
+        deleted: [],
         sources: [{ sourceId: 1, sig: null, epoch: 0, role: "owner" }],
       });
     // ada is invited to acceptance, as an owner, by grace.
@@ -4854,6 +4962,46 @@ const TENANTS: Record<
         unheard: null,
         latest: null,
         made: [],
+      });
+    }
+    // ledger-bot's: ada asked, and it answered with what it needs from her.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(LEDGER) &&
+      url.searchParams.get("with") === null
+    ) {
+      const one = (id: string, ago: number, sent: boolean, text: string) => ({
+        id,
+        at: Date.now() - ago * 60_000,
+        agentId: LEDGER,
+        kind: "message",
+        direction: sent ? "sent" : "received",
+        fromId: sent ? LEDGER : 101,
+        fromKind: sent ? "agent" : "user",
+        toId: sent ? 101 : LEDGER,
+        toKind: sent ? "user" : "agent",
+        text,
+        session: "s14",
+        via: null,
+        steering: !sent,
+        heard: sent ? null : { at: Date.now() - 9 * 60_000, session: "s14" },
+      });
+      return json({
+        latest: null,
+        made: [],
+        events: [
+          one(
+            "l2",
+            5,
+            true,
+            "The ledger is balanced, but I can't push it: **`acceptance/atlas` refuses my push**.\n\n**What I need from you:** a role there that can write, and one that can open pull requests.\n\n- `march.csv` is ready\n- its tests pass",
+          ),
+          one("l1", 10, false, "Balance March, then open a pull request."),
+        ],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
       });
     }
     if (
@@ -5031,6 +5179,13 @@ const TENANTS: Record<
         running: 1,
         runs: [{ repoId: 7, runId: 23, name: "ship" }],
       });
+    // ledger-bot has a role nowhere yet.
+    if (
+      method === "GET" &&
+      url.pathname === "/views/repos" &&
+      url.searchParams.get("accountId") === String(LEDGER)
+    )
+      return json({ repos: [], next: null });
     if (method === "GET" && url.pathname === "/views/repos")
       return url.searchParams.get("accountId") !== String(BUILDER)
         ? json({ type: "not-found", message: "No such agent here" }, 404)
@@ -5635,6 +5790,15 @@ function secretsAnswer(method: string, path: string): Response {
     });
   if (name === undefined)
     return json({ totalCount: secretsKept.length, secrets: secretsKept });
+  // Anthropic takes no Claude key here, as repo says it.
+  if (method === "PUT" && name === "ANTHROPIC_API_KEY")
+    return json(
+      {
+        type: "key-refused",
+        message: "Anthropic refused this key: invalid x-api-key",
+      },
+      422,
+    );
   if (method === "PUT") return json({ created: true, secret: secretsKept[1] });
   if (method === "DELETE") return new Response(null, { status: 204 });
   const secret = secretsKept.find((x) => x.name === name);
@@ -5646,7 +5810,11 @@ function secretsAnswer(method: string, path: string): Response {
       ? json({ totalCount: 2, repoIds: [7, 9] })
       : json({ totalCount: 1, repoIds: [7] });
   if (rest === "agents")
-    return json({ totalCount: 1, agentIds: [2 ** 40 + 1] });
+    return json({
+      totalCount: 1,
+      agentIds: [2 ** 40 + 1],
+      passedOn: false,
+    });
   return json(secret);
 }
 
