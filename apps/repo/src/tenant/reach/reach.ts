@@ -40,6 +40,12 @@ interface RoleQuery {
    * grantedId), and is the one to tell when a role changes. Absent: `repoId`.
    */
   readonly asker?: number | undefined;
+  /**
+   * The owner of a repository that's deleted and still restorable, as its own object holds it: this
+   * Tenant doesn't list one, but keeps every grant on it, so the role is what the principal would hold
+   * were it live. Absent: it's live, and one not listed here gives no role.
+   */
+  readonly deletedOwner?: number | undefined;
 }
 
 const MAX_CHAIN = 8;
@@ -80,6 +86,11 @@ interface RoleAnswer {
   readonly refs: readonly GrantScope[];
   /** Folders and files narrowing writes; empty when no grant narrows them. */
   readonly paths: readonly GrantScope[];
+  /**
+   * The principal has a collaborator row of its own here, so it was told of this repository by name.
+   * Absent in an answer from code that predates the field: no.
+   */
+  readonly named?: boolean | undefined;
   /**
   /**
    * Whom a required review counts the principal as, where that isn't itself: an agent an agent made,
@@ -147,10 +158,22 @@ interface AgentStop {
   readonly by: string;
   /** Why, in the words of who stopped it ('' when none; absent from an Account before it said). */
   readonly why?: string;
+  /** The agent, or person, it was stopped with, by login; null or absent for a stop of its own. */
+  readonly top?: string | null;
 }
 
+/**
+ * A grant as its home answers it, for whoever judges the agent by it. `repos` is "roles" for an
+ * organization's own agent: it works where it holds a role, and the list its stored grant keeps only says
+ * which roles that grant gave (githost#609). A value of its own, never "all", so every reader says what it
+ * does with it: "all" also stands for the whole organization, which "roles" never does by itself.
+ */
+type ServedGrant = Omit<AgentGrant, "repos"> & {
+  readonly repos: AgentGrant["repos"] | "roles";
+};
+
 /** A grant as /reach/role answers it: with its version. */
-type RoleGrant = AgentGrant & { readonly version: number };
+type RoleGrant = ServedGrant & { readonly version: number };
 
 /**
  * `GET /reach/grants/:accountId`: an agent homed here, its grant's version, the grant (null:
@@ -160,7 +183,7 @@ type RoleGrant = AgentGrant & { readonly version: number };
 interface GrantAnswer {
   readonly accountId: number;
   readonly version: number;
-  readonly grant: AgentGrant | null;
+  readonly grant: ServedGrant | null;
   readonly stopped: AgentStop | null;
   /** Who stopped it last, by login, kept once it begins again; null when it was revoked or retired. */
   readonly stoppedBy: string | null;
@@ -266,6 +289,28 @@ interface AgentKeyUses {
   readonly next: number | null;
 }
 
+/** One use somebody gave, with the login it's now called by (null for the workflows, the mirror, or one that's gone). */
+interface KeyUseGiven extends Keys.GivenUse {
+  readonly userLogin: string | null;
+}
+
+/** What somebody saved and gave in one repository. */
+interface KeysByRepo {
+  readonly repoId: number;
+  /** `rhea/ledger`; null when the directory hasn't it now. */
+  readonly fullName: string | null;
+  readonly saved: readonly Keys.SavedKey[];
+  readonly uses: readonly KeyUseGiven[];
+}
+
+/** `GET /reach/keys-by/:accountId`: the keys somebody saved here and the uses they gave, as they stand now. */
+interface KeysBy {
+  /** Those with any; a page may have none and still have a `next`. */
+  readonly repos: readonly KeysByRepo[];
+  /** The `after` of the next page; null: that's all. */
+  readonly next: string | null;
+}
+
 /** `POST /reach/members/which`: which of these accounts are the org's members, and which its owners. */
 interface WhichBody {
   /** At most MAX_WHICH; more is refused with 422, never truncated. */
@@ -339,6 +384,62 @@ interface BulkAccessBody {
 }
 
 const MAX_BULK_GRANTS = 100;
+
+/**
+ * `POST /reach/named` (auth `named`, on the seal of the person making the agent): the repositories here that
+ * a new agent's grant names, each to be given at `role` (githost#648). `agentId` null asks which couldn't be,
+ * before the agent is made, and writes nothing. At most MAX_BULK_GRANTS.
+ */
+interface NamedBody {
+  readonly repos: readonly number[];
+  readonly role: Role;
+  readonly agentId: number | null;
+}
+
+/**
+ * Those that can't be given, or weren't: `not-found` where the person can't read it, as for one that isn't
+ * here at all; `not-admin` where they read it, on this credential, and neither administer it nor write there
+ * (githost#648); `removed` where an administrator took this agent off it; `too-many` where they've brought as
+ * many agents there as one person may; `org-no` where it's an organization's private repository and the
+ * organization doesn't let people bring their own agents.
+ */
+/** Why a named repository isn't given (NamedAnswer). */
+type NamedRefusal =
+  | "not-found"
+  | "not-admin"
+  | "removed"
+  | "too-many"
+  | "org-no";
+
+/**
+ * Whether an organization lets people who can write to its private repositories bring their own agents there
+ * (githost#648), with how many such agents it has now: `count` up to the bound, `more` past it, and `people`
+ * saying whose they are, so an owner sees what saying no would end.
+ */
+interface WritersBringAnswer {
+  readonly allowed: boolean;
+  readonly brought: {
+    readonly count: number;
+    readonly more: boolean;
+    readonly people: readonly {
+      readonly accountId: number;
+      readonly agents: number;
+    }[];
+  };
+}
+
+interface NamedAnswer {
+  readonly refused: readonly {
+    readonly repoId: number;
+    readonly why: NamedRefusal;
+  }[];
+  /**
+   * Those the person reads that are public, whether or not they may give them. An agent with no role still
+   * reads one, and opens issues and comments there as its grant allows; in any other it can do nothing. By the
+   * repository being public, never by the person reading it.
+   */
+  readonly open: readonly number[];
+}
 const MAX_ROLES_ACCOUNTS = 64;
 
 /** Each (repository, account) pair with a role by the one rule; a pair without one is left out. */
@@ -560,8 +661,18 @@ interface Person {
   readonly accountId: number;
   readonly role: Role | null;
   readonly sources: readonly Source[];
-  /** For an agent: the person or agent that made it. Absent for a person, or where no one here knows. */
+  /**
+   * For an agent: the person or agent that made it. Absent for a person, where no one here knows, and
+   * on a trimmed page: it's for the owning organization's people and those who can write here, who work
+   * beside the agent, not for someone outside who only reads.
+   */
   readonly maker?: number;
+  /**
+   * For an agent: whose role here it's held to, the person at the top of its chain. Where no one here
+   * knows the chain, its owner, which may be an organization: the directory says which. Absent for a
+   * person, and on a trimmed page.
+   */
+  readonly person?: number;
   /** A direct grant's narrowing, if it has one (null: every ref, every path). */
   readonly refs: readonly string[] | null;
   readonly paths: readonly string[] | null;
@@ -604,17 +715,22 @@ interface AssignableAnswer {
   readonly more: boolean;
 }
 
+/** An agent with "all of" the owner's repositories that's kept out of this one. */
+interface ShutOut {
+  readonly accountId: number;
+  readonly maker: number;
+  readonly person?: number;
+}
+
 /** `GET /reach/people`: a page by login, case-insensitive. */
 interface PeopleAnswer {
   readonly people: readonly Person[];
   /**
    * For the repository's administrators, the agents of this page that would act with their maker's
-   * role here but are shut out (DELETE /reach/access), with who made each: PUT lets one back in.
+   * role here but are shut out (DELETE /reach/access), with who made each and the person at the top
+   * of its chain, where this Tenant knows it: PUT lets one back in.
    */
-  readonly shutOut: readonly {
-    readonly accountId: number;
-    readonly maker: number;
-  }[];
+  readonly shutOut: readonly ShutOut[];
   /** The cursor after this page; null at the end. A page may be short, or empty, with more to come. */
   readonly next: string | null;
   /**
@@ -727,10 +843,7 @@ interface PeopleByRoleAnswer {
   /** Highest role first; a group with nobody in it, and nothing to follow, is left out. */
   readonly groups: readonly PeopleGroup[];
   /** As PeopleAnswer's, for the people this read looked at. */
-  readonly shutOut: readonly {
-    readonly accountId: number;
-    readonly maker: number;
-  }[];
+  readonly shutOut: readonly ShutOut[];
   readonly trimmed: boolean;
 }
 
@@ -946,6 +1059,9 @@ export type {
   AgentKey,
   AgentKeyUses,
   AgentKeyRepo,
+  KeysBy,
+  KeysByRepo,
+  KeyUseGiven,
   KeyGrant,
   KeyQuery,
   AgentKeys,
@@ -989,6 +1105,7 @@ export type {
   EndAnswer,
   GrantAnswer,
   RoleGrant,
+  ServedGrant,
   WhichBody,
   Leaving,
   WhichAnswer,
@@ -1001,6 +1118,10 @@ export type {
   MentionedQuery,
   MentionedAnswer,
   BulkAccessBody,
+  NamedAnswer,
+  NamedRefusal,
+  WritersBringAnswer,
+  NamedBody,
   MemberPut,
   Member,
   ListedMember,
@@ -1024,6 +1145,7 @@ export type {
   Source,
   Affiliation,
   LimitedBy,
+  ShutOut,
   Person,
   PeopleAnswer,
   PeopleByRoleAnswer,

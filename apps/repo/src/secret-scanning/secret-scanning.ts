@@ -1,6 +1,8 @@
 // Push protection's bypasses, as GitHub's secret scanning has them (POST …/secret-scanning/push-protection-bypasses):
-// a refused push names a placeholder for each githost token it held, and the pusher alone may take one, with a
+// a refused push names a placeholder for each githost token or other service's key it held, and the pusher alone may take one, with a
 // reason, so that token doesn't refuse their pushes here for the next 3 hours.
+
+import { kindOf } from "@githost/lib/outside-tokens";
 
 /** GitHub's reasons for a bypass. */
 const REASONS = ["false_positive", "used_in_tests", "will_fix_later"] as const;
@@ -12,14 +14,20 @@ const BYPASS_MS = 3 * 60 * 60 * 1000;
 const PLACEHOLDER_MS = 24 * 60 * 60 * 1000;
 /** The most taken bypasses one push carries to the engine (leaked.rs MAX_TOKENS). */
 const MAX_ALLOWED = 32;
-/** The secret type githost's push protection has: its own tokens, as GitHub names a type. */
+/** The type of githost's own tokens, as GitHub names one. */
 const TOKEN_TYPE = "githost_token";
 const TOKEN_TYPE_NAME = "githost Token";
+
+/** A type to a person: "npm Access Token". */
+const typeName = (type: string): string =>
+  type === TOKEN_TYPE ? TOKEN_TYPE_NAME : (kindOf(type)?.name ?? type);
 
 /** One placeholder: the token it stands for (by hash), whose push found it, where, and its bypass if taken. */
 interface BypassVal {
   readonly placeholder: string;
   readonly hash: string;
+  /** TOKEN_TYPE, or another service's key's (outside-tokens.json). */
+  readonly type: string;
   readonly pusher: number;
   readonly commit: string | null;
   readonly path: string | null;
@@ -44,5 +52,5 @@ export {
   PLACEHOLDER_MS,
   MAX_ALLOWED,
   TOKEN_TYPE,
-  TOKEN_TYPE_NAME,
+  typeName,
 };

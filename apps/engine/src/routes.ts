@@ -340,11 +340,11 @@ const CONTAINER_ROUTES: readonly Route[] = [
   {
     aspect: "container",
     method: "PUT",
-    path: "/machine/file",
+    path: "/machine/:op",
     accepts: [service(["repo"], "container.machine")],
     subrequests: 1,
     summary:
-      "A file put into an agent's machine: its body streamed to githostd's door in one call.",
+      "A file put into an agent's machine, or unsaved words kept there: its body streamed to githostd's door in one call.",
   },
   {
     aspect: "container",
@@ -355,6 +355,18 @@ const CONTAINER_ROUTES: readonly Route[] = [
     summary:
       "A person's codespace stop (program#394), for an asleep agent's machine woken for a visit: githost's view of its runner (GET /api/runner, 1), then githostd asked to save and exit as an idle container is (a signal). 409 agent-working when a job is open or a session isn't asleep; a session started after is cut and woken. A person's own codespace is asked at once, whatever runs there. {stopping}: false when it isn't up.",
   },
+  ...(["GET", "POST", "PUT", "PATCH", "DELETE"] as const).map(
+    (method): Route => ({
+      aspect: "container",
+      method,
+      path: "/port/*",
+      // The agent's Account signed the grant for this machine, port and person; the object opens it itself.
+      accepts: [{ kind: "raw" }],
+      subrequests: 1,
+      summary:
+        "A browser's request to an app on a port of an agent's machine, from the ports Worker with the Account's grant: one call to githostd's door in the Container. A live connection is one WebSocket, relayed for as long as it's open.",
+    }),
+  ),
 ];
 
 /** ContainerEgress (agent-egress.ts): an agent's Container's calls to gateway.internal; a codespace's are /api/runner's alone. */

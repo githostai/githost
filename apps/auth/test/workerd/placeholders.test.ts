@@ -18,6 +18,7 @@ import { ACCOUNTS } from "../fixtures/fixture.ts";
 import {
   construct,
   makeWorld,
+  ownsRepos,
   principalSeal,
   serviceSeal,
   setMembers,
@@ -145,6 +146,7 @@ const entityOf = (id: number) =>
 beforeEach(async () => {
   await makeWorld(AGENTS_FIXTURES.create);
   expect((await construct("org")).status).toBe(201);
+  await ownsRepos("org", [501]);
   await setMembers("org", ["person"], ["person"]);
 });
 

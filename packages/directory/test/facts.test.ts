@@ -28,6 +28,7 @@ const base: RepoFacts = {
   owner: "Octo",
   name: "Cat",
   createdAt: 100,
+  epoch: 0,
   stateV: 1,
   visSeq: 1,
   public: true,
@@ -143,6 +144,68 @@ void describe("the facts' writes", () => {
     assert.equal(fact(d1)?.pushed_at, 1000 + PUSHED_AT_STEP_MS);
     await indexFacts(w, [{ ...base, pushedAt: 10 }]);
     assert.equal(fact(d1)?.pushed_at, 1000 + PUSHED_AT_STEP_MS);
+  });
+
+  void it("goes by the owner a repository moved to, whatever version the one before sends later", async () => {
+    const { d1, w } = fresh();
+    const left = { ...base, stateV: 50, visSeq: 50 };
+    const moved = {
+      ...base,
+      tenant: 3,
+      owner: "Hexa",
+      epoch: 1,
+      stateV: 7,
+      visSeq: 7,
+    };
+    await indexFacts(w, [left]);
+    await indexFacts(w, [{ ...moved, description: "theirs" }]);
+    assert.equal(fact(d1)?.full_name, "Hexa/Cat");
+    assert.equal(fact(d1)?.description, "theirs");
+    const held = fact(d1);
+    // Later facts, a push and a privatize from the owner it left, alone and beside the new one's.
+    const late = { ...left, stateV: 99, visSeq: 99, pushedAt: 9e9 };
+    await indexFacts(w, [late]);
+    await indexFacts(w, [{ ...late, public: false }]);
+    await indexFacts(w, [{ ...moved, description: "theirs" }, late]);
+    assert.deepEqual(fact(d1), held);
+    assert.equal(await forgetFacts(w, left.tenant, [10]), 0);
+    assert.deepEqual(fact(d1), held);
+    // The new owner's own go on by version.
+    await indexFacts(w, [{ ...moved, stateV: 8, description: "later" }]);
+    assert.equal(fact(d1)?.description, "later");
+  });
+
+  void it("marks a repository that moved and is private, so the owner it left can't publish it", async () => {
+    const { d1, w } = fresh();
+    const mark = { ...base, tenant: 3, epoch: 1, public: false };
+    await indexFacts(w, [{ ...mark, owner: "", name: "" }]);
+    const held = fact(d1);
+    assert.deepEqual(held, {
+      name: "",
+      full_name: "/",
+      description: null,
+      public: 0,
+      state_v: 1,
+      vis_seq: 1,
+      pushed_at: null,
+    });
+    const late = { ...base, stateV: 9, visSeq: 9 };
+    await indexFacts(w, [late]);
+    assert.deepEqual(fact(d1), held);
+    assert.deepEqual(search(d1, "one"), []);
+    // Published by its owner, then gone for good: blank again, whatever the one it left says after.
+    const theirs = { ...base, tenant: 3, epoch: 1, stateV: 20, visSeq: 20 };
+    await indexFacts(w, [theirs]);
+    assert.deepEqual(search(d1, "one"), [10]);
+    assert.equal(await forgetFacts(w, 3, [10]), 1);
+    const blank = { ...held, state_v: 0, vis_seq: 0 };
+    assert.deepEqual(fact(d1), blank);
+    await indexFacts(w, [{ ...late, stateV: 99, visSeq: 99 }]);
+    assert.deepEqual(fact(d1), blank);
+    assert.deepEqual(search(d1, "one"), []);
+    // Its own Tenant can write it afresh, at any version: a rewrite forgets, then indexes.
+    await indexFacts(w, [{ ...theirs, stateV: 5, visSeq: 5 }]);
+    assert.deepEqual(search(d1, "one"), [10]);
   });
 
   void it("forgets a tenant's own rows only, and refuses more than a page", async () => {

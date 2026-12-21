@@ -9,6 +9,7 @@ import type { Goal } from "./goal";
 import type { StartCause } from "./started";
 
 export { usd, usdDown, usdExact, usdRow };
+export { sessionWords } from "./session-words.ts";
 export { ledgerChange, type LedgerEntry, type LedgerState } from "./ledger.ts";
 
 export {
@@ -42,6 +43,8 @@ export interface WokenCause {
   words: string;
   /** What it was on, linked: its issue's or pull request's title, or `owner/name#number`; null for a message, whose words link. */
   title: string | null;
+  /** Whether `title` is what someone wrote (shown quoted, so it can't read as githost's words), not a name. */
+  quoted: boolean;
   href: string;
 }
 
@@ -53,7 +56,10 @@ export interface WokenFrom {
 }
 
 /** Why an asleep session isn't between turns (@githost/auth/ending): a refused turn, a limit, no funds. */
-export type AsleepWhy = Pick<Ending.Ending, "cause" | "why" | "until" | "next">;
+export type AsleepWhy = Pick<
+  Ending.Ending,
+  "cause" | "why" | "until" | "next" | "detail"
+>;
 
 export interface AgentSession {
   id: string;
@@ -277,6 +283,12 @@ export function usageWords(
   return `${tokens(sum("uncached"))} tokens in, ${tokens(sum("cached"))} from the cache, ${tokens(sum("output"))} out`;
 }
 
+/** What a runner is, in a person's words. */
+export const RUNNER_KIND: Readonly<Record<string, string>> = {
+  local: "Computer",
+  container: "Machine on githost",
+};
+
 /** Runners (the owner's: a person's or an organization's). */
 export interface Runner {
   id: string;
@@ -294,6 +306,8 @@ export interface Runner {
   diskFree: number | null;
   /** What stands on it, as githostd last said it, a sentence each: a permission mode it replaced, say. */
   conditions: string[];
+  /** Whether Claude Code is signed in there, as it last said; null: it hasn't. */
+  claudeSignedIn: boolean | null;
   /** What it runs, as githost-runner last reported it: null where it hasn't said. */
   runnerVersion: string | null;
   runnerInstalledVersion: string | null;

@@ -30,6 +30,12 @@ const KEPT_MS = 29.5 * 24 * 60 * 60_000;
  */
 const KEPT_LEAST_MS = 7 * 24 * 60 * 60_000;
 
+/**
+ * How long past its time one waits before it's deleted: a message to an agent there may have woken it, and
+ * its machine's word of that takes a moment to arrive.
+ */
+const EXPIRE_GRACE_MS = 60_000;
+
 /** Random characters a name ends with. An agent's machine ends with 12 at most, so neither reads as the other. */
 const NAME_RANDOM = 16;
 const NAME = /^(?:[a-z0-9]+-)+[0-9a-z]{16}$/;
@@ -88,6 +94,11 @@ interface CodespaceVal extends CodespaceSettings {
   /** Whether Claude Code says it's signed in there; null: not known. */
   readonly signedIn: boolean | null;
   readonly everSignedIn: boolean;
+  /**
+   * Why Claude Code's sandbox can't start there, in its own words; null: it started, or nothing said. Its
+   * agents are held while it can't: the first reason to show, since nothing typed on the page fixes it.
+   */
+  readonly sandboxRefused: string | null;
   /** Whether its person last chose that their agents may work there; asleep, it still stands. */
   readonly standingBy: boolean;
   /** That choice's number, which its queue counts. */
@@ -214,6 +225,7 @@ type CodespaceRow = {
   readonly stoppedBy: number | null;
   readonly signedIn: number | null;
   readonly everSignedIn: number;
+  readonly sandboxRefused: string | null;
   readonly standingBy: number;
   readonly choice: number;
   readonly agents: number;
@@ -263,6 +275,7 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     stoppedBy: row.stoppedBy,
     signedIn: row.signedIn === null ? null : row.signedIn === 1,
     everSignedIn: row.everSignedIn === 1,
+    sandboxRefused: row.sandboxRefused,
     standingBy: row.standingBy === 1,
     choice: row.choice,
     agents: row.agents,
@@ -359,6 +372,7 @@ export type {
 };
 export {
   COUNTED,
+  EXPIRE_GRACE_MS,
   FIRST_NUMBER,
   IDLE_MINUTES,
   KEPT_LEAST_MS,

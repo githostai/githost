@@ -9,6 +9,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import * as NoticeOps from "../notice/notice-ops.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
 import { signService } from "../sign.ts";
 import * as CodespaceActor from "./codespace-actor.ts";
@@ -25,7 +26,7 @@ const stateNow = (
   state: Codespace.Val["state"],
   at: number,
   why: string | null = null,
-) => ({ state, at, why, stoppedBy: null });
+) => ({ state, at, why, stoppedBy: null, limited: false });
 
 /** Each of this person's by name, once, in the order named; what `act` does to one that's there. */
 function each(
@@ -72,7 +73,12 @@ function stopOne(
   stoppedBy: number | null,
   now: number,
 ): void {
-  if (isDown(c)) return;
+  // One they've just asked for is on its way up, whatever its last machine's end says.
+  if (
+    isDown(c) &&
+    !(c.state === "Shutdown" && CodespaceSql.isWanted(context.sql, c.id, now))
+  )
+    return;
   CodespaceSql.setState(context.sql, c.id, {
     ...stateNow("ShuttingDown", now),
     stoppedBy,
@@ -229,11 +235,11 @@ function change(
 function told(context: Account.Context, said: Codespace.Told): void {
   const { sql } = context;
   context.storage.transactionSync(() => {
-    if (
-      CodespaceSql.setState(sql, said.runner, { ...said, stoppedBy: null }) &&
-      said.signedIn !== null
-    )
-      CodespaceSql.setSignedIn(sql, said.runner, said.signedIn);
+    if (CodespaceSql.setState(sql, said.runner, { ...said, stoppedBy: null })) {
+      if (said.signedIn !== null)
+        CodespaceSql.setSignedIn(sql, said.runner, said.signedIn);
+      CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
+    }
     CodespaceSql.setStandingBy(sql, said.runner, {
       standingBy: said.standing.on,
       choice: said.standing.choice,
@@ -367,7 +373,21 @@ function settle(
   });
 }
 
-/** The next asleep past the time it's kept is deleted, if one is: its person's setting, and nobody's act. */
+const DAY_MS = 24 * 60 * 60_000;
+
+/** What goes with it, as far as its machine last said. */
+function unpushed(c: Codespace.Val): string {
+  if (c.on === null) return "";
+  if (c.git === null) return " It may have work that was never pushed.";
+  return c.git.ahead > 0 || c.git.uncommitted
+    ? " It has work that was never pushed."
+    : "";
+}
+
+/**
+ * The next whose person is to hear that it's deleted soon is told of, and the next asleep past the time
+ * it's kept is deleted, if one is: its person's setting, and nobody's act.
+ */
 function expire(context: Account.Context, now: number): void {
   const [c] = CodespaceSql.listExpired(context.sql, now, 1);
   if (c !== undefined)
@@ -382,7 +402,26 @@ function expire(context: Account.Context, now: number): void {
         removeOne(context, c, now);
       },
     );
-  CodespaceActor.queueExpiry(context.sql);
+  context.storage.transactionSync(() => {
+    const soon = CodespaceSql.takeWarned(context.sql, now);
+    if (soon !== undefined && soon.expiresAt !== null) {
+      const days = Math.max(1, Math.round((soon.expiresAt - now) / DAY_MS));
+      NoticeOps.record(
+        context,
+        "codespace-ends:" + soon.id + ":" + String(soon.stateAt),
+        "Your codespace " +
+          soon.displayName +
+          " will be deleted in about " +
+          (days === 1 ? "a day" : String(days) + " days") +
+          ", with everything on its disk." +
+          unpushed(soon) +
+          " Open it to keep it, if your account has cloud machine time left this month.",
+        "/codespaces/" + soon.name,
+        now,
+      );
+    }
+    CodespaceActor.queueExpiry(context.sql);
+  });
 }
 
 export {

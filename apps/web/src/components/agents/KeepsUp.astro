@@ -1,0 +1,102 @@
+---
+/**
+ * Keeps an open agent's page true (githost#653): asks one small question every few seconds
+ * (pages/-/read/agent.ts), and when something has changed, reads the page again and writes what
+ * differs into its live parts (lib/live-page.ts). A background tab doesn't ask; it catches up as soon
+ * as it's looked at. What the small question can't see, such as an agent below this one, a comment
+ * taken in, a pull request or the steady spend, comes with a slower read of the page.
+ *
+ * A box being written in, a menu or disclosure that's open, and a form being filled in stay as they
+ * are. Scripts that add to what the page drew hear `githost:page-written` on the document, and add to
+ * it again.
+ *
+ * @example <KeepsUp agent="harbor/team-pages" at={now} until={head.until} />
+ */
+interface Props {
+  /** The agent, `owner/name`. */
+  agent: string;
+  /** When the page was read. */
+  at: number;
+  /** When what the header says stops being so by itself (AgentHead.until); null for never. */
+  until: number | null;
+}
+const { agent, at, until } = Astro.props;
+---
+<p class="sr-only" role="status" data-keeps-up={agent} data-at-read={at} data-until={until ?? undefined}></p>
+<script>
+  import { LIVE_MS, REFUSED_MS, update } from "../../lib/live-page";
+  import { localizeAll } from "../../lib/local-times";
+  import { bindWriteBox } from "../../lib/write-box";
+  /** The page read again at least this often while it's looked at. */
+  const SLOW_MS = 2 * 60_000;
+  /** What happened this long before the page was read may have reached the agent's home after it. */
+  const LAG_MS = 10_000;
+  const say = document.querySelector<HTMLElement>("[data-keeps-up]");
+  if (say !== null) {
+    const ask = `/-/read/agent?${new URLSearchParams({ agent: say.dataset["keepsUp"] ?? "" })}`;
+    const num = (el: HTMLElement | null, k: string): number => Number(el?.dataset[k] ?? "0");
+    const state = (): string => document.querySelector("#ah-state")?.textContent?.trim() ?? "";
+    let stamp: string | null = null;
+    let since = num(say, "atRead") - LAG_MS;
+    let until = num(say, "until");
+    let readAt = Date.now();
+    let timer = 0;
+    let asking = false;
+
+    /** The page again, written into this one; false when what came back isn't it. */
+    const again = async (): Promise<boolean> => {
+      const res = await fetch(location.href, { credentials: "same-origin", headers: { accept: "text/html" } });
+      if (!res.ok) return false;
+      const read = new DOMParser().parseFromString(await res.text(), "text/html");
+      const was = state();
+      const held = document.activeElement;
+      if (update(document, read) === null) return false;
+      readAt = Date.now();
+      const next = read.querySelector<HTMLElement>("[data-keeps-up]");
+      since = num(next, "atRead") - LAG_MS;
+      until = num(next, "until");
+      localizeAll(document);
+      for (const box of document.querySelectorAll<HTMLElement>("[data-write-box]")) bindWriteBox(box);
+      document.dispatchEvent(new Event("githost:page-written"));
+      // The control that had focus went (Wake, once it woke): focus goes to the agent's name.
+      if (held instanceof HTMLElement && held !== document.body && !held.isConnected) {
+        const name = document.querySelector<HTMLElement>(".ah-name");
+        name?.setAttribute("tabindex", "-1");
+        name?.focus({ preventScroll: true });
+      }
+      const now = state();
+      if (now !== was && now !== "") say.textContent = `${say.dataset["keepsUp"]?.split("/")[1] ?? "It"} is now: ${now}.`;
+      return true;
+    };
+
+    const tick = async (): Promise<void> => {
+      if (document.hidden || asking) return;
+      asking = true;
+      let wait = LIVE_MS;
+      try {
+        const res = await fetch(ask, { credentials: "same-origin" });
+        if (!res.ok) wait = REFUSED_MS;
+        else {
+          const now = (await res.json()) as { stamp: string; at: number };
+          const moved = stamp === null ? now.at > since : now.stamp !== stamp;
+          const due = (until > 0 && Date.now() >= until) || Date.now() - readAt >= SLOW_MS;
+          if ((moved || due) && !(await again())) wait = REFUSED_MS;
+          else stamp = now.stamp;
+        }
+      } catch {
+        // Offline for a moment: the next ask catches up.
+        wait = REFUSED_MS;
+      } finally {
+        asking = false;
+      }
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void tick(), wait);
+    };
+    timer = window.setTimeout(() => void tick(), 2_000);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) return;
+      window.clearTimeout(timer);
+      void tick();
+    });
+  }
+</script>

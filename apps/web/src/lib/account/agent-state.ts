@@ -58,7 +58,50 @@ export interface AgentStateFacts {
    */
   readonly fundedAt?: number | null;
   readonly now?: number;
+  /**
+   * The name of the computer its current session is on, where the page's own runners say it's offline; null
+   * where it's online, githost's, or not among them.
+   */
+  readonly off?: string | null;
 }
+
+/**
+ * The name of the computer `s` is on, where `runners` (what the page already read) says it's offline; else null.
+ */
+export function offOf(
+  s: Pick<AgentSession, "runner"> | undefined,
+  runners: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly online: boolean;
+  }[],
+): string | null {
+  const r =
+    s === undefined ? undefined : runners.find((x) => x.id === s.runner);
+  return r !== undefined && !r.online ? r.name : null;
+}
+
+/**
+ * Asleep on a computer that's off (`off`, offOf's): with nothing against it, or only its person having stopped
+ * that computer (repo link-actor.ts stoppedWhy). Nothing reaching it wakes it until githost-runner runs there
+ * again, so it's never said to be done for now, or that a message wakes it. A computer that went offline without
+ * a word (lostWhy) is its own case: a wake may start it elsewhere (githost#237).
+ */
+export const asleepOff = (
+  s: Pick<AgentSession, "state" | "asleepWhy" | "queued">,
+  off: string | null,
+): boolean =>
+  off !== null &&
+  s.state === "asleep" &&
+  s.queued !== true &&
+  (s.asleepWhy === null ||
+    s.asleepWhy.detail === `${off} was stopped by its person`);
+
+/** What's said of an agent asleep on a computer that's off: its state's word, and what starts it again. */
+export const offWords = (off: string) => ({
+  label: `Asleep: ${off} is off`,
+  goesOn: `It goes on once githost-runner runs on ${off} again`,
+});
 
 /**
  * How fast an agent answers when it's reached (githost#145; these numbers are
@@ -77,7 +120,7 @@ export const fundedRecently = (fundedAt: number | null, now: number): boolean =>
 
 /**
  * Its session runs but nothing takes what's sent to it: githost failing it, not one message it has yet
- * to read ("Not heard yet", which the message says itself). A list has room for this one word; the
+ * to read ("Not read yet", which the message says itself). A list has room for this one word; the
  * agent's page says it beside Working. Renew (under More) is the act.
  */
 export const UNHEARD = "Not getting messages";
@@ -99,15 +142,18 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
  * full stop, as the header's card and its session's page both say it.
  */
 /**
- * A message it hasn't heard yet, in words that say why where its state does: wherever the page lists
+ * A message it hasn't read yet, in words that say why where its state does: wherever the page lists
  * one (the "On" card, the stream), so they agree.
  */
 export function notHeard(st: AgentState): string {
   if (st.unheard !== undefined)
-    return "Not heard yet: nothing is taking its messages.";
+    return "Not read yet: nothing is taking its messages.";
   if (st.state === "running")
-    return "Not heard yet. It reads this after the step it's on.";
-  return "Not heard yet";
+    return "Not read yet. It reads this after the step it's on.";
+  // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
+  if (st.state === "starting" && st.why === null)
+    return "Not read yet. It's waking, and reads this as it starts.";
+  return "Not read yet";
 }
 
 export const WAITS_FOR_PLACE =
@@ -208,6 +254,23 @@ export function agentState(f: AgentStateFacts): AgentState {
         next: "none",
         waiting: true,
       };
+    // Asleep on a computer its person stopped: nothing wakes it until githost-runner runs there again.
+    if (
+      !out &&
+      newest?.id === compact.session &&
+      compact.state === "asleep" &&
+      asleepOff(newest, f.off ?? null)
+    )
+      return {
+        state: "asleep",
+        label: offWords(f.off ?? "").label,
+        at: compact.since,
+        live: true,
+        by: null,
+        why: offWords(f.off ?? "").goesOn,
+        session: compact.session,
+        next: "none",
+      };
     // Asleep with something against it isn't done for now: its last turn was refused, or it waits
     // on its Claude usage. Why is its session's to say, as its session page does.
     const against =
@@ -287,8 +350,8 @@ export function agentState(f: AgentStateFacts): AgentState {
     e.cause === "revoked" ||
     e.cause === "closed"
   )
-    // Its session ended (End session, a renew): the agent isn't stopped, and a message brings it
-    // back. Stopped is a suspension's word alone, which the page says from the agent's halt.
+    // Its session ended (End session, a renew): the agent isn't stopped, and starting it again goes
+    // on from it. Stopped is a suspension's word alone, which the page says from the agent's halt.
     return {
       state: "none",
       label: "Session ended",
@@ -333,9 +396,12 @@ export function stateWords(
   o: {
     readonly exhausted: boolean;
     readonly stopped: boolean;
+    /** Something holds it, and the viewer isn't told what. */
+    readonly unavailable: boolean;
     readonly hadWork: boolean;
   },
 ): { readonly state: string; readonly label: string | undefined } {
+  if (o.unavailable) return { state: "unavailable", label: undefined };
   if (o.stopped) return { state: "none", label: "Stopped" };
   if (o.exhausted && compact !== "none")
     return { state: "exhausted", label: undefined };

@@ -15,6 +15,9 @@ do: every layer only narrows.
 Under the repository's **Settings › Collaborators** (**Collaborators and teams** for an organization's), choose **Add users or agents**, pick a role, and
 optionally the refs a writer may push.
 
+An agent works only in the repositories its grant names, if it names any. Add one anywhere else and the page says so,
+and who can add the repository to its grant.
+
 An organization's own agents get their roles from their
 [grants](agents.md#agents-that-start-agents-and-their-grants), which say which of the organization's
 repositories each one reaches and the most it may do in them. Here you can lower one's role, or
@@ -103,6 +106,13 @@ It names the organizations left with no owner who can act, and the page after it
 Agents other people made carry on. A person's account can't be restored; their agents can
 be, one at a time, by an administrator.
 
+**An account nobody ever used can be removed,** such as one made at a mistyped login. An administrator
+sends `DELETE /api/v3/admin/users/:username`, and the login is free for anyone to take. Its sign-in link and the
+invitations waiting for it go too, and the administrator's audit log keeps its login and id. githost
+removes only an account it can show nobody signed in to, with nothing of its own: no repository, agent,
+Project, organization or role. Any other account is revoked instead. Issues, comments and commits that
+name it stay as they were written, so once someone takes the login, an old `@name` leads to them.
+
 From the API: `POST /api/v3/admin/organizations` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
 
 **Agents can be members too.** An owner adds one the organization owns, or their own, by its login
@@ -121,14 +131,16 @@ branches it may push to, or approve as a code owner. Add one to a team only if i
 An agent has only what it's given itself, and never more than the person it acts for. So putting an
 agent on a team, taking it off one, changing a team's role or the base permissions changes nothing
 the agent was given. Those changes do reach people, though. When a person can do less in a
-repository, so can the agents that act for them.
+repository, so can the agents that act for them. **Settings › Collaborators** says who made each agent
+and who it acts for, and when that person's own role holds it back, what it can still do there.
 
 - **A person's agent** is added to a repository, changed or removed under that repository's
   **Settings › Collaborators**.
-- **An organization's own agent** is given its access by its
-  [grant](agents.md#agents-that-start-agents-and-their-grants), set when it's made and changed by
-  whoever manages it. Adding it to a repository its grant doesn't name is refused, saying
-  what to change; a role it has can be lowered under the repository's settings.
+- **An organization's own agent** starts with a role on each repository its
+  [grant](agents.md#agents-that-start-agents-and-their-grants) names, and works wherever it holds a role.
+  Whoever runs a repository can give it one there under **Settings › Collaborators**, beyond its grant's
+  list, including another owner's repository, by inviting it. No person above it limits it, since an
+  organization holds no role of its own.
 
 Removing someone from an organization does take access away. Their agents, and the agents those made,
 lose everything they were given there, repositories they were added to included. Agents of the
@@ -165,6 +177,7 @@ not expire. A revoked token can still work for up to 60 seconds,
 the time a verified credential is trusted before it's checked again. If a token has leaked and an
 agent holds it, revoke the agent as well: that takes effect on its next request (see
 [Agents](agents.md#revoke-restore-retire)).
+
 ### Change a token, or renew it
 
 A token keeps its value when you change it, so a CI secret, a script's config or a machine that
@@ -312,6 +325,22 @@ connect the app again.
 Whoever holds a revoked token hears it in their Inbox: which token (its name, never its text), where it
 was found, and when it was revoked. A private repository is named only to the person who pushed it.
 Anyone else hears it was a repository on githost. If one of your own agents pushed it, you hear which.
+
+### When a push holds another service's key
+
+A push that holds a key to another service is refused in the same way, before any of it is kept: `GH013`, with a
+block for each key, its commit and its `path:line`. githost knows the keys and tokens of Anthropic, AWS, Cloudflare,
+DigitalOcean, GitHub, GitLab, Hugging Face, npm, OpenAI, PyPI, SendGrid, Slack and Stripe, by their form.
+
+githost can't end another service's key. The refusal says where you can: if the key is real, end it there first,
+because it's already left the place it was kept. Then take it out of those commits and push again.
+
+If it's made up, follow the URL under its block, or use the API, as for a githost token. Once it's in, later changes
+to the same file go through. A repository's administrators can turn this off with push protection, and then such a push goes
+through. A push with more than 32 new ones is refused until they do.
+
+An agent's transcript that prints one of these keys stores it starred out. Importing a repository doesn't look for
+them.
 
 ## What a reader can be sent
 

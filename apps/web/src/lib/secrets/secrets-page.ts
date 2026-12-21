@@ -93,6 +93,8 @@ export interface FormView {
   /** How many more are chosen than the form shows (the API lists them all). */
   readonly moreRepos: number;
   readonly moreAgents: number;
+  /** An agent passed it on to one it made, which keeps it here until it's unticked too. */
+  readonly passedOn: boolean;
   /** A link asked for a new secret of this name, and there is one: this is its form. */
   readonly already?: boolean;
 }
@@ -263,6 +265,7 @@ async function formView(
     agents: merge(pickedAgents, agents),
     moreRepos: Math.max(0, chosen.repos.total - pickedRepos.length),
     moreAgents: Math.max(0, chosen.agents.total - pickedAgents.length),
+    passedOn: chosen.passedOn,
   };
 }
 
@@ -459,7 +462,8 @@ async function save(
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (e.status === 404 && was !== undefined) return astro.rewrite("/404");
     // A held-back secret's new host, or no longer holding it back, takes the value again.
-    if (e.type === "value-needed") {
+    // And a Claude key Anthropic refuses is the value's to put right.
+    if (e.type === "value-needed" || e.type === "key-refused") {
       problems.value = sentence(e.message);
       return again(e.status);
     }

@@ -157,7 +157,7 @@ async function getOrgCodespaces(
         ),
     reposByIds(
       deps.directory,
-      page.codespaces.flatMap((c) => (c.repoId === null ? [] : [c.repoId])),
+      page.codespaces.map((c) => c.repoId),
     ),
   ]);
   const byId = new Map(people.map((a) => [a.id, a]));
@@ -174,7 +174,7 @@ async function getOrgCodespaces(
           : [
               shape(deps.origin, c, {
                 owner: { id: a.id, login: a.login, type: a.type },
-                repo: c.repoId === null ? undefined : repos.get(c.repoId),
+                repo: repos.get(c.repoId),
               }),
             ];
       }),
@@ -212,15 +212,12 @@ async function postStop(
     { accountId: stop.accountId },
   );
   const { repoId } = stop.codespace;
-  const repos = await reposByIds(
-    deps.directory,
-    repoId === null ? [] : [repoId],
-  );
+  const repos = await reposByIds(deps.directory, [repoId]);
   return Response.json(
     shape(
       deps.origin,
       { ...stop.codespace, ...now },
-      { owner: person, repo: repoId === null ? undefined : repos.get(repoId) },
+      { owner: person, repo: repos.get(repoId) },
     ),
   );
 }

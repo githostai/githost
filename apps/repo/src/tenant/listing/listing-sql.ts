@@ -9,10 +9,13 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../../migrations/listing/0002-tables.sql";
 import migration0003 from "../../../migrations/listing/0003-no-path.sql";
 import migration0004 from "../../../migrations/listing/0004-no-fill.sql";
+import migration0005 from "../../../migrations/listing/0005-stopped-top.sql";
 import listingIncident0001 from "../../../migrations/listing-incident/0001-tables.sql";
 import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql";
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
 import listingResting0001 from "../../../migrations/listing-resting/0001-since.sql";
+import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
+import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
 import * as RetiredSql from "./retired-sql.ts";
@@ -27,6 +30,7 @@ const listingMigrations: readonly Migration[] = [
   { aspect: "listing", version: 2, name: "tables", sql: migration0002 },
   { aspect: "listing", version: 3, name: "no-path", sql: migration0003 },
   { aspect: "listing", version: 4, name: "no-fill", sql: migration0004 },
+  { aspect: "listing", version: 5, name: "stopped-top", sql: migration0005 },
   {
     aspect: "listing-incident",
     version: 1,
@@ -52,6 +56,20 @@ const listingMigrations: readonly Migration[] = [
     name: "since",
     sql: listingResting0001,
   },
+  // Whom its live session asks, since when, and on what: columns of agent_listing, an aspect of its own.
+  {
+    aspect: "listing-asks",
+    version: 1,
+    name: "asks",
+    sql: listingAsks0001,
+  },
+  // What deleting the organization stops, as one row: an aspect of its own.
+  {
+    aspect: "listing-counts",
+    version: 1,
+    name: "tables",
+    sql: listingCounts0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -75,8 +93,8 @@ const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
   "head_id AS headId, " +
   "created, revoked_at AS revokedAt, run_state AS runState, run_since AS runSince, " +
-  "run_session AS runSession, run_resting AS runResting, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
-  "stopped_why AS stoppedWhy, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
+  "run_session AS runSession, run_resting AS runResting, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
+  "stopped_why AS stoppedWhy, stopped_top AS stoppedTop, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
   "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
   "status_at AS statusAt, model, effort, models_allowed AS modelsAllowed, " +
@@ -104,10 +122,16 @@ type Row = {
   readonly runSince: number | null;
   readonly runSession: string | null;
   readonly runResting: number | null;
+  readonly runAsks: number | null;
+  readonly runAsksAt: number | null;
+  readonly runAsksOn: string | null;
+  readonly runAsksRepo: number | null;
+  readonly runAsksThing: string | null;
   readonly goal: string | null;
   readonly stoppedAt: number | null;
   readonly stoppedBy: string | null;
   readonly stoppedWhy: string | null;
+  readonly stoppedTop: string | null;
   readonly spent: number | null;
   readonly budget: number | null;
   readonly allotted: number | null;
@@ -230,12 +254,30 @@ function fromRow(r: Row): Listing.Row {
       // Between turns is said of a running session alone.
       resting: state === "running" ? r.runResting : null,
     },
+    // Said between turns or asleep alone: a turn under way has moved past it.
+    asks:
+      r.runAsks === null ||
+      r.runAsksAt === null ||
+      !(state === "asleep" || (state === "running" && r.runResting !== null))
+        ? null
+        : {
+            account: r.runAsks,
+            at: r.runAsksAt,
+            on: r.runAsksOn,
+            repoId: r.runAsksRepo,
+            thing: r.runAsksThing,
+          },
     goal: r.goal,
     held: goalOf(r),
     stop:
       r.stoppedAt === null
         ? null
-        : { at: r.stoppedAt, by: r.stoppedBy ?? "", why: whyOf(r.stoppedWhy) },
+        : {
+            at: r.stoppedAt,
+            by: r.stoppedBy ?? "",
+            why: whyOf(r.stoppedWhy),
+            top: r.stoppedTop ?? undefined,
+          },
     incident: IncidentSql.countedOf({
       ...r,
       stoppedAt: null,
@@ -334,6 +376,13 @@ function insert(
     readonly at: number;
   },
 ): void {
+  const listed =
+    sql
+      .exec<{ n: number }>(
+        "SELECT 1 AS n FROM agent_listing WHERE account_id = ?",
+        a.accountId,
+      )
+      .toArray().length > 0;
   sql
     .exec(
       "INSERT INTO agent_listing (account_id, login, name, created_at, path, changed_at, said_at) " +
@@ -348,6 +397,8 @@ function insert(
       a.at,
     )
     .toArray();
+  // A new row is live, and runs nothing yet; one there already only took its names.
+  if (!listed) moveCounted(sql, NOT_COUNTED, { ...NOT_COUNTED, agents: 1 });
 }
 
 /** Its login or display name changed (account/renamed, account/profile). */
@@ -455,6 +506,7 @@ function remove(sql: SqlStorage, accountId: number): void {
     )
     .toArray()[0];
   if (gone === undefined) return;
+  moveCounted(sql, countedOf(gone), NOT_COUNTED);
   IncidentSql.move(sql, IncidentSql.countedOf(gone), null);
   SpendSql.moveMoney(sql, SpendSql.moneyOf(gone), SpendSql.NO_MONEY);
   if (gone.creatorId !== null && gone.revokedAt === null)
@@ -511,6 +563,7 @@ function patch(
     )
     .toArray();
   const after = { ...held, ...byName(set) };
+  moveCounted(sql, countedOf(held), countedOf(after));
   IncidentSql.move(
     sql,
     IncidentSql.countedOf(held),
@@ -542,24 +595,42 @@ function setRun(
   accountId: number,
   run: Listing.Run,
   goal: string | null,
+  asks: {
+    readonly account: number | null;
+    readonly at: number | null;
+    readonly on: string | null;
+    readonly repoId: number | null;
+    readonly thing: string | null;
+  },
   stopped: Ingest.AgentStopped | null,
   at: number,
 ): void {
   patch(
     sql,
     accountId,
-    {
+    (held) => ({
       run_state: run.state,
       run_since: run.since,
       run_session: run.session,
       run_resting: run.resting,
+      run_asks: asks.account,
+      run_asks_at: asks.account === null ? null : asks.at,
+      run_asks_on: asks.account === null ? null : asks.on,
+      run_asks_repo: asks.account === null ? null : asks.repoId,
+      run_asks_thing: asks.account === null ? null : asks.thing,
       goal,
       incident_cause: stopped?.cause ?? null,
       incident_about:
         stopped === null ? null : stopped.about.kind + ":" + stopped.about.id,
       incident_since: stopped?.since ?? null,
       incident_until: stopped?.until ?? null,
-    },
+      // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last
+      // has it there: one that asks with no status since it was made isn't left at the back (githost#681).
+      // Only when it moves: setting an indexed column, even to itself, writes its index.
+      ...(asks.account !== null && asks.at !== null && asks.at > held.saidAt
+        ? { said_at: asks.at }
+        : {}),
+    }),
     (held) =>
       held.runState !== run.state ||
       held.runSince !== run.since ||
@@ -582,6 +653,7 @@ function setStop(
       stopped_at: stop?.at ?? null,
       stopped_by: stop?.by ?? null,
       stopped_why: stop?.why ?? null,
+      stopped_top: stop?.top ?? null,
     },
     (held) => held.stoppedAt !== (stop?.at ?? null),
     at,
@@ -789,7 +861,7 @@ function fill(sql: SqlStorage, ownerId: number, accountId: number): void {
   if (held === undefined) return;
   const chain = RetiredSql.chainOf(held.chain);
   const last = chain.at(-1);
-  sql
+  const made = sql
     .exec(
       "INSERT INTO agent_listing (account_id, login, name, path, creator_id, head_id, revoked_at, " +
         "stopped_at, stopped_by, changed_at, ready, status_id, status_text, status_repo, " +
@@ -812,6 +884,9 @@ function fill(sql: SqlStorage, ownerId: number, accountId: number): void {
       accountId,
     )
     .toArray();
+  // Made again, it runs nothing until it says so; one already listed was left as it is.
+  if (made.length > 0 && held.revokedAt === null)
+    moveCounted(sql, NOT_COUNTED, { ...NOT_COUNTED, agents: 1 });
 }
 
 /** Every row's count of the live agents it made, once all are in: one pass, about two reads an agent. */
@@ -951,8 +1026,92 @@ function page(
     .map(fromRow);
 }
 
+/**
+ * What deleting the organization stops (githost/githost#362's confirmation): its live agents, those
+ * with a session open (one not heard from may hold work too), those stopping, and what its live agents
+ * still have to spend, micro-dollars, each dollar once: one row, however many agents it has.
+ */
+function deletionCounts(sql: SqlStorage): Counted {
+  return sql
+    .exec<{
+      agents: number;
+      working: number;
+      stopping: number;
+      budgetLeft: number;
+    }>(
+      "SELECT agents, working, stopping, budget_left AS budgetLeft FROM agent_listing_counts WHERE k = 1",
+    )
+    .one();
+}
+
+/** What a row adds to agent_listing_counts. */
+interface Counted {
+  readonly agents: number;
+  readonly working: number;
+  readonly stopping: number;
+  /** What it still has to spend, as the team's money counts it (SpendSql.moneyOf). */
+  readonly budgetLeft: number;
+}
+
+const NOT_COUNTED: Counted = {
+  agents: 0,
+  working: 0,
+  stopping: 0,
+  budgetLeft: 0,
+};
+
+/** Runs a session that's open, or one not heard from, which may hold work too. */
+const WORKING: ReadonlySet<string> = new Set([
+  "starting",
+  "running",
+  "asleep",
+  "unheard",
+]);
+
+/**
+ * A row's share: nothing once it's revoked, since it can spend none of its budget. What's left is
+ * the team's money's count of it, so a lead's budget and what it gave its reports count once.
+ */
+function countedOf(r: Row): Counted {
+  if (r.revokedAt !== null) return NOT_COUNTED;
+  return {
+    agents: 1,
+    working: WORKING.has(r.runState) ? 1 : 0,
+    stopping: r.runState === "stopping" ? 1 : 0,
+    budgetLeft: SpendSql.moneyOf(r).left,
+  };
+}
+
+/** The counts move from `before` to `after`: every write that changes what a row counts calls it. */
+function moveCounted(sql: SqlStorage, before: Counted, after: Counted): void {
+  const d = {
+    agents: after.agents - before.agents,
+    working: after.working - before.working,
+    stopping: after.stopping - before.stopping,
+    budgetLeft: after.budgetLeft - before.budgetLeft,
+  };
+  if (
+    d.agents === 0 &&
+    d.working === 0 &&
+    d.stopping === 0 &&
+    d.budgetLeft === 0
+  )
+    return;
+  sql
+    .exec(
+      "UPDATE agent_listing_counts SET agents = agents + ?, working = working + ?, " +
+        "stopping = stopping + ?, budget_left = budget_left + ? WHERE k = 1 RETURNING k",
+      d.agents,
+      d.working,
+      d.stopping,
+      d.budgetLeft,
+    )
+    .toArray();
+}
+
 export {
   beforeOf,
+  deletionCounts,
   bumpCreated,
   fill,
   forgetTold,

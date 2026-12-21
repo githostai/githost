@@ -30,7 +30,7 @@ import type { Viewer } from "@githost/rest/deps";
 import * as Search from "@githost/rest/search";
 import { ApiError } from "../api-error.ts";
 import type { CodeSearch, SearchCommit, SearchPage } from "../api.ts";
-import { repoPath } from "../format.ts";
+import { fileQuery, repoPath } from "../format.ts";
 import type { Person } from "../directory/people.ts";
 import type { TreeCommits } from "../api.ts";
 import {
@@ -197,18 +197,20 @@ function given<T extends object>(o: T): Given<T> {
 
 /**
  * Where a README's relative links go: the blob and tree pages at the ref, and raw bytes for
- * images, next to the page (`{path}` is the engine's to fill).
+ * images, next to the page (`{path}` is the engine's to fill). HEAD is the default branch, which
+ * they leave out (format.ts linkRef).
  */
 export function readmeLinks(
   repo: string,
   ref: string,
 ): { blob: string; tree: string; raw: string } {
-  const at = new URLSearchParams({ ref }).toString();
+  const named = fileQuery(ref);
+  const at = named.size > 0 ? `${named}&` : "";
   const page = repoPath(repo);
   return {
-    blob: `${page}/blob?${at}&path={path}`,
-    tree: `${page}/tree?${at}&path={path}`,
-    raw: `${page}/raw?${at}&path={path}`,
+    blob: `${page}/blob?${at}path={path}`,
+    tree: `${page}/tree?${at}path={path}`,
+    raw: `${page}/raw?${at}path={path}`,
   };
 }
 
@@ -558,6 +560,33 @@ export function codeReads(d: CodeReadDeps) {
         given({ page: 1, perPage: limit, q }),
       );
       return out.branches.map((b) => shortHead(b.name));
+    },
+    /**
+     * What branch `head` has that the default branch lacks, and the open pull request from it: the
+     * compare names the default branch itself (its base is HEAD) and reads no files. 3 calls at most.
+     */
+    ahead: async (r: string, head: string) => {
+      const c = await json(d, r, "compare", {
+        base: "HEAD",
+        head: `refs/heads/${head}`,
+        page: 1,
+        perPage: 1,
+        files: false,
+      });
+      const base = shortHead(c.baseRef);
+      const [pull] =
+        base === head || c.aheadBy === 0
+          ? []
+          : await d.joins.pullsForHeads(r, [head]);
+      return {
+        base,
+        ahead: c.aheadBy,
+        capped: c.countsCapped,
+        pull:
+          pull === undefined
+            ? null
+            : { number: pull.number, title: pull.title },
+      };
     },
     /** A page of branches: each with protection, its tip author's account and its open pull request. */
     branches: async (

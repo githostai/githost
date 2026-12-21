@@ -301,6 +301,17 @@ function localNamespace(mode: Mode, local: string): string {
 export const LOCAL_ORIGIN = "http://localhost:7800";
 
 /**
+ * The var naming the domain people's apps are served under (lib's app-address.ts; the ports Worker). It's never
+ * the instance's own domain, whose cookies an app could then set. Empty: this githost serves none.
+ */
+export const APPS_DOMAIN = "APPS_DOMAIN";
+/** Local development's: names under localhost are this computer, and another site than 127.0.0.1's pages. */
+export const LOCAL_APPS = "localhost:7800";
+/** APPS_DOMAIN's value in `mode`: an instance serves apps only once its own setting names a domain. */
+export const appsDomain = (mode: Mode): string =>
+  mode === "production" ? "" : LOCAL_APPS;
+
+/**
  * Anonymous callers per IP (an IPv6 client is its /64): GitHub's anonymous limit, counted where
  * the request is served (web's page views, git's anonymous fetches, api's and mcp's calls). One
  * namespace, so every Worker's count is the same count.
@@ -322,7 +333,7 @@ export function anonLimiter(mode: Mode): RateLimitResource {
  * from the first minute (sh-sysdog's break-it): each fresh agent misses once in every isolate it reaches.
  * 1,000 a minute fits a fleet, and a flood of random credentials from one address still costs auth no
  * more than 1,000 of its cheapest refusals a minute. Shared by api, git and mcp, so a credential checked
- * by one counts for all.
+ * by one counts for all, and by ports, for a pass or a code at an app's address that no isolate holds yet.
  */
 export function verifyLimiter(mode: Mode): RateLimitResource {
   return {
