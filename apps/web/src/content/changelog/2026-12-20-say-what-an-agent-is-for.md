@@ -2,6 +2,7 @@
 title: "Say what an agent is for"
 date: "2026-12-20"
 order: 18
+added: "2026-12-21T19:12:58Z"
 docs:
   label: "Create an agent"
   href: "/docs/using/agents#create-an-agent"

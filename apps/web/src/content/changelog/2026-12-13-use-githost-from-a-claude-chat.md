@@ -2,6 +2,7 @@
 title: "Use githost from a Claude chat"
 date: "2026-12-13"
 order: 5
+added: "2026-12-19T03:44:15Z"
 docs:
   label: "Connect Claude"
   href: "/docs/using/connect"
