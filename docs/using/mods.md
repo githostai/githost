@@ -466,7 +466,7 @@ export function register(on) {
 A repository with mods has a **Mods** box beside About on its Overview: what runs on a schedule, with when
 it next runs, and which agents its mods start. It opens the repository's Mods page,
 `/<owner>/<repo>/mods`, for anyone who can read the repository. The page says who put `register.ts` in
-place and answers for it, then lists every mod:
+place and answers for it, and what its mods can do here, then lists every mod:
 
 - **What it does, in its author's words:** the comment directly above it in `register.ts`, up to its first
   empty line. So write one for whoever has to answer for the mod. One without a comment shows only its name.

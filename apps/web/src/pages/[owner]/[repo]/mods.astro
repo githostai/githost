@@ -19,7 +19,7 @@ import Layout from "../../../layouts/Layout.astro";
 import { blobPath, pullPath, repoParam } from "../../../lib/format";
 import { loadFound } from "../../../lib/page";
 import { modsHere, REGISTER_PATH } from "../../../lib/repo/mods-here";
-import { scheduledOf } from "../../../lib/repo/mods-words";
+import { canOf, scheduledOf } from "../../../lib/repo/mods-words";
 import { repoPage } from "../../../lib/repo/page";
 
 const name = repoParam(Astro.params);
@@ -32,10 +32,7 @@ const { mods, allRuns, listing } = read;
 const file = blobPath(name, ref, REGISTER_PATH);
 const landed = listing?.landed ?? null;
 const by = landed?.by ?? null;
-const may = Object.entries(listing?.permissions ?? {})
-  .filter(([, level]) => level === "write")
-  .map(([what]) => what.replace("_", " "));
-const words = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+const can = canOf(listing?.permissions ?? {});
 const groups = [
   { id: "schedule", title: "On a schedule", mods: scheduledOf(mods) },
   { id: "event", title: "When something happens", mods: mods.filter((m) => m.kind === "event") },
@@ -54,12 +51,12 @@ const groups = [
     <>
       <PageHeader title="Mods">
         <Fragment slot="description">
-          Code in <a href={file}>register.ts</a> that githost runs here by itself. {by === null ? "githost has no record of who put it in place." : <><Who name={by} kind={by.includes("/") ? "agent" : "user"} /> put it in place{landed !== null && landed.pull !== null && <> in <a href={pullPath(name, landed.pull)}>#{landed.pull}</a></>}, and answers for what it does.</>} {may.length > 0 ? `It may write ${words(may)} here.` : "It may write nothing here."}
+          Code in <a href={file}>register.ts</a> that githost runs here by itself. {by === null ? "githost has no record of who put it in place." : <><Who name={by} kind={by.includes("/") ? "agent" : "user"} /> put it in place{landed !== null && landed.pull !== null && <> in <a href={pullPath(name, landed.pull)}>#{landed.pull}</a></>}, and answers for what it does.</>}{` ${can}`}
         </Fragment>
       </PageHeader>
       <div class="stack-lg">
         {groups.map((g) => (
-          <section class="stack" aria-labelledby={`mods-${g.id}`}>
+          <section class="mods-sec" aria-labelledby={`mods-${g.id}`}>
             <div class="sec-head"><h2 id={`mods-${g.id}`}>{g.title} <span class="count-quiet">{g.mods.length}</span></h2></div>
             <ul class="sheet">{g.mods.map((m) => <ModRow mod={m} allRuns={allRuns} file={file} />)}</ul>
           </section>
@@ -68,3 +65,6 @@ const groups = [
     </>
   )}
 </Layout>
+<style>
+  .mods-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
+</style>

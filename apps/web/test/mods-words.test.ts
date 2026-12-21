@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Listing } from "@githost/repo/pushhooks";
 import {
+  canOf,
   modsOf,
   saidOf,
   scheduledOf,
@@ -254,4 +255,38 @@ void test("a start that would be refused now says why, and only on the mod it's 
     "landed with a connector",
     null,
   ]);
+});
+
+void test("what a repository's mods can do names only what they do, and never more than register.ts allows", () => {
+  const all = { contents: "write", issues: "write", pull_requests: "write" };
+  assert.match(canOf(all), /comment on issues and pull requests/);
+  assert.doesNotMatch(canOf(all), /contents|code/);
+  assert.match(canOf({ issues: "write" }), /comment on issues and pull/);
+  assert.match(canOf({ pull_requests: "write" }), /comment on pull requests/);
+  for (const none of [{}, { contents: "write" }, { issues: "read" }])
+    assert.match(canOf(none), /can't comment/);
+});
+
+/**
+ * What a hook is registered with, each one known to the Mods page. A field that isn't here fails the type
+ * check, as a list of what a hook may reach would: then read `canOf`'s sentence and the hook's row again,
+ * since they say what a mod can do, and add the field.
+ */
+const KNOWN: Readonly<Record<keyof Hook, true>> = {
+  module: true,
+  name: true,
+  event: true,
+  ref: true,
+  paths: true,
+  content: true,
+  partial: true,
+  work: true,
+  catches: true,
+  from: true,
+  start: true,
+  schedule: true,
+};
+
+void test("no hook is registered with something the page doesn't know of", () => {
+  assert.equal(KNOWN.start, true);
 });

@@ -28,7 +28,7 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   <div class="mod-main">
     <h3 class="mod-name"><a class="item-title" href={m.line === null ? file : `${file}#L${m.line}`}>{m.name}</a></h3>
     {m.says !== null && <p class="mod-says">{m.says}</p>}
-    <div class="meta-line facts-line">
+    <div class="mod-facts facts-line ink-links">
       <span>{first(m.when)}</span>
       {m.kind === "push" && <span>can refuse it</span>}
       {m.starts !== null && <span>starts <ModStarts starts={m.starts} /></span>}
@@ -57,6 +57,7 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   .mod-main { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
   .mod-name { margin: 0; font-size: inherit; line-height: inherit; }
   .mod-says { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
+  .mod-facts { font-size: var(--text-meta); color: var(--fg-muted); }
   .mod-why { display: flex; gap: var(--space-pair); margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   .mod-why > :global(svg) { flex: none; color: var(--fg-attention); } /* global: Icon's own svg */
   .mod-next { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }

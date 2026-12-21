@@ -231,6 +231,20 @@ function lastOf(outcome: string, at: number, message: string | null): LastRun {
   };
 }
 
+/**
+ * What a repository's mods can do there, given what register.ts declares. `permissions` is a ceiling: what a mod
+ * writes is comments and notices (docs/using/mods.md "What a hook can do"), so this names no more than those.
+ */
+export function canOf(
+  permissions: Readonly<Record<string, string | undefined>>,
+): string {
+  if (permissions["issues"] === "write")
+    return "It can comment on issues and pull requests here, and notify people.";
+  if (permissions["pull_requests"] === "write")
+    return "It can comment on pull requests here, and notify people.";
+  return "It can notify people, and can't comment here.";
+}
+
 /** The mods a repository's register.ts registered, in its order. */
 export function modsOf(
   listing: Listing | null,
