@@ -5621,6 +5621,15 @@ function secretsAnswer(method: string, path: string): Response {
     });
   if (name === undefined)
     return json({ totalCount: secretsKept.length, secrets: secretsKept });
+  // Anthropic takes no Claude key here, as repo says it.
+  if (method === "PUT" && name === "ANTHROPIC_API_KEY")
+    return json(
+      {
+        type: "key-refused",
+        message: "Anthropic refused this key: invalid x-api-key",
+      },
+      422,
+    );
   if (method === "PUT") return json({ created: true, secret: secretsKept[1] });
   if (method === "DELETE") return new Response(null, { status: 204 });
   const secret = secretsKept.find((x) => x.name === name);

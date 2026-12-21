@@ -685,7 +685,7 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     // A gateway's key under the same name is never Anthropic's to judge, nor is another secret.
     const gateway = {
       hosts: ["gateway.example.com"],
-      headers: [],
+      headers: [{ header: "x-api-key", how: "bare" }],
       calls: null,
     };
     expect((await save("stand-in-refused", { place: gateway })).status).toBe(
