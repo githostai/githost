@@ -10,6 +10,7 @@ import migration0004 from "../../migrations/codespace/0004-setup.sql";
 import migration0005 from "../../migrations/codespace/0005-credential.sql";
 import migration0006 from "../../migrations/codespace/0006-keep.sql";
 import migration0007 from "../../migrations/codespace/0007-image.sql";
+import migration0008 from "../../migrations/codespace/0008-image-asked.sql";
 import migration0009 from "../../migrations/codespace/0009-no-sandbox.sql";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import * as Codespace from "./codespace.ts";
@@ -27,11 +28,17 @@ const migrations: readonly Migration[] = [
   },
   { aspect: "codespace", version: 6, name: "keep", sql: migration0006 },
   { aspect: "codespace", version: 7, name: "image", sql: migration0007 },
+  {
+    aspect: "codespace",
+    version: 8,
+    name: "image-asked",
+    sql: migration0008,
+  },
   { aspect: "codespace", version: 9, name: "no-sandbox", sql: migration0009 },
 ];
 
 const COLUMNS =
-  "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, size, " +
+  "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
   "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup, savedAs, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
@@ -172,8 +179,8 @@ function insert(
 ): void {
   sql.exec(
     "INSERT INTO Codespace (id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, " +
-      "setupCommit, image, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, upAt, standingBy, madeKey) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?, ?, ?)",
+      "setupCommit, image, imageAsked, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, upAt, standingBy, madeKey) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?, ?, ?)",
     c.id,
     c.number,
     c.name,
@@ -184,6 +191,9 @@ function insert(
     c.on?.devcontainerPath ?? null,
     c.on?.setupCommit ?? null,
     c.on?.image ?? null,
+    c.on === null || c.on.imageAsked === null
+      ? null
+      : JSON.stringify(c.on.imageAsked),
     c.size,
     c.idleMinutes,
     c.retentionMinutes,
