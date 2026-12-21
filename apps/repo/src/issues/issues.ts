@@ -1105,7 +1105,18 @@ interface IssueTemplates {
   readonly more: boolean;
 }
 
+/** A deleted issue (githost#551): who deleted it, when, and until when an admin may restore it. */
+interface IssueDeleted {
+  readonly number: number;
+  readonly deletedAt: number;
+  readonly deletedBy: number;
+  /** Until when an admin may restore it; null once it's purged, or being purged. */
+  readonly restorableUntil: number | null;
+  readonly purged: boolean;
+}
+
 export type {
+  IssueDeleted as Deleted,
   IssueTexts as Texts,
   IssueTemplate as Template,
   IssueTemplates as Templates,

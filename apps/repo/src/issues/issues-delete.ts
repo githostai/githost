@@ -15,15 +15,7 @@ import type * as Issues from "./issues.ts";
 import * as IssuesOps from "./issues-ops.ts";
 import * as IssuesSql from "./issues-sql.ts";
 
-/** What a deleted issue's page and routes say of it: who deleted it, when, and until when it can come back. */
-interface IssueDeleted {
-  readonly number: number;
-  readonly deletedAt: number;
-  readonly deletedBy: number;
-  /** Until when an admin may restore it; null once it's purged, or being purged. */
-  readonly restorableUntil: number | null;
-  readonly purged: boolean;
-}
+type IssueDeleted = Issues.Deleted;
 
 function deletedOf(row: IssuesSql.HiddenRow, now: number): IssueDeleted {
   return {
@@ -171,5 +163,4 @@ function purgeIssue(
   });
 }
 
-export type { IssueDeleted as Deleted };
 export { deleteIssue, restoreIssue, purgeIssue, readDeleted };
