@@ -420,6 +420,55 @@ try {
       !tags.some((t) => t.name === "v1.1.0"),
     tags.map((t) => t.name),
   );
+  // Three changes merged by pull request since v1.0.0: what the notes list, as most releases' do.
+  const merged = [
+    [
+      "tugs",
+      "Tugs can be booked by the hour",
+      "tugs.csv",
+      "tug,power_kw\nMolly,1200\n",
+    ],
+    [
+      "cranes",
+      "Cranes show their lifting limit",
+      "cranes.csv",
+      "crane,limit_t\nC1,40\n",
+    ],
+    [
+      "fees",
+      "Berth fees are listed per metre",
+      "fees.csv",
+      "berth,eur_per_m\nA1,3\nA2,2\n",
+    ],
+  ] as const;
+  for (const [branch, title, path, text] of merged) {
+    const head = await api<{ object: { sha: string } }>(
+      "GET",
+      "/api/v3/repos/mara/harbor/git/ref/heads/main",
+      mara.token,
+    );
+    await api("POST", "/api/v3/repos/mara/harbor/git/refs", mara.token, {
+      ref: `refs/heads/${branch}`,
+      sha: head.object.sha,
+    });
+    await api("PUT", `/api/v3/repos/mara/harbor/contents/${path}`, mara.token, {
+      message: title,
+      content: Buffer.from(text).toString("base64"),
+      branch,
+    });
+    const pull = await api<{ number: number }>(
+      "POST",
+      "/api/v3/repos/mara/harbor/pulls",
+      mara.token,
+      { title, head: branch, base: "main" },
+    );
+    await api(
+      "PUT",
+      `/api/v3/repos/mara/harbor/pulls/${String(pull.number)}/merge`,
+      mara.token,
+      {},
+    );
+  }
   await look("release-notes-written", "/mara/harbor/releases/new", {
     act: async (p) => {
       await p.fill("#rel-tag", "v1.2.0");
@@ -428,6 +477,16 @@ try {
         document
           .querySelector<HTMLTextAreaElement>("#rel-body")
           ?.value.includes("Full Changelog"),
+      );
+      const notes = await p.inputValue("#rel-body");
+      check(
+        "the notes list each pull request merged since v1.0.0, newest first, by who opened it",
+        notes.includes("## What's Changed") &&
+          notes.indexOf("Berth fees") < notes.indexOf("Tugs can be booked") &&
+          merged.every(([, title]) =>
+            notes.includes(`* ${title} by @mara in `),
+          ),
+        notes,
       );
     },
   });
