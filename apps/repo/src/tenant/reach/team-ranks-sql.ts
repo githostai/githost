@@ -224,47 +224,109 @@ function namingAbove(
   );
 }
 
+/** A person's team places a refresh reads at a time: each is a seek of its team's grant there. */
+const PLACES_PAGE = 25;
+
+/** What a refresh read, and whether it wrote the row (or must be asked again to carry on). */
+interface Refreshed {
+  readonly read: number;
+  readonly done: boolean;
+}
+
 /**
  * A person's row on a repository written again from their places now: the best grant through a place
- * that stands, or no row. Reads each of the person's places (a seek of each one's grant there), so it
- * costs what a rank did before team_ranks: it's the queue's, a page at a time, never a request's.
- * Answers how many rows it read, so a step can stop by what it has cost.
+ * that stands, or no row. Reads PLACES_PAGE of the person's places at a time, by team, keeping where it
+ * got to and the best so far in team_ranks_refreshing, so a person on many teams takes more calls and
+ * never a longer one (githost#685). The row is written once the last page is read. A change to the
+ * person's places or the repository's grants starts it again (reach/0036's trigger), and a read takes
+ * the row only while the team it names still gives that much, so a stale best never gives more.
  */
-function refresh(sql: SqlStorage, accountId: number, repoId: number): number {
-  const found = sql.exec<{
-    readonly rank: number | null;
+function refresh(
+  sql: SqlStorage,
+  accountId: number,
+  repoId: number,
+): Refreshed {
+  const was = sql.exec<{
+    readonly after: number;
+    readonly rank: number;
     readonly teamId: number | null;
   }>(
-    // With MAX, SQLite takes the bare team_id from the row that holds it.
-    "SELECT MAX(" +
-      roleRank("g.role") +
-      ") AS rank, g.team_id AS teamId FROM team_members tm " +
-      "JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = ? " +
-      "WHERE tm.account_id = ? AND " +
-      placeStands("tm"),
-    repoId,
+    "SELECT after_team AS after, rank, team_id AS teamId FROM team_ranks_refreshing WHERE account_id = ? AND repo_id = ?",
     accountId,
+    repoId,
   );
-  const best = found.one();
-  if (best.rank === null || best.teamId === null)
-    sql.exec(
-      "DELETE FROM team_ranks WHERE account_id = ? AND repo_id = ?",
-      accountId,
+  const kept = was.toArray()[0];
+  const from = kept ?? { after: 0, rank: 0, teamId: null };
+  const page = sql.exec<{ readonly teamId: number }>(
+    "SELECT team_id AS teamId FROM team_members WHERE account_id = ? AND team_id > ? ORDER BY team_id LIMIT ?",
+    accountId,
+    from.after,
+    PLACES_PAGE,
+  );
+  const ids = page.toArray().map((r) => r.teamId);
+  const last = ids.at(-1);
+  let read = was.rowsRead + page.rowsRead;
+  let best = { rank: from.rank, teamId: from.teamId };
+  if (last !== undefined) {
+    const found = sql.exec<{
+      readonly rank: number | null;
+      readonly teamId: number | null;
+    }>(
+      // With MAX, SQLite takes the bare team_id from the row that holds it.
+      "SELECT MAX(" +
+        roleRank("g.role") +
+        ") AS rank, g.team_id AS teamId FROM team_members tm " +
+        "JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = ? " +
+        "WHERE tm.account_id = ? AND tm.team_id > ? AND tm.team_id <= ? AND " +
+        placeStands("tm"),
       repoId,
+      accountId,
+      from.after,
+      last,
     );
-  else
-    sql.exec(
-      "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) VALUES (?, ?, ?, ?) " +
-        "ON CONFLICT (account_id, repo_id) DO UPDATE SET rank = excluded.rank, team_id = excluded.team_id",
+    const here = found.one();
+    read += found.rowsRead;
+    if (here.rank !== null && here.teamId !== null && here.rank > best.rank)
+      best = { rank: here.rank, teamId: here.teamId };
+  }
+  if (last !== undefined && ids.length === PLACES_PAGE) {
+    const saved = sql.exec(
+      "INSERT INTO team_ranks_refreshing (account_id, repo_id, after_team, rank, team_id) VALUES (?, ?, ?, ?, ?) " +
+        "ON CONFLICT (account_id, repo_id) DO UPDATE SET after_team = excluded.after_team, rank = excluded.rank, team_id = excluded.team_id",
       accountId,
       repoId,
+      last,
       best.rank,
       best.teamId,
     );
-  return found.rowsRead;
+    return { read: read + saved.rowsRead, done: false };
+  }
+  const wrote =
+    best.rank === 0 || best.teamId === null
+      ? sql.exec(
+          "DELETE FROM team_ranks WHERE account_id = ? AND repo_id = ?",
+          accountId,
+          repoId,
+        )
+      : sql.exec(
+          "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) VALUES (?, ?, ?, ?) " +
+            "ON CONFLICT (account_id, repo_id) DO UPDATE SET rank = excluded.rank, team_id = excluded.team_id",
+          accountId,
+          repoId,
+          best.rank,
+          best.teamId,
+        );
+  read += wrote.rowsRead;
+  if (kept !== undefined)
+    read += sql.exec(
+      "DELETE FROM team_ranks_refreshing WHERE account_id = ? AND repo_id = ?",
+      accountId,
+      repoId,
+    ).rowsRead;
+  return { read, done: true };
 }
 
-export type { Due, Raise };
+export type { Due, Raise, Refreshed };
 export {
   anyDue,
   deleteDue,

@@ -5130,6 +5130,13 @@ describe("lists", () => {
     await addAccount(env.directory, { id: A.person, login: "mona" });
     await addAccount(env.directory, { id: A.member, login: "Lisa" });
     await addAccount(env.directory, { id: A.stranger, login: "hubot" });
+    // Mona's agent, named as an agent is (mona/…): never among the accounts.
+    await env.directory
+      .prepare(
+        "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc, maker_id) VALUES (?, ?, 'bot', 'bot', NULL)",
+      )
+      .bind(A.agent, A.person)
+      .run();
     await runInDurableObject(
       env.TenantDomain.getByName(o),
       async (instance: TenantDomain, state: DurableObjectState) => {
@@ -5200,9 +5207,9 @@ describe("lists", () => {
       repos: [],
       more: false,
     };
-    // By login: the foreign agent's isn't known (it sorts first), then hubot, lisa, mona and the
-    // org's own agent, whose login is the Tenant's own copy.
-    const whole = [agentRow, strangerRow, memberRow, ownerRow, orgAgentRow];
+    // By login: hubot, lisa, mona, the foreign agent (mona's, named as an agent: an account lookup
+    // left it unnamed, and first), and the org's own agent, whose login is the Tenant's own copy.
+    const whole = [strangerRow, memberRow, ownerRow, agentRow, orgAgentRow];
     expect(await ok(o, "GET", "/reach/users", as("person"))).toEqual({
       users: whole,
       next: null,
@@ -7636,7 +7643,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
         brought: {
           count: 1,
           more: false,
-          people: [{ accountId: A.member, agents: 1 }],
+          people: [{ accountId: A.member, agents: 1, agentIds: [BROUGHT] }],
         },
       });
       const res = await setting(false);
@@ -21800,7 +21807,15 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
               last: null,
             },
             null,
-            { account: null, at: null, on: null, repoId: null, thing: null },
+            {
+              account: null,
+              at: null,
+              on: null,
+              repoId: null,
+              thing: null,
+              machine: null,
+              machineName: null,
+            },
             null,
             1,
           );
@@ -21833,7 +21848,15 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             last: null,
           },
           null,
-          { account: null, at: null, on: null, repoId: null, thing: null },
+          {
+            account: null,
+            at: null,
+            on: null,
+            repoId: null,
+            thing: null,
+            machine: null,
+            machineName: null,
+          },
           null,
           2,
         );

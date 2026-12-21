@@ -263,6 +263,7 @@ function unblockedMessage(payload: string): IssuesDeps.UnblockedMessage {
     title,
     actor: { accountId, ownerId: null },
     numbers: all.filter((n) => typeof n === "number"),
+    ...(get("how") === "unlinked" ? { how: "unlinked" as const } : {}),
   };
 }
 

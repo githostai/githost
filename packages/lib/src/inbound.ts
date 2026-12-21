@@ -326,6 +326,18 @@ interface InboundRunnerLinkMessage {
   readonly online: boolean;
   /** When it opened or closed, ms: an older word than the one kept changes nothing. */
   readonly at: number;
+  /**
+   * Gone past its grace with agents on it, or back after that was told: the leaving that stopped
+   * them, how many, and the first few, for the line its person hears (githost#229).
+   */
+  readonly stopped?: RunnerLinkStopped | undefined;
+}
+
+/** The agents a computer's leaving stopped, as runner/link carries them. */
+interface RunnerLinkStopped {
+  readonly leftAt: number;
+  readonly count: number;
+  readonly agents: readonly number[];
 }
 
 /**
@@ -361,6 +373,32 @@ interface InboundRunnerBackMessage {
   /** When it left: the incident's key. */
   readonly leftAt: number;
   /** When it connected again. */
+  readonly at: number;
+}
+
+/**
+ * A start waits on its runner's person (program#474; RunnerQueue's held/): in their codespace, while
+ * Claude Code's sandbox can't start there, githost-runner isn't standing by, or nobody is signed in to
+ * Claude; or on their own computer while it's offline. Or it no longer does (`ask` null). The agent's
+ * Account records it as an ask of that person (session's setMachineAsk), so every list says what the
+ * start needs from them. Told again only when it changes.
+ */
+interface InboundRunnerHeldMessage {
+  readonly kind: "runner/held";
+  readonly agentId: number;
+  readonly runner: string;
+  readonly ask: InboundRunnerHeldAsk | null;
+}
+
+/** What a held start asks of its runner's person: session.ts's MachineAsk, as the queue tells it. */
+interface InboundRunnerHeldAsk {
+  /** The person, by account id. */
+  readonly account: number;
+  readonly on: "codespace" | "computer";
+  readonly reason: "sandbox" | "runner" | "sign-in" | "offline";
+  /** `name`: the codespace's address or the computer's name; `displayName`: what it shows. */
+  readonly runner: { readonly name: string; readonly displayName: string };
+  /** Since when this start has been held on them. */
   readonly at: number;
 }
 
@@ -794,7 +832,20 @@ function isRunnerLinkMessage(v: unknown): v is InboundRunnerLinkMessage {
     isId(v["ownerId"]) &&
     typeof v["runner"] === "string" &&
     typeof v["online"] === "boolean" &&
-    isBytes(v["at"])
+    isBytes(v["at"]) &&
+    (v["stopped"] === undefined || isRunnerLinkStopped(v["stopped"]))
+  );
+}
+
+function isRunnerLinkStopped(v: unknown): v is RunnerLinkStopped {
+  if (!isRecord(v)) return false;
+  const agents = v["agents"];
+  return (
+    isBytes(v["leftAt"]) &&
+    isBytes(v["count"]) &&
+    Array.isArray(agents) &&
+    agents.length <= 10 &&
+    agents.every((a) => isId(a))
   );
 }
 
@@ -825,6 +876,31 @@ function isRunnerBackMessage(v: unknown): v is InboundRunnerBackMessage {
     typeof v["name"] === "string" &&
     isBytes(v["leftAt"]) &&
     isBytes(v["at"])
+  );
+}
+
+/** Is `v` a held start's ask, or its end, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
+  if (
+    !isRecord(v) ||
+    v["kind"] !== "runner/held" ||
+    !isId(v["agentId"]) ||
+    typeof v["runner"] !== "string"
+  )
+    return false;
+  const ask = v["ask"];
+  if (ask === null) return true;
+  if (!isRecord(ask) || !isId(ask["account"]) || !isBytes(ask["at"]))
+    return false;
+  const runner = ask["runner"];
+  const reason = ask["reason"];
+  return (
+    isRecord(runner) &&
+    typeof runner["name"] === "string" &&
+    typeof runner["displayName"] === "string" &&
+    ((ask["on"] === "computer" && reason === "offline") ||
+      (ask["on"] === "codespace" &&
+        (reason === "sandbox" || reason === "runner" || reason === "sign-in")))
   );
 }
 
@@ -943,8 +1019,11 @@ export type {
   InboundRunnerMachineMessage as RunnerMachineMessage,
   InboundRunnerCodespaceMessage as RunnerCodespaceMessage,
   InboundRunnerLinkMessage as RunnerLinkMessage,
+  RunnerLinkStopped,
   InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
+  InboundRunnerHeldMessage as RunnerHeldMessage,
+  InboundRunnerHeldAsk as RunnerHeldAsk,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
   InboundCodespaceLookMessage as CodespaceLookMessage,
@@ -986,6 +1065,7 @@ export {
   isRunnerLinkMessage,
   isRunnerSaidMessage,
   isRunnerBackMessage,
+  isRunnerHeldMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,
   isMemberLeftMessage,
