@@ -893,8 +893,9 @@ async function routePulls(
 }
 
 /**
- * Who may apply suggestions to a proposal: its author (as they'd push it again), or whoever may
- * review into its base; anyone else is refused as can() refuses pulls:review there.
+ * Who may apply suggestions to a proposal: its author, if they may still push it again (what
+ * git-receive.ts asks of a push to refs/for), or whoever may review into its base; anyone else is
+ * refused as can() refuses pulls:review there.
  */
 async function proposalApplier(
   access: Repo.ContextAccess,
@@ -903,7 +904,7 @@ async function proposalApplier(
   const author = IssuesSql.selectRow(access.context.sql, pull.number)?.authorId;
   const read = await can(access, "pulls:read");
   return read.subject.accountId !== null && read.subject.accountId === author
-    ? read
+    ? can(access, "contents:write", { namesRefs: true })
     : can(access, "pulls:review", { ref: "refs/heads/" + pull.baseRef });
 }
 

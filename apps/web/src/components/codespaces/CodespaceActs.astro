@@ -1,0 +1,39 @@
+---
+/**
+ * What can be done with one codespace on the page of terminals, as it stands: wake it, let agents work
+ * there, or open it full screen. The same beside its terminal and in a group folded to lines, and brought up
+ * to date with it (lib/live-page.ts); one act is never turned into another under a finger.
+ *
+ * @example <CodespaceActs c={codespace} here={terminalsPath()} />
+ */
+import Button from "../Button.astro";
+import type { OwnCodespace } from "../../lib/account/codespaces";
+import { ownCodespacePath } from "../../lib/format";
+
+interface Props {
+  c: OwnCodespace;
+  /** The page the forms post to, which acts and comes back. */
+  here: string;
+}
+const { c, here } = Astro.props;
+const down = c.state === "Shutdown" || c.state === "Failed";
+const act = down
+  ? { value: "start", word: c.state === "Failed" ? "Start again" : "Wake", label: `${c.state === "Failed" ? "Start again" : "Wake"} ${c.displayName}` }
+  : c.state === "Available" && !c.standingBy
+    ? { value: "stand-by", word: "Let agents work here", label: `Let agents work in ${c.displayName}` }
+    : null;
+---
+<div class="cx" data-live-part={`acts:${c.name}`}>
+  {act !== null && (
+    <form method="post" action={here} data-live-key={act.value}>
+      <input type="hidden" name="name" value={c.name} />
+      <input type="hidden" name="said" value={c.displayName} />
+      <Button type="submit" size="sm" name="action" value={act.value} aria-label={act.label}>{act.word}</Button>
+    </form>
+  )}
+  {!down && c.state !== "ShuttingDown" && <Button href={ownCodespacePath(c.name)} size="sm" variant="invisible" aria-label={`Open ${c.displayName} full screen`} data-live-key="open">Open</Button>}
+</div>
+<style>
+  .cx { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair); }
+  .cx form { display: contents; }
+</style>

@@ -242,7 +242,6 @@ function unblockedMessage(payload: string): IssuesDeps.UnblockedMessage {
   const get = (k: string): unknown =>
     typeof v === "object" && v !== null ? Reflect.get(v, k) : undefined;
   const by = get("by");
-  const title = get("title");
   const actor = get("actor");
   const numbers = get("numbers");
   const accountId: unknown =
@@ -251,7 +250,6 @@ function unblockedMessage(payload: string): IssuesDeps.UnblockedMessage {
       : undefined;
   if (
     typeof by !== "number" ||
-    typeof title !== "string" ||
     !Array.isArray(numbers) ||
     typeof accountId !== "number"
   )
@@ -260,7 +258,6 @@ function unblockedMessage(payload: string): IssuesDeps.UnblockedMessage {
   return {
     type: "issues/unblocked",
     by,
-    title,
     actor: { accountId, ownerId: null },
     numbers: all.filter((n) => typeof n === "number"),
     ...(get("how") === "unlinked" ? { how: "unlinked" as const } : {}),

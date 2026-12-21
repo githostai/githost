@@ -448,21 +448,17 @@ const CREDENTIAL_FIXTURES = {
     answer: { token: "ghp_….1.101", view: fullToken },
     match: [],
   } satisfies Fixture<Credential.FullTokenBody, Credential.TokenCreated>,
-  aFullTokenMakesNoFullToken: {
-    name: "a full-access token makes no other",
+  aFullTokenMakesAnother: {
+    name: "a full-access token makes another on its own text, which ends when it's revoked",
     method: "POST",
     route: "/tokens/full",
     path: "/tokens/full",
     account: "person",
     caller: { kind: "raw", as: "person", token: "personal" },
     body: { name: "another", expires: { kind: "default" } },
-    status: 403,
-    answer: {
-      type: "forbidden",
-      message:
-        "A full-access token is made only by a person, from their own signed-in session: make a fine-grained one",
-    },
-    match: ["type"],
+    status: 201,
+    answer: { token: "ghp_….1.101", view: fullToken },
+    match: [],
   } satisfies Fixture<Credential.FullTokenBody, Credential.TokenCreated>,
   aLeakedHashThatNamesNothingIsCounted: {
     name: "a leaked hash that names no live credential of the account is counted, and nothing ends",
