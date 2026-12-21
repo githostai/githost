@@ -16983,6 +16983,7 @@ jobs:
       });
       await asked(`${atlas}/similar?similar=retry`, 200);
       await asked(`${atlas}/branches.json?q=ma`, 200);
+      await asked(`${atlas}/tree.json?path=`, 200);
       await asked(`${atlas}/releases/download/v1.0.0/atlas-linux.tar.gz`, 200);
       // The CI routes are named for the runs' ids, known once they're played: asked for by a path of
       // the same shape, then by their own.
