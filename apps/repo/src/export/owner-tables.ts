@@ -107,6 +107,8 @@ const TENANT_TABLES: OwnerTables = {
       "derived from team_members and team_grants (the best role someone's teams give them on each repository), so it's made again as those are restored",
     team_ranks_due:
       "work in flight: changes of a team that team_ranks hasn't caught up with",
+    team_ranks_refreshing:
+      "work in flight: how far a best role being worked out again a page of someone's teams at a time has got",
     agent_keys_above:
       "derived from agent_keys and each agent's chain by triggers, so it's made again as those are restored",
     codespaces_access:

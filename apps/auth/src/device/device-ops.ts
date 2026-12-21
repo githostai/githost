@@ -19,6 +19,7 @@ import {
   normalizeCode,
   shownCode,
 } from "./device-public.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** How long the token lives: 90 days. */
 const DEVICE_TOKEN_MS = 90 * 24 * 60 * 60_000;
@@ -35,16 +36,16 @@ async function charge(context: Account.Context): Promise<void> {
   let ok = true;
   try {
     ok = (
-      await context.env.CredentialLimiter.limit({
+      await limitOn(context.env.LimitDomain, "CredentialLimiter").limit({
         key: "device:" + String(context.entity.accountId),
       })
     ).success;
   } catch (error) {
-    // Open when the limiter fails: it isn't something a caller can knock over. Said, so it's seen.
+    // The person's own object failing refuses the person alone. Said, so it's seen.
     console.error(
       JSON.stringify({ event: "device-limiter-failed", error: String(error) }),
     );
-    ok = true;
+    ok = false;
   }
   if (!ok)
     throw new HttpError({

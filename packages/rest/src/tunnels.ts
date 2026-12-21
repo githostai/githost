@@ -3,7 +3,8 @@
 // tunnel, and for `ssh`, `cp` and `ports forward` makes sure of its ports:
 //   GET    /tunnels/{id}                 the tunnel: its relay endpoint, where gh opens its WebSocket
 //   GET    /tunnels/{id}/ports           {value: [...]}: what listens in the machine now
-//   GET    /tunnels/{id}/ports/{n}       that port; 404 while nothing listens on it
+//   GET    /tunnels/{id}/ports/{n}       that port; 404 while nothing listens on it, and gh's own (16634)
+//                                        without asking the machine
 //   PUT    /tunnels/{id}/ports/{n}       the port, echoed (POST /tunnels/{id}/ports too); 403 for one
 //                                        shared with others
 //   DELETE /tunnels/{id}/ports/{n}       done
@@ -37,6 +38,13 @@ export interface TunnelDeps {
 
 /** The path gh's relay socket opens on, by the agent's name. */
 const RELAY_PATH = "/-/machine/tunnel";
+
+/**
+ * gh's own port in a codespace, its gRPC, which githostd's tunnel serves on the channel itself (tunnel.rs's
+ * GRPC_PORT): nothing listens on it in the machine, so it's answered here, never asked of the machine, and
+ * `ssh` and `cp` don't wait on what the machine says is listening.
+ */
+const OWN_PORT = 16634;
 
 /** Longest port body read: a port's settings are a few fields. */
 const MAX_PORT_BODY = 16 * 1024;
@@ -108,7 +116,7 @@ export async function tunnelCall(
     deps.auth,
     { accountId: agentId },
     token,
-    sub === "ports" && method === "GET",
+    sub === "ports" && method === "GET" && portNumber !== OWN_PORT,
   );
   const { clusterId, domain } = tunnelClusterOf(deps.origin);
   const own = { tunnelId: name, clusterId };
@@ -141,6 +149,8 @@ export async function tunnelCall(
       },
     };
   }
+  if (method === "GET" && portNumber === OWN_PORT)
+    return { status: 200, body: ownPort(own) };
   if (method === "GET") {
     const listed = (opened.ports ?? []).map((p) => listedPort(p, own));
     if (portNumber === undefined)
@@ -182,6 +192,21 @@ function listedPort(
     protocol: "auto",
     labels: ["UserForwardedPort"],
     description: program ?? "",
+    accessControl: { entries: [] },
+  };
+}
+
+/** gh's own port, labeled so that gh keeps it out of what it shows. */
+function ownPort(own: {
+  readonly tunnelId: string;
+  readonly clusterId: string;
+}): Record<string, unknown> {
+  return {
+    ...own,
+    portNumber: OWN_PORT,
+    protocol: "auto",
+    labels: ["InternalPort"],
+    description: "",
     accessControl: { entries: [] },
   };
 }

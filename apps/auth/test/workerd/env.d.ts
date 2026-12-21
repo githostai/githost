@@ -6,8 +6,8 @@ import type { Env as AuthEnv } from "../../src/cloudflare.ts";
 declare module "@cloudflare/workers-types" {
   namespace Cloudflare {
     interface Env extends AuthEnv {
-      /** AddressDomain's objects again, as plain stubs, to put one to sleep (address.test.ts). */
-      readonly AddressDomainAsIs: DurableObjectNamespace;
+      /** LimitDomain's objects again, as plain stubs, to put one to sleep (address.test.ts). */
+      readonly LimitDomainAsIs: DurableObjectNamespace;
     }
   }
 }

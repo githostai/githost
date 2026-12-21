@@ -2910,7 +2910,10 @@ impl Runner {
             // repository's), so nothing else, like the person's keychain, answers for githost.
             // And what git would otherwise start from a repository's own config, whoever runs git in
             // the session's folders, Claude Code included: this outranks the repository's.
-            ("GIT_CONFIG_COUNT", "6".into()),
+            // A plain `git push` goes to the branch of the same name. On a person's computer the
+            // sandbox keeps `.git/config` read-only, so `push -u` can't record an upstream, and
+            // without this every plain push after it would be refused for having none.
+            ("GIT_CONFIG_COUNT", "7".into()),
             ("GIT_CONFIG_KEY_0", "credential.helper".into()),
             ("GIT_CONFIG_VALUE_0", String::new()),
             ("GIT_CONFIG_KEY_1", format!("credential.{host}.helper")),
@@ -2923,6 +2926,8 @@ impl Runner {
             ("GIT_CONFIG_VALUE_4", "cat".into()),
             ("GIT_CONFIG_KEY_5", "protocol.ext.allow".into()),
             ("GIT_CONFIG_VALUE_5", "never".into()),
+            ("GIT_CONFIG_KEY_6", "push.default".into()),
+            ("GIT_CONFIG_VALUE_6", "current".into()),
             ("GIT_PAGER", "cat".into()),
             ("GIT_AUTHOR_NAME", name.clone()),
             ("GIT_AUTHOR_EMAIL", email.clone()),
@@ -10693,7 +10698,13 @@ mod tests {
     fn a_report_says_whether_this_computer_takes_workflow_jobs() {
         let home = std::env::temp_dir().join(format!("githostd-wf-said-{}", std::process::id()));
         let r = Runner::new(home.clone(), Config::default(), "t", None);
-        assert!(r.said()["workflows"]["refused"].is_null());
+        // Windows has no job runner yet (workflows_windows.rs), so it says why it takes none.
+        let refused = &r.said()["workflows"]["refused"];
+        if cfg!(unix) {
+            assert!(refused.is_null(), "{refused}");
+        } else {
+            assert!(refused.is_string(), "{refused}");
+        }
         let _ = std::fs::remove_dir_all(&home);
     }
 
