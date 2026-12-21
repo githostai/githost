@@ -117,7 +117,7 @@ function unpushed({ git }: OrgCodespace): string | null {
           </fieldset>
         </div>
         <div class="set-foot">
-          <p class="set-foot-note">This covers private forks of its repositories too. Anyone may use a codespace on a public one. Somebody you take this from keeps their codespace, and within the hour it can't fetch from or push to {o.login}'s private repositories.</p>
+          <p class="set-foot-note">This covers private forks of its repositories too. Anyone may use a codespace on a public one. Within the hour of you taking this from somebody, their codespaces on {o.login}'s private repositories stop opening for them. Given it back within 7 days, they find them as they left them.</p>
           <Button type="submit" name="action" value="who">Save</Button>
         </div>
       </form>
