@@ -96,8 +96,20 @@ const PACKS_CONSUMERS: readonly Consumer[] = [
   },
 ];
 
+/**
+ * The most packs listed that a use reading the whole list is budgeted for: a push's start and commit
+ * and a code read (their grants name the packs), a job's swap and the steps that plan one. The list
+ * grows a pack a push and shrinks a merge at a time, and nothing holds it under this but merges: past
+ * JobsOps.MAX_MERGE packs a merge goes ahead of any other job (noteRepack). So a use over its rows
+ * with a list longer than this says merges fell behind, not that the use costs too much. Measured at
+ * 85 at most beside four people pushing without a stop and a removal going (commit-removed's system
+ * test, githost/githost#651); before merges went ahead, 1,370.
+ */
+const LISTED_MOST = 128;
+
 export {
   CHECK,
+  LISTED_MOST,
   PACK_JOBS,
   PACKS_CONSUMERS,
   PACKS_OBJECT_ROUTES,
