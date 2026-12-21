@@ -84,17 +84,53 @@ function aboveOf(
     : { above: chain.slice(0, at + 1), person: chain[at] };
 }
 
-/** What changed, as one line says it, with `whom` for the agent ("you", or its login for its person). */
+/** What a role lets an agent do, as the end of a line says it: "… can now <this> there". */
+const CAN: Readonly<Record<Reach.Role, string>> = {
+  read: "read and comment",
+  triage: "read, comment, and label, assign and close issues and pull requests",
+  write: "push and merge pull requests",
+  maintain:
+    "push, merge, and manage everything but its access and its riskiest settings",
+  admin: "do anything, access included",
+};
+
+/**
+ * What changed, as one line says it: who, what, where, and what the agent can do now, read by a model
+ * mid-task and by a person who didn't do it. `you` for the agent's own line; else its login, for its person.
+ */
 function sentence(
   by: string,
-  whom: string,
+  agent: string | null,
   where: string,
   m: AgentRoleMessage,
 ): string {
-  if (m.to === null) return by + " took " + where + " from " + whom;
-  if (m.from === null || rank(m.to) > rank(m.from))
-    return by + " gave " + whom + " " + named(m.to) + " in " + where;
-  return by + " lowered " + whom + " to " + named(m.to) + " in " + where;
+  const whom = agent ?? "you";
+  const they = agent === null ? "you" : "it";
+  if (m.to === null)
+    return (
+      by +
+      " took away " +
+      (agent === null ? "your" : agent + "'s") +
+      " role in " +
+      where +
+      ", so " +
+      they +
+      " can't work there any more."
+    );
+  const raised = m.from === null || rank(m.to) > rank(m.from);
+  return (
+    by +
+    (raised ? " gave " + whom + " " : " lowered " + whom + " to ") +
+    named(m.to) +
+    " in " +
+    where +
+    ", so " +
+    they +
+    " can now " +
+    (raised ? "" : "only ") +
+    CAN[m.to] +
+    " there."
+  );
 }
 
 /** Each line to send, and to whom: none once the repository or the agent isn't known here. */
@@ -166,7 +202,7 @@ function deliveriesOf(
     {
       to: m.accountId,
       delivery: {
-        ...common(sentence(byLogin, "you", where, m)),
+        ...common(sentence(byLogin, null, where, m)),
         reach: raised && fromAbove ? "now" : "send",
       },
     },

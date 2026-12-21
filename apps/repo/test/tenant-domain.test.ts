@@ -5363,7 +5363,7 @@ describe("lists", () => {
         [A.orgAgent, "now"],
       ]);
       expect(given[0]?.lines[0]?.title).toMatch(
-        / gave you Write in [^/]+\/[^/]+$/,
+        / gave you Write in [^/]+\/[^/]+, so you can now push and merge pull requests there\.$/,
       );
       // The same role again is no change: nobody hears it.
       await put("write");
@@ -5374,7 +5374,9 @@ describe("lists", () => {
       expect(lowered[0]?.lines.map((l) => [l.to, l.reach])).toEqual([
         [A.orgAgent, "send"],
       ]);
-      expect(lowered[0]?.lines[0]?.title).toMatch(/ lowered you to Read in /);
+      expect(lowered[0]?.lines[0]?.title).toMatch(
+        / lowered you to Read in .+, so you can now only read and comment there\.$/,
+      );
       // Taken away: the same.
       await ok(o, "DELETE", access, as("person"));
       const taken = await sent();
@@ -5382,7 +5384,9 @@ describe("lists", () => {
       expect(taken[0]?.lines.map((l) => [l.to, l.reach])).toEqual([
         [A.orgAgent, "send"],
       ]);
-      expect(taken[0]?.lines[0]?.title).toMatch(/ took [^ ]+ from you$/);
+      expect(taken[0]?.lines[0]?.title).toMatch(
+        / took away your role in [^ ]+, so you can't work there any more\.$/,
+      );
       // "All of" the owner's repositories taken is one line, with no repository.
       await ok(
         o,
@@ -5398,7 +5402,7 @@ describe("lists", () => {
         to: null,
       });
       expect(all[0]?.lines[0]?.title).toMatch(
-        / took all of .+'s repositories from you$/,
+        / took away your role in all of .+'s repositories, so you can't work there any more\.$/,
       );
       // Given by somebody else (an administrator who isn't above it): it waits for its next turn, and its
       // person is told, by the agent's name.
@@ -5421,7 +5425,7 @@ describe("lists", () => {
             [A.person, null],
           ]);
           expect(lines[1]?.delivery.subject.title).toMatch(
-            / gave [^ ]+ Write in /,
+            / gave [^ ]+ Write in .+, so it can now push and merge pull requests there\.$/,
           );
           expect(lines[1]?.delivery.subject.title).not.toMatch(/ you /);
         },
