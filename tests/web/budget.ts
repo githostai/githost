@@ -72,6 +72,7 @@ export const CEILINGS: Record<string, number> = {
   "-/kept.astro": 2, // a save that wasn't made, with its words: counted in the page it stands for; asked for directly, the shell's alone
   "-/refused.astro": 2, // a 403 the middleware rewrites to, counted in the page it stands for; requested directly, the shell's alone
   "-/edit-conflict.astro": 2, // an edit refused because its text changed since, with both versions: counted in the page it stands for; asked for directly, the shell's alone
+  "-/issue-deleted.astro": 2, // a deleted issue's 410, rewritten to from its page and counted there; asked for directly, the shell's alone
   "429.astro": 2, // the page-view limit's answer, a rewrite from the middleware; requested directly, a 404
   "500.astro": 2,
   "[org].astro": 10, // the login (4 with a base role) and a page of repositories (1), plus the shell's 2; to a member, the team: its members and their names (2) and its agents (1)
@@ -643,7 +644,8 @@ export function budgetRecorder(pagesDir: string) {
           f !== "-/refused.astro" &&
           f !== "-/kept.astro" &&
           f !== "-/deleted-org/[org].astro" &&
-          f !== "-/edit-conflict.astro"
+          f !== "-/edit-conflict.astro" &&
+          f !== "-/issue-deleted.astro"
         )
           problems.push(
             `never requested: ${f} (request it at its worst case in tests/web/run.ts)`,
