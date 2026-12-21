@@ -17,6 +17,7 @@ const repo = (id: number, name: string, description: string): RepoFacts => ({
   owner: "rankers",
   name,
   createdAt: 1,
+  epoch: 0,
   stateV: 1,
   visSeq: 1,
   public: true,
