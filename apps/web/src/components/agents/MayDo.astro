@@ -58,7 +58,7 @@ const shown = (xs: readonly MaySentence[]) => xs.filter((m) => !m.roles || repos
         <p class="may-says"><Sentence of={may.works.says} {repositories} /></p>
         {shown(may.works.limits).map((m) => <p class="set-row-d"><Sentence of={m} {repositories} />.</p>)}
       </div>
-      {adds && !addForm && <div class="set-row-side"><Button size="sm" href={`${change.page}?add=1#add-repo`} aria-label={`Add a repository to where ${short} works`}>Add a repository…</Button></div>}
+      {adds && !addForm && <div class="set-row-side"><Button size="sm" href={`${change.page}?add=1`} aria-label={`Add a repository to where ${short} works`}>Add a repository…</Button></div>}
     </li>
   )}
   {addForm && (
