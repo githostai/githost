@@ -1,7 +1,7 @@
 // A person's own codespace offered on an agent's start form (githost/program#474), for
 // `PEOPLES_CODESPACES=open node scripts/look.ts --walk scripts/walk-codespace-choice.ts /codespaces`, signed in as
 // mara on the seeded team: an agent made, whose start form offers to make a codespace; one made from there and
-// back; and its start form, where the codespace is a choice after her computers with what a start does there and its walls; chosen, the Sessions
+// back; and its start form, where the codespace is a choice after her computers with what a start does there and that agents there act as themselves; chosen, the Sessions
 // tab names it. Served without containers, no machine comes up behind the codespace, so it reads as not standing
 // by, and the line says a start brings it up. Only made-up people and repositories.
 import type { Walk } from "./look.ts";
@@ -70,15 +70,15 @@ export default async function walk(w: Walk): Promise<void> {
     page.url(),
   );
 
-  // The start form offers the codespace after her computers, with what a start does there and its walls.
+  // The start form offers the codespace after her computers, with what a start does there and that agents there act as themselves.
   const choice = page.locator("label.wf-choice", {
     hasText: /your codespace/,
   });
   check("the codespace is a choice", (await choice.count()) === 1);
   await choice.locator("input").check();
   await says(
-    "it says what a start does there, and the walls",
-    /On \S+, your codespace A start brings it up and runs githost-runner there\.( |, then waits for you to sign in to Claude\. )Agents there work under their own names, and can't see your sign-ins or your home folder\./,
+    "it says what a start does there, and that agents there act as themselves",
+    /On \S+, your codespace A start brings it up and runs githost-runner there\.( |, then waits for you to sign in to Claude\. )Agents there work under their own names\./,
   );
   check(
     "no offer to make one now she has one",

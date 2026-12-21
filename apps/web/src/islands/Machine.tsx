@@ -458,8 +458,6 @@ function Starting({
     name: held.displayName,
     waking: false,
     standingBy: held.held !== "not-standing-by",
-    sandboxRefused:
-      held.held === "sandbox" ? (held.why ?? "it gave no reason") : null,
     signedIn: held.held !== "sign-in",
   });
   // Signing in and githost-runner are both done in its terminal, on its page.

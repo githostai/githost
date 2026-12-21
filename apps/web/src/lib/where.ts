@@ -80,7 +80,6 @@ export type Held =
       readonly name: string;
       readonly waking: boolean;
       readonly standingBy: boolean;
-      readonly sandboxRefused: string | null;
       readonly signedIn: boolean;
     };
 
@@ -128,11 +127,6 @@ export function heldWords(h: Held): HeldWords {
     return {
       head: `Waking ${n}`,
       line: `Waking ${n}. It starts by itself then.`,
-    };
-  if (h.sandboxRefused !== null)
-    return {
-      head: `Waiting: Claude Code's sandbox can't start in ${n}`,
-      line: `Waiting in ${n}: Claude Code's sandbox can't start there (${h.sandboxRefused.replace(/\.$/, "")}). It starts by itself once it can.`,
     };
   if (!h.standingBy)
     return {
@@ -189,28 +183,24 @@ export interface WhereCodespace {
   readonly sandboxRefused: string | null;
 }
 
-/** What the walls give in a person's own codespace (docs/contributing/runners.md, "A person's own codespace"). */
-export const CODESPACE_WALLS =
-  "Agents there work under their own names, and can't see your sign-ins or your home folder.";
+/** What holds of agents in a person's own codespace, which is otherwise as their own computer is: they act as themselves. */
+export const CODESPACE_NAMES = "Agents there work under their own names.";
 
 /**
  * A codespace's line on a form: what a start there does now, in the order a held start's words are (heldWords), then
- * its walls. A start that names one brings it up and runs githost-runner there (auth's askUp), so not standing by
+ * that agents there act as themselves, and, as for a computer, when Claude Code's sandbox can't start there. A start that names one brings it up and runs githost-runner there (auth's askUp), so not standing by
  * isn't a wait.
  */
 export function codespaceChoice(c: WhereCodespace): WhereChoice {
-  const now =
-    c.sandboxRefused !== null
-      ? `Claude Code's sandbox can't start there (${c.sandboxRefused.replace(/\.$/, "")}), so a start waits until it can.`
-      : !c.standingBy
-        ? `A start ${c.state === "Available" ? "" : "brings it up and "}runs githost-runner there${c.signedIn === false ? ", then waits for you to sign in to Claude" : ""}.`
-        : c.signedIn === false
-          ? "Nobody is signed in to Claude there, so a start waits for you to sign in from its terminal."
-          : `With the Claude signed in there. Standing by, up to ${String(c.capacity)} at once.`;
+  const now = !c.standingBy
+    ? `A start ${c.state === "Available" ? "" : "brings it up and "}runs githost-runner there${c.signedIn === false ? ", then waits for you to sign in to Claude" : ""}.`
+    : c.signedIn === false
+      ? "Nobody is signed in to Claude there, so a start waits for you to sign in from its terminal."
+      : `With the Claude signed in there. Standing by, up to ${String(c.capacity)} at once.`;
   return {
     value: c.id,
     label: `On ${c.displayName}, your codespace`,
-    detail: `${now} ${CODESPACE_WALLS}`,
+    detail: `${now} ${CODESPACE_NAMES}${c.sandboxRefused === null ? "" : " Without Claude Code's sandbox, which can't start there."}`,
     spend: STOPS,
   };
 }
