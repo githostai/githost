@@ -4808,6 +4808,7 @@ const TENANTS: Record<
       });
     if (method === "GET" && url.pathname === "/views/sources")
       return json({
+        deleted: [],
         sources: [{ sourceId: 1, sig: null, epoch: 0, role: "owner" }],
       });
     // ada is invited to acceptance, as an owner, by grace.
