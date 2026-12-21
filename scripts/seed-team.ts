@@ -1001,10 +1001,12 @@ const runner = await joinComputer(BASE, {
 const runnerId = runner.id;
 const runnerToken = runner.token;
 out.runner = { id: runnerId, token: runnerToken };
-// mara's own laptop, joined and never turned on: a start sent there waits for her (githost#666, walk-four-rows).
+// The organization's laptop, joined by mara and never turned on: a start sent there waits on it (githost#666,
+// walk-four-rows). Its agents run only on its own computers.
 if (MORNING) {
   const laptop = await joinComputer(BASE, {
     session: maraSession,
+    org: ORG,
     name: "laptop",
     capacity: 2,
   });

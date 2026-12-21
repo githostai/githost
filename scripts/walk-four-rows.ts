@@ -13,7 +13,7 @@ const ROWS: readonly (readonly [string, string, RegExp])[] = [
   [
     "waiting",
     "agents-routes",
-    /^Agents routes harbor\/agents-routes Waiting for you .*It says it's done, and waits for your review of .+ and your Done or Not yet on its goal\. It's still working meanwhile\..*Done marks the goal met, and agents-routes stops working toward it\..*You asked for .* agents-routes says it's done\./,
+    /^Agents routes harbor\/agents-routes Waiting for you .*It says it's done, and waits for your review of .+ and your Done or Not yet on its goal\. It's still working meanwhile\..*You asked for .* agents-routes says it's done\..*Done marks the goal met, and agents-routes stops working toward it\./,
   ],
   ["asked", "ledger-check", /Waiting for you/],
   ["working", "tide-tables", /It needs nothing from you/],
@@ -24,6 +24,9 @@ const ROWS: readonly (readonly [string, string, RegExp])[] = [
 const UNTAKEN_MS = 16 * 60_000;
 const SIZES = [1440, 390] as const;
 const SCHEMES = ["light", "dark"] as const;
+
+/** Longer than look.ts's usual ten: "Didn't start" needs the runner's real 15 minutes to pass. */
+export const minutes = 30;
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
@@ -76,9 +79,9 @@ export default async function walk(w: Walk): Promise<void> {
       }
     }
 
-  // harbor-notes started again on mara's laptop, which never connects.
+  // harbor-notes started again on the organization's laptop, which never connects.
   const laptop = seed.laptop;
-  check("the seed joined mara's laptop", laptop !== undefined, laptop);
+  check("the seed joined the organization's laptop", laptop !== undefined, laptop);
   if (laptop === undefined) return;
   const started = await fetch(
     `${base}/api/v3/users/harbor%2Fharbor-notes/sessions`,
@@ -92,7 +95,7 @@ export default async function walk(w: Walk): Promise<void> {
     },
   );
   check(
-    "a start on mara's laptop is taken",
+    "a start on the organization's laptop is taken",
     started.ok,
     `${String(started.status)} ${await started.text()}`,
   );
@@ -104,7 +107,7 @@ export default async function walk(w: Walk): Promise<void> {
       const whole = await open("harbor-notes", where);
       check(
         `held on her laptop at ${where}`,
-        /Waiting for you .*Waiting for you to start laptop: turn it on and run githost-runner there\./.test(
+        /^harbor-notes (Waiting for you .*Waiting for you to start laptop: turn it on and run githost-runner there|Waiting .*Waiting for laptop to come back)\./.test(
           whole,
         ) &&
           !/Working/.test(whole.slice(0, 200)) &&
@@ -121,7 +124,7 @@ export default async function walk(w: Walk): Promise<void> {
       const whole = await open("harbor-notes", where);
       check(
         `didn't start at ${where}`,
-        /Didn't start .*It didn't start: laptop wasn't on within 15 minutes\. Start it again once you've turned laptop on\./.test(
+        /^harbor-notes Didn't start .*It didn't start: laptop wasn't on within 15 minutes\. Start it again once (you've turned laptop on|laptop is back)\./.test(
           whole,
         ),
         whole.slice(0, 400),
