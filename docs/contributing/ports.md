@@ -50,7 +50,9 @@ which holds both the pass and the codespace, so it asks nobody. It grants as the
 (`requireOpener` and `opensFor` in `apps/auth/src/codespace/codespace-open-ops.ts`): its person alone, live, and not
 once their access to its repository has ended. Anyone else's pass names another Account, which has no codespace of that
 name. The grant names the machine as its address did, and `ContainerDomain` takes it only for that machine: an agent's
-for that agent, a codespace's for that codespace and its person. So a pass for one address is no use at another.
+for that agent, a codespace's for that codespace and its person. So a pass for one address is no use at another. A codespace's ports close within a minute of its access being marked ended (`accessEndedAt`), so they're only as
+quick as that mark: at once when its person loses the repository, within the hour when they leave its organization or
+are taken off its list ([Codespaces](../using/codespaces.md#an-organizations-code)).
 
 So a page of hundreds of requests asks the accounts about once a minute, each request makes two calls, and someone
 who signs out or may no longer open the machine stops seeing it within a minute: the grant lasts 60 seconds. **What
