@@ -57,7 +57,7 @@ export function rows(
 }
 
 /** One plan's limits as a phrase: "unlimited repositories and agents, 500 CI minutes a month and 1 GB of storage". */
-export function limitsPhrase(p: Plan): string {
+export function limitsPhrase(p: Pick<Plan, "limits">): string {
   const l = p.limits;
   const unlimited = (["repositories", "agents"] as const).filter(
     (k) => l[k] === null,

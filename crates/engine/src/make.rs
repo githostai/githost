@@ -126,16 +126,18 @@ struct Here<'a> {
 }
 
 impl Here<'_> {
-    fn has(self, id: ObjectId) -> bool {
-        match self.fence {
-            None => self.g.has_object(id),
-            Some(f) => f.has_object(id) || self.lent.is_some_and(|(wider, reach)| wider.has_object(id) && reach.holds(&id)),
-        }
+    fn has(self, id: ObjectId) -> Res<bool> {
+        Ok(match (self.fence, self.lent) {
+            (None, _) => self.g.has_object(id),
+            (Some(f), _) if f.has_object(id) => true,
+            (Some(_), Some((wider, reach))) => wider.has_object(id) && reach.holds(&id)?,
+            (Some(_), None) => false,
+        })
     }
 
     /// The kind of an object named by id; None for one not stored, or held only where no reader may look.
     fn kind_of(self, id: ObjectId) -> Res<Option<Kind>> {
-        if self.fence.is_some() && !self.has(id) {
+        if self.fence.is_some() && !self.has(id)? {
             return Ok(None);
         }
         kind_of(self.g, id)
@@ -152,7 +154,7 @@ struct Fresh {
 impl Fresh {
     fn add(&mut self, here: Here<'_>, kind: Kind, data: Vec<u8>) -> Res<ObjectId> {
         let id = gix::objs::compute_hash(SHA1, kind, &data)?;
-        if self.seen.insert(id) && !here.has(id) {
+        if self.seen.insert(id) && !here.has(id)? {
             self.objects.push(Obj { kind, data, id });
         }
         Ok(id)
@@ -201,7 +203,7 @@ fn tree(here: Here<'_>, base: Option<String>, entries: Vec<Entry>, unknown: Opti
             // GitHub takes a commit here too, as its tree.
             let g = here.g;
             let found = match g.try_find_object(id)? {
-                Some(o) if unknown != Some(id) && here.has(id) && matches!(o.kind, Kind::Tree | Kind::Commit) => o.peel_to_tree().ok(),
+                Some(o) if unknown != Some(id) && matches!(o.kind, Kind::Tree | Kind::Commit) && here.has(id)? => o.peel_to_tree().ok(),
                 _ => None,
             };
             let Some(t) = found else {
