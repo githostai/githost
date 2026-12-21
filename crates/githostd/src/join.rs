@@ -38,9 +38,6 @@ pub struct Project<'a> {
 
 /// Join with `code`, and the configuration it leaves in `home`. An error is for the person: it says
 /// what to do next. `trusts`: the caller marks the agents' folder as trusted after it, as the question says.
-/// `no_sandbox`: why Claude Code's sandbox can't run here, if it can't. Then what that means is said
-/// before the question, as a fact about the computer: agents here run without it, with nothing more to
-/// answer.
 /// `project`: the folder it joins for, its own computer on githost; None, the person's own, for every folder.
 /// None is the answer when there was nothing to join, which has been said.
 pub fn join(
@@ -48,7 +45,6 @@ pub fn join(
     host: &str,
     code: &str,
     trusts: bool,
-    no_sandbox: Option<&str>,
     project: Option<&Project>,
 ) -> Result<Option<config::Config>, String> {
     let site = site(host)?;
@@ -136,10 +132,9 @@ pub fn join(
          names, not yours. Stop githost-runner and they stop. What they do and read here is kept on \
          {site}, in their conversations. {site} is also sent the names of files they've changed and \
          not pushed, and how many lines changed.\n\n\
-         {}{}\n\n\
+         {}\n\n\
          The page where you made the code shows this computer's three words:\n\n    {words}\n\n\
          Say yes only if you made the code on {site} yourself, and the page shows the same words.\n",
-        no_sandbox.map(unsandboxed).unwrap_or_default(),
         changes(home, trusts)
     );
     let said = yes(&format!(
@@ -212,20 +207,6 @@ pub fn join(
         home.display()
     );
     Ok(Some(cfg))
-}
-
-/// What it means for agents here that Claude Code's sandbox can't run, said before the question: a fact
-/// about the computer, so the person knows it as they decide.
-fn unsandboxed(why: &str) -> String {
-    let mut first = why.chars();
-    let why: String = first
-        .next()
-        .map(|c| c.to_uppercase().chain(first).collect())
-        .unwrap_or_default();
-    format!(
-        "Claude Code's sandbox can't start on this computer, so agents here run without it. Once it can, \
-         they use it from the next time each starts or wakes.\n\n{why}\n\n"
-    )
 }
 
 /// What joining changes on this computer, said before it's asked. Claude Code's file is the person's own.

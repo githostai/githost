@@ -30,7 +30,7 @@ const CLAUDE = process.env.CLAUDE ?? "claude";
 const PLUGIN = realpathSync(join(import.meta.dirname, ".."));
 
 // ---- a window: Claude Code at a pseudo-terminal, typed into on a schedule ----
-// A small Python driver (as crates/githostd/tests/walls.rs's probe has), since Node has no terminal of
+// A small Python driver (as crates/githostd/tests/claude.rs's probe has), since Node has no terminal of
 // its own. It types each [seconds, text] when its time comes, and keeps everything the window showed.
 
 const DRIVER = String.raw`

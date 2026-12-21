@@ -7019,13 +7019,25 @@ async function sessionMoved(
 
 /**
  * In the caller's transaction: a running session that nothing takes for is marked unheard. If it
- * still is UNHEARD_TOLD_MS later, whoever answers for it hears (tellUnheard).
+ * still is UNHEARD_TOLD_MS later, whoever answers for it hears (tellUnheard). One that came up less than
+ * COMING_UP_MS ago is looked at again when it's had that long (lookUnheard), and marked then if it's still
+ * so. `wake`: when what waits for it was said to, or null for a turn its plugin never reported.
  */
 function markUnheard(
   context: Account.Context,
   live: Session.Val,
+  wake: number | null,
   now: number,
 ): void {
+  const due = live.since + Session.COMING_UP_MS;
+  if (now < due) {
+    QueueSql.ensure(
+      context.sql,
+      { type: "session/coming-up", session: live.id, wake },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
+    );
+    return;
+  }
   if (!SessionSql.markUnheard(context.sql, live, now)) return;
   recompact(context);
   QueueSql.enqueue(
@@ -7036,6 +7048,29 @@ function markUnheard(
       scheduled: now + Session.UNHEARD_TOLD_MS,
     },
   );
+}
+
+/**
+ * The session/coming-up message, COMING_UP_MS after the session came up: if it still runs and what
+ * asked for the mark still holds (no take since the wake, or no word from its plugin), it's marked. One
+ * that slept and came up again since has its own time to come up (markUnheard).
+ */
+function lookUnheard(
+  context: Account.Context,
+  message: { readonly session: string; readonly wake: number | null },
+  now: number,
+): void {
+  context.storage.transactionSync(() => {
+    const { accountId } = context.entity;
+    const live = SessionSql.selectLive(context.sql, accountId);
+    if (live?.id !== message.session || live.state !== "running") return;
+    const heard =
+      message.wake === null
+        ? heardSinceUp(live)
+        : message.wake <=
+          (SessionSql.selectState(context.sql, accountId)?.heardAt ?? 0);
+    if (!heard) markUnheard(context, live, message.wake, now);
+  });
 }
 
 /**
@@ -7064,7 +7099,7 @@ function turnUnheard(
   now: number,
 ): void {
   if (s.state !== "running" || s.unheardAt !== null || heardSinceUp(s)) return;
-  markUnheard(context, s, now);
+  markUnheard(context, s, null, now);
 }
 
 /**
@@ -7088,8 +7123,8 @@ function pluginHeard(
  * session wakes, unless the budget it spends from is spent or it's asleep on its owner's Claude
  * limit. What's addressed to it is its Inbox's to say, after its mutes and its grant.
  * With no live session, one someone canceled may be gone on with (wakeCanceled).
- * Running: nothing takes its deliveries, so it's marked unheard (unless a take came since), never
- * woken. The budget it spends from says how it stands (1 call, and 1 for each it's passed on to).
+ * Running: nothing takes its deliveries, so it's marked unheard (unless a take came since, and once it's
+ * had time to come up), never woken. The budget it spends from says how it stands (1 call, and 1 for each it's passed on to).
  */
 async function wakeCheck(
   access: Account.ContextAccess,
@@ -7145,7 +7180,9 @@ async function wakeCheck(
     // A take since this wake was said: it's listening, whatever came first.
     const state = SessionSql.ensureState(context.sql, agent.accountId);
     if (body.at > state.heardAt)
-      context.storage.transactionSync(() => markUnheard(context, live, now));
+      context.storage.transactionSync(() =>
+        markUnheard(context, live, body.at, now),
+      );
     return { wake: false, why: "running" };
   }
   // The consumer queues this wake: the session says who it was for ("Woken by …"), the first who
@@ -8455,6 +8492,7 @@ export {
   tellCut,
   tellWaited,
   turnRan,
+  lookUnheard,
   turnUnheard,
   pluginHeard,
   heardSinceUp,
