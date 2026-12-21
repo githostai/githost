@@ -110,7 +110,9 @@ function putSecret(
 
 function deleteSecret(sql: SqlStorage, name: string): boolean {
   return (
-    sql.exec("DELETE FROM ci_secrets WHERE name = ?", name).rowsWritten > 0
+    sql
+      .exec("DELETE FROM ci_secrets WHERE name = ? RETURNING name", name)
+      .toArray().length > 0
   );
 }
 
