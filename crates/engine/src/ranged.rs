@@ -65,7 +65,9 @@ const INDEX_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 3
 /// One listed pack.
 pub(crate) struct Pack {
     key: Arc<str>,
-    pub(crate) idx: gix_pack::index::File,
+    /// Its index, opened once: what else asks of it (readable.rs `Judge`) shares this one, never
+    /// opening the path again, where a retire may have moved it since.
+    pub(crate) idx: Arc<gix_pack::index::File>,
     /// Its file in the cache; None: read from R2.
     file: Option<PathBuf>,
     /// The pack's length, once a read has told it.
@@ -78,7 +80,7 @@ pub(crate) struct Pack {
 
 impl Pack {
     pub(crate) fn new(key: &str, idx: gix_pack::index::File, file: Option<PathBuf>) -> Self {
-        Pack { key: key.into(), idx, file, len: OnceLock::new(), last: Mutex::new((u64::MAX, 0)), offsets: OnceLock::new() }
+        Pack { key: key.into(), idx: Arc::new(idx), file, len: OnceLock::new(), last: Mutex::new((u64::MAX, 0)), offsets: OnceLock::new() }
     }
 
     /// The key it's listed under.

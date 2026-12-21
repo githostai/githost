@@ -188,6 +188,7 @@ async function getInfo(access: SignInAccess): Promise<Response> {
     plans: PlanConfig.publicPlans(access.env),
     billing: BillingStripe.stripeConfig(access.env) !== undefined,
     machines: Claude.containersOn(access.env.AGENT_CONTAINERS),
+    codespaces: access.env.PEOPLES_CODESPACES === "open",
   };
   return AccountOps.json(info);
 }
