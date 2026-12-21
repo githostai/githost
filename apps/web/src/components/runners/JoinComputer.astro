@@ -101,7 +101,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
           ) : st === "open" ? (
             <p class="jc-d">On the computer you're adding, run the command that came with this code. This page moves on by itself when the computer answers. A code is shown only once, when it's made, so if the command is lost, make a new code.</p>
           ) : st === "asking" ? (
-            <p class="jc-d">{name} has the code. githost-runner there is asking whether {theirs} agents may work on it. It shows these three words with its question: answer yes there, and this page moves on.</p>
+            <p class="jc-d">{name} has the code. githost-runner there is asking whether {theirs} agents may work on it. It shows three words with its question. If they're the same as these, answer yes there, and this page moves on. If not, answer no.</p>
           ) : st === "ready" ? (
             <p class="jc-d">A computer that says it's {name} wants to run {theirs} agents. Any computer can call itself that, so check the words below before you add it.</p>
           ) : (
@@ -134,7 +134,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
 
       {st === "ready" && (
         <>
-          <p class="jc-what">While githost-runner is running on {name}, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work there, in Claude Code. When it stops, they stop. Their commands run as the person signed in to {name}, so they can use the network and read what that person can, such as files and keys. What they do and read there is kept on githost, in their conversations. Joining marks the agents' folders as trusted in Claude Code's settings on {name}; <code>githost-runner leave</code> undoes it. You can take {name} off at any time.</p>
+          <p class="jc-what">While githost-runner is running on {name}, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work there, in Claude Code. When it stops, they stop. Their commands run as the person signed in to it, so they can use the network and read what that person can, such as files and keys. What they do and read there is kept on githost, in their conversations. You can take it off at any time.</p>
           <p class="jc-warn">Add it only if it's the computer you're at, and githost-runner there shows the same words.</p>
           <div class="field">
             <label for="jc-others">Who else can start agents on it</label>
@@ -147,7 +147,6 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
       {(st === "added" || st === "adding") && view !== null && (
         <dl class="set-facts jc-facts">
           <div><dt>Who can start agents on it</dt><dd>{view.others === 0 ? "Only you" : `You and ${view.others === 1 ? "one other" : `${view.others} others`}`}{st === "added" && view.runnerId !== null && <> · <a href={`${list}/${encodeURIComponent(view.runnerId)}#allowed`}>Change who can</a></>}</dd></div>
-          <div><dt>Where it's listed</dt><dd><a href={list}>Runners</a>, which says when githost-runner is running on {name}</dd></div>
         </dl>
       )}
     </div>

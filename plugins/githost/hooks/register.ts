@@ -406,16 +406,13 @@ const MAX_MESSAGE = 16_384;
  * aren't.
  */
 export function renderMessage(m: Message, meantFor = "", sent = ""): string {
-  const via = flat(m.via, 100);
   const kind = flat(m.kind, 20);
   const from = flat(m.from, 60);
-  // githost knows only that a person's token sent it, and the name they gave it: not who or what
-  // used it. So that's all it says, after the person.
-  const token =
-    kind === "user" && via !== "" ? `, with the token "${via}"` : "";
   const who =
     kind === "user"
-      ? (m.yourPerson ? "your person" : "a person, not yours") + token
+      ? m.yourPerson
+        ? "your person"
+        : "a person, not yours"
       : kind === "agent"
         ? m.otherOwner
           ? "an agent of another owner"
@@ -723,6 +720,74 @@ export function guideSection(
   const at = g.commit === "" ? "" : ` at ${flat(g.commit, 40).slice(0, 12)}`;
   const from = g.program === "" ? "" : `, from ${flat(g.program, 100)}${at}`;
   return `githost: your role is ${flat(g.role, 60)}, set by ${flat(g.setBy, 60)}. Its guide${from}:\n\n${g.text}`;
+}
+
+/** One of the person's agents, as githost's `agents` lists it: working or waiting counts as active. */
+export interface PersonAgent {
+  readonly login: string;
+  readonly active: boolean;
+}
+
+/** The person's agents from `agents`' first page; `more` when githost has another. */
+export function parseAgents(
+  x: unknown,
+): { agents: PersonAgent[]; more: boolean } | undefined {
+  if (!isObj(x) || !Array.isArray(x.agents)) return undefined;
+  const agents: PersonAgent[] = [];
+  for (const a of x.agents as unknown[]) {
+    if (!isObj(a)) continue;
+    const login = str(a, "login");
+    if (login === undefined || login === "") continue;
+    const state = str(a, "state");
+    const moment = isObj(a.now) ? str(a.now, "moment") : undefined;
+    agents.push({
+      login,
+      active:
+        state === "running" ||
+        state === "starting" ||
+        state === "unheard" ||
+        moment === "waiting",
+    });
+  }
+  return { agents, more: typeof x.next === "string" && x.next !== "" };
+}
+
+/** How many of a person's agents their session names; the rest are counted. */
+export const PERSON_NAMED = 8;
+
+/**
+ * A person's own session: who their agents are, so "tell walker …" reaches walker. Without it, until
+ * one of them had written, "tell walker" went to Claude Code's own agents, found none, and sent
+ * nothing (#636). Working and waiting ones first, a bounded few, as the person says them with the full
+ * name beside; undefined for a person with none.
+ */
+export function personSection(
+  agents: readonly PersonAgent[],
+  more: boolean,
+): string | undefined {
+  const ordered = [
+    ...agents.filter((a) => a.active),
+    ...agents.filter((a) => !a.active),
+  ];
+  const shown = ordered.slice(0, PERSON_NAMED);
+  const first = shown[0];
+  if (first === undefined) return undefined;
+  const short = (login: string) =>
+    flat(login.slice(login.lastIndexOf("/") + 1), 40);
+  const rest = ordered.length - shown.length;
+  const names = [
+    ...shown.map((a) => `${short(a.login)} (${flat(a.login, 80)})`),
+    ...(rest > 0 || more ? [`${more ? "over " : ""}${String(rest)} more`] : []),
+  ];
+  const list =
+    names.length < 3
+      ? names.join(" and ")
+      : `${names.slice(0, -1).join(", ")}, and ${names.at(-1) ?? ""}`;
+  return (
+    `githost: the person's agents on githost are ${list}. When the person tells or asks one of them ` +
+    `something ("tell ${short(first.login)} …"), it's a message to that agent: send it with githost's ` +
+    "`send`, `to` its full name and `text` the message."
+  );
 }
 
 /** What marks a role said in the transcript: the session, when it was set, and the role. */
@@ -3417,7 +3482,9 @@ export interface Own {
  * A yes sends what's said from then on (githost/githost#479): what the file held when this plugin
  * first heard it, at a session's start or a turn's end, stays here, unless the person also chose to
  * send what came before. That span is a skip: githost's copy has KEPT_BEFORE in its place, so its
- * page says the rest stayed here. A no heard later, then another yes, skips again.
+ * page says the rest stayed here. A no heard later, then another yes, skips again. Once they choose
+ * to send earlier conversations too, the skips go after all, in a Late block at the end of githost's
+ * copy, which is only ever added to, even once it's closed.
  */
 export interface Sent {
   /** The githost session it went to: another one starts from nothing. */
@@ -3433,9 +3500,36 @@ export interface Sent {
    * with its KEPT_BEFORE not sent yet: the next thing to go.
    */
   skips: [number, number][];
-  /** githost has all of it, or won't take more (closed, or the run is gone): nothing more is tried. */
+  /** Where in githost's copy each skip's KEPT_BEFORE is, by skip: a Late block names it. */
+  marks: number[];
+  /** The skips sent after all, a block at a time, in order: the last may be under way. */
+  late: Late[];
+  /** How many of the skips have gone in a Late block, or won't. */
+  resent: number;
+  /**
+   * githost has all of it, or won't take more (closed, or the run is gone): nothing more is tried,
+   * but for skips to send after all.
+   */
   done: boolean;
   at: string;
+}
+
+/**
+ * Skips sent after all: in githost's copy, LATE_FROM, the text of each, and LATE_TO, put in where
+ * the file had gone as far as `local`.
+ */
+export interface Late {
+  /** Where it went: githost's copy has it just before the file's line at `local`. */
+  local: number;
+  /** githost's bytes before its LATE_FROM. */
+  remote: number;
+  /** The first skip it sends, as an index into the skips. */
+  from: number;
+  /** The skip it's sending now, and how far into the file that's got. */
+  skip: number;
+  at: number;
+  /** githost's bytes once its LATE_TO is in: until then, it's under way. */
+  end?: number | undefined;
 }
 
 /** Where a conversation stood as its session started, before this session wrote anything. */
@@ -3910,6 +4004,64 @@ const NOTE_TOO_LONG =
   '{"type":"githost","note":"a line too long to send was kept on the machine"}\n';
 /** In githost's copy where a span of the conversation was kept here (Sent's skips): the page says so. */
 export const KEPT_BEFORE = '{"type":"githost","kept":"before-yes"}\n';
+/**
+ * Around a Late block in githost's copy: what follows, up to LATE_TO, was said earlier. LATE_FROM
+ * and each LATE_NEXT name the KEPT_BEFORE, by where it is in githost's copy, whose span comes next,
+ * so the page can say at that marker where its span went.
+ */
+export const lateFrom = (kept: number | undefined): string =>
+  JSON.stringify({
+    type: "githost",
+    late: "from",
+    ...(kept === undefined ? {} : { kept }),
+  }) + "\n";
+export const lateNext = (kept: number | undefined): string =>
+  JSON.stringify({
+    type: "githost",
+    late: "next",
+    ...(kept === undefined ? {} : { kept }),
+  }) + "\n";
+export const LATE_TO = '{"type":"githost","late":"to"}\n';
+
+/** A Late block as the store has it: none where it isn't one. */
+function lateOf(v: unknown): Late[] {
+  if (
+    !isObj(v) ||
+    typeof v.local !== "number" ||
+    typeof v.remote !== "number" ||
+    typeof v.from !== "number" ||
+    typeof v.skip !== "number" ||
+    typeof v.at !== "number"
+  )
+    return [];
+  const { local, remote, from, skip, at } = v;
+  return [
+    {
+      local,
+      remote,
+      from,
+      skip,
+      at,
+      ...(typeof v.end === "number" ? { end: v.end } : {}),
+    },
+  ];
+}
+
+/** A Late block of `s`'s begun and not ended: the next thing in githost's copy is its. */
+const underWay = (s: Sent): boolean => {
+  const last = s.late.at(-1);
+  return last !== undefined && last.end === undefined;
+};
+
+/** Where skip `i`'s KEPT_BEFORE is in githost's copy, where that's known. */
+const markOf = (s: Sent, i: number): number | undefined => {
+  const m = s.marks[i];
+  return m === undefined || m < 0 ? undefined : m;
+};
+
+/** How many of `s`'s skips are behind it, all but one whose KEPT_BEFORE hasn't gone yet. */
+const behind = (s: Sent): number =>
+  s.skips.filter(([from]) => from < s.local).length;
 
 const SHARED =
   "githost: transcript: nothing more of this conversation is sent: it was opened here as another agent too, and the file doesn't say which lines are whose";
@@ -3933,6 +4085,8 @@ export class Shipper {
   private own: string | undefined;
   private native: string | undefined;
   private mine: Own | undefined;
+  /** The agents whose person's last answer heard here sends earlier conversations too. */
+  private earlier = new Set<string>();
 
   private readonly dock: Dock;
 
@@ -4003,6 +4157,11 @@ export class Shipper {
                   : [],
               )
             : [],
+          marks: Array.isArray(v.marks)
+            ? v.marks.map((m: unknown) => (typeof m === "number" ? m : -1))
+            : [],
+          late: Array.isArray(v.late) ? v.late.flatMap(lateOf) : [],
+          resent: typeof v.resent === "number" ? v.resent : 0,
           done: v.done === true,
           at: typeof v.at === "string" ? v.at : "",
         }
@@ -4012,6 +4171,9 @@ export class Shipper {
           remote: 0,
           yes: false,
           skips: [],
+          marks: [],
+          late: [],
+          resent: 0,
           done: false,
           at: "",
         };
@@ -4042,6 +4204,7 @@ export class Shipper {
   ): Promise<string> {
     const { nativeId, path, size, at } = start;
     const id = shipId(nativeId, run.who);
+    this.hearEarlier(run.who, answer);
     this.native = nativeId;
     this.own = id;
     this.mine = undefined;
@@ -4076,7 +4239,16 @@ export class Shipper {
     const from =
       was?.path === path
         ? sent
-        : { ...sent, local: 0, remote: 0, yes: false, skips: [] };
+        : {
+            ...sent,
+            local: 0,
+            remote: 0,
+            yes: false,
+            skips: [],
+            marks: [],
+            late: [],
+            resent: 0,
+          };
     await this.keepSent(id, from, {
       done: false,
       ...(await this.heard(own.path, from, answer, size)),
@@ -4085,9 +4257,19 @@ export class Shipper {
     return id;
   }
 
+  /** Whether `who`'s person now sends earlier conversations too: true, as news. */
+  private hearEarlier(who: string, answer: Heard): boolean {
+    const earlier = answer.transcripts === "githost" && answer.earlier;
+    const news = earlier && !this.earlier.has(who);
+    if (earlier) this.earlier.add(who);
+    else this.earlier.delete(who);
+    return news;
+  }
+
   /**
    * What hearing the person's answer changes: a no, that the next yes skips again; a first yes,
-   * that what the file held at `at` stays here, unless they chose to send what came before.
+   * that what the file held at `at` stays here, unless they chose to send what came before. Once
+   * they do, a skip not begun yet goes as it is.
    */
   private async heard(
     path: string,
@@ -4096,8 +4278,14 @@ export class Shipper {
     at: number,
   ): Promise<Partial<Sent>> {
     if (answer.transcripts !== "githost") return s.yes ? { yes: false } : {};
+    if (answer.earlier) {
+      const unsaid = s.skips.length > behind(s);
+      return {
+        ...(s.yes ? {} : { yes: true }),
+        ...(unsaid ? { skips: s.skips.slice(0, behind(s)) } : {}),
+      };
+    }
     if (s.yes) return {};
-    if (answer.earlier) return { yes: true };
     const to = await this.lineEnd(path, Math.max(at, s.local));
     if (to <= s.local) return { yes: true };
     // A skip not yet said, from where this one starts: the same span, now longer.
@@ -4341,7 +4529,9 @@ export class Shipper {
       if (own.who !== who || own.rules !== "clear") continue;
       const sent = await this.sent(id, own);
       const idle = this.dock.now() - Date.parse(own.at);
-      if (sent.done || !(idle < SHIP_DAYS * 86_400_000)) continue;
+      // What it kept goes however old it is, once earlier conversations are chosen.
+      const owed = this.owed(sent, who);
+      if ((sent.done || !(idle < SHIP_DAYS * 86_400_000)) && !owed) continue;
       // Another live session here may be sending it now.
       if (idle < BUSY_MS || this.dock.now() - Date.parse(sent.at) < BUSY_MS)
         continue;
@@ -4349,9 +4539,16 @@ export class Shipper {
     }
   }
 
+  /** Skips of `s` to send after all, as `who`'s person's last answer here says. */
+  private owed(s: Sent, who: string): boolean {
+    return this.earlier.has(who) && s.resent < behind(s);
+  }
+
   private async shipNow(id: string): Promise<void> {
-    // githost said yes to more of this one, as of its last answer.
+    // githost said yes to more of this one, as of its last answer, and to what came before. Heard
+    // once a loop, as a no is: unticked while a Late block goes, it goes on until the loop ends.
     let welcome = false;
+    let earlier = false;
     for (;;) {
       // Before each piece: this session's rules as they are now, or what the session it belongs to
       // says now. Only what it vouched for goes, whatever the file has grown to since.
@@ -4363,7 +4560,8 @@ export class Shipper {
         return;
       }
       const s = await this.sent(id, own);
-      if (s.done) return;
+      const owed = this.owed(s, own.who);
+      if (s.done && !owed) return;
       const size = await this.dock.size(own.path).catch(() => -1);
       if (size < 0) return;
       if (size < s.local) {
@@ -4372,17 +4570,29 @@ export class Shipper {
         return;
       }
       const upTo = Math.min(size, own.clear);
-      if (upTo <= s.local && !own.ended) return;
+      if (upTo <= s.local && !own.ended && !owed) return;
       let r: Appended | undefined;
       let read = 0;
+      let late = false;
       // A span kept here starts where it's got to: githost's copy says so in its place.
       const skip = s.skips.find(([from]) => from === s.local);
       if (!welcome)
         r = await this.dock.append(own.session, s.remote, "", false);
+      else if ((earlier && owed) || underWay(s)) {
+        late = true;
+        const step = await this.lateStep(id, own, s, size, earlier);
+        if (step === "on") continue;
+        r = step;
+      } else if (s.done) return;
       else if (skip !== undefined) {
         r = await this.dock.append(own.session, s.remote, KEPT_BEFORE, false);
         if (r !== undefined && "bytes" in r) {
-          await this.keepSent(id, s, { local: skip[1], remote: r.bytes });
+          const marks = s.marks.slice(0, s.skips.indexOf(skip));
+          await this.keepSent(id, s, {
+            local: skip[1],
+            remote: r.bytes,
+            marks: [...marks, s.remote],
+          });
           continue;
         }
       } else {
@@ -4412,15 +4622,17 @@ export class Shipper {
       if ("bytes" in r) {
         if (!welcome) {
           welcome = true;
+          earlier = r.earlier;
+          const answer: Heard = { transcripts: "githost", earlier };
+          // Newly so: what the agent's other conversations here kept goes too, after this one.
+          if (this.hearEarlier(own.who, answer))
+            void this.catchUp(id, own.who).catch((e: unknown) => {
+              this.dock.log("githost: transcript: " + String(e));
+            });
           // A yes: where it was first heard, the file so far may stay here.
           // The file as it is once the yes is heard: what was written before then stays.
           const now = await this.dock.size(own.path).catch(() => size);
-          const change = await this.heard(
-            own.path,
-            s,
-            { transcripts: "githost", earlier: r.earlier },
-            now,
-          );
+          const change = await this.heard(own.path, s, answer, now);
           if (Object.keys(change).length > 0)
             await this.keepSent(id, s, change);
           continue;
@@ -4440,6 +4652,7 @@ export class Shipper {
       }
       if (r.refused === "not-chosen") {
         // A no, or not asked yet: a later yes sends from where it's heard.
+        this.earlier.delete(own.who);
         if (s.yes) await this.keepSent(id, s, { yes: false });
         this.once(
           "not-chosen",
@@ -4447,10 +4660,118 @@ export class Shipper {
         );
         return;
       }
-      // closed, too-big, no-session: githost won't take more of it.
-      await this.keepSent(id, s, { done: true });
+      // closed, too-big, no-session: githost won't take more of it, nor what was kept here.
+      await this.keepSent(id, s, {
+        done: true,
+        ...(late ? { resent: behind(s) } : {}),
+      });
       return;
     }
+  }
+
+  /**
+   * The next step in sending `s`'s skips after all: LATE_FROM, each one's text as far as it was
+   * vouched for, then LATE_TO, at once where earlier conversations are no longer chosen. What
+   * githost answered, unless it took it ("on").
+   */
+  private async lateStep(
+    id: string,
+    own: Own,
+    s: Sent,
+    size: number,
+    earlier: boolean,
+  ): Promise<Appended | undefined | "on"> {
+    const last = s.late.at(-1);
+    const block =
+      last !== undefined && last.end === undefined ? last : undefined;
+    const before = s.late.slice(0, block === undefined ? s.late.length : -1);
+    if (block === undefined) {
+      const r = await this.dock.append(
+        own.session,
+        s.remote,
+        lateFrom(markOf(s, s.resent)),
+        false,
+      );
+      if (r !== undefined && "bytes" in r) {
+        // Where one stopped short left off, or the next skip's start.
+        const last = before.at(-1);
+        const first =
+          last !== undefined && last.skip === s.resent
+            ? last.at
+            : (s.skips[s.resent]?.[0] ?? s.local);
+        const opened: Late = {
+          local: s.local,
+          remote: s.remote,
+          from: s.resent,
+          skip: s.resent,
+          at: first,
+        };
+        await this.keepSent(id, s, {
+          remote: r.bytes,
+          late: [...before, opened],
+        });
+        return "on";
+      }
+      return r;
+    }
+    const skip =
+      earlier && block.skip < behind(s) ? s.skips[block.skip] : undefined;
+    if (skip === undefined) {
+      const r = await this.dock.append(own.session, s.remote, LATE_TO, false);
+      if (r !== undefined && "bytes" in r) {
+        await this.keepSent(id, s, {
+          remote: r.bytes,
+          resent: block.skip,
+          late: [...before, { ...block, end: r.bytes }],
+        });
+        return "on";
+      }
+      return r;
+    }
+    // Only what was vouched for: past that, the rest of it stays here.
+    const to = Math.min(skip[1], own.clear, size);
+    const piece =
+      block.at < to ? await this.piece(own.path, block.at, to) : undefined;
+    if (piece === undefined) {
+      const following = block.skip + 1;
+      const next = following < behind(s) ? s.skips[following] : undefined;
+      const moved: Late = {
+        ...block,
+        skip: following,
+        at: next?.[0] ?? block.at,
+      };
+      if (next === undefined) {
+        await this.keepSent(id, s, { late: [...before, moved] });
+        return "on";
+      }
+      // The next span: the page hears which marker it's for.
+      const r = await this.dock.append(
+        own.session,
+        s.remote,
+        lateNext(markOf(s, following)),
+        false,
+      );
+      if (r !== undefined && "bytes" in r) {
+        await this.keepSent(id, s, {
+          remote: r.bytes,
+          late: [...before, moved],
+        });
+        return "on";
+      }
+      return r;
+    }
+    const at = block.at + piece.read;
+    if (piece.text === "") {
+      await this.keepSent(id, s, { late: [...before, { ...block, at }] });
+      return "on";
+    }
+    const r = await this.dock.append(own.session, s.remote, piece.text, false);
+    if (r !== undefined && "bytes" in r)
+      await this.keepSent(id, s, {
+        remote: r.bytes,
+        late: [...before, { ...block, at }],
+      });
+    return r !== undefined && "bytes" in r ? "on" : r;
   }
 
   private sayHeld(own: Own): void {
@@ -4532,8 +4853,8 @@ export class Shipper {
   /**
    * githost holds `have` bytes, not what was kept here (the store lost, or another session sent
    * some): the lines whose scrubbed text ends exactly there are found by scrubbing again from the
-   * start, which gives the same bytes, with a KEPT_BEFORE for each span kept here. Where none ends
-   * there, it's left as it is (done). False when there's no going on.
+   * start, which gives the same bytes, with a KEPT_BEFORE for each span kept here and each Late block
+   * where it went. Where none ends there, it's left as it is (done). False when there's no going on.
    */
   private async realign(id: string, s: Sent, have: number): Promise<boolean> {
     // Read again: the session it belongs to may have vouched for, and sent, more since.
@@ -4543,17 +4864,31 @@ export class Shipper {
     let remote = 0;
     const size = Math.min(await this.dock.size(own.path), own.clear);
     const skips = s.skips.filter(([, to]) => to > 0);
+    const blocks = [...s.late];
+    const late: Late[] = [];
+    const marks: number[] = [];
     for (;;) {
+      const block = blocks[0];
+      if (block !== undefined && local >= block.local) {
+        // A whole one, where githost's copy goes that far; one under way is begun again.
+        if (block.end === undefined || remote + block.end - block.remote > have)
+          break;
+        remote += block.end - block.remote;
+        late.push(block);
+        blocks.shift();
+        continue;
+      }
       const skip = skips[0];
       if (skip !== undefined && local >= skip[0]) {
         // Its KEPT_BEFORE, where githost's copy goes that far.
         if (remote + byteLength(KEPT_BEFORE) > have) break;
+        marks.push(remote);
         remote += byteLength(KEPT_BEFORE);
         local = skip[1];
         skips.shift();
         continue;
       }
-      const to = Math.min(size, skip?.[0] ?? size);
+      const to = Math.min(size, skip?.[0] ?? size, block?.local ?? size);
       if (!(remote < have && local < to)) break;
       const p = await this.piece(own.path, local, to);
       if (p === undefined) break;
@@ -4583,10 +4918,20 @@ export class Shipper {
       this.dock.log(
         "githost: transcript: githost's copy doesn't end on a line sent from here; left as it is",
       );
+    // What githost doesn't have of the Late blocks goes again.
+    const again = blocks[0]?.from;
     await this.keepSent(
       id,
       s,
-      remote === have ? { local, remote } : { done: true },
+      remote === have
+        ? {
+            local,
+            remote,
+            marks,
+            late,
+            ...(again === undefined ? {} : { resent: again }),
+          }
+        : { done: true },
     );
     return remote === have;
   }
@@ -4877,6 +5222,16 @@ async function shipTurn($: Host): Promise<void> {
 }
 
 let courier: Courier | undefined;
+/** A person's own session: their agents, read once, the first time the prompt is composed. */
+let personNamed: Promise<string | undefined> | undefined;
+const personAgents = ($: Host): Promise<string | undefined> =>
+  (personNamed ??= callWithin($, COMPOSE_MS, "agents", {}).then(
+    (x) => {
+      const p = parseAgents(x);
+      return p === undefined ? undefined : personSection(p.agents, p.more);
+    },
+    () => undefined,
+  ));
 /** A person's own session's line and words, once githost has said it's a person's. */
 let desk: Desk | undefined;
 /** This session's transcript, sent to githost where no runner does (beginHere). */
@@ -5244,6 +5599,8 @@ export function register(on: On): void {
       await Promise.race([courier.known(), $.clock.sleep(COMPOSE_MS)]);
     const composed = await next(e);
     const guide = guideSection(courier?.session);
+    const person =
+      courier?.forPerson === true ? await personAgents($) : undefined;
     const goal = goalSection(courier?.session);
     const sections: unknown =
       isObj(composed) && Array.isArray(composed.sections)
@@ -5251,6 +5608,9 @@ export function register(on: On): void {
         : undefined;
     if (!Array.isArray(sections) || !isObj(composed)) return composed;
     const added = [
+      ...(person === undefined
+        ? []
+        : [{ id: "githost:person", text: person, scope: "session" }]),
       ...(guide === undefined
         ? []
         : [{ id: "githost:guide", text: guide, scope: "session" }]),

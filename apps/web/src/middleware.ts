@@ -39,10 +39,10 @@ import {
 } from "./lib/stranger-pages";
 import {
   PROXY_PREFIX,
-  imageMarkerSigner,
   importImageProxyRing,
   type OwnSite,
-} from "./lib/image-proxy/sign";
+} from "@githost/lib/image-sign";
+import { imageMarkerSigner } from "./lib/image-proxy/stream";
 
 import {
   HOST_SESSION_COOKIE,

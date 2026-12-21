@@ -146,7 +146,10 @@ repository (422 otherwise); at most 10.
 {"total_count", "+1", "-1", "laugh", "confused", "heart", "hooray", "rocket", "eyes"}}`.
 
 Bodies are Markdown. `Accept: application/vnd.github.html+json` (or `full+json`) on this read, on
-the comments list, on one comment (`GET …/issues/comments/:id`) and on `GET …/pulls/:number` adds each one rendered, as `body_html`, as the site renders it.
+the comments list, on one comment (`GET …/issues/comments/:id`) and on `GET …/pulls/:number` adds each one rendered, as `body_html`, as the site renders it. Its
+images have whole URLs: one from another site comes through githost's image proxy, signed for about a
+week, so read `body_html` again rather than keeping it longer. An image stored with the repository
+opens for whoever may read the repository.
 
 #### `PATCH /api/v3/repos/:owner/:repo/issues/:number`
 

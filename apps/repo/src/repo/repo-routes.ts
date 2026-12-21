@@ -115,9 +115,9 @@ const REPO_ROUTES: readonly Route[] = [
     method: "PATCH",
     path: "/",
     accepts: [principal, COLLAB],
-    subrequests: 5,
+    subrequests: 6,
     summary:
-      "Edit the name, description, homepage, default branch, visibility or settings (admin). A rename claims the name in D1's directory first: 422 when the owner already has a repository by it. Made private or internal, its wiki is told before the answer: 503 with Retry-After if it couldn't be (the edit holds, and the wiki hears within seconds). A new default branch's .githost/register.ts is registered as a push of it would be (the engine and the hooks leaf): 422 when it doesn't load.",
+      "Edit the name, description, homepage, default branch, visibility or settings (admin). A rename claims the name in D1's directory first: 422 when the owner already has a repository by it. Hidden from some who could read it (a narrower visibility, its wiki off, or its statuses for its people again), the owner's Tenant is told before the answer (1), so no listing or search shows them what it hid. Made private or internal, its wiki is told before the answer: 503 with Retry-After if it couldn't be (the edit holds, and the wiki hears within seconds). A new default branch's .githost/register.ts is registered as a push of it would be (the engine and the hooks leaf): 422 when it doesn't load.",
     // Most 33 R and 23 W past its request's floor (2026-12-19), and a fifth: an administrator's rare
     // change, none of it growing. 9 W are the repository's row and its audit entries; the rest its
     // event, its act, and the steps it queues.
@@ -128,9 +128,9 @@ const REPO_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/",
     accepts: [principal, COLLAB],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "Delete (admin): 204 at once, its wiki told first (503 with Retry-After if it couldn't be). Restorable for 90 days (POST /restore), then purged; the name stays held meanwhile.",
+      "Delete (admin): 204 at once, its wiki told first (503 with Retry-After if it couldn't be), and the owner's Tenant (1), so no listing or search shows it after. Restorable for 90 days (POST /restore), then purged; the name stays held meanwhile.",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
     rows: { read: 60, written: 40 },
   },

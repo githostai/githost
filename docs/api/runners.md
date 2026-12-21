@@ -742,7 +742,7 @@ browser opens it:
   agent's own token: only a session signs its browser in. A session that isn't running (stopping,
   ended, or its agent revoked or retired) is 409.
 - `GET /signin/session?code=…` answers a page whose form submits itself (a Continue button without
-  script) to `POST /signin/session`, which sets the page cookie (`githost_session`, `HttpOnly`,
+  script) to `POST /signin/session`, which sets the page cookie (`__Host-githost_session`, `HttpOnly`,
   `SameSite=Lax`, `Secure` over https) and goes on to `next`. A code that's used, expired or whose
   session has stopped goes to `/signin?error=agent_code`. Neither answer is cached, sent in a
   Referer, or framed.

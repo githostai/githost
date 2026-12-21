@@ -22,6 +22,7 @@ import type * as Goal from "@githost/auth/goal";
 import type * as Session from "@githost/auth/session";
 import type * as Commits from "@githost/repo/commits";
 import type * as Inbox from "@githost/repo/inbox";
+import type * as Keys from "@githost/repo/keys";
 import type * as Issues from "@githost/repo/issues";
 import type * as Merge from "@githost/repo/merge";
 import type * as MergeQueue from "@githost/repo/merge-queue";
@@ -52,6 +53,7 @@ import type { Principal } from "@githost/lib/claims";
 import { around, aroundView } from "../src/tools/around-kit.ts";
 import { matchRoute } from "../../repo/src/route-guard.ts";
 import { OBJECT_ROUTES, SERVICE_ROUTES } from "../../repo/src/routes.ts";
+import * as ConnectorOpen from "../../auth/src/connector/connector-open.ts";
 import { ACCOUNT_ROUTES } from "../../auth/src/routes.ts";
 
 /** The readable read when every owner answered. */
@@ -254,6 +256,13 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       base: null,
     },
     wiki_pages: { repo: "mona/kiosk" },
+    ask_for_key: {
+      repo: "mona/kiosk",
+      name: "NPM_TOKEN",
+      why: "Publishes the kiosk's package",
+      hosts: ["registry.npmjs.org"],
+      calls: null,
+    },
     archived_refs: { repo: "mona/kiosk", ref: "refs/heads/scratch" },
     remove_archived: {
       repo: "mona/kiosk",
@@ -325,6 +334,22 @@ const COMMENT: Issues.CommentVal = {
   createdAt: Date.UTC(2026, 11, 2),
   updatedAt: null,
 };
+
+/** scout's ask for a key, as the Repo answers it, with who was told. */
+const askedKey = (reached: readonly string[]): Keys.AskAnswer => ({
+  id: 4,
+  agentId: SCOUT,
+  ownerId: 101,
+  name: "NPM_TOKEN",
+  place: {
+    hosts: ["registry.npmjs.org"],
+    headers: [{ header: "authorization", how: "bearer" }],
+    calls: null,
+  },
+  why: "Publishes the kiosk's package",
+  askedAt: Date.UTC(2026, 11, 2),
+  reached,
+});
 
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
@@ -968,6 +993,8 @@ const NO_FAMILY: Issues.Family = {
 };
 
 function repoAnswer(s: Sent): Answer {
+  if (s.path === "/keys/asks" && s.method === "POST")
+    return { status: 201, body: askedKey(["mona"]) };
   // Whether the caller reads the repository, asked when a call ends in an error: they do here.
   if (s.path === "/" && s.method === "GET") return { status: 200, body: {} };
   if (s.path.startsWith("/refs/kept"))
@@ -1530,6 +1557,7 @@ const reviewListed = (
   state: "open",
   title,
   authorId: SCOUT,
+  authorRelation: "none",
   involved: [],
   createdAt: updatedAt,
   updatedAt,
@@ -1855,6 +1883,54 @@ describe("the tool table", () => {
       "repo",
       "tenant",
     ]);
+  });
+
+  it("asks an Account, for a person's connection, only what's open to one", async () => {
+    // An Account refuses a connection anything ConnectorOpen doesn't name, so a tool whose call is
+    // missing there would answer here, whose Account is a fake, and break in somebody's chat.
+    const asked = new Set<string>();
+    const closed: string[] = [];
+    for (const t of [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_ONLY]) {
+      const w = fakeWorld({
+        inbox: answerFor,
+        reads: answerFor,
+        repo: repoAnswer,
+        tenant: tenantAnswer,
+        project: projectAnswer,
+        account: accountAnswer,
+      });
+      const { token } = w.accounts.connector;
+      // One that draws views, so theirs answers too; its call comes after, on a seal mcp holds
+      // already, so the request is charged at the Account.
+      const init = await rpc(w, {
+        token,
+        method: "initialize",
+        modern: false,
+        params: {
+          protocolVersion: "2025-06-18",
+          clientInfo: { name: "x" },
+          capabilities: { "io.modelcontextprotocol/ui": {} },
+        },
+      });
+      const r = await callTool(w, token, t.name, argsFor(t), {
+        modern: false,
+        sessionId: String(init.headers.get("mcp-session-id")),
+      });
+      expect(at(r.body, "error"), t.name).toBeUndefined();
+      for (const c of [...w.repoCalls(), ...w.authCalls()]) {
+        if (c.to !== "account") continue;
+        const [path = ""] = c.path.split("?");
+        const { route } = matchRoute(ACCOUNT_ROUTES, c.method, path);
+        asked.add(route.method + " " + route.path);
+        if (!ConnectorOpen.isOpen(route))
+          closed.push(`${t.name}: ${route.method} ${route.path}`);
+      }
+    }
+    expect(closed).toEqual([]);
+    // And each route that's open is one a tool asks for.
+    expect([...asked].toSorted()).toEqual(
+      [...ConnectorOpen.OPEN_READS, ...ConnectorOpen.OPEN_CHANGES].toSorted(),
+    );
   });
 
   it("gives one answer, in every tool that takes a repository, when there's none to answer about", async () => {
@@ -6604,6 +6680,33 @@ describe("the code tools", () => {
     expect(at(none.body, "result", "isError")).toBe(true);
   });
 
+  it("read_file links a wiki's page to the page, and any other read to the file", async () => {
+    const w = fakeWorld({ reads: answerFor });
+    const pageOf = async (args: Record<string, unknown>): Promise<string> =>
+      String(
+        at(
+          (await callTool(w, w.accounts.person.token, "read_file", args)).body,
+          "result",
+          "structuredContent",
+          "page",
+        ),
+      );
+    const repo = "mona/kiosk.wiki";
+    expect(await pageOf({ repo, path: "guide/Setup-notes.md" })).toMatch(
+      /\/mona\/kiosk\/wiki\/Setup-notes$/,
+    );
+    // An older version, some of its lines, a file that's no page, and a file in a repository.
+    for (const args of [
+      { repo, path: "Home.md", ref: "main" },
+      { repo, path: "Home.md", start_line: 1 },
+      { repo, path: "_Sidebar.md" },
+    ])
+      expect(await pageOf(args)).toContain("/mona/kiosk.wiki/blob?");
+    expect(await pageOf({ repo: "mona/kiosk", path: "Home.md" })).toContain(
+      "/mona/kiosk/blob?",
+    );
+  });
+
   it("reads a whole number from its digits wherever a tool takes one, and nothing else", () => {
     const schema = object(
       {
@@ -8383,5 +8486,60 @@ describe("projects: an owner's and a repository's Projects (listedProjects)", ()
         "before must be the `next` of the page before",
       );
     }
+  });
+});
+
+describe("ask_for_key", () => {
+  const args = {
+    repo: "mona/kiosk",
+    name: "NPM_TOKEN",
+    why: "Publishes the kiosk's package",
+    hosts: ["registry.npmjs.org"],
+    calls: [{ name: "publish", method: "PUT", path: "/kiosk" }],
+  };
+
+  it("asks the repository, as a bearer unless it says otherwise, and says who was told and where it's answered", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const r = await callTool(w, w.accounts.agent.token, "ask_for_key", args);
+    expect(repoWork(w).map((s) => [s.method, s.path, s.body])).toEqual([
+      [
+        "POST",
+        "/keys/asks",
+        {
+          name: args.name,
+          why: args.why,
+          where: {
+            hosts: args.hosts,
+            headers: [{ header: "authorization", how: "bearer" }],
+            calls: args.calls,
+          },
+        },
+      ],
+    ]);
+    const out = at(r.body, "result", "structuredContent");
+    expect(at(out, "reached")).toEqual(["mona"]);
+    expect(at(out, "page")).toContain("/mona/kiosk/settings/keys/asks/4");
+  });
+
+  it("says to ask in words when nobody it answers to may give one", async () => {
+    const w = fakeWorld({
+      repo: (s) =>
+        s.path === "/keys/asks"
+          ? { status: 201, body: askedKey([]) }
+          : repoAnswer(s),
+    });
+    const r = await callTool(w, w.accounts.agent.token, "ask_for_key", args);
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    expect(JSON.stringify(at(r.body, "result", "content"))).toContain(
+      "in words",
+    );
+  });
+
+  it("asks nothing until it says which requests, since any is the widest", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const { calls: _any, ...rest } = args;
+    const r = await callTool(w, w.accounts.agent.token, "ask_for_key", rest);
+    expect(at(r.body, "result", "isError")).toBe(true);
+    expect(repoWork(w)).toEqual([]);
   });
 });

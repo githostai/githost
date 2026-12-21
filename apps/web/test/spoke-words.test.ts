@@ -19,6 +19,7 @@ const spoke = (id: number, login: string, at: number, text: string): Spoke => ({
   madeAt: 0,
   creator: null,
   working: false,
+  waiting: false,
   asleep: false,
   retired: false,
   trouble: null,
@@ -121,8 +122,12 @@ void test("the box says when the agent reads it, by what it's doing", () => {
     "It reads this after the step it's on.",
   );
   assert.equal(
+    whenRead({ ...a, waiting: true }, "mara"),
+    "It's waiting for a place to run in. It reads this once it starts.",
+  );
+  assert.equal(
     whenRead({ ...a, asleep: true }, "mara"),
-    "It's asleep. This wakes it.",
+    "It's done for now. This brings it back.",
   );
   assert.match(
     whenRead(
