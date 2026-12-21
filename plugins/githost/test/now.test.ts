@@ -38,18 +38,18 @@ void test("a turn says why nothing moves: waiting for the model, thinking, and n
   now.asked();
   assert.deepEqual(last(), { turn_since: 1, waiting_since: 2, running: [] });
   // The envelope and other things of Claude Code's own are no answer yet.
-  now.piece("engine");
+  now.piece({ kind: "engine" });
   assert.deepEqual(last(), { turn_since: 1, waiting_since: 2, running: [] });
-  now.piece("thinking");
+  now.piece({ kind: "thinking" });
   assert.deepEqual(last(), { turn_since: 1, thinking_since: 3, running: [] });
   // Said once, not for each piece.
   const sofar = said.length;
-  now.piece("thinking");
+  now.piece({ kind: "thinking" });
   assert.equal(said.length, sofar);
-  now.piece("text");
+  now.piece({ kind: "text" });
   assert.deepEqual(last(), { turn_since: 1, running: [] });
-  now.piece("text");
-  now.piece("stop");
+  now.piece({ kind: "text" });
+  now.piece({ kind: "stop" });
   assert.equal(said.length, sofar + 1);
   now.turn(false);
   assert.deepEqual(last(), { running: [] });
@@ -93,6 +93,62 @@ void test("a long input keeps its short arguments, and says it was cut", () => {
       at: 1,
     },
   ]);
+});
+
+void test("a call being written says which file it's for once the path is whole, and stops at its last letter", () => {
+  const { now, last, said } = kept();
+  const path = 'C:\\a "quoted" {file}.ts';
+  const args = JSON.stringify({
+    file_path: path,
+    content: '} "file_path": "/other" \\',
+  });
+  now.asked();
+  now.piece({ kind: "tool", id: "a", name: "Write", index: 1 });
+  const call = { id: "a", tool: "Write", since: 2 };
+  assert.deepEqual(last(), { writing: call, running: [] });
+  const from = said.length;
+  // Another block's piece isn't this call's.
+  now.piece({ kind: "input", index: 0, json: "}" });
+  for (const json of args) now.piece({ kind: "input", index: 1, json });
+  // Told twice in all, however many pieces came: the file, then that it's written.
+  assert.deepEqual(said.slice(from), [
+    { writing: { ...call, path }, running: [] },
+    { running: [] },
+  ]);
+  // One stopped halfway goes with its answer.
+  now.piece({ kind: "tool", id: "b", name: "Bash", index: 2 });
+  now.piece({ kind: "input", index: 2, json: '{"command":"sl' });
+  now.answered();
+  assert.deepEqual(last(), { running: [] });
+});
+
+void test("a command in the background is there until Claude Code says it ended", () => {
+  const { now, last } = kept();
+  const ids = () => last()?.running.map((c) => c.id);
+  const start = (id: string, task: string) => {
+    now.began({ tool: "Bash", tool_use_id: id, command: "pnpm test" })({
+      result: { backgroundTaskId: task },
+    });
+  };
+  now.turn(true);
+  start("a", "task-a");
+  start("b", "task-b");
+  start("c", "task-c");
+  assert.equal(last()?.running[0]?.background, true);
+  now.turn(false);
+  assert.deepEqual(ids(), ["a", "b", "c"]);
+  now.notified("<task-id>task-a</task-id> has printed nothing for a while");
+  assert.deepEqual(ids(), ["a", "b", "c"]);
+  now.notified("<task-id>task-a</task-id><status>completed</status>");
+  assert.deepEqual(ids(), ["b", "c"]);
+  // One whose end wasn't told, such as one the agent stopped, goes when a turn ends without it.
+  now.inBackground(undefined);
+  assert.deepEqual(ids(), ["b", "c"]);
+  now.inBackground([
+    { id: "task-b", status: "running" },
+    { id: "task-c", status: "killed" },
+  ]);
+  assert.deepEqual(ids(), ["b"]);
 });
 
 void test("the session keeps the file its runner names, never waiting for it, and a command that fails leaves it", async () => {
@@ -156,8 +212,9 @@ void test("the session keeps the file its runner names, never waiting for it, an
   assert.deepEqual(seen, [
     ["turn_since", "waiting_since", "running"],
     ["turn_since", "thinking_since", "running"],
-    ["turn_since", "running"],
+    ["turn_since", "writing", "running"],
   ]);
+  assert.deepEqual(Object.keys(await doing()), ["turn_since", "running"]);
   // A helper's request says nothing of the main conversation.
   for await (const _ of step($, { agentId: "h1" }, async function* () {
     assert.deepEqual(Object.keys(await doing()), ["turn_since", "running"]);
