@@ -238,6 +238,17 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
   {
     aspect: "sessions",
     method: "GET",
+    path: "/sessions/:sessionId/state",
+    accepts: [service(["repo"], "session-state")],
+    subrequests: 0,
+    summary:
+      "A session's state here (running, asleep, stopping, ended), for its agent's Inbox: one it holds asleep is served again once it's running (githost#229). 404 for one this queue doesn't have.",
+    // The session's row.
+    rows: { read: 2, written: 0 },
+  },
+  {
+    aspect: "sessions",
+    method: "GET",
     path: "/sessions/:sessionId/agent",
     accepts: [runner],
     subrequests: 0,

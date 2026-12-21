@@ -1027,6 +1027,7 @@ tr.ch-del {
 }
 .mc-acts {
   display: flex;
+  align-items: center;
   gap: var(--space-inline);
   margin-top: var(--space-parts);
   flex-wrap: wrap;

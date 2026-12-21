@@ -10,6 +10,7 @@ import {
 } from "../src/accounts.ts";
 import { Conflict, Refused, query, reads, type Writer } from "../src/d1.ts";
 import {
+  AGENT_IDS,
   accountByLogin,
   accountsByIds,
   agentsByIdsQuery,
@@ -409,6 +410,27 @@ void describe("deleted repositories (the restore window)", () => {
     const again = await claimRepo(w, { ownerId: octo, name: "cat" });
     assert.ok("id" in again);
     assert.ok(again.id > id, "ids are never reused");
+  });
+
+  void it("names whoever deleted a repository, a person or an agent", async () => {
+    const { d1, w, octo } = await fresh();
+    d1.db
+      .prepare(
+        "INSERT INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'scout', 'scout')",
+      )
+      .run(AGENT_IDS + 3, octo);
+    const mine = await ready(w, octo, "mine");
+    const its = await ready(w, octo, "its");
+    await markDeleted(w, mine, 5, octo);
+    await markDeleted(w, its, 7, AGENT_IDS + 3);
+    const page = await deletedRepos(w.reads, octo, undefined, 10);
+    assert.deepEqual(
+      page.items.map((r) => [r.name, r.deletedByLogin]),
+      [
+        ["its", "octo/scout"],
+        ["mine", "octo"],
+      ],
+    );
   });
 
   void it("pages the deleted list newest first by (at, id), on its own index", async () => {

@@ -14,6 +14,7 @@ import type * as Reach from "../tenant/reach/reach.ts";
 import type * as Timeline from "../tenant/timeline/timeline.ts";
 import type * as Inbox from "./inbox.ts";
 import type * as Handed from "./slots/handed.ts";
+import type * as WakeSql from "./wake/wake-sql.ts";
 
 /** A browser's PushSubscription as a device keeps it (its keys flat). */
 interface PushAddress {
@@ -123,6 +124,12 @@ interface InboxRepoPort {
  * What the Inbox reaches outside its storage. The Worker wires the real ones; tests give fakes. Kept
  * past a unit of work, so it holds no Reads: a method that reads the directory takes the unit's.
  */
+/** A runner's queue, asked whether a session the Inbox holds asleep runs again (githost#229). */
+interface RunnerPort {
+  /** The session's state on `runner`'s queue (`running`, `asleep`, …), or undefined where it has none. 1 call. */
+  sessionState(runner: string, session: string): Promise<string | undefined>;
+}
+
 interface InboxPorts {
   /** The clock every time the Domain writes comes from. */
   readonly now: () => number;
@@ -133,6 +140,7 @@ interface InboxPorts {
   readonly held: HeldPort;
   readonly asker: AskerPort;
   readonly repo: InboxRepoPort;
+  readonly runner: RunnerPort;
 }
 
 /**
@@ -168,6 +176,11 @@ interface InboxKept {
    * once looked up: a session's later takes and acknowledgments read no row for it.
    */
   ended?: Map<string, boolean> | undefined;
+  /**
+   * The session githost last called asleep (wake-sql.ts asleep_session), in memory once read: null for
+   * none, undefined before it's read.
+   */
+  asleepSession?: WakeSql.AsleepSession | null | undefined;
   /** What a session was handed and hasn't acknowledged, in memory (slots/handed.ts). */
   handed?: readonly Handed.Line[] | undefined;
   /** Reassigned on every init, so a test's fakes reach a cached context. */
@@ -195,6 +208,7 @@ export type {
   HeirPort,
   HeldPort,
   InboxRepoPort,
+  RunnerPort,
   InboxContext as Context,
   InboxKept as Kept,
   InboxContextAccess as ContextAccess,

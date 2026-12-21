@@ -12,6 +12,19 @@ export interface MachineEntry {
   readonly branch?: string | undefined;
 }
 
+/**
+ * What a codespace of one's own was opened on, read from its repository while its machine starts, so its files
+ * show before the machine can (islands/workspace/Starting.tsx).
+ */
+export interface StandIn {
+  /** Its repository, `owner/name`. */
+  readonly repo: string;
+  /** The branch its clone was on when githost last looked, else the one it was made on. */
+  readonly ref: string;
+  /** Whether its clone may hold work that isn't on that branch: not committed, not pushed, or never looked at. */
+  readonly unpushed: boolean;
+}
+
 /** A folder's listing: its entries, and whether it was cut short. */
 export interface MachineListing {
   readonly entries: readonly MachineEntry[];
