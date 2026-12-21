@@ -9426,8 +9426,8 @@ describe("the audit log, read (GET /audit)", () => {
     await runInDurableObject(
       env.TenantDomain.getByName(mine),
       async (instance: TenantDomain, state: DurableObjectState) => {
-        // The day's walk of the names, due now.
-        AuditNames.heard(state.storage.sql, Date.now() - AuditNames.CHECK_MS);
+        // The day's walk of the names, due now: begun a day ago.
+        AuditNames.begin(state.storage.sql, Date.now() - 24 * 3600_000);
         for (let i = 0; i < 5; i++) await instance.alarm();
         expect(
           AuditSql.nameAt(state.storage.sql, "sign-in", "one", Date.now()),
