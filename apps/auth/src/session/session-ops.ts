@@ -7344,7 +7344,7 @@ interface Woken {
  * where else that starter may start it, and leaves the old session stopping (leaveLost). Undefined where
  * it stays: the computer is back, nowhere else is allowed, or the starter may no longer start it; the
  * wake then goes to its computer as any other. Calls: the starter's login (1), their standing (1, and 1
- * for an agent's grant), and the start's own.
+ * for an agent's grant), the start's own, and its person told (1).
  */
 async function startElsewhere(
   access: Account.ContextAccess,
@@ -7397,6 +7397,22 @@ async function startElsewhere(
           woken.also,
         );
       });
+    // Whoever answers for it heard it stopped with its computer, to start again when that's back: now it
+    // has moved, and they hear where, and why (githost#237).
+    const gone = LOST_WHY.exec(live.wakeRefused ?? "")?.[1];
+    if (gone !== undefined && context.entity.type === "Bot")
+      await tellAbout(
+        access,
+        context.entity,
+        personOf(context, context.entity),
+        movedWords(
+          context.entity.login,
+          gone,
+          Machine.onMachine(started.runner),
+        ),
+        "lost-moved",
+        now,
+      );
     return { wake: false, why: "started" };
   } catch (error) {
     if (
@@ -7414,6 +7430,14 @@ async function startElsewhere(
     );
     return undefined;
   }
+}
+
+/** What its person reads once an agent on computer `gone` starts again elsewhere: on githost, or another computer. */
+function movedWords(login: string, gone: string, githost: boolean): string {
+  return (
+    `${login} runs on ${githost ? "githost" : "another of your computers"} now, since ${gone} went offline, ` +
+    `in a new conversation. What it hadn't pushed is saved when ${gone} is back with githost-runner running.`
+  );
 }
 
 /** The canceled session that `asked` starts the agent again from; or why it doesn't, for the logs. */
