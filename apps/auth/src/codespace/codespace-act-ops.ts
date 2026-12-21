@@ -81,6 +81,7 @@ async function start(
     each(access, names, (c) => {
       if (c.accessEndedAt !== null) return "access-ended";
       askUp(context.sql, c, {}, now);
+      return undefined;
     }),
   );
 }
