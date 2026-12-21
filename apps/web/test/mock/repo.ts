@@ -4615,6 +4615,17 @@ const TENANTS: Record<
             refs: null,
             paths: null,
           },
+          // Brought by its person, who writes here and doesn't administer it (githost#648).
+          {
+            accountId: LEDGER,
+            role: "write",
+            sources: [{ kind: "direct", role: "write" }],
+            maker: 101,
+            person: 101,
+            broughtBy: 101,
+            refs: null,
+            paths: null,
+          },
         ]
           .map((p) => ({ limitedBy: null, ...p }))
           .filter(
@@ -4686,6 +4697,16 @@ const TENANTS: Record<
             type: "outside-grant",
             message:
               "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again",
+          },
+          422,
+        );
+      // Asked for triage, the agent is another owner's with nothing here yet: it's to be invited.
+      if (method === "PUT" && Reflect.get(Object(body), "role") === "triage")
+        return json(
+          {
+            type: "invite-them",
+            message:
+              "Another owner's agent gains access by its owner accepting an invitation: invite it",
           },
           422,
         );

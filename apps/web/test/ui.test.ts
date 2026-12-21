@@ -1583,7 +1583,7 @@ void describe("server rendering", () => {
     assert.match(page, /Reading\./);
     assert.match(
       page,
-      />fold-diacritics-in-lookups<\/a>(?:(?!<\/li>)[\s\S])*>not available<(?:(?!<\/li>)[\s\S])*You can(?:'|&#39;)t read its statuses or what it spends/,
+      />fold-diacritics-in-lookups<\/a>(?:(?!<\/li>)[\s\S])*>not available<(?:(?!<\/li>)[\s\S])*You can(?:'|&#39;)t read what it last said/,
     );
     assert.match(page, /<h1[^>]*>Who started whom</);
     // Depth first, each under the one that started it: helper and ledger-bot in a list inside
@@ -7231,6 +7231,86 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(elsewhere, /Couldn't save\./);
     assert.match(elsewhere, /value="maintain" checked/);
+    // An organization's owner can't set their member's agent's grant: they're told who can.
+    assert.match(
+      elsewhere,
+      /acceptance can add acceptance\/atlas to them; then save this\./,
+    );
+    assert.doesNotMatch(elsewhere, /value="change-widen"/);
+    const mine = await (
+      await post({
+        action: "add",
+        login: "ada/builder-1",
+        permission: "maintain",
+        patterns: "",
+        paths: "",
+      })
+    ).text();
+    assert.match(
+      mine,
+      /Add acceptance\/atlas to them, and it gets what you chose here\.[\s\S]*?name="action" value="add-widen"[^>]*>Add acceptance\/atlas and save</,
+    );
+    // Its own person may, and the refusal offers both in one act: the repository added to its grant,
+    // then the role (push here: the mock refuses maintain whatever the grant says).
+    const widened = await post({
+      action: "change-widen",
+      login: "acceptance/scout",
+      permission: "push",
+      patterns: "",
+      paths: "",
+    });
+    assert.equal(widened.status, 303);
+    assert.match(
+      decodeURIComponent(
+        (widened.headers.get("location") ?? "").replaceAll("+", " "),
+      ),
+      /done=acceptance\/scout can now work in acceptance\/atlas, as Write\./,
+    );
+    // Another owner's agent with nothing here yet is invited, and its person accepts for it.
+    const invitedAgent = await post({
+      action: "add",
+      login: "ada/builder-1",
+      permission: "triage",
+      patterns: "",
+      paths: "",
+    });
+    assert.equal(invitedAgent.status, 303);
+    assert.match(
+      decodeURIComponent(
+        (invitedAgent.headers.get("location") ?? "").replaceAll("+", " "),
+      ),
+      /done=ada\/builder-1 is invited as Triage\. It can reach the repository once ada accepts for it\./,
+    );
+    // Somebody else's agent: auth refuses its grant, and nothing is given.
+    const notTheirs = await (
+      await post({
+        action: "add-widen",
+        login: "ada/builder-1",
+        permission: "push",
+        patterns: "",
+        paths: "",
+      })
+    ).text();
+    assert.match(
+      notTheirs,
+      /Couldn(?:'|&#39;)t save\.[\s\S]*Only whoever may set its grant can/,
+    );
+    // One its person brought, writing here: who, and that it's held to them; changing it makes it an
+    // administrator's, and removing it holds.
+    assert.match(
+      page,
+      /ada\/ledger-bot<\/a>[\s\S]*?Brought here by <a[^>]*>ada<\/a>, who can write here\. It(?:'|&#39;)s held to what they may do here, and counts as them in reviews\./,
+    );
+    assert.match(
+      await get("/acceptance/atlas/settings/access?edit=ada%2Fledger-bot"),
+      /ada brought it here\. Once you save a role, it(?:'|&#39;)s an administrator(?:'|&#39;)s to change/,
+    );
+    assert.match(
+      await get(
+        "/acceptance/atlas/settings/access?confirm=remove&login=ada%2Fledger-bot",
+      ),
+      /It stays off: ada can(?:'|&#39;)t bring it back, and only an administrator can give it a role here again\./,
+    );
     // Another is shut out, to let back in.
     assert.match(page, /aria-label="Remove acceptance\/lookout's access"/);
     // The visible words lead the name (WCAG 2.5.3); whose is said to screen readers after them.

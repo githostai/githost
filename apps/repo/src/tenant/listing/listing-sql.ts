@@ -17,6 +17,7 @@ import listingSpend0002 from "../../../migrations/listing-spend/0002-live.sql";
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
 import listingResting0001 from "../../../migrations/listing-resting/0001-since.sql";
 import listingRunCause0001 from "../../../migrations/listing-run-cause/0001-cause.sql";
+import listingRunCause0002 from "../../../migrations/listing-run-cause/0002-fill.sql";
 import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import { isAgentSize } from "@githost/lib/agent-size";
@@ -65,6 +66,13 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "cause",
     sql: listingRunCause0001,
+  },
+  // The run that ended, for an agent with none live already: from its session moments (timeline).
+  {
+    aspect: "listing-run-cause",
+    version: 2,
+    name: "fill",
+    sql: listingRunCause0002,
   },
   // Whom its live session asks, since when, and on what: columns of agent_listing, an aspect of its own.
   {
