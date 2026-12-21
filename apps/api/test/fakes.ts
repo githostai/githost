@@ -1168,6 +1168,18 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
       status: 200,
       body: { caps: rateCaps(field(s.body, "caps")), state: rateState(null) },
     };
+  // An organization deleted, or restored: who may is auth's, tested there.
+  if ((s.method === "PUT" || s.method === "DELETE") && s.path === "/deletion")
+    return {
+      status: 200,
+      body: {
+        deletion:
+          s.method === "PUT"
+            ? { at: 1, byId: 102, byLogin: "hubot", until: 2 }
+            : null,
+        mayRestore: s.method === "PUT",
+      },
+    };
   if (s.method === "GET" && s.path === "/caps")
     return { status: 200, body: capsView({}) };
   if (s.method === "PUT" && s.path === "/caps") {
@@ -3035,6 +3047,7 @@ async function fakeTenant(
     return {
       status: 200,
       body: {
+        deleted: [],
         sources: [
           { sourceId: 1, sig: null, epoch: 0, role: "member" },
           { sourceId: 3, sig: null, epoch: 0, role: null },
@@ -5083,6 +5096,8 @@ function accountRow(
     retired_at: null,
     login_v: 0,
     former_ids: null,
+    deleted_at: null,
+    restorable_until: null,
   };
 }
 
@@ -5101,6 +5116,7 @@ function agentRow(
     created_at: 1,
     placeholder: 0,
     former_ids: null,
+    owner_deleted_at: null,
   };
 }
 
@@ -5246,7 +5262,11 @@ function directoryRows(
   )
     return FAKE_PROJECT_ROWS.filter((p) => params.includes(p.id));
   // Every Project on the instance, for its backup (instanceProjects).
-  if (sql.includes("WHERE p.id > ? ORDER BY p.id LIMIT ?"))
+  if (
+    sql.includes(
+      "WHERE p.id > ? AND a.deleted_at IS NULL ORDER BY p.id LIMIT ?",
+    )
+  )
     return FAKE_PROJECT_ROWS.filter((p) => p.id > Number(params[0])).map(
       (p) => ({ id: p.id, owner: p.login, number: p.number }),
     );
@@ -5256,7 +5276,11 @@ function directoryRows(
   }
   // The accounts export (exportAccounts): accounts and live owned agents ("owner/name") by login
   // after the first param, up to the second. Before the agents' lookup by id, which it also matches.
-  if (sql.includes("FROM accounts WHERE login_lc > ?1 AND (id != 1 OR")) {
+  if (
+    sql.includes(
+      "FROM accounts WHERE login_lc > ?1 AND deleted_at IS NULL AND (id != 1 OR",
+    )
+  ) {
     const [after, n] = params;
     const agents = DIRECTORY.agents.map((g) => {
       const owner = DIRECTORY.accounts.find((a) => a.id === g.owner_id);
@@ -5306,6 +5330,19 @@ function directoryRows(
         deleted_at: r.deleted_at ?? null,
       }));
   }
+  // A deleted organization by its login: one, `gone`, which the other lookups don't name.
+  if (sql.includes("type = 'Organization' AND deleted_at IS NOT NULL"))
+    return params[0] === "gone"
+      ? [
+          {
+            id: 501,
+            login: "acceptance",
+            deleted_at: 1,
+            deleted_by: 102,
+            restorable_until: 2,
+          },
+        ]
+      : [];
   // Organizations with no owner who can act (org-owners.ts): one, while another hasn't told its owners.
   if (sql.includes("EXISTS (SELECT 1 FROM org_owners x"))
     return [{ id: 501, login: "acceptance" }];
