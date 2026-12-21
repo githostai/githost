@@ -17,7 +17,6 @@ import migration0001 from "../../migrations/model-choice/0001-tables.sql";
 import session0013 from "../../migrations/session/0013-tables.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
-import woken0001 from "../../migrations/session-woken/0001-also.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
@@ -49,8 +48,6 @@ const sessionMigrations: readonly Migration[] = [
   { aspect: "session-open", version: 2, name: "by-ends", sql: open0002 },
   // Likewise a column of Session.
   { aspect: "session-link", version: 1, name: "link", sql: link0001 },
-  // What else woke it: likewise a column of Session.
-  { aspect: "session-woken", version: 1, name: "also", sql: woken0001 },
   // How long a stopping one has, when it isn't its runner's hour: likewise a column of Session.
   { aspect: "session-stops", version: 1, name: "stops-by", sql: stops0001 },
 ];
