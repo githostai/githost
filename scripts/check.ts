@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 // Check what a change touches, and no more: what a landing and a pull request run. A couple of minutes.
 //
-//   node scripts/check.ts [--list] [--no-tests | --types]      against $GATE_BASE, else origin/main
+//   node scripts/check.ts [--here] [--list] [--no-tests | --types]      against $GATE_BASE, else origin/main
+//
+// The program that builds githost has dozens of agents on one computer, so where it keeps an away.ts beside its
+// cargo home, this runs on GitHub's machines. GitHub's copy is public and what's pushed there can't be taken back:
+// --here checks on this machine, for a fix nobody may read before it's live. CI, and anyone without that file, check here.
 //
 // The source scans, the format of its files, lint over the whole tree, the types of the packages it touches and of those that import what it changed,
 // and the tests that bear on it (scripts/bearing.ts). A change to styles, words or docs runs only the docs' own suites. Three kinds
@@ -19,7 +23,7 @@
 // --list says what would run. --no-tests runs no test at all, guards included: whoever asks chose their own, and
 // main's run has the rest. For a migration it says which guards to run by hand. --types checks the types and
 // nothing else: what a merge of main into a checked change can break.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bearing, importersOf, pagesReached } from "./bearing.ts";
@@ -28,11 +32,51 @@ import { changedFiles } from "./changed.ts";
 const root = join(import.meta.dirname, "..");
 const args = process.argv.slice(2);
 const unknown = args.filter(
-  (a) => !["--list", "--no-tests", "--types"].includes(a),
+  (a) => !["--list", "--no-tests", "--types", "--here"].includes(a),
 );
 if (unknown.length > 0) {
   console.error(`check: no such option: ${unknown.join(" ")}`);
   process.exit(2);
+}
+const cargoHome = process.env.CARGO_HOME ?? "";
+const away = join(cargoHome, "..", "away.ts");
+// The types alone stay here: a landing looks at them again each time main moves, and a machine there takes minutes to start.
+if (
+  !["--here", "--list", "--types"].some((f) => args.includes(f)) &&
+  (process.env.CI ?? "") === "" &&
+  cargoHome !== "" &&
+  existsSync(away)
+) {
+  const uncommitted = execFileSync("git", ["status", "--porcelain"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  if (uncommitted !== "") {
+    console.error(
+      "check: this runs on GitHub, which sees only what's committed, and this tree has changes that aren't. Commit them, or check on this machine with --here.",
+    );
+    process.exit(2);
+  }
+  console.log(
+    "check: on GitHub's machines, where anyone can read it. --here checks on this one.",
+  );
+  const there = `node scripts/check.ts${args.includes("--no-tests") ? " --no-tests" : ""}`;
+  const run = spawn(process.execPath, [away, "--", there], {
+    cwd: root,
+    stdio: "inherit",
+  });
+  // Stopped here, it's stopped there: away.ts cancels its run and deletes its branch.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+    process.on(signal, () => run.kill(signal));
+  process.exit(
+    await new Promise<number>((done) => {
+      run.on("error", (e) => {
+        console.error(`check: ${e.message}`);
+        done(1);
+      });
+      run.on("close", (code) => done(code ?? 1));
+    }),
+  );
 }
 const base = process.env.GATE_BASE ?? "origin/main";
 const changed = changedFiles(root, base);
