@@ -4,7 +4,7 @@
 // pressed: joining draws its whole screen. islands/TerminalView.tsx is the terminal itself.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ICONS, type IconName } from "../components/icons";
-import { machineUrl, type Whose } from "../lib/machine-view";
+import { machineUrl, placeOf, type Whose } from "../lib/machine-view";
 import TerminalView, { type TerminalHere } from "./TerminalView.tsx";
 
 interface Props {
@@ -97,7 +97,7 @@ export default function MachineShell({
     <section
       ref={box}
       className={`mc-term${full ? " full" : ""}`}
-      aria-label={`Terminals on ${short}'s machine`}
+      aria-label={`Terminals on ${placeOf(whose, short)}`}
       aria-describedby="mc-term-as"
     >
       <div className="mc-term-h">
@@ -121,16 +121,19 @@ export default function MachineShell({
               )}
             </button>
           )}
-          <button
-            type="button"
-            aria-pressed={!onRun && inSession}
-            onClick={() => {
-              if (onRun && inSession) setOnRun(false);
-              else if (!inSession) open(session?.id ?? "agent", false);
-            }}
-          >
-            {short}'s session
-          </button>
+          {/* An agent's own session is a terminal only on its machine: a person's codespace has none. */}
+          {whose.agent !== undefined && (
+            <button
+              type="button"
+              aria-pressed={!onRun && inSession}
+              onClick={() => {
+                if (onRun && inSession) setOnRun(false);
+                else if (!inSession) open(session?.id ?? "agent", false);
+              }}
+            >
+              {short}'s session
+            </button>
+          )}
           {own.map((t, i) => (
             <button
               key={t.id}
@@ -185,7 +188,9 @@ export default function MachineShell({
       >
         {inSession
           ? `This is ${short} at work. What you type is its next turn, and closing this leaves it running.`
-          : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}
+          : whose.agent === undefined
+            ? "Commands here run in your codespace. They go on when you close this page."
+            : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}
       </p>
       {end === "asking" && (
         <div className="mc-said" role="group" aria-label="End this terminal">
@@ -214,7 +219,7 @@ export default function MachineShell({
         key={asked.n}
         url={machineUrl(whose, "shell")}
         join={asked.join}
-        place={`${short}'s machine`}
+        place={placeOf(whose, short)}
         shown={shown && !(onRun && run !== undefined)}
         take={asked.take}
         end={end === "yes"}

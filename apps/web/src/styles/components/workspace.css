@@ -305,6 +305,12 @@
   color: var(--fg-muted);
   font-variant-numeric: tabular-nums;
 }
+.ws-ch-note {
+  margin: 0;
+  padding: var(--space-pair);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
 .ws-ch-commits li {
   padding: var(--space-pair);
   overflow-wrap: anywhere;
