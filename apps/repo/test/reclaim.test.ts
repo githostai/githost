@@ -866,6 +866,7 @@ describe("reclaim", () => {
     const scan = started[0];
     if (scan?.job.kind !== "scan") throw new Error("no scan started");
     const reach = scan.job.reach;
+    const reachSha256 = "a".repeat(64);
     const live = (key: string, unreachable: number, duplicates: number) => ({
       key,
       bytes: 1000,
@@ -903,7 +904,13 @@ describe("reclaim", () => {
     await reportAndSwap(9273, scan, {
       ok: true,
       kind: "scan",
-      value: { packs: [live(p0, 400, 0)], reachable: 25, missing: 0, reach },
+      value: {
+        packs: [live(p0, 400, 0)],
+        reachable: 25,
+        missing: 0,
+        reach,
+        reachSha256,
+      },
     });
     await list([
       { key: landed, duplicates: 0 },
@@ -915,7 +922,8 @@ describe("reclaim", () => {
     const req = started[0];
     if (req?.job.kind !== "repack") throw new Error("no merge started");
     expect(req.job.merge).toEqual([landed, again]);
-    expect(req.job.readable).toEqual({ reach, fresh: [] });
+    // With the set's hash, so the engine judges nothing by a set that isn't the scan's.
+    expect(req.job.readable).toEqual({ reach, reachSha256, fresh: [] });
     const merged = req.job.key;
     await reportAndSwap(9273, req, {
       ok: true,
@@ -925,6 +933,7 @@ describe("reclaim", () => {
     await inRepo(9273, (c) => {
       expect(PacksSql.selectReadable(c.sql)).toEqual({
         reach,
+        reachSha256,
         fresh: [merged],
       });
       // It holds what another pack does, so no clone streams the two together.

@@ -28,6 +28,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bearing, importersOf, pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
+import { rewordedProblem } from "./listed-queries.ts";
 
 const root = join(import.meta.dirname, "..");
 const args = process.argv.slice(2);
@@ -56,6 +57,13 @@ if (
       "check: this runs on GitHub, which sees only what's committed, and this tree has changes that aren't. Commit them, or check on this machine with --here.",
     );
     process.exit(2);
+  }
+  // Compared here, since a machine there has this commit alone.
+  const from = process.env.GATE_BASE ?? "origin/main";
+  const reworded = rewordedProblem(root, from, changedFiles(root, from) ?? []);
+  if (reworded !== undefined) {
+    console.error(reworded);
+    process.exit(1);
   }
   console.log(
     "check: on GitHub's machines, where anyone can read it. --here checks on this one.",
