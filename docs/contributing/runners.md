@@ -146,6 +146,13 @@ githostd reports when something changes, with a keepalive every few minutes. The
 
 A transcript goes up when a turn ends, and during a turn only while someone has the session's page open. It goes in pieces that end where a line does, so that a key it prints reaches githost's scan whole.
 
+What's sent of Claude Code's file is the conversation, as the session's page shows it (`said.rs`). Each line is built
+from the fields named there, so whatever else the file holds stays on the machine, and so does a type or field a later
+Claude Code adds, until it's named. Keys, email addresses and the person's home folder are masked in it. githost's plugin
+sends the same from a person's own Claude Code window, and `said-cases.json` holds the two to the same answers: change
+one, and change the other with it. `transcript_offset` counts what was sent, and `transcript_base` is where in the file
+that ends.
+
 What an agent hasn't pushed goes up too (`unpushed.rs`): the names of the files and how many lines, when they aren't what
 githost has. githostd looks as a turn ends, every ten minutes in a long one, as a session falls asleep and as it's ended.
 So a page can say what's only on a computer that's off, as of the last look. A session whose transcript isn't kept sends none.

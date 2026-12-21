@@ -34,6 +34,7 @@ pub mod plugin;
 #[cfg(unix)]
 pub mod ports;
 pub mod runner;
+pub mod said;
 #[cfg(unix)]
 pub mod screen;
 pub mod secrets;

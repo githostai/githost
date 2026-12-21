@@ -610,7 +610,9 @@ async function main(): Promise<void> {
       must(a.status < 500, `GET ${at} → ${a.status}: ${a.text.slice(0, 300)}`);
       text += a.text;
       const next = /<([^>]+)>; rel="next"/.exec(a.headers.get("link") ?? "");
-      if (next?.[1] === undefined) return { ...a, text };
+      // What the stand-in did is JSON inside a message.
+      if (next?.[1] === undefined)
+        return { ...a, text: text.replaceAll('\\"', '"') };
       const to = new URL(next[1], BASE);
       at = to.pathname + to.search;
     }
