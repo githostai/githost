@@ -8,6 +8,7 @@
 // a page is the live rows up to the moment with each changed one's saved copy in its place. Writes
 // never wait for an export. A table without rowids keeps its moment by key instead (export-sql.ts).
 // The rows each held at the moment, and whom they name, are counted after the start, a step at a time.
+import { PAGE_ROWS, PEOPLE_PAGE, PREPARE_ROWS } from "./export-table.ts";
 import {
   requireService,
   type Accept,
@@ -44,20 +45,11 @@ const isBackup = (opened: OpenedClaims | undefined): boolean =>
 const EXPORT_FORMAT = 2;
 /** Most bytes of rows one page carries. */
 const PAGE_BYTES = 4 << 20;
-/** Most rows one page reads, whatever their size. */
-const PAGE_ROWS = 5000;
-/**
- * About the most rows one step of an export's preparation reads, and the most people it adds
- * (ExportSql.prepareStep): the start takes one step, and export/prepare one each.
- */
-const PREPARE_ROWS = PAGE_ROWS;
 /**
  * The most rows counted in a table a repository admin's export leaves out (`unlisted`): one that
  * holds more says UNLISTED_COUNTED + 1. Its rows aren't read, so the start costs the same however many.
  */
 const UNLISTED_COUNTED = 1000;
-/** Most people one page of `people` names: their logins are one directory query. */
-const PEOPLE_PAGE = 500;
 /** Most objects one listing names (R2's list limit). */
 const OBJECTS_PAGE = 1000;
 /**

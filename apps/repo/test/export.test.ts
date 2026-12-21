@@ -19,7 +19,6 @@ import * as ExportSql from "../src/export/export-sql.ts";
 import { EXPORTED, NOT_EXPORTED } from "../src/export/export-tables.ts";
 import {
   HOLD_MS,
-  PREPARE_ROWS,
   type Manifest,
   type Preparing,
 } from "../src/export/export.ts";
@@ -32,7 +31,7 @@ import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 import { writePacksByHand } from "./fixtures/packs.ts";
 import { declared, ownRowsOf, type RowsUsed } from "./rows-of.ts";
-import { EXPORT_OBJECT_ROUTES } from "../src/export/export-table.ts";
+import { EXPORT_OBJECT_ROUTES, STEP_ROWS } from "../src/export/export-table.ts";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -1492,7 +1491,7 @@ describe("what an export costs", () => {
     // And what grows with the repository is one step's worth, never its rows.
     const [small, , large] = starts;
     expect((large?.read ?? 0) - (small?.read ?? 0)).toBeLessThan(
-      4 * PREPARE_ROWS,
+      STEP_ROWS.read,
     );
   });
 

@@ -8,15 +8,33 @@
 // reads PAGE_ROWS at most; an end drops the triggers and tables the start made, whose reads are the
 // schema's, as export/expire's are (export-actor.ts).
 import { service, type Route } from "@githost/lib/route-table";
-import { PAGE_ROWS, PEOPLE_PAGE, PREPARE_ROWS } from "./export.ts";
+
+/** Most rows one page reads, whatever their size. */
+const PAGE_ROWS = 5000;
+/**
+ * About the most rows one step of an export's preparation reads, and the most people it adds
+ * (ExportSql.prepareStep): the start takes one step, and export/prepare one each.
+ */
+const PREPARE_ROWS = PAGE_ROWS;
+/** Most people one page of `people` names: their logins are one directory query. */
+const PEOPLE_PAGE = 500;
 
 const API = [service(["api"], "export"), service(["api"], "admin")];
 
 /**
- * What dropping a snapshot costs (DELETE, or a start replacing one): the schema's reads for each
- * trigger and table dropped, as export/expire declares, and a write for each pin and person.
+ * What dropping a snapshot costs (DELETE, a start replacing one, export/expire): SQLite reads the
+ * whole schema for each trigger and table dropped, some hundreds of them, whatever the repository
+ * holds; and a write for each pin and person. 230,843 read with #662's keyed tables, which keep two
+ * tables and five triggers each where a copy was one table (export.test.ts, 1,000 pins).
  */
-const DROP_ROWS = { read: 200_000, written: 5_000 };
+const DROP_ROWS = { read: 300_000, written: 5_000 };
+
+/**
+ * What one step of counting reads (ExportSql.prepareStep): about 6 for each row it counts, measured
+ * 30,005 for a step of 5,000 (export.test.ts): the row, its seeks into the saved rows and the key log,
+ * the merge of the two sides in key order, and the people it adds.
+ */
+const STEP_ROWS = { read: 8 * PREPARE_ROWS, written: PREPARE_ROWS + 10 };
 
 const EXPORT_OBJECT_ROUTES: readonly Route[] = [
   {
@@ -31,8 +49,8 @@ const EXPORT_OBJECT_ROUTES: readonly Route[] = [
     // tables (some hundreds of them), and one step of preparation: about PREPARE_ROWS rows, with a
     // seek or two for each into the saved rows and the key log, and as many people at most.
     rows: {
-      read: DROP_ROWS.read + 4 * PREPARE_ROWS,
-      written: DROP_ROWS.written + PREPARE_ROWS + 2_000,
+      read: DROP_ROWS.read + STEP_ROWS.read,
+      written: DROP_ROWS.written + STEP_ROWS.written + 2_000,
     },
   },
   {
@@ -64,10 +82,17 @@ const EXPORT_OBJECT_ROUTES: readonly Route[] = [
     summary:
       "`?after=` a page's `next`: a page of the table as it was at the moment (PAGE_ROWS, 4 MiB at most), its `next` a row number or, in a table without rowids, its key as JSON. 409 while the export is preparing.",
     // Each side of the moment reads PAGE_ROWS at most, past the rows changed since, each with a seek
-    // into the saved rows (and the key log); `people`'s page reads PEOPLE_PAGE; the people a page's
-    // JSON names are looked up once each.
-    rows: { read: 4 * PAGE_ROWS + PEOPLE_PAGE, written: 2 },
+    // into the saved rows (and the key log), as a step of counting does (STEP_ROWS); `people`'s page
+    // reads PEOPLE_PAGE; the people a page's JSON names are looked up once each.
+    rows: { read: 8 * PAGE_ROWS + PEOPLE_PAGE, written: 2 },
   },
 ];
 
-export { EXPORT_OBJECT_ROUTES };
+export {
+  DROP_ROWS,
+  EXPORT_OBJECT_ROUTES,
+  PAGE_ROWS,
+  PEOPLE_PAGE,
+  PREPARE_ROWS,
+  STEP_ROWS,
+};
