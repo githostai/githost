@@ -39,6 +39,8 @@ export interface LedAgent extends AgentSaid {
   readonly saidAt: number;
   /** Null where it has none, or the viewer may not read it. */
   readonly goal: LedGoal | null;
+  /** Since when it has said it can't go on without the viewer's answer (`send`'s asks); null where it hasn't. */
+  readonly asksYou: number | null;
   /** It isn't working, and why: shown in place of its last words, which aren't current. */
   readonly stopped: {
     readonly why: string;
@@ -72,6 +74,7 @@ function stoppedOf(
 export function ledOf(
   pages: readonly Listing.Led[],
   viewer: string | null,
+  viewerId: number | null = null,
 ): {
   readonly agents: readonly LedAgent[];
   readonly more: boolean;
@@ -88,11 +91,18 @@ export function ledOf(
             : { text: st.text, at: st.at, issue: st.issue },
         saidAt: a.saidAt,
         goal: goalOf(a),
+        asksYou:
+          viewerId !== null && a.asks?.account === viewerId ? a.asks.at : null,
         stopped: stoppedOf(a, viewer),
       };
     })
+    // Those waiting for the viewer's answer first, the longest waiting first: that's what needs them.
     .sort((a, b) =>
-      a.saidAt === b.saidAt ? b.agentId - a.agentId : b.saidAt - a.saidAt,
+      a.asksYou !== null || b.asksYou !== null
+        ? (a.asksYou ?? Infinity) - (b.asksYou ?? Infinity)
+        : a.saidAt === b.saidAt
+          ? b.agentId - a.agentId
+          : b.saidAt - a.saidAt,
     );
   return {
     agents: all.slice(0, LED_SHOWN),

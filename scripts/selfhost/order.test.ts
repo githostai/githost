@@ -1,27 +1,40 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Role, WorkerSpec } from "../../config/workers.ts";
-import { WORKERS } from "../../config/workers.ts";
+import { DEPLOYED } from "../../config/workers.ts";
 import { afterFirst, against, deployOrder, first } from "./order.ts";
 
 /** A real Worker's spec with its bindings replaced. */
 function spec(role: Role, binds: WorkerSpec["binds"]): WorkerSpec {
-  const w = WORKERS.find((x) => x.role === role);
+  const w = DEPLOYED.find((x) => x.role === role);
   if (w === undefined) throw new Error(`no Worker ${role}`);
   return { ...w, binds };
 }
 
+void it("leaves out the Worker for people's apps, which an instance without a domain for them has no use for", () => {
+  assert.deepEqual(deployOrder().toSorted(), [
+    "api",
+    "auth",
+    "engine",
+    "git",
+    "hooks",
+    "mcp",
+    "repo",
+    "web",
+  ]);
+});
+
 void describe("deployOrder", () => {
   void it("puts each Worker after what it binds, but by engine → api", () => {
     const order = deployOrder();
-    for (const w of WORKERS)
+    for (const w of DEPLOYED)
       for (const e of w.binds)
         if (e.against !== true && (e.mode ?? "production") === "production")
           assert.ok(
             order.indexOf(e.to) < order.indexOf(w.role),
             `${w.role} after ${e.to}`,
           );
-    assert.equal(order.length, WORKERS.length);
+    assert.equal(order.length, DEPLOYED.length);
   });
 
   void it("still refuses a cycle that isn't marked", () => {

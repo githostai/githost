@@ -1199,6 +1199,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "One of this person's own codespaces: its settings, repository, state, sign-in and what git last said of its clone. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
   },
   {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/:id/look",
+    accepts: [service(["auth"], "codespace-look")],
+    subrequests: 2,
+    rows: { read: 12, written: 4 },
+    summary:
+      "Whether this person may still use codespaces on one's repository, asked again and kept (`accessEndedAt`), since something it rests on changed (the githost-member-left consumer): the repository, as them (1), then its owner's rule, GET /codespaces/use (1). 204; 404 for one that's gone; a failure when it can't be asked, and nothing kept changes.",
+  },
+  {
     aspect: "place",
     method: "GET",
     path: "/places/:agentId",
@@ -1217,6 +1227,46 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 70, written: 1 },
     summary:
       "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/code",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 120, written: 10 },
+    summary:
+      "{session, agentId, port, state, path}: a one-use code, for a minute, that lets the browser the person signed in with into one port of an agent's machine, at that port's own address (program#474, src/port/port.ts). `session` is that browser's session token, which the pass it becomes ends with; `state` the SHA-256 of what its cookie there holds. A person's own signed-in session only: never a token, a session a token opened, an agent or a connector.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/pass",
+    accepts: [service(["ports"], "port")],
+    subrequests: 0,
+    rows: { read: 230, written: 10 },
+    summary:
+      "{code, state, agentId, port}: the code used up, whether or not it's right, for {pass, path, expiresAt}: a pass to that port, for 12 hours at most and no longer than the session behind it. The one 404 for a code that's used, late, for another port, from another browser, or whose session ended.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/check",
+    accepts: [service(["auth"], "port")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{pass, agentId, port}: 204 while the pass, and the session it came from, still stand; else 404.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/grant",
+    accepts: [service(["ports"], "port")],
+    subrequests: 4,
+    rows: { read: 20, written: 0 },
+    summary:
+      "{pass, port}, at the agent: {grant, exp}, a minute's signed word that the pass's person may see that port (lib's port-grant.ts). The pass checked at their Account (1), then the machine rule asked now for them (their organization standing 1; whose login, only on a refusal, 1). 404 for a pass that doesn't stand or a person who may not open it; 409 `not-running` while the machine isn't up.",
   },
   {
     aspect: "proposal",
@@ -2572,7 +2622,7 @@ const CONSUMERS: readonly Consumer[] = [
     maxBatchSize: 10,
     subrequestsPerMessage: 1,
     summary:
-      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents.",
+      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents. Or somebody's access to a repository may have changed: their Account asks the rule again for one codespace.",
   },
   {
     queue: "githost-mod-start",
