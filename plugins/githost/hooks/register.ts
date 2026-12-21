@@ -121,6 +121,11 @@ export interface Line {
   said: Written[];
   /** When the latest of it happened; undefined where githost doesn't say. */
   at: number | undefined;
+  /**
+   * When a session of this agent's ended that was handed it first and took it in (githost's
+   * `handed_to_ended_session`, githost#279); undefined when none was.
+   */
+  endedFirst: number | undefined;
 }
 
 /**
@@ -284,6 +289,9 @@ function parseLine(x: unknown): Line | undefined {
     tier: tierOf(x, reason),
     said: parseSaid(x.said),
     at: timeOf(x, "updated_at"),
+    endedFirst: isObj(x.handed_to_ended_session)
+      ? timeOf(x.handed_to_ended_session, "ended_at")
+      : undefined,
   };
 }
 
@@ -486,6 +494,13 @@ function unbroken(line: string): string {
 const MAX_ANSWER = 900;
 
 export function renderLine(l: Line, now = Date.now()): string {
+  const line = lineOf(l, now);
+  return l.endedFirst === undefined
+    ? line
+    : `${line}\n  (This went first to a session of yours that ended ${dated(l.endedFirst, now)}, which took it in. Check whether anything was done about it before you act.)`;
+}
+
+function lineOf(l: Line, now: number): string {
   const when = l.at === undefined ? "" : dated(l.at, now);
   if (l.message !== undefined)
     return renderMessage(l.message, l.meantFor, when);
@@ -4946,23 +4961,28 @@ export class Shipper {
    * - **A no given since is kept,** so what's said under it stays, though they say yes again before the
    *   turn ends.
    * Waited for only while no yes has been heard, and until `until` at most: past that the prompt goes
-   * on, a yes is too late to take it in, and the next prompt asks again.
+   * on, a yes is too late to take it in, and the next prompt asks again. The file's size is read once
+   * `settled`, when the turn before has had time to write its last lines, which come a moment after it
+   * ends; not settled by `until`, the yes waits for the next prompt.
    */
   async hear(
     id: string,
     starts: boolean,
     until: Promise<unknown>,
+    settled: Promise<unknown> = Promise.resolve(),
   ): Promise<void> {
     let late = false;
     const over = until.then(() => {
       late = true;
     });
+    // Read afresh after each await: `until` may have come meanwhile.
+    const tooLate = (): boolean => late;
     const own = await this.kept(id);
     if (own === undefined || own.rules === "held") return;
     const { yes, done } = await this.sent(id, own);
     if (done || (!yes && !starts)) return;
     const asked = this.running.then(async () => {
-      if (!yes && late) return;
+      if (!yes && tooLate()) return;
       const s = await this.sent(id, own);
       const r = await this.dock.append(own.session, s.remote, "", false);
       if (r === undefined) return;
@@ -4975,9 +4995,11 @@ export class Shipper {
       if (!("bytes" in r)) return;
       await this.keepAnswer(own.who, true);
       if (s.yes) return;
+      await Promise.race([settled, over]);
+      if (tooLate()) return;
       const size = await this.dock.size(own.path);
       // Read once the prompt had gone on, the size may take in some of it, or of what answers it.
-      if (late) return;
+      if (tooLate()) return;
       const answer: Heard = { transcripts: "githost", earlier: r.earlier };
       await this.keepSent(id, s, await this.heard(own.path, s, answer, size));
     });
@@ -5764,6 +5786,14 @@ let turning = false;
  * hold that prompt, and write it after one that this plugin or a background task sends.
  */
 let typedOver = false;
+/**
+ * When the main conversation's last turn ended. Claude Code writes that turn's last lines a moment
+ * after its turn.complete hooks (0.1 to 0.2 s, measured on 2.1.353 in githost/githost#479): a prompt sent
+ * sooner, as the plugin's own can be from those hooks, would read the file's size without them.
+ */
+let endedAt = 0;
+/** How long after a turn's end its last lines are taken to be written, with room to spare. */
+const SETTLE_MS = 1_000;
 
 /**
  * As a prompt is sent, before any of it is written: the person's answer about its transcript is asked
@@ -5776,8 +5806,14 @@ async function hearAnswer(
 ): Promise<void> {
   const enters = turning || prompt.enters;
   if (prompt.byPerson) typedOver = enters;
+  const settling = endedAt + SETTLE_MS - Date.now();
   await shipping?.shipper
-    .hear(shipping.id, !enters && !typedOver, $.clock.sleep(HEAR_MS))
+    .hear(
+      shipping.id,
+      !enters && !typedOver,
+      $.clock.sleep(HEAR_MS),
+      settling > 0 ? $.clock.sleep(settling) : Promise.resolve(),
+    )
     .catch(() => undefined);
 }
 
@@ -5979,8 +6015,12 @@ export async function withImageFiles(
   $: { fs: Pick<Host["fs"], "read" | "stat"> },
   input: unknown,
 ): Promise<{ input: unknown } | { deny: string }> {
-  if (!isObj(input) || !Array.isArray(input.images)) return { input };
-  const images: unknown[] = input.images;
+  if (!isObj(input)) return { input };
+  // A session that began before `images` did sends the list as text.
+  const given =
+    typeof input.images === "string" ? parsedLine(input.images) : input.images;
+  if (!Array.isArray(given)) return { input };
+  const images: unknown[] = given;
   if (!images.some((i) => isObj(i) && typeof i.path === "string"))
     return { input };
   const bytesOf = (r: string | { base64: string }) =>
@@ -6314,6 +6354,7 @@ export function register(on: On): void {
   on("turn.complete", async ($, e, next) => {
     if (isMain(e)) {
       turning = false;
+      endedAt = Date.now();
       now?.turn(false);
       // What's new of the transcript, in the background; a headless run waits for it at its exit.
       if (open !== undefined) {

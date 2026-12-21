@@ -33,6 +33,17 @@ export interface Spoke {
   readonly waiting: boolean;
   /** It's between turns, its session up or asleep: something sent to it brings it back. */
   readonly asleep: boolean;
+  /**
+   * Whom it said it can't go on without (`send`'s or `comment`'s asks), by account id, since when, and on
+   * what (`message`, `mention`…, with a mention's repository by id and `issue/12`); null for nobody, or not told.
+   */
+  readonly asks: {
+    readonly id: number;
+    readonly since: number;
+    readonly on: string | null;
+    readonly repoId: number | null;
+    readonly thing: string | null;
+  } | null;
   readonly retired: boolean;
   readonly trouble: Trouble | null;
   /** The goal it was set, while it has one; null with none, or where its statuses are withheld. */
@@ -56,6 +67,18 @@ export interface WithMe {
   readonly last: (RowMessage & { readonly heardAt: number | null }) | null;
   /** The first message it sent the viewer after that. Nothing says it's an answer. */
   readonly next: RowMessage | null;
+  /** Where it waits for the viewer, the newest message it sent them: what it asked. */
+  readonly asked: RowMessage | null;
+}
+
+/**
+ * Whether it waits for the viewer with something they can answer: what it asked in a message, or a
+ * comment it asked them in. A list says "Waiting for you" only then, so it never sits beside nothing.
+ */
+export function asksYou(a: Spoke, selfId: number | null): boolean {
+  if (a.asks === null || selfId === null || a.asks.id !== selfId) return false;
+  const inMessage = a.asks.on === null || a.asks.on === "message";
+  return !inMessage || (a.withMe?.asked ?? null) !== null;
 }
 
 /** How long the viewer's words stay under a line once the agent has said something since. */
@@ -84,6 +107,8 @@ export const unheardYet = (w: WithMe): boolean =>
 
 /** When it reads what's written to it now, a sentence. */
 export function whenRead(a: Spoke, viewer: string | null): string {
+  // Retiring is for good: nothing starts it again to read it.
+  if (a.retired) return "It was retired before it read this.";
   const t = a.trouble;
   if (t?.kind === "chosen")
     return `Stopped by ${whoDid(t.by, viewer)}. It reads this when it's started again.`;
@@ -101,7 +126,10 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   if (a.working) return "It reads this after the step it's on.";
   if (a.waiting)
     return "It's waiting for a place to run in. It reads this once it starts.";
-  if (a.asleep) return "It's done for now. This brings it back.";
+  if (a.asleep)
+    return a.asks !== null
+      ? "It's waiting for an answer. This brings it back."
+      : "It's done for now. This brings it back.";
   return "It isn't running. It reads this when it next starts.";
 }
 

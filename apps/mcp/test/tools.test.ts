@@ -659,6 +659,7 @@ const SCOUT_IN_TREE: Agents.TreePage["agents"][number] = {
   createdAt: 0,
   creatorId: 101,
   creatorLeft: false,
+  asks: null,
   session: {
     state: "running",
     since: Date.UTC(2026, 11, 3),
@@ -3599,6 +3600,29 @@ describe("the issue tools", () => {
     expect(JSON.stringify(sent)).not.toContain("reach");
   });
 
+  it("comment says it asks whom it mentions, and only where it mentions someone", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const comment = (more: object) =>
+      callTool(w, w.accounts.agent.token, "comment", {
+        repo: "mona/kiosk",
+        number: 7,
+        asks: true,
+        ...more,
+      });
+    const r = await comment({ markdown: "@mona, may I have write here?" });
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    expect(repoWork(w).map((s) => s.body)).toMatchObject([{ asks: true }]);
+    // Asking nobody, or in a line's thread, is refused before anything is written.
+    for (const more of [
+      { markdown: "May I have write here?" },
+      { markdown: "@mona, may I?", in_reply_to: 3 },
+    ]) {
+      const refused = await comment(more);
+      expect(at(refused.body, "result", "isError")).toBe(true);
+    }
+    expect(repoWork(w)).toHaveLength(1);
+  });
+
   it("comment uploads its images first, one call each, and shows them in the text as plain Markdown", async () => {
     const ids = [
       "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e81",
@@ -3663,6 +3687,49 @@ describe("the issue tools", () => {
     expect(repoWork(w).filter((c) => c.path === "/issues/7/comments")).toEqual(
       [],
     );
+  });
+
+  it("refuses a text that shows an image by its path on the writer's disk, and posts nothing", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const at7 = { repo: "mona/kiosk", number: 7 };
+    const call = async (tool: string, args: Record<string, unknown>) =>
+      JSON.stringify(
+        (await callTool(w, w.accounts.person.token, tool, args)).body,
+      );
+    for (const text of [
+      "![The header](/tmp/mona/shot.png)",
+      "Now:\n\n![The header](/tmp/mona/images/My shot.png)",
+      "![a [b]](/tmp/shot.png)".replace("[b]", "\\[b\\]"),
+      "![x](./shot.png)",
+      "![x](~/shot.png)",
+      "![x](file:///tmp/mona/shot.png)",
+      "![x](C:\\shots\\a.png)",
+      '<img alt="x" src="/srv/mona/shot.png">',
+      "`![x](/a.png)` and ![x](/a.png)",
+    ])
+      expect(await call("comment", { ...at7, markdown: text }), text).toContain(
+        "a file on your disk",
+      );
+    const line = { path: "a.ts", line: 1, body: "![x](/tmp/shot.png)" };
+    for (const [tool, args] of [
+      ["open_issue", { repo: at7.repo, title: "t", markdown: line.body }],
+      ["review_pull_request", { ...at7, event: "COMMENT", comments: [line] }],
+    ] as const)
+      expect(await call(tool, args), tool).toContain("a file on your disk");
+    expect(repoWork(w)).toEqual([]);
+    for (const text of [
+      "![x](https://example.com/shot.png)",
+      "![x](/mona/kiosk/images/0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e81)",
+      "![x](/mona/kiosk/raw?path=a.png)",
+      "`![x](/tmp/mona/shot.png)`",
+      "```\n![x](/tmp/mona/shot.png)\n```",
+      "[the file](/tmp/mona/shot.png)",
+      "![x](docs/shot.png)",
+    ])
+      expect(
+        await call("comment", { ...at7, markdown: text }),
+        text,
+      ).not.toContain("a file on your disk");
   });
 
   it("takes a text as markdown or body, whichever the tool names it, and refuses two different ones", async () => {
@@ -7064,6 +7131,14 @@ describe("the code tools", () => {
       list: [8, 9],
       each: [{ line: 10 }],
       inner: { number: 11 },
+    });
+    // A session that began before the tool took a list or an object sends it as text.
+    expect(
+      named(schema, { list: "[8]", each: '[{"line":"10"}]', text: "[1]" }),
+    ).toEqual({ list: [8], each: [{ line: 10 }], text: "[1]" });
+    expect(named(schema, { inner: '{"number":11}', list: "{}" })).toEqual({
+      inner: { number: 11 },
+      list: "{}",
     });
     for (const n of ["", "1.5", "1e3", "#7", "12345678901234567890"])
       expect(named(schema, { n })).toEqual({ n });

@@ -3,13 +3,9 @@
 // neighbors need (queue, events, issues, pulls, merge, merge queue, protection, ci, refs, …),
 // and builds a Context around the repository fixture. Ops take the route's can() answer as
 // Issues.Acting, so no claims or ports are exercised here.
-import * as ActsSql from "../../src/acts/acts-sql.ts";
 import type * as Acts from "../../src/acts/acts.ts";
 import { actOf } from "./acts.ts";
-import * as ObjectsSql from "../../src/objects/objects-sql.ts";
-import * as PushHooksSql from "../../src/pushhooks/pushhooks-sql.ts";
 import { runInDurableObject } from "cloudflare:test";
-import * as ForksSql from "../../src/forks/forks-sql.ts";
 import { unusedForks } from "./forks-port.ts";
 import { env } from "cloudflare:workers";
 import { reads } from "@githost/directory/d1";
@@ -18,37 +14,13 @@ import type {
   DurableObjectStub,
 } from "@cloudflare/workers-types";
 import { applyAspectMigrations } from "@githost/lib/migrate";
-import * as AuditSql from "@githost/lib/audit-sql";
-import * as QueueSql from "@githost/lib/queue-sql";
-import * as WebhooksSql from "../../src/webhooks/webhooks-sql.ts";
 import * as EventsSql from "../../src/events/events-sql.ts";
-import * as StartsSql from "../../src/starts/starts-sql.ts";
 import type * as Issues from "../../src/issues/issues.ts";
-import * as SaidSql from "../../src/said/said-sql.ts";
-import * as IssuesSql from "../../src/issues/issues-sql.ts";
-import * as ProjectItemsSql from "../../src/project-items/project-items-sql.ts";
 import { HttpError } from "@githost/lib/http-error";
-import * as MirrorSql from "../../src/mirror/mirror-sql.ts";
-import * as SecretScanningSql from "../../src/secret-scanning/secret-scanning-sql.ts";
-import * as RetentionSql from "../../src/retention/retention-sql.ts";
-import * as StoredSql from "../../src/stored/stored-sql.ts";
-import * as PullsSql from "../../src/pulls/pulls-sql.ts";
-import * as CiSql from "../../src/ci/ci-sql.ts";
-import * as MergeSql from "../../src/merge/merge-sql.ts";
 import type * as Merge from "../../src/merge/merge.ts";
-import * as MergeQueueSql from "../../src/merge-queue/merge-queue-sql.ts";
-import * as PacksSql from "../../src/packs/packs-sql.ts";
-import * as ProtectionSql from "../../src/protection/protection-sql.ts";
-import * as RefsSql from "../../src/refs/refs-sql.ts";
-import * as ReplicationSql from "../../src/replication/replication-sql.ts";
 import * as RepoSql from "../../src/repo/repo-sql.ts";
-import * as DefaultChecksSql from "../../src/default-checks/default-checks-sql.ts";
-import * as OverlapsSql from "../../src/overlaps/overlaps-sql.ts";
-import * as ReleasesSql from "../../src/releases/releases-sql.ts";
-import * as SubscriptionsSql from "../../src/subscriptions/subscriptions-sql.ts";
-import * as WatchesSql from "../../src/watches/watches-sql.ts";
 import type { Role } from "../../src/repo/actions.ts";
-import type { RepoDomain } from "../../src/repo/repo-domain.ts";
+import { MIGRATIONS, type RepoDomain } from "../../src/repo/repo-domain.ts";
 import type * as Repo from "../../src/repo/repo.ts";
 import { repo } from "./repo-values.ts";
 import { noEngine } from "./engine-fake.ts";
@@ -181,40 +153,7 @@ async function withCollab<T>(
   return runInDurableObject(
     stub,
     (_instance: RepoDomain, state: DurableObjectState) => {
-      applyAspectMigrations(state.storage, [
-        ...PacksSql.rootsLogMigrations,
-        ...QueueSql.migrations,
-        ...AuditSql.migrations,
-        // As RepoDomain orders them: later aspects' migrations read it.
-        ...ActsSql.migrations,
-        ...EventsSql.migrations,
-        ...WebhooksSql.migrations,
-        ...IssuesSql.migrations,
-        ...ProjectItemsSql.migrations,
-        ...PullsSql.migrations,
-        ...StoredSql.migrations,
-        ...RefsSql.migrations,
-        ...RepoSql.migrations,
-        ...ReplicationSql.migrations,
-        ...CiSql.migrations,
-        ...MergeSql.migrations,
-        ...MergeQueueSql.migrations,
-        ...ProtectionSql.migrations,
-        ...PacksSql.migrations,
-        ...StartsSql.migrations,
-        ...SaidSql.migrations,
-        ...WatchesSql.migrations,
-        ...SubscriptionsSql.migrations,
-        ...ReleasesSql.migrations,
-        ...OverlapsSql.migrations,
-        ...DefaultChecksSql.migrations,
-        ...ForksSql.migrations,
-        ...PushHooksSql.migrations,
-        ...ObjectsSql.migrations,
-        ...RetentionSql.migrations,
-        ...MirrorSql.migrations,
-        ...SecretScanningSql.migrations,
-      ]);
+      applyAspectMigrations(state.storage, MIGRATIONS);
       // The repository's row, as construction leaves it: replication reads it when collab records.
       RepoSql.insert(state.storage.sql, repo, repo.createdAt);
       const context: Repo.Context = {

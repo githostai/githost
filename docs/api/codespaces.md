@@ -28,7 +28,9 @@ githost answers 401.
 ## Who sees a codespace
 
 Seeing a codespace takes the same as opening its machine. That's the agent's person, or a person in its chain,
-on a full-access token or signed in. A site administrator can't see one, and neither can an agent, its own
+on a full-access token or signed in. Your list has your own agents' machines, and those of each organization
+you belong to whose agents you started, from your own account and up to three organizations, lowest id first.
+An organization past those is left out of the list, and each of its machines still opens by name. A site administrator can't see one, and neither can an agent, its own
 included. A machine that runs on someone's Claude login (Remote Control) opens only for that person, so it's
 left out of everyone else's list, and reading it answers 403 `machine-login-person-only`. Anyone else gets 404.
 
@@ -73,6 +75,22 @@ more. Each change is in the organization's audit log, as `codespaces`.
 ```sh
 gh api -X PUT orgs/harbor/codespaces/access -f visibility=selected_members -f 'selected_usernames[]=mara'
 ```
+
+## What an organization's owners see
+
+| Method and path                                        | What it does                                                                                                                                                                                        |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/orgs/{org}/codespaces`                    | `{total_count, codespaces}`: people's own codespaces on the organization's private and internal repositories, and any that was given one of its secrets. Last used first, by `per_page` and `Link`. |
+| `GET /api/v3/orgs/{org}/members/{username}/codespaces` | The same, for one person, a member or not.                                                                                                                                                          |
+
+For the organization's owners. Each is GitHub's codespace object, with whose it is, its repository, machine,
+state and last use, which as on GitHub is when it was last started. `git_status` says whether there's work that was never pushed, and is empty when nobody has
+looked yet. githost adds `state_at`, since when it's been in its state, so when one that's asleep went to sleep;
+`secrets`, the names of the organization's secrets it was given; and `access`,
+whether its person may use codespaces on that repository now.
+
+An owner can't open one. Its name here, `codespace-12`, is only for this list: what its person calls it, its
+branch and its address are theirs, so those fields are null.
 
 ## Connecting: `gh codespace ssh`, `cp` and `ports`
 

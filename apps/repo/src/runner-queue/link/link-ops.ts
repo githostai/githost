@@ -20,6 +20,7 @@
 // agents, inside their active hours (§8's ceiling), and 4 idle.
 import type { WebSocket } from "@cloudflare/workers-types";
 import type * as Ctx from "../runner-queue-context.ts";
+import { isHeld } from "../codespace/standing-by.ts";
 import * as JobsOps from "../jobs/jobs-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
@@ -182,9 +183,17 @@ function offer(context: Ctx.Context, now: number): void {
     .getWebSockets()
     .filter((ws) => !context.state.getTags(ws).includes(PUSH));
   if (waiting.length === 0) return;
-  const queued = JobsSql.countQueued(context.sql, now);
+  const queued = JobsSql.countQueued(context.sql, now, isHeld(context));
   if (queued === 0) return;
   for (const ws of waiting) send(ws, { kind: "ready", queued });
+}
+
+/** Have a codespace's githostd that's waiting for work ask again: its take's answer has something new to say. */
+function callBack(context: Ctx.Context, now: number): void {
+  const queued = JobsSql.countQueued(context.sql, now, isHeld(context));
+  for (const ws of context.state.getWebSockets())
+    if (!context.state.getTags(ws).includes(PUSH))
+      send(ws, { kind: "ready", queued });
 }
 
 /**
@@ -275,6 +284,7 @@ function nextWatch(
 
 export type { LinkAttachment as Attachment };
 export {
+  callBack,
   IDLE_WATCH_MS,
   PING,
   PONG,

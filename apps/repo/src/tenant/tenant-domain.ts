@@ -40,6 +40,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "./audit-acts.ts";
 import * as AuditBackupOps from "./audit-backup-ops.ts";
 import * as AuditCopies from "./audit-copies.ts";
+import * as AuditNames from "./audit-names.ts";
 import * as AuditRead from "./audit-read.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
 import {
@@ -96,6 +97,7 @@ import * as WikiTextSql from "./wiki-text/wiki-text-sql.ts";
 import * as StatusAroundOps from "./status/status-around-ops.ts";
 import * as StatusBackupOps from "./status/status-backup-ops.ts";
 import * as StatusOps from "./status/status-ops.ts";
+import * as StatusShownOps from "./status/status-shown-ops.ts";
 import * as Listing from "./listing/listing.ts";
 import * as ListingOps from "./listing/listing-ops.ts";
 import * as ListingSql from "./listing/listing-sql.ts";
@@ -132,6 +134,8 @@ import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
 import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
+import * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
+import * as OrgCodespacesListOps from "./org-codespaces/org-codespaces-list-ops.ts";
 import * as OrgCodespacesOps from "./org-codespaces/org-codespaces-ops.ts";
 import * as OrgCodespacesSql from "./org-codespaces/org-codespaces-sql.ts";
 import * as WaitingBackupOps from "./reach/waiting-backup-ops.ts";
@@ -171,6 +175,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...DirectorySql.migrations,
   ...AuditSql.migrations,
   ...ReachSql.migrations,
+  ...AuditNames.migrations,
   // After reach's own: its triggers are on `members`.
   ...OwnersSql.migrations,
   ...IngestSql.migrations,
@@ -676,10 +681,16 @@ function makingAgentOf(v: unknown): Usage.MakingAgent {
 }
 
 function settleOf(body: Json): Usage.SettleBody {
-  if (!isInt(body.repoId) || !isStr(body.id) || !isInt(body.bytes))
+  if (!isInt(body.repoId) || (body.id !== undefined && !isStr(body.id)))
     return contract(
-      "settle takes {repoId, id, reservationId?, bytes, repos?, gone?}",
+      "settle takes {repoId, id?, reservationId?, stored?, repos?, gone?}",
     );
+  const { stored } = body;
+  if (
+    stored !== undefined &&
+    !(isObject(stored) && isInt(stored.bytes) && isInt(stored.at))
+  )
+    return contract("stored must be {bytes, at}");
   if (body.reservationId !== undefined && !isStr(body.reservationId))
     return contract("reservationId must be a string");
   const repos = body.repos;
@@ -691,7 +702,10 @@ function settleOf(body: Json): Usage.SettleBody {
     repoId: body.repoId,
     id: body.id,
     reservationId: body.reservationId,
-    bytes: body.bytes,
+    stored:
+      stored === undefined
+        ? undefined
+        : { bytes: Number(stored.bytes), at: Number(stored.at) },
     repos,
     gone: body.gone,
   };
@@ -998,7 +1012,7 @@ class TenantDomain extends DurableObject<Env> {
       case "issue-types":
         return this.issueTypes(access, key, params, request);
       case "org-codespaces":
-        return this.orgCodespaces(access, key, url, request);
+        return this.orgCodespaces(access, key, params, url, request);
       case "settings":
         return json(
           key === "GET /settings/backup"
@@ -1037,7 +1051,11 @@ class TenantDomain extends DurableObject<Env> {
           );
         return key === "GET /agents/listing/rows"
           ? json(
-              await ListingOps.rows(access, ListingOps.idsOf(url.searchParams)),
+              await ListingOps.rows(
+                access,
+                ListingOps.idsOf(url.searchParams),
+                ListingOps.withMeAsked(url.searchParams),
+              ),
             )
           : key === "GET /agents/home"
             ? json(
@@ -1181,6 +1199,7 @@ class TenantDomain extends DurableObject<Env> {
           message: "This tenant is already constructed.",
         });
       const entity = TenantSql.insert(storage.sql, def, Date.now());
+      AuditNames.begin(storage.sql, Date.now());
       // A founded organization's members read its repositories until an owner says otherwise,
       // as on GitHub (and main); the built-in ownerless org grants nothing by membership.
       // (Only an organization has a first owner.)
@@ -1351,6 +1370,9 @@ class TenantDomain extends DurableObject<Env> {
             ...(url.searchParams.get("asker") === null
               ? {}
               : { asker: requiredIntParam(url, "asker") }),
+            ...(url.searchParams.get("deletedOwner") === null
+              ? {}
+              : { deletedOwner: requiredIntParam(url, "deletedOwner") }),
           }),
         );
       }
@@ -2234,7 +2256,7 @@ class TenantDomain extends DurableObject<Env> {
     switch (key) {
       case "POST /statuses": {
         const def = StatusOps.parseBody(await readObject(request));
-        return json(StatusOps.say(access, def, Date.now()), 201);
+        return json(await StatusOps.say(access, def, Date.now()), 201);
       }
       case "GET /statuses": {
         const agentId = idParam("accountId");
@@ -2255,6 +2277,8 @@ class TenantDomain extends DurableObject<Env> {
           }),
         );
       }
+      case "GET /statuses/shown":
+        return json(StatusShownOps.shown(access.context, Date.now()));
       case "GET /statuses/backup":
         return json(await StatusBackupOps.page(access, idParam("after") ?? 0));
       case "POST /statuses/backup": {
@@ -2453,6 +2477,7 @@ class TenantDomain extends DurableObject<Env> {
   private async orgCodespaces(
     access: Tenant.ContextAccess,
     key: string,
+    params: Readonly<Record<string, string>>,
     url: URL,
     request: Request,
   ): Promise<Response> {
@@ -2485,6 +2510,52 @@ class TenantDomain extends DurableObject<Env> {
           chosen: chosen === undefined ? undefined : namedOf(chosen),
         });
         return noContent();
+      }
+      case "GET /codespaces/list": {
+        const cursor = cursorParam(url);
+        const after =
+          cursor === null ? null : OrgCodespacesList.parseCursor(cursor);
+        if (after === undefined)
+          return contract("cursor must be the page before's `next`");
+        return json(
+          OrgCodespacesListOps.list(access, {
+            accountId: url.searchParams.has("accountId")
+              ? requiredIntParam(url, "accountId")
+              : null,
+            after,
+            limit: limitParam(url, PAGE),
+          }),
+        );
+      }
+      case "PUT /codespaces/list/:accountId/:codespaceId": {
+        const is = OrgCodespacesList.parseTold(await readObject(request));
+        if (is === undefined) return contract("not what a codespace is");
+        OrgCodespacesListOps.told(
+          access,
+          param(params, "accountId"),
+          params["codespaceId"] ?? "",
+          is,
+        );
+        return noContent();
+      }
+      case "DELETE /codespaces/list/:accountId/:codespaceId":
+        OrgCodespacesListOps.gone(
+          access,
+          param(params, "accountId"),
+          params["codespaceId"] ?? "",
+        );
+        return noContent();
+      case "POST /codespaces/list/:id/stop": {
+        const { accountId } = await readObject(request);
+        if (typeof accountId !== "number")
+          return contract("accountId must be a person's id");
+        return json(
+          await OrgCodespacesListOps.stop(
+            access,
+            param(params, "id"),
+            accountId,
+          ),
+        );
       }
       default: {
         const { ids } = await readObject(request);

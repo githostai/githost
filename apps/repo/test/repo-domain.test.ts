@@ -11,7 +11,8 @@ import type {
   DurableObjectStub,
 } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
-import type * as Audit from "@githost/lib/audit";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Pitr from "../src/repo/pitr.ts";
@@ -153,7 +154,9 @@ function fakes(
         places: () => Promise.reject(new Error("no places here")),
         admitCi: () => Promise.resolve({ ok: true as const }),
         settle: async (_t, s) => {
-          calls.push(`settle ${s.id}`);
+          calls.push(
+            `settle ${s.id ?? s.reservationId ?? (s.gone === true ? "gone" : "total")}`,
+          );
         },
         // The payer is past 80% of its storage; while the Tenant is down, the read fails.
         usage: async () => {
@@ -1164,7 +1167,7 @@ describe("Repo shell", () => {
     await drain(stub);
     expect(f.calls.slice(-2)).toEqual([
       `restore ${String(repoId)}`,
-      "settle restore:res-1",
+      "settle res-1",
     ]);
     expect(
       (await stub.fetch("https://repo/", { headers: await as(OWNER) })).status,
@@ -1205,6 +1208,86 @@ describe("Repo shell", () => {
     // The packs were never listed for deletion: only a purge does that, and none began.
     expect(f.packCalls).toEqual([]);
     expect(f.stored.size).toBe(6);
+  });
+
+  it("lets whoever deleted it restore it while they could still delete it, and tells nobody else it's there", async () => {
+    const [ANOTHER, AGENT] = [44, 2 ** 30 + 5];
+    const roles = new Map<number, Reach.RoleAnswer["role"]>([
+      [OTHER, "admin"],
+      [ANOTHER, "admin"],
+      [AGENT, "admin"],
+    ]);
+    // What an id nothing has answers: every refusal below is the same.
+    const missing = await (
+      env.RepoDomain.getByName("r987655") as DurableObjectStub<RepoDomain>
+    ).fetch("https://repo/restore", {
+      method: "POST",
+      headers: await as(OTHER),
+    });
+    const NOTHING = { status: 404, body: await missing.json() };
+    const agent = async (
+      grantVersion: number,
+      token: Principal["token"] = null,
+    ): Promise<Record<string, string>> => ({
+      Authorization:
+        "Bearer " +
+        (await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: {
+            ...user(AGENT),
+            kind: "agent",
+            owner: OTHER,
+            chain: [OTHER],
+            grantVersion,
+            token,
+            credential: { kind: "token", id: "t1", expiresAt: null },
+          },
+        })),
+    });
+    for (const [deleter, others] of [
+      [await as(OTHER), [await as(ANOTHER), await agent(0)]],
+      // An agent, and the person it answers to, who didn't delete it.
+      [await agent(0), [await as(ANOTHER), await as(OTHER)]],
+    ] as const) {
+      const f = fakes(roles);
+      const { stub } = await repo("private", f);
+      const restore = async (
+        headers: Record<string, string>,
+      ): Promise<{ status: number; body: unknown }> => {
+        const res = await stub.fetch("https://repo/restore", {
+          method: "POST",
+          headers,
+        });
+        return { status: res.status, body: await res.json() };
+      };
+      const gone = await stub.fetch("https://repo/", {
+        method: "DELETE",
+        headers: deleter,
+      });
+      expect(gone.status).toBe(204);
+      // While it settles too: only who may restore it hears that it's there.
+      for (const other of others) expect(await restore(other)).toEqual(NOTHING);
+      expect((await restore(deleter)).status).toBe(409);
+      await drain(stub);
+      for (const other of others) expect(await restore(other)).toEqual(NOTHING);
+      // No longer its administrator, they're anyone else.
+      for (const lowered of ["maintain", null] as const) {
+        for (const id of [OTHER, AGENT]) roles.set(id, lowered);
+        expect(await restore(deleter)).toEqual(NOTHING);
+      }
+      for (const id of [OTHER, AGENT]) roles.set(id, "admin");
+      // Deleting it for good stays its owner's.
+      const purge = await stub.fetch("https://repo/purge", {
+        method: "POST",
+        headers: deleter,
+      });
+      expect(purge.status).toBe(403);
+      expect(await restore(deleter)).toMatchObject({
+        status: 200,
+        body: { state: "live" },
+      });
+    }
   });
 
   it("ends a purged repository's open imports: an upload aborted, a completed object deleted", async () => {
@@ -1395,7 +1478,7 @@ describe("Repo shell", () => {
         );
       await drain(stub);
       expect(f.calls.slice(-3), how).toEqual([
-        expect.stringMatching(new RegExp(`^settle purge:${String(repoId)}:`)),
+        "settle gone",
         `unlist ${String(repoId)}`,
         `release ${String(repoId)}`,
       ]);
@@ -2090,30 +2173,40 @@ describe("the record of who changed whether a repository can be reached", () => 
       runInDurableObject(stub, (_i: RepoDomain, state: DurableObjectState) =>
         f(state.storage.sql),
       );
-    await sql((q) => {
-      // The rule as the last owner's people set it (written here, so with no act: its insert's
-      // audit is set aside for this test).
-      q.exec("DROP TRIGGER audit_protection_ai");
-      q.exec(
-        "INSERT INTO protection (pattern, rule, number) VALUES ('refs/heads/main', ?, 1)",
-        JSON.stringify({ pr: true, bypass: [66], bypassTeams: [{ id: 3 }] }),
-      );
-      q.exec(
-        "INSERT INTO webhooks (active, events, url, content_type, insecure_ssl, created_at, updated_at) " +
-          "VALUES (1, '[\"push\"]', 'https://hooks.example/old', 'json', 0, 1, 1)",
-      );
-      q.exec(
-        "INSERT INTO ci_secrets (name, value, created_at, updated_at) VALUES ('DEPLOY', 'sealed', 1, 1)",
-      );
-      q.exec(
-        "INSERT INTO ci_variables (name, value, created_at, updated_at) VALUES ('REGION', 'eu', 1, 1)",
-      );
-      q.exec("INSERT INTO auto_add_projects (project_id) VALUES (7)");
-      q.exec(
-        "INSERT INTO ci_runs (workflow_id, run_number, event, head_oid, actor_id, triggering_actor_id, act, status, " +
-          "suite_id, created_at, updated_at, started_at) VALUES (1, 1, 'push', 'a', 1, 1, 1, 'in_progress', 1, 0, 0, 0)",
-      );
-    });
+    await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        const q = state.storage.sql;
+        // The rule as the last owner's people set it (written here, so with no act: its insert's
+        // audit is set aside for this test).
+        q.exec("DROP TRIGGER audit_protection_ai");
+        q.exec(
+          "INSERT INTO protection (pattern, rule, number) VALUES ('refs/heads/main', ?, 1)",
+          JSON.stringify({ pr: true, bypass: [66], bypassTeams: [{ id: 3 }] }),
+        );
+        q.exec(
+          "INSERT INTO webhooks (active, events, url, content_type, insecure_ssl, created_at, updated_at) " +
+            "VALUES (1, '[\"push\"]', 'https://hooks.example/old', 'json', 0, 1, 1)",
+        );
+        // A secret is written in the act of whoever set it (ci 0036).
+        AuditSql.act(
+          state.storage,
+          { actor: Audit.NOBODY, now: 1, homes: [] },
+          () =>
+            q.exec(
+              "INSERT INTO ci_secrets (name, value, created_at, updated_at) VALUES ('DEPLOY', 'sealed', 1, 1)",
+            ),
+        );
+        q.exec(
+          "INSERT INTO ci_variables (name, value, created_at, updated_at) VALUES ('REGION', 'eu', 1, 1)",
+        );
+        q.exec("INSERT INTO auto_add_projects (project_id) VALUES (7)");
+        q.exec(
+          "INSERT INTO ci_runs (workflow_id, run_number, event, head_oid, actor_id, triggering_actor_id, act, status, " +
+            "suite_id, created_at, updated_at, started_at) VALUES (1, 1, 'push', 'a', 1, 1, 1, 'in_progress', 1, 0, 0, 0)",
+        );
+      },
+    );
     // What the confirmation counts as staying behind, for whoever may move it.
     const left = async (id: number) =>
       stub.fetch("https://repo/transfer", { headers: await as(id) });

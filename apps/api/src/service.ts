@@ -66,6 +66,7 @@ import * as UserAgents from "./rest/user-agents-ops.ts";
 import * as CodespacesOps from "./rest/codespaces-ops.ts";
 import * as ReachOps from "./rest/reach-ops.ts";
 import * as OrgPeopleOps from "./rest/org-people-ops.ts";
+import * as OrgCodespacesList from "./rest/org-codespaces-list-ops.ts";
 import * as OrgCodespaces from "./rest/org-codespaces-ops.ts";
 import * as OrgV3Ops from "./rest/org-v3-ops.ts";
 import * as ProjectsOps from "./rest/projects-ops.ts";
@@ -1195,6 +1196,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
           ? await OrgV3Ops.deleteIssueType(call, b, id)
           : notAllowed();
     }
+    if (s.length === 3 && c === "codespaces")
+      return await get(() => OrgCodespacesList.getOrgCodespaces(call, b, null));
+    if (s.length === 5 && c === "members" && s[4] === "codespaces") {
+      const username = s[3] ?? "";
+      return await get(() =>
+        OrgCodespacesList.getOrgCodespaces(call, b, username),
+      );
+    }
     if (c === "codespaces" && s[3] === "access") {
       if (s.length === 4)
         return method === "PUT"
@@ -1213,6 +1222,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return routing.request.method === "POST"
         ? await ReposOps.postOrgRepo(call, b)
         : await get(() => RestOps.getOrgRepos(call, b));
+    if (s.length === 4 && c === "agents" && s[3] === "now")
+      return await get(() => RepoAgentsOps.getOrgAgentsNow(call, b));
     if (s.length === 3 && c === "members")
       return await get(() => RestOps.getOrgMembers(call, b));
     if (s.length === 3 && c === "public_members")
@@ -1376,6 +1387,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         : notAllowed();
     if (tail.length === 1 && tail[0] === "merge-upstream")
       return await post(() => ReposOps.postMergeUpstream(call, b, c));
+    if (tail.length === 1 && tail[0] === "restore")
+      return await post(() => DeletedRepos.postRestoreNamed(call, b, c));
     if (tail.length === 1 && tail[0] === "transfer")
       return await post(() => ReposOps.postTransfer(call, b, c));
     if (tail.length === 1 && tail[0] === "forks") {

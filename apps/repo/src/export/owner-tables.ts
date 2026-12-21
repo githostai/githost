@@ -120,6 +120,11 @@ const TENANT_TABLES: OwnerTables = {
     accounts: "a copy of the directory's: made again with the accounts",
     account_chain_since:
       "since when each account above an agent reads its messages: none of those messages is restored, and whoever the agent is made under again reads what's said from then",
+    org_codespaces:
+      "a copy of what each person's Account says of the codespaces they have on the organization's repositories",
+    org_codespaces_count: "derived: how many of those there are",
+    org_codespaces_due:
+      "work in flight: which of those are to be asked about again",
     logins: "a copy of the directory's logins for its members",
     member_logins_state: "when those are next read again",
     reviews:
@@ -209,6 +214,7 @@ const TENANT_TABLES: OwnerTables = {
     machine_spend: "the same for each agent",
     machine_codespaces: "the same for each codespace of a person's own",
     machines: "which cloud machines are running now",
+    machine_running: "what runs now by size: with machines",
     machine_waits: "which agents wait for that limit to be lifted",
     ci_notices: "which warnings about its CI limit were sent",
     places: "what is running now",

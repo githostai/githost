@@ -393,6 +393,9 @@ describe("removing a commit for good: the look", () => {
         id: down,
         state: "failed",
         error: "not started: engine unreachable",
+        commit: oid(5),
+        confirmed: false,
+        letGo: 0,
       });
       expect(PacksSql.selectJobRunning(c.sql)).toBe(false);
       expect(RemovalOps.state(c.sql, 999)).toBeUndefined();
@@ -502,6 +505,9 @@ describe("removing a commit for good: the count", () => {
         state: "failed",
         error:
           "the commit was gone by the count: No commit with that id is stored in this repository",
+        commit: oid(8),
+        confirmed: false,
+        letGo: 0,
       });
     });
   });
@@ -842,7 +848,7 @@ describe("removing a commit for good: confirming", () => {
       expect(now).toMatchObject({ state: "stopped", letGo: 0 });
       if (now?.state !== "stopped") throw new Error("not stopped");
       expect(now.reason).toBe(
-        "In the way since the look: refs/heads/main. Clear it and ask again.",
+        "Somebody gave it to the branch main after this began",
       );
       expect(
         c.sql.exec("SELECT seq FROM kept_tips").toArray(),

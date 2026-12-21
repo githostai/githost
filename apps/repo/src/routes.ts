@@ -169,10 +169,11 @@ const ALARM_BUDGETS = {
   InboxDomain: 10 * (1 + FOUND_RETRIES),
   /**
    * A page of its audit log's copies to the owner's Tenant (projects-audit.ts) 1, auto-archive's
-   * counts 1, and a restore given up (projects-restore.ts) 1, and the found() retry of the alarm's
-   * one Reads (it has no queue: the whole alarm is one unit).
+   * accounts for the people its filter names 1 and its counts 1, and a restore given up
+   * (projects-restore.ts) 1, and the found() retry of the alarm's one Reads (it has no queue: the
+   * whole alarm is one unit).
    */
-  ProjectDomain: 3 + FOUND_RETRIES,
+  ProjectDomain: 4 + FOUND_RETRIES,
 } as const satisfies Readonly<Record<string, number>>;
 
 /** The Beacon entrypoint's own invocation, on a miss: the directory's name lookup and RepoDomain's read. */

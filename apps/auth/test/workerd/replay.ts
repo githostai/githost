@@ -420,6 +420,45 @@ async function authorizationOf(
   }
 }
 
+/**
+ * Rows put in auth's D1 `signin` by hand, in one batch, with an act in force as its identities and
+ * links need; the changes they left for the audit log are the test's to deliver.
+ */
+async function seedSignIn(
+  statements: readonly ReturnType<typeof env.signin.prepare>[],
+): Promise<void> {
+  await env.signin.batch([
+    env.signin
+      .prepare("INSERT INTO sign_in_act (id, head) VALUES (1, ?) RETURNING id")
+      .bind(
+        JSON.stringify({
+          act: crypto.randomUUID(),
+          at: 1,
+          by: null,
+          admin: false,
+          through: null,
+          from: null,
+        }),
+      ),
+    ...statements,
+    env.signin.prepare("DELETE FROM sign_in_act RETURNING id"),
+  ]);
+}
+
+/**
+ * Every change to how people sign in says who made it: here one that would be recorded as
+ * `during-upgrade` fails instead, whatever test makes it.
+ */
+async function refuseUnsaid(): Promise<void> {
+  await env.signin
+    .prepare(
+      "CREATE TRIGGER IF NOT EXISTS sign_in_unsaid BEFORE INSERT ON sign_in_changes " +
+        "WHEN json_extract(new.head, '$.from.why') = 'during-upgrade' " +
+        "BEGIN SELECT RAISE(ABORT, 'nobody is said to have made this change'); END",
+    )
+    .run();
+}
+
 /** Construct one of the world's accounts through auth's own route. */
 async function construct(account: FixtureAccount): Promise<Response> {
   return await stubOf(account).fetch("https://auth/", {
@@ -446,10 +485,19 @@ async function construct(account: FixtureAccount): Promise<Response> {
  */
 async function seedDirectory(): Promise<void> {
   await applyD1Migrations(env.signin, inject("signinMigrations"));
+  await refuseUnsaid();
   // The pool keeps D1 across tests: each world starts with signin empty.
-  await env.signin.batch(
-    ["identities", "settings", "invites", "admins", "device_grants"].map(
-      (table) => env.signin.prepare("DELETE FROM " + table + " RETURNING 1"),
+  await seedSignIn(
+    [
+      "identities",
+      "links",
+      "settings",
+      "invites",
+      "admins",
+      "device_grants",
+      "sign_in_changes",
+    ].map((table) =>
+      env.signin.prepare("DELETE FROM " + table + " RETURNING 1"),
     ),
   );
   await applyD1Migrations(env.directory, inject("directoryMigrations"));
@@ -852,6 +900,7 @@ async function joinComputer(
 }
 
 export {
+  seedSignIn,
   jobSeal,
   storeToken,
   atObject,

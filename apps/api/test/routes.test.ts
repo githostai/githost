@@ -50,6 +50,7 @@ import * as Collaborator from "../src/rest/collaborator-ops.ts";
 import * as Reach from "../src/rest/reach-ops.ts";
 import * as OrgPeople from "../src/rest/org-people-ops.ts";
 import * as AdminOwners from "../src/admin/admin-owners.ts";
+import * as OrgCodespacesList from "../src/rest/org-codespaces-list-ops.ts";
 import * as OrgCodespaces from "../src/rest/org-codespaces-ops.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
 import * as MachineTimeOps from "../src/rest/machine-time-ops.ts";
@@ -500,9 +501,11 @@ const DELETED_CALLS: typeof USER_AGENTS_CALLS = [
     undefined,
   ],
   ["DELETE", "/api/v3/deleted-repos/:id", "/api/v3/deleted-repos/7", undefined],
+  ["POST", R_ + "/restore", PIN_ + "/restore", undefined],
 ];
 
-const deletedRoute = (path: string): boolean => path.includes("deleted-repos");
+const deletedRoute = (path: string): boolean =>
+  path.includes("deleted-repos") || path === R_ + "/restore";
 
 /** A route of the caller's own agents, but creating one (principals-ops.ts). */
 const userAgentsRoute = (key: string): boolean =>
@@ -2157,6 +2160,20 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/issue-types/1",
       undefined,
       OrgV3.BOUNDS.deleteIssueType,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/codespaces",
+      "/api/v3/orgs/acceptance/codespaces",
+      undefined,
+      OrgCodespacesList.BOUNDS.list,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/members/:username/codespaces",
+      "/api/v3/orgs/acceptance/members/mona/codespaces",
+      undefined,
+      OrgCodespacesList.BOUNDS.list,
     ],
     [
       "GET",
@@ -4002,15 +4019,14 @@ const CASES: readonly Case[] = [
   },
   ...(
     [
-      ["GET", "", undefined],
-      ["GET", "/:runner_id", undefined],
-      ["PATCH", "/:runner_id", { capacity: 2 }],
-      ["DELETE", "/:runner_id", undefined],
-      ["GET", "/:runner_id/allowed", undefined],
-      ["PUT", "/:runner_id/allowed/:login", undefined],
-      ["DELETE", "/:runner_id/allowed/:login", undefined],
+      ["GET", ""],
+      ["GET", "/:runner_id"],
+      ["DELETE", "/:runner_id"],
+      ["GET", "/:runner_id/allowed"],
+      ["PUT", "/:runner_id/allowed/:login"],
+      ["DELETE", "/:runner_id/allowed/:login"],
     ] as const
-  ).flatMap(([method, suffix, body]) =>
+  ).flatMap(([method, suffix]) =>
     (
       [
         ["/api/v3/user/runners", "/api/v3/user/runners"],
@@ -4033,10 +4049,7 @@ const CASES: readonly Case[] = [
                 suffix
                   .replace("/:runner_id", "")
                   .replace(":login", "mona/scout")),
-          {
-            auth: "Bearer " + w.accounts.person.token,
-            ...(body === undefined ? {} : { body }),
-          },
+          { auth: "Bearer " + w.accounts.person.token },
         );
         return w;
       },
@@ -4935,6 +4948,45 @@ const CASES: readonly Case[] = [
       return w;
     },
   },
+  {
+    method: "GET",
+    route: "/api/v3/orgs/:org/agents/now",
+    name: "what an organization's agents are doing, one copy for a stranger and someone signed in",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      const get = (auth?: string) =>
+        call(
+          w,
+          "GET",
+          "/api/v3/orgs/acceptance/agents/now",
+          auth === undefined ? {} : { auth },
+        );
+      const r = await get();
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body).toEqual([
+        {
+          id: 4,
+          at: "2026-12-03T00:00:00.000Z",
+          agent: { id: 2 ** 40 + 1025, login: "mona/scout" },
+          text: "On the carriers",
+          issue: { repository_id: 501, repo: "acceptance/pin", number: 7 },
+        },
+      ]);
+      expect(r.headers.get("cache-control")).toBe("private, no-cache");
+      expect(w.now.keys.length).toBe(1);
+      expect(w.anon.keys).toEqual([]);
+      expect((await get("Bearer " + w.accounts.person.token)).body).toEqual(
+        r.body,
+      );
+      expect(w.sent.filter((s) => s.path === "/statuses/shown").length).toBe(1);
+      // A person has no such list.
+      expect(
+        (await call(w, "GET", "/api/v3/orgs/mona/agents/now")).status,
+      ).toBe(404);
+      return w;
+    },
+  },
   ...(["person", null] as const).map((who): Case => ({
     method: "GET",
     route: "/api/v3/repos/:owner/:repo/agents/now",
@@ -5413,6 +5465,7 @@ describe("each route's subrequest bound", () => {
       "GET /api/v3/orgs/:org/deleted-repos": CALLER + B.deletedRepos,
       "POST /api/v3/deleted-repos/:id/restore": CALLER + B.restoreDeletedRepo,
       "DELETE /api/v3/deleted-repos/:id": CALLER + B.purgeDeletedRepo,
+      "POST /api/v3/repos/:owner/:repo/restore": CALLER + B.restoreRepoNamed,
     });
   });
 
@@ -5543,6 +5596,8 @@ describe("each route's subrequest bound", () => {
     ).toEqual({
       "/api/v3": CALLER,
       "/api/v3/orgs/:org/audit-log": CALLER + OrgPeople.ROUTE_CALLS.auditLog,
+      // The organization, the shared copy, and on a miss its Tenant, the names and keeping it.
+      "/api/v3/orgs/:org/agents/now": CALLER + 5,
       "/api/v3/user": CALLER + Users.BOUNDS.getViewer,
       "/api/v3/user/plan": CALLER + Plans.BOUNDS.viewerPlan,
       "/api/v3/users/:username": CALLER + Users.BOUNDS.getUser,

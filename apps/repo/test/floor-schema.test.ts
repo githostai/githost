@@ -396,7 +396,10 @@ describe("two schemas in one object (a keys object's keys and codespace secrets)
         const sql = state.storage.sql;
         const keysList = [...AuditSql.migrations, ...KeysSql.migrations];
         const codespacesList = [
-          ...CodespacesSql.migrations,
+          ...CodespacesSql.migrations(() => ({
+            kind: "repository",
+            repoId: 800_000 + next,
+          })),
           ...CodespacesClaudeSql.migrations,
         ];
         new Schema(state.storage, keysList, { name: "keys" }).build();

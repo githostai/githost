@@ -47,6 +47,7 @@ import * as TimelineSql from "../timeline/timeline-sql.ts";
 import type * as Listing from "../listing/listing.ts";
 import * as ListingGoal from "../listing/listing-goal.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
+import * as OrgCodespacesActor from "../org-codespaces/org-codespaces-actor.ts";
 import * as RecoveredOps from "./recovered-ops.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
 import * as SpendOps from "../listing/spend-ops.ts";
@@ -89,6 +90,8 @@ const isIntOrNull = (v: unknown): v is number | null => v === null || isInt(v);
 /** A row's last push: null, or the ref and who pushed it. */
 const isLastPush = (v: unknown): v is Directory.LastPush | null =>
   v === null || (isObject(v) && isStr(v.ref) && isIntOrNull(v.accountId));
+const isStored = (v: unknown): v is Usage.Stored =>
+  isObject(v) && isInt(v.bytes) && isInt(v.at);
 const isIds = (v: unknown): v is readonly number[] =>
   Array.isArray(v) && v.every(isInt);
 const isVisibility = (v: unknown): v is Directory.Visibility =>
@@ -332,6 +335,8 @@ const RUN_STATES: readonly Listing.RunState[] = [
 ];
 /** The longest goal a run fact carries, in words or a repository's full name and an issue's number. */
 const MAX_GOAL = 1024;
+/** The longest `asksOn` or `asksThing` a run may carry: a kind, or `commit/<sha>` at most. */
+const MAX_ASK_PART = 200;
 /** The longest model id or effort a model fact carries, and the most models its cap names. */
 const MAX_MODEL = 128;
 const MAX_MODELS = 64;
@@ -415,6 +420,16 @@ function parseEvent(v: unknown): StreamEvent | null {
         (v.session === null || (isStr(v.session) && v.session !== "")) &&
         // Absent from a run its Account wrote before it said so.
         (v.resting === undefined || isIntOrNull(v.resting)) &&
+        // Absent from a run its Account wrote before it said whom it asks.
+        (v.asks === undefined || isIntOrNull(v.asks)) &&
+        (v.asksAt === undefined || isIntOrNull(v.asksAt)) &&
+        (v.asksOn === undefined ||
+          v.asksOn === null ||
+          (isStr(v.asksOn) && v.asksOn.length <= MAX_ASK_PART)) &&
+        (v.asksRepo === undefined || isIntOrNull(v.asksRepo)) &&
+        (v.asksThing === undefined ||
+          v.asksThing === null ||
+          (isStr(v.asksThing) && v.asksThing.length <= MAX_ASK_PART)) &&
         (v.goal === null || (isStr(v.goal) && v.goal.length <= MAX_GOAL))
         ? {
             ...base,
@@ -424,6 +439,23 @@ function parseEvent(v: unknown): StreamEvent | null {
             since: v.since,
             session: v.session,
             resting: v.resting ?? null,
+            asks: v.asks ?? null,
+            asksAt:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksAt ?? null),
+            asksOn:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksOn ?? null),
+            asksRepo:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksRepo ?? null),
+            asksThing:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksThing ?? null),
             goal: v.goal,
             stopped,
           }
@@ -650,7 +682,7 @@ function parseEvent(v: unknown): StreamEvent | null {
         isIntOrNull(v.parentId) &&
         isInt(v.updatedAt) &&
         isIntOrNull(v.pushedAt) &&
-        (v.pushedBytes === undefined || isInt(v.pushedBytes)) &&
+        (v.stored === undefined || isStored(v.stored)) &&
         isLastPush(v.lastPush) &&
         isInt(v.refs) &&
         isInt(v.openPulls) &&
@@ -670,9 +702,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             lastPush: v.lastPush,
             refs: v.refs,
             openPulls: v.openPulls,
-            ...(v.pushedBytes === undefined
-              ? {}
-              : { pushedBytes: v.pushedBytes }),
+            ...(v.stored === undefined ? {} : { stored: v.stored }),
             ...(v.archived === undefined ? {} : { archived: v.archived }),
             ...(v.topics === undefined ? {} : { topics: v.topics }),
             ...(v.publicStatuses === undefined
@@ -965,6 +995,13 @@ function applyEvent(
           resting: e.state === "running" ? e.resting : null,
         },
         e.goal,
+        {
+          account: e.asks,
+          at: e.asksAt,
+          on: e.asksOn,
+          repoId: e.asksRepo,
+          thing: e.asksThing,
+        },
         e.stopped,
         e.at,
       );
@@ -1196,11 +1233,11 @@ function applyEvent(
           publicStatuses: e.publicStatuses ?? null,
           hasWiki: e.hasWiki ?? null,
         }) !== undefined &&
-        e.pushedBytes !== undefined
+        e.stored !== undefined
       )
         UsageActor.enqueueCrossing(
           sql,
-          UsageOps.heard(sql, e.repoId, e.pushedBytes),
+          UsageOps.told(sql, e.repoId, e.stored),
           Date.now(),
         );
       return true;
@@ -1230,6 +1267,8 @@ function applyEvent(
           ),
         e.cause,
       );
+      // Its last facts may have come after the settle that took it off this payer.
+      UsageOps.forget(sql, e.repoId);
       FeedSql.removeRepoEvents(sql, e.repoId);
       ReviewsSql.removeRepoReviews(sql, e.repoId);
       WikiTextSql.removeRepoPages(sql, e.repoId);
@@ -1506,7 +1545,12 @@ function deliver(context: Tenant.Context, body: unknown): DeliverAnswer {
   const batch = parseDeliver(body);
   countItems(batch.events.length);
   try {
-    return applyBatch(context, batch);
+    return context.storage.transactionSync(() => {
+      const done = applyBatch(context, batch);
+      // A repository deleted or made public is no audited act of this Tenant's.
+      OrgCodespacesActor.queueLook(context.sql);
+      return done;
+    });
   } catch (error) {
     // The whole batch failed: its sender retries it, so say here what it met, in words a log keeps.
     console.error(

@@ -42,6 +42,7 @@ function agent(
       ...goal,
     },
     stop: null,
+    asks: null,
     incident: null,
     spend: null,
     choice: { model: null, effort: null, modelsAllowed: null, effortMax: null },
@@ -130,6 +131,30 @@ describe("waiting_for_me", () => {
     expect(at(data, "stuck", 0, "agents")).toEqual(["mona/a", "mona/b"]);
   });
 
+  it("says who can't go on without the person's answer, the longest waiting first, and not who asks someone else", async () => {
+    const none = { held: null };
+    const asks = (account: number, at: number, on: string) => ({
+      asks: { account, at, on, repoId: null, thing: null },
+    });
+    const { text, data } = await ask([
+      agent("lead"),
+      agent("newer", { ...none, ...asks(PERSON.id, 20, "message") }),
+      agent("older", { ...none, ...asks(PERSON.id, 10, "mention") }),
+      agent("other", { ...none, ...asks(PERSON.id + 1, 5, "message") }),
+    ]);
+    const lines = text.split("\n").filter((l) => l.startsWith("- "));
+    expect(
+      lines.map((l) => /^- (.*?) (?:can't go on|says)/.exec(l)?.[1]),
+    ).toEqual(["mona/older", "mona/newer", "mona/lead"]);
+    expect(text).toContain("answer with `comment`");
+    expect(text).toContain("`timeline` with this agent");
+    expect(text).not.toContain("mona/other");
+    expect(at(data, "waiting_for_you", 0)).toMatchObject({
+      agent: "mona/older",
+      on: "mention",
+    });
+  });
+
   it("says who says a goal is done, what shows it, and the question, in words alone", async () => {
     const { text, data } = await ask([agent("lead")]);
     expect(text).toContain(
@@ -152,7 +177,7 @@ describe("waiting_for_me", () => {
     ]);
     expect(text).toContain("githost knows of nothing waiting for you.");
     // It doesn't claim more than it knows (githost#653).
-    expect(text).toContain("can't always tell");
+    expect(text).toContain("what your agents last said would show it");
   });
 
   it("says what asks for them by name, where, with the words that do, and when it didn't look at everything", async () => {

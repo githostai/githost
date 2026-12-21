@@ -28,7 +28,19 @@ type Blocker =
 /** What a removal answers while it's looked into, and once it has been. */
 type RemovalState =
   | { readonly id: number; readonly state: "looking" }
-  | { readonly id: number; readonly state: "failed"; readonly error: string }
+  /**
+   * It didn't finish. `commit` is what was asked about (null for an id never taken as one), `confirmed`
+   * whether anyone had confirmed it, so whether anything had been changed, and `letGo` how many of what
+   * held it had already let it go.
+   */
+  | {
+      readonly id: number;
+      readonly state: "failed";
+      readonly error: string;
+      readonly commit: string | null;
+      readonly confirmed: boolean;
+      readonly letGo: number;
+    }
   /** The id isn't a commit stored in this repository: a tag, a tree, a file, or nothing. */
   | { readonly id: number; readonly state: "refused"; readonly reason: string }
   /**
