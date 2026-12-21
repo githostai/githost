@@ -8,7 +8,7 @@ order: 5
 
 This page is for whoever runs an instance: where its data is, what keeps it safe, how to take a copy of a repository, and what to do on a bad day.
 
-**Cloudflare keeps your data, and githost makes no other copy of it.** If the whole Cloudflare account is lost, everything on the instance goes with it. So keep a clone or an [export](#export-one-repository), somewhere outside the account, of anything you couldn't do without.
+**Cloudflare keeps your data, and githost makes no backup of its own.** If the whole Cloudflare account is lost, everything on the instance goes with it. So keep a clone or an [export](#export-one-repository), somewhere outside the account, of anything you couldn't do without.
 
 ## Where the data lives
 
