@@ -3218,9 +3218,10 @@ void describe("asking again about the status", () => {
     await w.turn(10 * 60_000);
     w.n.goalSet();
     assert.equal(await w.turn(ASK_EVERY_MS), true);
+    // It says why it asks: the goal changed, not work done.
     assert.match(
       w.said[0] ?? "",
-      /^githost: Still on this\? "Moving the carriers/,
+      /^githost: your goal changed\. Still on this\? "Moving the carriers/,
     );
     assert.equal(await w.turn(ASK_EVERY_MS), false);
     // A new goal, and a status said after it: nothing to ask.
@@ -3267,6 +3268,14 @@ void describe("asking again about the status", () => {
       0,
     );
     assert.equal(renderAsk({ status: null, worked: [] }).includes("\n"), false);
+    // A new goal with no status yet: nothing has been done, so it doesn't say there was work.
+    const fresh = renderAsk({ status: null, worked: [] }, "goal");
+    assert.match(
+      fresh,
+      /^githost: your goal changed, and you haven't said what you're on/,
+    );
+    assert.doesNotMatch(fresh, /done work/);
+    assert.match(fresh, /the `status` tool/);
   });
 
   void test("on by default; off; or half the sessions, by the session id's last digit", () => {
