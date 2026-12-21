@@ -40,6 +40,16 @@ import type * as Codespaces from "../src/codespaces/codespaces.ts";
 
 const MINUTE = 60_000;
 
+/** What a write of an account's secret says, as auth sends it for the owner signed in: who makes it. */
+const writer = (id: number): Codespaces.Write => ({
+  actor: {
+    by: { kind: "user", id, owner: null, chain: [] },
+    through: { kind: "signed-in", id: null, session: null },
+    login: "u" + String(id),
+  },
+  home: null,
+});
+
 /** While on, the keys object can't be reached to end a job's keys. */
 const keysAway = vi.hoisted(() => ({ on: false }));
 vi.mock("../src/keys/keys-client.ts", async (original) => {
@@ -297,20 +307,24 @@ describe("what a job is handed", () => {
     for (const [name, body] of [
       [
         "ORG_ONLY",
-        { by: ownerId, value: sealed("from the org"), visibility: "all" },
+        {
+          ...writer(ownerId),
+          value: sealed("from the org"),
+          visibility: "all",
+        },
       ],
       [
         "SHARED",
-        { by: ownerId, value: sealed("the org's"), visibility: "all" },
+        { ...writer(ownerId), value: sealed("the org's"), visibility: "all" },
       ],
       [
         "HERE",
-        { by: ownerId, value: sealed("selected"), selected: [w.repoId] },
+        { ...writer(ownerId), value: sealed("selected"), selected: [w.repoId] },
       ],
       [
         "ELSEWHERE",
         {
-          by: ownerId,
+          ...writer(ownerId),
           value: sealed("not here"),
           selected: [w.repoId + 999],
         },
@@ -319,7 +333,11 @@ describe("what a job is handed", () => {
       // "made-up-": later tests share this organization, and one checks no such value reaches its job.
       [
         "ANTHROPIC_API_KEY",
-        { by: ownerId, value: sealed("the org's key"), visibility: "all" },
+        {
+          ...writer(ownerId),
+          value: sealed("the org's key"),
+          visibility: "all",
+        },
       ],
     ] as const) {
       const res = await org.fetch(
@@ -414,7 +432,7 @@ describe("what a job is handed", () => {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            by: id,
+            ...writer(id),
             value: { encrypted, keyId: k.keyId },
             ...more,
           }),
