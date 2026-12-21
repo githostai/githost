@@ -756,6 +756,7 @@ function accountAnswer(s: Sent): Answer {
         chosen: { model: null, effort: null },
         yourLogin: false,
         held: null,
+        lost: null,
         prunedBefore: null,
       } satisfies Session.List,
     };
@@ -5175,6 +5176,7 @@ describe("the supervisor tools", () => {
                 chosen: { model: null, effort: null },
                 yourLogin: false,
                 held: null,
+                lost: null,
                 prunedBefore: null,
               } satisfies Session.List,
             };
@@ -5216,6 +5218,7 @@ describe("the supervisor tools", () => {
                   chosen: { model: null, effort: null },
                   yourLogin: false,
                   held: null,
+                  lost: null,
                   prunedBefore: null,
                 } satisfies Session.List,
               }
@@ -5261,6 +5264,7 @@ describe("the supervisor tools", () => {
                   chosen: { model: null, effort: null },
                   yourLogin: false,
                   held,
+                  lost: null,
                   prunedBefore: null,
                 } satisfies Session.List,
               }

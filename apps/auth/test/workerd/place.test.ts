@@ -687,7 +687,7 @@ describe("with nobody having chosen, the page and the start agree", () => {
     });
     await runInDurableObject(stubOf("agent"), (_i, state) => {
       state.storage.sql.exec(
-        "UPDATE Session SET state = 'asleep', wakeRefused = 'machine-lost: laptop went offline' WHERE id = ?",
+        "UPDATE Session SET state = 'asleep', since = since - 15 * 60000, wakeRefused = 'machine-lost: laptop went offline' WHERE id = ?",
         lost,
       );
     });

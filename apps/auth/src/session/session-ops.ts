@@ -303,6 +303,13 @@ const alsoOf = (body: Session.WakeCheckBody): Session.WokenAlso | null =>
     ? null
     : { count: body.count, also: body.also ?? [] };
 
+/** Who a wake was for: the first who caused it, itself only when no one else did (its own message, a handover), or no one. */
+const wokenByOf = (
+  body: Session.WakeCheckBody,
+  agentId: number,
+): number | null =>
+  body.authors.find((a) => a !== agentId) ?? body.authors[0] ?? null;
+
 /** POST /session/wake-check's body. */
 function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
@@ -3343,7 +3350,8 @@ function moveLater(context: Account.Context, lost: Session.Val): void {
 /**
  * session/move: the agent has waited for its computer. Still asleep on it, the wake that found it so is asked
  * again as the Inbox's own is (githost-wake, 1), and wakeCheck moves it, or leaves it where nowhere else is
- * allowed. The computer back, the session gone or another in its place, nothing is asked.
+ * allowed. The computer back, the session gone or another in its place, nothing is asked. Nor is it where the
+ * computer came back and went again meanwhile and nothing has woken it since; woken since, it waits anew.
  */
 async function askMove(
   context: Account.Context,
@@ -3352,12 +3360,22 @@ async function askMove(
   const { accountId } = context.entity;
   const lost = lostAsleep(SessionSql.selectLive(context.sql, accountId));
   if (lost === undefined || lost.id !== message.session) return;
+  if (lost.wokenAt === null || lost.wokenAt < lost.since) return;
+  const now = Date.now();
+  if (now < movesAt(lost)) {
+    moveLater(context, lost);
+    return;
+  }
+  // As it was woken: whoever did, and what for, is what the session it moves to says.
   await context.env.WakeQueue.send({
     kind: "wake",
     agentId: accountId,
-    authors: [],
+    authors: lost.wokenBy === null ? [] : [lost.wokenBy],
+    from: lost.wokenFrom ?? undefined,
+    also: lost.wokenAlso?.also,
+    count: lost.wokenAlso?.count,
     reasons: ["computer-offline"],
-    at: Date.now(),
+    at: now,
   } satisfies Inbound.WakeQueueMessage);
 }
 
@@ -7355,24 +7373,16 @@ async function wakeCheck(
   if (lostAsleep(live) !== undefined && now < movesAt(live))
     moveLater(context, live);
   else if (lostAsleep(live) !== undefined) {
-    const asked = body.asked;
-    // Asked again by its own queue (askMove), it's whatever woke it while it waited.
-    const waited: Woken | undefined =
-      live.wokenBy === null || (live.wokenAt ?? 0) < live.since
-        ? undefined
-        : {
-            by: live.wokenBy,
-            from: live.wokenFrom,
-            also: live.wokenAlso,
-          };
+    // Whoever asked, else whoever woke it, as below.
+    const by = body.asked?.by ?? wokenByOf(body, agent.accountId);
     const moved = await startElsewhere(
       access,
       live,
-      asked === undefined
-        ? waited
+      by === null
+        ? undefined
         : {
-            by: asked.by,
-            from: body.from?.by === asked.by ? body.from : null,
+            by,
+            from: body.from?.by === by ? body.from : null,
             also: alsoOf(body),
           },
       budget,
@@ -7389,10 +7399,8 @@ async function wakeCheck(
       );
     return { wake: false, why: "running" };
   }
-  // The consumer queues this wake: the session says who it was for ("Woken by …"), the first who
-  // caused it, itself only when no one else did (its own message, a handover), or no one.
-  const by =
-    body.authors.find((a) => a !== agent.accountId) ?? body.authors[0] ?? null;
+  // The consumer queues this wake: the session says who it was for ("Woken by …").
+  const by = wokenByOf(body, agent.accountId);
   const from = body.from?.by === by ? body.from : undefined;
   context.storage.transactionSync(() => {
     SessionSql.markWoken(

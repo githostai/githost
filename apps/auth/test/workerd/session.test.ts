@@ -1619,8 +1619,25 @@ describe("starting", () => {
     );
   };
 
-  /** A session started on r1 by the person, running, then asleep as its computer went offline. */
-  const lostOnLaptop = async (): Promise<string> => {
+  /** As if its computer had been found offline `ms` earlier. */
+  const offlineFor = async (id: string, ms: number): Promise<void> => {
+    await inAccount(AGENT, (c) => {
+      c.sql
+        .exec(
+          "UPDATE Session SET since = since - ? WHERE accountId = ? AND id = ? RETURNING id",
+          ms,
+          AGENT,
+          id,
+        )
+        .toArray();
+    });
+  };
+
+  /**
+   * A session started on r1 by the person, running, then asleep as its computer went offline: `ago` ago, else
+   * long enough that it needn't wait for it any more.
+   */
+  const lostOnLaptop = async (ago = 15 * 60_000): Promise<string> => {
     const id = await started({
       runner: "r1",
       role: { role: "lead", program: "mona/program" },
@@ -1632,8 +1649,137 @@ describe("starting", () => {
         incident: "runner-lost:r1:1000",
       }),
     );
+    await offlineFor(id, ago);
     return id;
   };
+
+  /** What its sessions' list says of the computer it waits for. */
+  const lostSaid = async (): Promise<unknown> => {
+    const { body } = await call(
+      AGENT,
+      await seal("person"),
+      "GET",
+      "/sessions",
+      null,
+    );
+    return Reflect.get(Object(body), "lost");
+  };
+
+  /** Its queue's turn to move it, and what that sent. */
+  const moveAsker = (session: string) => {
+    const sent: unknown[] = [];
+    const ask = async (): Promise<void> => {
+      await inAccount(AGENT, async (c) => {
+        const { WakeQueue } = c.env;
+        const kept = new Proxy(WakeQueue, {
+          get(target, prop): unknown {
+            if (prop === "send")
+              return async (m: unknown) => {
+                sent.push(m);
+                await Promise.resolve();
+              };
+            const value: unknown = Reflect.get(target, prop);
+            return value;
+          },
+        });
+        await SessionOps.askMove(
+          { ...c, env: { ...c.env, WakeQueue: kept } },
+          { session },
+        );
+      });
+    };
+    return { sent, ask };
+  };
+
+  it("something that wakes an agent whose computer has just gone offline waits for it 15 minutes, then moves it, as woken by whoever did (githost#237)", async () => {
+    await world();
+    const lost = await lostOnLaptop(60_000);
+    await laptopGone(true);
+    // Nothing has woken it: it only waits.
+    expect(await lostSaid()).toMatchObject({
+      computer: "laptop",
+      movesAt: null,
+    });
+    const woken = { authors: [ACCOUNTS.person] };
+    expect(await wakeCheck(woken)).toMatchObject({
+      wake: true,
+      runner: "r1",
+      session: lost,
+    });
+    expect(await wakeCheck(woken)).toMatchObject({ wake: true, session: lost });
+    const { since } = await inAccount(AGENT, (c) => {
+      const s = SessionSql.select(c.sql, { accountId: AGENT, id: lost });
+      if (s === undefined) throw new Error("gone");
+      return s;
+    });
+    expect(await lostSaid()).toEqual({
+      computer: "laptop",
+      since,
+      movesAt: since + 15 * 60_000,
+    });
+    // Its own queue asks again once, then, and not before.
+    const { sent, ask } = moveAsker(lost);
+    await ask();
+    expect(sent).toEqual([]);
+    await offlineFor(lost, 15 * 60_000);
+    await ask();
+    expect(sent).toEqual([
+      expect.objectContaining({
+        kind: "wake",
+        agentId: AGENT,
+        authors: [ACCOUNTS.person],
+      }),
+    ]);
+    expect(sent.every(Inbound.isWakeQueueMessage)).toBe(true);
+    expect(await wakeCheck(woken)).toEqual({ wake: false, why: "started" });
+    expect(await newest()).toMatchObject({
+      runner: "r3",
+      wokenBy: ACCOUNTS.person,
+    });
+    expect(await lostSaid()).toBeNull();
+    // It moved: asked again, there's nothing to move.
+    await ask();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("nothing is moved when its computer came back and went again, and nothing woke it since", async () => {
+    await world();
+    const lost = await lostOnLaptop(60_000);
+    await laptopGone(true);
+    await wakeCheck({ authors: [ACCOUNTS.person] });
+    await inAccount(AGENT, (c) => {
+      c.sql
+        .exec(
+          "UPDATE Session SET since = since - 900000, wokenAt = since - 900001 WHERE id = ? RETURNING id",
+          lost,
+        )
+        .toArray();
+    });
+    const { sent, ask } = moveAsker(lost);
+    await ask();
+    expect(sent).toEqual([]);
+    expect(await newest()).toMatchObject({ id: lost, state: "asleep" });
+  });
+
+  it("its person's Start waits too, unless it names somewhere else or gives it something new (githost#237)", async () => {
+    await world();
+    const lost = await lostOnLaptop(60_000);
+    await laptopGone(true);
+    const bare = { goal: null, message: null, role: undefined };
+    const waits = await start(bare);
+    expect(waits.status, JSON.stringify(waits.body)).toBe(202);
+    expect(waits.body).toMatchObject({ id: lost, waits: "offline" });
+    expect(await lostSaid()).toMatchObject({
+      movesAt: expect.any(Number) as number,
+    });
+    const told = await start({ ...bare, message: "Read the logs." });
+    expect(told.status).toBe(409);
+    expect(told.body).toMatchObject({ type: "waits-for-computer" });
+    expect(text(told.body, "message")).toContain("name where in `runner`");
+    const named = await start({ ...bare, runner: "r3" });
+    expect(named.status, JSON.stringify(named.body)).toBe(202);
+    expect(named.body).toMatchObject({ runner: "r3" });
+  });
 
   it("an agent asleep on a computer that's gone starts on another when started, and its old session stops there once it's back (githost#237)", async () => {
     await world();
