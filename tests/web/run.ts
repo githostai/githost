@@ -7770,17 +7770,17 @@ jobs:
       await done(milestones, { action: "reopen", number: kept });
       await done(milestones, { action: "delete", number: gone });
       r = await b.get(milestones);
-      const restore = must(
-        /href="([^"]*history\?thing=milestone[^"]*)"[^>]*aria-label="Restore walk gone"|aria-label="Restore walk gone"[^>]*href="([^"]*history\?thing=milestone[^"]*)"/.exec(
-          r.html,
-        ),
+      const button = must(
+        /<a [^>]*aria-label="Restore walk gone"[^>]*>/.exec(r.html)?.[0],
         "Restore beside the deleted milestone",
+      );
+      const restore = must(
+        /href="([^"]*history\?thing=milestone[^"]*)"/.exec(button)?.[1],
+        "its history",
       );
       v = await audit(milestones, r.html);
       expect(v.length === 0, v.join("\n    "));
-      r = await b.get(
-        (restore[1] ?? restore[2] ?? "").replace(/&(?:amp|#38);/g, "&"),
-      );
+      r = await b.get(restore.replace(/&(?:amp|#38);/g, "&"));
       expect(
         r.status === 200 && r.html.includes("Restore this version"),
         `a deleted milestone's history offers it back: ${String(r.status)}`,
