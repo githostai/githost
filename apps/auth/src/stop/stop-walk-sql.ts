@@ -14,6 +14,7 @@ type WalkRow = {
   rank: Stop.Rank;
   why: string;
   asked: string;
+  askedAt: number;
   cause: string;
 };
 
@@ -21,7 +22,7 @@ type WalkRow = {
 function select(sql: SqlStorage, accountId: number): Walk.Walk | undefined {
   const row = sql
     .exec<WalkRow>(
-      "SELECT going, rev, at, byId, byLogin, rank, why, asked, cause FROM StopWalk WHERE accountId = ?",
+      "SELECT going, rev, at, byId, byLogin, rank, why, asked, askedAt, cause FROM StopWalk WHERE accountId = ?",
       accountId,
     )
     .toArray()[0];
@@ -37,6 +38,7 @@ function select(sql: SqlStorage, accountId: number): Walk.Walk | undefined {
         },
         // This object wrote it.
         asked: JSON.parse(row.asked) as Stop.Standing,
+        askedAt: row.askedAt,
         cause: Audit.parseCause(JSON.parse(row.cause)),
       };
 }
@@ -56,11 +58,11 @@ function press(
   const { going, mark, asked, cause } = walk;
   sql
     .exec(
-      "INSERT INTO StopWalk (accountId, going, rev, at, byId, byLogin, rank, why, asked, cause) " +
-        "VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO StopWalk (accountId, going, rev, at, byId, byLogin, rank, why, asked, askedAt, cause) " +
+        "VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (accountId) DO UPDATE SET going = excluded.going, rev = StopWalk.rev + 1, " +
         "at = excluded.at, byId = excluded.byId, byLogin = excluded.byLogin, rank = excluded.rank, " +
-        "why = excluded.why, asked = excluded.asked, cause = excluded.cause RETURNING rev",
+        "why = excluded.why, asked = excluded.asked, askedAt = excluded.askedAt, cause = excluded.cause RETURNING rev",
       accountId,
       going,
       mark.at,
@@ -69,6 +71,7 @@ function press(
       mark.by.rank,
       mark.why,
       JSON.stringify(asked),
+      now,
       JSON.stringify(cause),
     )
     .one();

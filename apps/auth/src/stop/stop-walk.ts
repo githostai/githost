@@ -80,6 +80,8 @@ interface Walk {
   readonly rev: number;
   readonly mark: Stop.Mark;
   readonly asked: Stop.Standing;
+  /** When they pressed. */
+  readonly askedAt: number;
   readonly cause: Audit.Cause | null;
 }
 
@@ -119,6 +121,8 @@ interface View {
   readonly at: number;
   readonly by: string;
   readonly why: string;
+  /** Who started them again, and when; null while they're stopped. */
+  readonly started: { readonly by: string; readonly at: number } | null;
   /** Every agent has answered, and no session is still ending. */
   readonly done: boolean;
   readonly counts: Counts;

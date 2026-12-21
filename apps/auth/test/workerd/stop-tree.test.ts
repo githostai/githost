@@ -198,6 +198,7 @@ describe("stopping an agent with everyone under it", () => {
     expect(await isStopped(lead)).toBe(true);
     expect(stop.body).toMatchObject({
       going: "stop",
+      started: null,
       by: "mona",
       why: "a pause",
       done: false,
@@ -245,6 +246,7 @@ describe("stopping an agent with everyone under it", () => {
     ]);
     expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
       going: "start",
+      started: { by: "mona" },
       done: true,
       counts: { started: 4 },
     });

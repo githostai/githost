@@ -36,6 +36,8 @@ CREATE TABLE StopWalk (
   why TEXT NOT NULL,
   -- Who pressed last, and as what (stop.ts Standing, JSON): an agent of another owner judges them itself.
   asked TEXT NOT NULL,
+  -- When they did: `at` stays the stop's own while its agents are started again.
+  askedAt INTEGER NOT NULL,
   -- The act its last press began (@githost/lib/audit Cause, JSON): each agent's entries are part of it.
   cause TEXT NOT NULL
 ) STRICT;

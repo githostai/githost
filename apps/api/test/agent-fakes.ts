@@ -148,6 +148,8 @@ function agentAccount(s: Sent): Answer | undefined {
       status: s.method === "GET" ? 200 : 202,
       body: {
         going: s.method === "DELETE" ? "start" : "stop",
+        started:
+          s.method === "DELETE" ? { by: "mona", at: 1_700_000_001_000 } : null,
         at: 1_700_000_000_000,
         by: "mona",
         why: "",
