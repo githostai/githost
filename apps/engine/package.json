@@ -8,7 +8,9 @@
     "./admission": "./src/reader-admission.ts",
     "./flights": "./src/flight-bounds.ts",
     "./plan": "./src/plan.ts",
-    "./plan-client": "./src/plan-client.ts"
+    "./plan-client": "./src/plan-client.ts",
+    "./machine-door": "./src/machine-door.ts",
+    "./machine-shell": "./src/machine-shell.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p test",

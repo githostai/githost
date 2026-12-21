@@ -270,11 +270,21 @@ const up = (
   activity: "working" | "idle" | null,
   activitySince: number,
   state: AgentSession["state"] = "running",
+  waits: { waits: "started" | null; wakeAt: number | null } = {
+    waits: null,
+    wakeAt: null,
+  },
 ): AgentSession =>
   Object.assign(session(null), {
     state,
     since: 100,
-    usage: { activity, activitySince, reportedAt: activitySince, models: [] },
+    usage: {
+      activity,
+      activitySince,
+      reportedAt: activitySince,
+      ...waits,
+      models: [],
+    },
   });
 
 const stateOf = (newest: AgentSession, state: "running" | "unheard") =>
@@ -291,6 +301,31 @@ void test("its turn over and its session still up, it's done for now, since the 
   assert.equal(s.label, undefined);
   assert.equal(s.at, 160);
   assert.equal(s.live, true);
+});
+
+void test("its turn over with something it started still going, it's waiting, not done for now (githost#470)", () => {
+  const s = stateOf(
+    up("idle", 160, "running", { waits: "started", wakeAt: null }),
+    "running",
+  );
+  assert.equal(s.state, "done");
+  assert.equal(s.label, "Waiting");
+  assert.equal(s.why, "It's waiting for something it started");
+  assert.equal(s.at, 160);
+  assert.equal(s.until, null);
+  const woken = stateOf(
+    up("idle", 160, "running", { waits: "started", wakeAt: 900 }),
+    "running",
+  );
+  assert.equal(woken.until, 900);
+  // An ended session reads ended, never waiting: auth clears it, and an ended one isn't resting.
+  assert.equal(
+    stateOf(
+      up("idle", 160, "ended", { waits: "started", wakeAt: null }),
+      "running",
+    ).label,
+    "Working",
+  );
 });
 
 void test("in a turn, or with nothing said of one, it's working", () => {

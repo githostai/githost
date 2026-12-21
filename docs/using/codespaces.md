@@ -95,6 +95,6 @@ fails, githost keeps trying and keeps the codespace meanwhile, for up to about 3
 
 **An organization's owners** see the codespaces on its private and internal repositories in the same
 settings, along with any codespace given one of its secrets. For each they see whose it is, its repository,
-whether it's awake or asleep, whether there's work that was never pushed, and which of the organization's
-secrets it was given. They can stop one. That puts it to sleep with its files kept, as its person's own
+its size, when it was last used, whether it's awake or asleep, whether there's work that was never pushed,
+and which of the organization's secrets it was given. They can stop one. That puts it to sleep with its files kept, as its person's own
 Stop does. None of this lets them inside a codespace.
