@@ -320,8 +320,8 @@ controls, 400 for everything read. Bold everywhere is what makes a page heavy. O
 ## Rendered Markdown
 
 [The engine renders and cleans Markdown](markdown.md), and `.markdown` in `styles/content.css` styles what it emits. Code and tables scroll in
-their own frame. A frame that scrolls fades on the side where more is hidden. On a phone, a docs table of three or more
-columns with prose in it is a card a row, each cell after the first under its column's heading (`docs.css`). A `mermaid` block arrives as code, and `Mermaid.astro` loads the library only on a page that has one. With no
+their own frame. A frame that scrolls fades on the side where more is hidden. On a phone, a docs table with prose in it is a
+card a row, each cell after the first under its column's heading, or under none in a name-and-description pair (`docs.css`). A `mermaid` block arrives as code, and `Mermaid.astro` loads the library only on a page that has one. With no
 JavaScript, or a diagram that doesn't parse, the code stays.
 
 ## Accessibility

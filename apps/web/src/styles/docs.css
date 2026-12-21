@@ -195,9 +195,10 @@ mark { background: var(--bg-attention-subtle); color: inherit; border-radius: 2p
 }
 .docs-shot figcaption { margin-top: var(--space-inline); color: var(--fg-muted); font-size: var(--text-sm); }
 
-/* A table of three or more columns with prose in it (lib/docs/html.ts marks it) is a card a row on a
-   phone: its first cell is the card's title, and every other cell says its column's heading first. A
-   table scrolled sideways hides its last columns from anyone who doesn't know to scroll. */
+/* A table with prose in it (lib/docs/html.ts marks it) is a card a row on a phone: its first cell is the
+   card's title, and every other cell says its column's heading first, except in a name-and-description
+   pair, which reads without one. A table scrolled sideways hides its last columns from anyone who
+   doesn't know to scroll, and makes prose beside long code scroll a line at a time. */
 @media (max-width: 39.99rem) {
   .markdown table.docs-cards { display: block; width: auto; overflow: visible; }
   .docs-cards thead { display: none; }
@@ -210,6 +211,9 @@ mark { background: var(--bg-attention-subtle); color: inherit; border-radius: 2p
   .docs-cards td:first-child { font-weight: var(--fw-semibold); }
   .docs-cards td:not(:first-child)::before { content: attr(data-label) "  "; color: var(--fg-muted); }
   .docs-cards td.prose::before { display: block; }
+  .docs-pair td:not(:first-child)::before { content: none; }
+  /* Code in a card wraps at its spaces, as the card's width is all there is. */
+  .markdown .docs-cards td > code { white-space: normal; }
 }
 
 /* ---- Foot: previous and next, the source. */

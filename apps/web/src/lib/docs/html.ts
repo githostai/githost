@@ -155,8 +155,8 @@ export function transform(html: string, ctx: TransformContext): Transformed {
         : cell,
   );
 
-  // A table of three or more columns with prose in it is a card a row on a phone (docs.css): each
-  // cell carries its column's heading, which the card says before it.
+  // A table with prose in it is a card a row on a phone (docs.css): each cell carries its column's
+  // heading, which the card says before it. A name and what it is (two columns) need no heading.
   html = html.replace(
     /<table([^>]*)>([\s\S]*?)<\/table>/g,
     (table, attrs: string, body: string) => {
@@ -165,7 +165,7 @@ export function transform(html: string, ctx: TransformContext): Transformed {
           /<th[^>]*>([\s\S]*?)<\/th>/g,
         ),
       ].map((m) => text(m[1] ?? ""));
-      if (heads.length < 3 || !body.includes('class="prose"')) return table;
+      if (heads.length < 2 || !body.includes('class="prose"')) return table;
       const rows = body.replace(
         /<tr>([\s\S]*?)<\/tr>/g,
         (row, cells: string) => {
@@ -174,7 +174,7 @@ export function transform(html: string, ctx: TransformContext): Transformed {
           return `<tr>${cells.replace(/<td/g, () => `<td data-label="${esc(heads[i++] ?? "")}"`)}</tr>`;
         },
       );
-      return `<table${attrs} class="docs-cards">${rows}</table>`;
+      return `<table${attrs} class="docs-cards${heads.length === 2 ? " docs-pair" : ""}">${rows}</table>`;
     },
   );
 
