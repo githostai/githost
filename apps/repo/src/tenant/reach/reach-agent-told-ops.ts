@@ -53,6 +53,11 @@ interface AgentRoleMessage {
    * a change of limits that reaches it through them (githost#648), its role the same.
    */
   readonly through?: Through | undefined;
+  /**
+   * The agent above this one whose role here was taken or lowered (by `by`), which this one's came through:
+   * the cascade below a withdrawal (githost#686). Only this agent hears it, and nothing wakes.
+   */
+  readonly came?: number | undefined;
 }
 
 /**
@@ -178,7 +183,7 @@ function sentence(
   if (m.to === null)
     return (
       by +
-      " took away " +
+      " removed " +
       (agent === null ? "your" : agent + "'s") +
       " role in " +
       where +
@@ -254,7 +259,10 @@ function deliveriesOf(
     const repo = DirectorySql.selectRepo(sql, m.repoId);
     if (repo === undefined) return [];
     where = owner + "/" + repo.name;
-    at = { repoId: m.repoId, tenantId, visibility: repo.visibility };
+    // A role taken names no repository for the Inbox to hold: its reader held one there until this act, so
+    // the name is nothing new, and held, the line would never reach the one it's for (githost#686).
+    if (m.to !== null)
+      at = { repoId: m.repoId, tenantId, visibility: repo.visibility };
     url =
       context.env.PUBLIC_ORIGIN +
       "/" +
@@ -327,6 +335,34 @@ function deliveriesOf(
       {
         to: m.accountId,
         delivery: { ...line, event: "limits-" + line.event, reach: "send" },
+      },
+    ];
+  }
+  if (m.came !== undefined) {
+    // Its own role wasn't touched, so the line says the path: whose role went, and who took it.
+    const via =
+      DirectorySql.selectAccount(sql, m.came)?.login ?? "an agent above you";
+    const path =
+      ": your access there came through " +
+      via +
+      ", and " +
+      byLogin +
+      (m.to === null
+        ? " removed " + via + "'s role there."
+        : " lowered " + via + "'s role there to " + named(m.to) + ".");
+    const line = common(
+      m.to === null
+        ? "You can no longer work in " + where + path
+        : "In " +
+            where +
+            " you can now only " +
+            CAN[m.to].replace(/ there$/, "") +
+            path,
+    );
+    return [
+      {
+        to: m.accountId,
+        delivery: { ...line, event: "below-" + line.event, reach: "send" },
       },
     ];
   }
