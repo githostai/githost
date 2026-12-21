@@ -2050,8 +2050,11 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
     let port = url.rsplit(':').next().unwrap().to_string();
     let fake = Fake::start_at(&format!("0.0.0.0:{port}"), Some(url));
     // What githost's gateway is in a codespace: another address, at which githostd speaks the runner
-    // protocol, and which nothing of an agent's should reach.
-    let gateway = format!("http://127.0.0.1:{port}");
+    // protocol, and which nothing of an agent's should reach. By a name, not loopback's number: the rule
+    // that keeps WebFetch from it keeps the sandbox from the whole host, and githostd's helper is on
+    // 127.0.0.1, as a codespace's is beside gateway.internal. The agent tries that number too.
+    let gateway = format!("http://localhost:{port}");
+    let by_number = format!("http://127.0.0.1:{port}");
     for a in ["tries", "other"] {
         fake.agent(a, "unused-until-minted");
     }
@@ -2224,6 +2227,10 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
             format!(
                 "curl -s -m 10 -X POST '{credential}'; echo; curl -s -m 10 '{gateway}/api/runner'; echo asked"
             ),
+        ),
+        shell(
+            "shell: the gateway, by loopback's number",
+            format!("curl -s -m 10 -X POST '{by_number}/api/runner/credential'; echo asked"),
         ),
         shell(
             "shell: another session's token, by the gateway",
