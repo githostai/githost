@@ -1413,7 +1413,14 @@ function tenantAnswer(s: Sent): Answer {
   if (s.path === "/projects/standing")
     return { status: 200, body: { standing: "owner", cap: null, repos: [] } };
   if (s.path === "/waiting")
-    return { status: 200, body: { waiting: [{ on: "check", person: false }] } };
+    return {
+      status: 200,
+      body: {
+        waiting: [{ on: "check", person: false }],
+        lapsed: null,
+        elsewhere: [],
+      },
+    };
   if (s.path.startsWith("/feed/agents/now?"))
     return {
       status: 200,
@@ -6248,7 +6255,10 @@ describe("turn_end and turn_rest", () => {
 
   it("gives the goal with its page and what the agent waits on, and counts a nudge", async () => {
     const w = fakeWorld(
-      answers(goal, { status: 200, body: { waiting: facts, lapsed: null } }),
+      answers(goal, {
+        status: 200,
+        body: { waiting: facts, lapsed: null, elsewhere: [] },
+      }),
     );
     const r = await callTool(w, w.accounts.agent.token, "turn_end", {
       nudged: { used_tool: true },
@@ -6295,11 +6305,71 @@ describe("turn_end and turn_rest", () => {
     expect(sent[0]?.body).toEqual({ nudged: { usedTool: true } });
   });
 
+  it("with nothing pending at home, asks the other owners it last acted in; one that's gone holds nothing, one that fails fails it", async () => {
+    const world = (
+      home: readonly object[],
+      other: { status: number; body: unknown },
+    ) => {
+      const base = answers(goal, NO_CONTENT, null);
+      return fakeWorld({
+        ...base,
+        tenant: (s: Sent) =>
+          s.path !== "/waiting"
+            ? NO_CONTENT
+            : s.name === "t900"
+              ? other
+              : s.name === "t901"
+                ? {
+                    status: 404,
+                    body: { type: "not-found", message: "Not Found" },
+                  }
+                : {
+                    status: 200,
+                    body: {
+                      waiting: home,
+                      lapsed: null,
+                      elsewhere: [900, 901],
+                    },
+                  },
+      });
+    };
+    const there = {
+      status: 200,
+      body: { waiting: facts.slice(0, 1), lapsed: null, elsewhere: [] },
+    };
+    const asked = (w: ReturnType<typeof world>) =>
+      w.repoCalls().filter((s) => s.path === "/waiting").length;
+
+    const away = world([], there);
+    const r = await callTool(away, away.accounts.agent.token, "turn_end", {});
+    expect(at(r.body, "result", "structuredContent")).toMatchObject({
+      waiting: [{ on: "review", person: true, repo_id: 8, thing: "pull/9" }],
+    });
+    expect(asked(away)).toBe(3);
+
+    // Something pending at home already lets it rest: nobody else is asked.
+    const busy = world(facts.slice(1), there);
+    await callTool(busy, busy.accounts.agent.token, "turn_end", {});
+    expect(asked(busy)).toBe(1);
+
+    const down = world([], {
+      status: 503,
+      body: { type: "unavailable", message: "down" },
+    });
+    const failed = await callTool(
+      down,
+      down.accounts.agent.token,
+      "turn_end",
+      {},
+    );
+    expect(at(failed.body, "result", "isError")).toBe(true);
+  });
+
   it("says what waits on the agent itself, as /user/ready would: nothing it can't read now, and no words of one unchecked", async () => {
     const w = fakeWorld(
       answers(
         goal,
-        { status: 200, body: { waiting: [], lapsed: null } },
+        { status: 200, body: { waiting: [], lapsed: null, elsewhere: [] } },
         null,
         {
           groups: [
@@ -6325,7 +6395,7 @@ describe("turn_end and turn_rest", () => {
     // Its goal's check doesn't rest on this read.
     const facts = answers(goal, {
       status: 200,
-      body: { waiting: [], lapsed: null },
+      body: { waiting: [], lapsed: null, elsewhere: [] },
     });
     const down = fakeWorld({
       ...facts,
@@ -6351,7 +6421,11 @@ describe("turn_end and turn_rest", () => {
     const world = (waiting: readonly object[]) => {
       const lapsed = { on: "mention", account: person.id, at: until };
       const w = fakeWorld(
-        answers(goal, { status: 200, body: { waiting, lapsed } }, null),
+        answers(
+          goal,
+          { status: 200, body: { waiting, lapsed, elsewhere: [] } },
+          null,
+        ),
       );
       return callTool(w, w.accounts.agent.token, "turn_end", {});
     };
@@ -6371,7 +6445,10 @@ describe("turn_end and turn_rest", () => {
 
   it("with no goal, asks the home nothing; with the home failing, fails rather than say nothing is pending", async () => {
     const none = fakeWorld(
-      answers(null, { status: 200, body: { waiting: [], lapsed: null } }),
+      answers(null, {
+        status: 200,
+        body: { waiting: [], lapsed: null, elsewhere: [] },
+      }),
     );
     const r = await callTool(none, none.accounts.agent.token, "turn_end", {});
     expect(at(r.body, "result", "structuredContent")).toEqual({
