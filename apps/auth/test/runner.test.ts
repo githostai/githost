@@ -30,6 +30,8 @@ function load(
       revokedAt: null,
       revokedBy: null,
       link: null,
+      madeWith: null,
+      endsAt: null,
     },
     live,
   };
@@ -125,6 +127,8 @@ const row: Runner.Row = {
   revokedBy: null,
   linked: null,
   linkedAt: null,
+  madeWith: null,
+  endsAt: null,
 };
 
 void describe("fromRow and viewOf", () => {
@@ -143,6 +147,7 @@ void describe("fromRow and viewOf", () => {
       online: false,
       revokedAt: null,
       revokedBy: null,
+      endsAt: null,
     });
   });
 
@@ -150,7 +155,8 @@ void describe("fromRow and viewOf", () => {
     const at = (
       lastUsedAt: number | null,
       link: { open: boolean; at: number } | null,
-    ): boolean => Runner.isOnline({ lastUsedAt, link, revokedAt: null }, NOW);
+    ): boolean =>
+      Runner.isOnline({ lastUsedAt, link, revokedAt: null, endsAt: null }, NOW);
     const long = NOW - 24 * 60 * 60_000;
     // Connected, and quiet for a day.
     assert.equal(at(long, { open: true, at: long }), true);
@@ -164,7 +170,18 @@ void describe("fromRow and viewOf", () => {
     // Removed, whatever its socket does.
     const link = { open: true, at: long };
     assert.equal(
-      Runner.isOnline({ lastUsedAt: NOW, link, revokedAt: NOW }, NOW),
+      Runner.isOnline(
+        { lastUsedAt: NOW, link, revokedAt: NOW, endsAt: null },
+        NOW,
+      ),
+      false,
+    );
+    // Past the end of the token it was added with, as good as removed.
+    assert.equal(
+      Runner.isOnline(
+        { lastUsedAt: NOW, link, revokedAt: null, endsAt: NOW },
+        NOW,
+      ),
       false,
     );
   });

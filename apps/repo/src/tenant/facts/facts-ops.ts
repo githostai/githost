@@ -54,6 +54,7 @@ const OWNER_EVENTS: ReadonlySet<string> = new Set([
   "account/created",
   "account/renamed",
   "account/deleted",
+  "account/deletion",
 ]);
 
 /**
@@ -249,7 +250,12 @@ async function write(context: Tenant.Context): Promise<void> {
       repo === undefined
         ? undefined
         : DirectorySql.selectAccount(sql, repo.ownerId);
-    if (repo === undefined || owner === undefined) {
+    // A deleted organization's repositories leave search until it's restored (githost/githost#362).
+    if (
+      repo === undefined ||
+      owner === undefined ||
+      context.entity.deletion !== undefined
+    ) {
       gone.push(change.repoId);
       continue;
     }
