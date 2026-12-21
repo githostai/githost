@@ -11,6 +11,7 @@ import {
   checkSuiteShape,
   combinedStatusShape,
   jobList,
+  jobShape,
   RUNNER_APP_ID,
   runList,
   runShape,
@@ -147,6 +148,7 @@ const job = (
   runEvent: "pull_request",
   summaryBytes: null,
   cause: null,
+  ranOn: null,
   createdAt: T0,
 });
 const runJobs = [job(1, "lint", "success"), job(2, "test", "failure")];
@@ -294,6 +296,21 @@ void describe("jobs", () => {
     // The job's key in its workflow and the keys it waits for, as the workflow named them.
     assert.equal(test.key, "test");
     assert.deepEqual(test.needs, ["lint"]);
+  });
+
+  void it("names the person's computer a self-hosted job ran on, and the labels it asked for", () => {
+    const inContainer = jobShape(s, job(1, "lint", "success"));
+    assert.deepEqual(inContainer.labels, ["githost"]);
+    const onComputer = jobShape(s, {
+      ...job(2, "test", "success"),
+      ranOn: {
+        name: "Mona's laptop",
+        labels: ["self-hosted", "macOS", "ARM64"],
+      },
+    });
+    assert.equal(onComputer.runner_name, "Mona's laptop");
+    assert.deepEqual(onComputer.labels, ["self-hosted", "macOS", "ARM64"]);
+    assert.equal(onComputer.runner_id, null);
   });
 
   void it("wraps a job in its webhook payload", () => {

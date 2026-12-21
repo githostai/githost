@@ -14,6 +14,8 @@ export type Outcome = {
   /** Why the rest of it wasn't done, when `done` is only a part: a comment posted, its close refused. */
   failed?: string | undefined;
   anchor?: string | undefined;
+  /** What it took away and can be restored from its history (a discarded review: `pending/<id>`). */
+  restore?: string | undefined;
 };
 
 /** What a reaction is on, as the forms name it. */
@@ -668,9 +670,13 @@ export async function pullAction(
       return { done: "Pending comment deleted.", anchor: "review" };
     }
     case "discard-review": {
-      await w.discardPending(formText(form, "pending"));
+      const pending = formText(form, "pending");
+      await w.discardPending(pending);
       return {
-        done: "Review discarded: its comments are gone, and nobody saw them.",
+        done: "Review discarded, and nobody saw it. It's kept in its history for 90 days, for you to restore.",
+        ...(/^[1-9][0-9]*$/.test(pending)
+          ? { restore: "pending/" + pending }
+          : {}),
       };
     }
     case "reply": {
@@ -842,6 +848,7 @@ export function after(
     done?: string | undefined;
     failed?: string | undefined;
     anchor?: string | undefined;
+    restore?: string | undefined;
   },
 ): string {
   const q = new URLSearchParams();
@@ -850,6 +857,8 @@ export function after(
   // again (lib/kept-words.ts), since they were saved.
   if (failed !== "") q.set("failed", failed);
   if (r.done !== undefined && r.done !== "") q.set("done", r.done);
+  // The page's notice links its history (PullHeader).
+  if (r.restore !== undefined) q.set("restore", r.restore);
   // What the merge box did, or wouldn't, is said in the merge box.
   if (r.anchor === "merge") q.set("at", "merge");
   const to =

@@ -98,6 +98,7 @@ const job = (checkId: number, key: string, needs: string[]): Ci.CheckVal => ({
   summaryBytes: null,
   cause: null,
   waitsFor: null,
+  ranOn: null,
   createdAt: AT,
   updatedAt: AT,
 });

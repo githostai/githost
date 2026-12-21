@@ -3945,9 +3945,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/search/repositories",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "GitHub's repository search: every public repository and the caller's own, by BM25 with the exact name first, or sort=updated by the latest push; in:, user:, org: and pushed:, and 422 naming any other qualifier. Best match and the latest push first page by number to GitHub's 1,000, each page the ranked read's own; with no words or topic to rank, the Link's next page past the first is a number naming where the read stopped, kept ten minutes, as issue search's is; other sorts, and oldest first, keep to the first 100. The search (1) and its owners (1), the kept page read and the next one kept (2) (rest searchRepositories).",
+      "GitHub's repository search: every public repository and the caller's own, by BM25 with the exact name first, or sort=updated by the latest push; in:, user:, org: and pushed:, and 422 naming any other qualifier. Best match and the latest push first page by number to GitHub's 1,000, each page the ranked read's own; with no words or topic to rank, the Link's next page past the first is a number naming where the read stopped, kept ten minutes, as issue search's is; other sorts, and oldest first, keep to the first 100. user:@me or org:@me is the caller (2), as gh search repos --owner @me asks. The search (1) and its owners (1), the kept page read and the next one kept (2) (rest searchRepositories).",
   },
   {
     aspect: "rest",
@@ -6310,6 +6310,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A computer's own socket (docs/contributing/runners.md): verify (1), then the upgrade passed through to its queue's GET /socket (1), a Hibernatable WebSocket its jobs are pushed down. Nothing per job, nothing while idle; its close or silence is how githost sees it gone. 426 without Upgrade, 409 for a container.",
+  },
+  {
+    aspect: "runner",
+    method: "GET",
+    path: "/api/runner/door/:id",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "A computer dialing back for one call into its machine door, which its queue asked for down its socket (crates/githostd/src/door_bridge.rs): verify (1), then the upgrade passed through to that runner's own queue's GET /door/:id (1), which pairs it with the waiting call. 404 for an id that isn't waiting there, or is taken.",
   },
   {
     aspect: "runner",

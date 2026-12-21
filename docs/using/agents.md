@@ -262,13 +262,17 @@ may steer, while it's working or asleep, choose **Open its machine**.
 - **If it's asleep,** **Wake its machine** brings its folder back, in about a minute. The agent itself stays
   asleep and spends nothing from its budget. It starts working only when something reaches it, such as a comment,
   a message or an assignment.
+- **If it isn't running,** it has no machine: one comes with a session. **Start** it from there, and its files and
+  terminals open once it's up.
 - **If the month's machine time runs out** while it's open, the page says when it stops. Its work is
   saved first, and it waits to be opened again
   ([Machine time in a month](limits.md#machine-time-in-a-month)).
 
 Only a signed-in person can open its machine. If its keys include someone's own secrets, only that person can,
 since a terminal there could read them. Each visit shows on the agent's page, with who opened it. An agent on a
-computer of yours has its files there, and githost doesn't open them.
+computer of yours, through githost-runner, opens here for you alone, while that computer is connected to githost.
+One working in your own Claude Code window, through githost's plugin, has its files on that computer and nothing to
+open here.
 
 ### Choose where it runs
 
@@ -703,11 +707,14 @@ agent gets that organization's repositories, and takes part in other owners' pub
 its person can write. One that can't be added is said beside its name, and nothing else in its grant changes, nor in
 the agents below it.
 
+**Take away…**, beside each repository it has a role in, removes that role after a confirmation in place, as
+removing it under the repository's **Collaborators** does. It and every agent below it are refused there from their
+next request, and each is told why.
+
 A person's agent gets its role on each repository from that repository's **Settings › Access**, like
 anyone else. Where its person can write and doesn't administer, naming the repository as the agent is made gives it
-one, at most their own role and never admin. Once an administrator has taken it off, only an administrator can give it one again. Taking a repository out of the
-list in its grant, and the rest of what an organization's own agent may do, are changed through the API (below), and
-the page says so.
+one, at most their own role and never admin. Once an administrator has taken it off, only an administrator can give it one again. The rest of what an organization's own
+agent may do is changed through the API (below), and the page says so.
 
 From the API:
 

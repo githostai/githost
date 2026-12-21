@@ -245,6 +245,8 @@ type Organization implements Node & Actor & RepositoryOwner & ProjectV2Owner {
   id: ID!
   databaseId: Int
   login: String!
+  "Rules are each repository's here, so an organization has none of its own: an empty list."
+  rulesets(first: Int, after: String, last: Int, before: String, includeParents: Boolean = true): RepositoryRulesetConnection
   name: String
   avatarUrl(size: Int): URI!
   url: URI!
@@ -694,12 +696,26 @@ type IssueComment implements Node {
   createdAt: DateTime!
   updatedAt: DateTime!
   includesCreatedEdit: Boolean!
+  userContentEdits(first: Int, after: String, last: Int, before: String): UserContentEditConnection
   isMinimized: Boolean!
   minimizedReason: String
   reactionGroups: [ReactionGroup!]
   url: URI!
   viewerDidAuthor: Boolean!
 }
+"""One edit of a body: who made it, when, and the text it left. The text it was created with comes last, by its author."""
+type UserContentEdit implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  editedAt: DateTime!
+  editor: Actor
+  deletedAt: DateTime
+  deletedBy: Actor
+  diff: String
+}
+type UserContentEditEdge { cursor: String!, node: UserContentEdit }
+type UserContentEditConnection { nodes: [UserContentEdit], edges: [UserContentEditEdge], totalCount: Int!, pageInfo: PageInfo! }
 type IssueCommentEdge { cursor: String!, node: IssueComment }
 type IssueCommentConnection { nodes: [IssueComment], edges: [IssueCommentEdge], totalCount: Int!, pageInfo: PageInfo! }
 
@@ -711,6 +727,7 @@ type Issue implements Node & UniformResourceLocatable & Lockable {
   number: Int!
   title: String!
   body: String!
+  userContentEdits(first: Int, after: String, last: Int, before: String): UserContentEditConnection
   url: URI!
   state: IssueState!
   stateReason: IssueStateReason
@@ -874,6 +891,7 @@ type PullRequest implements Node & UniformResourceLocatable & Lockable {
   number: Int!
   title: String!
   body: String!
+  userContentEdits(first: Int, after: String, last: Int, before: String): UserContentEditConnection
   url: URI!
   state: PullRequestState!
   closed: Boolean!
