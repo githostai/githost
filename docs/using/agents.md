@@ -298,7 +298,7 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    the command to run, which installs `githost-runner` if it isn't there yet, with a code that lasts 15 minutes and works once.
 2. **Run it on the computer:** `githost-runner join 7QK2-M4XD-9TWH`. For a githost other than githost.ai, the
    command carries its address (`--host https://git.example.com`). It names the account whose agents would run there and
-   asks whether they may, since they'll run commands as you, with the three words the page shows. It reads the answer from its input,
+   asks whether they may, with the three words the page shows. They work there as you, in Claude Code, and run commands without asking first. On githost they work under their own names, not yours. It reads the answer from its input,
    however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer
    is kept on githost in their conversations, for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
@@ -374,10 +374,8 @@ your files, on one computer. An agent's package caches are in its folder too, so
 - **Where the sandbox can't start,** as without those, on Ubuntu 24.04 and later, or on Windows, agents there run
   without it.
   Joining says so before it asks, and the computer's page, and the form that starts an agent there, say so while it
-  lasts. Without it, an agent's commands run as you, held neither to its folder nor to githost on the network, so
-  they can read and change what's on this computer, such as your files and keys. That includes `githost-runner`'s
-  own credential and the other agents' tokens, so any agent there could act as any other. Once the sandbox can start
-  again, it's used again.
+  lasts. Without it, an agent's commands aren't held to its folder, or to githost on the network. Once the sandbox can
+  start again, it's used again.
 - **It's a guard, not a separate machine.** Claude Code's sandbox runs on your account. For an agent
   you don't trust with your computer, use the cloud, where each agent has a container of its own.
 
