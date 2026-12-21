@@ -281,7 +281,7 @@ async function joinThisComputer(): Promise<void> {
     "/bin/sh",
     [
       "-c",
-      `exec "$0" run --home "$1" > "$2" 2>&1`,
+      `exec "$0" --home "$1" > "$2" 2>&1`,
       GITHOSTD,
       home,
       join(home, "githostd.log"),

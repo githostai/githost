@@ -6181,6 +6181,15 @@ impl Runner {
                             &self.home,
                             json!({ "session": s.session, "agent": s.agent.login, "crashed": Cause::HarnessFailed.name() }),
                         );
+                        // Stopped as Claude Code knows it, before its own restart brings it back and
+                        // it runs a turn nobody started (githost#240). One back already is stopped
+                        // when it's seen, asleep and alive.
+                        if let Err(e) = self.claude.stop(&s.native, &env) {
+                            record(
+                                &self.home,
+                                json!({ "warning": format!("stopping {} after its crash: {e}", s.session) }),
+                            );
+                        }
                     }
                     self.fell_asleep(&s, crashed);
                     continue;
