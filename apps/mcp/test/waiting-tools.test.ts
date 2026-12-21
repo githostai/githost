@@ -51,7 +51,7 @@ function agent(
     saidAt: 5,
     readyForYou: false,
     statusWithheld: false,
-    budgetSpentAt: null,
+    unavailable: false,
     goalWithheld: false,
     creatorLeft: false,
     mayCall: true,
@@ -106,7 +106,10 @@ describe("waiting_for_me", () => {
     };
     const { text, data } = await ask([
       agent("lead"),
-      agent("spent", { ...none, budgetSpentAt: 9 }),
+      agent("spent", {
+        ...none,
+        spend: { spent: 5, budget: 5, allotted: 0, exhaustedAt: 9 },
+      }),
       agent("a", { ...none, incident: key }),
       agent("b", { ...none, creatorId: LEAD, incident: key }),
       agent("halted", {

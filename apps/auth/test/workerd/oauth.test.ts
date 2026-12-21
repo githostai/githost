@@ -377,7 +377,8 @@ describe("a connected app in its person's audit log", () => {
       by: null,
       from: { act: null, why: "already-there" },
       before: null,
-      after: made?.after,
+      // Recorded before a connection named its acts (connector/0004-acts), so the start has none.
+      after: { ...made?.after, acts: undefined },
     });
   });
 });

@@ -114,7 +114,7 @@ function stuckOf(ctx: ToolContext, owner: string, page: Listing.Page): Stuck[] {
   for (const a of page.agents) {
     if (a.retiredAt !== null || a.stop !== null) continue;
     const mine = a.creatorId === ctx.principal.id;
-    const spentAt = a.spend?.exhaustedAt ?? a.budgetSpentAt;
+    const spentAt = a.spend?.exhaustedAt ?? null;
     if (spentAt !== null) {
       if (mine)
         add("budget " + String(a.accountId), a, spentAt, {
