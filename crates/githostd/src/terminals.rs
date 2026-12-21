@@ -56,6 +56,8 @@ pub struct Setup<'a> {
     pub shell: &'a str,
     /// Run in place of a shell, found as a login shell finds it.
     pub run: Option<Vec<String>>,
+    /// Started in the shell's place, and becomes it (first_shell.rs).
+    pub before: Option<Vec<String>>,
     pub folder: &'a Path,
     pub env: &'a [(String, String)],
     pub cols: u16,
@@ -235,24 +237,21 @@ impl Terminals {
         setup: Setup,
     ) -> std::io::Result<Arc<Terminal>> {
         // `"$@"`, so nothing in what's run is read as shell.
-        let args = setup.run.as_ref().map_or(Vec::new(), |run| {
-            let how = ["-c", "exec \"$@\"", "terminal"].map(String::from);
-            [&how[..], run].concat()
-        });
+        let (program, args) = match (&setup.run, setup.before.as_deref()) {
+            (Some(run), _) => {
+                let how = ["-c", "exec \"$@\"", "terminal"].map(String::from);
+                (setup.shell, [&how[..], run].concat())
+            }
+            (None, Some([program, args @ ..])) => (program.as_str(), args.to_vec()),
+            (None, _) => (setup.shell, Vec::new()),
+        };
         let id = format!(
             "{}-{}",
             self.start,
             self.next.fetch_add(1, Ordering::SeqCst)
         );
         let env = [setup.env, &[(ID_ENV.into(), id.clone())]].concat();
-        let pty = Pty::spawn(
-            setup.shell,
-            &args,
-            setup.folder,
-            &env,
-            setup.cols,
-            setup.rows,
-        )?;
+        let pty = Pty::spawn(program, &args, setup.folder, &env, setup.cols, setup.rows)?;
         let (reads, mut writes) = (pty.master.try_clone()?, pty.master.try_clone()?);
         let (input, typed) = std::sync::mpsc::sync_channel::<Vec<u8>>(64);
         let mut screen = Screen::new(setup.cols, setup.rows);

@@ -4,13 +4,20 @@
 //! read, and only prints. Anything a command doesn't know is refused, an option with nothing after it
 //! included: `leave --home`, its folder forgotten, must not take this computer off with the usual one.
 //!
-//! The four commands programs run (`INTERNAL`) are not read here. A running session's settings name them
+//! The commands programs run (`INTERNAL`) are not read here. A running session's settings name them
 //! with the arguments of the version that wrote them, so a refusal after an upgrade would cut it off.
 
 use std::path::PathBuf;
 
-/// Run by the agents' sessions and by the container's image, never typed by a person.
-pub const INTERNAL: &[&str] = &["container", "credential", "token", "guard", "alive"];
+/// Run by the agents' sessions, the container's image and a codespace's terminals, never typed by a person.
+pub const INTERNAL: &[&str] = &[
+    "container",
+    "credential",
+    "token",
+    "guard",
+    "alive",
+    "first-shell",
+];
 
 /// The guide, on githost.ai whichever githost this computer is for: the program is the same.
 const GUIDE: &str = "https://githost.ai/docs/using/agents#set-up-a-computer-to-run-agents";

@@ -593,6 +593,7 @@ fn internal(cmd: &str, mut args: Vec<String>) {
     // The flag is what sessions started by an earlier githostd still run.
     let nonce = opt("--session").or_else(|| std::env::var("GITHOST_SESSION").ok());
     let rules = opt("--rules").map(PathBuf::from);
+    let shell = opt("--shell");
     match cmd {
         "credential" => {
             // With no session, it asks as none: in a codespace, its person's.
@@ -636,6 +637,15 @@ fn internal(cmd: &str, mut args: Vec<String>) {
             if let Err(why) = said {
                 die(format!("refused: {why}"));
             }
+        }
+        #[cfg(unix)]
+        "first-shell" => {
+            let (Some(home), Some(shell)) = (home, shell) else {
+                die("first-shell needs --home and --shell")
+            };
+            let at_once = args.iter().any(|a| a == "--at-once");
+            let root = std::path::Path::new(runner::WORKSPACES);
+            die(githostd::first_shell::run(&home, root, at_once, &shell).to_string())
         }
         _ => run(whole(config::home(home, true)), true),
     }
