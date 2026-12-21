@@ -40,6 +40,9 @@ interface Context {
 
 const encoder = new TextEncoder();
 
+/** Who gave a secret to an agent, where the person did (codespaces 0004). */
+const BY_PERSON = 0;
+
 const invalid = (message: string): never => {
   throw new HttpError({ status: 422, type: "validation", message });
 };
@@ -560,6 +563,7 @@ function listSelectedAgents(
       limit,
       offset,
     ),
+    passedOn: CodespacesSql.passedOn(context.sql, name),
   };
 }
 
@@ -590,14 +594,16 @@ function addSelectedAgent(
   chosenPerAgent(name);
   context.storage.transactionSync(() => {
     if (
+      !CodespacesSql.isGiven(context.sql, name, agentId) &&
       CodespacesSql.countSelectedAgents(context.sql, name) >=
-      Codespaces.MAX_SELECTED_AGENTS
+        Codespaces.MAX_SELECTED_AGENTS
     )
       tooManyAgents();
-    CodespacesSql.addSelectedAgent(context.sql, name, agentId);
+    CodespacesSql.addSelectedAgent(context.sql, name, agentId, BY_PERSON);
   });
 }
 
+/** Take it from an agent, and from each it gave it to as it made them (takeFrom): refused from its next use. */
 function removeSelectedAgent(
   context: Context,
   rawName: string,
@@ -606,31 +612,56 @@ function removeSelectedAgent(
 ): void {
   const name = personalSecret(context, rawName, personal);
   chosenPerAgent(name);
-  CodespacesSql.removeSelectedAgent(context.sql, name, agentId);
+  countItems(
+    context.storage.transactionSync(() =>
+      CodespacesSql.takeFrom(context.sql, name, agentId),
+    ),
+  );
 }
 
 /**
- * POST /codespaces/agents/:agentId/select: give a newly made agent each named secret of its person's
- * (access-set's one call at an agent's making, after "never more than it has" was checked against its
- * maker's forAgent). A secret already "all" needs nothing; one missing is 404, and nothing is given.
+ * POST /codespaces/agents/:agentId/select: give an agent being made each named secret of its person's
+ * (githost#159). `makerId`: the agent making it, which gives only what it uses itself, checked here in the
+ * transaction that gives, so it can't lose one in between; null for the person. A secret for all their agents
+ * needs nothing. If one is refused, none is given. They replace what it was given before: an earlier try at
+ * making it, that failed partway, may have named others.
  */
 function selectAgent(
   context: Context,
   personal: boolean,
   agentId: number,
   rawNames: readonly string[],
+  makerId: number | null,
 ): void {
   if (!personal) notFound("secret");
   if (rawNames.length > Codespaces.MAX_SECRETS)
     invalid("at most " + String(Codespaces.MAX_SECRETS) + " names");
   const names = [...new Set(rawNames.map(nameOf))];
+  names.forEach(chosenPerAgent);
   countItems(names.length);
+  const { sql } = context;
   context.storage.transactionSync(() => {
+    CodespacesSql.takeAll(sql, agentId);
     for (const name of names) {
-      const had = CodespacesSql.selectSecret(context.sql, name);
-      if (had === undefined) notFound("secret " + name);
-      if (had?.agents === "selected")
-        CodespacesSql.addSelectedAgent(context.sql, name, agentId);
+      // One it doesn't use and one that isn't there answer the same: it isn't told which names there are.
+      if (makerId !== null && !CodespacesSql.usesSecret(sql, name, makerId))
+        throw new HttpError({
+          status: 403,
+          type: "secret-not-yours",
+          message:
+            "You don't use a secret named " +
+            name +
+            ", so you can't give it to an agent you make",
+        });
+      const had = CodespacesSql.selectSecret(sql, name);
+      if (had === undefined) return notFound("secret " + name);
+      if (had.agents === "all") continue;
+      if (
+        CodespacesSql.countSelectedAgents(sql, name) >=
+        Codespaces.MAX_SELECTED_AGENTS
+      )
+        tooManyAgents();
+      CodespacesSql.addSelectedAgent(sql, name, agentId, makerId ?? BY_PERSON);
     }
   });
 }

@@ -563,6 +563,8 @@ async function makeLead(
         budget: plan.budget,
         grant: leadGrant(repoId),
         mayStart: true,
+        // None chosen here: it has those for all its person's agents, and more are given on its page.
+        secrets: [],
       }),
     );
     return made.agent.accountId;

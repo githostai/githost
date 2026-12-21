@@ -17,7 +17,17 @@ interface ViewsAgentReachMessage {
   readonly type: "views/agent-reach";
 }
 
-type ViewsMessage = ViewsDeliverMessage | ViewsAgentReachMessage;
+/** Tell a page of those with standing here that the organization is deleted, or restored. */
+interface ViewsDeletionMessage {
+  readonly type: "views/deletion";
+  /** The last account told. */
+  readonly after: number;
+}
+
+type ViewsMessage =
+  | ViewsDeliverMessage
+  | ViewsAgentReachMessage
+  | ViewsDeletionMessage;
 
 const viewsPolicies: Queue.Policies<ViewsMessage> = {
   "views/deliver": {
@@ -25,6 +35,14 @@ const viewsPolicies: Queue.Policies<ViewsMessage> = {
     why: "The items wait in views_out until acked, and nothing else delivers them if this is lost: a home would keep reading an org its account left. The receiver never throws: a failed call queues its own successor with backoff.",
     cost: 1,
     rows: { read: 40, written: 12 },
+  },
+  "views/deletion": {
+    kind: "must-not-be-lost",
+    why: "Queued with the mark it tells of: lost, its members' Home would go on asking a deleted organization, or never ask a restored one again. It makes no call, and queues its own successor.",
+    cost: 0,
+    // A full page: DELETION_PAGE (50) accounts, each its login row, its standing and its home read, an
+    // item and its delivery written. Measured: 401 read, 202 written.
+    rows: { read: 450, written: 250 },
   },
   "views/agent-reach": {
     kind: "must-not-be-lost",
@@ -49,6 +67,8 @@ async function receiveViewsMessage(
         message.home,
         message.attempt,
       );
+    case "views/deletion":
+      return ViewsOps.tellDeletion(access.context, message.after);
     case "views/agent-reach":
       return AgentReachOps.write(access.context, Date.now());
     default:

@@ -27,6 +27,7 @@ import * as AccountClient from "./account-client.ts";
 import * as AccountSql from "./account-sql.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
+import * as TokenRunnersOps from "../credential/token-runners-ops.ts";
 import { MAX_BIO, MAX_NAME } from "./account.ts";
 import {
   ACCEPTANCE_AGENTS,
@@ -884,6 +885,8 @@ function endAccountIn(
 ): Account.Val {
   CredentialSql.revokeAll(context.sql, context.entity.accountId, now);
   ConnectorSql.revokeAll(context.sql, now);
+  // The computers its tokens added end with them (githost#549).
+  TokenRunnersOps.queueRunnersEnd(context, null, now);
   context.entity = recordEnd(
     context,
     AccountSql.update(context.sql, {
