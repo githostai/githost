@@ -93,9 +93,7 @@ export function asksYou(a: Spoke, selfId: number | null): boolean {
  * A start held on the viewer's codespace or computer, in the words every page says it with (settings-pages'
  * heldWords heads), and where to go to move it. Null for any other ask.
  */
-export function heldAsk(
-  asks: Spoke["asks"],
-): {
+export function heldAsk(asks: Spoke["asks"]): {
   readonly head: string;
   readonly href: string;
   readonly place: string;
