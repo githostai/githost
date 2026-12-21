@@ -883,7 +883,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // The directory twice, once for them all: the agent's home, and its path.
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
-      "{repos ≤100, role, agentId} on the seal of the person making the agent: each repository here that its grant names, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing. 200 {refused: [{repoId, why: not-found|not-admin}], open: [the public ones]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
+      "{repos ≤100, role, agentId} on the seal of the person making the agent: each repository here that its grant names, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing. 200 {refused: [{repoId, why: not-found|not-admin|removed|too-many|org-no}], open: [the public ones]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
     // Rows: 61 R / 24 W for one, 5,110 R / 2,103 W for a hundred (reach-rows.test.ts), and a quarter more.
     rows: {
       read: 30,
@@ -891,6 +891,28 @@ const TENANT_ROUTES: readonly Route[] = [
       // most: reach.ts MAX_BULK_GRANTS (100); more is 422.
       each: { read: 64, written: 27, most: 100 },
     },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/writers-bring",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Whether people who can write to the organization's private repositories may bring their own agents there (githost#648): {allowed, brought: {count, more, people: [{accountId, agents}]}}, the agents brought now, counted to 1,000. An owner's.",
+    // The setting, and the brought rows by their index, up to 1,001 of them.
+    rows: { read: 1_030, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "PUT",
+    path: "/reach/writers-bring",
+    accepts: [principal],
+    subrequests: 1 + TOLD_AT_ONCE,
+    summary:
+      "{allowed} (an owner): a no ends every agent brought to a private repository here at once, and the queue removes their rows; a yes lets people bring theirs again. 200 as GET.",
+    // The setting, its audit entry, the queued step, the epoch, and GET's answer.
+    rows: { read: 1_060, written: 10 },
   },
   {
     aspect: "reach",
@@ -1287,9 +1309,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "What deleting the organization stops, for its owners' confirmation (githost/githost#362): its repositories, its live agents and those working, their budget not yet spent, and a paid plan's name. One pass over its agents' listing rows.",
-    // The listing's rows, one each, at most the agents cap (500 by default, 10,000 raised), and the plan's.
-    rows: { read: 10_100 + 20, written: 20 },
+      "What deleting the organization stops, for its owners' confirmation (githost/githost#362): its repositories, its live agents and those working, their budget not yet spent, and a paid plan's name.",
+    // The repositories' count, the agents' counts as one row, and GET /usage's limits and meters
+    // (up to RELEASE (10) expired reservations released, usage/expired queued past them).
+    rows: { read: 40, written: 20 },
   },
   // projects (GitHub's Projects: src/projects)
   {
@@ -1603,7 +1626,8 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "listing",
     method: "GET",
     path: "/agents/listing",
-    accepts: [principal],
+    // mcp's `waiting_for_me`, for the agents that say their goal is done.
+    accepts: [principal, service(["mcp"], "status")],
     subrequests: 2, // The directory once, for the repositories a page's words name (listing/words-ops.ts).
     summary:
       "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses, or of the issue it's about (statusWithheld otherwise, and statusElsewhere where another owner's repository decides it); its spend, budget, held goal and who or what stopped it only for the first (spendWithheld otherwise, and unavailable where it can't run); sort=incident is the Tenant's owners'.",

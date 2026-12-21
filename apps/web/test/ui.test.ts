@@ -1889,6 +1889,14 @@ void describe("server rendering", () => {
     assert.match(html, /&lt;b&gt;Notes&lt;\/b&gt; app/);
     assert.doesNotMatch(html, /<b>Notes<\/b>/);
     assert.match(html, /From <code[^>]*>app\.example<\/code>/);
+    // What it asks the person to approve by name, the form sends back.
+    for (const act of ["goals", "stop"])
+      assert.match(
+        html,
+        new RegExp(
+          `<li[^>]*>[^<]+<input type="hidden" name="act" value="${act}"`,
+        ),
+      );
     for (const [action, location] of [
       ["approve", "https://app.example/callback?code=c1"],
       ["decline", "https://app.example/callback?error=access_denied"],
@@ -1942,6 +1950,7 @@ void describe("server rendering", () => {
     assert.match(html, /From<\/dt><dd[^>]*>app\.example/);
     assert.match(html, /Returns to<\/dt><dd[^>]*>app\.example/);
     assert.match(html, /Last used<\/dt><dd[^>]*>Never/);
+    assert.match(html, /set and answer their goals, and stop them/);
     const confirm = await (
       await fetch(`${base}/settings/connections?confirm=revoke&id=c1`, {
         headers: { cookie },

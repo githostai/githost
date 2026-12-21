@@ -922,6 +922,12 @@ main:focus {
   margin-right: var(--space-pair);
   color: var(--fg-muted);
 }
+/* On a phone the trail stops before the current page: its heading is right below, and its name is in the top bar. */
+@media (max-width: 47.99rem) {
+  .breadcrumbs li:has(> [aria-current="page"]):not(:first-child) {
+    display: none;
+  }
+}
 
 /* ---- Page header: title (+ status), one line of context, actions on the right. */
 .pagehead,

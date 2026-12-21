@@ -67,6 +67,9 @@ const text = (value: unknown, name: string, max: number): string => {
 function parseCodeBody(body: unknown): Connector.CodeBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
   const { scopes, codeChallenge } = body;
+  const acts: unknown = body["acts"];
+  if (!Array.isArray(acts) || !acts.every(ConnectorOpen.isAct))
+    throw invalid("acts: of " + ConnectorOpen.ACTS.join(", "));
   if (
     !Array.isArray(scopes) ||
     scopes.length === 0 ||
@@ -81,6 +84,7 @@ function parseCodeBody(body: unknown): Connector.CodeBody {
     redirectUri: text(body["redirectUri"], "redirectUri", 2000),
     scopes: scopes.flatMap((s) => (typeof s === "string" ? [s] : [])),
     resource: text(body["resource"], "resource", 2000),
+    acts: ConnectorOpen.ACTS.filter((a) => acts.includes(a)),
     codeChallenge,
   };
 }
@@ -142,6 +146,7 @@ async function issueCode(
       redirectUri: body.redirectUri,
       resource: body.resource,
       scope: body.scopes.join(" "),
+      acts: body.acts.join(" "),
       challenge: body.codeChallenge,
       expiresAt,
       grantId: null,
@@ -282,6 +287,7 @@ function exchangeCode(
       redirectUri: code.redirectUri,
       resource: code.resource,
       scope: code.scope,
+      acts: code.acts,
       createdAt: now,
       endsAt: now + GRANT_MS,
       lastUsedAt: now,
@@ -470,6 +476,10 @@ function standing(
   return { grant, expiresAt: token.expiresAt };
 }
 
+/** What its person approved by name; a name githost no longer has is left out. */
+const actsOf = (grant: ConnectorSql.GrantRow): readonly ConnectorOpen.Act[] =>
+  grant.acts.split(" ").filter(ConnectorOpen.isAct);
+
 /** GET /connector/grants: the connections that stand, newest first. */
 function grants(context: Account.Context, now: number): Connector.Grants {
   const connections: Service.Connection[] = ConnectorSql.selectStanding(
@@ -483,6 +493,7 @@ function grants(context: Account.Context, now: number): Connector.Grants {
     clientName: g.clientName,
     redirectUri: g.redirectUri,
     scopes: g.scope.split(" ").filter((s) => s !== ""),
+    acts: actsOf(g),
     createdAt: g.createdAt,
     lastUsedAt: g.lastUsedAt,
     endsAt: Math.min(g.endsAt, g.lastUsedAt + IDLE_MS),
@@ -556,11 +567,21 @@ function requireOpen(
   access: Account.ContextAccess,
   route: ConnectorOpen.Route,
 ): void {
-  if (
-    AccountOps.principalOf(access)?.kind !== "connector" ||
-    ConnectorOpen.isOpen(route)
-  )
-    return;
+  const principal = AccountOps.principalOf(access);
+  if (principal?.kind !== "connector") return;
+  const { credential } = principal;
+  const stands = ConnectorOpen.standsFor(
+    route,
+    credential.kind === "connector" ? (credential.acts ?? []) : [],
+  );
+  if (stands === "open") return;
+  if (stands === "unapproved")
+    throw new HttpError({
+      status: 403,
+      type: "not-approved",
+      message:
+        "This app was connected before it could do this, or without it. The person can end its connection in Settings > Connections and connect it again to allow it, or do this signed in to githost",
+    });
   throw new HttpError({
     status: 403,
     type: "sign-in-required",
@@ -580,6 +601,7 @@ export {
   PRUNE_TOKENS,
   REFRESH_GRACE_MS,
   SCOPES,
+  actsOf,
   exchange,
   giveBack,
   grants,
