@@ -4850,6 +4850,75 @@ describe("a stopped agent's push", () => {
     ).toEqual([SAVED]);
   });
 
+  it("takes a codespace's keep to its own ended/ refs, a workflow edit with it, and that starts no run, push hook or webhook", async () => {
+    const r = await registered();
+    // Its person's access to the repository ended: that's why it's kept.
+    r.tenant.role = null;
+    const KEPT = "refs/heads/ended/mona/harbor-3/20261221T000000Z";
+    const OTHER = KEPT + "-shop2";
+    // Each commit kept changes a workflow, which on any other branch would start a run.
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        paths_outside: h.commands.map(({ ref }) => ({
+          ref,
+          outside: [".github/workflows/deploy.yml"],
+          count: 1,
+        })),
+      }),
+    );
+    const keep: Principal = {
+      ...user(OTHER_ID, "mona"),
+      token: {
+        id: "keep:k-1",
+        scopes: { contents: "write" },
+        repos: [r.repoId],
+        refs: [KEPT, KEPT + "-*"],
+        paths: null,
+        expiresAt: null,
+        agentsOrg: null,
+      },
+      credential: { kind: "keep", codespace: "cs-1" },
+    };
+    expect(
+      await push(
+        await pushClaim(keep),
+        r.name,
+        [
+          { ref: KEPT, old: ZERO_OID, new: A },
+          { ref: OTHER, old: ZERO_OID, new: B },
+        ],
+        engine,
+      ),
+    ).toEqual({
+      report: {
+        unpack: "ok",
+        refs: [
+          { ref: KEPT, ok: true },
+          { ref: OTHER, ok: true },
+        ],
+      },
+    });
+    expect(await sql(r.repoId, (q) => RefsSql.select(q, KEPT))).toBeDefined();
+    expect(await started(r.repoId)).toEqual([]);
+    // Nothing but its own: not another ended/ ref, nor a branch.
+    for (const ref of [
+      "refs/heads/ended/mona/other/20261221T000000Z",
+      "refs/heads/main",
+    ])
+      expect(
+        await push(
+          await pushClaim(keep),
+          r.name,
+          [{ ref, old: ZERO_OID, new: C }],
+          engine,
+        ),
+        ref,
+      ).toMatchObject({
+        report: { refs: [{ ref, error: expect.any(String) as unknown }] },
+      });
+    expect(await started(r.repoId)).toEqual([]);
+  });
+
   it("keeps saved work as it was: no update or deletion of it, stopped or running", async () => {
     const r = await registered();
     const { engine } = fakeEngine((h) => stored(h));

@@ -2,9 +2,10 @@
 // 1296-1308). It doesn't open for them from then on (codespace-open-ops.ts), and whatever wasn't pushed goes
 // back to the repository for its owners: its githostd is woken once, as a job of its own (`keep`), and pushes
 // to `refs/heads/ended/<login>/<codespace>/<time>` with a credential that does that alone and lasts half
-// an hour (credential-ops.ts verifyCodespaceToken). It's deleted ENDED_KEPT_MS after access ended, and never
-// before every clone said it was kept or had nothing to keep (codespace-sql.ts setExpiry). Its person is told
-// once, as it's kept. Access back before then, it's theirs as it was, and nothing is kept.
+// an hour (credential-ops.ts verifyCodespaceToken). It's asked again until every clone says it was kept or had
+// nothing to keep, and the codespace is deleted ENDED_KEPT_MS after access ended (codespace-sql.ts setExpiry):
+// its disk is held that long for it, and no longer, whatever stops it being kept. Its person is told once,
+// as it's kept or as it's deleted unkept. Access back before then, it's theirs as it was, and nothing is kept.
 import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";

@@ -451,8 +451,6 @@ class RunnerQueueDomain extends DurableObject<Env> {
             : undefined;
         const asked: unknown = Reflect.get(Object(body), "size");
         const size = isAgentSize(asked) ? asked : undefined;
-        // A codespace's githostd not standing by takes only its keep, in its first minutes up.
-        const onlyKeep = Reflect.get(Object(body), "only") === "keep";
         RunnerSql.asked(context.sql, now);
         this.askedAt = now;
         // A githostd asking for work is a container that's up: one whose boot's answer was lost, and whose
@@ -472,9 +470,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
             const taken =
               keep !== undefined
                 ? { job: keep }
-                : onlyKeep
-                  ? { job: null }
-                  : JobsOps.take(context, now, connected, size);
+                : JobsOps.take(context, now, connected, size);
             const standing = StandingBy.standing(context);
             return standing === undefined
               ? taken

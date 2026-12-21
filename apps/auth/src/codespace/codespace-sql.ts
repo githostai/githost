@@ -181,12 +181,12 @@ function insert(
  */
 function setExpiry(sql: SqlStorage, id: string): void {
   // Once its person's access ended, which they didn't choose, it's kept ENDED_KEPT_MS from then whatever they
-  // keep it for, as long as its saved disk lasts; and never deleted before what wasn't pushed is kept
-  // (CodespaceKeep's keptAt).
+  // keep it for. Kept (CodespaceKeep's keptAt), it goes sooner if its saved disk does; not kept, its disk is
+  // held all that time for its work to be kept, and then it goes, kept or not (codespace-act-ops.ts expire).
   sql.exec(
     "UPDATE Codespace SET expiresAt = CASE " +
       "WHEN accessEndedAt IS NOT NULL THEN CASE WHEN (SELECT keptAt FROM CodespaceKeep WHERE codespaceId = Codespace.id) IS NULL " +
-      "THEN NULL ELSE min(accessEndedAt + ?3, upAt + ?2) END ELSE " +
+      "THEN accessEndedAt + ?3 ELSE min(accessEndedAt + ?3, upAt + ?2) END ELSE " +
       ASLEEP_EXPIRY +
       " END WHERE id = ?4",
     Codespace.KEPT_LEAST_MS,
@@ -563,6 +563,16 @@ type Keep = {
 
 const KEEP_COLUMNS = "id, codespaceId, ref, tokenEndsAt, keptAt";
 
+/** Codespace `codespaceId`'s keep, if it has one. */
+function selectKeepOf(sql: SqlStorage, codespaceId: string): Keep | undefined {
+  return sql
+    .exec<Keep>(
+      "SELECT " + KEEP_COLUMNS + " FROM CodespaceKeep WHERE codespaceId = ?",
+      codespaceId,
+    )
+    .toArray()[0];
+}
+
 /** One to keep codespace `codespaceId`'s work at `ref`, unless it has one; whether this made it. */
 function openKeep(
   sql: SqlStorage,
@@ -690,6 +700,7 @@ export {
   dropKeep,
   openKeep,
   selectKeep,
+  selectKeepOf,
   selectKeepToken,
   setKeepToken,
   setSavedAs,

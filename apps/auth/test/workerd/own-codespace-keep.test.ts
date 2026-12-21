@@ -7,6 +7,7 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import * as CodespaceActor from "../../src/codespace/codespace-actor.ts";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
 import { lookOne } from "../../src/codespace/codespace-queue.ts";
@@ -222,7 +223,8 @@ describe("keeping its work once its person's access ended", () => {
     await mayUse(false);
     const ended = (await read())?.accessEndedAt ?? 0;
     expect(ended).toBeGreaterThan(0);
-    expect((await read())?.expiresAt).toBeNull();
+    // Held 7 days for its work to be kept, past the hour its person keeps it for.
+    expect((await read())?.expiresAt).toBe(ended + 7 * DAY);
     await settle();
     const asked = await keepAsked();
     const id = String(asked["id"]);
@@ -284,7 +286,7 @@ describe("keeping its work once its person's access ended", () => {
     ).toBe(204);
     expect(await row(id)).toEqual({ keptAt: null, hash: null });
     expect((await verifyFor(token, "git")).status).toBe(401);
-    expect((await read())?.expiresAt).toBeNull();
+    expect((await read())?.expiresAt).toBe(ended + 7 * DAY);
     // Nor does a job it couldn't do at all.
     expect(await kept(id, { clones: [], failed: "no token" })).toBe(204);
     expect((await row(id))?.keptAt).toBeNull();
@@ -381,5 +383,44 @@ describe("keeping its work once its person's access ended", () => {
     expect(second["token"]).not.toBe(first["token"]);
     expect((await verifyFor(String(first["token"]), "git")).status).toBe(401);
     expect((await verifyFor(String(second["token"]), "git")).status).toBe(200);
+  });
+
+  it("deletes it 7 days after access ended when its work was never kept, and says so", async () => {
+    await world();
+    await mayUse(false);
+    await settle();
+    const { id } = await keepAsked();
+    // It never answers: 7 days after access ended (and the grace), it goes.
+    const ended = Date.now() - 7 * DAY - 2 * 60_000;
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = ? WHERE id = ?", ended, ID);
+      CodespaceSql.setExpiry(s, ID);
+      CodespaceActor.queueExpiry(s);
+    });
+    expect((await read())?.expiresAt).toBe(ended + 7 * DAY);
+    await settle();
+    expect(await read()).toBeUndefined();
+    expect(await row(String(id))).toBeUndefined();
+    const told = await sql((s) =>
+      s
+        .exec<{ title: string }>(
+          "SELECT title FROM Notice WHERE noticeKey = ?",
+          "codespace-unkept:" + ID,
+        )
+        .toArray(),
+    );
+    expect(told).toHaveLength(1);
+    expect(told[0]?.title).toContain("couldn't be saved");
+    // Its keep's message finds nothing more to ask.
+    const asks = async () =>
+      (await sentTo(env.RunnerQueueDomain, "r" + ID)).filter(
+        (one) => one.path === "/codespace/keep",
+      ).length;
+    const before = await asks();
+    await sql((s) => {
+      s.exec("UPDATE actor_queue SET scheduled = ?", Date.now());
+    });
+    await settle();
+    expect(await asks()).toBe(before);
   });
 });

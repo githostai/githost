@@ -593,7 +593,7 @@ async function verifyCodespaceToken(
 
 /**
  * Verify what keeps a codespace's work once its person's access to its repository ended (codespace-keep-ops.ts):
- * while that keep isn't answered and its 15 minutes last, its person live. Only git's front asks for it, and its
+ * while that keep isn't answered and its half hour lasts, its person live. Only git's front asks for it, and its
  * seal is repo's alone, so no route of auth's, api's or mcp's takes it; repo's can.ts lets it create refs under
  * the keep's ref in the codespace's one repository and refuses it everything else, reads included. Good until
  * its githostd answers, or KEEP_TOKEN_MS, which outlasts a long push (git asks again partway through one).

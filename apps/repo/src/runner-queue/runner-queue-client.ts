@@ -149,8 +149,6 @@ async function takeRunnerJob(
   access: RunnerQueue.DomainAccess,
   ref: RunnerQueue.Ref,
   size?: string,
-  /** "keep": a codespace's githostd that takes only its keep now (no other job is handed). */
-  only?: "keep",
 ): Promise<RunnerQueue.TakeAnswer> {
   return (
     await callRunnerQueue(
@@ -158,12 +156,7 @@ async function takeRunnerJob(
       ref,
       "POST",
       "/jobs/take",
-      size === undefined && only === undefined
-        ? undefined
-        : {
-            ...(size === undefined ? {} : { size }),
-            ...(only === undefined ? {} : { only }),
-          },
+      size === undefined ? undefined : { size },
     )
   ).json<RunnerQueue.TakeAnswer>();
 }

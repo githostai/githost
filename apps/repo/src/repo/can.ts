@@ -970,13 +970,16 @@ function pathScopes(f: CanFacts): PathScope[] {
     out.push({ source: `${me}'s agent grant`, paths: f.grant.paths });
   // Workflows and hooks run with the repository's secrets, and .githost/config is its policy: a
   // narrowed credential changes them only with workflows: write and administration: write, as
-  // GitHub's fine-grained tokens change workflows and rulesets.
-  for (const permission of HELD) {
-    if (f.token !== null && f.token.scopes[permission] !== "write")
-      out.push(heldScope(permission, "this token", "token"));
-    if (f.grant !== null && f.grant.scopes[permission] !== "write")
-      out.push(heldScope(permission, `${me}'s agent grant`, "grant"));
-  }
+  // GitHub's fine-grained tokens change workflows and rulesets. A codespace's keep is held to new refs
+  // under its own ended/ ref (keepRole), where nothing runs and no policy is read (refs.ts isEnded), so
+  // what its person hadn't pushed is kept whole, a workflow they were changing too.
+  if (f.keep === null)
+    for (const permission of HELD) {
+      if (f.token !== null && f.token.scopes[permission] !== "write")
+        out.push(heldScope(permission, "this token", "token"));
+      if (f.grant !== null && f.grant.scopes[permission] !== "write")
+        out.push(heldScope(permission, `${me}'s agent grant`, "grant"));
+    }
   if (f.jobPerms !== null) out.push(JOB_SCOPE);
   if (f.mods !== null) out.push(MODS_SCOPE);
   if (f.arranged !== null) out.push(...Acts.pathScopesOf(f.arranged));

@@ -8,7 +8,7 @@
 //   GET  /api/runner/codespace               → {codespace}: what a person's codespace is opened on, for its githostd as it comes up
 //   DELETE /api/runner                       → 204: the computer removes itself (githostd's `leave`); then its credential is the one 401
 //   GET  /api/runner/channel (WebSocket)     → a computer's jobs pushed down it, {"kind":"job","job"}; "ping" → "pong"
-//   POST /api/runner/jobs/take {wait, only?}  → {job} or {job: null} after waiting ≤ 50 s; leased (a container's)
+//   POST /api/runner/jobs/take {wait}        → {job} or {job: null} after waiting ≤ 50 s; leased (a container's)
 //                                                 a codespace's has standing_by {on, choice} too, and comes back when that changes
 //   POST /api/runner/jobs/:id/ack {ok, …}    → {job}
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
@@ -845,11 +845,9 @@ async function take(call: ProtocolCall, who: Verified): Promise<Response> {
   // The container's size, as githostd says it (GITHOST_SIZE): passed on as it is, and judged there.
   const said = b["size"];
   const size = typeof said === "string" && said.length <= 32 ? said : undefined;
-  // A codespace's githostd that takes only its keep (program#474, 1307): nothing else is handed it.
-  const only = b["only"] === "keep" ? "keep" : undefined;
   const access = queueAccess(call, who);
   const ref = { runnerId: who.runnerId };
-  const first = await RunnerQueueClient.take(access, ref, size, only);
+  const first = await RunnerQueueClient.take(access, ref, size);
   if (first.job !== null || wait === 0) return answer(first);
   const until = Date.now() + Math.min(wait, WAIT_MAX_S) * 1000;
   const socket: { current: WebSocket | null } = { current: null };
@@ -858,7 +856,7 @@ async function take(call: ProtocolCall, who: Verified): Promise<Response> {
       const left = until - Date.now();
       if (left <= 0) break;
       if (!(await readyWithin(call, who, left, socket))) break;
-      const next = await RunnerQueueClient.take(access, ref, size, only);
+      const next = await RunnerQueueClient.take(access, ref, size);
       // Its page was pressed meanwhile: githostd hears it now, not at its next report.
       if (
         next.job !== null ||

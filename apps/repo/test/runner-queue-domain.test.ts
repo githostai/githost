@@ -4037,15 +4037,12 @@ describe("a person's own codespace", () => {
     // Not standing by, nobody signed in: it boots all the same, asking no minutes.
     await later(0);
     expect(f.boots).toHaveLength(1);
-    // A start waits held behind it, and a take that asks only for its keep gets that alone.
+    // A start waits held behind it, and the keep goes first.
     await enqueue("a-1", 901);
-    expect(
-      await ok(CS, "POST", "/jobs/take", seal, { only: "keep" }),
-    ).toMatchObject({ job: { kind: "keep", ...KEEP } });
+    expect(await ok(CS, "POST", "/jobs/take", seal, {})).toMatchObject({
+      job: { kind: "keep", ...KEEP },
+    });
     // Handed once: its credential isn't kept here after.
-    expect(
-      await ok(CS, "POST", "/jobs/take", seal, { only: "keep" }),
-    ).toMatchObject({ job: null });
     expect(await takeOne()).toBeNull();
   });
 
