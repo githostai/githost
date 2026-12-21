@@ -170,8 +170,8 @@ const searched = (k: keyof typeof menus, shown: number) => {
 const sl = searched("labels", labels.items.length);
 const sa = searched("assignees", people.items.length);
 const sm = searched("milestones", milestones.items.length);
-const nOpen = stateTally(list.counts, "open");
-const nClosed = stateTally(list.counts, "closed");
+const nOpen = list.counts === undefined ? null : stateTally(list.counts, "open");
+const nClosed = list.counts === undefined ? null : stateTally(list.counts, "closed");
 // A row's labels carry their colors when the repository defines them.
 const rowLabels = data.list.items.flatMap((i) => i.labels.map(labelOf));
 const labelNamed = (n: string) => [...rowLabels, ...labels.items].find((l) => l.name.toLowerCase() === n.toLowerCase()) ?? { name: n };

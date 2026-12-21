@@ -3259,8 +3259,10 @@ describe("pulls: a list by number, with each pull's status", () => {
         return meter.rows();
       };
       open(access, "stays open");
-      const seen = [rows()];
-      for (let i = 0; i < 40; i++) {
+      const seen: number[] = [];
+      for (let i = 0; i < 41; i++) {
+        // Beside one closed already: where the open ones end, the index has a row to stop at.
+        if (i === 1) seen.push(rows());
         const { number } = open(access, "c" + String(i));
         IssuesOps.editIssue(
           access,

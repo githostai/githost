@@ -169,8 +169,12 @@ describe("a list of a large repository", () => {
       const far = add(sql, 1);
       label(sql, "common", add(sql, LIST_WALK + 1, { state: "closed" }));
       label(sql, "common", far);
-      add(sql, LIST_WALK);
+      add(sql, 2 * LIST_WALK);
       const first = issues(sql, { labels: ["common"] });
+      const second = issues(sql, {
+        labels: ["common"],
+        cursor: first.next ?? "",
+      });
       let refused: unknown;
       try {
         issues(sql, { labels: ["common"] }, 3, 3);
@@ -180,7 +184,8 @@ describe("a list of a large repository", () => {
       return {
         first,
         refused,
-        second: issues(sql, { labels: ["common"], cursor: first.next ?? "" }),
+        second,
+        third: issues(sql, { labels: ["common"], cursor: second.next ?? "" }),
       };
     });
     const counts = {
@@ -188,12 +193,18 @@ describe("a list of a large repository", () => {
       closed: LIST_WALK,
       atLeast: ["open", "closed"],
     };
+    const at = (n: number): string => String(n) + "." + String(n);
     expect(out.first).toEqual({
       numbers: [],
-      next: String(LIST_WALK + 3) + "." + String(LIST_WALK + 3),
+      next: at(2 * LIST_WALK + 3),
       counts,
     });
-    expect(out.second).toEqual({ numbers: [1], next: null, counts });
+    expect(out.second).toEqual({
+      numbers: [],
+      next: at(LIST_WALK + 3),
+      counts,
+    });
+    expect(out.third).toEqual({ numbers: [1], next: null, counts });
     // A numbered page can't be counted to there, and a short one would read as the end.
     expect(out.refused).toMatchObject({ status: 422 });
   });

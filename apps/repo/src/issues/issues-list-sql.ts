@@ -187,7 +187,8 @@ function walk(
   limit: number,
   skip: number,
 ): Omit<Listed, "counts"> & { readonly short: boolean } {
-  const byState = ask.sort === "created" && ask.state !== "all";
+  const stateAlone =
+    ask.sort === "created" && ask.state !== "all" ? ask.state : undefined;
   // Pull requests of every state have a table of their own: none of the issues between them.
   const pullsAlone =
     ask.of === "pulls" && ask.sort === "created" && ask.state === "all";
@@ -196,8 +197,8 @@ function walk(
   const where: string[] = [];
   const values: (string | number)[] = [];
   const filters = [...ask.filters];
-  if (byState && ask.state !== "all") {
-    const index = stateIndex(ask.of, ask.state);
+  if (stateAlone !== undefined) {
+    const index = stateIndex(ask.of, stateAlone);
     from = index.from;
     values.push(...index.values);
   } else {
@@ -243,7 +244,8 @@ function walk(
       from +
       (where.length === 0
         ? ""
-        : (byState ? " AND " : " WHERE ") + where.join(" AND ")) +
+        : (stateAlone !== undefined ? " AND " : " WHERE ") +
+          where.join(" AND ")) +
       " ORDER BY " +
       (ask.sort === "created" ? "" : key + order + ", ") +
       "i.number" +
