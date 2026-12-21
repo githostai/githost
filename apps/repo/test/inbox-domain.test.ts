@@ -1915,7 +1915,7 @@ describe("the Inbox's edge", () => {
       key: TEST_KEYS.authPrivate,
       sub: {
         ...principal("person"),
-        kind: "connector",
+        kind: "user",
         credential: { kind: "connector", app: "Claude (claude.ai)" },
       },
     });

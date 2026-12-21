@@ -821,7 +821,13 @@ describe("what a person's codespace is opened on", () => {
     return r;
   };
   const git = { name: "Mara", email: "7+mara@noreply.githost.example" };
-  const said = { name: "harbor", git, refused: null, devcontainer: null };
+  const said = {
+    name: "harbor",
+    login: "mara",
+    git,
+    refused: null,
+    devcontainer: null,
+  };
 
   it("names its repository, and says when that's gone", async () => {
     const fullName: unknown = expect.stringMatching(/^[^/]+\/[^/]+$/);

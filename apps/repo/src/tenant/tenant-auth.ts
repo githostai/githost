@@ -33,10 +33,7 @@ function principalOf(access: Tenant.ContextAccess): ClaimsPrincipal {
     opened?.kind === "service" && opened.acting.kind === "on"
       ? opened.acting.claims
       : opened;
-  if (
-    c === undefined ||
-    (c.kind !== "user" && c.kind !== "agent" && c.kind !== "connector")
-  )
+  if (c === undefined || (c.kind !== "user" && c.kind !== "agent"))
     throw new HttpError({
       status: 401,
       type: "unauthenticated",
@@ -59,10 +56,7 @@ function removedId(access: Tenant.ContextAccess): number | undefined {
 /** Whether the claims are a principal's (a route that also takes service claims branches on it). */
 function isPrincipal(access: Tenant.ContextAccess): boolean {
   const c = access.opened?.claims;
-  return (
-    c !== undefined &&
-    (c.kind === "user" || c.kind === "agent" || c.kind === "connector")
-  );
+  return c !== undefined && (c.kind === "user" || c.kind === "agent");
 }
 
 /**
@@ -423,7 +417,7 @@ function requireTeamManager(
  * token or a connector (main's fineGrainedWrite and connectors' /mcp-only reach). 403 otherwise.
  */
 function requireFullCredential(p: ClaimsPrincipal): void {
-  if (p.token !== null || p.kind === "connector")
+  if (p.token !== null)
     forbidden(
       "This takes your own full credential, not a fine-grained token or a connector",
     );
@@ -526,9 +520,7 @@ function readerOf(access: Tenant.ContextAccess): Directory.Reader {
     c?.kind === "service" && c.acting.kind === "on" ? c.acting.claims : c;
   if (
     sealed !== undefined &&
-    (sealed.kind === "user" ||
-      sealed.kind === "agent" ||
-      sealed.kind === "connector")
+    (sealed.kind === "user" || sealed.kind === "agent")
   )
     return {
       kind: "account",
