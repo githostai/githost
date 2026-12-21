@@ -137,8 +137,8 @@ function tokens(): {
             accountId: 101,
             tokenId: "t2",
             name: "ci",
-            // atlas, and a repository since deleted (the directory no longer names it).
-            repositories: [7, 999],
+            // atlas, hopper's private diary, which ada can't see, and a repository since deleted.
+            repositories: [7, 9, 999],
             createdAt: at,
             // In its last two weeks: its row warns.
             expiresAt: Date.now() + 6 * 86_400_000,
