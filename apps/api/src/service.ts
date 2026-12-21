@@ -464,9 +464,11 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     repo !== undefined &&
     kept === "retell"
   )
-    return routing.request.method === "POST"
-      ? await AdminRepos.postRetell(call, repo)
-      : notAllowed();
+    return get
+      ? await AdminRepos.getRetell(call, repo)
+      : routing.request.method === "POST"
+        ? await AdminRepos.postRetell(call, repo)
+        : notAllowed();
   if (
     s.length === 3 &&
     area === "repos" &&

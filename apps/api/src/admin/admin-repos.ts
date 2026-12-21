@@ -17,10 +17,11 @@
 //   with the engine's answer or `{id, error}`). `id` is a check's (^[A-Za-z0-9-]{1,64}$, else 400).
 //   A GET: what it starts writes nothing and runs one at a time. Repo takes api's
 //   `check` seal.
-// - `POST /api/admin/repos/{r}/retell` → 202 `{queued: true}`: its owner's lists and search are told
+// - `POST /api/admin/repos/{r}/retell` → 202 `{telling: true}`: its owner's lists and search are told
 //   its issues, pull requests, labels and milestones again as they stand, a page at a time from its
 //   queue. How an operator fills a field an upgrade added to search for what was stored before it.
 //   Nobody is notified (repo takes api's `retell` seal).
+// - `GET /api/admin/repos/{r}/retell` → 200 `{telling}`: false once they've taken all of it.
 // `{r}` is one segment: `x` (the acceptance org's) or `owner/x` encoded.
 // Administrators only: a person on their own full credential whom auth says is one (siteAdmin);
 // repo takes api's `kept-expire` seal on that check's strength.
@@ -165,21 +166,35 @@ async function postReclaim(call: AdminCall, repo: string): Promise<Response> {
   }
 }
 
-/**
- * @route POST /api/admin/repos/:repo/retell
- */
-async function postRetell(call: AdminCall, repo: string): Promise<Response> {
+/** Its owner's lists and search told again, or whether they're still being told. */
+async function told(
+  call: AdminCall,
+  repo: string,
+  method: "GET" | "POST",
+): Promise<Response> {
   const who = await siteAdmin(call);
   const found = await repoNamed(call, repo);
   try {
     return Response.json(
-      await retell(await adminAccess(call, who, "retell"), found.id),
-      { status: 202 },
+      await retell(await adminAccess(call, who, "retell"), found.id, method),
+      { status: method === "POST" ? 202 : 200 },
     );
   } catch (error) {
     return goneAsNotFound(error);
   }
 }
+
+/**
+ * @route POST /api/admin/repos/:repo/retell
+ */
+const postRetell = (call: AdminCall, repo: string): Promise<Response> =>
+  told(call, repo, "POST");
+
+/**
+ * @route GET /api/admin/repos/:repo/retell
+ */
+const getRetell = (call: AdminCall, repo: string): Promise<Response> =>
+  told(call, repo, "GET");
 
 /** A check's id, as the engine names its job. */
 const CHECK_ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -209,4 +224,11 @@ async function getCheck(call: AdminCall, repo: string): Promise<Response> {
   }
 }
 
-export { getCheck, getReclaimState, postKeptExpire, postReclaim, postRetell };
+export {
+  getCheck,
+  getReclaimState,
+  getRetell,
+  postKeptExpire,
+  postReclaim,
+  postRetell,
+};

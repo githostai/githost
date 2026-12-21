@@ -10390,6 +10390,8 @@ describe("the feed and reviews, as a reader sees them", () => {
           title: "Carriers",
           authorId: A.agent,
           authorRelation: "none",
+          blocked: false,
+          blocking: false,
           involved: [],
           assignees: [],
           requested: [],

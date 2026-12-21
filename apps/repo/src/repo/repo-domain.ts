@@ -702,10 +702,12 @@ class RepoDomain extends DurableObject<Env> {
           opened,
         );
         const { context } = access;
+        if (routing.request.method !== "POST")
+          return json({ telling: ReplicationOps.telling(context) });
         context.storage.transactionSync(() => {
           ReplicationOps.retell(context);
         });
-        return json({ queued: true }, 202);
+        return json({ telling: true }, 202);
       }
       case "log":
       case "refs":

@@ -440,6 +440,22 @@ function retell(context: Recording): void {
 }
 
 /**
+ * Whether a retell is still under way: a page of it queued, or something on the log its Tenant hasn't
+ * taken, which on a busy repository may be newer than the retell. False once all of it has been taken.
+ */
+function telling(context: Repo.Context): boolean {
+  const { sql } = context;
+  if (QueueSql.pending(sql, "replication/retell")) return true;
+  if (
+    ReplicationSql.selectFanoutDone(sql) <
+    EventsSql.lastSeq(sql) * SLOTS + SLOTS - 1
+  )
+    return true;
+  const tenant = destOf("tenant", context.entity.tenantId);
+  return ReplicationSql.selectBehindOf(sql, [tenant]).has(tenant);
+}
+
+/**
  * In the caller's transaction, after a point-in-time recovery raised the epoch: tell the payer's Tenant
  * all it keeps of this repository, as it stands. What it held of its issues, pulls and labels went with
  * the epoch before (ingest-ops.ts applyBatch), so those are told again from the queue.
@@ -1212,6 +1228,7 @@ export type {
 export {
   RETELL_PAGE,
   retell,
+  telling,
   startOver,
   retellQueued,
   FANOUT_ROWS,

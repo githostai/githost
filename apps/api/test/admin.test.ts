@@ -582,7 +582,7 @@ describe("an administrator's ask for a repository to tell search all of itself a
       auth: "Bearer " + w.accounts.admin.token,
     });
     expect(r.status).toBe(202);
-    expect(r.body).toEqual({ queued: true });
+    expect(r.body).toEqual({ telling: true });
     expect(w.sent.map((s) => [s.to, s.method, s.path])).toEqual([
       ["auth", "POST", "/service/credentials/verify"],
       ["auth", "GET", "/service/site-admin"],
@@ -596,6 +596,15 @@ describe("an administrator's ask for a repository to tell search all of itself a
       purpose: "retell",
       acting: "for",
     });
+  });
+
+  it("says whether search is still being told", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "GET", RETELL, {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect([r.status, r.body]).toEqual([200, { telling: false }]);
+    expect(w.sent.at(-1)).toMatchObject({ method: "GET", path: "/retell" });
   });
 
   it("refuses anyone but a site administrator, before asking repo", async () => {

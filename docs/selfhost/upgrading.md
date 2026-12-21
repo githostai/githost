@@ -39,17 +39,24 @@ Three things can:
   an administrator's token:
 
   ```sh
+  auth="Authorization: Bearer $GITHOST_TOKEN"
   next="/api/admin/repos?limit=100"
+  : > repos
   while [ -n "$next" ]; do
-    page=$(curl -fsS -D headers -H "Authorization: Bearer $GITHOST_TOKEN" "$GITHOST_URL$next") || break
-    echo "$page" | jq -r '.[] | select(.deletedAt == null) | .full_name | @uri' | while read -r repo; do
-      curl -fsS -X POST -H "Authorization: Bearer $GITHOST_TOKEN" "$GITHOST_URL/api/admin/repos/$repo/retell"
-    done
-    next=$(sed -n 's/^link: <\([^>]*\)>; rel="next".*/\1/Ip' headers)
+    curl -fsS -D headers -H "$auth" "$GITHOST_URL$next" -o page || { echo "the list stopped at $next"; break; }
+    jq -r '.[] | select(.deletedAt == null) | .full_name | @uri' page >> repos
+    next=$(tr -d '\r' < headers | sed -n 's/^[Ll]ink: <\([^>]*\)>; rel="next".*/\1/p')
   done
+  while read -r repo; do
+    curl -fsS -X POST -H "$auth" "$GITHOST_URL/api/admin/repos/$repo/retell" > /dev/null \
+      || { echo "not asked: $repo"; continue; }
+    until curl -fsS -H "$auth" "$GITHOST_URL/api/admin/repos/$repo/retell" | grep -q '"telling":false'; do sleep 2; done
+    echo "done: $repo"
+  done < repos
   ```
 
-  Each answers `{"queued":true}` at once and does the work from its queue, a page at a time. Nobody is
-  notified and no issue's dates change, so asking twice does no harm.
+  It's finished when every line of `repos` has a `done:`. Ask again for any that says `not asked:`. Each
+  repository does the work from its queue, a page at a time. Nobody is notified and no issue's dates
+  change, so asking twice does no harm.
 
 **Next:** [Backups](backup.md): getting data out whole, and putting it back.

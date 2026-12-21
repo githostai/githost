@@ -2135,13 +2135,30 @@ describe("the record of who changed whether a repository can be reached", () => 
             sub: { kind: "service", purpose, anonymous: true },
           })),
       });
+    const telling = async (): Promise<unknown> => {
+      const r = await stub.fetch("https://repo/retell", {
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "api",
+              key: TEST_KEYS.apiPrivate,
+              sub: { kind: "service", purpose: "retell", anonymous: true },
+            })),
+        },
+      });
+      return r.json();
+    };
     const before = await kept();
     const from = f.sent.length;
+    expect(await telling()).toEqual({ telling: false });
     expect(await ask("reclaim-due"), "only its own seal").toBe(403);
     expect(await ask("retell")).toBe(202);
     expect(await ask("retell")).toBe(202);
+    expect(await telling()).toEqual({ telling: true });
     await drain(stub);
     await drain(stub);
+    expect(await telling()).toEqual({ telling: false });
     const told = f.sent.slice(from);
     // Each once, though it was asked twice, and nothing that a feed, an inbox or a webhook hears.
     expect(told.map((e) => e.type)).toEqual(["review/upsert", "review/upsert"]);

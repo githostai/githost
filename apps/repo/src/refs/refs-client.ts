@@ -87,14 +87,16 @@ async function expireKept(
 
 /**
  * `POST /retell`: the owner's lists and search told all of the repository's issues again, from its
- * queue. `access` carries api's `retell` seal, made once auth has said the caller is a site administrator.
+ * queue; `GET /retell`: whether they're still being told. `access` carries api's `retell` seal, made
+ * once auth has said the caller is a site administrator.
  */
 async function retell(
   access: CollabAccess,
   repoId: number,
-): Promise<{ readonly queued: true }> {
-  return (await callRepo(access, repoId, "POST", "/retell")).json<{
-    readonly queued: true;
+  method: "GET" | "POST",
+): Promise<{ readonly telling: boolean }> {
+  return (await callRepo(access, repoId, method, "/retell")).json<{
+    readonly telling: boolean;
   }>();
 }
 
