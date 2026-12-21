@@ -2,14 +2,16 @@
 // proposal or from the defaults; what the press would make, as the page says it; and the press.
 //
 // Bounds, in subrequests, the shell's 2 apart: a proposal 1, the owners 2, a repository they have 3, where it could run 2, the
-// lead's name 1, and the press startProgram's 13. That's 20 for a new repository; for one they have, 21, since
-// there's none to make or to write down apart.
+// lead's name 1, and the first part of the press (startProgram's "words"), 8: the press, the repository, its files and
+// the issue, each written down. The second part, the lead and its session, is the page after Start's request, which this
+// one sends on to with a 307, so neither comes near a request's limits.
 
 import type * as Proposal from "@githost/auth/proposal";
 import { HttpError } from "@githost/lib/http-error";
 import {
   AMOUNT,
   LEAD,
+  leadFor,
   nameFrom,
   repoNameWrong,
   startedPath,
@@ -176,13 +178,22 @@ function usual(
 }
 
 /** Everything the page reads, for a GET or a POST; or where to go instead. */
+/**
+ * Where the page sends its person. 307 keeps the press's POST, so its second part runs on the page after Start
+ * without another press: the browser sends the same form there.
+ */
+export interface PageRedirect {
+  readonly redirect: string;
+  readonly status: 303 | 307;
+}
+
 export async function programPage(
   s: Services,
   me: { readonly id: number; readonly login: string },
   url: URL,
   form: FormData | null,
   roles: Readonly<Record<RoleFile, string>>,
-): Promise<ProgramPage | { readonly redirect: string } | null> {
+): Promise<ProgramPage | PageRedirect | null> {
   const asked = url.searchParams.get("proposal");
   const sentId = form === null ? "" : text(form, "id");
   const id = asked ?? (ID.test(sentId) ? sentId : null);
@@ -193,7 +204,7 @@ export async function programPage(
   // A link to one that has gone, or isn't theirs: the page says it isn't there.
   if (asked !== null && proposal === null) return null;
   if (proposal?.state === "started")
-    return { redirect: startedPath(proposal.id) };
+    return { redirect: startedPath(proposal.id), status: 303 };
   if (proposal?.state === "expired" && form === null) return null;
 
   const first =
@@ -274,14 +285,7 @@ export async function programPage(
     ...draft,
     owner: owner.login,
     where,
-    lead:
-      draft.lead !== ""
-        ? draft.lead
-        : !nameTaken
-          ? LEAD
-          : repoName === ""
-            ? ""
-            : `${repoName.replace(/[^A-Za-z0-9]+/g, "-").slice(0, 34)}-${LEAD}`,
+    lead: draft.lead !== "" ? draft.lead : leadFor(repoName, nameTaken),
   };
 
   const files =
@@ -441,9 +445,13 @@ export async function programPage(
           : seen,
       roles,
       again,
+      part: "words",
     });
     if (outcome.kind !== "stopped")
-      return { redirect: startedPath(outcome.id) };
+      return {
+        redirect: startedPath(outcome.id),
+        status: outcome.kind === "more" ? 307 : 303,
+      };
     const { proposal: now } = outcome;
     const at: RefusedAt = outcome.at === "files" ? "form" : outcome.at;
     return refuse(at, outcome.why, {

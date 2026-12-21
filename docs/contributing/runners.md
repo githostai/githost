@@ -130,6 +130,11 @@ githostd reports when something changes, with a keepalive every few minutes. Mos
 
 A transcript goes up when a turn ends, and during a turn only while someone has the session's page open.
 
+What an agent hasn't pushed goes up too (`unpushed.rs`): the names of the files and how many lines, when they aren't what
+githost has. githostd looks as a turn ends, every ten minutes in a long one, as a session falls asleep and as it's ended.
+So a page can say what's only on a computer that's off, as of the last look. A session whose transcript isn't kept sends none.
+A look counts a file as pushed when a remote has what it holds now, so a pushed change that was undone and not committed isn't listed.
+
 ## An agent's machine is a codespace
 
 An agent in githost's containers has one machine, and githost answers GitHub's [Codespaces API](../api/codespaces.md) for it.

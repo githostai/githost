@@ -28,6 +28,7 @@ import type { HoldsResult, Job } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { grantFor, storageKey } from "../git/git-fetch.ts";
 import { can } from "../repo/can.ts";
@@ -54,10 +55,34 @@ interface PacksRemovalMessage {
 }
 
 /**
+ * packs/removal-start: the job `jobId` of the removal `id` started on the engine, its roots all
+ * copied (look). Its own message, so its rows (a read of every root) are priced apart from a copy's.
+ */
+interface PacksRemovalStartMessage {
+  readonly type: "packs/removal-start";
+  readonly id: number;
+  readonly jobId: string;
+}
+
+/**
+ * pack_work's mark of a removal job whose roots are all copied and whose start is sent: its cursor is
+ * the job's id. The start clears it as it begins, so a start run twice starts the job once.
+ */
+const STARTING = "removal-start";
+
+/**
  * The most rounds after confirming: each lets go of up to 500 holders (a `reaches` answer's named
  * list), so more means something comes back as fast as it's let go of, and a person should look.
  */
 const MAX_ROUNDS = 20;
+
+/**
+ * Rounds that end with nothing holding the commit, but a root that appeared meanwhile, before the
+ * removal goes on all the same: on a repository that's pushed to all day one always has. A new root
+ * that does hold it keeps it stored, since reclaim drops only what nothing reaches, and the check at
+ * the end says so.
+ */
+const MOVED_ROUNDS = 3;
 
 /**
  * The most clearing steps, counted apart from the rounds: each clears the hunks of comments on up
@@ -224,7 +249,24 @@ async function look(
   const now = Date.now();
   const reserved = context.storage.transactionSync(() => {
     const removal = PacksSql.selectRemoval(sql, message.id);
-    if (removal === undefined || removal.jobId !== null) return undefined;
+    if (removal === undefined) return undefined;
+    // Its job reserved and its copy of the roots under way (ReclaimOps.copyRoots): the next page. Its
+    // job starts only once the copy is done, so the engine never walks from part of the roots.
+    if (removal.jobId !== null)
+      return removal.commit !== null &&
+        (removal.state === "looking" ||
+          removal.state === "counting" ||
+          removal.state === "confirmed" ||
+          removal.state === "clearing" ||
+          removal.state === "removing") &&
+        ReclaimOps.copying(sql) === removal.jobId &&
+        PacksSql.selectJob(sql, removal.jobId)?.state === "running"
+        ? {
+            removal,
+            step: stepOf(removal.state),
+            jobId: removal.jobId,
+          }
+        : undefined;
     if (
       removal.state !== "looking" &&
       removal.state !== "counting" &&
@@ -262,15 +304,66 @@ async function look(
       { type: "packs/swap", jobId: def.jobId },
       { priority: Queue.PRIORITY_FOREGROUND, scheduled: def.deadline },
     );
-    return { removal, step, jobId: def.jobId, commit: removal.commit };
+    return { removal, step, jobId: def.jobId };
   });
   if (reserved === undefined) return;
-  const { removal, step, jobId, commit } = reserved;
+  const { removal, step, jobId } = reserved;
   // The job's row is running, so no other copy starts until it ends; one under way is waited out.
-  await ReclaimOps.copyRoots(context, step.queries);
+  // A page of roots a message: with more, this goes again.
+  const copied = await ReclaimOps.copyRoots(context, step.queries, {
+    self: jobId,
+  });
+  context.storage.transactionSync(() => {
+    if (!copied.done) {
+      send(sql, removal.id, Date.now());
+      return;
+    }
+    PacksSql.setWorkCursor(sql, STARTING, jobId);
+    QueueSql.enqueue<PacksRemovalStartMessage>(
+      sql,
+      { type: "packs/removal-start", id: removal.id, jobId },
+      { priority: Queue.PRIORITY_FOREGROUND, scheduled: Date.now() },
+    );
+  });
+}
+
+/**
+ * packs/removal-start: the job a removal's step reserved, its roots all copied, started on
+ * EngineDomain: the roots object stored, then the job started, 2 calls. Never throws: a start that
+ * fails ends the removal failed. Its mark (STARTING) is cleared before the calls, so a start run
+ * twice starts the job once; an object that stops between the two leaves the job's row running
+ * until its deadline, whose swap ends it, and the removal waits that long.
+ */
+async function start(
+  context: Repo.Context,
+  message: PacksRemovalStartMessage,
+): Promise<void> {
+  const { sql } = context;
+  const { jobId } = message;
   const at = Date.now();
   const started = context.storage.transactionSync(() => {
+    const removal = PacksSql.selectRemoval(sql, message.id);
+    if (
+      removal?.jobId !== jobId ||
+      removal.commit === null ||
+      PacksSql.selectWorkCursor(sql, STARTING) !== jobId ||
+      PacksSql.selectJob(sql, jobId)?.state !== "running"
+    )
+      return undefined;
+    PacksSql.setWorkCursor(sql, STARTING, null);
+    if (
+      removal.state !== "looking" &&
+      removal.state !== "counting" &&
+      removal.state !== "confirmed" &&
+      removal.state !== "clearing" &&
+      removal.state !== "removing"
+    )
+      return undefined;
+    const step = stepOf(removal.state);
+    const { commit } = removal;
     const { count } = PacksSql.countJobRoots(sql);
+    // Each root it sends is one of the message's items (packs-actor.ts's rows for packs/removal-start).
+    countItems(count);
     if (count > ReclaimOps.MAX_ROOTS) {
       fail(
         context,
@@ -319,7 +412,7 @@ async function look(
     context.storage.transactionSync(() => {
       fail(
         context,
-        removal.id,
+        message.id,
         jobId,
         "not started: " +
           (error instanceof Error ? error.message : String(error)),
@@ -568,7 +661,7 @@ function stillStored(sql: SqlStorage, repoId: number): string {
   const borrows = PacksSql.select(sql).some((p) => !p.key.startsWith(own));
   return borrows
     ? "still stored: this repository borrows packs from the one it was forked from, which may hold it; removing it there removes it here"
-    : "still stored after reclaim settled: something kept it";
+    : "still stored: something has come to hold it since, such as a branch pushed meanwhile. Ask again to see what";
 }
 
 /** How many oids a stop's reason names. */
@@ -602,13 +695,12 @@ function round(
       `${String(answer.broken_total)} roots have history that isn't all stored, so whether they hold it can't be known: ${someOf(answer.broken, answer.broken_total)}`,
     );
   if (answer.holding_total === 0) {
-    // A root that appeared during the round (a branch pushed) may hold it: look again first, within
-    // the rounds' bound, as pushes may land every round.
-    if (PacksSql.selectRootMoved(sql, ReclaimOps.STAYING_QUERIES)) {
-      if (removal.rounds >= MAX_ROUNDS)
-        return stop(
-          `Roots kept moving for ${String(MAX_ROUNDS)} rounds, so whether something new holds it couldn't be settled: try again when pushes are quieter`,
-        );
+    // A root that appeared during the round (a branch pushed) may hold it: look again first, a few
+    // times (MOVED_ROUNDS).
+    if (
+      removal.rounds < MOVED_ROUNDS &&
+      PacksSql.selectRootMoved(sql, ReclaimOps.STAYING_QUERIES)
+    ) {
       PacksSql.setRemovalState(sql, removal.id, "confirmed", null);
       send(sql, removal.id, now);
       return;
@@ -803,9 +895,13 @@ async function confirmAt(
   return confirm(access.context, idOf(idText), by, now);
 }
 
-export type { PacksRemovalMessage as RemovalMessage };
+export type {
+  PacksRemovalMessage as RemovalMessage,
+  PacksRemovalStartMessage as RemovalStartMessage,
+};
 export {
   afterJob,
+  start,
   ask,
   askAt,
   confirm,

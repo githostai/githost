@@ -7,16 +7,24 @@ import {
 import factsTables from "../../../packages/directory/migrations/facts/0004-entry.sql";
 import wikiPages from "../../../packages/directory/migrations/facts/0008-wiki-pages.sql";
 import factsTopics from "../../../packages/directory/migrations/facts/0006-topics.sql";
+import factsEpoch from "../../../packages/directory/migrations/facts/0007-epoch.sql";
 import directory from "../../../packages/directory/migrations/directory/0020-no-project-folder.sql";
 import projectStatus from "../../../packages/directory/migrations/directory/0021-project-status.sql";
 import formerIds from "../../../packages/directory/migrations/directory/0022-former-ids.sql";
 import projectTeams from "../../../packages/directory/migrations/directory/0023-project-teams.sql";
+import orgDeleted from "../../../packages/directory/migrations/directory/0024-org-deleted.sql";
 
 /** The fact store's schema (schema.ts FACTS_MIGRATIONS). */
-const facts = [factsTables, wikiPages, factsTopics].join("\n");
+const facts = [factsTables, factsTopics, factsEpoch, wikiPages].join("\n");
 
 /** The directory's schema (schema.ts DIRECTORY_MIGRATIONS), so tests see the tables D1 has. */
-const schema = [directory, projectStatus, formerIds, projectTeams].join("\n");
+const schema = [
+  directory,
+  projectStatus,
+  formerIds,
+  projectTeams,
+  orgDeleted,
+].join("\n");
 
 let applied: Promise<void> | undefined;
 

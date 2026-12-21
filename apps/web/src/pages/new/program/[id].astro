@@ -8,7 +8,8 @@ import PageHeader from "../../../components/PageHeader.astro";
 import Time from "../../../components/Time.astro";
 import Body from "../../../components/collab/Body.astro";
 import Layout from "../../../layouts/Layout.astro";
-import { startedPage, tellLead } from "../../../lib/account/program-started";
+import { PROGRAM_ROLES } from "../../../lib/account/program-roles";
+import { finishStart, startedPage, tellLead } from "../../../lib/account/program-started";
 import { amountWords } from "../../../lib/amounts";
 import { agentPath, issuePath, repoPath, sessionPath, settingsPath } from "../../../lib/format";
 import { flash, load } from "../../../lib/page";
@@ -28,8 +29,17 @@ const { proposal, now } = read;
 const plan = proposal.plan!;
 
 let unsent: { readonly text: string; readonly why: string } | null = null;
-if (Astro.request.method === "POST" && now !== null) {
-  const text = String((await Astro.request.formData()).get("body") ?? "").trim();
+let stopped: string | null = null;
+const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
+// The press's second part: Start's own form, sent on here by its first part (a 307), or "Go on" below.
+if (form !== null && form.get("action") === "start") {
+  if (now !== null) return Astro.redirect(here, 303);
+  const outcome = await finishStart(services, viewer, { ...proposal, plan }, PROGRAM_ROLES);
+  if (outcome.kind !== "stopped") return Astro.redirect(here, 303);
+  stopped = outcome.why;
+  Astro.response.status = 422;
+} else if (form !== null && now !== null) {
+  const text = String(form.get("body") ?? "").trim();
   if (text === "") return Astro.redirect(here, 303);
   try {
     await tellLead(services, now, proposal.made.repoId!, text);
@@ -68,7 +78,11 @@ const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
         <section class="set-sheet"><div class="set-body">
           <h2>Setting it up</h2>
           <p>{proposal.made.agentId !== undefined ? "Your lead is made, and is being started." : proposal.made.repoId !== undefined ? `${full} is made. Your lead is next.` : `${full} is being made.`}</p>
-          <p class="hint">If this doesn't move in a minute or two, <a href={startProgramPath(id)}>press Start again</a>. It goes on from here and makes nothing twice.</p>
+          {stopped !== null && <Flash variant="danger" title="It stopped partway." focus>{stopped} <a href={startProgramPath(id)}>See what it made</a></Flash>}
+          <form method="post" action={here} class="fm-go-on">
+            <p class="hint">{stopped !== null ? "Press Go on to try again." : "If this doesn't move in a minute or two, press Go on."} It goes on from here and makes nothing twice.</p>
+            <Button type="submit" name="action" value="start" variant={stopped !== null ? "primary" : "default"}>Go on</Button>
+          </form>
         </div></section>
       ) : (
         <>
