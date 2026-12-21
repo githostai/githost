@@ -657,6 +657,7 @@ const SCOUT_IN_TREE: Agents.TreePage["agents"][number] = {
   createdAt: 0,
   creatorId: 101,
   creatorLeft: false,
+  asks: null,
   session: {
     state: "running",
     since: Date.UTC(2026, 11, 3),
