@@ -5312,8 +5312,12 @@ describe("a session's moments, for its supervisors", () => {
       },
     ]);
     // Its computer gone past the grace with it running: the line is the computer's, naming it, one
-    // with every other agent it stopped (githost#229).
+    // with every other agent it stopped (githost#229). The maker owns this computer, so the line
+    // they get is its person's, from the computer's Account (runner-ops.ts), and nothing from here.
     await move(moveOf(third, 5, "running"));
+    const lostBefore = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter((s) => s.path === "/deliver").length;
     await move(
       moveOf(third, 6, "asleep", {
         why: "machine-lost: studio went offline",
@@ -5323,16 +5327,18 @@ describe("a session's moments, for its supervisors", () => {
     const told = (
       await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
     ).filter((s) => s.path === "/deliver");
-    expect(told.at(-1)?.body).toMatchObject({
-      reason: "account",
-      subject: {
-        type: "AccountNotice",
-        id: "runner-lost:r1:1000",
-        title: "studio went offline: mona/scout stopped with it",
-        many: {
-          title: "studio went offline: {n} of your agents stopped with it",
-          uncounted: "studio went offline: some of your agents stopped with it",
-        },
+    expect(told).toHaveLength(lostBefore);
+    expect(
+      SessionOps.lostFold(
+        "machine-lost: studio went offline",
+        "runner-lost:r1:1000",
+      ),
+    ).toEqual({
+      computer: "studio",
+      fold: {
+        incident: "runner-lost:r1:1000",
+        many: "studio went offline: {n} of your agents stopped with it",
+        uncounted: "studio went offline: some of your agents stopped with it",
       },
     });
   });

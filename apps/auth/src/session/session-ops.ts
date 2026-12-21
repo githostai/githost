@@ -7855,6 +7855,7 @@ function endOnMachine(
 }
 
 export {
+  lostFold,
   relayShell,
   goOnAfterStop,
   chainOf,
