@@ -4717,6 +4717,24 @@ void describe("server rendering", () => {
       unsaid,
       />githost-runner<\/dt>|>Claude Code<\/dt>|is still running\. It goes on/,
     );
+    // Workflows (githost#463): the laptop runs atlas's, with what that means said beside it; the rack says why it runs none,
+    // and offers nothing.
+    assert.match(
+      one,
+      /id="rv-wf-h"[^>]*>Workflows<[\s\S]*href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<[\s\S]*Workflows in acceptance\/atlas will run on this computer as you\. Anyone who can push there can change what they run\./,
+    );
+    assert.match(
+      unsaid,
+      /can(&#39;|')t take workflow jobs\.<\/strong> githost-runner runs workflow jobs on Linux and macOS\./,
+    );
+    assert.doesNotMatch(unsaid, /name="offer"/);
+    // An offer is said in words before the yes.
+    const offering = await get("/settings/runners/r1?offer=acceptance/atlas");
+    assert.match(
+      offering,
+      /id="offer"[\s\S]*Workflows in acceptance\/atlas will run on this computer as you\. Anyone who can push there can change what they run\./,
+    );
+    assert.match(offering, /name="action" value="workflows-offer"/);
     // An agent holds no runners, and signed in by its session it can't manage its tokens: each page
     // says whose they are, a 403 in words, and its settings list neither.
     const asAgent = (path: string, session = RUN_SESSION) =>
@@ -4824,6 +4842,38 @@ void describe("server rendering", () => {
     const no = await refused.text();
     assert.match(no, /You didn(?:'|&#39;)t add Sam(?:'|&#39;)s MacBook/);
     assert.match(no, /githost-runner there says the same\./);
+    // An offer is no oracle on private names: one ada can't see reads as one that isn't there.
+    const offerTo = async (repo: string): Promise<string> => {
+      const r = await post("/settings/runners/r1", {
+        action: "workflows-offer",
+        id: "r1",
+        repo,
+      });
+      assert.equal(r.status, 303);
+      const said = new URL(r.headers.get("location") ?? "", base);
+      return said.searchParams.get("failed") ?? said.search;
+    };
+    for (const repo of ["hopper/diary", "hopper/nowhere"])
+      assert.equal(
+        await offerTo(repo),
+        `There's no repository called ${repo} that you can see.`,
+      );
+    // Taken off by someone the repository doesn't answer any more: the computer's own side is enough.
+    const takenOff = await post("/settings/runners/r1", {
+      action: "workflows-withdraw",
+      id: "r1",
+      repoId: "9",
+      repo: "hopper/diary",
+    });
+    assert.equal(
+      new URL(takenOff.headers.get("location") ?? "", base).search,
+      "?" +
+        String(
+          new URLSearchParams({
+            done: "Workflows in hopper/diary no longer run on this computer.",
+          }),
+        ),
+    );
     // How many at once is set on the computer, and the page says where.
     assert.match(
       one,

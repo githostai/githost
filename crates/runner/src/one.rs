@@ -147,13 +147,15 @@ pub fn take(sh: &Shared, j: &JobReq) -> Arc<AtomicBool> {
     flag
 }
 
-/// Run a job that was taken (`take`) to its end. Whatever goes wrong is the job's result, and in its log.
-pub fn run(sh: &Shared, j: JobReq, flag: Arc<AtomicBool>) {
+/// Run a job that was taken (`take`) to its end, calling `begun` once its turn has come. Whatever goes
+/// wrong is the job's result, and in its log.
+pub fn run(sh: &Shared, j: JobReq, flag: Arc<AtomicBool>, begun: impl FnOnce()) {
     let id = j.id();
     let gw = Arc::new(Gateway::new(&sh.gateway, &j.report_token, &j.repo_id, j.job_id));
     // On a machine that runs many jobs, this one waits for its turn and says that it does. A
     // Container has only this one.
     sh.slots.take_reporting(sh.cfg.heartbeat, || report(&gw, &j, "queued", None, vec![]));
+    begun();
     let objects = sh.cfg.data.join("jobs").join(job::sanitize(&id));
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match prepare(sh, &gw, &j, &objects) {
         Ok((env, plan)) => {
