@@ -34,7 +34,7 @@ import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { declared, ownRowsOf, rowsOf } from "./rows-of.ts";
-import { INBOX_ROUTES } from "../src/inbox/inbox-routes.ts";
+import { DELIVERY_LINES, INBOX_ROUTES } from "../src/inbox/inbox-routes.ts";
 import { isObject } from "../src/tenant/tenant-parse.ts";
 import { deliveryOf } from "../src/inbox/inbox-json.ts";
 import { armMark } from "../src/inbox/inbox-marks.ts";
@@ -1255,6 +1255,76 @@ describe("the Inbox's edge", () => {
     expect(
       ((await next("/deliveries/take")).body as Taken).delivery,
     ).toBeNull();
+  });
+
+  it("keeps a session's acknowledgment of a whole delivery, and an end that puts it all back, within their rows (githost#279)", async () => {
+    const name = await fresh("agent");
+    for (let n = 1; n <= DELIVERY_LINES; n++)
+      await deliver(name, delivery(n, { event: "e" + String(n) }));
+    await settle(name, 2 * 60_000);
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...principal("agent"), session: "s-5" },
+    });
+    const send = async (path: string): Promise<unknown> => {
+      const res = await stubOf(name).fetch("https://inbox.local" + path, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + seal },
+      });
+      expect(res.status, path).toBeLessThan(300);
+      const text = await res.text();
+      return text === "" ? null : JSON.parse(text);
+    };
+    const taken = (await send("/deliveries/take")) as {
+      delivery: { deliveryId: string; threads: unknown[] };
+    };
+    expect(taken.delivery.threads).toHaveLength(DELIVERY_LINES);
+    const acked = await rowsOf(stubOf(name), () =>
+      send("/deliveries/" + taken.delivery.deliveryId + "/ack"),
+    );
+    const ended = await rowsOf(stubOf(name), () =>
+      ok(name, "POST", "/asleep", auth("asleep"), {
+        sessionId: "s-5",
+        at: 0,
+        ended: true,
+      }),
+    );
+    // Each line here is an item of both: a mention heard, and a line put back.
+    const within = (path: string) => {
+      const rows = INBOX_ROUTES.find(
+        (r) => r.method === "POST" && r.path === path,
+      )?.rows;
+      if (rows?.each === undefined)
+        throw new Error(path + " declares nothing each");
+      return {
+        read: rows.read + rows.each.read * DELIVERY_LINES,
+        written: rows.written + rows.each.written * DELIVERY_LINES,
+      };
+    };
+    const ack = within("/deliveries/:deliveryId/ack");
+    const asleep = within("/asleep");
+    expect(acked.written).toBeLessThanOrEqual(ack.written);
+    expect(acked.read).toBeLessThanOrEqual(ack.read);
+    expect(ended.written).toBeLessThanOrEqual(asleep.written);
+    expect(ended.read).toBeLessThanOrEqual(asleep.read);
+    // And the next session is handed them all again.
+    const next = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...principal("agent"), session: "s-6" },
+    });
+    const res = await stubOf(name).fetch(
+      "https://inbox.local/deliveries/take",
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer " + next },
+      },
+    );
+    const again = await res.json<{
+      delivery: { threads: unknown[] } | null;
+    }>();
+    expect(again.delivery?.threads).toHaveLength(DELIVERY_LINES);
   });
 
   it("says which of a person's messages a program sent through their token, at the line and the home (githost#112)", async () => {
@@ -2924,7 +2994,9 @@ describe("threads: settling, counts and reads", () => {
     const page = RetentionOps.PRUNE_PAGE;
     const once = await costOf(page + 500);
     expect(await costOf(2 * (page + 500))).toBe(once);
-    expect(once).toBeLessThanOrEqual(page + 150);
+    // Each slot that goes also forgets its last acknowledgment by a session (githost#279): a seek
+    // apiece, here 10.
+    expect(once).toBeLessThanOrEqual(page + 160);
   });
 
   it("marks read up to a time, in one repository only when it names one", async () => {

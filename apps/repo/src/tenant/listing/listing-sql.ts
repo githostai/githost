@@ -15,6 +15,7 @@ import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql"
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
 import listingResting0001 from "../../../migrations/listing-resting/0001-since.sql";
 import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
+import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
 import * as RetiredSql from "./retired-sql.ts";
@@ -61,6 +62,13 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "asks",
     sql: listingAsks0001,
+  },
+  // What deleting the organization stops, as one row: an aspect of its own.
+  {
+    aspect: "listing-counts",
+    version: 1,
+    name: "tables",
+    sql: listingCounts0001,
   },
 ];
 
@@ -368,6 +376,13 @@ function insert(
     readonly at: number;
   },
 ): void {
+  const listed =
+    sql
+      .exec<{ n: number }>(
+        "SELECT 1 AS n FROM agent_listing WHERE account_id = ?",
+        a.accountId,
+      )
+      .toArray().length > 0;
   sql
     .exec(
       "INSERT INTO agent_listing (account_id, login, name, created_at, path, changed_at, said_at) " +
@@ -382,6 +397,8 @@ function insert(
       a.at,
     )
     .toArray();
+  // A new row is live, and runs nothing yet; one there already only took its names.
+  if (!listed) moveCounted(sql, NOT_COUNTED, { ...NOT_COUNTED, agents: 1 });
 }
 
 /** Its login or display name changed (account/renamed, account/profile). */
@@ -489,6 +506,7 @@ function remove(sql: SqlStorage, accountId: number): void {
     )
     .toArray()[0];
   if (gone === undefined) return;
+  moveCounted(sql, countedOf(gone), NOT_COUNTED);
   IncidentSql.move(sql, IncidentSql.countedOf(gone), null);
   SpendSql.moveMoney(sql, SpendSql.moneyOf(gone), SpendSql.NO_MONEY);
   if (gone.creatorId !== null && gone.revokedAt === null)
@@ -545,6 +563,7 @@ function patch(
     )
     .toArray();
   const after = { ...held, ...byName(set) };
+  moveCounted(sql, countedOf(held), countedOf(after));
   IncidentSql.move(
     sql,
     IncidentSql.countedOf(held),
@@ -842,7 +861,7 @@ function fill(sql: SqlStorage, ownerId: number, accountId: number): void {
   if (held === undefined) return;
   const chain = RetiredSql.chainOf(held.chain);
   const last = chain.at(-1);
-  sql
+  const made = sql
     .exec(
       "INSERT INTO agent_listing (account_id, login, name, path, creator_id, head_id, revoked_at, " +
         "stopped_at, stopped_by, changed_at, ready, status_id, status_text, status_repo, " +
@@ -865,6 +884,9 @@ function fill(sql: SqlStorage, ownerId: number, accountId: number): void {
       accountId,
     )
     .toArray();
+  // Made again, it runs nothing until it says so; one already listed was left as it is.
+  if (made.length > 0 && held.revokedAt === null)
+    moveCounted(sql, NOT_COUNTED, { ...NOT_COUNTED, agents: 1 });
 }
 
 /** Every row's count of the live agents it made, once all are in: one pass, about two reads an agent. */
@@ -1006,35 +1028,85 @@ function page(
 
 /**
  * What deleting the organization stops (githost/githost#362's confirmation): its live agents, those
- * with a session open (one not heard from may hold work too), those stopping, and their budget not yet spent, micro-dollars. One pass over its agents, at
- * most the agents cap.
+ * with a session open (one not heard from may hold work too), those stopping, and what its live agents
+ * still have to spend, micro-dollars, each dollar once: one row, however many agents it has.
  */
-function deletionCounts(sql: SqlStorage): {
+function deletionCounts(sql: SqlStorage): Counted {
+  return sql
+    .exec<{
+      agents: number;
+      working: number;
+      stopping: number;
+      budgetLeft: number;
+    }>(
+      "SELECT agents, working, stopping, budget_left AS budgetLeft FROM agent_listing_counts WHERE k = 1",
+    )
+    .one();
+}
+
+/** What a row adds to agent_listing_counts. */
+interface Counted {
   readonly agents: number;
   readonly working: number;
   readonly stopping: number;
+  /** What it still has to spend, as the team's money counts it (SpendSql.moneyOf). */
   readonly budgetLeft: number;
-} {
-  const row = sql
-    .exec<{
-      agents: number;
-      working: number | null;
-      stopping: number | null;
-      left: number | null;
-    }>(
-      "SELECT COUNT(*) AS agents, " +
-        "SUM(run_state IN ('starting', 'running', 'asleep', 'unheard')) AS working, " +
-        "SUM(run_state = 'stopping') AS stopping, " +
-        "SUM(CASE WHEN budget > coalesce(spent, 0) THEN budget - coalesce(spent, 0) ELSE 0 END) AS left " +
-        "FROM agent_listing WHERE revoked_at IS NULL",
-    )
-    .one();
+}
+
+const NOT_COUNTED: Counted = {
+  agents: 0,
+  working: 0,
+  stopping: 0,
+  budgetLeft: 0,
+};
+
+/** Runs a session that's open, or one not heard from, which may hold work too. */
+const WORKING: ReadonlySet<string> = new Set([
+  "starting",
+  "running",
+  "asleep",
+  "unheard",
+]);
+
+/**
+ * A row's share: nothing once it's revoked, since it can spend none of its budget. What's left is
+ * the team's money's count of it, so a lead's budget and what it gave its reports count once.
+ */
+function countedOf(r: Row): Counted {
+  if (r.revokedAt !== null) return NOT_COUNTED;
   return {
-    agents: row.agents,
-    working: row.working ?? 0,
-    stopping: row.stopping ?? 0,
-    budgetLeft: row.left ?? 0,
+    agents: 1,
+    working: WORKING.has(r.runState) ? 1 : 0,
+    stopping: r.runState === "stopping" ? 1 : 0,
+    budgetLeft: SpendSql.moneyOf(r).left,
   };
+}
+
+/** The counts move from `before` to `after`: every write that changes what a row counts calls it. */
+function moveCounted(sql: SqlStorage, before: Counted, after: Counted): void {
+  const d = {
+    agents: after.agents - before.agents,
+    working: after.working - before.working,
+    stopping: after.stopping - before.stopping,
+    budgetLeft: after.budgetLeft - before.budgetLeft,
+  };
+  if (
+    d.agents === 0 &&
+    d.working === 0 &&
+    d.stopping === 0 &&
+    d.budgetLeft === 0
+  )
+    return;
+  sql
+    .exec(
+      "UPDATE agent_listing_counts SET agents = agents + ?, working = working + ?, " +
+        "stopping = stopping + ?, budget_left = budget_left + ? WHERE k = 1 RETURNING k",
+      d.agents,
+      d.working,
+      d.stopping,
+      d.budgetLeft,
+    )
+    .toArray();
 }
 
 export {
