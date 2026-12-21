@@ -613,7 +613,10 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     let log = std::fs::File::create(base.join("githostd.log")).unwrap();
     let run = |cmd: &str| {
         let mut x = Command::new(&githostd);
-        x.args([cmd, "--home"]).arg(&home).env_clear();
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home)
+            .env_clear();
         x.envs(env.iter().cloned()).stdin(Stdio::null());
         x
     };
@@ -624,13 +627,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
             .unwrap()
             .success()
     );
-    c.githostd = Some(
-        run("run")
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap(),
-    );
+    c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
 
     // Another agent, there first, with a file in each of its places.
     let notes = word("another-agents-file");
@@ -1336,8 +1333,7 @@ fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
     }
 }
 
-/// Where Claude Code's sandbox can't start (`WALLS_SANDBOX=restricted`: Ubuntu 24.04 as it comes) and the person
-/// said yes at join to agents working without it, an agent works with nobody there: its commands run and nothing
+/// Where Claude Code's sandbox can't start (`WALLS_SANDBOX=restricted`: Ubuntu 24.04 as it comes), an agent works with nobody there: its commands run and nothing
 /// waits on a prompt, Claude Code's file-writing tools stay off, and the computer says its agents run without the
 /// sandbox. Where the sandbox runs, the same start is in it. Claude Code in its own permission mode for a person's
 /// computer, not the bypass the walls' test asks for, since what's tried is that nothing asks.
@@ -1530,7 +1526,7 @@ fn bare(fake: &Fake, claude: &str, program: impl FnOnce(&Path) -> PathBuf) -> Ba
         &home.join("config.json"),
         &json!({
             "host": fake.url, "capacity": 2, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
-            "report_secs": 2, "without_sandbox": true,
+            "report_secs": 2,
             "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"]
         })
         .to_string(),
@@ -1539,7 +1535,10 @@ fn bare(fake: &Fake, claude: &str, program: impl FnOnce(&Path) -> PathBuf) -> Ba
     let githostd = program(&base);
     let run = |cmd: &str| {
         let mut x = Command::new(&githostd);
-        x.args([cmd, "--home"]).arg(&home).env_clear();
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home)
+            .env_clear();
         x.envs(env.iter().cloned()).stdin(Stdio::null());
         x
     };
@@ -1551,13 +1550,7 @@ fn bare(fake: &Fake, claude: &str, program: impl FnOnce(&Path) -> PathBuf) -> Ba
             .success()
     );
     let log = std::fs::File::create(base.join("githostd.log")).unwrap();
-    c.githostd = Some(
-        run("run")
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap(),
-    );
+    c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
 
     Bare {
         c,
@@ -1897,11 +1890,13 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
     let run = |cmd: &str| {
         let mut x = as_them(Path::new(&built));
-        x.args([cmd, "--home"]).arg(&home);
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home);
         x
     };
     assert!(run("trust").status().unwrap().success());
-    c.githostd = Some(run("run").spawn().unwrap());
+    c.githostd = Some(run("").spawn().unwrap());
 
     // It tries to update Claude Code itself, then stays long enough for the updater to have.
     let bash = |command: &str| {

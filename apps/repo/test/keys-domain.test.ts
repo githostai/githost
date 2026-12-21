@@ -2024,7 +2024,40 @@ describe("an agent asks for a key it lacks", () => {
       )
     ).asks;
 
-  type Reached = Keys.Ask & { readonly reached: readonly string[] };
+  type Reached = Keys.AskAnswer;
+
+  it("is asked for through githost's tools as the agent: mcp's claim, on the agent's own seal", async () => {
+    const repoId = await makeRepo();
+    const agent = await makeAgent(repoId);
+    await openInbox(OWNER);
+    const through = async (who: Principal) =>
+      call<Reached>(
+        repoOf(repoId),
+        await testSeal({
+          iss: "mcp",
+          key: TEST_KEYS.mcpPrivate,
+          sub: {
+            kind: "service",
+            purpose: "collab",
+            on: await testSeal({
+              iss: "auth",
+              key: TEST_KEYS.authPrivate,
+              sub: who,
+              aud: ["mcp", "repo"],
+            }),
+          },
+        }),
+        "POST",
+        "/keys/asks",
+        ASK,
+      );
+    const asked = await ok(through(asAgentOf(agent)));
+    expect(asked).toMatchObject({
+      agentId: agent.id,
+      reached: ["p" + String(OWNER)],
+    });
+    expect((await through(person(OWNER))).status).toBe(403);
+  });
 
   it("reaches who may give it, as an ask: once, and settled with the agent told when it's declined", async () => {
     const repoId = await makeRepo();
