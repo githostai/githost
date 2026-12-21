@@ -177,11 +177,28 @@ The instance's secrets folder files (`githost-system.<env>.env` holds its keys) 
 once you no longer need what they open.
 
 The container images stay: they're the account's, shared by every instance in it
-([What you need](#what-you-need)). When no instance uses a tag any more, delete it by its exact tag:
+([What you need](#what-you-need)). [Deleting old images](#deleting-old-images) clears the ones nothing uses any more.
+
+## Deleting old images
+
+Every change to an image adds one to the account's registry, and Cloudflare documents a limit of 50 GB of images for an
+account. This lists the ones nothing needs, and deletes nothing:
 
 ```sh
-pnpm exec cf containers images delete githost-<key>:<tag> --force
+CLOUDFLARE_ACCOUNT_ID=<the account's id> node scripts/selfhost/prune-images.ts
 ```
+
+With `--delete` it deletes them, which can't be undone. It keeps every image that:
+
+- a Worker in the account serves, or that one of its last 10 versions names;
+- a container is running now;
+- a saved container disk was made from, since the disk can't start without it;
+- was made in the last seven days.
+
+It reads all of that across the whole account, so it's safe with several instances in it, and if any of it can't be read
+it deletes nothing. It also deletes nothing while something in use has no tag in the registry, and says what. It touches
+only githost's own tags. Run one at a time, and never with `--delete` while a deploy is running. A
+[restore](backup.md#restoring) that deploys an older githost builds its images again, as a first deploy does.
 
 ## A trial instance
 
