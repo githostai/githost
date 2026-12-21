@@ -10,10 +10,6 @@ import {
 const MANAGE = service(["repo"], "keys");
 /** A front asking for its caller (mcp's ask_for_key): what may be done is the caller's, as on a principal's seal. */
 const COLLAB = service(FRONTS, "collab");
-/** Repo's export, for the administrator taking it (export-ops.ts): the only reads that carry boxes out. */
-const EXPORT = service(["repo"], "keys-export");
-/** Repo's restore, for the administrator restoring (restore-ops.ts): the only writes of `sealed_as`. */
-const RESTORE = service(["repo"], "keys-restore");
 
 const KEYS_ROUTES: readonly Route[] = [
   {
@@ -320,72 +316,6 @@ const KEYS_ROUTES: readonly Route[] = [
     rows: { read: 124, written: 42 },
     summary:
       "The job is over or stopped: its next use fails. 204, also when there was no such job.",
-  },
-  {
-    aspect: "keys",
-    method: "GET",
-    path: "/export/keys",
-    accepts: [EXPORT],
-    subrequests: 0,
-    // Every key (at most MAX_KEYS) and its workflows' giving: 202 read with 100 keys. (keys-domain.test.ts, githost#220)
-    rows: { read: 250, written: 0 },
-    summary:
-      "A repository's export (program#364): every key by number, its box still sealed, with its giving to workflows: Keys.ExportedKeys, accounts by id.",
-  },
-  {
-    aspect: "keys",
-    method: "GET",
-    path: "/export/users",
-    accepts: [EXPORT],
-    subrequests: 0,
-    // A page of EXPORT_PAGE: 501 read with a full one. (keys-domain.test.ts, githost#220)
-    rows: { read: 600, written: 0 },
-    summary:
-      "A page of the givings to agents, of Keys.EXPORT_PAGE (?after= the last page's next): Keys.ExportedPage of Keys.ExportedUser, accounts by id.",
-  },
-  {
-    aspect: "keys",
-    method: "GET",
-    path: "/export/used",
-    accepts: [EXPORT],
-    subrequests: 0,
-    // A page of EXPORT_PAGE: 501 read with a full one. (keys-domain.test.ts, githost#220)
-    rows: { read: 600, written: 0 },
-    summary:
-      "A page of the record of use, of Keys.EXPORT_PAGE (?after= the last page's next): Keys.ExportedPage of Keys.ExportedUse.",
-  },
-  {
-    aspect: "keys",
-    method: "POST",
-    path: "/restore/keys",
-    accepts: [RESTORE],
-    subrequests: 0,
-    // At most MAX_KEYS keys, each with its audit entry: 1,512 read and 1,317 written with 100. (keys-domain.test.ts, githost#220)
-    rows: { read: 1_800, written: 1_600 },
-    summary:
-      "Keys.RestoreKeysBody: an export's keys, each sealed_as `r<source>.<number>`, audited as restored by the administrator. Keys.RestoredAnswer; 409 keys-here when this repository has keys saved of its own.",
-  },
-  {
-    aspect: "keys",
-    method: "POST",
-    path: "/restore/users",
-    accepts: [RESTORE],
-    subrequests: 0,
-    // A page of EXPORT_PAGE givings, each with its audit entry, each key's count read once: 4,108 read and 6,002 written with a full page, 100 to each of its keys, each giving counted on its key (migrations/keys 0015). (keys-domain.test.ts, githost#220)
-    rows: { read: 4_900, written: 7_500 },
-    summary:
-      "Keys.RestoreUsersBody: givings of keys restored here; any other's skipped. Keys.RestoredAnswer.",
-  },
-  {
-    aspect: "keys",
-    method: "POST",
-    path: "/restore/used",
-    accepts: [RESTORE],
-    subrequests: 0,
-    // A page of EXPORT_PAGE rows of use, each with its three indexes: 1,101 read and 2,500 written with a full one. (keys-domain.test.ts, githost#220)
-    rows: { read: 1_320, written: 3_000 },
-    summary:
-      "Keys.RestoreUsedBody: the record of use of keys restored here; any other's skipped. Keys.RestoredAnswer.",
   },
 ];
 

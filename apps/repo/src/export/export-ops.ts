@@ -19,7 +19,6 @@ import { migrateUnderExport } from "./export-migrate.ts";
 import { MIGRATIONS } from "../repo/repo-domain.ts";
 import * as ExportSql from "./export-sql.ts";
 import { NOT_EXPORTED } from "./export-tables.ts";
-import { SEGMENT_PREFIX } from "./restore-segment.ts";
 import {
   API_ADMIN,
   API_EXPORT,
@@ -28,8 +27,6 @@ import {
   PEOPLE,
   PEOPLE_PAGE,
   isBackup,
-  isRepositoryManifest,
-  requireRestoreClaims,
   type Manifest,
   type Page,
 } from "./export.ts";
@@ -42,7 +39,7 @@ const PREFIXES = [
   "ci/{key}/logs/",
   "releases/{id}/",
   "images/{id}/",
-  SEGMENT_PREFIX,
+  "{key}/events/",
 ];
 
 /** No snapshot by that id: it was dropped, replaced by a newer one, or expired. */
@@ -55,10 +52,8 @@ const noSuchExport = (): never => {
 };
 
 /**
- * Who exports or restores: the repository's admin (members:admin) on api's S(api, export), or a
- * site administrator on S(api, admin), whom api has asked auth about (the operator's backup, as
- * main's siteAdmin was every repository's admin; here for export and restore only). The subject
- * a restore records as its actor.
+ * Who exports: the repository's admin (members:admin) on api's S(api, export), or a site
+ * administrator on S(api, admin), whom api has asked auth about.
  */
 async function admin(access: Repo.ContextAccess): Promise<Subject> {
   const o = opened(access);
@@ -76,12 +71,6 @@ async function admin(access: Repo.ContextAccess): Promise<Subject> {
   return (await can(access, "members:admin")).subject;
 }
 
-/** The subject of the instance's own restore (API_RESTORE), the only one whose writes a restore takes. */
-function restorer(access: Repo.ContextAccess): Subject {
-  requireRestoreClaims(opened(access));
-  return subjectOf(access);
-}
-
 /** A pack's R2 key under packs/ with its storage key as `{key}`: a fork's lie under its network's. */
 const packPath = (key: string): string => key.replace(/^[^/]+\//, "{key}/");
 
@@ -94,7 +83,7 @@ const noSuchRepository = (): never => {
 async function start(access: Repo.ContextAccess): Promise<Manifest> {
   await admin(access);
   const { context } = access;
-  // The operator's copy holds whatever is there (admin(): a site administrator's claim).
+  // A site administrator's copy holds whatever is there (admin(): a site administrator's claim).
   const o = opened(access);
   const carry = isBackup(o);
   const repo = context.entity;
@@ -171,7 +160,7 @@ async function manifest(
   await admin(access);
   const open = ExportSql.select(access.context.sql, id) ?? noSuchExport();
   hold(access.context, id);
-  return isRepositoryManifest(open.manifest) ? open.manifest : noSuchExport();
+  return open.manifest;
 }
 
 /** A read of the open export `id`: its client is there, so it's held HOLD_MS again. */
@@ -206,7 +195,7 @@ async function page(
         : await context.ports.directory.logins(ids);
     return {
       columns: t.columns,
-      // An id the directory no longer has is a login of null: a restore maps it to its ghost.
+      // An id the directory no longer has is a login of null.
       rows: ids.map((n) => [n, logins.get(n) ?? null]),
       next: ids.length === PEOPLE_PAGE ? (ids.at(-1) ?? null) : null,
       people: [],
@@ -268,4 +257,4 @@ function migrate(
   });
 }
 
-export { admin, drop, expire, hold, restorer, manifest, migrate, page, start };
+export { admin, drop, expire, hold, manifest, migrate, page, start };

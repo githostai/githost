@@ -1,4 +1,4 @@
-// Quieting an instance, and undoing it: part of giving its address to another (docs/selfhost/backup.md).
+// Quieting an instance, and undoing it: part of giving its address to another (docs/selfhost/deploy.md).
 //
 // Quiet, an instance answers every request 503 and does no work of its own, and its data stays as it is
 // (packages/lib/src/quiet.ts). Each Worker gets one new version, made of the classes, containers and
@@ -82,14 +82,7 @@ const secretsOf = (v: LiveVersion): string[] =>
  * older engine had and this one doesn't is missing instead, and a call to it fails, which refuses it too.
  */
 export const DOORS: Partial<Record<Role, readonly string[]>> = {
-  engine: [
-    "EngineEgress",
-    "JobEgress",
-    "ContainerEgress",
-    "BackupEgress",
-    "RestoreEgress",
-    "KeyDoor",
-  ],
+  engine: ["EngineEgress", "JobEgress", "ContainerEgress", "KeyDoor"],
 };
 
 /** The Durable Object classes a version declares, by name. */

@@ -326,7 +326,7 @@ if (flags.remove) {
     say(
       removal.left.length === 0
         ? "\n  nothing to remove"
-        : `\n  nothing was removed. To delete all of it, every repository and account included, with no way back but a backup:\n    pnpm selfhost --remove --host ${host} --prefix ${prefix} --confirm ${prefix}`,
+        : `\n  nothing was removed. To delete all of it, every repository and account included, with no way back:\n    pnpm selfhost --remove --host ${host} --prefix ${prefix} --confirm ${prefix}`,
     );
     process.exit(0);
   }
@@ -351,9 +351,6 @@ if ((cfg.vars?.["APPS_DOMAIN"] ?? "") !== "")
 /** githost's resource names are `githost-<x>`; this instance's are `<prefix>-<x>`. */
 const rn = (name: string): string =>
   name.startsWith("githost-") ? `${prefix}-${name.slice(8)}` : name;
-/** A bucket's name here: the account's own (the backups') as it is, the instance's under its prefix. */
-const bucketName = (b: { name: string; account?: true | undefined }): string =>
-  b.account === true ? b.name : rn(b.name);
 const workerName = (role: Role) => `${prefix}-${role}`;
 /** A new instance's keys, with what opens another's saved keys when --saved-keys-from names it. */
 function keysFor(instance: string, kept: KeySet | undefined): KeySet {
@@ -865,7 +862,7 @@ for (const d of d1s.filter((x) => x.replicated)) {
 
 step("R2 buckets");
 const buckets = [
-  ...new Set(DEPLOYED.flatMap((w) => prod[w.role].r2.map(bucketName))),
+  ...new Set(DEPLOYED.flatMap((w) => prod[w.role].r2.map((b) => rn(b.name)))),
 ];
 for (const b of buckets) {
   const r = await run(["r2", "buckets", "get", b]);
@@ -1375,7 +1372,7 @@ for (const w of DEPLOYED) {
   const resources: WorkerResources = {
     ...r,
     d1: r.d1.map((d) => ({ ...d, name: rn(d.name), id: d1Ids[rn(d.name)] })),
-    r2: r.r2.map((b) => ({ ...b, name: bucketName(b) })),
+    r2: r.r2.map((b) => ({ ...b, name: rn(b.name) })),
     kv: r.kv.map((k) => ({ ...k, name: rn(k.name), id: kvIds[rn(k.name)] })),
     queues: {
       producers: r.queues.producers.map((p) => ({ ...p, queue: rn(p.queue) })),
@@ -1539,7 +1536,7 @@ const buildFor = async (role: Role, env: Record<string, string> = {}) => {
   });
   if (r.code !== 0) fail(`cf build (${role}) failed:\n${said(r)}`);
 };
-// A fresh instance: a Worker whose edge against the order binds one that isn't live yet (engine → api, hooks → api) goes up
+// A fresh instance: a Worker whose edge against the order binds one that isn't live yet (hooks → api) goes up
 // once without that edge, so its target can bind it, and again with it after its target (scripts/selfhost/order.ts).
 const firsts = upFirst(order, (role) => live.has(role));
 for (const role of firsts) {
