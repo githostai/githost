@@ -1214,6 +1214,8 @@ function applyEvent(
       TenantSql.bumpEpoch(sql);
       // Each direct grantee's home lists the grant by whether it's public: tell them again.
       ViewsOps.visibilityChanged(context, e.repoId, Date.now());
+      // Made private while its organization says no to writers' own agents: those brought go (githost#648).
+      ReachOps.broughtVisibility(context, e.visibility, Date.now());
       return true;
     case "repo/facts":
       // A repository not listed here (deleted, in its window) takes none: its restore sends them.

@@ -95,6 +95,12 @@ function said(
       " as one person may. Ask " +
       admin +
       " to give this one a role",
+    "org-no":
+      repo.owner +
+      " doesn't let people bring their own agents to its private repositories, so only " +
+      admin +
+      " can give this one access to " +
+      name,
   }[why];
   return {
     resource: "Repository",

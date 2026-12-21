@@ -63,7 +63,7 @@ const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.
   <div class="pj stack">
     <header class="pj-head">
       <div class="pj-head-line">
-      <h1 class="pj-title">{project.title}{project.closedAt !== null && <Label>Closed</Label>}{!project.public && <Label>Private</Label>}</h1>
+      <h1 class="pj-title"><span class="pj-title-text">{project.title}</span>{project.closedAt !== null && <Label>Closed</Label>}{!project.public && <Label>Private</Label>}</h1>
       {/* The Project's own pages, GitHub's "⋯"; a view's options are in its tab's ▾. A visitor reads its
           Insights and archived items (middleware.ts projectRead); making a copy needs an account. */}
       <div class="pj-head-acts">
@@ -144,6 +144,12 @@ const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.
   .pj-head-acts { display: flex; flex: none; align-items: center; gap: var(--space-inline); }
   .pj-head-line { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-inline); min-width: 0; }
   .pj-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-inline); margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
+  /* On a phone the title takes the whole line, a size down, and stops at two lines: the full title is in settings. */
+  @media (max-width: 47.99rem) {
+    .pj-head-line { flex-wrap: wrap; }
+    .pj-title { flex-basis: 100%; font-size: var(--text-lg); }
+    .pj-title-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  }
   .pj-desc { margin: 0; }
   .pj-readme { font-size: var(--text-sm); }
   .pj-readme summary { cursor: pointer; width: fit-content; color: var(--fg-muted); font-weight: var(--fw-medium); }
