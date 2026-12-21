@@ -2291,6 +2291,10 @@ async function routeReleases(
     return method === "GET"
       ? await ReleasesOps.getRelease(call, owner, name, { kind: "latest" })
       : notAllowed();
+  if (s.length === 2 && b === "generate-notes")
+    return method === "POST"
+      ? await ReleasesOps.postReleaseNotes(call, owner, name)
+      : notAllowed();
   // A tag with slashes is one segment (%2F) or several, as GitHub's clients send it.
   if (b === "tags" && s.length >= 3)
     return method === "GET"
