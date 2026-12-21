@@ -5441,7 +5441,8 @@ async function runnerBack(
     context.sql,
     context.entity.accountId,
   )?.creatorId;
-  if (to === undefined || isAgentId(to)) return;
+  // Its person's own computer: the line they got as its person settles from there.
+  if (to === undefined || isAgentId(to) || to === body.ownerId) return;
   // The computer's page: its owner's, or its organization's, which its members can read too.
   const owner = (await accountsByIds(context.directory, [body.ownerId])).get(
     body.ownerId,
@@ -5672,6 +5673,14 @@ function lostFold(
         computer + " went offline: some of your agents stopped with it",
     },
   };
+}
+
+/** Whether the agent's maker owns the computer `runnerOwnerId`: then its person's line is theirs. */
+function makerOwns(context: Account.Context, runnerOwnerId: number): boolean {
+  return (
+    AgentsSql.selectTree(context.sql, context.entity.accountId)?.creatorId ===
+    runnerOwnerId
+  );
 }
 
 /** The page a folded line opens: the person's agents, where each one's state is. */
@@ -6628,7 +6637,8 @@ async function sessionMoved(
   if (moved?.state !== "asleep" && !backAsleep && !caught.resaid) return;
   if (body.why !== null && !backAsleep) {
     const lost = lostFold(body.why, body.incident);
-    if (lost !== undefined)
+    // A maker whose own computer it was hears its person's line instead (runner-ops.ts tellComputersPerson).
+    if (lost !== undefined && !makerOwns(context, session.runnerOwnerId))
       await tellMaker(
         access,
         context.entity,
@@ -6640,7 +6650,7 @@ async function sessionMoved(
         now,
         lost.fold,
       );
-    else if (session.wakeRefused === null)
+    else if (lost === undefined && session.wakeRefused === null)
       await tellWakeRefused(access, context.entity, body.why, now);
   }
   // Each time a wait begins: at most once a reset, since it must have run since the last.

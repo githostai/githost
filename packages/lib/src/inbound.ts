@@ -326,6 +326,18 @@ interface InboundRunnerLinkMessage {
   readonly online: boolean;
   /** When it opened or closed, ms: an older word than the one kept changes nothing. */
   readonly at: number;
+  /**
+   * Gone past its grace with agents on it, or back after that was told: the leaving that stopped
+   * them, how many, and the first few, for the line its person hears (githost#229).
+   */
+  readonly stopped?: RunnerLinkStopped | undefined;
+}
+
+/** The agents a computer's leaving stopped, as runner/link carries them. */
+interface RunnerLinkStopped {
+  readonly leftAt: number;
+  readonly count: number;
+  readonly agents: readonly number[];
 }
 
 /**
@@ -794,7 +806,20 @@ function isRunnerLinkMessage(v: unknown): v is InboundRunnerLinkMessage {
     isId(v["ownerId"]) &&
     typeof v["runner"] === "string" &&
     typeof v["online"] === "boolean" &&
-    isBytes(v["at"])
+    isBytes(v["at"]) &&
+    (v["stopped"] === undefined || isRunnerLinkStopped(v["stopped"]))
+  );
+}
+
+function isRunnerLinkStopped(v: unknown): v is RunnerLinkStopped {
+  if (!isRecord(v)) return false;
+  const agents = v["agents"];
+  return (
+    isBytes(v["leftAt"]) &&
+    isBytes(v["count"]) &&
+    Array.isArray(agents) &&
+    agents.length <= 10 &&
+    agents.every((a) => isId(a))
   );
 }
 
@@ -943,6 +968,7 @@ export type {
   InboundRunnerMachineMessage as RunnerMachineMessage,
   InboundRunnerCodespaceMessage as RunnerCodespaceMessage,
   InboundRunnerLinkMessage as RunnerLinkMessage,
+  RunnerLinkStopped,
   InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
