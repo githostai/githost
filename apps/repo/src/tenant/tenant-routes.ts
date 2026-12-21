@@ -1642,10 +1642,11 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     // GET /agents/incidents and GET /agents/spend together: 63 read with 300 agents, each a lead
     // spending on all nine days (listing.test, "keeps Home's reads"), and up to 20 more where every
-    // incident stopped a single agent, which it names.
-    rows: { read: 90, written: 0 },
+    // incident stopped a single agent, which it names: 90. Then what a merge got done (githost#218):
+    // OutcomesOps.READ_ROWS, 44.
+    rows: { read: 134, written: 0 },
     summary:
-      "Home's reads 1 and 2 in one call: {incidents, spend}, as GET /agents/incidents and GET /agents/spend?at= answer them, at the two's rows together. The Tenant's owners.",
+      "Home's reads 1 and 2 in one call, and what a merge got done since: {incidents, spend, done}, as GET /agents/incidents and GET /agents/spend?at= answer them, at the two's rows together. The Tenant's owners.",
   },
   {
     aspect: "listing",

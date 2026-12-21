@@ -103,6 +103,7 @@ import * as ListingOps from "./listing/listing-ops.ts";
 import * as ListingSql from "./listing/listing-sql.ts";
 import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
+import * as OutcomesSql from "./outcomes/outcomes-sql.ts";
 import * as SpendOps from "./listing/spend-ops.ts";
 import * as StartableOps from "./listing/startable-ops.ts";
 import * as StatusSql from "./status/status-sql.ts";
@@ -196,6 +197,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...TimelineSql.migrations,
   ...ListingSql.migrations,
   ...RefusedReplaySql.migrations,
+  ...OutcomesSql.migrations,
 ];
 
 /** One page of a principal's list: 100, as every Tenant page. */
@@ -206,6 +208,12 @@ const json = (body: unknown, status = 200): Response =>
     status,
     headers: { "Content-Type": "application/json" },
   });
+
+/** `?since=` as a time, or 0 (as far back as it's kept) where it's absent or not one. */
+function sinceOf(raw: string | null): number {
+  const n = Number(raw ?? "0");
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
 
 const noContent = (): Response => new Response(null, { status: 204 });
 
@@ -1062,6 +1070,8 @@ class TenantDomain extends DurableObject<Env> {
                 SpendOps.home(
                   access,
                   SpendOps.boundsOf(url.searchParams, Date.now()),
+                  // Since when what a merge got done counts: absent or not a time, as far back as it's kept.
+                  sinceOf(url.searchParams.get("since")),
                   Date.now(),
                 ),
               )

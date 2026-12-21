@@ -791,10 +791,11 @@ describe("the owner's listing row", () => {
     expect(
       await ok("GET", "/agents/spend?at=" + at.join(","), seal),
     ).toMatchObject({ days: [0, 3_000_000] });
-    // Home asks for both at once: each as its own route answers it.
+    // Home asks for both at once: each as its own route answers it, and what a merge got done (githost#218).
     expect(await ok("GET", "/agents/home?at=" + at.join(","), seal)).toEqual({
       incidents: await ok("GET", "/agents/incidents", seal),
       spend: await ok("GET", "/agents/spend?at=" + at.join(","), seal),
+      done: { closed: [], more: false },
     });
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), () =>
