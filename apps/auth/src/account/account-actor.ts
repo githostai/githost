@@ -76,6 +76,8 @@ async function receiveAccountMessage(
     case "budget/tell":
     case "budget/told":
       return await BudgetActor.receive(access, message);
+    case "codespace/ask":
+    case "codespace/expire":
     case "codespace/tell":
       return await CodespaceActor.receive(access, message);
     case "connector/prune":

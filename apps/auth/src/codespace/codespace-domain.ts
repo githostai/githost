@@ -1,12 +1,25 @@
 // The codespace aspect's HTTP handlers.
+import {
+  AGENT_SIZES,
+  isAgentSize,
+  type AgentSize,
+} from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";
+import * as Inbound from "@githost/lib/inbound";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as CodespaceActOps from "./codespace-act-ops.ts";
+import * as CodespaceMakeOps from "./codespace-make-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
 import * as Codespace from "./codespace.ts";
 
 const MAX_LIMIT = 100;
+/** Longest branch name, path in a repository and key a press sends. */
+const MAX_REF = 255;
+const MAX_PATH = 1_024;
+const MAX_KEY = 100;
+const CONTROL = /\p{Cc}/u;
 
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
@@ -40,6 +53,179 @@ function getCodespace(access: Account.ContextAccess, name: string): Response {
   return AccountOps.json(CodespaceOps.requireOwn(access, name));
 }
 
+type Fields = Readonly<Record<string, unknown>>;
+
+async function readFields(request: Request): Promise<Fields> {
+  const body = await AccountOps.readJson(request);
+  if (typeof body !== "object" || body === null || Array.isArray(body))
+    throw invalid("The body is a JSON object");
+  return body as Fields;
+}
+
+/** A whole number from `min` to `max`. */
+function whole(fields: Fields, name: string, min: number, max: number): number {
+  const value = fields[name];
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value < min ||
+    value > max
+  )
+    throw invalid(
+      name + ": a whole number, " + String(min) + " to " + String(max),
+    );
+  return value;
+}
+
+function flag(fields: Fields, name: string): boolean {
+  const value = fields[name];
+  if (typeof value !== "boolean") throw invalid(name + ": true or false");
+  return value;
+}
+
+/** Text of one line, 1 to `max` characters. */
+function line(fields: Fields, name: string, max: number): string {
+  const value = fields[name];
+  const text = typeof value === "string" ? value.trim() : "";
+  if (text === "" || text.length > max || CONTROL.test(text))
+    throw invalid(name + ": one line, 1 to " + String(max) + " characters");
+  return text;
+}
+
+const lineOrNull = (fields: Fields, name: string, max: number): string | null =>
+  fields[name] === null || fields[name] === undefined
+    ? null
+    : line(fields, name, max);
+
+const displayName = (fields: Fields): string =>
+  line(fields, "displayName", Codespace.MAX_DISPLAY_NAME);
+
+function size(fields: Fields): AgentSize {
+  const value = fields["size"];
+  if (!isAgentSize(value))
+    throw invalid("size: one of " + AGENT_SIZES.join(", "));
+  return value;
+}
+
+const idleMinutes = (fields: Fields): number =>
+  whole(
+    fields,
+    "idleMinutes",
+    Codespace.IDLE_MINUTES.min,
+    Codespace.IDLE_MINUTES.max,
+  );
+
+const retentionMinutes = (fields: Fields): number =>
+  whole(fields, "retentionMinutes", 0, Codespace.RETENTION_MINUTES.max);
+
+function parseMake(fields: Fields): Codespace.Make {
+  const repoId = fields["repoId"] ?? null;
+  if (repoId !== null && !AccountOps.isId(repoId))
+    throw invalid("repoId: a repository's id, or null for none");
+  const ref = lineOrNull(fields, "ref", MAX_REF);
+  const devcontainerPath = lineOrNull(fields, "devcontainerPath", MAX_PATH);
+  const setup = flag(fields, "setup");
+  if (repoId === null && (ref !== null || devcontainerPath !== null || setup))
+    throw invalid("ref, devcontainerPath and setup: only with a repository");
+  return {
+    displayName: displayName(fields),
+    count: whole(fields, "count", 1, Codespace.MAX_AT_ONCE),
+    repoId,
+    ref,
+    devcontainerPath,
+    setup,
+    size: size(fields),
+    idleMinutes: idleMinutes(fields),
+    retentionMinutes: retentionMinutes(fields),
+    standingBy: flag(fields, "standingBy"),
+    key: lineOrNull(fields, "key", MAX_KEY),
+  };
+}
+
+/** POST /codespaces. */
+async function postCodespaces(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = parseMake(await readFields(request));
+  return AccountOps.json(await CodespaceMakeOps.make(access, body), 201);
+}
+
+/** PATCH /codespaces/:name: what's given changes. */
+async function patchCodespace(
+  access: Account.ContextAccess,
+  name: string,
+  request: Request,
+): Promise<Response> {
+  const fields = await readFields(request);
+  return AccountOps.json(
+    CodespaceActOps.change(access, name, {
+      ...("displayName" in fields ? { displayName: displayName(fields) } : {}),
+      ...("size" in fields ? { size: size(fields) } : {}),
+      ...("idleMinutes" in fields ? { idleMinutes: idleMinutes(fields) } : {}),
+      ...("retentionMinutes" in fields
+        ? { retentionMinutes: retentionMinutes(fields) }
+        : {}),
+      evenIfDue: "evenIfDue" in fields && flag(fields, "evenIfDue"),
+    }),
+  );
+}
+
+function parseNames(fields: Fields): readonly string[] {
+  const names = fields["names"];
+  if (
+    !Array.isArray(names) ||
+    names.length === 0 ||
+    names.length > Codespace.MAX_AT_ONCE ||
+    !names.every((n) => typeof n === "string")
+  )
+    throw invalid(
+      "names: 1 to " + String(Codespace.MAX_AT_ONCE) + " codespaces' names",
+    );
+  return names;
+}
+
+/** POST /codespaces/start, /stop, /delete {names} and /standing {names, on}. */
+async function postAct(
+  access: Account.ContextAccess,
+  key:
+    | "POST /codespaces/start"
+    | "POST /codespaces/stop"
+    | "POST /codespaces/delete"
+    | "POST /codespaces/standing",
+  request: Request,
+): Promise<Response> {
+  const fields = await readFields(request);
+  const names = parseNames(fields);
+  switch (key) {
+    case "POST /codespaces/start":
+      return AccountOps.json(await CodespaceActOps.start(access, names));
+    case "POST /codespaces/stop":
+      return AccountOps.json(CodespaceActOps.stop(access, names));
+    case "POST /codespaces/delete":
+      return AccountOps.json(CodespaceActOps.remove(access, names));
+    case "POST /codespaces/standing":
+      return AccountOps.json(
+        CodespaceActOps.stand(access, names, flag(fields, "on")),
+      );
+  }
+}
+
+/** POST /codespaces/told. */
+async function postTold(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body: unknown = await AccountOps.readJson(request);
+  if (
+    !Inbound.isRunnerCodespaceMessage(body) ||
+    body.ownerId !== access.context.entity.accountId
+  )
+    throw invalid("A codespace's change, for its own person");
+  CodespaceActOps.told(access.context, body);
+  return new Response(null, { status: 204 });
+}
+
 /** POST /codespaces/machine {codespace}. */
 async function postMachine(
   access: Account.ContextAccess,
@@ -68,6 +254,10 @@ async function postLook(
 export {
   getCodespace as get,
   getCodespaces as list,
+  patchCodespace as patch,
+  postAct as act,
+  postCodespaces as make,
   postLook as look,
   postMachine,
+  postTold,
 };

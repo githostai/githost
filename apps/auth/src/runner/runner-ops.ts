@@ -309,9 +309,15 @@ function linkRunner(
   });
 }
 
-/** A container is its agent's: it isn't sized or removed as a computer is. */
+/**
+ * A container is its agent's, and a codespace is made, sized and deleted as one (codespace/): neither is
+ * sized or removed as a computer is.
+ */
 function requireComputer(context: Account.Context, ref: Runner.Ref): void {
-  if (RunnerSql.select(context.sql, ref)?.kind === "container")
+  const kind = RunnerSql.select(context.sql, ref)?.kind;
+  if (kind === "codespace")
+    throw invalid("This is a codespace: change or delete it as one");
+  if (kind === "container")
     throw invalid(
       "This is the container githost runs an agent in: it's kept with its agent",
     );
@@ -1339,6 +1345,7 @@ export {
   parsePickBody,
   nextPlace,
   newRunnerId,
+  revokeRow,
   ownsNow,
   requireLiveOwner,
   requireRoom,

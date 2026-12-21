@@ -25,6 +25,7 @@ import * as InboxClient from "@githost/repo/inbox";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type { Env } from "../cloudflare.ts";
 import { signService } from "../sign.ts";
+import * as CodespaceClient from "../codespace/codespace-client.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
 import * as SessionClient from "./session-client.ts";
 
@@ -124,15 +125,21 @@ async function wakeOne(
 
 /** One githost-session-moved message: its agent's Account applies it, a move, a disk's mark, its machine's state or a remove's answer; its owner's, a computer's connection. */
 async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
-  // A computer's socket is its owner's to know; the rest is the agent's.
+  // A computer's socket is its owner's to know, and a codespace its person's; the rest is the agent's.
   const account =
-    message.kind === "runner/link" ? message.ownerId : message.agentId;
+    message.kind === "runner/link" || message.kind === "runner/codespace"
+      ? message.ownerId
+      : message.agentId;
   const access = {
     AccountDomain: env.AccountDomain,
     token: await sealFor(env, "runner-queue/moved", "auth", account),
   };
   if (message.kind === "runner/link") {
     await RunnerClient.linkRunner(access, { accountId: account }, message);
+    return;
+  }
+  if (message.kind === "runner/codespace") {
+    await CodespaceClient.told(access, { accountId: account }, message);
     return;
   }
   const ref = { accountId: message.agentId };
@@ -153,6 +160,7 @@ type RunnerMessage =
   | Inbound.RunnerDiskMessage
   | Inbound.RunnerMachineMessage
   | Inbound.RunnerLinkMessage
+  | Inbound.RunnerCodespaceMessage
   | Inbound.RunnerRemovedMessage
   | Inbound.RunnerBackMessage;
 
@@ -161,6 +169,7 @@ const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isRunnerDiskMessage(v) ||
   Inbound.isRunnerMachineMessage(v) ||
   Inbound.isRunnerLinkMessage(v) ||
+  Inbound.isRunnerCodespaceMessage(v) ||
   Inbound.isRunnerRemovedMessage(v) ||
   Inbound.isRunnerBackMessage(v);
 
