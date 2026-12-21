@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyChanges, mergeText } from "../src/lib/merge-text.ts";
+import { applyChanges, mergeText } from "../src/lib/workspace/merge-text.ts";
 
 const merged = (base: string, mine: string, theirs: string) => {
   const m = mergeText(base, mine, theirs);
