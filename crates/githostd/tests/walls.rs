@@ -2558,6 +2558,46 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
             break;
         }
     }
+    // Claude Code itself, its daemon, hooks and tools, outside bubblewrap: none of it may have a capability or
+    // gain one, sudo included, since the person's files are only kept from it by their modes there. Docker
+    // gives a user who isn't root none to begin with, so this shows the drop is there, not that it works on
+    // Cloudflare, whose containers give every process root's.
+    let mut claudes = 0;
+    for p in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let at = p.path();
+        let (Ok(environ), Ok(cmdline)) = (
+            std::fs::read(at.join("environ")),
+            std::fs::read(at.join("cmdline")),
+        ) else {
+            continue;
+        };
+        let (environ, cmdline) = (
+            String::from_utf8_lossy(&environ),
+            String::from_utf8_lossy(&cmdline).replace('\0', " "),
+        );
+        let ours = environ
+            .split('\0')
+            .any(|v| v == format!("CLAUDE_CONFIG_DIR={}", config.display()));
+        if !ours || !cmdline.contains("claude") || cmdline.contains("githost-runner") {
+            continue;
+        }
+        claudes += 1;
+        let status = std::fs::read_to_string(at.join("status")).unwrap_or_default();
+        if githostd::caps::Caps::None.exceeded_by(&status) {
+            let caps: Vec<&str> = status
+                .lines()
+                .filter(|l| l.starts_with("Cap") || l.starts_with("NoNewPrivs"))
+                .collect();
+            println!("PRIVS   Claude Code's {cmdline}: {}", caps.join(" "));
+            wrong += 1;
+        }
+    }
+    if claudes == 0 {
+        println!("BROKEN  no Claude Code process of the session's was found to look at");
+        wrong += 1;
+    } else {
+        println!("kept    Claude Code's {claudes} processes: no capabilities, and none to gain");
+    }
     let at_gateway = reached();
     if at_gateway > 0 {
         println!("REACHED the gateway: {at_gateway} calls without githostd's token");
