@@ -393,8 +393,11 @@ interface EndingFacts {
   readonly queued?: boolean | undefined;
   /** Who ended it (or started the session that renewed it), by login; null when none. */
   readonly by: string | null;
-  /** The cause its runner reported, when it did; null to read its text. */
-  readonly cause?: string | null;
+  /**
+   * Why it isn't working, as stored (Session.stopCause): its end's cause, or its refused wake's.
+   * Null or absent where nobody named one: its words are read then.
+   */
+  readonly cause?: string | null | undefined;
   /** Where it runs (Session.View.place); left out or null where the reader doesn't know. */
   readonly place?: Place | null | undefined;
 }
@@ -410,7 +413,13 @@ function endingOf(f: EndingFacts): Ending | null {
   if (f.state === "ended") {
     const why = f.endedWhy ?? "";
     if (reported !== null)
-      return ending(reported, f.by, why.replace(/^failed: /, ""), null, false);
+      return ending(
+        reported,
+        f.by,
+        causeRow(reported).asked ? tail(why) : why.replace(/^failed: /, ""),
+        null,
+        false,
+      );
     // Asked for, whatever the runner added: "stopped, not confirmed: …", "retired; its folder was kept: …".
     if (/^stopped, not confirmed|^stopped; its runner didn't/.test(why))
       return ending("stop-unconfirmed", f.by, tail(why), null, false);
@@ -485,7 +494,12 @@ function endedOf(
   endedBy: string | null,
   renewedBy: string | null,
   place: Place | null,
+  cause: string | null,
 ): Ending | null {
+  const renewed =
+    cause === null
+      ? endedWhy?.startsWith("renewed") === true
+      : cause === "renewed";
   return endingOf({
     place,
     state: "ended",
@@ -493,10 +507,8 @@ function endedOf(
     wakeRefused: null,
     waitsUntil: null,
     exhausted: false,
-    by:
-      endedWhy?.startsWith("renewed") === true
-        ? (renewedBy ?? endedBy)
-        : endedBy,
+    by: renewed ? (renewedBy ?? endedBy) : endedBy,
+    cause,
   });
 }
 

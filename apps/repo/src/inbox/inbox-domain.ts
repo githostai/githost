@@ -837,6 +837,15 @@ class InboxDomain extends DurableObject<Env> {
         return noContent();
       }
       case "wake": {
+        if (key === "POST /lost") {
+          const at = context.ports.now();
+          context.storage.transactionSync(() => WakeOps.lost(context, at));
+          console.log(
+            "inbox: a lost wake is asked again later",
+            context.entity.accountId,
+          );
+          return noContent();
+        }
         if (key === "POST /let-in") {
           const at = context.ports.now();
           context.storage.transactionSync(() => WakeOps.letIn(context, at));

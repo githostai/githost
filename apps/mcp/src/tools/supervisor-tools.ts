@@ -464,6 +464,7 @@ function endingOut(
     exhausted: false,
     by: loginOf(named, s.endedBy),
     place: s.place,
+    cause: s.stopCause,
   });
   return e === null
     ? {}

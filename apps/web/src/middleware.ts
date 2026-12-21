@@ -6,6 +6,7 @@ import { BUDGET, Budget, serverTiming, timingLine } from "./lib/budget";
 import type { Env } from "./cloudflare";
 import {
   addressKey,
+  addressLimiter,
   chargeAddress,
   identify,
   limitedLine,
@@ -348,7 +349,7 @@ const handle = async (
           },
           {
             AccountDomain: env.AccountDomain,
-            AnonLimiter: env.AnonLimiter,
+            AnonLimiter: addressLimiter(env.AddressDomain, "AnonLimiter"),
             spend: () => undefined,
             now: Date.now(),
             over,
@@ -393,7 +394,7 @@ const handle = async (
           },
           {
             AccountDomain: env.AccountDomain,
-            AnonLimiter: env.AnonLimiter,
+            AnonLimiter: addressLimiter(env.AddressDomain, "AnonLimiter"),
             spend: (what) => budget.spend(what),
             now: Date.now(),
             over,
@@ -537,7 +538,7 @@ const handle = async (
     // stranger's images don't spend their page views. Archives and release downloads are bytes a
     // script fetches, not pages, so they stay on AnonLimiter.
     const raw = image || (download && /\/raw$/.test(path));
-    const limiters = await boundEnv();
+    const env = await boundEnv();
     const limiter = raw
       ? "RawLimiter"
       : download
@@ -545,7 +546,7 @@ const handle = async (
         : "PageLimiter";
     const ok = await chargeAddress(
       raw ? `raw:${addressKey(ip)}` : addressKey(ip),
-      { name: limiter, binding: limiters[limiter] },
+      { name: limiter, binding: addressLimiter(env.AddressDomain, limiter) },
       {
         spend: (what) => budget.spend(what),
         now: Date.now(),
