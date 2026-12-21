@@ -123,7 +123,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/index.astro": 8, // the repository (2) and the item with its Project's fields (1), saving it (1), plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field].astro": 9, // the repository (2), the Project's fields and the issue's place in it (2), setting it (1), plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field]/menu.astro": 6, // the repository (2) and the Project's fields and the issue's place in it (2), plus the session's
-  "[owner]/[repo]/codespaces/menu.astro": 5, // the repository (2) and the viewer's codespaces on it (1), plus the session's
+  "[owner]/[repo]/codespaces/menu.astro": 7, // the repository (2), the viewer's codespaces on it (1) and whether they may make one, with the name of who said no (2), plus the session's
   "[owner]/[repo]/preview.astro": 8, // the repository (2) and the text rendered as a comment's is (at most 3), plus the shell's fixed calls
   "[owner]/[repo]/activity.astro": 9, // 5; a restore's post +1 (…/archived-refs/restore), and +1 more only when it's refused for a taken name (one check that the suggested name is free)
   "[owner]/[repo]/activity/removals/index.astro": 6, // the shell's 2, the repository (2), and on a POST the ask (1) before the redirect
@@ -283,7 +283,7 @@ export const CEILINGS: Record<string, number> = {
   // the nav's Billing entry (1), the shell's 2, then each page's own.
   "orgs/[org]/settings.astro": 7, // General: saving its description is one write, then a redirect
   "orgs/[org]/settings/member-privileges.astro": 8, // the org with its base permissions (4); saving them is one write
-  "orgs/[org]/settings/codespaces.astro": 9, // the org (3) and the sign-in switches (1), who may and the names of a page of people chosen (2), the shell's 2; adding one is the directory and one write, then a redirect
+  "orgs/[org]/settings/codespaces.astro": 11, // the org (3) and the sign-in switches (1), who may and the names of a page of people chosen (2), a page of the codespaces there and their names (2), the shell's 2; adding one, or stopping a codespace, is 2, then a redirect
   "orgs/[org]/settings/billing.astro": 11, // its plan, its cloud machines' month (1) and the names of who used the most (1), and with billing its subscription; a billing action is Stripe's redirect instead
   "orgs/[org]/teams/[slug].astro": 12, // the org (3), the team by its slug (1), a page of its members and their names (2), its first page of repositories (1) and of Projects (the directory, 1), the shell's 2; an owner's change finds the team and the account again (2) and writes (1)
   "orgs/[org]/teams/index.astro": 7, // the org (directory, account, who you are in it), its teams, plus the shell's fixed calls
@@ -299,7 +299,7 @@ export const CEILINGS: Record<string, number> = {
   // repositories' names and which the viewer still reads (3).
   "codespaces/index.astro": 5,
   // The shell's 2, the month's machine time (1), and the viewer's repositories to offer (2).
-  "codespaces/new.astro": 5,
+  "codespaces/new.astro": 9, // the month's machine time (1), the repositories offered (2), the one filled in (2) and whether they may there (2), the shell's 2; a refused press is the repository, auth and the form again
   // The shell's 2, the codespace, its repository's name and whether the viewer still reads it (3).
   "codespaces/[name]/settings.astro": 6,
   "settings/codespaces/[...path].astro": 12, // a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again

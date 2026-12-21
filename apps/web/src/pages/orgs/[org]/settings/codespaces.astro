@@ -169,8 +169,8 @@ function unpushed({ git }: OrgCodespace): string | null {
     )}
 
     <section class="set-sec" aria-labelledby="spaces-h">
-      <div class="set-head"><h2 id="spaces-h">Codespaces on them now</h2><p class="set-count">{spaces.total}</p></div>
-      <p class="set-sub">On {o.login}'s private and internal repositories, and any given one of its secrets. Only the person whose codespace it is can open it. You can stop one.</p>
+      <div class="set-head"><h2 id="spaces-h">Codespaces on its repositories</h2><p class="set-count">{spaces.total}</p></div>
+      <p class="set-sub">Those on its private and internal repositories, and any given one of its secrets. Only the person whose codespace it is can open it.</p>
       {stopping !== undefined && (
         <Confirm neutral id="stop-codespace" title={`Stop ${stopping.login ?? "this person"}'s codespace?`} action={here} value="stop" confirm="Stop it" cancel={withParam(Astro.url, "stop", null, "spaces-h")}>
           Anything running in it stops, agents included. The files are kept, and {stopping.login ?? "its person"} can open it again.
@@ -183,7 +183,7 @@ function unpushed({ git }: OrgCodespace): string | null {
       )}
       <div class="set-sheet">
         {spaces.rows.length === 0 ? (
-          <p class="set-empty">There are none.</p>
+          <p class="set-empty">Nobody has a codespace on them.</p>
         ) : (
           <Pagination label="Codespaces pages" newest={spaceAt.trail.length > 0 ? here : undefined} newer={spaceLinks.previous} older={spaceLinks.next}>
             <ul class="set-rows" aria-labelledby="spaces-h">

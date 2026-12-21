@@ -51,8 +51,8 @@ const offered = me === null || me.kind === "user";
         <p class="menu-title">Codespaces</p>
         <p class="hint">A computer of yours on githost with this code on it, for you and your agents.</p>
       </div>
-      <ul class="menu-list" aria-label="Codespaces">
-        <li data-codespaces-new><a href={newCodespacePath(repoPath(repo).slice(1), branch)}><Icon name="plus" /><span class="code-space-on">New codespace{branch !== undefined && <> on <code>{branch}</code></>}</span></a></li>
+      <ul class="menu-list" aria-label="Codespaces" data-codespaces-new>
+        <li><a href={newCodespacePath(repoPath(repo).slice(1), branch)}><Icon name="plus" /><span class="code-space-on">New codespace{branch !== undefined && <> on <code>{branch}</code></>}</span></a></li>
       </ul>
       {me !== null && <div data-codespaces-here={codespacesMenuPath(repo)} aria-live="polite" />}
     </div>
@@ -74,7 +74,7 @@ const offered = me === null || me.kind === "user";
         if (!res.ok) return;
         place.innerHTML = await res.text();
         const no = place.querySelector("[data-codespaces-no]");
-        if (no !== null) menu.querySelector("[data-codespaces-new]")?.replaceChildren(no);
+        if (no !== null) menu.querySelector("[data-codespaces-new]")?.replaceWith(no);
       } catch {
         asked = false;
       }
@@ -92,4 +92,5 @@ const offered = me === null || me.kind === "user";
   .code-space :global(.code-mine-name) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* global: the fetched list */
   .code-space-on { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .code-space :global(.code-space-no) { margin: 0; padding: var(--space-pair) var(--gap-rows); font-size: var(--text-sm); } /* global: the fetched no */
+  .code-space :global(.code-space-no a) { color: var(--fg-accent); text-decoration: underline; text-decoration-color: var(--link-underline); } /* global: the fetched no's link */
 </style>

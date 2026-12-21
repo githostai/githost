@@ -136,9 +136,8 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
             <ul class="set-sheet set-rows">
               {page.rows.map((c) => (
                   <li class="set-row cs-row">
-                    {selecting && <input type="checkbox" name="name" value={c.name} form="cs-many" class="cs-pick" aria-label={c.displayName} />}
                     <div class="set-row-main cs-main">
-                      <p class="cs-title"><a href={ownCodespacePath(c.name)} class="cs-name">{c.displayName}</a> <StateLabel kind="codespace" state={c.standing} size="sm" /></p>
+                      <p class="cs-title">{selecting && <input type="checkbox" name="name" value={c.name} form="cs-many" class="cs-pick" aria-label={c.displayName} />}<a href={ownCodespacePath(c.name)} class="cs-name">{c.displayName}</a> <StateLabel kind="codespace" state={c.standing} size="sm" /></p>
                       <CodespaceFactsLine c={c} />
                     </div>
                     {!selecting && <div class="cs-acts">
@@ -193,6 +192,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
   .cs-many { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-inline); margin-bottom: var(--space-parts); }
   .cs-all { display: inline-flex; align-items: center; gap: var(--space-pair); font-size: var(--text-sm); }
   .cs-all[hidden] { display: none; }
+  .cs-pick { margin: 0; }
   .cs-next { margin: 0; color: var(--fg-muted); }
   .cs-row { align-items: center; }
   .cs-main { flex: 1; gap: var(--space-pair); }
@@ -200,6 +200,6 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
   .cs-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
   .cs-acts { display: flex; align-items: center; gap: var(--space-inline); }
   @media (max-width: 40rem) {
-    .cs-row:not(:has(.cs-pick)) { flex-direction: column; align-items: stretch; }
+    .cs-row { flex-direction: column; align-items: stretch; }
   }
 </style>
