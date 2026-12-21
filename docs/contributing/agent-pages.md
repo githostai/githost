@@ -227,8 +227,8 @@ suggested over the other.
   readers knew who could read a message and asked, every one of them, when the agent would
   ([#599](https://githost.ai/githost/githost/issues/599)).
 - **Sending never starts an agent that someone stopped.** The words wait, and Start is its own button.
-- **"Not heard yet" becomes "Heard"** once the agent has taken them. Nothing links what an agent sent to what it was told,
-  so the page claims only the order: the first thing it said after it heard you.
+- **"Not read yet" becomes "Read"** once the agent has taken them. Nothing links what an agent sent to what it was told,
+  so the page claims only the order: the first thing it said after it read yours.
 - **What passes between you and an agent looks different from its status,** because the status is for everyone who can see
   the list.
 - **The button is always there.** Shown on hover, it would be missing on a phone.
@@ -242,4 +242,4 @@ which goes to the agent as words it can act on.
 Look at the page as each kind of reader, on [the made-up team](checking-pages.md#the-made-up-team). A walk can sign in as
 one of its agents, or as nobody. Resting, waking and being heard need something to play the agent's computer: register a
 runner, take the start, report the session running, and answer each wake with a turn. A stand-in that answers without
-taking the message shows "Not heard yet" above its own answer.
+taking the message shows "Not read yet" above its own answer.
