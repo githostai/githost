@@ -76,6 +76,12 @@ const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
+// A walk that's stopped ends by a signal, which runs no finally: its server would outlive it and hold the machine.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+  process.once(signal, () => {
+    serve.kill("SIGTERM");
+    process.exit(1);
+  });
 createInterface({ input: serve.stderr }).on("line", (l) => {
   if (process.env.SYSTEM_LOG === "1" || /start program|\[agent-cont/.test(l))
     console.error(l);
