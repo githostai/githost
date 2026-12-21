@@ -318,10 +318,16 @@ type Untold = {
   readonly due: number;
 };
 
-function selectUntold(sql: SqlStorage, limit: number): readonly Untold[] {
+/** In order of id, past `after`. */
+function selectUntold(
+  sql: SqlStorage,
+  limit: number,
+  after = "",
+): readonly Untold[] {
   return sql
     .exec<Untold>(
-      "SELECT id, toldId, due FROM CodespaceTold WHERE due > 0 ORDER BY id LIMIT ?",
+      "SELECT id, toldId, due FROM CodespaceTold WHERE due > 0 AND id > ? ORDER BY id LIMIT ?",
+      after,
       limit,
     )
     .toArray();

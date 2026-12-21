@@ -578,6 +578,50 @@ describe("what the owner of its repository is told of it", () => {
     expect(await heard(ACCOUNTS.person)).toEqual([]);
   });
 
+  it("is told again to one that couldn't be reached, which holds up nobody else", async () => {
+    heardSoFar.clear();
+    await world();
+    await tenantIs(ACCOUNTS.org, { toldDown: true });
+    const [first, second] = [await one(), await one()];
+    await repoIs({ visibility: "private", tenantId: ACCOUNTS.stranger });
+    await look(second.id);
+    await get(await principalSeal("person", "session"), "/codespaces");
+    expect(await heard(ACCOUNTS.stranger)).toEqual([
+      ["PUT", second.path, expect.objectContaining({ repoId: REPO })],
+    ]);
+    const waits = () =>
+      inPerson(({ sql }) =>
+        sql
+          .exec<{ payload: string; later: number; attempts: number }>(
+            "SELECT payload, scheduled > ? AS later, attempts FROM actor_queue WHERE type = 'codespace/tell'",
+            Date.now(),
+          )
+          .toArray(),
+      );
+    // One round waits a minute, and what the person does meanwhile begins no other.
+    const next = {
+      payload: '{"type":"codespace/tell"}',
+      later: 1,
+      attempts: 0,
+    };
+    expect(await waits()).toEqual([next]);
+    await get(await principalSeal("person", "session"), "/codespaces");
+    expect(await waits()).toEqual([next]);
+    await heard(ACCOUNTS.org);
+    await tenantIs(ACCOUNTS.org, { toldDown: false });
+    await inPerson(({ sql }) => {
+      sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'codespace/tell'",
+      );
+    });
+    expect(
+      (await heard(ACCOUNTS.org)).map((s) => (s as unknown[])[1]),
+    ).toContain(first.path);
+    expect(
+      await inPerson(({ sql }) => CodespaceSql.selectUntold(sql, 9)),
+    ).toEqual([]);
+  });
+
   it("asks the rule again when told to, and never takes silence for a yes", async () => {
     await world();
     const { id } = await one();
