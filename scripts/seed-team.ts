@@ -2194,7 +2194,7 @@ function coming(): void {
       act: (t) =>
         mcp(t, "send", {
           to: P,
-          text: "It's done: the release notes are in a pull request, and its checks pass. Tell me if you'd like them shorter.",
+          text: "It's done: I read this week's release notes against what merged, and every change is in them. Nothing for you to do.",
         }),
     },
     {
@@ -2213,7 +2213,7 @@ function coming(): void {
   const said = (): Readonly<Record<string, string>> => ({
     "ledger-check": `Adding up the month's spend for the ledger (${HOST}#${String(issue("hosted"))}). The billing doc and the ledger's notes disagree on which day a month closes, so I've asked mara.`,
     "notes-sweep":
-      "Wrote the release notes for this week's changes and opened a pull request; its checks pass.",
+      "Read this week's release notes against what merged: every change is in them.",
   });
   three.forEach(({ name, m, act }, i) => {
     at(1086 - i * 2, `make ${name}`, () =>
