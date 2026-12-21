@@ -44,6 +44,8 @@ const OPS = new Set([
   "lately",
   "changes",
   "diff",
+  "names",
+  "search",
   "ports",
   "watch",
   "health",
@@ -57,9 +59,21 @@ type MachineOp =
   | "lately"
   | "changes"
   | "diff"
+  | "names"
+  | "search"
   | "ports"
   | "watch"
   | "health";
+
+/** What a page left open asks by itself (what changed, what's listening, the files' names): that's nobody in it. */
+const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
+  "lately",
+  "changes",
+  "ports",
+  "names",
+  "shell",
+  "watch",
+]);
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
 
@@ -101,6 +115,14 @@ const PASSED = [
   "cols",
   "rows",
   "auto",
+  // What `names` and `search` look for (crates/githostd/src/find.rs).
+  "q",
+  "case",
+  "word",
+  "regex",
+  "include",
+  "ignored",
+  "page",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {
@@ -158,7 +180,7 @@ async function relay(
   const url = doorUrl(op, search);
   const headers = new Headers({ [DOOR_HEADER]: key });
   const byItself =
-    ["lately", "changes", "ports", "shell", "watch"].includes(op) ||
+    ASKED_BY_THE_PAGE.has(op) ||
     (request.method === "GET" && search.get("auto") === "1");
   if (!byItself) visits.touch(now());
   if (op === "shell" || op === "tunnel" || op === "watch") {
@@ -209,6 +231,7 @@ async function relay(
     "x-size",
     "x-mtime",
     "x-truncated",
+    "etag",
   ]) {
     const value = res.headers.get(name);
     if (value !== null) out.set(name, value);

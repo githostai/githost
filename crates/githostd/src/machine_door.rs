@@ -33,6 +33,9 @@
 //!   check.
 //! - `GET /lately?within=`: files changed in the last `within` seconds, newest first, as
 //!   `{entries: [{path, type, size, mtime}], truncated}` with `path` relative to the folder.
+//! - `GET /names?q=&ignored=`: every file's path, with an `ETag` (find.rs).
+//! - `GET /search?q=&case=&word=&regex=&include=&ignored=&page=`: the lines that match, a file at a time as
+//!   they're found (find.rs). A flag is on when it's `1`.
 //!
 //! - `GET /changes`: what the agent changed in each clone there, and its commits, since it left the default
 //!   branch (`changes.rs`). `GET /diff?path=<clone>&file=<path in it>`: one file's, as
@@ -71,6 +74,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::find;
 
 /// The door's port in a container.
 pub const PORT: u16 = 7703;
@@ -155,6 +160,7 @@ pub struct Door {
     open: AtomicUsize,
     #[cfg(unix)]
     terminals: Arc<crate::terminals::Terminals>,
+    searches: find::Searches,
 }
 
 impl Door {
@@ -176,6 +182,7 @@ impl Door {
             terminals: Arc::new(crate::terminals::Terminals::new(move || {
                 *used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
             })),
+            searches: find::Searches::default(),
         }))
     }
 
@@ -323,6 +330,10 @@ impl Head {
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.as_str())
     }
+    /// Whether the flag `name` is on.
+    fn on(&self, name: &str) -> bool {
+        self.param(name) == Some("1")
+    }
 }
 
 fn read_head(r: &mut impl BufRead) -> std::io::Result<Option<Head>> {
@@ -406,11 +417,11 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         return w.write_all(&answer);
     }
     // What a page left open or githost asks by itself is nobody in it: what changed lately (to hear of the
-    // month's limit), the agent's changes, a new port, a terminal joined again, whether anyone is here.
+    // month's limit), the agent's changes, a new port or a new file, a terminal joined again, whether anyone is here.
     // A read says it's the page's own with `auto=1`: a file it has open changed, and it looks again.
     if !matches!(
         h.path.as_str(),
-        "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/watch"
+        "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/watch" | "/names"
     ) && !(h.method == "GET" && h.param("auto") == Some("1"))
     {
         door.touch();
@@ -504,6 +515,25 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 })),
                 None => plain(404, "no such file in a clone here"),
             })
+        }
+        ("GET", "/names") => w.write_all(&match find::root(&folder) {
+            Ok(root) => find::names_answer(&root, h.param("q").unwrap_or(""), h.on("ignored"), h.header("if-none-match")),
+            Err((status, why)) => plain(status, &why),
+        }),
+        ("GET", "/search") => {
+            let asked = find::Asked {
+                q: h.param("q").unwrap_or(""),
+                case: h.on("case"),
+                word: h.on("word"),
+                regex: h.on("regex"),
+                include: h.param("include").unwrap_or(""),
+                ignored: h.on("ignored"),
+                page: h.param("page").unwrap_or(""),
+            };
+            match find::root(&folder).and_then(|root| find::search(&door.searches, &root, &asked, &mut w)) {
+                Ok(done) => done,
+                Err((status, why)) => w.write_all(&plain(status, &why)),
+            }
         }
         #[cfg(unix)]
         ("GET", "/shell") => {
