@@ -1,8 +1,9 @@
 // A finished run's notifications (ci-jobs-ops.ts finishedTell, notify-record.ts recordRun): one that
 // failed tells only whoever triggered it, though they're its actor, as ci_activity, titled as GitHub
-// titles it, on one line for its workflow and branch; one that passed, nobody, but it puts that line
-// right for whoever its failures told (githost#730). One held for approval (recordRun's `asks`) tells the people who
+// titles it, on one line for its workflow and branch or pull request; one that passed, nobody, but it puts
+// that line right for whoever its failures told (githost#730). One held for approval (recordRun's `asks`) tells the people who
 // administer the repository, and its approval takes that back.
+import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type * as Events from "../src/events/events.ts";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
@@ -30,6 +31,8 @@ import {
   withAccess,
   world,
 } from "./fixtures/ci-world.ts";
+
+const C = "c".repeat(40);
 
 /** What the run's last event of `type` delivers, recorded into a fake outbox. */
 const deliveries = (w: World, type: Events.Type) =>
@@ -91,7 +94,6 @@ describe("a finished run's notifications", () => {
   it("keep a workflow's failures on a branch on one line, which its next pass puts right (githost#730)", async () => {
     const w = await finished("failure");
     const first = await completedDeliveries(w);
-    const C = "c".repeat(40);
     /** A push to main from `old` to `now` whose one job ends with `conclusion`. */
     const next = async (old: string, now: string, conclusion: string) => {
       await pushed(w, "refs/heads/main", old, now);
@@ -124,6 +126,49 @@ describe("a finished run's notifications", () => {
     expect(SlotsOps.keyOf(put.item.delivery)).toBe(keys[0]);
     // Its next pass has nothing left to put right.
     expect(await next(C, A, "success")).toEqual([]);
+  });
+
+  /** A push to main from `old` to `now`, its one job left running: the job. */
+  const going = async (w: World, old: string, now: string) => {
+    await pushed(w, "refs/heads/main", old, now);
+    await drive(w);
+    const [job] = Object.values(await jobsNow(w));
+    if (job === undefined) throw new Error("no job started");
+    return job.id;
+  };
+
+  it("put nothing right by an older run's pass once a newer one failed (githost#730)", async () => {
+    const w = await world();
+    const older = await going(w, ZERO, A);
+    const newer = await going(w, A, B);
+    await ends(w, newer, "failure");
+    await ends(w, older, "success");
+    expect(await completedDeliveries(w)).toEqual([]);
+    // The newer failure still stands, and the next pass puts it right.
+    await ends(w, await going(w, B, C), "success");
+    expect(await completedDeliveries(w)).toHaveLength(1);
+  });
+
+  it("put right an older run's failure that came after a newer one's pass (githost#730)", async () => {
+    const w = await world();
+    const older = await going(w, ZERO, A);
+    const newer = await going(w, A, B);
+    await ends(w, newer, "success");
+    await ends(w, older, "failure");
+    await ends(w, await going(w, B, C), "success");
+    expect(await completedDeliveries(w)).toHaveLength(1);
+  });
+
+  it("keep a pull request's line apart from a branch of the same name (githost#730)", async () => {
+    const w = await finished("failure");
+    const [onBranch] = await completedDeliveries(w);
+    await runInDurableObject(w.stub, (_i, state: DurableObjectState) =>
+      state.storage.sql.exec("UPDATE ci_runs SET pulls = '[1]'"),
+    );
+    // The pull request's run failed; a pass on the branch itself says nothing of it.
+    await ends(w, await going(w, A, B), "success");
+    expect(onBranch).toBeDefined();
+    expect(await completedDeliveries(w)).toEqual([]);
   });
 });
 

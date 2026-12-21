@@ -1098,42 +1098,41 @@ function selectWaiting(
     }));
 }
 
-/** The most of a workflow's runs before a pass that it looks back over for failures it puts right. */
+/** The most of a workflow's runs a pass looks back over for failures it puts right. */
 const PUT_RIGHT_WINDOW = 50;
 
-/**
- * Who started the runs of `workflowId` on `branch` that failed or timed out since its last pass before
- * run `runId`, each once: whoever a failure told, whose line a pass now puts right (githost#730). It
- * walks at most PUT_RIGHT_WINDOW of the workflow's newest runs, one index range, whatever their
- * branch: a failure further back than that keeps its line until it's read.
- */
-function selectFailedSincePass(
-  sql: SqlStorage,
-  workflowId: number,
-  branch: string,
-  runId: number,
-): Repo.AccountId[] {
-  const rows = sql
+/** A run as a pass weighs it (ci-jobs-ops.ts putRightBy). */
+interface RecentRun {
+  readonly runId: number;
+  readonly workflowId: number;
+  readonly headBranch: string | null;
+  readonly pulls: readonly number[];
+  readonly conclusion: string | null;
+  readonly triggeredBy: Repo.AccountId;
+  /** When it last changed: for a finished run, when it finished. */
+  readonly updatedAt: Repo.Millis;
+}
+
+/** The newest PUT_RIGHT_WINDOW runs of `workflowId`, whatever their branch: one index range. */
+function selectRecent(sql: SqlStorage, workflowId: number): RecentRun[] {
+  return sql
     .exec<{
-      readonly branch: string | null;
+      readonly runId: number;
+      readonly workflowId: number;
+      readonly headBranch: string | null;
+      readonly pulls: string;
       readonly conclusion: string | null;
-      readonly actor: number;
+      readonly triggeredBy: number;
+      readonly updatedAt: number;
     }>(
-      "SELECT head_branch AS branch, conclusion, triggering_actor_id AS actor FROM ci_runs " +
-        "WHERE workflow_id = ? AND run_id < ? ORDER BY run_id DESC LIMIT ?",
+      "SELECT run_id AS runId, workflow_id AS workflowId, head_branch AS headBranch, pulls, conclusion, " +
+        "triggering_actor_id AS triggeredBy, updated_at AS updatedAt FROM ci_runs " +
+        "WHERE workflow_id = ? ORDER BY run_id DESC LIMIT ?",
       workflowId,
-      runId,
       PUT_RIGHT_WINDOW,
     )
-    .toArray();
-  const out = new Set<Repo.AccountId>();
-  for (const r of rows) {
-    if (r.branch !== branch) continue;
-    if (r.conclusion === "success") break;
-    if (r.conclusion === "failure" || r.conclusion === "timed_out")
-      out.add(r.actor);
-  }
-  return [...out];
+    .toArray()
+    .map((r) => ({ ...r, pulls: numbers(r.pulls) }));
 }
 
 /** Who approved a held run, and when (CiControlOps.approve): the run's `approved`. */
@@ -1162,7 +1161,7 @@ export {
   setApprovers,
   selectApprovers,
   selectWaiting,
-  selectFailedSincePass,
+  selectRecent,
   RUN_WINDOW,
   setJobLog,
   carryJobLog,
