@@ -406,16 +406,13 @@ const MAX_MESSAGE = 16_384;
  * aren't.
  */
 export function renderMessage(m: Message, meantFor = "", sent = ""): string {
-  const via = flat(m.via, 100);
   const kind = flat(m.kind, 20);
   const from = flat(m.from, 60);
-  // githost knows only that a person's token sent it, and the name they gave it: not who or what
-  // used it. So that's all it says, after the person.
-  const token =
-    kind === "user" && via !== "" ? `, with the token "${via}"` : "";
   const who =
     kind === "user"
-      ? (m.yourPerson ? "your person" : "a person, not yours") + token
+      ? m.yourPerson
+        ? "your person"
+        : "a person, not yours"
       : kind === "agent"
         ? m.otherOwner
           ? "an agent of another owner"
@@ -723,6 +720,74 @@ export function guideSection(
   const at = g.commit === "" ? "" : ` at ${flat(g.commit, 40).slice(0, 12)}`;
   const from = g.program === "" ? "" : `, from ${flat(g.program, 100)}${at}`;
   return `githost: your role is ${flat(g.role, 60)}, set by ${flat(g.setBy, 60)}. Its guide${from}:\n\n${g.text}`;
+}
+
+/** One of the person's agents, as githost's `agents` lists it: working or waiting counts as active. */
+export interface PersonAgent {
+  readonly login: string;
+  readonly active: boolean;
+}
+
+/** The person's agents from `agents`' first page; `more` when githost has another. */
+export function parseAgents(
+  x: unknown,
+): { agents: PersonAgent[]; more: boolean } | undefined {
+  if (!isObj(x) || !Array.isArray(x.agents)) return undefined;
+  const agents: PersonAgent[] = [];
+  for (const a of x.agents as unknown[]) {
+    if (!isObj(a)) continue;
+    const login = str(a, "login");
+    if (login === undefined || login === "") continue;
+    const state = str(a, "state");
+    const moment = isObj(a.now) ? str(a.now, "moment") : undefined;
+    agents.push({
+      login,
+      active:
+        state === "running" ||
+        state === "starting" ||
+        state === "unheard" ||
+        moment === "waiting",
+    });
+  }
+  return { agents, more: typeof x.next === "string" && x.next !== "" };
+}
+
+/** How many of a person's agents their session names; the rest are counted. */
+export const PERSON_NAMED = 8;
+
+/**
+ * A person's own session: who their agents are, so "tell walker …" reaches walker. Without it, until
+ * one of them had written, "tell walker" went to Claude Code's own agents, found none, and sent
+ * nothing (#636). Working and waiting ones first, a bounded few, as the person says them with the full
+ * name beside; undefined for a person with none.
+ */
+export function personSection(
+  agents: readonly PersonAgent[],
+  more: boolean,
+): string | undefined {
+  const ordered = [
+    ...agents.filter((a) => a.active),
+    ...agents.filter((a) => !a.active),
+  ];
+  const shown = ordered.slice(0, PERSON_NAMED);
+  const first = shown[0];
+  if (first === undefined) return undefined;
+  const short = (login: string) =>
+    flat(login.slice(login.lastIndexOf("/") + 1), 40);
+  const rest = ordered.length - shown.length;
+  const names = [
+    ...shown.map((a) => `${short(a.login)} (${flat(a.login, 80)})`),
+    ...(rest > 0 || more ? [`${more ? "over " : ""}${String(rest)} more`] : []),
+  ];
+  const list =
+    names.length < 3
+      ? names.join(" and ")
+      : `${names.slice(0, -1).join(", ")}, and ${names.at(-1) ?? ""}`;
+  return (
+    `githost: the person's agents on githost are ${list}. When the person tells or asks one of them ` +
+    `something ("tell ${short(first.login)} …"), it's a message to that agent: send it with githost's ` +
+    "`send`, to its full name."
+  );
 }
 
 /** What marks a role said in the transcript: the session, when it was set, and the role. */
@@ -4877,6 +4942,16 @@ async function shipTurn($: Host): Promise<void> {
 }
 
 let courier: Courier | undefined;
+/** A person's own session: their agents, read once, the first time the prompt is composed. */
+let personNamed: Promise<string | undefined> | undefined;
+const personAgents = ($: Host): Promise<string | undefined> =>
+  (personNamed ??= callWithin($, ANSWER_MS, "agents", {}).then(
+    (x) => {
+      const p = parseAgents(x);
+      return p === undefined ? undefined : personSection(p.agents, p.more);
+    },
+    () => undefined,
+  ));
 /** A person's own session's line and words, once githost has said it's a person's. */
 let desk: Desk | undefined;
 /** This session's transcript, sent to githost where no runner does (beginHere). */
@@ -5244,6 +5319,8 @@ export function register(on: On): void {
       await Promise.race([courier.known(), $.clock.sleep(COMPOSE_MS)]);
     const composed = await next(e);
     const guide = guideSection(courier?.session);
+    const person =
+      courier?.forPerson === true ? await personAgents($) : undefined;
     const goal = goalSection(courier?.session);
     const sections: unknown =
       isObj(composed) && Array.isArray(composed.sections)
@@ -5251,6 +5328,9 @@ export function register(on: On): void {
         : undefined;
     if (!Array.isArray(sections) || !isObj(composed)) return composed;
     const added = [
+      ...(person === undefined
+        ? []
+        : [{ id: "githost:person", text: person, scope: "session" }]),
       ...(guide === undefined
         ? []
         : [{ id: "githost:guide", text: guide, scope: "session" }]),
