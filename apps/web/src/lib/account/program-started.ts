@@ -17,7 +17,12 @@ import type { Services } from "../services/request";
 import { understoodAt } from "../start-program";
 import { endedWords, shownState } from "../sessions";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
-import { readProposal } from "./start-program";
+import type { RoleFile } from "../start-program";
+import {
+  readProposal,
+  startProgram,
+  type ProgramOutcome,
+} from "./start-program";
 
 /** What's been said on the issue, by the person or the lead, oldest first. */
 export interface Remark {
@@ -197,3 +202,23 @@ export async function tellLead(
     `@${now.lead} ${text}`,
   );
 }
+
+/**
+ * The press's second part, on the page after Start: the lead, its access, where it runs, and its first session, from
+ * the plan the first part kept. Anything the first part made is left as it is.
+ */
+export const finishStart = (
+  s: Services,
+  me: { readonly id: number; readonly login: string },
+  proposal: Proposal.View & { readonly plan: Proposal.Plan },
+  roles: Readonly<Record<RoleFile, string>>,
+): Promise<ProgramOutcome> =>
+  startProgram(s, {
+    id: proposal.id,
+    me,
+    plan: proposal.plan,
+    version: null,
+    roles,
+    again: true,
+    part: "lead",
+  });
