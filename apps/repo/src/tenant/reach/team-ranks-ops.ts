@@ -14,15 +14,40 @@ interface TeamRanksMessage {
 
 /** Rows raised at a time, each a write of its key: a page of a team's grants, or of its people. */
 const RAISE_PAGE = 50;
-/** Rows written again at a time from a person's places, each reading every place they have. */
+/** Rows written again at a time, at most: each reads every place its person has. */
 const REFRESH_PAGE = 10;
 /**
- * What a step does before it leaves the rest to the next: a change looked at counts 1, a row raised
- * 1, a row written again 5. A deleted team notes a change for each of its people, most with little
- * to do, so a step takes many of those. The last page may pass this, by a page at most.
+ * What a step does before it leaves the rest to the next: a change looked at counts 1, a row raised 1,
+ * and a row written again 1 for every READS_A_WORK rows it read, so someone on many teams takes more
+ * steps, never a longer one. A deleted team notes a change for each of its people, most with little to
+ * do, so a step takes many of those. The last page of raises may pass this by a page, and the last row
+ * written again by what that one row reads.
  */
 const STEP_WORK = 50;
-const REFRESH_WORK = 5;
+const READS_A_WORK = 10;
+
+/**
+ * Rows written again in order, by `refresh`, until `left` work is done: the last one done, whether that
+ * leaves any of `keys`, and the work.
+ */
+function refreshed(
+  keys: readonly number[],
+  left: number,
+  refresh: (key: number) => number,
+): {
+  readonly last: number | undefined;
+  readonly cut: boolean;
+  readonly work: number;
+} {
+  let work = 0;
+  let last: number | undefined;
+  for (const key of keys) {
+    if (work >= left) return { last, cut: true, work };
+    work += Math.ceil(refresh(key) / READS_A_WORK);
+    last = key;
+  }
+  return { last, cut: false, work };
+}
 
 /** A page of a change: where its walk goes on from (undefined: it's done), and what it cost. */
 interface Page {
@@ -53,7 +78,10 @@ function step(context: Tenant.Context, now: number): void {
   for (let work = 0; work < STEP_WORK;) {
     const due = TeamRanksSql.firstDue(sql);
     if (due === undefined) return;
-    const page = due.repoId === 0 ? placePage(sql, due) : grantPage(sql, due);
+    const page =
+      due.repoId === 0
+        ? placePage(sql, due, STEP_WORK - work)
+        : grantPage(sql, due, STEP_WORK - work);
     if (page.next === undefined) TeamRanksSql.deleteDue(sql, due);
     else TeamRanksSql.setDueAfter(sql, due, page.next);
     work += 1 + page.work;
@@ -61,8 +89,12 @@ function step(context: Tenant.Context, now: number): void {
   queueIfDue(context, now);
 }
 
-/** A page of a place's walk, by repository. */
-function placePage(sql: Tenant.Context["sql"], due: TeamRanksSql.Due): Page {
+/** A page of a place's walk, by repository, writing again no more than `left` work's rows. */
+function placePage(
+  sql: Tenant.Context["sql"],
+  due: TeamRanksSql.Due,
+  left: number,
+): Page {
   const { teamId, accountId, after } = due;
   if (TeamRanksSql.placeStandsNow(sql, teamId, accountId)) {
     const grants = TeamRanksSql.grantsOf(sql, teamId, after, RAISE_PAGE);
@@ -83,15 +115,21 @@ function placePage(sql: Tenant.Context["sql"], due: TeamRanksSql.Due): Page {
     after,
     REFRESH_PAGE,
   );
-  for (const repoId of repos) TeamRanksSql.refresh(sql, accountId, repoId);
+  const done = refreshed(repos, left, (repoId) =>
+    TeamRanksSql.refresh(sql, accountId, repoId),
+  );
   return {
-    next: repos.length === REFRESH_PAGE ? repos.at(-1) : undefined,
-    work: repos.length * REFRESH_WORK,
+    next: done.cut || repos.length === REFRESH_PAGE ? done.last : undefined,
+    work: done.work,
   };
 }
 
-/** A page of a grant's walk, by person. */
-function grantPage(sql: Tenant.Context["sql"], due: TeamRanksSql.Due): Page {
+/** A page of a grant's walk, by person, writing again no more than `left` work's rows. */
+function grantPage(
+  sql: Tenant.Context["sql"],
+  due: TeamRanksSql.Due,
+  left: number,
+): Page {
   const { teamId, repoId, after } = due;
   const rank = TeamRanksSql.grantRankNow(sql, teamId, repoId);
   if (rank === 0) {
@@ -102,32 +140,37 @@ function grantPage(sql: Tenant.Context["sql"], due: TeamRanksSql.Due): Page {
       after,
       REFRESH_PAGE,
     );
-    for (const id of accounts) TeamRanksSql.refresh(sql, id, repoId);
+    const done = refreshed(accounts, left, (id) =>
+      TeamRanksSql.refresh(sql, id, repoId),
+    );
     return {
-      next: accounts.length === REFRESH_PAGE ? accounts.at(-1) : undefined,
-      work: accounts.length * REFRESH_WORK,
+      next:
+        done.cut || accounts.length === REFRESH_PAGE ? done.last : undefined,
+      work: done.work,
     };
   }
   const people = TeamRanksSql.peopleOf(sql, teamId, after, RAISE_PAGE);
   const above = TeamRanksSql.namingAbove(sql, teamId, repoId, rank, people);
-  // Fewer at a time where some are written again: those read every place their person has.
-  const page = above.size > 0 ? people.slice(0, REFRESH_PAGE) : people;
   const raises: TeamRanksSql.Raise[] = [];
   let work = 0;
-  for (const accountId of page)
+  let last: number | undefined;
+  for (const accountId of people) {
     if (above.has(accountId)) {
-      TeamRanksSql.refresh(sql, accountId, repoId);
-      work += REFRESH_WORK;
+      // Each of these reads every place its person has, so they end the page once `left` is done.
+      if (work >= left) break;
+      work += Math.ceil(
+        TeamRanksSql.refresh(sql, accountId, repoId) / READS_A_WORK,
+      );
     } else {
       raises.push({ accountId, repoId, rank });
       work += 1;
     }
+    last = accountId;
+  }
   TeamRanksSql.raise(sql, teamId, raises);
   return {
     next:
-      page.length < people.length || people.length === RAISE_PAGE
-        ? page.at(-1)
-        : undefined,
+      last !== people.at(-1) || people.length === RAISE_PAGE ? last : undefined,
     work,
   };
 }

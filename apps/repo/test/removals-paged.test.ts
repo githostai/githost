@@ -15,6 +15,7 @@ import { segment } from "@githost/lib/creator-path";
 import { beforeEach, describe, expect, it } from "vitest";
 import placesStand from "../migrations/access-set/0003-places-stand.sql";
 import teamRanks from "../migrations/reach/0031-team-ranks.sql";
+import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
@@ -546,6 +547,41 @@ describe("the best role someone's teams give them", () => {
         "SELECT (SELECT COUNT(*) FROM team_ranks) + (SELECT COUNT(*) FROM team_ranks_due) AS n",
       ),
     ).toBe(0);
+  });
+
+  it("is read in as many rows on 40 teams as on one, and counts as a repository they hold", async () => {
+    const asked = (): Promise<{ readonly read: number }> =>
+      ownRowsOf(stub(), () => answered(MEMBER, R1));
+    await team("one", "read");
+    await drain();
+    await answered(MEMBER, R1);
+    const few = await asked();
+    const more = Array.from({ length: 39 }, (_, i) => 5_000 + i);
+    await put(
+      `INSERT INTO teams (team_id, slug, name) VALUES ${more.map((id) => `(${String(id)}, 't${String(id)}', 'T')`).join(", ")}`,
+      `INSERT INTO team_members (team_id, account_id) VALUES ${more.map((id) => `(${String(id)}, ${String(MEMBER)})`).join(", ")}`,
+      `INSERT INTO team_grants (repo_id, team_id, role) VALUES ${more
+        .slice(1)
+        .map((id) => `(${String(R1)}, ${String(id)}, 'triage')`)
+        .join(", ")}`,
+    );
+    // A route's change queues the walk, which takes what the statements above noted too.
+    await ok(
+      await owner(),
+      "PUT",
+      `/reach/teams/${String(more[0])}/grants/${String(R1)}`,
+      { role: "write" },
+    );
+    await drain();
+    expect(await answered(MEMBER, R1)).toMatchObject({ role: "write" });
+    expect((await asked()).read).toBe(few.read);
+    expect(
+      await runInDurableObject(
+        stub(),
+        (_: TenantDomain, state: DurableObjectState) =>
+          FeedSql.grantedRepos(state.storage.sql, MEMBER, null, 100),
+      ),
+    ).toBe(1);
   });
 
   it("is filled from the places and grants an object had before", async () => {

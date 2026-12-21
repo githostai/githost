@@ -228,21 +228,24 @@ function namingAbove(
  * A person's row on a repository written again from their places now: the best grant through a place
  * that stands, or no row. Reads each of the person's places (a seek of each one's grant there), so it
  * costs what a rank did before team_ranks: it's the queue's, a page at a time, never a request's.
+ * Answers how many rows it read, so a step can stop by what it has cost.
  */
-function refresh(sql: SqlStorage, accountId: number, repoId: number): void {
-  const best = sql
-    .exec<{ readonly rank: number | null; readonly teamId: number | null }>(
-      // With MAX, SQLite takes the bare team_id from the row that holds it.
-      "SELECT MAX(" +
-        roleRank("g.role") +
-        ") AS rank, g.team_id AS teamId FROM team_members tm " +
-        "JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = ? " +
-        "WHERE tm.account_id = ? AND " +
-        placeStands("tm"),
-      repoId,
-      accountId,
-    )
-    .one();
+function refresh(sql: SqlStorage, accountId: number, repoId: number): number {
+  const found = sql.exec<{
+    readonly rank: number | null;
+    readonly teamId: number | null;
+  }>(
+    // With MAX, SQLite takes the bare team_id from the row that holds it.
+    "SELECT MAX(" +
+      roleRank("g.role") +
+      ") AS rank, g.team_id AS teamId FROM team_members tm " +
+      "JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = ? " +
+      "WHERE tm.account_id = ? AND " +
+      placeStands("tm"),
+    repoId,
+    accountId,
+  );
+  const best = found.one();
   if (best.rank === null || best.teamId === null)
     sql.exec(
       "DELETE FROM team_ranks WHERE account_id = ? AND repo_id = ?",
@@ -258,6 +261,7 @@ function refresh(sql: SqlStorage, accountId: number, repoId: number): void {
       best.rank,
       best.teamId,
     );
+  return found.rowsRead;
 }
 
 export type { Due, Raise };
