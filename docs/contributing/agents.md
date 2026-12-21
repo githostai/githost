@@ -108,9 +108,11 @@ Spend is told to an agent's home at once when money moves, at the first spend, w
 
 ### The monthly limit on machines
 
-Above every budget, an instance may limit what an account's cloud machines cost in a month. The payer's Tenant keeps it, and **needs nothing from a running machine to know the figure:** a month's use is what was charged, plus each running machine's time since then at its size's rate. A charge moves money from one part to the other without changing the sum.
+Above every budget, whoever runs the instance and the account itself may each limit what the account's cloud machines cost in a month, and the lower holds. No agent may set the account's own, since it holds what agents use. The payer's Tenant keeps both, and **needs nothing from a running machine to know the figure:** a month's use is what was charged, plus each running machine's time since then at its size's rate. A charge moves money from one part to the other without changing the sum.
 
 No alarm watches the limit. A container renews its place every few minutes, and the answer says when the limit will be reached. What runs then has `MACHINE_FINISH_MS` to save its work and sleep. A new start is refused, and a wake waits in the Tenant's list, which is told a few at a time when the limit rises or the month turns. So nothing polls, and no run's calls grow with how many wait.
+
+Who used the most comes from an index by amount, plus the machines running now, since one of those may have passed the others since its last charge. So the page and the 80% notice read the same number of rows however many agents an account has. A codespace of a person's own has no agent, so its use is kept under its name.
 
 ## The row every list reads
 

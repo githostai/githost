@@ -21,11 +21,28 @@ interface RunnerQueueRef {
 }
 
 /**
- * What a runner is: a computer somebody registered (`local`), or a container githost starts for one
- * agent when a job waits (`container`; the wiki's What-we-learned-about-Cloudflare-Containers).
+ * What a runner is: a computer somebody registered (`local`), a container githost starts for one
+ * agent when a job waits (`container`; the wiki's What-we-learned-about-Cloudflare-Containers), or a
+ * person's own codespace, which githost runs and any agent they put there works in (`codespace`).
  */
-const RUNNER_KINDS = ["local", "container"] as const;
+const RUNNER_KINDS = ["local", "container", "codespace"] as const;
 type RunnerKind = (typeof RUNNER_KINDS)[number];
+
+/** Whether githost runs the machine: it boots it, counts its minutes and hears of its end from the engine. */
+const isCloud = (kind: RunnerKind): boolean => kind !== "local";
+
+/** `PUT /codespace`: a person's own codespace as they have it now; with `start`, they want it up. */
+interface CodespaceBody extends RunnerQueueRef {
+  readonly ownerId: number;
+  /** Its address, which its machine time is counted under. */
+  readonly name: string;
+  /** Most sessions it runs at once, as it's made; after that, its machine's own setting. */
+  readonly capacity: number;
+  /** What its next start is. */
+  readonly size: AgentSize;
+  readonly idleMinutes: number;
+  readonly start: boolean;
+}
 
 /** Most sessions a runner runs at once. */
 const MAX_CAPACITY = 64;
@@ -41,7 +58,7 @@ interface RunnerQueueDef extends RunnerQueueRef {
 }
 
 interface RunnerQueueVal extends RunnerQueueDef {
-  /** The one agent a `container` runner runs; null for a registered computer. */
+  /** The one agent a `container` runner runs; null for a registered computer and a codespace. */
   readonly agentId: number | null;
   readonly createdAt: number;
   readonly revokedAt: number | null;
@@ -402,6 +419,8 @@ interface Report {
         readonly idle_timeout_minutes: number | null;
       }
     | undefined;
+  /** A codespace's: whether Claude Code is signed in there. Absent: githostd can't say. */
+  readonly claude_signed_in?: boolean | undefined;
 }
 
 /**
@@ -518,6 +537,7 @@ export type {
   RunnerQueueRef as Ref,
   RunnerQueueDef as Def,
   RunnerQueueVal as Val,
+  CodespaceBody,
   RunnerKind,
   JobKind,
   Goal,
@@ -558,6 +578,7 @@ export {
   REPORT_MAX_FOLDERS,
   REPORT_MAX_SESSIONS,
   RUNNER_KINDS,
+  isCloud,
   SESSION_STATES,
   isOnline,
   isRemoteControlUrl,

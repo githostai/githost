@@ -4,7 +4,7 @@ import type { AgentSize } from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import type * as Ctx from "../runner-queue-context.ts";
-import type * as RunnerQueue from "../runner-queue.ts";
+import * as RunnerQueue from "../runner-queue.ts";
 import { MAX_KEPT } from "../runner-queue-parse.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
@@ -118,7 +118,7 @@ function enqueue(
     // Not for githost's own container: its next one boots from githost's image, plugin and all, and
     // the engine counts its spend at the door whatever runs inside. What the last one reported (an
     // older image, say) says nothing about the next, and nobody could act on the refusal.
-    if (spec.agent.budget && r.budgets === false && r.agentId === null)
+    if (spec.agent.budget && r.budgets === false && r.kind === "local")
       return refuse(
         "no-plugin",
         "This runner can't keep a budget: it has no githost plugin",
@@ -228,7 +228,7 @@ function enqueue(
   // session is asleep only after its save (runner.rs tell_asleep). Anything that ever set a container's
   // session asleep before saving would lose that work here.
   if (
-    r.kind === "container" &&
+    RunnerQueue.isCloud(r.kind) &&
     spec.kind === "stop" &&
     SessionsSql.selectSession(sql, spec.session)?.state === "asleep" &&
     JobsSql.countOpenFor(sql, spec.session) === 1
@@ -295,6 +295,8 @@ function resizing(
 ): boolean {
   const want = context.entity.size;
   return (
+    // A codespace's new size waits for its person to stop it: nobody else ends their machine.
+    context.entity.kind === "container" &&
     size !== undefined &&
     want !== null &&
     want !== size &&

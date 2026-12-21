@@ -71,6 +71,8 @@ const TENANT_TABLES: OwnerTables = {
       "accounts.jsonl: how many jobs and agents' sessions a site administrator let the account run at once",
     machine_limit:
       "accounts.jsonl: the most a site administrator let the account's cloud machines cost a month",
+    machine_own_limit:
+      "accounts.jsonl: the most the account let its own cloud machines cost a month",
     invitations:
       "accounts.jsonl and each repository's grants.json: the invitations nobody had answered, to the organization and to its repositories, until each would have lapsed",
     agent_made_repos:
@@ -195,6 +197,7 @@ const TENANT_TABLES: OwnerTables = {
     ci_charges: "which CI charges are counted: with usage_periods",
     machine_months: "what its cloud machines cost each month on the source",
     machine_spend: "the same for each agent",
+    machine_codespaces: "the same for each codespace of a person's own",
     machines: "which cloud machines are running now",
     machine_waits: "which agents wait for that limit to be lifted",
     ci_notices: "which warnings about its CI limit were sent",

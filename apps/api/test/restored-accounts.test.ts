@@ -466,6 +466,7 @@ describe("POST /api/admin/accounts/:login/settings", () => {
     jobs: 40,
     sessions: null,
     machineMicros: null,
+    ownMachineMicros: null,
   };
   const issueTypes = { last: 3, types: [] };
   const running = () =>
@@ -502,7 +503,12 @@ describe("POST /api/admin/accounts/:login/settings", () => {
         "/settings/backup",
         {
           issueTypes,
-          limits: { jobs: 40, sessions: null, machineMicros: null },
+          limits: {
+            jobs: 40,
+            sessions: null,
+            machineMicros: null,
+            ownMachineMicros: null,
+          },
         },
       ],
     ]);
