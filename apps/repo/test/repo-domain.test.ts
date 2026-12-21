@@ -1450,14 +1450,32 @@ describe("Repo shell", () => {
         credential: { kind: "token", id: "t2", expiresAt: null },
       }),
     ).toMatchObject({ status: 404 });
-    // An owner of its organization on their full-access token is them, and so is an app they
-    // connected (githost#583).
+    // An owner of its organization on their full-access token is them.
     expect(
       await purge({
         ...user(ORG_OWNER),
-        credential: { kind: "connector", app: "app" },
+        credential: { kind: "token", id: "t3", expiresAt: null },
       }),
     ).toEqual({ status: 202 });
+  });
+
+  it("is deleted for good by an owner in an app they connected, which is them (githost#583)", async () => {
+    const { stub } = await repo("private", fakes());
+    await stub.fetch("https://repo/", {
+      method: "DELETE",
+      headers: await as(OWNER),
+    });
+    await drain(stub);
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...user(OWNER), credential: { kind: "connector", app: "app" } },
+    });
+    const r = await stub.fetch("https://repo/purge", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + seal },
+    });
+    expect(r.status).toBe(202);
   });
 
   it("purges by its owner, or at the window's end, freeing the name and wiping the object", async () => {

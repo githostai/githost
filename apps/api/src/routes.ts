@@ -4792,7 +4792,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), which takes the owner signed in or on their own full-access token, never a fine-grained one, an agent's or a connector's. 201 {id, code, expires_at}; the code is shown this once.",
+      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), which takes the owner signed in, on their own full-access token or in an app they connected, never a fine-grained token or an agent's. 201 {id, code, expires_at}; the code is shown this once.",
   },
   {
     aspect: "principals",
@@ -4828,7 +4828,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), an org's id from the directory (1), which takes the owner signed in or on their own full-access token, never a fine-grained one, an agent's or a connector's. 201 {id, code, expires_at}; the code is shown this once.",
+      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), an org's id from the directory (1), which takes the owner signed in, on their own full-access token or in an app they connected, never a fine-grained token or an agent's. 201 {id, code, expires_at}; the code is shown this once.",
   },
   {
     aspect: "principals",

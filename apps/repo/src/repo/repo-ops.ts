@@ -729,14 +729,14 @@ async function transferRepo(
         message: "Only a person can move a repository",
       });
     // A move takes away, at once, what the last owner set up and who it let in, and only the new
-    // owner can send it back: it takes the person's own full credential (a session or a full-access
-    // token), as leaving an organization does, never a fine-grained token or a connector.
+    // owner can send it back: it takes the person's own full credential (a session, a full-access
+    // token or an app they connected), as leaving an organization does, never a fine-grained token.
     if (!Acting.fullCredential(access))
       throw new HttpError({
         status: 403,
         type: "forbidden",
         message:
-          "Moving a repository takes your own full credential, not a fine-grained token or a connector",
+          "Moving a repository takes your own full credential, not a fine-grained token",
       });
     if (t.to !== t.toTenant)
       return invalid("to", "A repository moves to a person or an organization");

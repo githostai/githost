@@ -1592,7 +1592,7 @@ async function changeAllowed(
   // someone off too, since that only narrows (a second Tenant call, only then).
   const by = await requireRunnerRole(access, "member");
   if (AccountOps.principalOf(access)?.kind !== "user")
-    throw forbidden("Runners are changed by a person, not a connector");
+    throw forbidden("Runners are changed by a person, not an agent");
   AccountOps.requireFullCredential(access);
   const { context } = access;
   const registeredBy = requireLiveComputer(context, id).createdBy;

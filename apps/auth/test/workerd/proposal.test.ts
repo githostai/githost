@@ -211,16 +211,17 @@ describe("the press", () => {
       (await call(await principalSeal("person", "full"), "PUT", path, body))
         .status,
     ).toBe(200);
+    const byChat = `/proposals/${"c".repeat(ID.length)}/plan`;
     expect(
       (
         await call(
           await principalSeal("person", "session", true),
           "PUT",
-          path,
-          { plan: PLAN, version: 1 },
+          byChat,
+          body,
         )
       ).status,
-    ).toBeLessThan(500);
+    ).toBe(200);
   });
 
   it("sent twice is one start, and one request takes its steps", async () => {

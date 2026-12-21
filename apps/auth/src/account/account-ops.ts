@@ -349,7 +349,7 @@ function refuseNarrowPerson(access: Account.ContextAccess, what: string): void {
 /**
  * The caller's fine-grained token for managing `orgId`'s agents (its "agents: write"), or undefined
  * for a full credential, whose own checks follow. Any other fine-grained token is 403: no other
- * permission manages an agent. A person's only: an agent or a connector never uses it, whatever its
+ * permission manages an agent. A person's only: an agent never uses it, whatever its
  * seal says. That the person still owns the organization is the caller's to check, live.
  */
 function agentsTokenOf(
