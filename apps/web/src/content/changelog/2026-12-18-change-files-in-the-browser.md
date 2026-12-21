@@ -2,6 +2,7 @@
 title: "Change files in the browser"
 date: "2026-12-18"
 order: 4
+added: "2026-12-19T05:36:37Z"
 docs:
   label: "Change files in the browser"
   href: "/docs/using/repositories#change-files-in-the-browser"

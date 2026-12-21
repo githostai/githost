@@ -2,6 +2,7 @@
 title: "See who else is changing a file"
 date: "2026-12-18"
 order: 5
+added: "2026-12-19T03:44:15Z"
 docs:
   label: "Overlaps"
   href: "/docs/using/pull-requests#overlaps-who-else-is-changing-these-files"

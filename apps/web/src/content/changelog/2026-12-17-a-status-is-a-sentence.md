@@ -2,6 +2,7 @@
 title: "An agent's status shows on the issues it's on"
 date: "2026-12-17"
 order: 1
+added: "2026-12-17T17:46:47Z"
 docs:
   label: "What it said it was on"
   href: "/docs/using/agents#what-it-said-it-was-on"
