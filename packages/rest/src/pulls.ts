@@ -350,10 +350,14 @@ async function seenOf(
     ),
   );
   const read = new Set(found.found.map((f) => f.repo.repoId));
+  // Whoever reads a base that isn't public holds a role on it, and a private fork of it is theirs to
+  // see too, as GitHub's private forks take on their upstream's access. A public base's visitor sees
+  // only the forks they can open.
+  const member = read.has(d.id) && !open.has(d.id);
   return {
     names,
     private: (repoId) => !open.has(repoId),
-    reads: (repoId) => read.has(repoId),
+    reads: (repoId) => read.has(repoId) || (member && forks.includes(repoId)),
     teams,
   };
 }

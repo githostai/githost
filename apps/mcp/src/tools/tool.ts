@@ -328,6 +328,21 @@ const takesWhole = (schema: Readonly<Record<string, unknown>>): boolean => {
   );
 };
 
+/** The list or object `text` holds as JSON, where `schema` takes that and no text; else the text. */
+function parsed(
+  schema: Readonly<Record<string, unknown>>,
+  text: string,
+): unknown {
+  const { type } = schema;
+  if (type !== "array" && type !== "object") return text;
+  try {
+    const v: unknown = JSON.parse(text);
+    return (type === "array" ? Array.isArray(v) : isObject(v)) ? v : text;
+  } catch {
+    return text;
+  }
+}
+
 /**
  * `v` with each whole number `schema` asks for read from its digits too, at any depth: "111" is 111.
  * A client that doesn't know an argument (a session that began before it did) sends it as text.
@@ -351,7 +366,7 @@ function numbered(schema: unknown, v: unknown): unknown {
 
 /**
  * The arguments as `schema` names them: a text is taken as `markdown` or `body`, whichever the tool
- * calls it, in the items of a list too, and a whole number as its digits (numbered). The message when one is given both, saying different things,
+ * calls it, in the items of a list too, a whole number as its digits (numbered), and a list or an object as its JSON (parsed). The message when one is given both, saying different things,
  * or when one isn't in a schema that allows nothing else: a misnamed argument would otherwise be
  * dropped, and the call answer something other than what was asked.
  */
@@ -376,8 +391,11 @@ function named(
     if (unknown !== undefined) return unknownArgument(unknown, known);
   }
   for (const [key, property] of Object.entries(properties)) {
-    const list = out[key];
-    if (!isObject(property) || !isObject(property["items"])) continue;
+    if (!isObject(property)) continue;
+    const given = out[key];
+    const list = typeof given === "string" ? parsed(property, given) : given;
+    if (list !== given) out = { ...out, [key]: list };
+    if (!isObject(property["items"])) continue;
     if (!Array.isArray(list)) continue;
     const items: unknown[] = [];
     for (const item of list) {

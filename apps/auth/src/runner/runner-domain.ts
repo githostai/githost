@@ -21,16 +21,6 @@ async function getRunner(
   return AccountOps.json(await RunnerOps.getRunner(access, id));
 }
 
-/** PUT /runners/:id/capacity: size a runner. */
-async function putCapacity(
-  access: Account.ContextAccess,
-  id: string,
-  request: Request,
-): Promise<Response> {
-  const body = RunnerOps.parseCapacityBody(await AccountOps.readJson(request));
-  return AccountOps.json(await RunnerOps.setRunnerCapacity(access, id, body));
-}
-
 /** DELETE /runners/:id: remove a runner. */
 async function deleteRunner(
   access: Account.ContextAccess,
@@ -237,5 +227,4 @@ export {
   postStartSecrets,
   postPick,
   postVerify,
-  putCapacity,
 };

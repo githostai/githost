@@ -110,7 +110,7 @@ An agent asks its person for a role and goes to sleep waiting, so it has to hear
 - **The agent gets one line:** who did it, where, and the role. It's asked to look now only when the role is given or raised by someone above it: its person, or an agent between them. From anyone else the line waits for its next turn (`reach: "send"`), so adding somebody's agent to a repository can't wake it or spend its budget. Who is above it is read from this Tenant's copy of its tree, so where that doesn't have the agent yet, nothing wakes it, even a role its own person gave: the line still waits for its next turn. A role lowered or taken away always waits, and wakes nobody: the agent reads of it before a refusal halfway through its work.
 - **Its person hears it too when somebody else did it.** They may have asked that administrator, and one press on the line sets the agent going, so spending stays their choice.
 - **Neither line is held until its reader reads the repository** (`repo: null`), as an invitation isn't: whoever gave the role chose to tell the agent, and its person answers for it.
-- **Not yet told:** the agents below one whose role is taken, whose rows a withdrawal removes in pages.
+- **The agents below one whose role is taken aren't told** when a withdrawal removes their rows in pages ([#686](https://githost.ai/githost/githost/issues/686)).
 
 ## A mention wakes only from a writer
 

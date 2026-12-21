@@ -574,12 +574,6 @@ class AccountDomain extends DurableObject<Env> {
         return await RunnerDomain.getRunners(access);
       case "GET /runners/:id":
         return await RunnerDomain.getRunner(access, params["id"] ?? "");
-      case "PUT /runners/:id/capacity":
-        return await RunnerDomain.putCapacity(
-          access,
-          params["id"] ?? "",
-          request,
-        );
       case "DELETE /runners/:id":
         return await RunnerDomain.deleteRunner(access, params["id"] ?? "");
       case "GET /runners/:id/allowed":
@@ -735,9 +729,8 @@ class AccountDomain extends DurableObject<Env> {
         AccountOps.refuseTokenOpened(access, OWN_PRESS.role);
         return await SessionDomain.putRole(access, request);
       case "GET /machine/:op":
+      case "PUT /machine/:op":
         return await SessionDomain.machine(access, params["op"] ?? "", request);
-      case "PUT /machine/file":
-        return await SessionDomain.machine(access, "file", request);
       case "GET /codespace/relay":
         return await SessionDomain.codespaceRelay(access, request);
       case "POST /machine/wake":
