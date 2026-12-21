@@ -432,7 +432,7 @@ print("heard", d.count(b"HTTP/1.1"), b"/files" in d)
         out.read_line(&mut said).unwrap();
         let port: u16 = said.trim().parse().unwrap();
         let door = crate::machine_door::Door::new("k3y", Nowhere).unwrap();
-        let at = crate::machine_door::serve(door, 0).unwrap();
+        let at = crate::machine_door::serve(door, std::net::Ipv4Addr::LOCALHOST.into(), 0).unwrap();
         let mut s = TcpStream::connect(("127.0.0.1", at)).unwrap();
         s.write_all(
             format!(
@@ -485,7 +485,7 @@ print("heard", d.count(b"HTTP/1.1"), b"/files" in d)
     #[test]
     fn a_request_and_its_answer_are_carried_and_githosts_ports_are_not() {
         let door = crate::machine_door::Door::new("k3y", Nowhere).unwrap();
-        let at = crate::machine_door::serve(door, 0).unwrap();
+        let at = crate::machine_door::serve(door, std::net::Ipv4Addr::LOCALHOST.into(), 0).unwrap();
         let ask = |port: u16| {
             let mut s = TcpStream::connect(("127.0.0.1", at)).unwrap();
             s.write_all(

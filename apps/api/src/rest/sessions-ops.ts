@@ -1092,10 +1092,19 @@ function turnOf(v: unknown): Session.Turn {
   if (Number.isNaN(when))
     throw fail(422, "at is when the turn ended, ISO 8601");
   if (!Array.isArray(usage)) throw fail(422, "usage is a list of models");
+  const waits: unknown = Reflect.get(v, "waits");
+  if (waits !== undefined && waits !== "started")
+    throw fail(422, 'waits is "started", or absent');
+  const wakeAt: unknown = Reflect.get(v, "wake_at");
+  const wake = typeof wakeAt === "string" ? Date.parse(wakeAt) : undefined;
+  if (wakeAt !== undefined && (wake === undefined || Number.isNaN(wake)))
+    throw fail(422, "wake_at is when it looks again, ISO 8601");
   return {
     turn,
     state,
     at: when,
+    ...(waits === undefined ? {} : { waits }),
+    ...(wake === undefined ? {} : { wakeAt: wake }),
     usage: usage.map((u: unknown): Session.TurnTokens => {
       if (typeof u !== "object" || u === null || Array.isArray(u))
         throw fail(422, "each usage is an object");

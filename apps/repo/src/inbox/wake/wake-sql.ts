@@ -7,6 +7,7 @@ import migration0004 from "../../../migrations/wake/0004-ended-sessions.sql";
 import migration0005 from "../../../migrations/wake/0005-acks-by-slot.sql";
 import migration0006 from "../../../migrations/wake/0006-lost-wake.sql";
 import migration0007 from "../../../migrations/wake/0007-asleep-session.sql";
+import migration0008 from "../../../migrations/wake/0008-agent-waits.sql";
 import type { Migration } from "@githost/lib/migrate";
 
 const wakeMigrations: readonly Migration[] = [
@@ -22,6 +23,7 @@ const wakeMigrations: readonly Migration[] = [
     name: "asleep-session",
     sql: migration0007,
   },
+  { aspect: "wake", version: 8, name: "agent-waits", sql: migration0008 },
 ];
 
 type WakeRow = {
@@ -229,6 +231,26 @@ function insertEnded(sql: SqlStorage, session: string, at: number): void {
   );
 }
 
+/** Why a message to the agent would wait, as auth last told it (githost#200), or undefined (1 R). */
+function selectWaits(
+  sql: SqlStorage,
+): { readonly cause: string | null; readonly at: number } | undefined {
+  return sql
+    .exec<{ cause: string | null; at: number }>(
+      "SELECT cause, at FROM agent_waits WHERE id = 1",
+    )
+    .toArray()[0];
+}
+
+/** auth says why a message would wait as of `at`: kept unless a newer telling is (1 W, or none). */
+function setWaits(sql: SqlStorage, cause: string | null, at: number): void {
+  sql.exec(
+    "INSERT INTO agent_waits (id, cause, at) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET cause = excluded.cause, at = excluded.at WHERE excluded.at >= agent_waits.at",
+    cause,
+    at,
+  );
+}
+
 /** The session githost last called asleep, its runner, and when (githost#229). */
 type AsleepSession = {
   readonly session: string;
@@ -411,6 +433,7 @@ export {
   pruneEnded,
   putBack,
   selectAsleep,
+  selectWaits,
   selectEnded,
   selectPutBack,
   takeAcks,
@@ -419,6 +442,7 @@ export {
   selectWake as select,
   setLiveWindow,
   setAsleep,
+  setWaits,
   setGone,
   setLost,
   setTookPending,
