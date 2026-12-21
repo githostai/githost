@@ -166,6 +166,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     1,
     "Repo GET /issues/:n/closing: what a pull request's description closes, or the pull requests that close an issue",
   ),
+  S(
+    "ownOrgs",
+    2,
+    "the caller's home Tenant GET /views/sources, the directory's accounts by id",
+  ),
   S("issueTypeList", 1, "the owner's Tenant GET /issue-types, at most 25"),
   S("rulesetList", 1, "Repo GET /rules, every protected pattern's rule"),
   S(
@@ -204,7 +209,6 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "the directory's accounts its text @mentions, Repo PATCH /issues/comments/:id, names",
   ),
   S("deleteIssueComment", 1, "Repo DELETE /issues/comments/:id"),
-  S("deleteIssue", 1, "Repo DELETE /issues/:n"),
   S("addLabelsToLabelable", 2, "Repo POST /issues/:n/labels, names"),
   S(
     "lockLockable",
@@ -609,7 +613,6 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.reprioritizeSubIssue", "changeSubIssues"],
   ["Mutation.updateIssueComment", "updateIssueComment"],
   ["Mutation.deleteIssueComment", "deleteIssueComment"],
-  ["Mutation.deleteIssue", "deleteIssue"],
   ["Mutation.addLabelsToLabelable", "addLabelsToLabelable"],
   ["Mutation.lockLockable", "lockLockable"],
   ["Mutation.unlockLockable", "lockLockable"],
@@ -635,6 +638,7 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.changeUserStatus", "changeUserStatus"],
   ["Query.repositoryOwner", "account"],
   ["User.repositories", "ownerRepos"],
+  ["User.organizations", "ownOrgs"],
   ["Organization.repositories", "ownerRepos"],
   ["Query.organization", "account"],
   ["Query.resource", "issue"],

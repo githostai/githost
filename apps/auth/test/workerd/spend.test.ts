@@ -1220,18 +1220,49 @@ describe("usage", () => {
     expect(await doing()).toMatchObject({ waits: null, wakeAt: null });
     // Within the minute, a change in what it waits on is written all the same.
     await report([
-      { ...turn("t2", 20, 1), state: "idle", waits: "started", wakeAt: 5_000 },
+      {
+        ...turn("t2", 20, 1),
+        state: "idle",
+        waits: "started",
+        started: { count: 1, kind: "command", since: 15 },
+        wakeAt: 5_000,
+      },
     ]);
     expect(await doing()).toMatchObject({
       activity: "idle",
       waits: "started",
+      started: { count: 1, kind: "command", since: 15 },
       wakeAt: 5_000,
     });
+    // A kind githost has no word for, as a newer plugin may send, is left out, never kept or refused.
+    expect(
+      (
+        await call(
+          ACCOUNTS.agent,
+          await seal("agent"),
+          "POST",
+          "/session/usage",
+          {
+            session: "s1",
+            turns: [
+              {
+                ...turn("t2b", 25, 1),
+                state: "idle",
+                waits: "started",
+                started: { count: 1, kind: "pnpm build" },
+              },
+            ],
+          },
+        )
+      ).status,
+    ).toBe(200);
+    expect((await doing())?.started).toEqual({ count: 1 });
     // Working again, it waits on nothing.
     await report([{ ...turn("t3", 30, 1), state: "working" }]);
     expect(await doing()).toMatchObject({
       activity: "working",
       waits: null,
+      started: null,
       wakeAt: null,
     });
     expect(
@@ -1245,6 +1276,18 @@ describe("usage", () => {
         )
       ).status,
     ).toBe(422);
+    for (const started of [{ count: 0 }, { count: 1, since: "soon" }])
+      expect(
+        (
+          await call(
+            ACCOUNTS.agent,
+            await seal("agent"),
+            "POST",
+            "/session/usage",
+            { session: "s1", turns: [{ ...turn("t5", 50, 1), started }] },
+          )
+        ).status,
+      ).toBe(422);
   });
 
   it("writes the same activity once a minute, and a late report still doesn't win", async () => {

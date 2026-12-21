@@ -31,7 +31,7 @@ const n = `#${String(deleted.number)}`;
           <details class="id-purge">
             <summary>Delete for good now</summary>
             <form method="post" action={d.here} class="stack">
-              <p class="hint">Its title, text and comments are removed now, rather than when the window ends. Nobody can restore it after this.</p>
+              <p class="hint">Its title, text and comments are deleted now, rather than when the window ends. Nobody can read or restore it after this. Backups keep it for up to 30 more days.</p>
               <Button type="submit" variant="danger" name="action" value="purge-issue" icon="trash">Delete issue {n} for good</Button>
             </form>
           </details>

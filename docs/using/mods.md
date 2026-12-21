@@ -491,8 +491,9 @@ const res = await $.fetch("https://hooks.example.com/notify", {
   the default branch can send a granted secret to its origins in a request of their choosing, as they could
   from an Actions workflow. Grant a secret only to origins where that's safe.
 - `GET repos/{owner}/{repo}/mods/secrets` lists what the mods may send and where, never a value, and
-  `DELETE …/mods/secrets/TOKEN` takes it back. The Actions secret stays. All three need the right to change
-  Actions secrets. A repository's mods may be given at most 20 secrets, each to at most 5 origins.
+  `DELETE …/mods/secrets/TOKEN` takes it back. The Actions secret stays. Both need the right to change Actions
+  secrets, which a repository's writers have. Granting one, or changing its origins, takes an administrator.
+  A repository's mods may be given at most 20 secrets, each to at most 5 origins.
 
 ### Who it acts as
 
@@ -630,9 +631,15 @@ place and answers for it, and what its mods can do here, then lists every mod:
 - **Why its start would be refused now,** if it would and you could start that agent by hand.
 - **Whether it calls this repository's API** (its matcher's `fetch`). If any mod does, the top of the page says what
   such a mod can do here.
+- **Whether it calls addresses outside githost.** If any mod does, the top of the page says that mods here may send
+  what they see to any public https address.
 - **A run still waiting or running,** with when it was set off.
 - **A run that stopped partway,** however old, since githost won't run it again and someone may need to finish its work.
   A run that failed after asking for a change says it may have changed something.
+
+If you can write in the repository, the page also lists [the secrets its mods may send](#send-a-secret), each with
+the addresses it may go to and the lines of `register.ts` that name it, never its value, and **Take back** stops the mods sending one. The Actions secret
+stays, and only an administrator can let the mods send it again.
 
 ## What hooks judge
 

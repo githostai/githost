@@ -81,8 +81,8 @@ sorted or grouped, and auto-archive says it's paused.
 ([#715](https://githost.ai/githost/githost/issues/715)). Once the copy is in memory, drawing a page from it takes under
 1 ms at about 600 open items and about 10 ms at 10,000. An index would write several rows each time an item moves, and a
 row written costs as much as 1,000 read. It would also store titles a second time, in an order that can hint at an item
-the reader can't see. Look again when a real Project nears `MAX_COPIED_ITEMS` open items, or its first view after a
-wake feels slow. Measure the copy at that Project's own shape first.
+the reader can't see. Look again when a real Project reaches 5,000 open items, half of `MAX_COPIED_ITEMS`, so nobody
+meets the refusal first, or when its first view after a wake feels slow. Measure the copy at that Project's own shape first.
 
 A reader who can't read every repository in the Project gets the copy even for a plain board. Items they can't read show
 under "No Status" for them, and the stored columns and counts would say where those items really are. So past the limit, they
@@ -157,6 +157,13 @@ edit queues one message (`project-items/carried`), which goes through those issu
 as a change of its own. A page ends at `CARRIED_PAGE` issues or `CARRIED_ITEMS` of their items, partway through an
 issue's Projects if need be. So the edit and each page cost the same however many issues carry it and however many
 Projects they're in, and no view reads anything more.
+
+A deleted issue's item leaves its Projects. The Repo tells each one (`PUT /items/deleted`), which moves the item's row,
+values and state changes into `deleted_items`: no view, count or chart reads that table, so none needs a condition to
+leave the item out. The membership stays, so a restore tells the Projects the issue again, and the item goes back under
+its id and in its place, with the values whose field and option are still there. Once the issue is deleted for good, the
+kept copy and the membership go too. Each telling says when the Repo read the issue, so one that was read before the
+delete and arrives after it brings nothing back.
 
 A repository's owner and name change without any of its issues changing, so a Project doesn't rely on its copy. Every
 read asks the directory whose each repository is, and `seen` puts the owner and name from that same row on the item,

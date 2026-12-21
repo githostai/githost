@@ -2,7 +2,7 @@
 //! `ended/<agent>/<time>` branch, and nothing the agent planted in its clone runs.
 
 // These drive githostd with stand-ins for Claude Code and its tools written as shell scripts, and
-// signal it as Unix does: on Windows, tests/walls.rs runs it with the real Claude Code instead.
+// signal it as Unix does: on Windows, tests/claude.rs runs it with the real Claude Code instead.
 #![cfg(unix)]
 
 mod support;
@@ -171,7 +171,9 @@ fn a_refused_push_keeps_just_the_unpushed_work_as_a_bundle_in_the_folder() {
         Some(std::fs::metadata(&file).unwrap().len()),
         k.bundle_bytes
     );
-    assert!(k.notes.iter().any(|n| n.contains("413")), "{k:?}");
+    // Why it wasn't kept comes first, then where it was kept instead.
+    assert!(k.notes[0].contains("413"), "{k:?}");
+    assert!(k.notes[1].starts_with("kept instead"), "{k:?}");
     // The note's command, pasted as it's written and run in the clone, takes the work back.
     let said = k
         .notes

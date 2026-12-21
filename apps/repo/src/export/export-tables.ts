@@ -267,6 +267,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "what hooks' calls have used of the API this hour: a limit's count, started afresh on the target",
   push_hook_wakes:
     "the agents hooks asked to look now this past hour: a limit's count, started afresh on the target",
+  push_hook_secrets:
+    "an administrator's leave for mods to send an Actions secret to outside origins: carried along, it would hold for whatever secret the target set under that name, which nobody there agreed to. Granted again on the target, once its secrets are set",
 
   // A copy of the owner's: the org's issue types, read again from the target's Tenant.
   issue_types_held:
@@ -429,6 +431,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   ci_registrations: "CI work in flight",
   ci_plans:
     "CI work in flight: what an unfinished run goes on with; a restore must not start its jobs",
+  ci_plan_calls:
+    "CI work in flight: the reusable workflows an unfinished run calls",
   ci_job_plans:
     "CI work in flight: where each job of an unfinished run is, its container included",
   ci_pump: "CI work in flight: the one queued pump's mark",

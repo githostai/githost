@@ -26,6 +26,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as StoredSql from "../stored/stored-sql.ts";
 import * as RecordEvent from "../events/record.ts";
+import * as ProjectItemsOps from "../project-items/project-items-ops.ts";
 import type * as Events from "../events/events.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { rank, type Role } from "../repo/actions.ts";
@@ -253,7 +254,7 @@ interface Told {
   readonly told: Repo.Actor | null;
 }
 
-/** A timeline event and its Repo event, for an issue or a pull request's issue part. */
+/** A timeline event and its Repo event, for an issue or a pull request's issue part; the timeline event's id. */
 function happened(
   access: Repo.ContextAccess,
   acting: Issues.Acting | Told | null,
@@ -263,10 +264,19 @@ function happened(
   now: number,
   /** What the feed's event says beside the timeline's. */
   more: { readonly [key: string]: Events.Json } = {},
-): void {
+): number {
   const actor =
     acting === null ? null : "told" in acting ? acting.told : acting.actor;
-  IssuesSql.insertEvent(access.context.sql, row.number, actor, data, now);
+  const timeline = IssuesSql.insertEvent(
+    access.context.sql,
+    row.number,
+    actor,
+    data,
+    now,
+  );
+  // A rename's titles stay on its timeline row, which the event names (words.ts).
+  const said: { readonly [key: string]: Events.Json } =
+    data.event === "renamed" ? { event: data.event, timeline } : { ...data };
   const subject =
     row.isPull !== 0
       ? { kind: "pull" as const, id: String(row.number) }
@@ -275,11 +285,11 @@ function happened(
     // Done at the other end, on that end's credential: here it's nobody's act.
     RecordEvent.event(
       access.context,
-      { type, actor, subject, payload: { ...data, ...more } },
+      { type, actor, subject, payload: { ...said, ...more } },
       now,
       { act: Acts.NOBODY },
     );
-    return;
+    return timeline;
   }
   emit(
     access,
@@ -288,9 +298,10 @@ function happened(
     row.isPull !== 0
       ? { kind: "pull", id: String(row.number) }
       : issueSubject(row.number),
-    { ...data, ...more },
+    { ...said, ...more },
     now,
   );
+  return timeline;
 }
 
 // ---- labels and assignees on an issue ----
@@ -644,7 +655,6 @@ function setState(
       {
         type: "issues/unblocked",
         by: row.number,
-        title: row.title,
         actor: acting?.actor ?? null,
         numbers: unblocked,
       } satisfies IssuesDeps.UnblockedMessage,
@@ -665,7 +675,6 @@ function unblocked(
   number: number,
   by: {
     readonly number: number;
-    readonly title: string;
     /** How it stopped blocking (Inbox.Unblocked). */
     readonly how: "closed" | "unlinked";
   },
@@ -681,7 +690,7 @@ function unblocked(
       type: "issues.unblocked",
       actor,
       subject: issueSubject(number),
-      payload: { by: by.number, title: by.title, how: by.how },
+      payload: { by: by.number, how: by.how },
     },
     now,
     { act: Acts.NOBODY },
@@ -768,7 +777,7 @@ function openIssue(
       acting,
       "issues.opened",
       issueSubject(number),
-      { title },
+      {},
       now,
       open.mentions,
       open.teamMentions,
@@ -995,7 +1004,7 @@ function applyIssueEdit(
         updatedAt: now,
       });
       DefaultChecksOps.itemChanged(context, row.number, now);
-      happened(
+      const timeline = happened(
         access,
         acting,
         row,
@@ -1003,7 +1012,8 @@ function applyIssueEdit(
         row.isPull !== 0 ? "pulls.renamed" : "issues.renamed",
         now,
       );
-      changes.title = { from: row.title };
+      // The timeline row that keeps the old title, never the title: see `changes.body` below.
+      changes.title = { timeline };
     }
     if (body !== undefined && body !== row.body) {
       const version = keep(
@@ -2250,6 +2260,9 @@ function sweep(access: Repo.ContextAccess, now: number): SweepStep {
     });
     // A deleted issue whose window has passed, or whose purge a person asked for (githost#551).
     const purged = IssuesSql.purgeHiddenStep(context.sql, now, SWEEP_PAGE);
+    // Gone for good: its Projects drop what they kept of it for a restore.
+    if (purged.purged !== null)
+      ProjectItemsOps.queueFacts(context.sql, purged.purged, now);
     const dueAt = [
       IssuesSql.selectNextSweepDue(context.sql),
       IssuesSql.selectNextPurgeDue(context.sql),

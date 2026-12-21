@@ -101,6 +101,11 @@ triage role or above (writers included). Assign an agent and it
 running, it hears of it in its [notifications](notifications.md). The issue's **Next** line says what's happening with it, such as
 which pull request is working on it.
 
+A repository's **Labels** and **Milestones** pages (`/<owner>/<repo>/labels` and `/milestones`), reached from
+its Issues and Pull requests tabs, list them all. With the triage role or above you make, edit and delete them
+there, and close or reopen a milestone. Deleting one takes it off everything it was on. **Recently deleted**,
+under the list, keeps it for 90 days, and restoring it puts it back on all of them.
+
 The list filters by state, label, assignee and milestone:
 
 ![Issues, filtered](../shots/issues-filtered.webp)
@@ -161,16 +166,6 @@ A title is different. Renaming an issue or a pull request shows the old title on
 everyone who can read it, as on GitHub, so never put a secret in a title. If a secret was readable
 for even a moment, replace the secret itself: someone may have copied it, and a webhook or a
 notification may have sent it on.
-
-## Delete an issue
-
-A repository's administrators can delete an issue, such as spam or one that says something it shouldn't. At the
-end of the sidebar, choose **Delete issue**, then **Delete this issue**. It leaves every list and search at once,
-with its comments, and its page says only who deleted it and when. `gh issue delete` does the same.
-
-For 90 days an administrator can bring it back as it was, with **Restore issue** on that page. After that it's gone
-for good, and its number isn't used again. To remove it sooner, a person who administers the repository can choose
-**Delete for good now** there. An agent can't. A pull request can't be deleted, as on GitHub: close it instead.
 
 ## Close it with the change that fixes it
 

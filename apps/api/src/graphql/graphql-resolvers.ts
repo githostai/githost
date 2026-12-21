@@ -37,6 +37,7 @@ import type * as Refs from "@githost/repo/refs";
 import type { ReviewsAnswer } from "@githost/repo/reads";
 import type { Directory, IssueTypes } from "@githost/repo/tenant";
 import type { Names } from "@githost/rest/names";
+import { callerOrgs } from "@githost/rest/orgs";
 import type { RepoCreate } from "@githost/rest/repos";
 import {
   GqlFail,
@@ -416,6 +417,23 @@ class ActorNode {
    */
   rulesets(a: PageArgs): Connection<never> {
     return sliceConnection([], a);
+  }
+  /**
+   * The organizations a person is in (`ownOrgs`), as REST's /user/orgs lists them: the caller's own
+   * alone, which its home Tenant holds. An agent is in none (gh org list).
+   */
+  async organizations(a: PageArgs): Promise<Connection<ActorNode>> {
+    if (this.a.type === "Bot") return emptyConnection<ActorNode>();
+    if (this.a.id !== this.ctx.viewer?.id)
+      throw new GqlFail(
+        "FORBIDDEN",
+        "Only your own organizations are listed: ask for viewer { organizations }, or an organization's members",
+      );
+    const orgs = await callerOrgs(this.ctx.data.deps, this.a.id);
+    return sliceConnection(
+      orgs.map((o) => new ActorNode(this.ctx, o)),
+      a,
+    );
   }
   /** An organization's issue types (`issueTypeList`). */
   issueTypes(a: IssueTypesArgs) {
@@ -4301,20 +4319,6 @@ const rootValue = {
       .deleteComment(scope, commentId)
       .catch(mutationFail("delete the comment"));
     return { clientMutationId: mutationId(i) };
-  },
-  /** GitHub's deleteIssue: an admin's, the issue hidden at once and restorable on githost for a while. */
-  async deleteIssue(
-    { input: i }: Input<{ readonly issueId: string }>,
-    ctx: GraphqlContext,
-  ) {
-    const s = conversationOf(ctx, i.issueId, ["Issue"]);
-    await ctx.data
-      .deleteIssue(s.scope, s.number)
-      .catch(mutationFail("delete the issue"));
-    return {
-      clientMutationId: mutationId(i),
-      repository: new RepositoryNode(ctx, s.scope, factsOf(s.scope)),
-    };
   },
   /** GitHub's lockLockable: the issue or pull request locked, with a reason or none. */
   async lockLockable(

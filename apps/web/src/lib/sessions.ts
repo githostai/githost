@@ -2,6 +2,7 @@
 // shapes and their words. lib/account/sessions.ts and runners.ts read and write them.
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
+import type * as Started from "@githost/auth/started";
 import type { RanOn, RunsOnFrom } from "@githost/lib/agent-model";
 import { issuePath } from "./format";
 import { usd, usdDown, usdExact, usdRow } from "./money";
@@ -177,7 +178,9 @@ export function keptListOf(v: unknown): Kept[] | null {
 export function keptWords(k: Kept): string {
   if (k.result === "nothing") return "nothing to keep: all of it was pushed";
   if (k.result === "skipped") return "not kept";
-  if (k.result === "failed") return "couldn't be kept";
+  // With a branch, the push to it is what failed; the work may be kept elsewhere, which its notes say.
+  if (k.result === "failed")
+    return k.ref !== null ? "couldn't be pushed to" : "couldn't be kept";
   return "kept on";
 }
 
@@ -198,6 +201,8 @@ export interface Usage {
   reportedAt: number | null;
   /** Resting with something of its own still going (a background task or a wake it set, githost#470); null otherwise. */
   waits: "started" | null;
+  /** What it started that still runs, where its plugin counted it (how many, and which kind). */
+  started: Started.Started | null;
   /** When it said it wakes itself, while it waits on something it started; null otherwise. */
   wakeAt: number | null;
   models: {

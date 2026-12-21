@@ -13,7 +13,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { runnersPath, sessionsPath } from "../lib/format";
+import { ownCodespacePath, runnersPath, sessionsPath } from "../lib/format";
 import { heldWords } from "../lib/where";
 import {
   limitedAtOf,
@@ -56,6 +56,10 @@ interface Props {
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageMissing | undefined;
 }
+
+/** Whether a refusal means the machine is down: an own codespace that is answers as if it weren't there. */
+const isDown = (whose: Whose, r: MachineRefusal): boolean =>
+  r.kind === "asleep" || (whose.agent === undefined && r.kind === "not-yours");
 
 /** The machine as read on arriving: its folder and what changed in the last hour. */
 interface Opened {
@@ -138,9 +142,12 @@ export default function Machine(props: Props): ReactNode {
   // A person's own codespace that isn't running: its page is opened to use it, so opening it starts it, as on
   // GitHub. auth answers one that's stopped or failed as no machine to open (404), and the page opens only for
   // its person (pages/codespaces/[name].astro), so that means down, never someone else's.
+  const onEnded = useCallback(() => {
+    setState({ kind: "refused", refusal: { kind: "access-ended" } });
+  }, []);
+
   const down = (r: MachineRefusal): boolean =>
-    whose.agent === undefined &&
-    (r.kind === "asleep" || r.kind === "not-yours");
+    whose.agent === undefined && isDown(whose, r);
 
   // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away, and
   // a person's own codespace whenever it's down.
@@ -221,7 +228,8 @@ export default function Machine(props: Props): ReactNode {
     return () => window.clearInterval(t);
   }, [waits, arrive]);
 
-  if (state.kind === "open") return <Open {...props} {...state.opened} />;
+  if (state.kind === "open")
+    return <Open {...props} {...state.opened} onEnded={onEnded} />;
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
   const own = whose.agent === undefined;
   const backTo = props.backTo ?? (own ? "your codespaces" : short);
@@ -443,6 +451,25 @@ export default function Machine(props: Props): ReactNode {
             work or stop it from its page.
           </p>
           <div className="mc-acts">
+            <a className="btn" href={back}>
+              Back to {backTo}
+            </a>
+          </div>
+        </>
+      )}
+      {r.kind === "in-codespace" && (
+        <>
+          <h1 id="mc-refused-h">
+            {short} works in your codespace {r.in.displayName}
+          </h1>
+          <p>
+            Its files and terminals are there, with yours and those of any other
+            agent you let work in it.
+          </p>
+          <div className="mc-acts">
+            <a className="btn btn-primary" href={ownCodespacePath(r.in.name)}>
+              Open {r.in.displayName}
+            </a>
             <a className="btn" href={back}>
               Back to {backTo}
             </a>
@@ -684,41 +711,167 @@ async function refusalBody(res: Response): Promise<{
   }
 }
 
+/** Whether the open machine is still up: asleep or stopped under the page, or on its way back. */
+type Up =
+  | { readonly kind: "up" }
+  | { readonly kind: "down"; readonly failed?: string | undefined }
+  | { readonly kind: "starting"; readonly since: number };
+
+/** A start that hasn't come up by then isn't coming, and is offered again. */
+const START_MS = 180_000;
+
 /**
- * Whether the month's machine time has run out under an open machine, and when it stops for that: asked of
- * the machine itself, by its `lately`, which is no visit: it records none, and keeps no idle machine up.
+ * Whether an open machine is still there, and whether the month's machine time is running out under it: asked of
+ * the machine itself, by its `lately`, which is no visit: it records none, and keeps no idle machine up. A page
+ * nobody is looking at asks nothing, and asks at once when it's looked at again. One that went down is started
+ * in place, so what's open and typed stays where it is.
  */
-function useLimit(
+function useStanding(
   whose: Whose,
   first: number | null,
-): { readonly stopsAt: number; readonly stopped: boolean } | null {
+  onEnded: () => void,
+): {
+  readonly up: Up;
+  /** How many times it has come back since the page opened. */
+  readonly starts: number;
+  readonly limit: {
+    readonly stopsAt: number;
+    readonly stopped: boolean;
+  } | null;
+  readonly start: () => void;
+} {
   const [at, setAt] = useState(first);
   const [looked, setLooked] = useState(() => Date.now());
-  const [stopped, setStopped] = useState(false);
+  const [up, setUp] = useState<Up>({ kind: "up" });
+  const [starts, setStarts] = useState(0);
   useEffect(() => {
-    if (stopped) return;
+    let over = false;
+    const look = async (): Promise<void> => {
+      const res = await fetch(machineUrl(whose, "lately", { within: "60" }), {
+        credentials: "same-origin",
+      }).catch(() => null);
+      const r =
+        res === null || res.ok
+          ? undefined
+          : await refusalBody(res).then((b) =>
+              refusalOf(res.status, b.type, b.message, b.body),
+            );
+      if (over) return;
+      if (res?.ok === true) {
+        void res.body?.cancel();
+        setAt(limitedAtOf(res.headers));
+        if (up.kind !== "up") {
+          setStarts((n) => n + 1);
+          setUp({ kind: "up" });
+        }
+      } else if (r !== undefined) {
+        if (r.kind === "access-ended") onEnded();
+        else if (isDown(whose, r))
+          setUp((had) =>
+            had.kind === "down" ||
+            (had.kind === "starting" && Date.now() - had.since < START_MS)
+              ? had
+              : { kind: "down" },
+          );
+      }
+      setLooked(Date.now());
+    };
     const t = window.setTimeout(
       () => {
-        void (async () => {
-          const res = await fetch(
-            machineUrl(whose, "lately", { within: "60" }),
-            { credentials: "same-origin" },
-          ).catch(() => null);
-          if (res?.ok === true) {
-            await res.body?.cancel();
-            setAt(limitedAtOf(res.headers));
-          } else if (at !== null && Date.now() >= at + MACHINE_FINISH_MS)
-            setStopped(true);
-          setLooked(Date.now());
-        })();
+        if (document.visibilityState === "visible") void look();
       },
-      limitLookMs(at, Date.now()),
+      up.kind === "starting" ? 2_000 : limitLookMs(at, Date.now()),
     );
-    return () => window.clearTimeout(t);
-  }, [whose, at, looked, stopped]);
-  return at === null || at > looked
-    ? null
-    : { stopsAt: at + MACHINE_FINISH_MS, stopped };
+    const seen = (): void => {
+      if (document.visibilityState !== "visible") return;
+      window.clearTimeout(t);
+      void look();
+    };
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      over = true;
+      window.clearTimeout(t);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, [whose, at, looked, up.kind, onEnded]);
+  const start = useCallback(() => {
+    setUp({ kind: "starting", since: Date.now() });
+    void (async () => {
+      const res = await fetch(machineUrl(whose, "wake"), {
+        method: "POST",
+        credentials: "same-origin",
+      }).catch(() => null);
+      if (res?.ok === true) return;
+      const said = res === null ? undefined : (await refusalBody(res)).message;
+      setUp({ kind: "down", failed: said ?? "githost didn't answer" });
+    })();
+  }, [whose]);
+  return {
+    up,
+    starts,
+    limit:
+      at === null || at > looked
+        ? null
+        : {
+            stopsAt: at + MACHINE_FINISH_MS,
+            stopped: up.kind === "down" && looked >= at + MACHINE_FINISH_MS,
+          },
+    start,
+  };
+}
+
+/**
+ * What an open page says once its machine went down under it, with the way to have it back. It promises nothing
+ * of the files: after a crash they're as of the last save, up to half an hour earlier (program#474, 1499).
+ */
+function WentDown({
+  whose,
+  short,
+  up,
+  onStart,
+}: {
+  whose: Whose;
+  short: string;
+  up: Exclude<Up, { kind: "up" }>;
+  onStart: () => void;
+}): ReactNode {
+  const own = whose.agent === undefined;
+  const starting = up.kind === "starting";
+  return (
+    <div className="mc-note mc-down">
+      <p>
+        {starting ? (
+          <>
+            <b>{own ? `Starting ${short}.` : "Waking its machine."}</b> What you
+            have open stays as it is.
+          </>
+        ) : up.failed !== undefined ? (
+          <>
+            <b>{own ? `${short} didn't start.` : "Its machine didn't wake."}</b>{" "}
+            {up.failed.replace(/\.$/, "")}.
+          </>
+        ) : (
+          <>
+            <b>
+              {own
+                ? `${short} stopped or went to sleep.`
+                : "Its machine stopped or went to sleep."}
+            </b>{" "}
+            What you typed here is kept. Commands that were running have
+            stopped.
+          </>
+        )}
+      </p>
+      <button
+        type="button"
+        className="btn btn-sm btn-primary"
+        disabled={starting}
+        onClick={onStart}
+      >
+        {starting ? "Starting…" : own ? "Start it" : "Wake it"}
+      </button>
+    </div>
+  );
 }
 
 /** The machine, open: the strip, and the workspace or what the agent changed. */
@@ -735,8 +888,13 @@ function Open({
   pushes,
   imageMissing,
   limitedAt: limitedAtFirst,
-}: Props & Opened): ReactNode {
-  const limit = useLimit(whose, limitedAtFirst);
+  onEnded,
+}: Props & Opened & { onEnded: () => void }): ReactNode {
+  const { up, starts, limit, start } = useStanding(
+    whose,
+    limitedAtFirst,
+    onEnded,
+  );
   const workspace = useRef<WorkspaceHandle>(null);
   const root = useRef<HTMLDivElement>(null);
   const following = useFollowing({
@@ -777,10 +935,16 @@ function Open({
         </h1>
         <span className="mc-state">
           <span
-            className={limit?.stopped === true ? "mc-dot off" : "mc-dot"}
+            className={up.kind === "up" ? "mc-dot" : "mc-dot off"}
             aria-hidden="true"
           />
-          {limit?.stopped === true ? "stopped" : "running"}
+          {up.kind === "up"
+            ? "running"
+            : up.kind === "starting"
+              ? "starting"
+              : limit?.stopped === true
+                ? "stopped"
+                : "not running"}
         </span>
         {following.line}
       </div>
@@ -794,6 +958,9 @@ function Open({
             It can open again when the month turns, or when whoever runs this
             githost raises the limit.
           </p>
+        )}
+        {up.kind !== "up" && limit?.stopped !== true && (
+          <WentDown whose={whose} short={short} up={up} onStart={start} />
         )}
       </div>
       {whose.agent === undefined && imageMissing !== undefined && (
@@ -814,6 +981,8 @@ function Open({
           lately={lately}
           now={now}
           pushes={pushes === true}
+          stopped={up.kind !== "up"}
+          starts={starts}
         />
         {following.words}
       </div>

@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 
 /// Run by the agents' sessions and by the container's image, never typed by a person.
-pub const INTERNAL: &[&str] = &["container", "credential", "token", "guard", "alive"];
+pub const INTERNAL: &[&str] = &["container", "credential", "token", "alive"];
 
 /// The guide, on githost.ai whichever githost this computer is for: the program is the same.
 const GUIDE: &str = "https://githost.ai/docs/using/agents#set-up-a-computer-to-run-agents";

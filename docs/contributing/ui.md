@@ -204,7 +204,8 @@ updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it 
   (`lib/typed-fields.ts`). Without script only prose is kept, so a new text area's name goes in `PROSE` there, or in
   `NOT_PROSE`.
 - **Text not yet sent stays in its box.** Give the box `data-keep="<its name on the page>"` and it's kept in the browser tab
-  (`lib/box-keep.ts`) until it's sent, canceled (`data-keep-cancel`) or the person signs out. Anything else a page
+  (`lib/box-keep.ts`) until it's sent, canceled (`data-keep-cancel`) or the person signs out. So when a session ends by
+  itself, the page that says the save didn't happen sends them to sign in and back to the form, filled in. Anything else a page
   keeps in the browser says whose it is, and goes with the rest when they sign out or somebody else opens a page
   (`components/AppHeader.astro`), as words to an agent do (`lib/write-draft.ts`).
 - **Markdown has Write and Preview.** Put a conversation's text area in `components/MarkdownBox.astro`: its preview is drawn by
@@ -351,7 +352,7 @@ see:
 - **After a post, focus lands where the reader is looking:** on the outcome (`Flash` with `focus`), or on what was made
   when the address names it and the outcome is out of view. Layout's script does it.
 - **A control's name starts with the words it shows,** so someone speaking it can say what they see.
-- **One `<main>`,** and each `<nav>` and search has its own `aria-label`. An icon on its own needs a name.
+- **One `<main>`,** and each `<nav>` and search has its own `aria-label`. An icon on its own needs a name, given once: `title` alone names it and shows on hover, while the same words in `aria-label` too are read twice.
 
 ## Long lists
 

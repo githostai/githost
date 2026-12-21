@@ -590,6 +590,19 @@ interface FactsTold {
   readonly ownerId: number;
   readonly issue: Issues.Val;
   readonly extras: ContentExtras;
+  /** When the Repo read it: one read before the issue was deleted brings nothing back (DeletedTold). */
+  readonly readAt: number;
+}
+
+/**
+ * PUT /items/deleted: an item's issue was deleted in its repository (githost#551), on the same claim.
+ * It's restorable until it's `purged`, so its item is kept out of sight till then.
+ */
+interface DeletedTold {
+  readonly repoId: number;
+  readonly number: number;
+  readonly deletedAt: number;
+  readonly purged: boolean;
 }
 
 /** The most linked pull requests, and the most reviewers, an item keeps. */
@@ -2092,7 +2105,7 @@ const tooLarge = (open: number): string =>
   open.toLocaleString("en-US") +
   " open items. Filtering, sorting by a field, grouping and sums need at most " +
   MAX_COPIED_ITEMS.toLocaleString("en-US") +
-  " for now. Views in the Project's order work.";
+  ": archive some to use them. Views in the Project's order work.";
 /** The most issues one POST /items/batch adds (GitHub's Add item from repository). */
 const MAX_BATCH_ADD = 50;
 /** The most items one POST /items/values sets. */
@@ -2183,6 +2196,7 @@ export type {
   ContentFacts,
   FactsAnswer,
   FactsTold,
+  DeletedTold,
   ItemStatus,
   CustomFieldType,
   ItemsQuery,

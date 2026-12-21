@@ -2,6 +2,7 @@
 title: "Say where a Project stands"
 date: "2026-12-20"
 order: 4
+added: "2026-12-20T18:25:04Z"
 docs:
   label: "Say where it stands"
   href: "/docs/using/projects#say-where-it-stands"

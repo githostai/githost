@@ -24,9 +24,12 @@ export type RepoAction =
   | "actions:write"
   | "secrets:write"
   | "codespaces-secrets:admin"
+  | "mods-secrets:admin"
   | "settings:write"
   | "rules:admin"
   | "members:admin"
+  /** A repository's webhooks and their deliveries, as the Repo's hooks:admin. */
+  | "hooks:admin"
   /** Rename, transfer or delete the repository, or change its visibility. */
   | "administration:write";
 
@@ -45,9 +48,11 @@ const NEEDS: Record<RepoAction, Level> = {
   "actions:write": "push",
   "secrets:write": "push",
   "codespaces-secrets:admin": "admin",
+  "mods-secrets:admin": "admin",
   "settings:write": "maintain",
   "rules:admin": "admin",
   "members:admin": "admin",
+  "hooks:admin": "admin",
   "administration:write": "admin",
 };
 

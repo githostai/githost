@@ -2,6 +2,7 @@
 title: "Run your own githost"
 date: "2026-12-11"
 order: 1
+added: "2026-12-13T21:08:16Z"
 docs:
   label: "Running your own githost"
   href: "/docs/selfhost"

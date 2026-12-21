@@ -23,6 +23,7 @@ import * as RunnerOps from "../runner/runner-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
+import * as Started from "../session/started.ts";
 import * as UsageCauseOps from "./usage-cause-ops.ts";
 import { spendsOf } from "./usage.ts";
 
@@ -84,6 +85,10 @@ function parseModelTokens(value: unknown): Session.TurnTokens {
 function parseTurn(value: unknown): Session.Turn {
   if (!AccountOps.isRecord(value)) throw invalid("turns: objects");
   const { turn, state, at, usage, waits, wakeAt } = value;
+  const started =
+    value["started"] === undefined
+      ? undefined
+      : Started.parse(value["started"]);
   if (!isName(turn)) throw invalid("turn: the plugin's id for it");
   if (state !== "working" && state !== "idle")
     throw invalid("state: working or idle");
@@ -92,6 +97,8 @@ function parseTurn(value: unknown): Session.Turn {
   if (!Array.isArray(usage)) throw invalid("usage: a list");
   if (waits !== undefined && waits !== "started")
     throw invalid("waits: started, or absent");
+  if (value["started"] !== undefined && started === undefined)
+    throw invalid(Started.IS);
   if (
     wakeAt !== undefined &&
     (typeof wakeAt !== "number" || !Number.isSafeInteger(wakeAt) || wakeAt < 0)
@@ -103,6 +110,7 @@ function parseTurn(value: unknown): Session.Turn {
     at,
     usage: usage.map(parseModelTokens),
     ...(waits === undefined ? {} : { waits }),
+    ...(started === undefined ? {} : { started }),
     ...(wakeAt === undefined ? {} : { wakeAt }),
   };
 }
@@ -254,7 +262,7 @@ const heard = new WeakMap<
 function noteTurn(
   context: Account.Context,
   ref: Session.Ref,
-  turn: Pick<Session.Turn, "state" | "at" | "waits" | "wakeAt"> & {
+  turn: Pick<Session.Turn, "state" | "at" | "waits" | "started" | "wakeAt"> & {
     readonly answered: boolean;
     readonly call: boolean;
   },
@@ -274,7 +282,7 @@ function noteTurn(
     // A turn's end or start: its home hears, as SessionOps.activityMoved says when.
     if (written === "moved")
       SessionOps.activityMoved(context, ref, turn.state, now);
-    if (turn.answered) SessionOps.turnRan(context, ref, turn.at, now);
+    if (turn.answered) SessionOps.turnRan(context, ref, turn.at);
   });
 }
 
@@ -391,6 +399,7 @@ async function reportHeld(
         state: t.state,
         at: t.at,
         waits: t.waits,
+        started: t.started,
         wakeAt: t.wakeAt,
         answered: used(t),
         call: false,

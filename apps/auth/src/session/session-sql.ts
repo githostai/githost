@@ -30,9 +30,12 @@ import stops0001 from "../../migrations/session-stops/0001-stops-by.sql";
 import resting0001 from "../../migrations/session-resting/0001-told.sql";
 import machineAsk0001 from "../../migrations/session-machine-ask/0001-ask.sql";
 import stopCause0001 from "../../migrations/session-stop-cause/0001-stop-cause.sql";
+import moments0001 from "../../migrations/session-moments/0001-gone.sql";
 import told0001 from "../../migrations/session-told/0001-told.sql";
 import waits0001 from "../../migrations/session-waits/0001-waits.sql";
+import type * as Started from "./started.ts";
 import activityWaits0001 from "../../migrations/session-activity-waits/0001-waits.sql";
+import activityStarted0002 from "../../migrations/session-activity-waits/0002-started.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import * as Session from "./session.ts";
@@ -77,6 +80,12 @@ const sessionMigrations: readonly Migration[] = [
     name: "waits",
     sql: activityWaits0001,
   },
+  {
+    aspect: "session-activity-waits",
+    version: 2,
+    name: "started",
+    sql: activityStarted0002,
+  },
 ];
 
 /**
@@ -87,7 +96,8 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-from", version: 1, name: "initial", sql: from0001 },
   // SessionState's machine column remade to hold `Queued`: here, after session-from, for the same reason.
   // session's own numbers start at 13, folded from older ones, so an object's record of that aspect
-  // may hold a higher number than any file here, and a session/0014 would be skipped there.
+  // may hold a higher number than any file here under another name, and a session/0014 would stop it
+  // from starting (MigrationNameError).
   { aspect: "session-queued", version: 1, name: "state", sql: queued0001 },
   // How far each writer's turns are counted (SessionTurnMark): here for the same reason.
   { aspect: "session-turns", version: 1, name: "marks", sql: turns0001 },
@@ -108,13 +118,15 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-told", version: 1, name: "told", sql: told0001 },
   // Why a message would wait, as its Inbox was told (githost#200): a column of SessionState, after session-told.
   { aspect: "session-waits", version: 1, name: "waits", sql: waits0001 },
+  // No session moments any more (githost#373): Session's momentToldAt goes, after everything that made it.
+  { aspect: "session-moments", version: 1, name: "gone", sql: moments0001 },
 ];
 
 const COLUMNS =
   "accountId, id, runner, runnerOwnerId, harness, state, since, startedAt, startedBy, goal, " +
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
-  "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, metered, " +
+  "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
   "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
@@ -123,7 +135,7 @@ const SELECT =
   COLUMNS.split(", ")
     .map((c) => "s." + c)
     .join(", ") +
-  ", s.momentToldAt, s.stopCause, g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
+  ", s.stopCause, g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
   "g.cut AS gCut, g.text AS gText, g.setAt AS gSetAt, g.setBy AS gSetBy " +
   "FROM Session s LEFT JOIN SessionGuide g ON g.accountId = s.accountId AND g.session = s.id ";
 
@@ -295,6 +307,7 @@ function setActivity(
     readonly call: boolean;
     /** At an idle turn's end, what it still has going of its own; a working one has none. */
     readonly waits?: Session.Waits | undefined;
+    readonly started?: Started.Started | undefined;
     readonly wakeAt?: number | undefined;
   },
   now: number,
@@ -303,10 +316,10 @@ function setActivity(
   const written = sql
     .exec<{ moved: number }>(
       "UPDATE Session SET activitySince = CASE WHEN activity IS ?1 THEN activitySince ELSE ?2 END, " +
-        "activity = ?1, activityAt = ?3, activityWaits = ?9, activityWakeAt = ?10 " +
+        "activity = ?1, activityAt = ?3, activityWaits = ?9, activityWakeAt = ?10, activityStarted = ?11 " +
         "WHERE accountId = ?4 AND id = ?5 AND (activityAt IS NULL OR activityAt <= ?3) " +
         "AND NOT coalesce(?7 > ?3 AND ?7 >= activityAt AND ?7 < activityAt + ?6, 0) " +
-        "AND (activity IS NOT ?1 OR activityWaits IS NOT ?9 OR activityWakeAt IS NOT ?10 OR activityAt <= ?3 - ?6) " +
+        "AND (activity IS NOT ?1 OR activityWaits IS NOT ?9 OR activityWakeAt IS NOT ?10 OR activityStarted IS NOT ?11 OR activityAt <= ?3 - ?6) " +
         "AND NOT (?8 AND activity IS NOT NULL AND activitySince >= since) " +
         "RETURNING activitySince = ?2 AS moved",
       said.state,
@@ -319,6 +332,9 @@ function setActivity(
       said.call ? 1 : 0,
       said.state === "idle" ? (said.waits ?? null) : null,
       said.state === "idle" ? (said.wakeAt ?? null) : null,
+      said.state === "idle" && said.started !== undefined
+        ? JSON.stringify(said.started)
+        : null,
     )
     .toArray();
   const row = written[0];
@@ -470,7 +486,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -633,8 +649,6 @@ interface SessionMoveSaid {
   readonly refused: string | null;
   /** With `refused`: the cause its runner named for it; null where it named none. */
   readonly refusedCause: Cause | null;
-  /** Its home is told a moment of it, whatever state it comes to. */
-  readonly moment: boolean;
 }
 
 /**
@@ -667,8 +681,6 @@ function moveSession(
       : null;
   const { said } = move;
   const asleep = to === "asleep";
-  const told =
-    said !== undefined && (said.moment || asleep || to === "running");
   const written = sql
     .exec<Omit<Session.Row, keyof typeof NO_GUIDE>>(
       // Untold: its home hears of it from the session/told pass, or the next recompact (session-ops.ts).
@@ -686,11 +698,10 @@ function moveSession(
         "lastMoveSeq = coalesce(?, lastMoveSeq), " +
         "waitsUntil = CASE WHEN ? THEN ? ELSE waitsUntil END, " +
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
-        "stopCause = CASE WHEN ? THEN ? ELSE stopCause END, " +
-        "momentToldAt = CASE WHEN ? THEN coalesce(momentToldAt, ?) ELSE momentToldAt END " +
+        "stopCause = CASE WHEN ? THEN ? ELSE stopCause END " +
         "WHERE accountId = ? AND id = ? RETURNING " +
         COLUMNS +
-        ", momentToldAt, stopCause",
+        ", stopCause",
       to,
       to,
       to,
@@ -712,8 +723,6 @@ function moveSession(
         : said?.refused === null
           ? null
           : (said?.refusedCause ?? null),
-      told ? 1 : 0,
-      now,
       ref.accountId,
       ref.id,
     )
@@ -1025,27 +1034,6 @@ function setWakeRefused(
       ref.id,
     )
     .toArray();
-}
-
-/**
- * Mark that the home has been told a moment of this session; true when it hadn't been before. One
- * write, which a second call finds already done.
- */
-function markMomentTold(
-  sql: SqlStorage,
-  ref: Session.Ref,
-  at: number,
-): boolean {
-  return (
-    sql
-      .exec(
-        "UPDATE Session SET momentToldAt = ? WHERE accountId = ? AND id = ? AND momentToldAt IS NULL RETURNING id",
-        at,
-        ref.accountId,
-        ref.id,
-      )
-      .toArray().length > 0
-  );
 }
 
 /** Asleep until `until` on its owner's Claude limit; null once that's over, or it ran. */
@@ -2034,7 +2022,6 @@ export {
   takeUntold,
   setWakeRefused,
   compactOf,
-  markMomentTold,
   setWaitsUntil,
   upsertGuide,
   writeState,
