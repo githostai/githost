@@ -18,6 +18,12 @@
 // private one isn't shown to the agent that lost it, and a credential narrowed to other repositories never
 // sees its name (githost#674). A line about all of an owner's repositories names none. The Inbox keeps one
 // per event, so a send tried again is one line.
+//
+// An agent its person brought (githost#648) works within that person's branches and folders as they stand, so
+// when an administrator changes the person's, the agent's follow, with no change to its own row. The
+// same message, with `through`, tells each such agent so in one line, never waking it and never told to its
+// person, who saw their own change: "ada's access to acme/web now covers only docs/, so yours reaches no further."
+// It's the line githost#686 says when such a limit is withdrawn.
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -29,6 +35,7 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import type * as Tenant from "../tenant.ts";
 import type * as Reach from "./reach.ts";
 import * as AccessSetSql from "./access-set-sql.ts";
+import * as ReachSql from "./reach-sql.ts";
 import { within } from "./within.ts";
 
 /** `told/agent-role`: agent `accountId`'s own role on `repoId` (null: all of this owner's repositories) changed. */
@@ -41,6 +48,32 @@ interface AgentRoleMessage {
   /** Who changed it; null for githost's own doing. */
   readonly by: number | null;
   readonly at: number;
+  /**
+   * The person this agent was brought by, whose own limits here are now `refs` and `paths` (not both null):
+   * a change of limits that reaches it through them (githost#648), its role the same.
+   */
+  readonly through?: Through | undefined;
+}
+
+/**
+ * `told/brought-limits`: `person`'s own limits on `repoId` changed to `refs` and `paths`, to be told to each
+ * agent they brought there (githost#648), one `told/agent-role` each.
+ */
+interface BroughtLimitsMessage {
+  readonly type: "told/brought-limits";
+  readonly repoId: number;
+  readonly person: number;
+  readonly refs: readonly string[] | null;
+  readonly paths: readonly string[] | null;
+  readonly by: number | null;
+  readonly at: number;
+}
+
+/** A person's changed limits, as told to an agent they brought. */
+interface Through {
+  readonly person: number;
+  readonly refs: readonly string[] | null;
+  readonly paths: readonly string[] | null;
 }
 
 const RANK: Readonly<Record<Reach.Role, number>> = {
@@ -59,15 +92,48 @@ const rank = (role: Reach.Role | null): number =>
  * than it was.
  */
 function queue(
-  context: Tenant.Context,
+  context: Tenant.Kept,
   change: Omit<AgentRoleMessage, "type">,
 ): void {
-  if (!isAgentId(change.accountId) || change.from === change.to) return;
+  if (!isAgentId(change.accountId)) return;
+  if (change.through === undefined && change.from === change.to) return;
   const message: AgentRoleMessage = { type: "told/agent-role", ...change };
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_IDLE,
     scheduled: change.at,
   });
+}
+
+/** Queue the narrowing, in the change's transaction: one message, however many agents it reaches. */
+function queueNarrowed(
+  context: Tenant.Kept,
+  narrowed: Omit<BroughtLimitsMessage, "type">,
+): void {
+  const message: BroughtLimitsMessage = {
+    type: "told/brought-limits",
+    ...narrowed,
+  };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_IDLE,
+    scheduled: narrowed.at,
+  });
+}
+
+/**
+ * `told/brought-limits`: a `told/agent-role` for each agent the person brought there as it stands now, at
+ * most MAX_BROUGHT, each sent on its own.
+ */
+function narrowed(context: Tenant.Kept, m: BroughtLimitsMessage): void {
+  for (const agent of ReachSql.selectBroughtBy(context.sql, m.repoId, m.person))
+    queue(context, {
+      repoId: m.repoId,
+      accountId: agent.agentId,
+      from: agent.role,
+      to: agent.role,
+      by: m.by,
+      at: m.at,
+      through: { person: m.person, refs: m.refs, paths: m.paths },
+    });
 }
 
 /** A role as a page writes it. */
@@ -133,6 +199,39 @@ function sentence(
     (raised ? "" : "only ") +
     CAN[m.to] +
     "."
+  );
+}
+
+/** A list as a sentence says it: "a", "a and b", "a, b and c". */
+function listed(items: readonly string[]): string {
+  return items.length <= 1
+    ? (items[0] ?? "")
+    : items.slice(0, -1).join(", ") + " and " + items[items.length - 1];
+}
+
+/**
+ * What a person's limits leave, as the line says it after "now covers": "only docs/", "only docs/ on main",
+ * "only the branch main"; "no branch" or "no folder" where a limit is empty.
+ */
+function covers(through: Through): string {
+  const branches =
+    through.refs === null
+      ? null
+      : through.refs.map((r) =>
+          r.startsWith("refs/heads/") ? r.slice("refs/heads/".length) : r,
+        );
+  if (branches !== null && branches.length === 0) return "no branch";
+  if (through.paths !== null && through.paths.length === 0) return "no folder";
+  if (through.paths === null)
+    return (
+      "only " +
+      ((branches?.length ?? 0) === 1 ? "the branch " : "the branches ") +
+      listed(branches ?? [])
+    );
+  return (
+    "only " +
+    listed(through.paths) +
+    (branches === null ? "" : " on " + listed(branches))
   );
 }
 
@@ -211,6 +310,26 @@ function deliveriesOf(
     admin: false,
     at: m.at,
   });
+  if (m.through !== undefined) {
+    // Whose limit it is, and that the agent's follows: said as the cause, so it needn't be worked out.
+    const bringer = DirectorySql.selectAccount(sql, m.through.person)?.login;
+    const now = " now covers " + covers(m.through);
+    const line = common(
+      bringer === undefined
+        ? "The access you were brought to " + where + " with" + now + "."
+        : bringer +
+            "'s access to " +
+            where +
+            now +
+            ", so yours reaches no further.",
+    );
+    return [
+      {
+        to: m.accountId,
+        delivery: { ...line, event: "limits-" + line.event, reach: "send" },
+      },
+    ];
+  }
   const out: { readonly to: number; readonly delivery: Inbox.Delivery }[] = [
     {
       to: m.accountId,
@@ -261,5 +380,5 @@ async function tell(
     }
 }
 
-export type { AgentRoleMessage };
-export { deliveriesOf, queue, tell };
+export type { AgentRoleMessage, BroughtLimitsMessage, Through };
+export { deliveriesOf, narrowed, queue, queueNarrowed, tell };
