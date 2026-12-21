@@ -7128,6 +7128,28 @@ describe("a writer bringing their own agent (githost#648)", () => {
           )
           .toArray(),
     );
+  /** The member's agent as the organization's Tenant hears of it: made by the member, with no grant of its own. */
+  const known = (id: number, chain: readonly number[] = [A.member]) =>
+    deliver(org(), { kind: "account", id }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: id,
+        login: "member/agent-" + String(id),
+        kind: "Bot",
+        ownerId: A.member,
+        name: "agent-" + String(id),
+      },
+      grantEvent(2, id, 0, null),
+      {
+        type: "account/chain",
+        seq: 3,
+        at: 0,
+        accountId: id,
+        chain: [...chain],
+      },
+    ]);
   /** Whom `id`, acting with `chain`, counts as in a required review there; null, itself. */
   const countedAs = async (
     id: number,
@@ -7153,6 +7175,9 @@ describe("a writer bringing their own agent (githost#648)", () => {
     )?.accountId ?? null;
 
   it("brings it at write or below, and it counts as the writer in a review, so it never approves their work", async () => {
+    await known(BROUGHT);
+    await known(BROUGHT + 1);
+    await known(BROUGHT + 2, [BROUGHT, A.member]);
     expect(await said(await put("member", BROUGHT, "write"))).toEqual([
       200,
       "ok",
@@ -7236,6 +7261,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
   });
 
   it("once an administrator gives it a role, it counts as itself, and once one takes it off, only an administrator brings it back", async () => {
+    await known(BROUGHT);
     await put("member", BROUGHT, "write").then(said);
     await ok(org(), "PUT", at(BROUGHT), as("person"), {
       role: "write",
@@ -7269,14 +7295,11 @@ describe("a writer bringing their own agent (githost#648)", () => {
       open: [],
     });
     expect(await row(BROUGHT)).toEqual([]);
-    // The administrator can.
-    await ok(org(), "PUT", at(BROUGHT), as("person"), {
-      role: "read",
-      refs: null,
-      paths: null,
-    });
-    expect(await row(BROUGHT)).toEqual([
-      { role: "read", refs: null, broughtBy: null },
+    // An administrator brings it back as they would anyone's agent with no role here: by inviting it, which
+    // its person accepts.
+    expect(await said(await put("person", BROUGHT, "read"))).toEqual([
+      422,
+      "invite-them",
     ]);
   });
 
@@ -7284,7 +7307,11 @@ describe("a writer bringing their own agent (githost#648)", () => {
     await memberAt("write", ["main"]);
     await put("member", BROUGHT, "write").then(said);
     expect(await row(BROUGHT)).toEqual([
-      { role: "write", refs: JSON.stringify(["main"]), broughtBy: A.member },
+      {
+        role: "write",
+        refs: JSON.stringify(["refs/heads/main"]),
+        broughtBy: A.member,
+      },
     ]);
     expect(
       await said(await put("member", BROUGHT + 1, "write", ["release"])),

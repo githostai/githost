@@ -1997,12 +1997,16 @@ async function putAccess(
     const why = cannotBring(access, repoId, accountId, change.role);
     if (why !== null) refuseBringing(why);
   };
-  /** An agent is given a role directly only where it answers to the caller or the repository's owner. */
+  /**
+   * An agent is given a role directly only where it answers to the caller or the repository's owner, or where
+   * its own person already brought it here (githost#648), so an administrator's role makes it count as itself.
+   */
   const requireTheirs = (homeId: number | null): void => {
     if (
       homeId === null ||
       (homeId !== TenantAuth.principalOf(access).id &&
-        homeId !== ReachSql.repoOwner(sql, repoId)?.ownerId)
+        homeId !== ReachSql.repoOwner(sql, repoId)?.ownerId &&
+        !ReachSql.isBrought(sql, repoId, accountId))
     )
       refuse(
         422,

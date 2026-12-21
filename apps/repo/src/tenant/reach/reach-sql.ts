@@ -1560,6 +1560,23 @@ function broughtElse(
     .one().n;
 }
 
+/** Whether `accountId`'s row on the repository is one its person brought (githost#648). */
+function isBrought(
+  sql: SqlStorage,
+  repoId: number,
+  accountId: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 AS found FROM access WHERE repo_id = ? AND account_id = ? AND brought_by IS NOT NULL",
+        repoId,
+        accountId,
+      )
+      .toArray().length > 0
+  );
+}
+
 function removeAccess(
   sql: SqlStorage,
   repoId: number,
@@ -3280,6 +3297,7 @@ function exceptionsMissing(
 
 export {
   broughtElse,
+  isBrought,
   countsAt,
   exceptionsMissing,
   heldAll,
