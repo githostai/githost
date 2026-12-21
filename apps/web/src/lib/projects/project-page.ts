@@ -287,6 +287,27 @@ export async function projectPage(
     );
   } catch (e) {
     if (is404(e)) return undefined;
+    // An address whose changes the view can't take (a board's columns by a multi-select, a field
+    // that isn't there): the view as saved, saying why, never an error page. One more read, once.
+    if (e instanceof HttpError && e.status === 422 && url.search !== "") {
+      const saved = await projectPage(
+        s,
+        route,
+        viewNumber,
+        new URL(url.pathname, url),
+      );
+      if (saved === undefined) return undefined;
+      const why = e.message.replace(/^[a-z_]+: /, "");
+      return {
+        ...saved,
+        outcome: {
+          kind: "refused",
+          item: undefined,
+          said: `This address asks the view for something it can't do: ${why}. It's shown as saved.`,
+          undo: undefined,
+        },
+      };
+    }
     throw e;
   }
 }

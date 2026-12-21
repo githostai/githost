@@ -20,6 +20,7 @@ import * as Tenant from "@githost/repo/tenant";
 import type { OwnedAgent } from "../agents";
 import { formText } from "../form";
 import { sessionsPath } from "../format";
+import { agentNamed } from "./sessions";
 import {
   MOST_NAMED,
   MOST_OWNERS,
@@ -27,6 +28,7 @@ import {
   NO_REPOSITORY,
   repoParts,
   typedRepos,
+  notGivenWords,
   whyNotGiven,
   type NotGiven,
   type NamedRepo,
@@ -190,7 +192,68 @@ export interface RefusedAgent {
 const NOT_SAVED = "Couldn't save.";
 
 /** The ids of the repositories typed, in order: NO_REPOSITORY where no repository has the name. */
-async function idsOf(s: Services, typed: readonly string[]): Promise<number[]> {
+/** What naming repositories for a made agent did: ids not given after all or only taken part in, and each name refused. */
+export interface Named {
+  readonly notGiven: readonly number[];
+  readonly takesPart: readonly number[];
+  readonly refused: readonly (NamedRepo & { readonly key: NotGiven | null })[];
+}
+
+/**
+ * `repos` (names typed, with the ids sent for them) named for made agent `accountId`, one request per owner
+ * (auth's POST /grant/named), so at most MOST_NAMED. One owner's refusal changes nothing for that owner and
+ * says which and why; the others go on. `org` is the organization whose agent it is, null for a person's.
+ */
+export async function nameForAgent(
+  s: Services,
+  accountId: number,
+  repos: readonly { readonly name: string; readonly id: number }[],
+  org: string | null,
+): Promise<Named> {
+  const notGiven: number[] = [];
+  const takesPart: number[] = [];
+  const refused: (NamedRepo & { readonly key: NotGiven | null })[] = [];
+  for (const owner of ownersOf(repos.map((r) => r.name))) {
+    const theirs = repos.filter(
+      (r) => repoParts(r.name)?.owner.toLowerCase() === owner.toLowerCase(),
+    );
+    try {
+      const n = await s.withSeal(async (on) => {
+        s.budget.spend("auth name repositories");
+        return AgentsClient.nameRepositories(
+          await accountAccess(s, on),
+          { accountId },
+          theirs.map((r) => r.id),
+        );
+      });
+      notGiven.push(...n.notGiven);
+      takesPart.push(...n.takesPart);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      const names = theirs.map((r) => r.name);
+      refused.push(
+        ...(e.type === "repositories-not-given"
+          ? whyNotGiven(
+              names,
+              theirs.map((r) => r.id),
+              e.errors ?? [],
+              org,
+            )
+          : names.map((typed) => ({
+              typed,
+              key: "refused" as const,
+              why: `${e.message}.`,
+            }))),
+      );
+    }
+  }
+  return { notGiven, takesPart, refused };
+}
+
+export async function idsOf(
+  s: Services,
+  typed: readonly string[],
+): Promise<number[]> {
   const asked = typed.flatMap((name) => repoParts(name) ?? []);
   if (asked.length === 0) return typed.map(() => NO_REPOSITORY);
   s.budget.spend("directory repos by name");
@@ -328,45 +391,24 @@ export async function agentsAction(
         }
       // The owners after the first ones, named now it's made. One that can't be given changes nothing for its owner,
       // and the step after says which and why, as the form would have.
-      const notGiven = [...made.notGiven];
-      const takesPart = [...made.takesPart];
-      const refusedLater: { readonly name: string; readonly key: NotGiven }[] =
-        [];
-      for (let o = MOST_OWNERS; o < owners.length; o += 1) {
-        const ks = typed.flatMap((_, k) => (ownerAt(k) === o ? [k] : []));
-        const theirs = ks.map((k) => typed[k] ?? "");
-        const theirIds = ks.map((k) => ids[k] ?? NO_REPOSITORY);
-        try {
-          const n = await s.withSeal(async (on) => {
-            s.budget.spend("auth name repositories");
-            return AgentsClient.nameRepositories(
-              await accountAccess(s, on),
-              { accountId: made.agent.accountId },
-              theirIds,
-            );
-          });
-          notGiven.push(...n.notGiven);
-          takesPart.push(...n.takesPart);
-        } catch (e) {
-          if (!(e instanceof HttpError) || e.status >= 500) throw e;
-          const whys =
-            e.type === "repositories-not-given"
-              ? whyNotGiven(
-                  theirs,
-                  theirIds,
-                  e.errors ?? [],
-                  at.org ? at.owner.login : null,
-                )
-              : theirs.map((typedName) => ({
-                  typed: typedName,
-                  key: "refused" as const,
-                  why: null,
-                }));
-          // A key each, never auth's words: the step after reads them from its address (notGivenWords).
-          for (const w of whys)
-            refusedLater.push({ name: w.typed, key: w.key ?? "with-others" });
-        }
-      }
+      const later = typed.flatMap((name, k) =>
+        ownerAt(k) >= MOST_OWNERS
+          ? [{ name, id: ids[k] ?? NO_REPOSITORY }]
+          : [],
+      );
+      const n = await nameForAgent(
+        s,
+        made.agent.accountId,
+        later,
+        at.org ? at.owner.login : null,
+      );
+      const notGiven = [...made.notGiven, ...n.notGiven];
+      const takesPart = [...made.takesPart, ...n.takesPart];
+      // A key each, never auth's words: the step after reads them from its address (notGivenWords).
+      const refusedLater = n.refused.map((r) => ({
+        name: r.typed,
+        key: r.key ?? "with-others",
+      }));
       // What it wasn't given after all, what it only takes part in, and what couldn't be named go with it, for the
       // start form to say before it's given any work.
       const named = (which: readonly number[], key: string) =>
@@ -436,4 +478,69 @@ export async function agentsAction(
       return refuse(`The agent wasn't created: ${e.message}.`);
     return { redirect: flash({ failed: `That didn't work: ${e.message}.` }) };
   }
+}
+
+/** What adding repositories from an agent's page did: the names added, those it only takes part in, and each refused, with why. */
+export interface AddedRepos {
+  readonly added: readonly string[];
+  readonly takesPart: readonly string[];
+  /** Given, then not after all: its owner's side changed between the check and the giving. */
+  readonly notGiven: readonly string[];
+  readonly refused: readonly NamedRepo[];
+}
+
+/**
+ * Repositories typed in "Add a repository" under What it may do on agent `login` (githost#665): each added to the
+ * list its grant keeps it to and given there, as naming it at New agent would have (nameForAgent), leaving the agents
+ * below it as they are. Bounds, in subrequests: the agent's login and the names in the directory (2), then one per
+ * owner, at most MOST_NAMED.
+ */
+export async function addRepositories(
+  s: Services,
+  login: string,
+  typed: readonly string[],
+): Promise<AddedRepos> {
+  const agent = await agentNamed(s, login);
+  const org = agent.ownerType === "Organization" ? agent.owner : null;
+  const ids = await idsOf(s, typed);
+  const n = await nameForAgent(
+    s,
+    agent.id,
+    typed.map((name, k) => ({ name, id: ids[k] ?? NO_REPOSITORY })),
+    org,
+  );
+  const refused = new Set(n.refused.map((r) => r.typed));
+  const by = (which: readonly number[]) =>
+    typed.filter((_, k) => which.includes(ids[k] ?? NO_REPOSITORY));
+  const notGiven = by(n.notGiven);
+  return {
+    added: typed.filter(
+      (name) => !refused.has(name) && !notGiven.includes(name),
+    ),
+    takesPart: by(n.takesPart),
+    notGiven,
+    refused: n.refused.map((r) => ({
+      typed: r.typed,
+      why: r.why ?? notGivenWords("with-others", org),
+    })),
+  };
+}
+
+const listed = (xs: readonly string[]): string =>
+  xs.length < 2
+    ? xs.join("")
+    : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1] ?? ""}`;
+
+/** What the page says once nothing was refused: what was added, and where it only takes part or has no role yet. */
+export function addedWords(r: AddedRepos): string {
+  const part =
+    r.takesPart.length === 0
+      ? ""
+      : ` In ${listed(r.takesPart)} it can read, open issues and comment, as anyone can. It can't push there.`;
+  const lost =
+    r.notGiven.length === 0
+      ? ""
+      : ` ${listed(r.notGiven)} changed meanwhile, so it has no role there yet. Whoever administers ${r.notGiven.length === 1 ? "it" : "them"} can add it under Collaborators.`;
+  const added = r.added.filter((x) => !r.takesPart.includes(x));
+  return `${added.length > 0 ? `Added ${listed(added)}.` : ""}${part}${lost}`.trim();
 }

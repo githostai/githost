@@ -311,20 +311,19 @@ function enderOf(access: Account.ContextAccess): {
  * Tenant, 1) or a site administrator (their own Account, 1), each asked only when nothing nearer
  * settles it. Not its chain: a restore undoes a revocation and hands back a new full token, so a
  * creator could otherwise undo its owner's revocation and hold the agent again. Never a session's
- * principal, nor a fine-grained token, which a full token outranks. A site administrator is signed in
- * (403 sign-in-required on a token of theirs, which the agent's would outlive), and a site
- * administrator's revocation only one undoes (403 outranked), as main.
+ * principal, nor a fine-grained token, which a full token outranks. A site administrator's revocation
+ * only one undoes (403 outranked), as main.
  */
 async function requireRestorer(access: Account.ContextAccess): Promise<void> {
   AccountOps.requireNotSession(access);
   AccountOps.requireFullCredential(access);
   if (TreeSql.selectState(access.context.sql).revokedByAdmin) {
-    if (await AccountOps.isSiteAdminInPerson(access)) return;
+    if (await AccountOps.isSiteAdmin(access)) return;
     throw outranked();
   }
   if (AccountOps.isPersonOwner(access)) return;
   if (await AccountOps.isOrgOwner(access)) return;
-  if (await AccountOps.isSiteAdminInPerson(access)) return;
+  if (await AccountOps.isSiteAdmin(access)) return;
   throw forbidden("Only an agent's owner or a site administrator restores it");
 }
 

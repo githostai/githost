@@ -6513,7 +6513,7 @@ void describe("server rendering", () => {
     // as stopped.
     assert.match(
       mine.slice(0, order[0]),
-      /href="#a-ledger-bot"[^>]*>ledger-bot<\/a> and <a[^>]*>1 more<\/a> stopped: ran out of budget\./,
+      /Ran out of budget: <a[^>]*href="#a-ledger-bot"[^>]*>ledger-bot<\/a> and <a[^>]*>1 more<\/a>\./,
     );
     assert.doesNotMatch(mine.slice(0, order[0]), /builder-1/);
     assert.match(part("ledger-bot"), /Stopped by itself/);

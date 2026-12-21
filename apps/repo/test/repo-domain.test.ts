@@ -1383,7 +1383,7 @@ describe("Repo shell", () => {
       expect(await env.packs.head(key), key).not.toBeNull();
   });
 
-  it("is deleted for good only by an owner signed in: never an admin, an agent, a token or a connected app", async () => {
+  it("is deleted for good only by an owner themselves: never an admin, an agent, a fine-grained token or a connected app", async () => {
     const ADMIN = 41;
     const ORG_OWNER = 42;
     const AGENT = 43;
@@ -1420,13 +1420,22 @@ describe("Repo shell", () => {
             type: (await r.json<{ type: string }>()).type,
           };
     };
-    const signIn = { status: 403, type: "sign-in-required" };
+    // A fine-grained token keeps to what it names, however wide.
     expect(
       await purge({
         ...user(OWNER),
+        token: {
+          id: "t1",
+          scopes: { administration: "write", contents: "write" },
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
         credential: { kind: "token", id: "t1", expiresAt: null },
       }),
-    ).toEqual(signIn);
+    ).toMatchObject({ status: 403 });
     // A connected app has no reach here at all.
     expect(
       await purge({
@@ -1449,7 +1458,13 @@ describe("Repo shell", () => {
         credential: { kind: "token", id: "t2", expiresAt: null },
       }),
     ).toMatchObject({ status: 404 });
-    expect(await purge(user(ORG_OWNER))).toEqual({ status: 202 });
+    // An owner of its organization on their full-access token is them.
+    expect(
+      await purge({
+        ...user(ORG_OWNER),
+        credential: { kind: "token", id: "t3", expiresAt: null },
+      }),
+    ).toEqual({ status: 202 });
   });
 
   it("purges by its owner, or at the window's end, freeing the name and wiping the object", async () => {

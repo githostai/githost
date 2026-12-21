@@ -2168,10 +2168,24 @@ try {
       under,
     );
     await four("multi-grouped", page.url().slice(BASE.length));
-    await four(
-      "multi-field",
-      `${made.path}/settings/fields/${String((await fieldOf(made, "Areas")).id)}`,
+    const areasId = String((await fieldOf(made, "Areas")).id);
+    await four("multi-field", `${made.path}/settings/fields/${areasId}`);
+
+    // A board's columns are a single select's or an iteration's, so its menu doesn't offer Areas. An
+    // address that asks for it anyway shows the board as saved, saying why, not an error page.
+    const odd = await page.goto(
+      `${BASE}${table}?layout=board&columns=${areasId}`,
     );
+    const said = await page.locator("[data-pj-flash]").innerText();
+    check(
+      "a board's address with columns by a multi-select shows the view as saved, saying why",
+      odd?.status() === 200 &&
+        /can't do: a board's columns are a single select's or an iteration's, not Areas/.test(
+          said,
+        ),
+      [odd?.status(), said],
+    );
+    await picture(page, "multi-board-columns-refused.desk-light");
 
     // Without JavaScript, the list opens and its Set button saves.
     const plain = await chrome.newContext({

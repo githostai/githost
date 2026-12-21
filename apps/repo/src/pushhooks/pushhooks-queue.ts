@@ -96,16 +96,18 @@ async function run(
   const { attempt, hook, after } = began;
   tried.hook = hook.name;
   tried.attempt = attempt;
-  const answer = began.calls
-    ? await call(ports.hooks, {
-        ...began.request,
-        seal: await mintModClaims(env.SERVICE_KEYS, {
-          repoId: m.repoId,
-          run: m.run,
-          attempt,
-        }),
-      })
-    : await react(ports.hooks, began.request);
+  const answer =
+    began.to.length > 0
+      ? await call(ports.hooks, {
+          ...began.request,
+          seal: await mintModClaims(env.SERVICE_KEYS, {
+            repoId: m.repoId,
+            run: m.run,
+            attempt,
+          }),
+          to: began.to,
+        })
+      : await react(ports.hooks, began.request);
   const ended: PushHooksRuns.Ended = {
     run: m.run,
     attempt,

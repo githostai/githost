@@ -227,7 +227,7 @@ void test("where it works and what it changes there are one sentence, with its l
         "Can't open pull requests",
         "Pushes and merges only to",
         "Its role is set in each of",
-        "Which repositories it's kept to is changed through the API",
+        "Taking a repository away is changed through the API",
       ],
     },
   );
@@ -301,4 +301,38 @@ void test("a repository its grant names, and it has no role in, is said before a
   assert.deepEqual(m.noRole, ["ada/r1", "ada/r2"]);
   // It may open pull requests, so nothing says it can't.
   assert.ok(m.works.limits.every((l) => !/pull requests/.test(l.words)));
+});
+
+void test("a repository is added from the page where its grant keeps a list, and taking one away stays with the API (githost#665)", () => {
+  const listOf = { ...FULL, repos: [1, 2] };
+  const limits = (covers: Covers, org: boolean) =>
+    shown(answer(covers), org).works.limits.map((m) => m.words);
+  assert.equal(shown(answer(listOf)).adds, true);
+  assert.equal(shown(answer(listOf), true).adds, true);
+  assert.ok(
+    limits(listOf, false).includes(
+      "Taking a repository away is changed through the API",
+    ),
+  );
+  assert.ok(
+    limits(listOf, true).includes(
+      "The most it can do, and taking a repository away, are changed through the API",
+    ),
+  );
+  // Every repository: nothing to add to, and only the most it can do is the API's.
+  assert.equal(shown(answer(FULL), true).adds, false);
+  assert.ok(
+    limits(FULL, true).includes(
+      "The most it can do is changed through the API",
+    ),
+  );
+  // Nobody set it a grant, or none limits it: no list to add to.
+  assert.equal(shown(answer(null)).adds, false);
+  assert.equal(
+    shown(
+      { grant: null, version: 1, covers: listOf, chosen: null, mayStart: true },
+      true,
+    ).adds,
+    false,
+  );
 });
