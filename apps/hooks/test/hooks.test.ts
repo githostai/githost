@@ -12,12 +12,41 @@ import type { HooksAnswer } from "../src/contract.ts";
 
 const DIR = resolve(import.meta.dirname, "..");
 
+/**
+ * api's stand-in, bound by the name the build gives it: says back what it was asked, sends /away
+ * elsewhere, and answers /big with more than a hook may be given.
+ */
+const API = {
+  config: {
+    name: "githost-api",
+    compatibilityDate: "2026-12-01",
+    manifest: {
+      mainModule: "api.js",
+      modules: {
+        "api.js": {
+          type: "esm" as const,
+          contents: `export default { async fetch(req) {
+    const path = new URL(req.url).pathname;
+    if (path.endsWith("/away")) return Response.redirect("https://elsewhere.example/", 302);
+    if (path.endsWith("/big")) return new Response("x".repeat(1024 * 1024 + 1));
+    if (path.endsWith("/gone")) return new Response(null, { status: 204 });
+    return Response.json(
+      { method: req.method, url: req.url, headers: Object.fromEntries(req.headers), body: await req.text() },
+      { headers: { "x-internal": "hidden", "x-ratelimit-remaining": "9" } },
+    );
+  } }`,
+        },
+      },
+    },
+  },
+};
+
 /** The built Worker in Miniflare, as serve runs it. */
 async function worker(): Promise<Miniflare> {
   const built = (await readBuildOutput(DIR)).workers.default;
   const o = workerOptions(built, {});
   const mf = new Miniflare({
-    workers: [o],
+    workers: [o, API],
     cf: false,
     enableDevRegistry: false,
   });
@@ -183,7 +212,7 @@ void describe("with hooks on", () => {
       [`{ every: "week", at: "25:00" }`, 'a UTC time, as "07:00"'],
       [
         `{ every: "day", from: "anyone" }`,
-        "a matcher for schedule has every, at, start, name",
+        "a matcher for schedule has every, at, start, fetch, name",
       ],
       [
         `{ every: "day", start: { assignee: "acme/*" } }`,
@@ -263,8 +292,168 @@ void describe("with hooks on", () => {
     ok("error" in (answer.result as object));
   });
 
+  /** Run one hook that may call out; what it logged, a line each. */
+  const callOut = async (
+    key: string,
+    hook: string,
+    matcher = `{ fetch: ["githost"] }`,
+  ): Promise<{ text: string; logs: string[]; outcome: string | undefined }> => {
+    const { status, answer } = await post(mf, "/call", {
+      key,
+      bundle: "b1",
+      code: `export const permissions = { issues: "write" };
+        let kept;
+        export function register(on) { on("issues", ${matcher}, ${hook}); }`,
+      input: {
+        event: "issues.opened",
+        key: "#7",
+        payload: { url: "http://localhost:7800/api/v3/repos/acme/web" },
+        hooks: [0],
+      },
+      seal: SEAL,
+    });
+    strictEqual(status, 200);
+    ok(answer.ran, JSON.stringify(answer));
+    const { runs, logs } = answer.result as {
+      runs: { outcome: string; message: string | null }[];
+      logs: string[];
+    };
+    return {
+      text: JSON.stringify(answer),
+      logs: logs.map((l) => l.slice(l.indexOf(": ") + 2)),
+      outcome: runs[0]?.outcome,
+    };
+  };
+  const SEAL = "the-runs-own-seal";
+
+  void it("lets a hook that says so call githost, under its run's seal, which it never sees", async () => {
+    const { text, logs, outcome } = await callOut(
+      "c1",
+      `async function label($, e) {
+        const res = await $.fetch(e.url + "/issues/7/labels", {
+          method: "post",
+          headers: { Authorization: "Bearer mine", Cookie: "a=b", "Content-Type": "application/json" },
+          body: JSON.stringify({ labels: ["bug"] }),
+        });
+        const got = await res.json();
+        $.log(res.status, got.method, got.url, got.body);
+        $.log(got.headers.authorization.length, got.headers.cookie ?? "no cookie", got.headers["content-type"]);
+        $.log(res.headers.get("x-internal") ?? "not shown", res.headers.get("x-ratelimit-remaining"));
+        $.log((await $.fetch(e.url + "/gone")).status);
+      }`,
+    );
+    strictEqual(outcome, "pass", text);
+    deepStrictEqual(logs, [
+      `200 POST http://localhost:7800/api/v3/repos/acme/web/issues/7/labels {"labels":["bug"]}`,
+      // The stand-in says back what it was sent, so this is the seal's length, not the hook's own token's.
+      `${String(`Bearer ${SEAL}`.length)} no cookie application/json`,
+      "not shown 9",
+      "204",
+    ]);
+    ok(!text.includes(SEAL), text);
+  });
+
+  void it("lets it call nothing else, and says why", async () => {
+    const { logs, outcome } = await callOut(
+      "c2",
+      `async function elsewhere($, e) {
+        const tried = async (url, init) => {
+          try { const r = await $.fetch(url, init); $.log(r.status, r.headers.get("location")); }
+          catch (err) { $.log(err.message); }
+        };
+        await tried("https://example.com/");
+        await tried("http://localhost:7800/api/v3/../../ana/private");
+        await tried("http://localhost:7800/api/graphql", { method: "POST", body: "{}" });
+        await tried("/repos/acme/web");
+        await tried(e.url + "/big");
+        // Handed back, and not followed.
+        await tried(e.url + "/away");
+        await tried(e.url, { method: "TRACE" });
+        await tried(e.url);
+        await tried(e.url);
+        try { await fetch(e.url); $.log("reached"); } catch { $.log("no network"); }
+      }`,
+    );
+    strictEqual(outcome, "pass");
+    const only =
+      '$.fetch: a hook that names "githost" can call only http://localhost:7800/api/v3/…';
+    deepStrictEqual(logs, [
+      only,
+      only,
+      only,
+      "$.fetch: the address is a whole one, as e.repository.url is",
+      "$.fetch: the answer is over 1 MiB: ask for less, as with per_page",
+      "302 https://elsewhere.example/",
+      "$.fetch: the method is one of GET, HEAD, POST, PUT, PATCH, DELETE",
+      "200 null",
+      "$.fetch: a run can make 8 calls",
+      "no network",
+    ]);
+  });
+
+  void it("shuts a run's door when it ends: one kept in the isolate calls nothing", async () => {
+    const hook = `async function keep($, e) {
+      if (kept !== undefined) {
+        try { await kept.fetch(e.url); $.log("reached"); } catch (err) { $.log("refused"); }
+      }
+      kept ??= $;
+      $.log((await $.fetch(e.url)).status);
+    }`;
+    deepStrictEqual((await callOut("c3", hook)).logs, ["200"]);
+    // The same isolate, warm: its first run's door is shut, and its own is open.
+    deepStrictEqual((await callOut("c3", hook)).logs, ["refused", "200"]);
+  });
+
+  void it("gives a hook whose matcher doesn't say so no way out, even in a run that has one", async () => {
+    const { logs } = await callOut(
+      "c4",
+      `async function quiet($, e) {
+        try { await $.fetch(e.url); } catch (err) { $.log(err.message); }
+      }`,
+      "{}",
+    );
+    deepStrictEqual(logs, [
+      '$.fetch: say where in the matcher: on("issues", { fetch: ["githost"] }, …)',
+    ]);
+  });
+
+  void it("registers where a hook may call, and refuses what it can't", async () => {
+    const said = async (
+      event: string,
+      matcher: string,
+      permissions = `export const permissions = { issues: "write" };`,
+    ): Promise<string> => {
+      const { answer } = await post(mf, "/register", {
+        key: "c5",
+        bundle: `${event}${matcher}${permissions}`,
+        code: `${permissions}
+          export function register(on) { on("${event}", ${matcher}, function f() {}); }`,
+      });
+      ok(answer.ran, JSON.stringify(answer));
+      return JSON.stringify(answer.result);
+    };
+    ok((await said("issues", `{ fetch: "githost" }`)).includes('["githost"]'));
+    ok(
+      (await said("issues", `{ fetch: ["example.com"] }`)).includes(
+        "this repository's API",
+      ),
+    );
+    ok(
+      (await said("issues", `{ fetch: ["githost"] }`, "")).includes(
+        "export const permissions",
+      ),
+    );
+    ok(
+      (await said("pre-receive", `{ fetch: ["githost"] }`)).includes(
+        "a matcher for pre-receive has",
+      ),
+    );
+  });
+
   void it("refuses a request that isn't a bundle, and answers only its own routes", async () => {
     strictEqual((await post(mf, "/pre-receive", { key: "" })).status, 400);
+    const bundle = { key: "r9", bundle: "b9", code: "" };
+    strictEqual((await post(mf, "/call", bundle)).status, 400);
     strictEqual((await post(mf, "/elsewhere", {})).status, 404);
     const get = await mf.dispatchFetch("http://hooks.local/pre-receive");
     strictEqual(get.status, 405);

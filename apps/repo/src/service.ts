@@ -21,6 +21,7 @@ import { routeGitService } from "./git/git-service.ts";
 import { engineFromEnv, type EnginePort } from "./packs/engine-port.ts";
 import * as Dead from "./dead/dead-queue.ts";
 import * as PackJobs from "./packs/jobs-queue.ts";
+import * as ModRuns from "./pushhooks/pushhooks-queue.ts";
 import * as HookDeliveries from "./webhooks/webhooks-queue.ts";
 import { routeReadsService } from "./reads/reads-service.ts";
 import { routeRankService } from "./rank/rank-service.ts";
@@ -202,6 +203,7 @@ async function handleRepoService(
 const CONSUMED = [
   "githost-pack-jobs",
   "githost-hook-deliveries",
+  "githost-mod-runs",
   "githost-dead",
 ] as const;
 
@@ -237,6 +239,8 @@ class RepoService extends WorkerEntrypoint<Env> {
         return await PackJobs.processBatch(this.env, batch);
       case "githost-hook-deliveries":
         return await HookDeliveries.processBatch(this.env, batch);
+      case "githost-mod-runs":
+        return await ModRuns.processBatch(this.env, batch);
       case "githost-dead":
         return Dead.processBatch(batch);
       default:

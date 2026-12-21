@@ -12,6 +12,7 @@ import * as TokenRate from "../repo/token-rate.ts";
 import * as PushHooksCalls from "./pushhooks-calls-ops.ts";
 import { PUSH_HOOKS_ROUTES } from "./pushhooks-routes.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
+import * as PushHooksRuns from "./pushhooks-runs.ts";
 import * as PushHooksSchedule from "./pushhooks-schedule.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
 import * as PushHooksStart from "./pushhooks-start.ts";
@@ -89,6 +90,22 @@ async function routePushHooks(
       ),
       200,
     );
+  if (route.path === "/push-hooks/calls/begin")
+    return json(
+      await PushHooksRuns.begin(
+        // As the run's own work, which no caller's claims judge.
+        { context: access.context, claims: undefined, iss: undefined },
+        PushHooksRuns.parseMessage(await request.json()),
+      ),
+      200,
+    );
+  if (route.path === "/push-hooks/calls/end") {
+    PushHooksRuns.end(
+      access.context,
+      PushHooksRuns.parseEnded(await request.json()),
+    );
+    return new Response(null, { status: 204 });
+  }
   const writes = await readerMayWrite(access);
   const { limit, before } = pageOf(url);
   const { sql } = access.context;
@@ -107,6 +124,7 @@ async function routePushHooks(
     registering: PushHooksSql.selectRegistering(sql, Date.now()),
     schedules: PushHooksSchedule.scheduled(sql),
     runs: PushHooksSql.selectRuns(sql, limit, before, writes),
+    stopped: PushHooksSql.selectStopped(sql, writes),
     limit,
   };
   return json(listing, 200);

@@ -4,6 +4,7 @@
 import type { Fetcher } from "@cloudflare/workers-types";
 import {
   ROUTES,
+  type CallRequest,
   type HooksAnswer,
   type EventRequest,
   type PreReceiveRequest,
@@ -48,6 +49,22 @@ function isAnswer(v: unknown): v is HooksAnswer {
   );
 }
 
+/** One call, its answer checked. Throws when the Worker can't be reached or answers anything else. */
+async function send(
+  hooks: HooksService,
+  path: string,
+  body: RegisterRequest | PreReceiveRequest | EventRequest | CallRequest,
+): Promise<HooksAnswer> {
+  const res = await hooks.fetch(`https://hooks.local${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const got: unknown = await res.json();
+  if (res.ok && isAnswer(got)) return got;
+  throw new Error(`the hooks Worker answered ${res.status}`);
+}
+
 async function post(
   hooks: HooksService,
   path: string,
@@ -55,19 +72,7 @@ async function post(
 ): Promise<HooksAnswer> {
   const t = Date.now();
   try {
-    const res = await hooks.fetch(`https://hooks.local${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const got: unknown = await res.json();
-    if (res.ok && isAnswer(got)) return got;
-    return {
-      ran: false,
-      why: "threw",
-      message: `couldn't run: the hooks Worker answered ${res.status}`,
-      ms: Date.now() - t,
-    };
+    return await send(hooks, path, body);
   } catch (e) {
     return {
       ran: false,
@@ -100,4 +105,15 @@ export function react(
   req: EventRequest,
 ): Promise<HooksAnswer> {
   return post(hooks, ROUTES.event, req);
+}
+
+/**
+ * Run one hook that may call out. Throws when githost couldn't run it, rather than answering that it
+ * didn't run: only the repository knows whether it may be tried again.
+ */
+export function call(
+  hooks: HooksService,
+  req: CallRequest,
+): Promise<HooksAnswer> {
+  return send(hooks, ROUTES.call, req);
 }

@@ -1,4 +1,4 @@
-// The hooks Worker's three routes, as their callers and it agree on them (JSON in and out).
+// The hooks Worker's four routes, as their callers and it agree on them (JSON in and out).
 // repo calls them through client.ts; the hooks Worker loads
 // the repository's register.ts beside the runtime (sandbox.ts) and returns what it answered,
 // unchecked: repo checks every answer (its pushhooks-check.ts), never trusting it.
@@ -27,6 +27,12 @@ export interface EventRequest extends HooksBundle {
   readonly input: SandboxEventInput;
 }
 
+/** One hook that may call out (RegisteredHook.fetch), with what its calls to githost go under. */
+export interface CallRequest extends EventRequest {
+  /** The run's seal, for api. It never enters the isolate. */
+  readonly seal: string;
+}
+
 /** Why a call didn't run: the wall clock, or the Loader or runtime failing. */
 export type NotRun = "timeout" | "threw";
 
@@ -51,6 +57,7 @@ export const ROUTES = {
   register: "/register",
   preReceive: "/pre-receive",
   event: "/event",
+  call: "/call",
 } as const;
 
 /** The wall clock a call gets, Loader start included, before it's answered as timed out. */
@@ -58,3 +65,10 @@ export const HOOKS_WALL_MS = 5_000;
 
 /** Each hook isolate's limits: CPU only, and no subrequests (it has no network anyway). */
 export const HOOK_LIMITS = { cpuMs: 50, subRequests: 0 };
+
+/** Calls one run may make: a fixed number of the 32 Worker invocations Cloudflare allows a request. */
+export const DOOR_CALLS = 8;
+
+/** The same for a hook that may call out: it waits for answers, and reads them. */
+export const CALLS_WALL_MS = 30_000;
+export const CALLS_LIMITS = { cpuMs: 200, subRequests: DOOR_CALLS };

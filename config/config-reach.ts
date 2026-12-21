@@ -21,6 +21,8 @@ export const CONFIG_SAFE: readonly string[] = [
   // A clone's flight bounds (@githost/engine/flights), which repo's git table states the follow's
   // subrequests and invocations by: constants and one pure function, importing nothing.
   "apps/engine/src/flight-bounds.ts",
+  // How many calls one run of a hook may make, which the hooks Worker's resources bound it by.
+  "apps/hooks/src/contract.ts",
 ];
 
 /**

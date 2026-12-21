@@ -16,6 +16,7 @@ import migration0010 from "../../migrations/pushhooks/0010-tables.sql";
 import migration0011 from "../../migrations/pushhooks/0011-no-commits.sql";
 import migration0012 from "../../migrations/pushhooks/0012-no-comment-file.sql";
 import migration0013 from "../../migrations/pushhooks/0013-calls.sql";
+import migration0014 from "../../migrations/pushhooks/0014-running.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -36,6 +37,7 @@ const pushhooksMigrations: readonly Migration[] = [
     sql: migration0012,
   },
   { aspect: "pushhooks", version: 13, name: "calls", sql: migration0013 },
+  { aspect: "pushhooks", version: 14, name: "running", sql: migration0014 },
 ];
 
 const DAY_MS = 86_400_000;
@@ -192,6 +194,47 @@ function insertRuns(
     RUNS_MAX,
   );
   return seqs;
+}
+
+/** How a run went, once it has ended. */
+interface PushHooksFinished {
+  readonly outcome: Run["outcome"];
+  readonly message: string | null;
+  readonly ms: number;
+  /** It asked githost for a change. */
+  readonly wrote: boolean;
+}
+
+/** A run's outcome; undefined: it isn't kept any more. */
+function selectOutcome(sql: SqlStorage, seq: number): string | undefined {
+  return sql
+    .exec<{ outcome: string }>(
+      "SELECT outcome FROM push_hook_runs WHERE seq = ?",
+      seq,
+    )
+    .toArray()[0]?.outcome;
+}
+
+/** The register.ts a run that was waiting runs. */
+function setRunBundle(sql: SqlStorage, seq: number, bundle: string): void {
+  sql.exec("UPDATE push_hook_runs SET bundle = ? WHERE seq = ?", bundle, seq);
+}
+
+/** A run that was going has ended: on its row, and on its schedule's when it's that one's last. */
+function finishRun(sql: SqlStorage, seq: number, r: PushHooksFinished): void {
+  sql.exec(
+    "UPDATE push_hook_runs SET outcome = ?, message = ?, ms = ?, wrote = ? WHERE seq = ?",
+    r.outcome,
+    r.message,
+    r.ms,
+    r.wrote ? 1 : 0,
+    seq,
+  );
+  sql.exec(
+    "UPDATE push_hook_schedules SET last_outcome = ? WHERE last_run = ?",
+    r.outcome,
+    seq,
+  );
 }
 
 /**
@@ -360,7 +403,44 @@ type RunDbRow = {
   readonly bundle: string | null;
   readonly at: number;
   readonly cause: string | null;
+  readonly wrote: number;
 };
+
+const RUN_COLUMNS =
+  "seq, agent, ref, old, new, hook, event, outcome, message, ms, bundle, at, cause, wrote";
+
+/** A run goes on for hours at most, its retries included: one still going after this was lost. */
+const LOST_MS = DAY_MS;
+
+function runOf({ cause, wrote, ...r }: RunDbRow, now: number): RunRow {
+  // Written only by insertRuns and finishRun from typed runs.
+  const outcome = r.outcome as Run["outcome"];
+  return {
+    ...r,
+    ...(cause === null ? {} : { cause: JSON.parse(cause) as RunCause }),
+    event: r.event as Run["event"],
+    outcome:
+      outcome === "running" && r.at < now - LOST_MS ? "stopped" : outcome,
+    wrote: wrote === 1,
+  };
+}
+
+/** Of the newest runs that stopped partway, how many are looked at for each hook's latest. */
+const STOPPED_LOOK_BACK = 100;
+
+/** Each hook's latest run that stopped partway, among the newest STOPPED_LOOK_BACK of them. */
+function selectStopped(sql: SqlStorage, drafts: boolean): RunRow[] {
+  const now = Date.now();
+  const latest = new Map<string, RunRow>();
+  for (const r of sql.exec<RunDbRow>(
+    `SELECT ${RUN_COLUMNS} FROM push_hook_runs
+     WHERE outcome = 'stopped' AND draft <= ? ORDER BY seq DESC LIMIT ?`,
+    drafts ? 1 : 0,
+    STOPPED_LOOK_BACK,
+  ))
+    if (!latest.has(r.hook)) latest.set(r.hook, runOf(r, now));
+  return [...latest.values()];
+}
 
 /**
  * The newest runs, newest first: at most `limit` + 1 (the one more says there are more), older
@@ -372,22 +452,17 @@ function selectRuns(
   before: number | null,
   drafts: boolean,
 ): RunRow[] {
+  const now = Date.now();
   return sql
     .exec<RunDbRow>(
-      `SELECT seq, agent, ref, old, new, hook, event, outcome, message, ms, bundle, at, cause
+      `SELECT ${RUN_COLUMNS}
        FROM push_hook_runs WHERE seq < ? AND draft <= ? ORDER BY seq DESC LIMIT ?`,
       before ?? Number.MAX_SAFE_INTEGER,
       drafts ? 1 : 0,
       Math.max(1, Math.min(RUNS_PAGE_MAX, limit)) + 1,
     )
     .toArray()
-    .map(({ cause, ...r }) => ({
-      ...r,
-      ...(cause === null ? {} : { cause: JSON.parse(cause) as RunCause }),
-      // Written only by insertRuns from typed runs.
-      event: r.event as Run["event"],
-      outcome: r.outcome as Run["outcome"],
-    }));
+    .map((r) => runOf(r, now));
 }
 
 function dayOf(now: number): number {
@@ -525,7 +600,12 @@ function setScheduleRun(
   );
 }
 
+export type { PushHooksFinished as Finished };
 export {
+  finishRun,
+  selectOutcome,
+  selectStopped,
+  setRunBundle,
   selectSchedules,
   insertSchedule,
   deleteSchedule,

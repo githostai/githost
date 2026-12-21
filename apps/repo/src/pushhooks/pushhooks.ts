@@ -114,6 +114,8 @@ interface RunRow extends Run {
   readonly seq: number;
   readonly agent: string;
   readonly at: number;
+  /** It asked githost for a change while it ran, so it may have made one, however it ended. */
+  readonly wrote: boolean;
 }
 
 /** What's scheduled, for GET /push-hooks: each schedule hook, when it's next due, and its last run. */
@@ -164,6 +166,8 @@ interface Listing {
   /** Its schedule hooks: when each is next due, and its last run. */
   readonly schedules: readonly Scheduled[];
   readonly runs: readonly RunRow[];
+  /** Each hook's latest run that stopped partway, wherever it is among the runs kept. */
+  readonly stopped: readonly RunRow[];
   readonly limit: number;
 }
 

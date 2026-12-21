@@ -12,7 +12,7 @@ function spec(role: Role, binds: WorkerSpec["binds"]): WorkerSpec {
 }
 
 void describe("deployOrder", () => {
-  void it("puts each Worker after what it binds, but by engine → api", () => {
+  void it("puts each Worker after what it binds, but by an edge against the order", () => {
     const order = deployOrder();
     for (const w of WORKERS)
       for (const e of w.binds)
@@ -37,12 +37,15 @@ void describe("deployOrder", () => {
 });
 
 void describe("first", () => {
-  void it("has engine up first without the edge only when api isn't live, and engine is in the deploy", () => {
-    assert.deepEqual(against(), [{ role: "engine", to: "api" }]);
+  void it("has hooks and engine up first without the edge only when api isn't live, and they're in the deploy", () => {
+    assert.deepEqual(against(), [
+      { role: "hooks", to: "api" },
+      { role: "engine", to: "api" },
+    ]);
     const all = deployOrder();
     assert.deepEqual(
       first(all, () => false),
-      ["engine"],
+      ["hooks", "engine"],
     );
     assert.deepEqual(
       first(all, (r) => r === "api"),
@@ -54,11 +57,12 @@ void describe("first", () => {
     );
   });
 
-  void it("after engine's first upload, uploads it again with the edge once api is up", () => {
+  void it("after their first upload, uploads each again with the edge once api is up", () => {
     const order = deployOrder();
-    const again = afterFirst(order, ["engine"]);
+    const again = afterFirst(order, ["hooks", "engine"]);
     assert.equal(again.length, order.length);
-    assert.equal(again.indexOf("engine"), again.indexOf("api") + 1);
+    for (const role of ["hooks", "engine"] as const)
+      assert.ok(again.indexOf(role) > again.indexOf("api"), role);
     assert.deepEqual(afterFirst(order, []), order);
   });
 });

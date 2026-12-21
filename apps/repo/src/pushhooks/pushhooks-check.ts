@@ -14,6 +14,7 @@ import {
   type Effect,
   type Outcome,
   EFFECT_CAPS,
+  fetchProblem,
   type RegisteredHook,
   type Registration,
   type Verdict,
@@ -59,8 +60,8 @@ const startCopy = (v: string | StartPick): string | StartPick =>
       ? { assignee: [...v.assignee] }
       : { reviewer: [...v.reviewer] };
 
-/** One registered hook's problem, or null. */
-function hookProblem(h: unknown): string | null {
+/** One registered hook's problem, or null. `declares`: register.ts has a `permissions` export. */
+function hookProblem(h: unknown, declares: boolean): string | null {
   if (!isObject(h)) return "a hook isn't an object";
   if (
     typeof h.name !== "string" ||
@@ -92,6 +93,10 @@ function hookProblem(h: unknown): string | null {
     if (s !== null) return `${h.name}: ${s}`;
   } else if (h.schedule !== undefined)
     return `${h.name}: only a schedule hook has every and at`;
+  if (h.fetch !== undefined) {
+    const p = fetchProblem(h.event, h.fetch, declares);
+    if (p !== null) return `${h.name}: ${p}`;
+  }
   const r =
     globs(h.ref, REF_GLOB_CHARS, `${h.name}: ref`) ??
     globs(h.paths, 1024, `${h.name}: paths`);
@@ -124,7 +129,7 @@ export function checkRegistered(got: unknown):
   const names = new Set<string>();
   const out: Omit<RegisteredHook, "module">[] = [];
   for (const h of got.hooks as unknown[]) {
-    const p = hookProblem(h);
+    const p = hookProblem(h, got.permissions !== undefined);
     if (p !== null) return { error: p };
     const x = h as RegisteredHook;
     if (names.has(x.name)) return { error: `two hooks are named ${x.name}` };
@@ -143,6 +148,7 @@ export function checkRegistered(got: unknown):
       ...(x.schedule === undefined
         ? {}
         : { schedule: { every: x.schedule.every, at: x.schedule.at } }),
+      ...(x.fetch === undefined ? {} : { fetch: [...x.fetch] }),
     });
   }
   const total = out.reduce(
@@ -172,7 +178,7 @@ export function registrationProblem(reg: Registration): string | null {
     return "its hooks aren't a list";
   const names = new Set<string>();
   for (const h of reg.hooks) {
-    const p = hookProblem(h);
+    const p = hookProblem(h, reg.permissions !== null);
     if (p !== null) return p;
     if (names.has(h.name)) return `two hooks are named ${h.name}`;
     names.add(h.name);

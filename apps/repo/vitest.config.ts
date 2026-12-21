@@ -81,6 +81,8 @@ export default defineConfig({
           CredentialLeakedQueue: "githost-credential-leaked",
           // Webhook deliveries (webhooks-port.ts): webhooks.test.ts counts sends through a fake port.
           HookDeliveriesQueue: "githost-hook-deliveries",
+          // Hooks that may call out (pushhooks-runs.ts): the tests take each run from a fake port.
+          ModRunsQueue: "githost-mod-runs",
         },
         outboundService: (req: Request) => {
           throw new Error(`tests reach no network: ${req.method} ${req.url}`);

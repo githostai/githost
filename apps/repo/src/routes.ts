@@ -23,7 +23,10 @@ import { PROJECT_ITEMS_ROUTES } from "./project-items/project-items-routes.ts";
 import { SPEND_ROUTES } from "./spend/spend-routes.ts";
 import { SAID_ROUTES } from "./said/said-routes.ts";
 import { PROVENANCE_ROUTES } from "./provenance/provenance-routes.ts";
-import { PUSH_HOOKS_ROUTES } from "./pushhooks/pushhooks-routes.ts";
+import {
+  PUSH_HOOKS_CONSUMERS,
+  PUSH_HOOKS_ROUTES,
+} from "./pushhooks/pushhooks-routes.ts";
 import { STARTS_ROUTES } from "./starts/starts-routes.ts";
 import { FORKS_ROUTES, FORKS_SERVICE_ROUTES } from "./forks/forks-routes.ts";
 import { WIKI_ROUTES } from "./wiki/wiki-routes.ts";
@@ -182,6 +185,7 @@ const BEACON_SUBREQUESTS = 2;
 const CONSUMERS: readonly Consumer[] = [
   ...PACKS_CONSUMERS,
   ...WEBHOOKS_CONSUMERS,
+  ...PUSH_HOOKS_CONSUMERS,
   ...DEAD_CONSUMERS,
 ];
 

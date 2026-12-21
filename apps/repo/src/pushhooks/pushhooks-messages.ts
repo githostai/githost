@@ -8,6 +8,7 @@ import {
   scheduleProblem,
 } from "@githost/hooks/types";
 import type {
+  FetchTarget,
   HookEvent,
   ModsPermissions,
   Outcome,
@@ -57,6 +58,8 @@ const OUTCOMES: readonly Outcome[] = [
   "timeout",
   "skipped",
   "not-reached",
+  "running",
+  "stopped",
 ];
 
 function event(v: unknown, at: string): HookEvent {
@@ -81,6 +84,12 @@ function schedule(v: unknown, at: string): Schedule {
   return { every: v.every as Schedule["every"], at: str(v.at, at + ".at") };
 }
 
+/** Where it may call: what register.ts may say is checked as it registers (pushhooks-check.ts). */
+const fetchTo = (v: unknown, at: string): FetchTarget[] =>
+  list(v, at, (x, i) =>
+    x === "githost" ? x : contract(i + " must be githost"),
+  );
+
 function hook(v: unknown, at: string): RegisteredHook {
   if (!isRecord(v)) return contract(at + " must be an object");
   return {
@@ -99,6 +108,9 @@ function hook(v: unknown, at: string): RegisteredHook {
     ...(v.schedule === undefined
       ? {}
       : { schedule: schedule(v.schedule, at + ".schedule") }),
+    ...(v.fetch === undefined
+      ? {}
+      : { fetch: fetchTo(v.fetch, at + ".fetch") }),
   };
 }
 

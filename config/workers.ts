@@ -38,7 +38,7 @@ export interface Edge {
    * ([10143]). So on a fresh instance this Worker goes up once without the edge, `to` after it, and
    * this one again with the edge after `to` (scripts/selfhost/order.ts). Removing the instance puts this
    * Worker up without the edge first, since Cloudflare refuses to delete either of two Workers bound to
-   * each other ([10142]). Only engine → api is one (config/check.ts holds it to that).
+   * each other ([10142]). Only engine → api and hooks → api are (config/check.ts holds it to those).
    */
   readonly against?: true | undefined;
 }
@@ -118,8 +118,8 @@ export function orderedEdges(spec: WorkerSpec, mode: Mode): readonly Edge[] {
 /**
  * The DAG: web → git; {web, api, mcp, git} → {auth, repo};
  * api → engine (the scheduled backup, for a site administrator);
- * auth → repo; repo → {hooks, engine}; hooks → nothing in the platform; and engine → api, the one edge
- * against the order (Edge.against). web receives the
+ * auth → repo; repo → {hooks, engine}; and engine → api and hooks → api, the two edges against the
+ * order (Edge.against). web receives the
  * instance's host and hands git's infix paths to git unchanged; no Worker binds anything only
  * locally.
  */
@@ -211,12 +211,14 @@ export const WORKERS: readonly WorkerSpec[] = [
     ],
   },
   {
-    // A repository's push hooks, in the Worker Loader's sandbox: a leaf holding nothing, so hook
-    // code runs beside no key and no data. repo calls it for every ref update.
+    // A repository's push hooks, in the Worker Loader's sandbox: it holds no key and no data for hook
+    // code to run beside. repo calls it for every ref update.
     role: "hooks",
     dir: "apps/hooks",
     defines: [],
-    binds: [],
+    // api: what a hook that may call githost calls, through its run's door (src/door.ts), never through
+    // the instance's public origin. api reaches repo, and repo this, so it's against the graph's order.
+    binds: [{ to: "api", classes: [], against: true }],
   },
   {
     role: "engine",
@@ -234,7 +236,7 @@ export const WORKERS: readonly WorkerSpec[] = [
     version: true,
     // api: the Containers that act for the instance (a scheduled backup, a restore) call it through
     // the engine (src/api-egress.ts), never through the instance's public origin. Every path back to
-    // engine (api's, repo's) makes it a cycle, and the one edge against the graph's order.
+    // engine (api's, repo's) makes it a cycle, so it's against the graph's order.
     binds: [{ to: "api", classes: [], against: true }],
   },
 ];
@@ -272,6 +274,7 @@ export const QUEUES: Readonly<
   >
 > = {
   "githost-hook-deliveries": { consumer: "repo", producers: ["repo"] },
+  "githost-mod-runs": { consumer: "repo", producers: ["repo"] },
   "githost-pack-jobs": { consumer: "repo", producers: ["engine"] },
   // A dead-letter queue: Cloudflare sends to it, no Worker does.
   "githost-dead": { consumer: "repo", producers: [] },

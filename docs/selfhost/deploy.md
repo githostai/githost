@@ -160,14 +160,15 @@ The account's backups bucket, `githost-backups`, stays: it's the way back from e
 neither the secrets folder nor the settings file: `--host` only finds the account. If Cloudflare
 refuses something, it says what's still there, and the same command picks up where it stopped.
 
-engine and api bind each other, and Cloudflare refuses to delete either of two Workers bound to each other.
-So before deleting anything, removal uploads engine once more without its api binding. It builds it from the
+engine and hooks bind api, which reaches both of them in turn, and Cloudflare refuses to delete either of two
+Workers bound to each other. So before deleting anything, removal uploads engine and hooks once more without
+their api binding. It builds them from the
 instance file the last deploy from the same checkout wrote, under `.cloudflare/selfhost-system/<host>/`. Without
 that file it says so and relies on the delete's own force flag, which Cloudflare says deletes a Worker even
 when others bind it.
 
-On a fresh instance the deploy does the reverse. engine goes up first without the api binding, then api, then
-engine again with it.
+On a fresh instance the deploy does the reverse. engine and hooks go up first without the api binding, then
+api, then each of them again with it.
 
 Another instance in the same account keeps everything, even one whose prefix begins with this one's
 (`gh-test` beside `gh`). Removal deletes only the names a deploy or a [trial](#a-trial-instance) makes. Any

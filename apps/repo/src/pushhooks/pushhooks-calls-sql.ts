@@ -75,6 +75,30 @@ function selectCalls(
   return row === undefined ? undefined : { ...row, wrote: row.wrote === 1 };
 }
 
+/** The run's last try, whichever it was; undefined: it hasn't begun, or has ended. */
+function selectTry(
+  sql: SqlStorage,
+  run: number,
+): { readonly at: number; readonly wrote: boolean } | undefined {
+  const row = sql
+    .exec<{ at: number; wrote: number }>(
+      "SELECT at, wrote FROM push_hook_calls WHERE run = ?",
+      run,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : { at: row.at, wrote: row.wrote === 1 };
+}
+
+/** How many runs began after `at` and haven't ended. */
+function countSince(sql: SqlStorage, at: number): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM push_hook_calls WHERE at > ?",
+      at,
+    )
+    .one().n;
+}
+
 /** The run asked for something that isn't a read. */
 function markWrote(sql: SqlStorage, run: number): void {
   sql.exec(
@@ -123,9 +147,11 @@ function writeRate(sql: SqlStorage, hook: string, u: Use, nowS: number): void {
 export type { CallsDef as Def, CallsVal as Val };
 export {
   beginCalls as begin,
+  countSince,
   endCalls as end,
   markWrote,
   selectCalls as select,
   selectRate,
+  selectTry,
   writeRate,
 };
