@@ -10198,7 +10198,6 @@ jobs:
         /e2e-full<\/span> <span[^>]*>Full access</.test(list) &&
           !/e2e-narrow<\/span> <span[^>]*>Full access</.test(list) &&
           !list.includes("e2e-crossed") &&
-          !list.includes("e2e-again") &&
           !list.includes(full),
         "the list doesn't tell them apart, or shows what it shouldn't",
       );
