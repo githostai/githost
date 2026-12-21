@@ -103,6 +103,7 @@ export const team = (): Spoke[] =>
     working: true,
     waiting: false,
     asleep: false,
+    asks: null,
     retired: false,
     trouble: null,
     goal: null,
