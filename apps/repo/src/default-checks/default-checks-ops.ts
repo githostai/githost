@@ -34,7 +34,9 @@ const MAX_NAMED = 20;
 /** A longer URL isn't kept: the row stays small in every stream that carries it. */
 const MAX_URL = 2_000;
 
-const SHA = /(?<![0-9a-z])[0-9a-f]{7,40}(?![0-9a-z])/gi;
+const SHA_ALONE = /(?<![0-9a-z])([0-9a-f]{7,40})(?![0-9a-z])/gi;
+/** A commit's link, `…/commit/<sha>`: what a comment must give for a commit to count as named. */
+const COMMIT_LINK = /\/commits?\/([0-9a-f]{7,40})(?![0-9a-z])/gi;
 /** A run's page: `…/<owner>/<name>/actions/runs/<id>`, as a link to one of its jobs starts too. */
 const RUN = /\/([\w.-]+)\/actions\/runs\/(\d{1,15})/g;
 
@@ -217,15 +219,20 @@ function checksChanged(context: Context, oid: Repo.Oid, now: number): void {
   if (i !== -1) keep(context, was, judged(context.sql, was, i, now), now);
 }
 
-/** Whether `text` names a commit in `failed`, or a run of this repository's on one. */
+/**
+ * Whether `text` names a commit in `failed`, or a run of this repository's on one. With `linked`, only a
+ * commit's link counts, not its bare id: a comment cites commits all the time (where a change landed), and
+ * citing one isn't being on its failure (githost#157).
+ */
 function names(
   context: Context,
   text: string,
   failed: readonly string[],
+  linked: boolean,
 ): boolean {
   const { sql, entity } = context;
   const shas = new Set<string>();
-  for (const [sha] of text.matchAll(SHA)) {
+  for (const [, sha = ""] of text.matchAll(linked ? COMMIT_LINK : SHA_ALONE)) {
     if (shas.size === MAX_NAMED) break;
     shas.add(sha.toLowerCase());
   }
@@ -244,15 +251,27 @@ function names(
   return false;
 }
 
-/** Issue or pull request `number` was opened, edited or commented on with `text`. */
+/**
+ * Issue or pull request `number` was opened, edited or commented on with `text` (a comment's, with
+ * `comment`), under `title`.
+ */
 function written(
   context: Context,
   number: number,
+  title: string,
   text: string,
+  comment: boolean,
   now: number,
 ): void {
   const row = DefaultChecksSql.select(context.sql);
-  if (row?.state !== "failing" || !names(context, text, row.failed)) return;
+  if (
+    row?.state !== "failing" ||
+    !(
+      names(context, title, row.failed, false) ||
+      names(context, text, row.failed, comment)
+    )
+  )
+    return;
   DefaultChecksSql.putLink(context.sql, number, now);
   keep(context, row, row, now);
 }

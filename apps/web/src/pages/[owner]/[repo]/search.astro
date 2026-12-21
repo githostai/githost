@@ -68,17 +68,13 @@ let next: string | null = null;
 let error: string | null = null;
 let code: CodeSearch | null = null;
 let commits: SearchPage<SearchCommit> | null = null;
-// org: and user: would widen a code or commit search to every repository they own: it's made
-// without them, and the page says so.
-const unscoped = isCode ? (q.match(TERM) ?? []).filter((t) => /^(org|user):/i.test(t)) : [];
-const asCode = unscoped.length === 0 ? q : q.replace(TERM, (t) => (unscoped.includes(t) ? "" : t)).trim();
-const named = isCode ? reposNamed(inRepo(name, asCode)) : 1;
+const named = isCode ? reposNamed(inRepo(name, q)) : 1;
 if (isCode && q !== "") {
   if (q.length > MAX_QUERY) error = `A search can be at most ${MAX_QUERY} characters.`;
   else if (named > MAX_REPO_QUALIFIERS) error = `A search names at most ${MAX_REPO_QUALIFIERS} repositories, this one included, and this one names ${named}.`;
   else {
     const reads = await s.code();
-    const paging = { q: asCode, page: codePage, per_page: PER_PAGE };
+    const paging = { q, page: codePage, per_page: PER_PAGE };
     // A query the index can't read (or past the last page), or a repository the viewer can't (a
     // stranger's 404 for it), is the searcher's to fix: said on the sheet.
     const r = await loadFound(Astro, "This search", async () => {
@@ -135,7 +131,7 @@ if (!isCode && !isWiki && q !== "") {
     unknown = r.unknown;
   }
 }
-const ignored = inWiki !== null ? inWiki.ignored : isCode ? unscoped : leftOut(asIssues, true);
+const ignored = inWiki !== null ? inWiki.ignored : isCode ? [] : leftOut(asIssues, true);
 const pageAt = (c: string | null) => (c === null ? here() : `${here()}&${new URLSearchParams({ cursor: c })}`);
 const start = type === "code"
   ? { title: "Find code", text: "Type words above, with qualifiers to narrow them." }
