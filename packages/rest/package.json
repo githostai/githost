@@ -53,6 +53,7 @@
     "./agents": "./src/agents.ts",
     "./suspensions": "./src/suspensions.ts",
     "./codespaces": "./src/codespaces.ts",
+    "./own-codespaces": "./src/own-codespaces.ts",
     "./home": "./src/home.ts",
     "./plans": "./src/plans.ts",
     "./limits": "./src/limits.ts",

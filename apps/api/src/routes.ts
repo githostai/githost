@@ -909,6 +909,33 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "POST",
+    path: "/api/v3/user/codespaces",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "GitHub's create, of one of the caller's own codespaces (program#474): {repository_id | pull_request: {repository_id}, ref, machine, devcontainer_path, display_name, idle_timeout_minutes, retention_period_minutes}. The repository by id and as the caller sees it (2: 404 for one they can't, or a visitor's), their Account's POST /codespaces, which decides and refuses (1), their name (1). 201 and the codespace, Queued; 404 for an agent. rest createOwnCodespace.",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/codespaces",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "GitHub's create on this repository, as POST /api/v3/user/codespaces with the repository by name (2). rest createOwnCodespace.",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/user/codespaces/:codespace_name",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 1,
+    summary:
+      "GitHub's delete, of one of the caller's own codespaces, with everything on its disk: their Account's POST /codespaces/delete (1). 202; 404 for any other; 422 for an agent's machine, which goes with its agent. rest deleteOwnCodespace.",
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/codespaces/machines",
     accepts: [raw, anonymous],

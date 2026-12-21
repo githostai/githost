@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { agentAccount, messageInbox } from "./agent-fakes.ts";
 import * as Orgs from "@githost/rest/orgs";
 import * as CodespacesRest from "@githost/rest/codespaces";
+import * as OwnCodespacesRest from "@githost/rest/own-codespaces";
 import * as TunnelsRest from "@githost/rest/tunnels";
 import * as Archived from "@githost/rest/archived";
 import * as Actions from "@githost/rest/actions";
@@ -423,6 +424,24 @@ const CODESPACES_CALLS: readonly (readonly [
     "POST",
     "/api/v3/user/codespaces/:codespace_name/start",
     "/api/v3/user/codespaces/mona-scout-1/start",
+    undefined,
+  ],
+  [
+    "POST",
+    "/api/v3/user/codespaces",
+    "/api/v3/user/codespaces",
+    { repository_id: 501 },
+  ],
+  [
+    "POST",
+    "/api/v3/repos/:owner/:repo/codespaces",
+    "/api/v3/repos/acceptance/pin/codespaces",
+    {},
+  ],
+  [
+    "DELETE",
+    "/api/v3/user/codespaces/:codespace_name",
+    "/api/v3/user/codespaces/harbor-abcdefgh23456789",
     undefined,
   ],
   [
@@ -5497,6 +5516,7 @@ describe("each route's subrequest bound", () => {
 
   it("codespaces: the caller's 3 and rest's codespaces BOUNDS", () => {
     const B = CodespacesRest.BOUNDS;
+    const O = OwnCodespacesRest.OWN_BOUNDS;
     expect(
       Object.fromEntries(
         REST_ROUTES.filter((r) => codespacesRoute(r.path)).map((r) => [
@@ -5506,14 +5526,20 @@ describe("each route's subrequest bound", () => {
       ),
     ).toEqual({
       "GET /api/v3/user/codespaces": CALLER + B.listOwnCodespaces,
+      "POST /api/v3/user/codespaces": CALLER + O.createOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces": CALLER + B.listOwnCodespaces,
+      "POST /api/v3/repos/:owner/:repo/codespaces":
+        CALLER + O.createOwnCodespace,
+      "DELETE /api/v3/user/codespaces/:codespace_name":
+        CALLER + O.deleteOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces/machines":
         CALLER + B.repoMachines,
-      "GET /api/v3/user/codespaces/:codespace_name": CALLER + B.getOwnCodespace,
+      "GET /api/v3/user/codespaces/:codespace_name":
+        CALLER + Math.max(B.getOwnCodespace, O.getOwnCodespace),
       "POST /api/v3/user/codespaces/:codespace_name/start":
-        CALLER + B.actOnCodespace,
+        CALLER + Math.max(B.actOnCodespace, O.actOnOwnCodespace),
       "POST /api/v3/user/codespaces/:codespace_name/stop":
-        CALLER + B.actOnCodespace,
+        CALLER + Math.max(B.actOnCodespace, O.actOnOwnCodespace),
       "GET /api/v3/user/codespaces/:codespace_name/machines":
         CALLER + B.codespaceMachines,
     });
