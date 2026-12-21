@@ -78,6 +78,11 @@ const CHANGED = [
     kind: "ignore" as const,
     why: "every view kept so far shows its counts, as it did whatever this said (projects/0030)",
   },
+  {
+    re: /^principals\..+\.public\.grant$/,
+    kind: "ignore" as const,
+    why: "an agent has no grant: its roles decide what it may do (githost#734)",
+  },
 ];
 /** What the backup's compare allows to differ, and a page's address, which is worked out and never stored. */
 const SAME = [
