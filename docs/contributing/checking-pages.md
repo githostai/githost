@@ -10,14 +10,14 @@ Tests tell you that a page works. They don't tell you that it's any good. Open i
 light and dark, and look. One walk passed every step while its pictures showed an agent's page listing agents that had never
 run and leaving out the ones at work.
 
-| To | Run |
-| --- | --- |
-| Take pictures of pages, with a team in place | `node scripts/look.ts /agents /harbor/host` |
-| Click through one with your own steps | `node scripts/look.ts --walk <file.ts>` |
-| Use it yourself | `pnpm demo:team <folder>`, then sign in as mara |
-| Check its layout | `pnpm ui:rule --paths /agents` |
-| Check its accessibility and its subrequests | `pnpm test:web` |
-| Prove a refactor moved no pixel | `pnpm ui:same <base>` |
+| To                                           | Run                                             |
+| -------------------------------------------- | ----------------------------------------------- |
+| Take pictures of pages, with a team in place | `node scripts/look.ts /agents /harbor/host`     |
+| Click through one with your own steps        | `node scripts/look.ts --walk <file.ts>`         |
+| Use it yourself                              | `pnpm demo:team <folder>`, then sign in as mara |
+| Check its layout                             | `pnpm ui:rule --paths /agents`                  |
+| Check its accessibility and its subrequests  | `pnpm test:web`                                 |
+| Prove a refactor moved no pixel              | `pnpm ui:same <base>`                           |
 
 Each script's header has its options. A new page is added to `scripts/ui-pages.ts`, which the gate reads, and to the page
 list and ceilings in `tests/web`.
@@ -56,18 +56,18 @@ name that has dropped off its line. A check that holds a preference about shape,
 where `$PROGRAM_WEBKIT` is set, in WebKit. At 390 the browser is a touch screen, as a phone is. It compares no pixels, so a change you meant costs nothing to retake. It runs on `main`.
 On your branch, `pnpm ui:rule` takes `--paths` or `--only`, `--rule` for one rule, and `--debug` to list every measurement.
 
-| Rule (`tests/ui/rule.ts`) | Fails when |
-| --- | --- |
-| `overflowRule` | a page is wider than its window |
-| `baselineRule` | a name, label or ref sits off the text's baseline, or an icon off the text's middle |
-| `insetRule`, `squareRule` | a sheet's words don't line up with its head's, or its corners don't match the rest |
-| `centerRule`, `seatRule` | a button's words aren't in its middle, or a label beside a heading hangs out of its line |
-| `rowRule`, `widthRule` | a table's row breaks up, or a box stops short of its column with nothing beside it |
-| `trailRule` | what ends a head's row stops short of the edge of the content under it |
-| `overlapRule` | words are drawn over other words. Ones layered on purpose say so with `data-ui-layered` and a comment with the reason |
-| `h1Rule` | a page doesn't have exactly one h1 |
-| `touchRule` | at 390, a control holds its place but is drawn only on hover, so a finger never finds it |
-| `loudRule` | a page shows more than one loud button (primary, Merge's green, a confirmation's red), so nothing says what the page is for |
+| Rule (`tests/ui/rule.ts`) | Fails when                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `overflowRule`            | a page is wider than its window                                                                                             |
+| `baselineRule`            | a name, label or ref sits off the text's baseline, or an icon off the text's middle                                         |
+| `insetRule`, `squareRule` | a sheet's words don't line up with its head's, or its corners don't match the rest                                          |
+| `centerRule`, `seatRule`  | a button's words aren't in its middle, or a label beside a heading hangs out of its line                                    |
+| `rowRule`, `widthRule`    | a table's row breaks up, or a box stops short of its column with nothing beside it                                          |
+| `trailRule`               | what ends a head's row stops short of the edge of the content under it                                                      |
+| `overlapRule`             | words are drawn over other words. Ones layered on purpose say so with `data-ui-layered` and a comment with the reason       |
+| `h1Rule`                  | a page doesn't have exactly one h1                                                                                          |
+| `touchRule`               | at 390, a control holds its place but is drawn only on hover, so a finger never finds it                                    |
+| `loudRule`                | a page shows more than one loud button (primary, Merge's green, a confirmation's red), so nothing says what the page is for |
 
 `--plant` with `baseline`, `overflow` or `overlap` puts a fault in
 every page, to see the gate fail.
@@ -81,6 +81,9 @@ on the pages it renders. `apps/web/test/contrast.test.ts` holds the tokens' pair
 
 axe reads the page; it doesn't use it. Keyboard use and the accessibility tree are checked by hand, flow by flow
 (githost/githost#544).
+
+In Safari, Tab reaches only fields unless someone has turned on "Press Tab to highlight each item on a webpage", so links
+and buttons look unreachable. Use Option-Tab there, and `Alt+Tab` in Playwright's WebKit, before calling something a fault.
 
 ### A change that should move nothing
 
@@ -124,3 +127,18 @@ pnpm docs:shots --stale
 It retakes only the pictures whose page has changed, and prints the commit message to use. It compares what's drawn (each
 element's text, box and styles) and not pixels. After changing how the pictures are taken, retake them all, without
 `--stale`. `--check` takes none, and fails when a page names one that doesn't exist.
+
+## Pictures for the changelog and /features
+
+A public page shows one part of a page, never the whole of it: someone reading on a phone can't make out a desktop page
+shown at a quarter of its size. Each picture is taken twice, for a desktop and at a phone's width, in light and dark, at the
+size the part has on githost.
+
+- **Take it in a walk,** with `cut(name, path, { el })`. `el` names whole things, such as three rows or one card, and the
+  picture ends at their edges. `phone` names less for a phone, such as one column of a board. A part wider than 760 pixels
+  fails, so name less of it or give a narrower `window`. `scripts/walk-changelog.ts` takes the changelog's.
+- **`node scripts/ui-shots.ts --cuts`** takes the few that need the other made-up data, which has workflow runs.
+- **Put the four files in** `apps/web/src/assets/cuts/`, and show them with `<Cut name alt />`. It picks the picture for
+  the reader's width and theme. The build fails on a `Cut` whose files are missing, so take a new picture
+  before a page shows it.
+- **Look at each at 390 and 1440, in both themes,** and check that somebody new can say what it shows without opening it.

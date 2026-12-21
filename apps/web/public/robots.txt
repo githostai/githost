@@ -1,0 +1,87 @@
+# What githost asks of web crawlers: read a public repository's front page, its files on the default
+# branch, issues, pull requests, releases and wiki, and skip the pages that link on almost without end.
+# GitHub asks the same (https://github.com/robots.txt). githost has an API too: /docs/api
+#
+# A file's address names a version (ref=) only when it isn't the default branch's.
+
+User-agent: Bytespider
+Disallow: /
+
+User-agent: *
+Crawl-delay: 1
+
+# The same files under another branch, tag or commit, and a Markdown file's source
+Disallow: /*/*/blob?*ref=
+Disallow: /*/*/blob?*plain=
+Disallow: /*/*/tree?*ref=
+
+# A file's history, and its bytes
+Disallow: /*/*/blame?
+Disallow: /*/*/commits$
+Disallow: /*/*/commits?
+Disallow: /*/*/compare$
+Disallow: /*/*/compare?
+Disallow: /*/*/raw?
+Disallow: /*/*/archive/
+Disallow: /*/*/releases/download/
+
+# The same in GitHub's form of address, which leads to githost's
+Disallow: /*/*/blame/
+Disallow: /*/*/commits/
+Disallow: /*/*/compare/
+
+# A repository's lists of versions and what happened to them
+Disallow: /*/*/activity$
+Disallow: /*/*/activity?
+Disallow: /*/*/activity/
+Disallow: /*/*/branches$
+Disallow: /*/*/branches?
+Disallow: /*/*/tags$
+Disallow: /*/*/tags?
+Disallow: /*/*/forks$
+Disallow: /*/*/forks?
+
+# Lists narrowed or put in another order. Their pages, open and closed, stay readable
+Disallow: /*?*assignee=
+Disallow: /*?*author=
+Disallow: /*?*label=
+Disallow: /*?*milestone=
+Disallow: /*?*q=
+Disallow: /*?*since=
+Disallow: /*?*sort=
+Disallow: /*?*tab=
+Disallow: /*?*until=
+Disallow: /*/*/actions?
+Disallow: /*/*/actions/jobs/*/logs
+
+# Project boards
+Disallow: /*/*/projects$
+Disallow: /orgs/*/projects
+Disallow: /users/*/projects
+
+# Search, and the pages for doing something
+Disallow: /search$
+Disallow: /search?
+Disallow: /*/*/search$
+Disallow: /*/*/search?
+Disallow: /*/*/issues/new
+Disallow: /*/*/edit?
+Disallow: /*/*/upload?
+Disallow: /*/*/fork$
+Disallow: /signin$
+Disallow: /signin?
+Disallow: /join$
+Disallow: /join?
+Disallow: /join/
+Disallow: /login/
+Disallow: /settings$
+Disallow: /settings?
+Disallow: /settings/
+Disallow: /notifications$
+Disallow: /notifications?
+Disallow: /notifications/
+Disallow: /-/
+
+# The documentation, whose pages can share a name with the ones above
+Allow: /docs/*/projects$
+Allow: /docs/*/search$

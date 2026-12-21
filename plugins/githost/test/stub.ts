@@ -586,6 +586,7 @@ export const NO_FILES = {
   stat: async (): Promise<never> => {
     throw new Error("no such file");
   },
+  exists: async (): Promise<boolean> => false,
 };
 export const NO_TRANSCRIPT = {
   id: async (): Promise<never> => {

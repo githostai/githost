@@ -114,14 +114,16 @@ async function fromAuth(
 
 /** A person joins an org: an owner invites them, and they accept. */
 async function join(orgId: number, accountId: number): Promise<void> {
-  const made = await ok(
-    call(tenantOf(orgId), await sealOf(OWNER), "POST", "/reach/invitations", {
-      kind: "org",
-      repoId: null,
-      inviteeId: accountId,
-      role: "member",
-    }),
+  const asked = await call(
+    tenantOf(orgId),
+    await sealOf(OWNER),
+    "POST",
+    "/reach/invitations",
+    { kind: "org", repoId: null, inviteeId: accountId, role: "member" },
   );
+  // A member already, from an earlier test: an invitation only ever adds one.
+  if (Reflect.get(Object(asked.body), "type") === "already-a-member") return;
+  const made = await ok(Promise.resolve(asked));
   const id = String(Reflect.get(Object(made), "inviteId"));
   await ok(
     call(
@@ -2921,6 +2923,107 @@ describe("its fields and items", () => {
     ]);
     expect(await held(status)).toEqual([todo.raw, todo.raw, null]);
     expect([await state(b), await state(c)]).toEqual(["closed", "open"]);
+  });
+
+  it("places several items together in the order given, around one that changed, and puts them back", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Stack");
+    const P = projectOf(p.id);
+    const ids: number[] = [];
+    for (let i = 0; i < Projects.MAX_PASTE + 2; i += 1)
+      ids.push(
+        (
+          await ok(
+            call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+              title: "Card " + String(i),
+            }),
+          )
+        ).item.itemId,
+      );
+    const { fields } = await ok(
+      call<Projects.FramedWorkflows>(P, owner, "GET", "/workflows"),
+    );
+    const status = fields.find((f) => f.name === "Status");
+    const option = (name: string) => ({
+      raw: status?.options.find((o) => o.name === name)?.id ?? "",
+    });
+    const [todo, done] = [option("Todo"), option("Done")];
+    const order = () =>
+      runInDurableObject(P, (_o, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ item_id: number }>(
+            "SELECT item_id FROM items ORDER BY position, item_id",
+          )
+          .toArray()
+          .map((r) => r.item_id),
+      );
+    const write = (sets: readonly object[]) =>
+      ok(
+        call<Projects.FramedValuesSet>(P, owner, "POST", "/items/values", {
+          fieldId: status?.fieldId,
+          sets,
+        }),
+      );
+    /** The Undo the web sends: the last placed first, each with what it held and came after. */
+    const undo = (w: Projects.FramedValuesSet, was: object | null) =>
+      write(
+        w.before
+          .map((b) => ({
+            itemId: b.itemId,
+            value: b.value,
+            was,
+            after: b.after,
+          }))
+          .toReversed(),
+      );
+    const start = await order();
+    expect(start).toEqual(ids);
+    const [a, b, c, d, e, f] = ids;
+    const rest = ids.slice(6);
+
+    // B and E dropped after F: into Done, in the order given, and back where each was.
+    const two = await write([
+      { itemId: b, value: done, was: null, after: f },
+      { itemId: e, value: done, was: null, after: b },
+    ]);
+    expect(await order()).toEqual([a, c, d, f, b, e, ...rest]);
+    expect(two.before.map((x) => x.after)).toEqual([a, d]);
+    await undo(two, done);
+    expect(await order()).toEqual(start);
+
+    // C holds something else by now: it stays, and D goes where C would have.
+    await write([{ itemId: c, value: todo, was: null }]);
+    const around = await write([
+      { itemId: c, value: done, was: null, after: null },
+      { itemId: d, value: done, was: null, after: c },
+    ]);
+    expect(around.changed).toEqual([c]);
+    expect(await order()).toEqual([d, a, b, c, e, f, ...rest]);
+    await undo(around, done);
+    expect(await order()).toEqual(start);
+
+    // As many as one write takes, into the room between two items: past what halving it holds.
+    const many = ids.slice(2);
+    let moved: Projects.FramedValuesSet | undefined;
+    const used = await rowsOf(P, async () => {
+      moved = await write(
+        many.map((itemId, i) => ({
+          itemId,
+          value: done,
+          was: itemId === c ? todo : null,
+          after: i === 0 ? a : many[i - 1],
+        })),
+      );
+    });
+    console.log("placing", many.length, "items:", used);
+    expect(await order()).toEqual([a, ...many, b]);
+    const own = declared(PROJECTS_ROUTES, "POST", "/items/values");
+    expect(used.read).toBeLessThanOrEqual(own.read);
+    expect(used.written).toBeLessThanOrEqual(own.written);
+    if (moved === undefined) throw new Error("nothing moved");
+    const back = await undo(moved, done);
+    expect(back.changed).toEqual([]);
+    expect(await order()).toEqual(start);
   });
 
   it("tells a Status in one call a repository, at most MAX_PASTE_REPOS, however many items, and the same paste again does the rest", async () => {

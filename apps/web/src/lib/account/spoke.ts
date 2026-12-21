@@ -54,6 +54,7 @@ function issueOf(i: NonNullable<Row["status"]>["issue"]): SpokeIssue | null {
 /** Why it isn't working. A stop someone made is theirs, whatever its session last did. */
 function troubleOf(a: Row): Trouble | null {
   const s = a.suspended;
+  if (a.stopped?.reason === "unavailable") return { kind: "unavailable" };
   if (s !== null && s.cause === "suspended")
     return {
       kind: "chosen",
@@ -136,7 +137,7 @@ export function spokeOf(a: Row): Spoke {
             issue: issueOf(a.status.issue),
           },
     withheld: a.status_withheld,
-    madeAt: ms(a.created_at) ?? 0,
+    madeAt: ms(a.created_at),
     creator: a.creator?.login ?? null,
     working:
       trouble === null &&
@@ -158,7 +159,7 @@ export function spokeOf(a: Row): Spoke {
 export function needsYou(a: Spoke): boolean {
   return (
     !a.retired &&
-    (a.trouble !== null ||
+    ((a.trouble !== null && a.trouble.kind !== "unavailable") ||
       (a.goal !== null && a.goal.state === "says_done" && a.goal.mayCall))
   );
 }

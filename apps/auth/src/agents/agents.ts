@@ -121,6 +121,12 @@ interface AgentsCreateBody {
    */
   readonly mayStart: boolean;
   /**
+   * Which of its person's Codespaces secrets it's given, by name, beside those for all their agents
+   * (githost#159); an agent gives only what it uses itself. None for an organization's agent, whose secrets
+   * follow its repositories.
+   */
+  readonly secrets: readonly string[];
+  /**
    * False: make it with no token, for a caller that starts it and has nobody to show one to
    * (githost/program#191). Its session gets a credential of its own.
    */
@@ -270,8 +276,8 @@ interface AgentsListed {
   /** Null with `spendWithheld`: the reader doesn't read its statuses, so not what it spends either. */
   readonly budget: Budget.State | null;
   readonly spendWithheld: boolean;
-  /** When the budget it spends from ran out, to whoever sees it, though they don't see the figures. */
-  readonly budgetSpentAt: number | null;
+  /** It can't run now, and that's all this reader is told: neither why nor since when. */
+  readonly unavailable: boolean;
   /** What its live session is on (goalKey), or null. */
   readonly goal: string | null;
   /** The stop that stands on it, or null. */
@@ -351,7 +357,7 @@ type TreeCascade =
     };
 
 /**
- * Why an agent is stopped. Someone stopped it: it may read and save its work until it's started
+ * Why an agent is stopped. Someone stopped it: it may only save its work until it's started
  * again (src/stop/). Or its creator left: an organization's agent does at most what each of its
  * chain may there, so when the person its chain starts from leaves, it can do nothing, and the
  * organization stops it (SessionOps.stopCreatorLeft) until an owner adopts it or starts it again. Until
@@ -375,7 +381,7 @@ type TreeStopped =
       readonly stop: AgentsRestoredStop | null;
     }
   /**
-   * It can't be reached now, and that's all this reader is told: who stopped it, when and why are for
+   * It can't be reached now, and that's all a reader who only sees it in its owner's list is told: who stopped it, when and why are for
    * whoever may read its sessions. The why is free text, written for the people who run the agent.
    */
   | { readonly reason: "unavailable" };
@@ -395,6 +401,9 @@ interface TreeRetired {
 /** Most narrowings one tree answer lists; `narrowedMore` says there are more. */
 const MAX_NARROWED_SHOWN = 50;
 
+/** Most secrets named as an agent is made: all an account keeps (apps/repo codespaces.ts MAX_SECRETS). */
+const MAX_NAMED_SECRETS = 100;
+
 /**
  * GET /tree, at the agent's object: its place in its tree, by id (a front resolves logins and
  * repository names in one bulk read each). `grant`, `narrowed` and `narrowedMore` are present only
@@ -410,7 +419,8 @@ interface AgentsTree {
   readonly ownerId: number;
   readonly retired: TreeRetired | null;
   readonly cascade: TreeCascade | null;
-  readonly stopped: TreeStopped | null;
+  /** Absent for whoever doesn't see it among its owner's agents, stopped or not. Null: it isn't. */
+  readonly stopped?: TreeStopped | null | undefined;
   readonly grant?: AgentsGrantView | undefined;
   readonly narrowed?: readonly TreeNarrowed[] | undefined;
   readonly narrowedMore?: boolean | undefined;
@@ -847,6 +857,7 @@ export {
   EMPTY_GRANT,
   ORG_NO_GRANT,
   isEmptyGrant,
+  MAX_NAMED_SECRETS,
   MAX_NARROWED_SHOWN,
   decodeGrant,
   decodeChosen,

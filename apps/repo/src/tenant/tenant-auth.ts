@@ -65,6 +65,15 @@ function isPrincipal(access: Tenant.ContextAccess): boolean {
 }
 
 /**
+ * Whether githost's own object asks, for itself or acting for someone: service claims not on a
+ * principal's seal. Anonymous, a principal's own seal and a front acting on one are not.
+ */
+function isGithost(access: Tenant.ContextAccess): boolean {
+  const c = access.opened?.claims;
+  return c?.kind === "service" && c.acting.kind !== "on";
+}
+
+/**
  * S(api, admin) or S(web, admin): a site administrator, whom that front has asked auth about, acting
  * on an org's people and teams as an owner would (main counted a site administrator as every org's
  * owner). Only the routes that list it in their table take it, and web's only names an owner where
@@ -333,6 +342,15 @@ function requireOwner(
 }
 
 /**
+ * An owner's own act that no agent does for them, though it may act as an owner elsewhere
+ * (ownsAsAgent): one that holds what agents may use.
+ */
+function requireOwnerInPerson(access: Tenant.ContextAccess): void {
+  if (requireOwner(access, "write").kind === "agent")
+    forbidden("Only a person may do this, never an agent");
+}
+
+/**
  * Whether a principal maintains team `teamId` here: its own row on that same team says `maintainer`,
  * so a maintainer of one team has nothing over another. A person's row is enough (a row stands only
  * while they're the org's member). An agent holds no such row (putTeamMember refuses one: agents work
@@ -557,6 +575,7 @@ export {
   isOwner,
   maintainsTeam,
   ownsAsAgent,
+  isGithost,
   isPrincipal,
   isSiteAdmin,
   notFound,
@@ -568,6 +587,7 @@ export {
   requireInsideOrAdmin,
   requireOwnCredential,
   requireOwner,
+  requireOwnerInPerson,
   requireOwnerOrAdmin,
   requireRepoAdmin,
   requireRepoAdminOrSite,

@@ -1446,7 +1446,7 @@ const started = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
-  budgetSpentAt: null,
+  unavailable: false,
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,
@@ -1622,7 +1622,7 @@ const pulls = [
 
 /**
  * The agents builder-1 made, whoever spoke last first: ledger-bot, at work, on atlas#3; helper, which
- * ada stopped, its last words withheld. Its page reads them as those below it, in tree order.
+ * ada stopped before it said anything. Its page reads them as those below it, in tree order.
  */
 function builderMade(): Listing.Listed[] {
   const at = Date.now() - 3_600_000;
@@ -1644,7 +1644,6 @@ function builderMade(): Listing.Listed[] {
     }),
     started(BUILDER + 3, "helper", at - 3_600_000, {
       stop: { at, by: "ada", why: "" },
-      statusWithheld: true,
     }),
   ];
 }
@@ -3872,7 +3871,7 @@ const teamRow = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  budgetSpentAt: null,
+  unavailable: false,
   goalWithheld: false,
   mayCall: false,
   run: { state: "none", since: null, session: null, resting: null },
@@ -3920,6 +3919,7 @@ const TEAM: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 6, "fold-diacritics-in-lookups", 2, {
     creatorId: 2 ** 40 + 4,
     statusWithheld: true,
+    unavailable: true,
   }),
   teamRow(LEDGER, "ledger-bot", 1, {
     creatorId: BUILDER,
@@ -4533,6 +4533,16 @@ const TENANTS: Record<
           },
           422,
         );
+      // scout works only where its grant says: asked for maintain, this repository isn't there.
+      if (method === "PUT" && Reflect.get(Object(body), "role") === "maintain")
+        return json(
+          {
+            type: "outside-grant",
+            message:
+              "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again",
+          },
+          422,
+        );
       // A PUT answers the grant as it now stands, with the limits it didn't name as they were.
       if (method === "PUT")
         return json({
@@ -4808,6 +4818,7 @@ const TENANTS: Record<
       });
     if (method === "GET" && url.pathname === "/views/sources")
       return json({
+        deleted: [],
         sources: [{ sourceId: 1, sig: null, epoch: 0, role: "owner" }],
       });
     // ada is invited to acceptance, as an owner, by grace.
@@ -4854,7 +4865,12 @@ const TENANTS: Record<
             started(BUILDER, "builder-1", at, { creatorId: 101, held }),
             started(BUILDER + 4, "ledger-bot", at - 1, {
               creatorId: 101,
-              budgetSpentAt: at,
+              spend: {
+                spent: 5_000_000,
+                budget: 5_000_000,
+                allotted: 0,
+                exhaustedAt: at,
+              },
               status: {
                 id: 91,
                 text: "Still counting the ledger",
@@ -4951,6 +4967,46 @@ const TENANTS: Record<
         unheard: null,
         latest: null,
         made: [],
+      });
+    }
+    // ledger-bot's: ada asked, and it answered with what it needs from her.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(LEDGER) &&
+      url.searchParams.get("with") === null
+    ) {
+      const one = (id: string, ago: number, sent: boolean, text: string) => ({
+        id,
+        at: Date.now() - ago * 60_000,
+        agentId: LEDGER,
+        kind: "message",
+        direction: sent ? "sent" : "received",
+        fromId: sent ? LEDGER : 101,
+        fromKind: sent ? "agent" : "user",
+        toId: sent ? 101 : LEDGER,
+        toKind: sent ? "user" : "agent",
+        text,
+        session: "s14",
+        via: null,
+        steering: !sent,
+        heard: sent ? null : { at: Date.now() - 9 * 60_000, session: "s14" },
+      });
+      return json({
+        latest: null,
+        made: [],
+        events: [
+          one(
+            "l2",
+            5,
+            true,
+            "The ledger is balanced, but I can't push it: **`acceptance/atlas` refuses my push**.\n\n**What I need from you:** a role there that can write, and one that can open pull requests.\n\n- `march.csv` is ready\n- its tests pass",
+          ),
+          one("l1", 10, false, "Balance March, then open a pull request."),
+        ],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
       });
     }
     if (
@@ -5128,6 +5184,13 @@ const TENANTS: Record<
         running: 1,
         runs: [{ repoId: 7, runId: 23, name: "ship" }],
       });
+    // ledger-bot has a role nowhere yet.
+    if (
+      method === "GET" &&
+      url.pathname === "/views/repos" &&
+      url.searchParams.get("accountId") === String(LEDGER)
+    )
+      return json({ repos: [], next: null });
     if (method === "GET" && url.pathname === "/views/repos")
       return url.searchParams.get("accountId") !== String(BUILDER)
         ? json({ type: "not-found", message: "No such agent here" }, 404)
@@ -5752,7 +5815,11 @@ function secretsAnswer(method: string, path: string): Response {
       ? json({ totalCount: 2, repoIds: [7, 9] })
       : json({ totalCount: 1, repoIds: [7] });
   if (rest === "agents")
-    return json({ totalCount: 1, agentIds: [2 ** 40 + 1] });
+    return json({
+      totalCount: 1,
+      agentIds: [2 ** 40 + 1],
+      passedOn: false,
+    });
   return json(secret);
 }
 
@@ -5845,6 +5912,7 @@ export class RunnerQueueDomain {
         seenAt: this.name === "rr2" ? Date.now() : now - H,
         diskFree: 120e9,
         conditions: [],
+        claudeSignedIn: null,
         // The laptop's githost-runner was upgraded but not started again, and its Claude Code is old; the
         // rack hasn't said what it runs.
         runnerVersion: this.name === "rr1" ? "0.1.0" : null,

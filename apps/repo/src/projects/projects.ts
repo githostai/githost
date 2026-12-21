@@ -503,11 +503,16 @@ interface ItemValueSet {
   readonly was: ValueSet["value"];
   /** Undo of a write that closed the issue: as ItemPatch.reopen. */
   readonly reopen: number | null;
+  /**
+   * Where it goes too: just after this item, null for the top; undefined leaves its place. Items are
+   * placed in the order given, so several dropped together each name the one before.
+   */
+  readonly after: number | null | undefined;
 }
 
 /**
  * POST /items/values: one field's value on many items in one write, each its own (a table's paste,
- * its clear, its Undo). At most MAX_PASTE.
+ * its clear, several cards dragged together, and their Undo). At most MAX_PASTE.
  */
 interface ValuesSet {
   readonly fieldId: number;
@@ -1950,6 +1955,11 @@ interface ItemValueWas {
   /** When this write closed its issue: its Undo's `reopen`. */
   readonly closedAt: number | null;
   readonly reopened: Reopened | null;
+  /**
+   * The item it came after when it was placed, null at the top: its Undo's `after`, once those placed
+   * later are back. Undefined when it wasn't placed.
+   */
+  readonly after: number | null | undefined;
 }
 
 /**
