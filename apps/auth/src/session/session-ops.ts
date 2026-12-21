@@ -567,7 +567,12 @@ function recompact(context: Account.Context): boolean {
     before.state !== next.state ||
     before.since !== next.since ||
     before.session !== next.session;
-  const told = moved || said !== row.stopped;
+  // Why its run isn't working changes without a move when a sleeping session's wake is refused.
+  const told =
+    moved ||
+    said !== row.stopped ||
+    before.cause !== next.cause ||
+    before.last !== next.last;
   // Between turns is said of the session as it was: a move of its state is past it.
   const resting = moved ? null : row.restingSince;
   const listed =
@@ -743,7 +748,7 @@ function aboutOf(
  */
 function recordRun(
   context: Account.Context,
-  compact: Session.Compact,
+  compact: Session.Run,
   stopped: Ingest.AgentStopped | null,
   resting: number | null,
   open: Session.Val | undefined,
@@ -768,6 +773,8 @@ function recordRun(
       since: compact.since,
       session: compact.session,
       resting: compact.state === "running" ? resting : null,
+      cause: compact.cause,
+      last: compact.last,
       asks: asks?.account ?? null,
       asksAt: asks === null || rest === null ? null : rest.at,
       // What it asked on: a message, or a mention in a repository's issue or pull request.
