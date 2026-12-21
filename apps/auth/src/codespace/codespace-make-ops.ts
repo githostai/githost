@@ -188,54 +188,56 @@ async function make(
     const meanwhile = madeBefore();
     if (meanwhile.length > 0) return meanwhile;
     requireRoom(context, body.count);
-    return Codespace.displayNames(body.displayName, body.count).map(
-      (displayName) => {
-        const id = RunnerOps.newRunnerId();
-        const name = Codespace.nameOf(displayName);
-        RunnerSql.insert(context.sql, {
-          accountId: person.id,
+    return Codespace.displayNames(
+      body.displayName,
+      body.count,
+      CodespaceSql.displayNamesTaken(context.sql),
+    ).map((displayName) => {
+      const id = RunnerOps.newRunnerId();
+      const name = Codespace.nameOf(displayName);
+      RunnerSql.insert(context.sql, {
+        accountId: person.id,
+        id,
+        name,
+        kind: "codespace",
+        capacity: AGENT_SIZE_ROOM[body.size],
+        hash: null,
+        agentId: null,
+        createdBy: person.id,
+        createdAt: now,
+      });
+      CodespaceSql.insert(
+        context.sql,
+        {
           id,
+          number: Codespace.newNumber(),
           name,
+          displayName,
+          on,
+          size: body.size,
+          idleMinutes: body.idleMinutes,
+          retentionMinutes: body.retentionMinutes,
+          standingBy: body.standingBy,
+          key: body.key,
+        },
+        now,
+      );
+      AuditSql.entry(context.sql, {
+        what: "computer",
+        who: null,
+        on: { kind: "computer", id },
+        before: null,
+        after: {
           kind: "codespace",
-          capacity: AGENT_SIZE_ROOM[body.size],
-          hash: null,
-          agentId: null,
           createdBy: person.id,
-          createdAt: now,
-        });
-        CodespaceSql.insert(
-          context.sql,
-          {
-            id,
-            number: Codespace.newNumber(),
-            name,
-            displayName,
-            on,
-            size: body.size,
-            idleMinutes: body.idleMinutes,
-            retentionMinutes: body.retentionMinutes,
-            standingBy: body.standingBy,
-            key: body.key,
-          },
-          now,
-        );
-        AuditSql.entry(context.sql, {
-          what: "computer",
-          who: null,
-          on: { kind: "computer", id },
-          before: null,
-          after: {
-            kind: "codespace",
-            createdBy: person.id,
-            madeWith: null,
-          },
-        });
-        CodespaceActor.ask(context.sql, id, { up: true }, now);
-        const made = CodespaceSql.selectById(context.sql, id);
-        if (made === undefined) throw new Error("a codespace made isn't there");
-        return made;
-      },
-    );
+          madeWith: null,
+        },
+      });
+      CodespaceActor.ask(context.sql, id, { up: true }, now);
+      const made = CodespaceSql.selectById(context.sql, id);
+      if (made === undefined) throw new Error("a codespace made isn't there");
+      return made;
+    });
   });
 }
 

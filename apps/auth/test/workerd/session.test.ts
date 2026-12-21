@@ -6412,9 +6412,10 @@ describe("a person's web sign-in link, made with their full personal token", () 
       page: true,
     });
     expect(verified.status).toBe(200);
+    // The person themselves, as the token is.
     expect(verified.body).toMatchObject({
       kind: "s",
-      viewer: { signedIn: false },
+      viewer: { signedIn: true },
     });
     // The link's making and its use, by the token's id; never the code.
     const rows = await linkRows();
@@ -6427,7 +6428,7 @@ describe("a person's web sign-in link, made with their full personal token", () 
     );
     expect(all).not.toContain(code);
     expect(all).not.toContain(session);
-    // No full token comes from it: a session a token opened makes none.
+    // No full token comes from its seal: one is made only on a session's or a token's own text.
     const made = await call(
       PERSON,
       text(verified.body, "seal"),
@@ -6617,9 +6618,9 @@ describe("an agent's own web sign-in link, made with its own token (docs/api/run
     // No link from the browser: one a token opened opens no other.
     const browserSeal = text(verified.body, "seal");
     expect((await codeFor(browserSeal)).status).toBe(403);
-    // Nor any token: none made, none rotated, so whoever sits at it gets no bearer of its own.
-    const made = await call(AGENT, browserSeal, "POST", "/tokens", {
-      name: "from a page",
+    // It's as strong as the token that opened it, which is the agent's: it makes the agent a token, as
+    // the token itself does, ending no later.
+    const tokenBody = {
       full: false,
       permissions: {},
       repositories: "all",
@@ -6627,31 +6628,20 @@ describe("an agent's own web sign-in link, made with its own token (docs/api/run
       paths: null,
       agentsOrg: null,
       expires: { kind: "default" },
-    });
-    expect(made.status).toBe(403);
+    };
     expect(
       (
-        await call(
-          AGENT,
-          browserSeal,
-          "POST",
-          "/tokens/t-personal/rotate",
-          null,
-        )
+        await call(AGENT, browserSeal, "POST", "/tokens", {
+          ...tokenBody,
+          name: "from a page",
+        })
       ).status,
-    ).toBe(403);
-    // The token itself still makes one: it's the browser that may not.
+    ).toBe(201);
     expect(
       (
         await call(AGENT, own, "POST", "/tokens", {
+          ...tokenBody,
           name: "by the token",
-          full: false,
-          permissions: {},
-          repositories: "all",
-          refs: null,
-          paths: null,
-          agentsOrg: null,
-          expires: { kind: "default" },
         })
       ).status,
     ).toBe(201);

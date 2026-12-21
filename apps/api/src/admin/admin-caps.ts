@@ -4,7 +4,8 @@
 //   its `default`, and the change that set it; the latest changes, newest first.
 // - `PUT /api/admin/accounts/:login/caps {organizations?, agents?, tokens?, runners?,
 //   repositories?, requests?, reason?}`: each a whole number up to its ceiling, or null for the default. Only
-//   in a web session the administrator signed in to (auth refuses a token, 403 sign-in-required);
+//   by the administrator themselves, signed in or on their full-access token (auth refuses a
+//   fine-grained token or an agent's, 403 sign-in-required);
 //   each change is kept with who made it. Answers as GET.
 // 404 for anyone not a site administrator, as the plan routes answer.
 
