@@ -660,6 +660,8 @@ export type StreamEntry =
       readonly shell: number;
       readonly took: number;
       readonly put: number;
+      /** Whether they changed files there: saved, made, moved or deleted. */
+      readonly changed: boolean;
     };
 
 /** A status as the stream shows it: its words as written, when, and the issue it named. */
@@ -1653,6 +1655,7 @@ async function profileOf(
                     shell: e.shell,
                     took: e.took,
                     put: e.put,
+                    changed: e.changed,
                   };
                 default:
                   throw new Error(

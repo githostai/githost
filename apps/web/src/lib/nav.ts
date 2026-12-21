@@ -539,6 +539,14 @@ export function userSettingsNav(
       group: "Instance",
     },
     {
+      key: "instance-version",
+      label: "Version",
+      icon: "tag",
+      href: "/settings/instance/version",
+      enabled: viewer.admin === true,
+      group: "Instance",
+    },
+    {
       key: "instance-organizations",
       label: "Organizations with no owner",
       icon: "organization",

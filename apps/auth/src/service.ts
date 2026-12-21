@@ -14,6 +14,7 @@ import * as JoinService from "./join/join-service.ts";
 import * as OAuthService from "./oauth/oauth-service.ts";
 import * as RateLimitService from "./ratelimit/ratelimit-service.ts";
 import { matchRoute, readCaller, requireAccepted } from "./route-guard.ts";
+import * as ReleaseService from "./release/release-service.ts";
 import * as SignInService from "./signin/signin-service.ts";
 import { SERVICE_ROUTES } from "./routes.ts";
 
@@ -97,6 +98,10 @@ async function route(request: Request, env: Env): Promise<Response> {
       return await SignInService.deleteInvite(access, param("email"));
     case "GET /service/site-admin":
       return await SignInService.getSiteAdmin(access);
+    case "GET /service/version":
+      return await ReleaseService.getVersion(access);
+    case "PUT /service/version":
+      return await ReleaseService.putVersion(access, request);
     case "POST /service/restore-seal":
       return await SignInService.postRestoreSeal(access, request);
     case "POST /service/signin/links":
