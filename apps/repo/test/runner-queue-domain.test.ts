@@ -4255,11 +4255,13 @@ describe("a container runner", () => {
       },
     ]);
     expect(await ok(CN, "GET", "/", seal)).toMatchObject({ openJobs: 0 });
-    // Refused the same again: nothing new to say.
+    // Refused the same again: said again, so its Account hears that this wake is over too.
     await wake();
     await later(0);
     await later(0);
-    expect(f.sent).toHaveLength(said + 1);
+    expect(f.sent.slice(said + 1)).toMatchObject([
+      { session: "c-1", state: "asleep", why: f.sent[said]?.why },
+    ]);
     // Once a container comes up, the wake runs it.
     f.booted = { kind: "up", error: null };
     await wake();

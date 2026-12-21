@@ -572,6 +572,7 @@ function finish(
                 j.session,
                 failed(result),
                 now,
+                true,
               )),
       );
       break;
