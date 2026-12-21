@@ -120,7 +120,7 @@ export default async function walk(w: Walk): Promise<void> {
       auto_init: true,
     });
   const grant = {
-    permissions: { contents: "write", agents: "write" },
+    permissions: { contents: "write" },
     repositories: ["harbor/alpha", "harbor/bravo"],
   };
   const agent = async (

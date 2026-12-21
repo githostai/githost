@@ -497,6 +497,9 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /grant":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putGrant(access, request);
+      case "PUT /may-start":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
+        return await AgentsDomain.putMayStart(access, request);
       case "POST /joins":
         AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
         return await JoinDomain.postJoins(access);
@@ -669,6 +672,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postMachineState(access, request);
       case "POST /session/removed":
         return await SessionDomain.postRemoved(access, request);
+      case "POST /session/back":
+        return await SessionDomain.postBack(access, request);
       case "POST /remove":
         return await SessionDomain.postRemove(access, request);
       case "POST /session/wake-check":
@@ -945,7 +950,9 @@ class AccountDomain extends DurableObject<Env> {
             context,
             body.grant,
             body.chosen ?? null,
+            body.mayStart,
             now,
+            body.endedAt,
           );
         },
       );
@@ -1014,7 +1021,7 @@ class AccountDomain extends DurableObject<Env> {
   ): Promise<Response> {
     if (access.context.entity.type !== "Bot")
       await AccountOps.requireProfileEditor(access);
-    else await SessionOps.requireMayDescribe(access, Date.now());
+    else await SessionOps.requireMayDescribe(access);
     const change = AccountOps.parseProfileChange(
       await AccountOps.readJson(request),
     );

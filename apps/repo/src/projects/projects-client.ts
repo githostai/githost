@@ -445,6 +445,33 @@ async function patchWorkflow(
   ).json<Projects.FramedWorkflows>();
 }
 
+/** POST /workflows/:number/duplicate: another of its kind, off, to filter and set apart. */
+async function duplicateWorkflow(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  number: number,
+): Promise<Projects.FramedWorkflows> {
+  return (
+    await callProject(
+      access,
+      projectId,
+      "POST",
+      "/workflows/" + seg(number) + "/duplicate",
+    )
+  ).json<Projects.FramedWorkflows>();
+}
+
+/** DELETE /workflows/:number: a duplicate. */
+async function deleteWorkflow(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  number: number,
+): Promise<Projects.FramedWorkflows> {
+  return (
+    await callProject(access, projectId, "DELETE", "/workflows/" + seg(number))
+  ).json<Projects.FramedWorkflows>();
+}
+
 /** GET /insights's query, as projects-parse.ts parseInsightsQuery reads it. */
 function insightsParams(q: Projects.InsightsQuery): URLSearchParams {
   const p = new URLSearchParams();
@@ -984,6 +1011,8 @@ export {
   copyProject as copy,
   listWorkflows as workflows,
   patchWorkflow,
+  duplicateWorkflow,
+  deleteWorkflow,
   setAutoArchive,
   createAutoAdd,
   patchAutoAdd,

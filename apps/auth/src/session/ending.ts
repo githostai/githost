@@ -55,6 +55,8 @@ const NO_MODEL =
 const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   // session-ops.ts ENDED_THERE: its person closed it on their own machine.
   [/^ended on its machine$/, "closed"],
+  // session-ops.ts MOVED_THERE: its person went on with it in another window.
+  [/^moved to another window$/, "moved"],
   // removed-ops.ts REMOVED_WHY, in the runner's queue.
   [/\bcomputer was removed\b/i, "computer-removed"],
   [/budget (is )?spent|out of budget/i, "budget"],
@@ -201,6 +203,8 @@ function sentence(
       return its + " wouldn't wake it";
     case "start-failed":
       return "couldn't start";
+    case "moved":
+      return "went on in another window";
     case "closed":
       // Only a person's own computer is closed by hand.
       return "closed on its " + (place ?? "computer");
@@ -239,6 +243,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   revoked: { words: "its access was revoked", act: "start" },
   renewed: { words: null, act: "start" },
   closed: { words: null, act: "start" },
+  moved: { words: null, act: "start" },
   budget: { words: "ran out of budget", act: "fund" },
   limit: {
     words: "is out of Claude usage",

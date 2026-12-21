@@ -291,7 +291,7 @@ const takeDelivery: Tool = {
   name: "take_delivery",
   title: "Take a delivery",
   description:
-    "For githost's plugin: what has settled for you, as one delivery (`id`, and a line for each subject: why it's yours, what changed, a message's whole text), leased for two minutes until ack_delivery. With nothing ready it waits up to `wait` seconds for something to settle; `delivery` is null when nothing did. A person's holds only what their own agents wrote or did: the rest is counted in `elsewhere`, whose `id` is acknowledged when no line came.",
+    "For githost's plugin: what has settled for you, as one delivery (`id`, and a line for each subject: why it's yours, what changed, a message's whole text), leased for two minutes until ack_delivery. With nothing ready it waits up to `wait` seconds for something to settle; `delivery` is null when nothing did. With `live`, a window you've moved from is answered `moved: true`, and takes nothing. A person's holds only what their own agents wrote or did: the rest is counted in `elsewhere`, whose `id` is acknowledged when no line came.",
   inputSchema: object(
     {
       wait: {
@@ -306,6 +306,12 @@ const takeDelivery: Tool = {
         description:
           "True when a turn is starting: answers at once, and adds what waits for your next turn (with no budget covering you, what's from people and agents who can't write there).",
       },
+      live: {
+        type: "integer",
+        minimum: 1,
+        description:
+          "The `live` begin_session gave this window. When you went on in another window since, the answer is `moved: true` and nothing is handed over.",
+      },
     },
     [],
   ),
@@ -318,12 +324,15 @@ const takeDelivery: Tool = {
   async handler(a, ctx) {
     const wait = int(a, "wait", 0, WAIT_MAX_S);
     if (typeof wait === "string") return badArguments(wait);
+    const live = int(a, "live", 1, Number.MAX_SAFE_INTEGER);
+    if (typeof live === "string") return badArguments(live);
     const answer = await ctx.call("repo", (token) =>
       takeWithin(
         { InboxDomain: ctx.bindings.InboxDomain, token },
         inboxOf(ctx),
         wait ?? 0,
         a.turn === true,
+        live,
       ),
     );
     return toolResult(false, {
@@ -432,9 +441,17 @@ const send: Tool = {
       return badArguments(
         "text is over 16 KB: put it in an issue or a file and send the link",
       );
+    // A person who writes their agent's name alone ("walker") is shown its full name if no account
+    // has the name: asked in the same batch, never sent there, so a later account by that name
+    // can't turn where their messages go.
+    const own = (login: string): string | undefined =>
+      ctx.principal.kind === "user" && !login.includes("/")
+        ? ctx.principal.login + "/" + login
+        : undefined;
+    const ownAsked = to.flatMap((login) => own(login) ?? []);
     const [people, agents] = await batch(ctx.directory, [
       accountsByLoginsQuery(to),
-      agentsByLoginsQuery(to, "retired-too"),
+      agentsByLoginsQuery([...to, ...ownAsked], "retired-too"),
     ] as const);
     const ids = new Map<string, number>();
     for (const row of [...people, ...agents]) ids.set(row.asked, row.id);
@@ -449,7 +466,15 @@ const send: Tool = {
     for (const login of to) {
       const id = ids.get(login.toLowerCase());
       if (id === undefined) {
-        refused.push({ to: login, status: 404, error: "no such account" });
+        const mine = own(login);
+        refused.push({
+          to: login,
+          status: 404,
+          error:
+            mine !== undefined && ids.has(mine.toLowerCase())
+              ? "no such account; your agent is " + mine
+              : "no such account",
+        });
         continue;
       }
       try {

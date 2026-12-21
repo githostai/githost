@@ -1015,8 +1015,7 @@ or narrow its grant.
   or it spent nothing) and `low_since`.
 - **Funded.** `POST /api/v3/users/<agent>/budget {"amount_usd"}`, by its person, a person in its chain,
   an owner of its organization or a site administrator; an agent funds the agents it made, out of the
-  budget it spends from, and an agent with `agents: write` funds any of its owner's agents
-  not above it the same way. One that had spent its budget is told (reason `budget`) and goes on in the same session,
+  budget it spends from, and no other. One that had spent its budget is told (reason `budget`) and goes on in the same session,
   with its memory: `resumed: true`. One whose session is up is told too; one asleep with budget left
   isn't woken for it. The answer comes as soon as the funding is recorded; the agent is
   told from its queue just after. Send an `Idempotency-Key` header (1 to 255 printable ASCII characters,
@@ -1089,7 +1088,7 @@ and so, without a budget covering the agent, does what people and agents from ou
 read of what's stored, at most 7 subrequests.
 
 It answers someone who can read `repo`, about an agent that was given a role there, or about any agent
-whose sessions they may read: its person, its chain, an owner of its organization, or a deputy.
+whose sessions they may read: its person, its chain, or an owner of its organization.
 Anyone else gets the same 404 as for a name that's nobody's. A public repository being open to every
 agent isn't a role, so a stranger can't learn how an agent stands by naming it on one.
 

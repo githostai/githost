@@ -37,6 +37,7 @@ const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   "team-member": NONE,
   invitation: NONE,
   grant: { within: { grant: { list: { repos: "repository" } } } },
+  "may-start": NONE,
   token: {
     one: { agentsOrg: "account" },
     list: { repositories: "repository" },

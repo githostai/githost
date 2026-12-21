@@ -526,6 +526,13 @@ function parseBudgetId(value: unknown): number | undefined {
   throw invalid("budgetId: the agent whose budget its maker spends from");
 }
 
+/** An agent's switch at construction (githost#530): true or false. */
+function parseMayStart(value: unknown): boolean {
+  if (typeof value !== "boolean")
+    throw invalid("mayStart: whether it may start agents, true or false");
+  return value;
+}
+
 /** An agent's creator and chain: the creator first in a chain of distinct ids, within the seal's cap. */
 function parseLineage(
   creatorId: unknown,
@@ -600,11 +607,13 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         ownerId,
         grant: grant === null ? null : parseAgentGrant(grant),
         chosen: parseChosen(body["chosen"]),
+        mayStart: parseMayStart(body["mayStart"]),
         ...parseLineage(creatorId, chain),
         budget: parseStartingBudget(body["budget"]),
         budgetId: parseBudgetId(body["budgetId"]),
         ...parsePlaceholder(body["placeholder"], grant, body["budget"]),
         ...parseStop(body["stop"]),
+        ...parseEndedAt(body["endedAt"]),
         createdAt,
       };
     default:
@@ -618,6 +627,14 @@ function parseCreatedAt(value: unknown): number | undefined {
   if (typeof value !== "number" || !isId(value) || value > Date.now())
     throw invalid("createdAt: a time, in milliseconds, not ahead");
   return value;
+}
+
+/** A restore's end an agent is constructed with: absent stays absent (can't say); null, never; else a time. */
+function parseEndedAt(value: unknown): { endedAt?: number | null } {
+  if (value === undefined) return {};
+  if (value !== null && !isId(value))
+    throw invalid("endedAt: absent, null or a time in ms");
+  return { endedAt: value };
 }
 
 /** A restore's stop an agent is constructed with (Stop.Mark); absent or null: none. */

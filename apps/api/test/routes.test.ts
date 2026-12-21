@@ -2014,6 +2014,31 @@ const RESTORE_CASES: readonly Case[] = (
   },
 }));
 
+/** A restored agent's home, set last by the instance's restore (#188): the agent, its owner and a repository. */
+const RESTORE_HOME: Case = {
+  method: "PUT",
+  route: "/api/admin/accounts/:login/home",
+  name: "the instance's restore, with a repository that gave the agent keys",
+  exact: false,
+  async run() {
+    const w = fakeWorld({
+      engine: (s) =>
+        s.path.startsWith("/restore/running")
+          ? { status: 200, body: { running: true } }
+          : undefined,
+    });
+    const seal = await instanceExportSeal({
+      purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d10",
+      forId: 101,
+    });
+    await call(w, "PUT", "/api/admin/accounts/mona%2Fscout/home", {
+      auth: "Bearer " + seal,
+      body: { endedAt: null, keyRepos: ["acceptance/pin"] },
+    });
+    return w;
+  },
+};
+
 /** GitHub's org writes and owner reads (rest/org-v3-ops.ts): each route, a path, a body, its bound. */
 const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
   [
@@ -2424,6 +2449,7 @@ const TUNNEL_CASES: readonly Case[] = (
 const CASES: readonly Case[] = [
   ...ORG_PEOPLE_CASES,
   ...RESTORE_CASES,
+  RESTORE_HOME,
   ...TUNNEL_CASES,
   ...PROJECTS.map(([method, route, path, body]): Case => ({
     method,
@@ -3133,6 +3159,20 @@ const CASES: readonly Case[] = [
         },
       });
       expect(r.status).toBe(200);
+      return w;
+    },
+  },
+  {
+    method: "PUT",
+    route: "/api/v3/agents/:owner/:name/may_start",
+    name: "an owner turns an agent's switch off",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "PUT", "/api/v3/agents/acceptance/w/may_start", {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { may_start: false },
+      });
       return w;
     },
   },
@@ -5898,6 +5938,8 @@ describe("each route's subrequest bound", () => {
       "GET /api/admin/accounts/:login/audit/names": 6 + FOUND_RETRIES,
       "POST /api/admin/accounts/:login/audit": 6 + FOUND_RETRIES,
       "POST /api/admin/accounts/:login/settings": 6 + FOUND_RETRIES,
+      // The caller's, auth's site-admin, the directory three times (the agent, its owner, the repositories), its home.
+      "PUT /api/admin/accounts/:login/home": 8 + FOUND_RETRIES,
       // The caller's and auth's ids-above.
       "POST /api/admin/ids-above": 4 + FOUND_RETRIES,
       "GET /api/admin/orgs/:org/invitations": 7 + FOUND_RETRIES,
@@ -5936,7 +5978,7 @@ describe("each route's subrequest bound", () => {
       "GET /api/me": CALLER + Me.BOUNDS.viewerMe,
       "PUT /api/admin/instance": 4 + FOUND_RETRIES,
       "GET /api/events": CALLER + Events.BOUNDS.feed,
-      "GET /api/admin/accounts/:name": 10 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:name": 11 + FOUND_RETRIES,
       "GET /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "PUT /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "DELETE /api/repos/:owner/:repo/keys/:name": CALLER + 2,

@@ -316,7 +316,7 @@ fn it_names_whose_agents_would_run_here_and_enter_is_a_no() {
     untrusting.arg("--no-trust");
     let (_, said) = at_a_terminal(untrusting, "n");
     assert!(
-        said.contains("It makes") && !said.contains("trusted"),
+        said.contains("Joining makes") && !said.contains("trusted"),
         "{said}"
     );
     let answers = g.calls("/api/runner/join/answer");

@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { after, describe, mock, test } from "node:test";
 import {
   Courier,
+  typedHere,
+  withRun,
   type Budget,
   HELPER_STOPPED,
   HIDDEN,
@@ -51,6 +53,7 @@ import {
   down,
   journaler,
   type Uncounted,
+  reporter,
   settler,
   runnersWho,
   resend,
@@ -262,7 +265,7 @@ void describe("the message", () => {
     );
   });
 
-  void test("a person's message through a program names the person, then the program (githost#112)", () => {
+  void test("a person's message, sent with any of their tokens, is from your person: the token's name is the person's own label, nothing to act on (githost#112, #287)", () => {
     const line = said("c9r", "user", "Keep the sandbox.");
     const d = parseDelivery({
       delivery: {
@@ -279,7 +282,7 @@ void describe("the message", () => {
     assert.ok(program?.message !== undefined && own?.message !== undefined);
     assert.equal(
       renderMessage(program.message).split("\n")[0],
-      "- Message from c9r via agent-programs (a program, for your person):",
+      "- Message from c9r (your person):",
     );
     assert.equal(
       renderMessage(own.message).split("\n")[0],
@@ -1107,6 +1110,93 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(await c.beside(), undefined);
   });
 
+  void test("a window the agent left says so once, takes nothing more, and takes again once it's back (githost#315)", async () => {
+    const s = await stub();
+    const session = new Session();
+    const asked: (number | undefined)[] = [];
+    const logged: string[] = [];
+    const acked: string[] = [];
+    let answer: unknown = {
+      delivery: {
+        id: "d-here",
+        lines: [inIt(1, [comment(1, "acme/ana", "one")])],
+        more: 0,
+      },
+    };
+    const c = new Courier({
+      ...port(host(s, session)),
+      take: (_wait, live) => {
+        asked.push(live);
+        return Promise.resolve(answer);
+      },
+      beside: (live) => {
+        asked.push(live);
+        return Promise.resolve({ delivery: null, moved: true });
+      },
+      ack: (a) => (acked.push(a), Promise.resolve()),
+      log: (t) => void logged.push(t),
+    });
+    c.name = "builder-7";
+    c.back(7);
+    await c.tick();
+    assert.deepEqual(asked, [7], "the take names this window's generation");
+    // What it took waits in this window; then githost says the agent went on in another.
+    answer = { delivery: null, moved: true };
+    await c.tick();
+    assert.equal(c.moved, true);
+    assert.deepEqual(logged, [
+      "githost: builder-7 is in another window now. Type here to bring it back.",
+    ]);
+    assert.equal(
+      await c.beside(),
+      undefined,
+      "what waited is let go, unacknowledged",
+    );
+    assert.deepEqual(acked, []);
+    await c.tick();
+    await c.tick();
+    await c.due();
+    assert.equal(asked.length, 2, "nothing more is taken");
+    assert.equal(session.submitted, 0);
+    // Its person typed here: the agent is back, at a later generation, and takes again.
+    c.back(9);
+    answer = { delivery: null };
+    await c.tick();
+    assert.deepEqual(asked.at(-1), 9);
+    answer = { delivery: null, moved: true };
+    await c.tick();
+    assert.equal(logged.length, 2, "said again for a second move, once");
+  });
+
+  void test("a branch change names the run of the window it came from, and only one this window began (githost#315)", () => {
+    const input = { repo: "o/r", message: "m", edits: [] };
+    const run = "0123456789abcdef0123";
+    assert.deepEqual(withRun(input, run), { ...input, session: run });
+    // A model's own guess is replaced by the run the plugin knows.
+    assert.deepEqual(
+      withRun({ ...input, session: "fedcba9876543210fedc" }, run),
+      {
+        ...input,
+        session: run,
+      },
+    );
+    // githostd's session (null) and a run not begun yet (undefined) pass the input as it came.
+    assert.equal(withRun(input, null), input);
+    assert.equal(withRun(input, undefined), input);
+  });
+
+  void test("only what its person typed brings an agent back to a window (githost#315)", () => {
+    assert.equal(typedHere({ origin: { kind: "composer" } }), true);
+    assert.equal(typedHere({ origin: { kind: "bridge" } }), true);
+    assert.equal(typedHere({ origin: { kind: "sdk" } }), false);
+    assert.equal(
+      typedHere({ origin: { kind: "composer" }, isMeta: true }),
+      false,
+    );
+    assert.equal(typedHere({ origin: { kind: "task-notification" } }), false);
+    assert.equal(typedHere({}), false);
+  });
+
   void test("a thread offered again keeps what was said in both, each once", async () => {
     const s = await stub();
     const session = new Session();
@@ -1434,6 +1524,39 @@ void describe("the goal", () => {
       const again = new Courier(port(host(s, session)));
       assert.equal(await again.begin(), true);
       assert.equal(session.submitted, 2);
+    } finally {
+      await s.close();
+    }
+  });
+
+  void test("the stand-in refuses a session it never had, as githost does: a stranger's leftover isn't taken as counted (#541)", async () => {
+    const s = await startStub();
+    try {
+      s.setSession(sessionAt(started));
+      const store = memoryStore();
+      // Left by a plugin from before kept turns named their githost, by a session on another one.
+      const theirs = {
+        at: new Date().toISOString(),
+        turns: [
+          {
+            turn: "x",
+            state: "idle",
+            at: new Date().toISOString(),
+            usage: [{ model: "m", input_tokens: 1, output_tokens: 1 }],
+          },
+        ],
+      };
+      await store.set("unsent/59b420389289d9d980e1", theirs);
+      const me = {
+        writer: "w",
+        who: undefined,
+        log: () => undefined,
+        runOf: async () => undefined,
+      };
+      const h = host(s, new Session());
+      assert.equal(await resend(store, reporter(h), me, () => new Date()), 0);
+      assert.equal(s.usage.length, 0);
+      assert.deepEqual(store.held.get("unsent/59b420389289d9d980e1"), theirs);
     } finally {
       await s.close();
     }

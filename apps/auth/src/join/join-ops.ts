@@ -99,7 +99,7 @@ async function make(
       JoinD1.insertQuery({ codeHash, accountId, expiresAt }),
     ]);
     if (kept.length === 1) return { id, code: Join.shownCode(code), expiresAt };
-    JoinSql.refuse(context.sql, { accountId, id }, now);
+    JoinSql.refuse(context.sql, { accountId, id }, null, now);
   }
   throw new HttpError({
     status: 503,
@@ -179,7 +179,7 @@ async function refuse(
   await RunnerOps.requireRole(access, "owner");
   const { context } = access;
   const { accountId } = context.entity;
-  const row = JoinSql.refuse(context.sql, { accountId, id }, now);
+  const row = JoinSql.refuse(context.sql, { accountId, id }, "page", now);
   if (row === undefined) throw noJoin();
   if (row.answeredAt === null)
     await write(signin(context), [JoinD1.deleteQuery(row.codeHash)]);
@@ -278,7 +278,7 @@ async function said(
   const { context } = access;
   const row = await mine(context, id, params.secret, now);
   if (params.yes) JoinSql.allow(context.sql, row, now);
-  else JoinSql.refuse(context.sql, row, now);
+  else JoinSql.refuse(context.sql, row, "computer", now);
 }
 
 /**

@@ -27,7 +27,7 @@ const beginSession: Tool = {
   name: "begin_session",
   title: "Begin your session on this machine",
   description:
-    "For githost's plugin, on a person's own machine with no runner: your run for this Claude Code session, begun the first time and found again after (the same native_id is the same run). `transcripts` says whether its transcript may go up: `githost` once your person said so for this machine, else `unasked` or `machine`, and then it stays on the machine. With `githost`, `earlier` says whether what the conversation held before this may go too; otherwise it goes from here on.",
+    "For githost's plugin, on a person's own machine with no runner: your run for this Claude Code session, begun the first time and found again after (the same native_id is the same run). You work in one window at a time: beginning here moves you here from any other, and a conversation you moved from takes its own run back. `live` is the generation to name in take_delivery, so a window you've left hears it has moved. `transcripts` says whether its transcript may go up: `githost` once your person said so for this machine, else `unasked` or `machine`, and then it stays on the machine. With `githost`, `earlier` says whether what the conversation held before this may go too; otherwise it goes from here on.",
   inputSchema: object(
     {
       native_id: { type: "string", description: "Claude Code's session id." },
@@ -68,6 +68,8 @@ const beginSession: Tool = {
       transcripts: begun.transcripts,
       earlier: begun.earlier,
       again: begun.again,
+      live: begun.live,
+      login: ctx.principal.login,
       agent_id: ctx.principal.id,
       origin: ctx.links,
     });

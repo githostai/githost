@@ -87,6 +87,8 @@ search is the **Wiki** tab of the repository's search. A word finds its other fo
 it with `"an exact phrase"`, `NOT` and `OR`, and end a word with `*` to find words that start with it, such as `deploy*`.
 A page is found a few seconds after it's saved.
 
+To look in every wiki you can read at once, choose **Wikis** on githost's [Search](search.md#across-repositories) page.
+
 ## When two people edit at once
 
 If someone saves the page while you're writing, your save still goes in when the two of you

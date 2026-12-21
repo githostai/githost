@@ -2,6 +2,7 @@
 // (its row, its grant at version 0, its name in the directory, a first token that verifies), that a held construction is
 // finished by a retry, and how the owner's list pages.
 import { AGENT_IDS } from "@githost/directory/read";
+import mayStartMigration from "../../migrations/agents/0021-may-start.sql";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { env, runInDurableObject } from "cloudflare:test";
@@ -475,6 +476,7 @@ describe("a site administrator's restore of an agent from a backup", () => {
         creator: null,
         grant: null,
         token: false,
+        mayStart: true,
         ...body,
       }),
     });
@@ -518,6 +520,28 @@ describe("a site administrator's restore of an agent from a backup", () => {
       tree: { creatorId: ACCOUNTS.person, chain: [ACCOUNTS.person] },
       grant: EMPTY,
     });
+  });
+
+  it("makes it with its switch as the backup kept it, and refuses a body that doesn't say (#530)", async () => {
+    await makeWorld(AGENTS_FIXTURES.rebuild);
+    const switchOf = async (made: { body: unknown }) => {
+      const id = field(made.body, "agent", "accountId");
+      if (typeof id !== "number") throw new Error("no id");
+      return await runInDurableObject(
+        env.AccountDomain.getByName(Account.objectName({ accountId: id })),
+        (_instance, state) => AgentsSql.selectMayStart(state.storage.sql, id),
+      );
+    };
+    const off = await rebuild("person", { name: "quiet", mayStart: false });
+    expect(off.status).toBe(201);
+    expect(await switchOf(off)).toBe(false);
+    // With no grant at all, which no regrant reaches after.
+    expect(await switchOf(await rebuild("person", { name: "loud" }))).toBe(
+      true,
+    );
+    expect(
+      (await rebuild("person", { name: "unsaid", mayStart: undefined })).status,
+    ).toBe(422);
   });
 
   it("chains an agent made by another of the owner's agents through it", async () => {
@@ -725,6 +749,7 @@ describe("a site administrator sets a restored agent's grant once", () => {
       creator,
       grant: "pending",
       token: false,
+      mayStart: true,
     });
     const id = field(made.body, "agent", "accountId");
     if (typeof id !== "number") throw new Error("not made");
@@ -741,6 +766,70 @@ describe("a site administrator sets a restored agent's grant once", () => {
       makesRepos: false,
     },
     version: null,
+  });
+
+  it("tells its home the end the backup carried, with its first grant, from the instance's restore alone, and refuses one that isn't a time (#188)", async () => {
+    await makeWorld(AGENTS_FIXTURES.rebuild);
+    // The instance's restore, as api seals it (admin/instance-restore.ts).
+    const restoring = await serviceSeal("api", "admin", {
+      on: await principalSeal("admin", "restore"),
+    });
+    const firstGrant = async (
+      name: string,
+      endedAt?: unknown,
+      token = restoring,
+    ) => {
+      const made = await at(
+        ACCOUNTS.person,
+        "POST",
+        "/agents/restore",
+        {
+          name,
+          displayName: null,
+          creator: "mona",
+          grant: "pending",
+          token: false,
+          mayStart: true,
+          ...(endedAt === undefined ? {} : { endedAt }),
+        },
+        token,
+      );
+      const id = field(made.body, "agent", "accountId");
+      if (typeof id !== "number") return made.status;
+      // What its home was told: the delivery to the owner's Tenant (worker.ts's fake records it).
+      const sent = await sentTo(
+        env.TenantDomain,
+        "t" + String(ACCOUNTS.person),
+      );
+      return sent
+        .filter((x) => x.path === "/replication/deliver")
+        .flatMap((x): unknown[] => {
+          const events: unknown = field(x.body, "events");
+          return field(x.body, "stream", "id") === id && Array.isArray(events)
+            ? events
+            : [];
+        })
+        .find((e) => field(e, "type") === "account/grant");
+    };
+    expect(await firstGrant("ended", 1_500)).toMatchObject({
+      version: 0,
+      restoredEnd: 1_500,
+    });
+    expect(await firstGrant("never", null)).toMatchObject({
+      version: 0,
+      restoredEnd: null,
+    });
+    // A backup that can't say tells its home nothing: the empty grant is the end there.
+    expect(await firstGrant("unsaid")).not.toHaveProperty("restoredEnd");
+    expect(await firstGrant("garbled", "yesterday")).toBe(422);
+    // A site administrator's own seal sets no end: only the restore's does.
+    expect(
+      await firstGrant(
+        "admin-said",
+        1_500,
+        await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
+      ),
+    ).toBe(403);
   });
 
   it("sets it while it's the restore's empty grant, then refuses (409)", async () => {
@@ -864,5 +953,86 @@ describe("a site administrator sets a restored agent's grant once", () => {
       409,
       "grant-set",
     ]);
+  });
+});
+
+describe("agents/0021-may-start, over the grants that were there", () => {
+  // Each shape a stored grant had, and the switch it leaves: on where the grant named agents: write or
+  // nothing limited a person's agent; off for a grant without it, and an organization's agent with none.
+  // `agents` leaves the grant and a person's choice of one.
+  const READS = {
+    scopes: { contents: "read" },
+    repos: "all",
+    refs: null,
+    paths: null,
+    expiresAt: null,
+    makesRepos: false,
+  };
+  const LEADS = { ...READS, scopes: { contents: "read", agents: "write" } };
+  const cases: readonly (readonly [
+    string,
+    typeof READS | null,
+    readonly number[],
+    boolean,
+  ])[] = [
+    ["a grant with agents: write", LEADS, [ACCOUNTS.person], true],
+    ["a grant without it", READS, [ACCOUNTS.person], false],
+    ["a person's agent with no grant", null, [ACCOUNTS.person], true],
+    ["one made by another of the person's", null, [42, ACCOUNTS.person], true],
+    [
+      "an organization's agent with no grant",
+      null,
+      [ACCOUNTS.person, 7],
+      false,
+    ],
+    // No tree row: as isOrgAgent has it, an organization's.
+    ["one with no tree row and no grant", null, [], false],
+  ];
+
+  it("keeps what each could do, as its switch, and takes agents out of grants and choices", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    expect((await construct("agent")).status).toBe(201);
+    for (const [what, limits, chain, on] of cases) {
+      const after = await runInDurableObject(
+        env.AccountDomain.getByName(
+          Account.objectName({ accountId: ACCOUNTS.agent }),
+        ),
+        (_instance, state) => {
+          const sql = state.storage.sql;
+          // As it stood before the migration.
+          sql.exec("ALTER TABLE AgentGrant DROP COLUMN mayStart");
+          sql.exec(
+            "UPDATE AgentGrant SET limits = ?, chosen = ? WHERE accountId = ?",
+            limits === null ? null : JSON.stringify(limits),
+            JSON.stringify({ by: ACCOUNTS.person, at: 1, grant: LEADS }),
+            ACCOUNTS.agent,
+          );
+          sql.exec("DELETE FROM AgentTree WHERE accountId = ?", ACCOUNTS.agent);
+          if (chain.length > 0)
+            sql.exec(
+              "INSERT INTO AgentTree (accountId, creatorId, chain) VALUES (?, ?, ?)",
+              ACCOUNTS.agent,
+              chain[0],
+              JSON.stringify(chain),
+            );
+          sql.exec(mayStartMigration);
+          return {
+            on: AgentsSql.selectMayStart(sql, ACCOUNTS.agent),
+            row: sql
+              .exec<{ limits: string | null; chosen: string }>(
+                "SELECT limits, chosen FROM AgentGrant WHERE accountId = ?",
+                ACCOUNTS.agent,
+              )
+              .one(),
+          };
+        },
+      );
+      expect(after.on, what).toBe(on);
+      expect(after.row.limits?.includes("agents") ?? false, what).toBe(false);
+      expect(after.row.chosen.includes("agents"), what).toBe(false);
+      expect(JSON.parse(after.row.chosen), what).toMatchObject({
+        grant: { scopes: { contents: "read" } },
+      });
+    }
   });
 });

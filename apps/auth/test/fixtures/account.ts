@@ -141,6 +141,7 @@ const ACCOUNT_FIXTURES = {
       type: "Bot",
       name: "scout",
       ownerId: ACCOUNTS.person,
+      mayStart: true,
       grant: null,
       creatorId: ACCOUNTS.person,
       chain: [ACCOUNTS.person],
