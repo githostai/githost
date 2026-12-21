@@ -1,0 +1,216 @@
+---
+// One webhook (githost#722): where it sends and what, then its recent deliveries, newest first, as GitHub's
+// Recent Deliveries. `?delivery=` opens one in place with the request githost sent and what came back,
+// so the list keeps its place; `?cursor=` pages back. The Repo keeps 30 days of deliveries.
+import { HttpError } from "@githost/lib/http-error";
+import Confirm from "../../../../../components/Confirm.astro";
+import BackLink from "../../../../../components/BackLink.astro";
+import Button from "../../../../../components/Button.astro";
+import Flash from "../../../../../components/Flash.astro";
+import Icon from "../../../../../components/Icon.astro";
+import PageHeader from "../../../../../components/PageHeader.astro";
+import Pagination from "../../../../../components/Pagination.astro";
+import Time from "../../../../../components/Time.astro";
+import DeliveryBody from "../../../../../components/hooks/DeliveryBody.astro";
+import HooksFrame from "../../../../../components/hooks/HooksFrame.astro";
+import { viewerCan } from "../../../../../lib/can";
+import { repoParam, repoSettingsPath } from "../../../../../lib/format";
+import { withParam } from "../../../../../lib/paging";
+import { repoPage } from "../../../../../lib/repo/page";
+import {
+  deliveryParam,
+  eventOf,
+  eventsText,
+  hookTarget,
+  outcomeOf,
+} from "../../../../../lib/repo/webhooks-words";
+import { hookPage, pingOne, redeliverOne, removeHook } from "../../../../../lib/repo/webhooks";
+
+const { services } = Astro.locals;
+const found = await repoPage(Astro, repoParam(Astro.params));
+if (found instanceof Response) return found;
+const name = found.detail.name;
+const list = repoSettingsPath(name, "hooks");
+const webhookId = deliveryParam(Astro.params.id ?? null);
+if (webhookId === undefined) return Astro.redirect(`${list}?did=gone`, 303);
+const here = `${list}/${String(webhookId)}`;
+// Ping, Redeliver and Delete post here. The Repo refuses a redelivery whose body it no longer has, and more than a
+// few pings and redeliveries an hour; each is said on the page, never as an error page.
+if (Astro.request.method === "POST" && viewerCan(found.detail, "hooks:admin")) {
+  const form = await Astro.request.formData();
+  const act = form.get("action");
+  const back = (did: string) => Astro.redirect(`${here}?${new URLSearchParams({ did })}`, 303);
+  try {
+    if (act === "delete") {
+      await removeHook(services, found, webhookId);
+      return Astro.redirect(`${list}?did=deleted`, 303);
+    }
+    if (act === "ping") {
+      await pingOne(services, found, webhookId);
+      return back("pinged");
+    }
+    const again = deliveryParam(typeof form.get("delivery") === "string" ? String(form.get("delivery")) : null);
+    if (act !== "redeliver" || again === undefined) return back("unknown");
+    await redeliverOne(services, found, webhookId, again);
+    return back("redelivered");
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    if (e.status === 404) return act === "redeliver" ? back("delivery-gone") : Astro.redirect(`${list}?did=gone`, 303);
+    if (e.status === 422) return back("not-redeliverable");
+    if (e.status === 429) return back("too-many");
+    throw e;
+  }
+}
+const did = Astro.url.searchParams.get("did");
+const confirming = Astro.url.searchParams.get("confirm") === "delete";
+const cursorParam = Astro.url.searchParams.get("cursor");
+const cursor = cursorParam === null || cursorParam === "" ? undefined : cursorParam;
+const open = deliveryParam(Astro.url.searchParams.get("delivery"));
+const read = !viewerCan(found.detail, "hooks:admin")
+  ? null
+  : await hookPage(services, found, webhookId, { cursor, open }).catch((e: unknown) => {
+      // The hook went between the reads: the list says it's gone.
+      if (e instanceof HttpError && e.status === 404) return undefined;
+      throw e;
+    });
+// A hook that's gone, or one the Repo won't show this sign-in: back to the list, which says which.
+if (read === undefined) return Astro.redirect(`${list}?did=gone`, 303);
+const shut = read === null;
+if (shut) Astro.response.status = 403;
+const hook = read?.hook;
+const target = hook === undefined ? "" : hookTarget(hook.config.url);
+const opened = read?.opened;
+// Paging starts from the list as it is, with no delivery open: a cursor's page needn't hold it.
+const listUrl = new URL(Astro.url);
+listUrl.searchParams.delete("delivery");
+const closeOf = (d: number) => withParam(Astro.url, "delivery", null, `delivery-${String(d)}`);
+const openOf = (d: number) => withParam(Astro.url, "delivery", d, `delivery-${String(d)}`);
+---
+<HooksFrame title={`Webhook · ${target}`} found={found} shut={shut}>
+  {read !== null && hook !== undefined && (
+    <>
+      <BackLink href={list} to="Webhooks" />
+      <PageHeader title={target} description={hook.active ? "githost sends this address the events below." : "Off: githost sends this address nothing until it's turned on again."}>
+        <Button slot="actions" href={`${here}/edit`}>Change</Button>
+        <Button slot="actions" href={`${here}?confirm=delete`} variant="outline-danger">Delete</Button>
+      </PageHeader>
+      <div class="stack-lg">
+        {confirming && (
+          <Confirm level={2} title={`Delete the webhook to ${target}?`} action={here} value="delete" confirm="Delete webhook" cancel={here}>
+            githost stops sending {name}'s events there at once, and its deliveries are gone with it. The address itself isn't told.
+          </Confirm>
+        )}
+        {did === "added" && <Flash variant="success" title="Added." focus>{hook.active ? "githost has sent it a ping: it's at the top of the list once the address answers." : "It's off: githost sends it nothing until it's turned on."}</Flash>}
+        {did === "changed" && <Flash variant="success" title="Saved." focus>From the next event on, githost sends as it says below.</Flash>}
+        {did === "pinged" && <Flash variant="success" title="Pinged." focus>It's at the top of the list once the address answers.</Flash>}
+        {did === "redelivered" && <Flash variant="success" title="Sent again." focus>It's at the top of the list once the address answers, marked as a redelivery.</Flash>}
+        {did === "delivery-gone" && <Flash title="That delivery isn't kept any more." focus>Deliveries are kept for 30 days.</Flash>}
+        {did === "not-redeliverable" && <Flash title="That one can't be sent again." focus>githost kept only the start of its body, and the event it came from is gone.</Flash>}
+        {did === "too-many" && <Flash title="Not sent: this hook has had its pings and redeliveries for the hour." focus>Each hook takes a few an hour, so that a test can't flood its address. Try again within the hour.</Flash>}
+        <section class="set-sec" aria-labelledby="hook-h">
+          <h2 id="hook-h" class="sr-only">What it sends</h2>
+          <dl class="facts set-body">
+            <dt>Payload URL</dt><dd class="hook-url">{hook.config.url}</dd>
+            <dt>Events</dt><dd>{eventsText(hook.events)}</dd>
+            <dt>Content type</dt><dd>{hook.config.contentType === "json" ? "application/json" : "application/x-www-form-urlencoded"}</dd>
+            <dt>Secret</dt><dd>{hook.config.hasSecret ? "Set: each delivery is signed with it" : <span class="muted">None: deliveries aren't signed</span>}</dd>
+            <dt>SSL verification</dt><dd>{hook.config.insecureSsl ? <span class="hook-off">Off</span> : "On"}</dd>
+            <dt>Added</dt><dd><Time at={hook.createdAt} /></dd>
+          </dl>
+        </section>
+        <section class="set-sec" aria-labelledby="deliveries-h">
+          <div class="hook-d-top">
+            <div>
+              <h2 id="deliveries-h">Recent deliveries</h2>
+              <p class="set-sub">Each is kept for 30 days. Open one to see what was sent and what came back.</p>
+            </div>
+            {hook.active && (
+              <form method="post" action={here}>
+                <Button type="submit" size="sm" name="action" value="ping">Ping</Button>
+              </form>
+            )}
+          </div>
+          <Pagination label="Delivery pages" newest={cursor !== undefined ? withParam(listUrl, "cursor", null) : undefined} older={read.older === undefined ? undefined : withParam(listUrl, "cursor", read.older)}>
+            <div class="set-sheet">
+              {read.deliveries.length === 0 ? <p class="set-empty">{cursor === undefined ? "Nothing sent in the last 30 days." : "No older deliveries."}</p> : (
+                <ul class="set-rows">
+                  {read.deliveries.map((d) => {
+                    const o = outcomeOf(d);
+                    const isOpen = opened !== undefined && opened.deliveryId === d.deliveryId;
+                    return (
+                      <li class="set-row hook-delivery" id={`delivery-${String(d.deliveryId)}`}>
+                        <div class="set-row-main hook-d-main">
+                          <p class="hook-d-head">
+                            <span class="hook-mark">
+                              <Icon name={o.ok ? "check" : "alert"} class={o.ok ? "hook-ok" : "hook-bad"} label={o.ok ? "Delivered" : "Failed"} />
+                              <a class="hook-d-event" href={isOpen ? closeOf(d.deliveryId) : openOf(d.deliveryId)}>{eventOf(d)}</a>
+                            </span>
+                            {d.redelivery && <span class="hook-d-tag">redelivery</span>}
+                            {d.attempt > 1 && <span class="hook-d-tag">try {d.attempt}</span>}
+                          </p>
+                          <p class="hook-meta">
+                            {o.answered ? <span class="mono">{o.code}</span> : o.code}{o.why !== undefined && `: ${o.why}`}
+                            {" · "}<Time at={d.deliveredAt} />
+                            {" · "}{String(d.durationMs)} ms
+                            {" · "}<span class="mono hook-guid">{d.guid}</span>
+                          </p>
+                          {isOpen && opened !== undefined && (
+                            <div class="hook-d-open stack">
+                              <section aria-label="Request">
+                                <h3 class="hook-d-h">Request</h3>
+                                <dl class="hook-headers">{Object.entries(opened.request.headers).map(([k, v]) => <><dt>{k}</dt><dd>{v}</dd></>)}</dl>
+                                <DeliveryBody half={opened.request} label="Request body" />
+                              </section>
+                              <section aria-label="Response">
+                                <h3 class="hook-d-h">Response {o.answered ? <span class="mono">{o.code}</span> : <span class="hook-d-none">{o.code}</span>}</h3>
+                                {Object.keys(opened.response.headers).length > 0 && <dl class="hook-headers">{Object.entries(opened.response.headers).map(([k, v]) => <><dt>{k}</dt><dd>{v}</dd></>)}</dl>}
+                                <DeliveryBody half={opened.response} label="Response body" />
+                              </section>
+                              <div class="hook-d-acts">
+                                {opened.redeliverable ? (
+                                  <form method="post" action={here}>
+                                    <input type="hidden" name="delivery" value={String(d.deliveryId)} />
+                                    <Button type="submit" size="sm" name="action" value="redeliver">Redeliver</Button>
+                                  </form>
+                                ) : <p class="hook-meta">It can't be sent again: githost kept only the start of its body, and its event is gone.</p>}
+                                <a class="hook-meta" href={closeOf(d.deliveryId)}>Close</a>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </Pagination>
+        </section>
+      </div>
+    </>
+  )}
+</HooksFrame>
+<style>
+  .hook-url { font-family: var(--font-mono); overflow-wrap: anywhere; }
+  .hook-d-main { gap: var(--space-pair); min-width: 0; }
+  .hook-d-head { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-parts); }
+  .hook-d-event { font-family: var(--font-mono); font-weight: var(--fw-medium); color: var(--fg-default); overflow-wrap: anywhere; }
+  .hook-d-tag { font-size: var(--text-sm); color: var(--fg-muted); border: 1px solid var(--border-default); border-radius: var(--radius-full); padding: 0 var(--space-parts); }
+  .hook-guid { overflow-wrap: anywhere; }
+  .hook-d-top > div { display: flex; flex-direction: column; gap: var(--space-pair); }
+  .hook-d-top h2 { margin: 0; }
+  .hook-d-none { font-weight: var(--fw-normal); color: var(--fg-muted); }
+  .hook-d-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-parts); }
+  .hook-d-top form { margin: 0; }
+  .hook-d-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-parts); }
+  .hook-d-acts form { margin: 0; }
+  .hook-d-open { margin-block-start: var(--space-parts); padding-block-start: var(--space-parts); border-block-start: 1px solid var(--border-muted); min-width: 0; }
+  .hook-d-h { margin: 0 0 var(--space-pair); font-size: var(--text-body); font-weight: var(--fw-semibold); }
+  .hook-headers { display: grid; grid-template-columns: fit-content(18rem) 1fr; gap: var(--space-inline) var(--space-parts); margin: 0 0 var(--space-parts); font-family: var(--font-mono); font-size: var(--text-sm); }
+  .hook-headers dt { color: var(--fg-muted); overflow-wrap: anywhere; }
+  .hook-headers dd { margin: 0; overflow-wrap: anywhere; }
+  @media (max-width: 543px) {
+    .hook-headers { grid-template-columns: 1fr; }
+    .hook-headers dd { margin-block-end: var(--space-pair); }
+  }
+</style>

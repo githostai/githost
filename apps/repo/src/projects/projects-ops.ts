@@ -1928,6 +1928,7 @@ async function addItem(
   // Added by another call meanwhile: that one's the item (its Repo learns its id at the next facts).
   const raced = ProjectsSql.itemOfContent(ctx.sql, add.repoId, add.number);
   if (raced !== undefined) return withItem(ctx, raced, reads);
+  if (deletedThere(ctx, add.repoId, add.number)) return notFound();
   ProjectsSql.insertItem(
     ctx.sql,
     itemId,
@@ -2035,6 +2036,7 @@ async function addItems(
       already.add(j.issue.number);
       continue;
     }
+    if (deletedThere(ctx, add.repoId, j.issue.number)) continue;
     ProjectsSql.insertItem(
       ctx.sql,
       j.itemId,
@@ -2084,13 +2086,26 @@ async function contentChanged(
     );
     return id === undefined ? undefined : ProjectsSql.selectItem(ctx.sql, id);
   };
-  const before = find() ?? notFound();
-  if (before.content.type === "DraftIssue") return notFound();
+  const { repoId } = told;
+  const { number } = told.issue;
+  const before = find();
+  const aside = ProjectsSql.selectDeleted(ctx.sql, repoId, number);
+  // Read before the issue was deleted, and here after: the Repo has told the delete since.
+  if (aside?.item !== undefined && told.readAt <= aside.deletedAt)
+    return { itemId: aside.item.item.item_id, status: null };
+  // Restored, and it was no item here (deleted as it was being added): it can be added again.
+  if (aside !== undefined && aside.item === undefined) {
+    if (told.readAt <= aside.deletedAt) return notFound();
+    ProjectsSql.dropDeleted(ctx.sql, repoId, number, aside.deletedAt);
+  }
   const facts = await factsOf(
     ctx,
     {
-      repoId: told.repoId,
-      owner: Projects.contentFacts(before.content)?.owner ?? notFound(),
+      repoId,
+      owner:
+        (before === undefined
+          ? keptOwner(aside)
+          : Projects.contentFacts(before.content)?.owner) ?? notFound(),
       repo: told.repo,
       number: told.issue.number,
     },
@@ -2098,6 +2113,21 @@ async function contentChanged(
     told.extras,
     told.ownerId,
   );
+  // Restored in its repository: its item goes back as it was, then takes what changed meanwhile.
+  const kept = ProjectsSql.selectDeleted(ctx.sql, repoId, number);
+  if (kept?.item !== undefined) {
+    const { item } = kept;
+    // Deleted during that wait: kept for the restore, as above.
+    if (told.readAt <= kept.deletedAt)
+      return { itemId: item.item.item_id, status: null };
+    if (find() === undefined)
+      ctx.storage.transactionSync(() => {
+        ProjectsSql.takeBack(ctx.sql, item);
+      });
+    // What was kept goes once it's counted, so a count that fails is made when it's told again.
+    await recount(ctx);
+    ProjectsSql.dropDeleted(ctx.sql, repoId, number, kept.deletedAt);
+  }
   // As it is after the read: deleted meanwhile, it's gone.
   const now = find() ?? notFound();
   const was = Projects.contentFacts(now.content) ?? notFound();
@@ -2140,6 +2170,43 @@ async function contentChanged(
   }
   return { itemId: now.itemId, status: statusOf(ctx, now.itemId) };
 }
+
+/** The owner's login a deleted issue's kept item names. */
+function keptOwner(
+  aside: ProjectsSql.DeletedItem | undefined,
+): string | undefined {
+  // Written only by insertItem and setFacts, from checked values.
+  return aside?.item === undefined
+    ? undefined
+    : (JSON.parse(aside.item.item.facts) as Projects.ContentFacts).owner;
+}
+
+/**
+ * The item's issue was deleted in its repository (PUT /items/deleted): the item leaves the Project,
+ * its views, counts and charts, and is kept until the issue is restored (contentChanged) or gone for
+ * good. An add under way finds what's kept here and adds nothing. The directory's counts: 1 subrequest.
+ */
+async function contentDeleted(
+  ctx: ProjectContext,
+  told: Projects.DeletedTold,
+): Promise<void> {
+  projectOf(ctx);
+  const { repoId, number, deletedAt } = told;
+  ctx.storage.transactionSync(() => {
+    ProjectsSql.setAside(ctx.sql, repoId, number, deletedAt);
+    if (told.purged)
+      ProjectsSql.dropDeleted(ctx.sql, repoId, number, deletedAt);
+  });
+  // Each time it's told, so one that failed here is counted when it's told again.
+  await recount(ctx);
+}
+
+/** Whether the issue is deleted in its repository, as far as this Project was told. */
+const deletedThere = (
+  ctx: ProjectContext,
+  repoId: number,
+  number: number,
+): boolean => ProjectsSql.selectDeleted(ctx.sql, repoId, number) !== undefined;
 
 /**
  * Each workflow as the Project runs it now: GitHub's nine, as someone changed them or as GitHub has
@@ -2549,6 +2616,7 @@ async function offered(
   const had = ProjectsSql.itemOfContent(ctx.sql, told.repoId, number);
   if (had !== undefined) return answer(had);
   if (project.closedAt !== null) return none;
+  if (deletedThere(ctx, told.repoId, number)) return none;
   const rows = (): Projects.AutoAddVal[] =>
     ProjectsSql.selectAutoAdds(ctx.sql).filter(
       (a) => a.enabled && a.repoId === told.repoId,
@@ -2588,6 +2656,7 @@ async function offered(
   // As it is after the read: added by another call, or the workflows changed, meanwhile.
   const raced = ProjectsSql.itemOfContent(ctx.sql, told.repoId, number);
   if (raced !== undefined) return answer(raced);
+  if (deletedThere(ctx, told.repoId, number)) return none;
   const content: Projects.ItemContent = {
     type: told.issue.isPull ? "PullRequest" : "Issue",
     facts,
@@ -2820,7 +2889,11 @@ async function convertDraft(
     extras,
   );
   // Deleted meanwhile: the issue stays in its repository, as any issue removed from a Project does.
-  if (ProjectsSql.selectItem(ctx.sql, itemId) === undefined) return notFound();
+  if (
+    ProjectsSql.selectItem(ctx.sql, itemId) === undefined ||
+    deletedThere(ctx, to.repoId, issue.number)
+  )
+    return notFound();
   ProjectsSql.convertItem(ctx.sql, itemId, facts, ctx.now);
   ProjectsSql.touchProject(ctx.sql, ctx.now);
   return withItem(ctx, itemId, new Set([to.repoId]));
@@ -5137,6 +5210,7 @@ export {
   addItems,
   archive,
   contentChanged,
+  contentDeleted,
   create,
   createField,
   deleteField,

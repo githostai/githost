@@ -5708,8 +5708,11 @@ void describe("server rendering", () => {
     });
     assert.equal(renewed.status, 200);
     const renewedText = await renewed.text();
-    assert.match(renewedText, /Token “renewed at” renewed\./);
+    // Named by how the end was asked for: a length, which auth cuts to its giver's end.
+    assert.match(renewedText, /Token “renewed in” renewed\./);
     assert.match(renewedText, /ghp_renewedonce/);
+    // 30 days asked, five given: it says so.
+    assert.match(renewedText, /It ends sooner than you chose, on /);
     // A token that manages an organization's agents, with no end, is read back whole before it's made.
     assert.match(form, /value="never"[^>]*>No expiration</);
     assert.match(
@@ -5772,7 +5775,10 @@ void describe("server rendering", () => {
     const asks = await (
       await get("/settings/tokens?confirm=revoke&id=t3")
     ).text();
-    assert.match(asks, /It made 1 agent that(?:'|&#39;)s still working/);
+    assert.match(
+      asks,
+      /It made, or gave access to, 1 agent that(?:'|&#39;)s still working/,
+    );
     assert.match(asks, /name="agents" value="keep" checked/);
     assert.match(
       asks,
@@ -6287,6 +6293,26 @@ void describe("server rendering", () => {
     assert.match(
       clashedPage,
       /name="description_was" value="Where the acceptance tests live\."/,
+    );
+    // The same for what an agent is for: whoever is above it may change it, and so may the agent.
+    const bio = await post("/agents/ada/ledger-bot", {
+      action: "bio",
+      bio: "Counts the pennies.",
+      bio_was: "What it was before.",
+    });
+    const bioPage = await bio.text();
+    assert.equal(bio.status, 409);
+    assert.match(bioPage, /id="conflict-bio"[^>]*value="Counts the pennies\."/);
+    assert.match(bioPage, /name="bio_was" value="Keeps the books balanced\."/);
+    assert.equal(
+      (
+        await post("/agents/ada/ledger-bot", {
+          action: "bio",
+          bio: "Counts the pennies.",
+          bio_was: "Keeps the books balanced.",
+        })
+      ).status,
+      303,
     );
     // auth's period end is Stripe's, in seconds.
     // In the reader's zone (America/Chicago here, Miniflare's guess): Jan 1, 2027 00:00 UTC is the

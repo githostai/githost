@@ -3,7 +3,7 @@
 // The runner's wire, its queue and the computer's page all read them through here.
 
 /**
- * The oldest Claude Code githost-runner starts agents on: githostd's `OLDEST` in walls.rs, which a Rust
+ * The oldest Claude Code githost-runner starts agents on: githostd's `OLDEST` in claude_code.rs, which a Rust
  * test keeps equal to this. Older, and agents may stop starting there.
  */
 const CLAUDE_CODE_OLDEST = "2.1.348";
