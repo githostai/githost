@@ -244,6 +244,10 @@ describe("adding a computer with a code", () => {
     expect(await collect("person", atComputer.join)).toMatchObject({
       body: { state: "refused" },
     });
+    // The page says who said no: here, the person at the computer.
+    expect(await look("person", atComputer.join)).toMatchObject({
+      body: { state: "refused", refusedBy: "computer" },
+    });
 
     const { join } = await bothSaidYes().then(async () => {
       const again = await make();
@@ -263,6 +267,9 @@ describe("adding a computer with a code", () => {
     ).toBe(204);
     expect(await collect("person", join)).toMatchObject({
       body: { state: "refused" },
+    });
+    expect(await look("person", join)).toMatchObject({
+      body: { state: "refused", refusedBy: "page" },
     });
   });
 

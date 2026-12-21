@@ -20,6 +20,7 @@ const MAX_VIEWS: typeof Projects.MAX_VIEWS = 50;
 const MAX_PASTE: typeof Projects.MAX_PASTE = 50;
 const MAX_PASTE_REPOS: typeof Projects.MAX_PASTE_REPOS = 5;
 const MAX_COLLABORATORS: typeof Projects.MAX_COLLABORATORS = 100;
+const MAX_TEAM_COLLABORATORS: typeof Projects.MAX_TEAM_COLLABORATORS = 100;
 const MAX_OPTIONS: typeof Projects.MAX_OPTIONS = 50;
 const MAX_ITERATIONS_SAVED: typeof Projects.MAX_ITERATIONS_SAVED = 100;
 const MAX_COPIED_DRAFTS: typeof Projects.MAX_COPIED_DRAFTS = 100;
@@ -863,7 +864,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: [ADMIN],
     subrequests: 1,
     summary:
-      "?after=: a page of a table at the snapshot's moment {columns, rows, next}; `people` and `repositories` name the accounts and repositories its rows hold, from the directory (1).",
+      "?after=: a page of a table at the snapshot's moment {columns, rows, next}; `people` and `repositories` name the accounts and repositories its rows hold, from the directory (1), and `teams` its organization's teams, from its owner's Tenant (1).",
     rows: { read: 2 * PAGE_ROWS + 10, written: 2 },
   },
   {
@@ -895,9 +896,14 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: [RESTORE],
     subrequests: 3,
     summary:
-      "{columns, rows}: a page staged, its ids made this instance's → {staged}. The directory, for a page of `people` (3) or of `repositories` (1).",
+      "{columns, rows}: a page staged, its ids made this instance's → {staged}. The directory, for a page of `people` (3) or of `repositories` (1); the owner's Tenant, for a page of `teams` (1).",
     rows: {
-      read: PROJECT_PEOPLE + PROJECT_REPOS + 2 * PAGE_ROWS + 20,
+      read:
+        PROJECT_PEOPLE +
+        PROJECT_REPOS +
+        MAX_TEAM_COLLABORATORS +
+        2 * PAGE_ROWS +
+        20,
       written: 2 * PAGE_ROWS + 10,
     },
   },
@@ -906,11 +912,16 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/restore/:restore/commit",
     accepts: [RESTORE],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "The staged rows made the Project, private → {rows, repositories}. The directory's row (1), counts (1) and status (1).",
+      "The staged rows made the Project, private → {rows, repositories}. The directory's row (1), counts (1), status (1) and teams (1).",
     rows: {
-      read: 2 * PROJECT_ROWS + PROJECT_PEOPLE + PROJECT_REPOS + 100,
+      read:
+        2 * PROJECT_ROWS +
+        PROJECT_PEOPLE +
+        PROJECT_REPOS +
+        2 * MAX_TEAM_COLLABORATORS +
+        100,
       written:
         PROJECT_ROWS * (PER_ROW + 1) +
         PROJECT_PEOPLE +

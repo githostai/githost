@@ -4,7 +4,13 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { hasTable } from "@githost/lib/migrate";
 
-const STAGING = ["_r_project", "_r_people", "_r_repos", "_r_rows"] as const;
+const STAGING = [
+  "_r_project",
+  "_r_people",
+  "_r_repos",
+  "_r_teams",
+  "_r_rows",
+] as const;
 
 function dropStaging(sql: SqlStorage): void {
   for (const t of STAGING) sql.exec(`DROP TABLE IF EXISTS ${t}`);
@@ -27,6 +33,10 @@ function createStaging(
   );
   sql.exec(
     "CREATE TABLE _r_repos (source INTEGER PRIMARY KEY, target INTEGER NOT NULL, linked INTEGER NOT NULL)",
+  );
+  // An organization's team by its id in the export and here, found by its slug.
+  sql.exec(
+    "CREATE TABLE _r_teams (source INTEGER PRIMARY KEY, target INTEGER NOT NULL)",
   );
   sql.exec(
     "CREATE TABLE _r_rows (seq INTEGER PRIMARY KEY, tbl TEXT NOT NULL, cols TEXT NOT NULL, row TEXT NOT NULL)",
@@ -137,6 +147,25 @@ const selectRepos = (sql: SqlStorage): StagedRepo[] =>
     .toArray()
     .map((r) => ({ ...r, linked: r.linked === 1 }));
 
+/** A team staged: its id in the export, and here. */
+function putTeam(sql: SqlStorage, source: number, target: number): void {
+  sql.exec(
+    "INSERT OR REPLACE INTO _r_teams (source, target) VALUES (?, ?)",
+    source,
+    target,
+  );
+}
+
+/** Every team staged: at most the Project's MAX_TEAM_COLLABORATORS. */
+const selectTeams = (
+  sql: SqlStorage,
+): { readonly source: number; readonly target: number }[] =>
+  sql
+    .exec<{ source: number; target: number }>(
+      "SELECT source, target FROM _r_teams",
+    )
+    .toArray();
+
 /** Whether the Project was linked to the repository `target` here; undefined when it isn't staged. */
 function selectLinked(sql: SqlStorage, target: number): boolean | undefined {
   const [row] = sql
@@ -191,10 +220,12 @@ export {
   dropStaging,
   putPerson,
   putRepo,
+  putTeam,
   selectItemsOf,
   selectLinked,
   selectPeople,
   selectRepos,
   selectRestore,
+  selectTeams,
   staging,
 };

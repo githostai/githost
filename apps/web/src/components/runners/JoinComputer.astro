@@ -51,6 +51,9 @@ const words = c?.words?.join(" ") ?? "";
 const pressedNo = said !== null && said.startsWith("Not added. ");
 const refused = state === "refused" || pressedNo;
 const gone = view === null && !pressedNo;
+// Who said no: Not this computer here, or the person at the computer, answering githost-runner's question.
+const byPage = pressedNo || view?.refusedBy === "page";
+const byComputer = !pressedNo && view?.refusedBy === "computer";
 // What the page shows: a refusal just pressed reads as refused, whatever the join says now.
 const st = refused ? "refused" : state;
 /** Where the join is: the command run on the computer, its yes there, the yes here. */
@@ -58,7 +61,11 @@ const step = st === "open" ? 1 : st === "asking" ? 2 : st === "ready" ? 3 : st =
 const head: { icon: IconName; tone: string; title: string } = gone
   ? { icon: "clock", tone: "muted", title: "This code no longer works" }
   : refused
-    ? { icon: "x-circle", tone: "muted", title: c !== null ? `${name} wasn't added` : "The computer wasn't added" }
+    ? {
+        icon: "x-circle",
+        tone: "muted",
+        title: byPage ? `You didn't add ${name}` : byComputer ? `${name} said no` : c !== null ? `${name} wasn't added` : "The computer wasn't added",
+      }
     : st === "open"
       ? { icon: "clock", tone: "attention", title: "Waiting for the computer" }
       : st === "asking"
@@ -90,15 +97,15 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
           {gone ? (
             <p class="jc-d">A code works once, for 15 minutes, and only for the account that made it. This one has run out, has been used, or was made by someone else.</p>
           ) : refused ? (
-            <p class="jc-d">Nothing on {name} changed, and this code can't be used again. githost-runner there says the same. To add a computer, make a new code.</p>
+            <p class="jc-d">{byComputer ? `The person at ${name} answered no to githost-runner. ` : ""}Nothing on {name} changed, and this code can't be used again.{byPage ? ` githost-runner there says the same.` : ""} To add a computer, make a new code.</p>
           ) : st === "open" ? (
             <p class="jc-d">On the computer you're adding, run the command that came with this code. This page moves on by itself when the computer answers. A code is shown only once, when it's made, so if the command is lost, make a new code.</p>
           ) : st === "asking" ? (
-            <p class="jc-d">{name} has the code. githost-runner there is asking whether {theirs} agents may work on it: answer yes there, and this page moves on.</p>
+            <p class="jc-d">{name} has the code. githost-runner there is asking whether {theirs} agents may work on it. It shows these three words with its question: answer yes there, and this page moves on.</p>
           ) : st === "ready" ? (
             <p class="jc-d">A computer that says it's {name} wants to run {theirs} agents. Any computer can call itself that, so check the words below before you add it.</p>
           ) : (
-            <p class="jc-d">While githost-runner is running on {name}, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work there as {yours ? "you" : "its person"}. When it stops, they stop.</p>
+            <p class="jc-d">While githost-runner is running on {name}, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work there, in Claude Code, as the person signed in to {name}. When it stops, they stop. Claude Code has to be signed in on {name} for them to start.</p>
           )}
         </div>
       </div>
@@ -127,7 +134,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
 
       {st === "ready" && (
         <>
-          <p class="jc-what">While githost-runner is running on {name}, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work there, with the Claude Code signed in there. When it stops, they stop. Their commands run as the person signed in to {name}, so they can use the network and read what that person can, such as files and keys. You can take {name} off at any time.</p>
+          <p class="jc-what">While githost-runner is running on {name}, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work there, in Claude Code. When it stops, they stop. Their commands run as the person signed in to {name}, so they can use the network and read what that person can, such as files and keys. What they do and read there is kept on githost, in their conversations. Joining marks the agents' folders as trusted in Claude Code's settings on {name}; <code>githost-runner leave</code> undoes it. You can take {name} off at any time.</p>
           <p class="jc-warn">Add it only if it's the computer you're at, and githost-runner there shows the same words.</p>
           <div class="field">
             <label for="jc-others">Who else can start agents on it</label>
