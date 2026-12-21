@@ -171,7 +171,7 @@ const waiting = page.waiting.count;
                 {q.rows.map((c) => (
                   <li class="tt-q-row" id={c.name}>
                     <div class="tt-q-main">
-                      <p class="tt-title"><a href={ownCodespacePath(c.name)} class="tt-name">{c.displayName}</a> <StateLabel kind="codespace" state={c.standing} size="sm" /></p>
+                      <p class="tt-title"><a href={ownCodespacePath(c.name)} class="tt-name">{c.displayName}</a>{c.state === "ShuttingDown" && <StateLabel kind="codespace" state={c.standing} size="sm" />}</p>
                       <CodespaceFactsLine c={c} why={false} />
                     </div>
                     {c.state !== "ShuttingDown" && (

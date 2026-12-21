@@ -7,9 +7,15 @@
 //
 //   node tests/ui/terminals-walk.ts [<folder for the pictures>]
 //
+// With GITHOST_AGENT_CONTAINERS=1, GITHOST_AGENT_GITHOSTD (node scripts/agent-githostd.ts) and GITHOST_AGENT_IMAGE,
+// each codespace comes up under Docker and the walk goes on: every terminal shows Claude's sign-in, the link
+// opens with one press where it sits (window.open is caught, so nothing leaves this machine), and a made-up
+// code pasted back reaches the terminal. Enter is never pressed, so no code is sent anywhere. The containers
+// it made, and only those (Docker is shared), are removed at the end. COUNT=<n> makes fewer than ten.
+//
 // KEEP=1 keeps the serve up after the walk, until stopped, and writes its address and mara's session to
 // <folder>/serve.json, for looking at the page in another browser. That file signs in as mara: keep it local.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -24,7 +30,18 @@ const ROOT = join(import.meta.dirname, "../..");
 const OUT = process.argv[2] ?? "";
 if (OUT !== "") mkdirSync(OUT, { recursive: true });
 const KEEP = process.env.KEEP === "1";
-const TEN = 10;
+const TEN = Number(process.env.COUNT ?? "10");
+const CONTAINERS = process.env.GITHOST_AGENT_CONTAINERS === "1";
+const docker = (...args: string[]): string =>
+  execFileSync("docker", args, { encoding: "utf8", stdio: "pipe" }).trim();
+/** The agent containers running now: those there before the walk aren't its own. */
+const containers = (): string[] =>
+  CONTAINERS
+    ? docker("ps", "-aq", "--filter", "name=githost-ac-")
+        .split("\n")
+        .filter((id) => id !== "")
+    : [];
+const before = new Set(containers());
 const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
 const idp = await claimIdp(BASE, ["mara"]);
 const code = randomBytes(24).toString("base64url");
@@ -111,6 +128,28 @@ const callsOf = (route: string): number | undefined =>
   timings.findLast((t) => t.route === route)?.calls.length;
 
 const TERMINALS = "/codespaces/terminals";
+/**
+ * How many terminals show a sign-in link. A terminal out of view isn't painted, so each is brought into view
+ * before it's read, as a person scrolling to it would; then the page goes back to its top.
+ */
+async function linksShown(p: Page): Promise<number> {
+  let n = 0;
+  for (const tile of await p.locator(".tt-tile").all()) {
+    await tile.scrollIntoViewIfNeeded();
+    await p.waitForTimeout(200);
+    if (
+      /https:\/\/\S/.test(
+        await tile
+          .locator(".xterm-rows")
+          .innerText()
+          .catch(() => ""),
+      )
+    )
+      n++;
+  }
+  await p.evaluate(() => window.scrollTo(0, 0));
+  return n;
+}
 let browser: Browser | undefined;
 try {
   if (!ready)
@@ -186,8 +225,8 @@ try {
         at.pathname === TERMINALS,
         at.pathname + at.search,
       );
-      const tiles = await p.locator(".tt-tile").count();
-      check(`all ${String(TEN)} have a tile`, tiles === TEN, tiles);
+      const tiles = await p.locator(".tt-tile, .tt-q-row").count();
+      check(`all ${String(TEN)} are on it`, tiles === TEN, tiles);
       note(
         `their states: ${(await p.locator(".tt-tile").evaluateAll((ts) => ts.map((t) => t.getAttribute("data-standing") ?? "?"))).join(", ")}`,
       );
@@ -195,6 +234,221 @@ try {
       await c.close();
     }
   });
+
+  if (CONTAINERS)
+    await step("each comes up", async () => {
+      const c = await context(1440, "light");
+      try {
+        const p = await c.newPage();
+        const until = Date.now() + 8 * 60_000;
+        let states: string[] = [];
+        while (Date.now() < until) {
+          await p.goto(BASE + TERMINALS, { waitUntil: "load" });
+          states = await p
+            .locator(".tt-tile, .tt-q-row")
+            .evaluateAll((ts) =>
+              ts.map((t) => t.getAttribute("data-standing") ?? "quiet"),
+            );
+          if (states.length === TEN && states.every((s) => s === "sign_in"))
+            break;
+          await p.waitForTimeout(10_000);
+        }
+        note(`their states: ${states.join(", ")}`);
+        check(
+          `all ${String(TEN)} came up waiting for a sign-in`,
+          states.length === TEN && states.every((s) => s === "sign_in"),
+          states,
+        );
+      } finally {
+        await c.close();
+      }
+    });
+
+  if (CONTAINERS)
+    await step("signing in from the page", async () => {
+      const c = await context(1440, "light");
+      // A link opened from a terminal is caught here: nothing is fetched from outside.
+      await c.addInitScript(() => {
+        const opened: string[] = [];
+        Object.defineProperty(window, "opened", { value: opened });
+        // What the terminals received, to say which link they were sent: kept in this page only.
+        const received = new Map<string, string>();
+        Object.defineProperty(window, "received", { value: received });
+        const said: { url: string; at: number; frame: string }[] = [];
+        Object.defineProperty(window, "said", { value: said });
+        const Native = window.WebSocket;
+        window.WebSocket = class extends Native {
+          constructor(url: string | URL, protocols?: string | string[]) {
+            super(url, protocols);
+            const text = new TextDecoder();
+            this.addEventListener("message", (e: MessageEvent<unknown>) => {
+              const got =
+                typeof e.data === "string"
+                  ? e.data
+                  : e.data instanceof ArrayBuffer
+                    ? text.decode(e.data, { stream: true })
+                    : "";
+              received.set(this.url, (received.get(this.url) ?? "") + got);
+              // What the machine says of its terminals (which was joined, and each one's title), in order.
+              if (typeof e.data === "string")
+                said.push({
+                  url: this.url,
+                  at: Math.round(performance.now()),
+                  frame: e.data.slice(0, 600),
+                });
+            });
+          }
+        };
+        window.open = (u?: string | URL) => {
+          opened.push(String(u ?? ""));
+          return null;
+        };
+      });
+      try {
+        const p = await open(c, TERMINALS);
+        const opened0 = Date.now();
+        const until = opened0 + 180_000;
+        let linked = 0;
+        while (Date.now() < until) {
+          linked = await linksShown(p);
+          if (linked === TEN) break;
+          await p.waitForTimeout(3000);
+        }
+        note(
+          `${String(linked)} links shown ${String(Math.round((Date.now() - opened0) / 1000))} s after the page opened`,
+        );
+        check(
+          `each of the ${String(TEN)} terminals shows a sign-in link`,
+          linked === TEN,
+          linked,
+        );
+        // What a terminal without the link shows instead: lines that couldn't hold a link, and the foot under it.
+        for (const tile of await p.locator(".tt-tile").all()) {
+          const text = await tile
+            .locator(".xterm-rows")
+            .innerText()
+            .catch(() => "");
+          if (/https:\/\/\S/.test(text)) continue;
+          const lines = text
+            .split("\n")
+            .map((l) => l.trim())
+            .filter(
+              (l) => l !== "" && !l.includes("http") && !/\S{40,}/.test(l),
+            );
+          const foot = await tile
+            .locator(".mc-term-f")
+            .innerText()
+            .catch(() => "");
+          const id = (await tile.getAttribute("id")) ?? "?";
+          note(
+            `${id} shows: ${JSON.stringify(lines.slice(-6))} foot ${JSON.stringify(foot)}`,
+          );
+          // Its sockets, what each joined and the terminals the machine listed: titles and ids, nothing typed.
+          const frames = await p.evaluate((id) => {
+            const r: unknown = Reflect.get(window, "said");
+            if (!Array.isArray(r)) return [];
+            return r
+              .filter(
+                (f: { url: string }) =>
+                  new URL(f.url).searchParams.get("codespace") === id,
+              )
+              .map(
+                (f: { url: string; at: number; frame: string }) =>
+                  `${String(f.at)}ms join=${new URL(f.url).searchParams.get("terminal") ?? "first"} ${f.frame}`,
+              );
+          }, id);
+          for (const f of frames) note(`  ${f}`);
+        }
+        // Press the link where it starts, in the first terminal.
+        const first = p.locator(".tt-tile").first();
+        const at = await first.locator(".xterm-rows").evaluate((el) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+            const i = (n.textContent ?? "").indexOf("https://");
+            if (i < 0) continue;
+            const r = document.createRange();
+            r.setStart(n, i);
+            r.setEnd(n, i + 1);
+            const box = r.getBoundingClientRect();
+            return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+          }
+          return null;
+        });
+        if (at === null) throw new Error("no link in the first terminal");
+        await p.mouse.move(at.x, at.y);
+        await p.waitForTimeout(300);
+        await p.mouse.click(at.x, at.y);
+        await p.waitForTimeout(500);
+        const opened = await p.evaluate(() => {
+          const o: unknown = Reflect.get(window, "opened");
+          return Array.isArray(o) ? o.map(String) : [];
+        });
+        // The sign-in link as Claude Code sent it to the first terminal: marked (OSC 8), or else only printed.
+        // Compared here, never printed: a sign-in link isn't for a log.
+        const name = (await first.getAttribute("id")) ?? "";
+        const sent = await p.evaluate((name) => {
+          const r: unknown = Reflect.get(window, "received");
+          let raw = "";
+          if (r instanceof Map)
+            for (const [url, data] of r)
+              if (
+                typeof url === "string" &&
+                typeof data === "string" &&
+                new URL(url).searchParams.get("codespace") === name
+              )
+                raw += data;
+          // Escape and bell, as characters: a terminal's marks are made of them.
+          const ESC = String.fromCharCode(27);
+          const BEL = String.fromCharCode(7);
+          const marked =
+            new RegExp(
+              `${ESC}\\]8;[^;]*;(https://claude\\.ai/[^${BEL}${ESC}]*)`,
+            ).exec(raw)?.[1] ?? "";
+          const plain = raw
+            .replace(new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]`, "g"), "")
+            .replace(new RegExp(`${ESC}\\][^${BEL}]*${BEL}`, "g"), "");
+          return {
+            link:
+              marked !== ""
+                ? marked
+                : (/https:\/\/claude\.ai\/\S*/.exec(plain)?.[0] ?? ""),
+            marked: marked !== "",
+          };
+        }, name);
+        check(
+          "one press on the link opens the whole of Claude's sign-in link, as Claude Code sent it",
+          sent.link !== "" && opened.length === 1 && opened[0] === sent.link,
+          {
+            marked: sent.marked,
+            sent: sent.link.length,
+            opened: opened.map((u) => u.length),
+          },
+        );
+        // A made-up code pasted back reaches the terminal, and nothing is sent: Enter isn't pressed.
+        const MADE_UP = "made-up-code-for-a-walk";
+        await first.locator(".xterm-helper-textarea").evaluate((t, text) => {
+          const data = new DataTransfer();
+          data.setData("text/plain", text);
+          t.dispatchEvent(
+            new ClipboardEvent("paste", {
+              clipboardData: data,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        }, MADE_UP);
+        await p.waitForTimeout(1500);
+        const shows = (await first.locator(".xterm-rows").innerText()).includes(
+          MADE_UP,
+        );
+        check("a code pasted into the terminal reaches it", shows);
+        // Ctrl+U clears what was pasted, so the prompt is left as it was.
+        await first.locator(".xterm-helper-textarea").focus();
+        await p.keyboard.press("Control+U");
+      } finally {
+        await c.close();
+      }
+    });
 
   // The page's own calls don't grow with how many: as many for ten as for none.
   await step("subrequests", async () => {
@@ -218,8 +472,20 @@ try {
         const c = await context(w, scheme);
         try {
           const p = await open(c, TERMINALS);
-          // Long enough for each terminal to join, or to say why it can't.
-          await p.waitForTimeout(4000);
+          // Until each terminal has joined and shows what it's waiting for: a reopened page joins each again.
+          const shownAt = Date.now();
+          if (CONTAINERS) {
+            const live = await p.locator(".tt-tile").count();
+            let linked = 0;
+            while (Date.now() - shownAt < 90_000) {
+              linked = await linksShown(p);
+              if (linked === live) break;
+              await p.waitForTimeout(1000);
+            }
+            note(
+              `${String(w)} ${scheme}: ${String(linked)} of ${String(live)} links shown ${String(Math.round((Date.now() - shownAt) / 1000))} s after the page opened`,
+            );
+          } else await p.waitForTimeout(4000);
           const sw = await p.evaluate(
             () => document.documentElement.scrollWidth,
           );
@@ -228,8 +494,81 @@ try {
             sw <= w,
             sw,
           );
-          const png = await frame(p, w, 3900);
-          if (OUT !== "")
+          // A sign-in link is never in a picture. The page is first set to the size the frame takes (a phone's
+          // terminals follow its height), then a box is laid over each link's rows, over the screen rather than
+          // in it, since the terminal redraws its rows whenever it likes.
+          // A phone's picture is one screen of it, as a phone shows it: its terminals are a share of the
+          // screen's height, so a page stretched to its length would draw them that tall.
+          const most = w < 500 ? 844 : 3900;
+          for (let i = 0; i < 2; i++) {
+            const h = await p.evaluate(
+              () => document.documentElement.scrollHeight,
+            );
+            await p.setViewportSize({
+              width: w,
+              height: Math.min(most, Math.max(700, h)),
+            });
+            await p.waitForTimeout(1500);
+          }
+          const covered = await p
+            .locator(".xterm-screen")
+            .evaluateAll((screens) => {
+              let n = 0;
+              let seen = 0;
+              for (const screen of screens) {
+                const r = screen.getBoundingClientRect();
+                const inView = r.bottom > 0 && r.top < window.innerHeight;
+                if (inView) seen++;
+                const rows = screen.querySelector(".xterm-rows");
+                const term = screen.closest(".xterm");
+                if (
+                  !(rows instanceof HTMLElement) ||
+                  !(term instanceof HTMLElement)
+                )
+                  continue;
+                let inLink = false;
+                for (const row of Array.from(rows.children)) {
+                  if (!(row instanceof HTMLElement)) continue;
+                  const text = row.textContent.trim();
+                  const starts = text.includes("https://");
+                  inLink =
+                    starts || (inLink && text !== "" && !text.includes(" "));
+                  if (!inLink) continue;
+                  const box = document.createElement("div");
+                  box.textContent = starts
+                    ? "Claude's sign-in link, left out of pictures"
+                    : "";
+                  // Opaque, in the terminal's own surface: a box that lets the link through hides nothing.
+                  box.style.cssText = `position:absolute;left:0;right:0;top:${String(row.offsetTop)}px;height:${String(row.offsetHeight)}px;background:var(--bg-inset);font:inherit;font-style:italic;opacity:1;z-index:10;color:var(--fg-muted)`;
+                  screen.append(box);
+                  if (!starts || !inView) continue;
+                  // Counted only where the box is what's drawn on top, at the link's own row.
+                  const at = row.getBoundingClientRect();
+                  const top = document.elementFromPoint(
+                    at.left + at.width / 2,
+                    at.top + at.height / 2,
+                  );
+                  const solid =
+                    /^rgba?\([^)]*\)$/.test(
+                      getComputedStyle(box).backgroundColor,
+                    ) &&
+                    !/,\s*0(\.\d+)?\)$/.test(
+                      getComputedStyle(box).backgroundColor,
+                    );
+                  if (top === box && solid) n++;
+                }
+              }
+              return { n, seen };
+            });
+          // With containers every terminal in the picture shows its link; one not covered keeps it from being kept.
+          const safe = !CONTAINERS || covered.n === covered.seen;
+          check(
+            `terminals ${String(w)} ${scheme}: every link left out of the picture`,
+            safe,
+            covered,
+          );
+          const png = await frame(p, w, most);
+          if (OUT !== "" && safe)
             writeFileSync(
               join(OUT, `terminals-${String(w)}-${scheme}.png`),
               png,
@@ -253,6 +592,15 @@ try {
 } finally {
   await browser?.close();
   serve.kill("SIGTERM");
+  // Only the containers this walk made: others on this Docker are someone else's.
+  for (const id of containers().filter((id) => !before.has(id)))
+    try {
+      docker("rm", "-f", "-v", id);
+    } catch (e) {
+      console.log(
+        `     couldn't remove container ${id}: ${String(e).slice(0, 200)}`,
+      );
+    }
 }
 console.log(bad === 0 ? "\nall ok" : `\n${String(bad)} failed`);
 process.exit(bad === 0 ? 0 : 1);
