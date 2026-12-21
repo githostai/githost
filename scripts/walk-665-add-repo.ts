@@ -2,12 +2,14 @@
 // `node scripts/look.ts --walk scripts/walk-665-add-repo.ts /agents`, signed in as mara, who owns harbor on the
 // seeded team: an agent of harbor's made to work in harbor/host; under What it may do, Add a repository…; a name
 // harbor has no repository by, refused beside its box; then harbor/books, added, and its Repositories tab lists it.
-// Then taken away: the confirmation in place, then its role there removed, and gone from its Repositories tab.
+// Then taken away: the confirmation in place, then its role there removed, and gone from its Repositories tab. Last,
+// ines, who can push to harbor/trials and doesn't administer it, takes it away from her own agent there.
 // Only made-up people and repositories.
+import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
 
 export default async function walk(w: Walk): Promise<void> {
-  const { page, base, shot, check } = w;
+  const { page, base, shot, check, seed, context } = w;
   page.setDefaultTimeout(45_000);
   const main = async (): Promise<string> =>
     (await page.locator("main").innerText()).replace(/\s+/g, " ");
@@ -117,4 +119,78 @@ export default async function walk(w: Walk): Promise<void> {
     !/harbor\/books/.test(listed),
     listed.slice(0, 400),
   );
+
+  // 5. Its own person, who isn't an administrator of the repository, takes it away too.
+  const send = async (
+    method: string,
+    path: string,
+    token: string,
+    body?: unknown,
+  ): Promise<unknown> => {
+    const r = await fetch(base + path, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await r.text();
+    if (!r.ok)
+      throw new Error(`${method} ${path}: ${String(r.status)} ${text}`);
+    return text === "" ? null : JSON.parse(text);
+  };
+  await send("PUT", "/api/admin/accounts/ines", seed.token, { token: false });
+  const link = (await send("POST", "/api/admin/signin/links", seed.session, {
+    login: "ines",
+  })) as { url: string };
+  const ines = await signInByLink(base, link.url, "ines", "ines");
+  await send("PUT", "/api/admin/orgs/harbor/members/ines", seed.token, {
+    role: "member",
+  });
+  await send("POST", "/api/v3/orgs/harbor/teams", seed.token, { name: "tide" });
+  await send(
+    "PUT",
+    "/api/v3/orgs/harbor/teams/tide/memberships/ines",
+    seed.token,
+    {
+      role: "member",
+    },
+  );
+  await send(
+    "PUT",
+    "/api/v3/orgs/harbor/teams/tide/repos/harbor/trials",
+    seed.token,
+    {
+      permission: "push",
+    },
+  );
+  await context.clearCookies();
+  await context.addCookies([
+    { name: "githost_session", value: ines.session, url: base },
+  ]);
+  await page.goto(`${base}/settings/agents?new=1`);
+  await page.locator("#agent-login").fill("kit");
+  await page.locator("#agent-repo-1").fill("harbor/trials");
+  await page.locator('button[value="create"]').click();
+  await page.waitForLoadState("load");
+  await page.goto(`${base}/agents/ines/kit`);
+  const hers = page.getByRole("link", {
+    name: "Take harbor/trials away from kit",
+  });
+  check(
+    "ines is offered to take harbor/trials away from kit",
+    (await hers.count()) === 1,
+    await main(),
+  );
+  if ((await hers.count()) === 1) {
+    await hers.click();
+    await page.waitForLoadState("load");
+    await page.getByRole("button", { name: "Take harbor/trials away" }).click();
+    await page.waitForLoadState("load");
+    await says(
+      "its own person, not an administrator there, takes it away",
+      /Taken away\. kit can't work in harbor\/trials now\./,
+    );
+  }
 }
