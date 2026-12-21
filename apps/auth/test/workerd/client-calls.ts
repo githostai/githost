@@ -453,6 +453,11 @@ const CALLS = {
     const ref = refOf(f);
     return AgentsClient.setGrant(access, ref, f.body);
   },
+  "POST /grant/repositories": (
+    f: Fixture<{ repoId: number }, unknown>,
+    sent: Sent[],
+  ) =>
+    AgentsClient.addGrantRepository(account(f, sent), refOf(f), f.body.repoId),
   "POST /agents": (f: Fixture<Agents.CreateBody, unknown>, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);

@@ -655,6 +655,11 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
     f: AgentsF.narrowGrant,
     call: (sent) => CALLS["PUT /grant"](AgentsF.narrowGrant, sent),
   },
+  addGrantRepository: {
+    f: AgentsF.addGrantRepository,
+    call: (sent) =>
+      CALLS["POST /grant/repositories"](AgentsF.addGrantRepository, sent),
+  },
   staleGrant: {
     f: AgentsF.staleGrant,
     call: (sent) => CALLS["PUT /grant"](AgentsF.staleGrant, sent),

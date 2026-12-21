@@ -106,7 +106,7 @@ interface TreeNarrowBody {
  * How many owners' repositories one making may name (githost#648): each owner's Tenant is asked twice, to
  * check and then to give, so this bounds the making's calls.
  */
-const MAX_NAMED_OWNERS = 5;
+const MAX_NAMED_OWNERS = 2;
 
 /** POST /agents: a new agent of the owner this object is, made by the caller. */
 interface AgentsCreateBody {

@@ -172,7 +172,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   `pull_requests`, each `write`. Every repository is checked before the agent is made. If any can't be given, the answer is
   `422` and nothing is made: `errors` has one entry for each, `{"resource": "Repository", "field": "owner/name", "code", "message"}`,
   saying why and whom to ask. One you can't see is answered as one that isn't there. Name repositories of at
-  most 5 owners. `"all"` gives it a role nowhere: it only says there's no limit. An
+  most 2 owners. `"all"` gives it a role nowhere: it only says there's no limit. An
   agent that makes an agent gives it its own roles instead. An organization's agent gets the organization's repositories from its grant, so a
   private one outside the organization is `422`, and in a public one it takes part the same way. `secrets` names which of your Codespaces secrets it can use (at most
   100), besides those for all your agents: a name you don't have is `404`, and nothing is made. An
