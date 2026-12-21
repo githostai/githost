@@ -309,6 +309,21 @@ function setCursor(
   );
 }
 
+/**
+ * Stand the per-row audit triggers aside for the act in force (access-set 0004), for a page of a cascade
+ * that writes its own entry. Undone by auditAloud in the same transaction.
+ */
+function auditQuiet(sql: SqlStorage): void {
+  sql.exec(
+    "INSERT OR IGNORE INTO audit_quiet (act) SELECT json_extract(head, '$.act') FROM audit_act WHERE id = 1",
+  );
+}
+
+/** The per-row audit triggers back, for every act. */
+function auditAloud(sql: SqlStorage): void {
+  sql.exec("DELETE FROM audit_quiet");
+}
+
 function deleteWithdrawal(
   sql: SqlStorage,
   mark: Pick<WithdrawalRow, "repoId" | "path" | "at">,
@@ -473,6 +488,8 @@ export type { AgentAllRow, BelowRow, WithdrawalRow };
 export {
   accessBelow,
   allBelow,
+  auditAloud,
+  auditQuiet,
   deleteAccessOf,
   deleteAgentAll,
   deleteWithdrawal,
