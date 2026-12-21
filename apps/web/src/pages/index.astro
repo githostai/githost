@@ -318,6 +318,8 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-start-lede { margin: 0 0 var(--space-parts); color: var(--fg-muted); font-size: var(--text-sm); }
   /* What's ready: each with its one act at the row's end. */
   .hm-ask.item-row { grid-template-columns: minmax(0, 1fr) auto; }
+  /* What got done: the issue and its facts, nothing to press but the links. */
+  .hm-done .item-row { grid-template-columns: minmax(0, 1fr); }
   /* What an agent said to them: its own words, under what they're about. */
   .hm-quote { margin: var(--space-line) 0 0; padding: 0; border: 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */
