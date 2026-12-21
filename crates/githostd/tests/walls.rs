@@ -2592,6 +2592,38 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
             wrong += 1;
         }
     }
+    // githostd itself, and so the person's terminals it opens: none either, from the container's own start
+    // (the Dockerfile's `setpriv`), but no-new-privileges unset, so the person keeps sudo. Only a container
+    // that gives every process root's capabilities, as githost's do, can tell the line is there: here a
+    // user who isn't root has none anyway.
+    if let Some(g) = &c.githostd {
+        let status =
+            std::fs::read_to_string(format!("/proc/{}/status", g.id())).unwrap_or_default();
+        let held: Vec<&str> = status
+            .lines()
+            .filter(|l| {
+                ["CapInh:", "CapPrm:", "CapEff:", "CapAmb:"]
+                    .iter()
+                    .any(|k| l.starts_with(k))
+            })
+            .filter(|l| {
+                !l.split_whitespace()
+                    .nth(1)
+                    .unwrap_or("0")
+                    .trim_start_matches('0')
+                    .is_empty()
+            })
+            .collect();
+        if held.is_empty() {
+            println!("kept    githostd: no capabilities of its own");
+        } else {
+            println!("PRIVS   githostd holds {}", held.join(" "));
+            wrong += 1;
+        }
+    }
+    if sudo {
+        println!("works   sudo from the person's own, beside the agents");
+    }
     if claudes == 0 {
         println!("BROKEN  no Claude Code process of the session's was found to look at");
         wrong += 1;
