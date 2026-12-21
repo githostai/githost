@@ -87,8 +87,6 @@ interface CodespaceVal extends CodespaceSettings {
   /** Whether Claude Code says it's signed in there; null: not known. */
   readonly signedIn: boolean | null;
   readonly everSignedIn: boolean;
-  /** Whose agents it's used for; null: none have started there. */
-  readonly usedFor: number | null;
   /** How many agents are placed there now. */
   readonly agents: number;
   /** Counts its changes, so the owner of its repository never takes an older word for a newer one. */
@@ -158,7 +156,6 @@ type CodespaceRow = {
   readonly stoppedBy: number | null;
   readonly signedIn: number | null;
   readonly everSignedIn: number;
-  readonly usedFor: number | null;
   readonly agents: number;
   readonly gitRef: string | null;
   readonly gitAhead: number | null;
@@ -204,7 +201,6 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     stoppedBy: row.stoppedBy,
     signedIn: row.signedIn === null ? null : row.signedIn === 1,
     everSignedIn: row.everSignedIn === 1,
-    usedFor: row.usedFor,
     agents: row.agents,
     seq: row.seq,
     git:

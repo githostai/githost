@@ -13,7 +13,7 @@ const migrations: readonly Migration[] = [
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, usedFor, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq";
+  "stoppedBy, signedIn, everSignedIn, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq";
 
 const one = (rows: readonly Codespace.Row[]): Codespace.Val | undefined =>
   rows[0] === undefined ? undefined : Codespace.fromRow(rows[0]);

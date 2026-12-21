@@ -36,8 +36,6 @@ CREATE TABLE Codespace (
   -- Whether Claude Code says it's signed in there (null: not known), and whether it ever has.
   signedIn INTEGER CHECK (signedIn IN (0, 1)),
   everSignedIn INTEGER NOT NULL DEFAULT 0 CHECK (everSignedIn IN (0, 1)),
-  -- Whose agents it's used for, from the first to start there; null: none yet.
-  usedFor INTEGER,
   -- How many agents are placed there now.
   agents INTEGER NOT NULL DEFAULT 0 CHECK (agents >= 0),
   -- What git said of its clone when it last looked, at gitAt; null: it hasn't.
