@@ -101,13 +101,16 @@ pub fn keys(hay: &[u8]) -> impl Iterator<Item = (&'static str, &[u8])> {
     })
 }
 
-/// A key's place: its format's type, the first object it was seen in, and the line there (1-based).
-#[derive(Debug, Clone, Copy)]
-pub struct At {
+/// A key: its format's type, and the objects it was seen in, each with its line there (1-based).
+#[derive(Debug, Clone)]
+pub struct Key {
     pub kind: &'static str,
-    pub object: gix::ObjectId,
-    pub line: u32,
+    pub places: BTreeMap<gix::ObjectId, u32>,
 }
+
+/// Most objects kept of one key, the lowest ids, so which ones never depends on what was read first: a file
+/// that holds one has a version for every commit that touched it.
+const MAX_PLACES: usize = 16;
 
 /// Most distinct keys one push is looked through for, those its files had already among them: enough for a
 /// scanner's own fixtures.
@@ -116,7 +119,7 @@ const MAX_SEEN: usize = 1_000;
 /// The keys a push holds, by hash: at most MAX_SEEN, then `more`. Filled from many threads under a lock.
 #[derive(Debug, Default, Clone)]
 pub struct Seen {
-    pub by_hash: BTreeMap<String, At>,
+    pub by_hash: BTreeMap<String, Key>,
     pub more: bool,
 }
 
@@ -128,16 +131,20 @@ impl Seen {
                 return;
             }
             let h = hash(key);
-            if self.by_hash.contains_key(&h) {
-                continue;
-            }
-            if self.by_hash.len() == MAX_SEEN {
+            if self.by_hash.len() == MAX_SEEN && !self.by_hash.contains_key(&h) {
                 self.more = true;
                 return;
             }
+            let places = &mut self.by_hash.entry(h).or_insert_with(|| Key { kind, places: BTreeMap::new() }).places;
+            if places.contains_key(&object) {
+                continue;
+            }
             let at = key.as_ptr() as usize - data.as_ptr() as usize;
             let line = 1 + memchr::memchr_iter(b'\n', &data[..at]).count() as u32;
-            self.by_hash.insert(h, At { kind, object, line });
+            places.insert(object, line);
+            if places.len() > MAX_PLACES {
+                places.pop_last();
+            }
         }
     }
 
@@ -154,7 +161,8 @@ impl Seen {
 
     /// What was seen, traced to the commit and path that bring each (`db` holds the push's `commits`), less any
     /// already in the file of that path at one of `bases`, the stored commits the push was made on: a fixture's
-    /// made-up key was chosen once, and an edit beside it isn't a new leak.
+    /// made-up key was chosen once, and an edit beside it isn't a new leak. One that's also put in another file is
+    /// answered there.
     pub fn found<D: gix::objs::Find>(
         &self,
         db: &D,
@@ -163,21 +171,24 @@ impl Seen {
         bases: &[gix::ObjectId],
     ) -> Result<KeysFound, Box<dyn std::error::Error + Send + Sync>> {
         let here: std::collections::HashSet<_> = commits.iter().copied().collect();
-        let traced: std::collections::HashSet<_> = self.by_hash.values().map(|a| a.object).filter(|o| !here.contains(o)).collect();
+        let traced: std::collections::HashSet<_> = self.by_hash.values().flat_map(|k| k.places.keys().copied()).filter(|o| !here.contains(o)).collect();
         let brought = if traced.is_empty() { std::collections::HashMap::new() } else { bringing(db, commits, &traced)? };
         let mut before = BTreeMap::new();
         let mut found = Vec::new();
-        for (h, at) in &self.by_hash {
-            let (commit, path) = match brought.get(&at.object) {
-                Some((c, p)) => (Some(c.to_string()), (!p.is_empty()).then(|| p.clone())),
-                None => (here.contains(&at.object).then(|| at.object.to_string()), None),
-            };
-            if let Some(path) = &path
-                && before.entry(path.clone()).or_insert_with(|| held(live, bases, path)).contains(h)
-            {
-                continue;
+        for (h, key) in &self.by_hash {
+            for (object, &line) in &key.places {
+                let (commit, path) = match brought.get(object) {
+                    Some((c, p)) => (Some(c.to_string()), (!p.is_empty()).then(|| p.clone())),
+                    None => (here.contains(object).then(|| object.to_string()), None),
+                };
+                if let Some(path) = &path
+                    && before.entry(path.clone()).or_insert_with(|| held(live, bases, path)).contains(h)
+                {
+                    continue;
+                }
+                found.push(Found { kind: key.kind, hash: h.clone(), object: object.to_string(), commit, path, line });
+                break;
             }
-            found.push(Found { kind: at.kind, hash: h.clone(), object: at.object.to_string(), commit, path, line: at.line });
         }
         let more = self.more || found.len() > MAX_TOKENS;
         found.truncate(MAX_TOKENS);
@@ -284,7 +295,7 @@ mod tests {
         let long = |s: &str, n: usize| format!("{s}{}", body(n, WORD));
         vec![
             ("github_personal_access_token", summed("ghp_")),
-            ("github_personal_access_token", format!("{}_{}", long("github_pat_", 22), body(59, WORD))),
+            ("github_fine_grained_personal_access_token", format!("{}_{}", long("github_pat_", 22), body(59, WORD))),
             ("github_oauth_access_token", summed("gho_")),
             ("github_app_user_access_token", summed("ghu_")),
             ("github_app_installation_access_token", summed("ghs_")),
@@ -299,7 +310,7 @@ mod tests {
             ("anthropic_oauth_token", long("sk-ant-oat01-", 93) + "AA"),
             ("openai_api_key", format!("{}T3Blbk{}{}", long("sk-proj-", 74), "FJ", body(74, WORD))),
             ("openai_api_key", format!("{}T3Blbk{}{}", long("sk-svcacct-", 74), "FJ", body(74, WORD))),
-            ("openai_api_key", format!("{}T3Blbk{}{}", long("sk-admin-", 58), "FJ", body(58, WORD))),
+            ("openai_admin_api_key", format!("{}T3Blbk{}{}", long("sk-admin-", 58), "FJ", body(58, WORD))),
             ("stripe_api_key", long("sk_live_", 99)),
             ("stripe_live_restricted_key", long("rk_live_", 24)),
             ("slack_api_token", format!("xoxb-{}-{}-{}", "1234567890", "1234567890123", body(24, WORD))),
@@ -327,7 +338,7 @@ mod tests {
     #[test]
     fn leaves_what_is_no_key() {
         // Those of one length: the rest are still themselves a little longer or shorter.
-        let vary = ["pypi_api_token", "openai_api_key", "stripe_api_key", "stripe_live_restricted_key"];
+        let vary = ["pypi_api_token", "openai_api_key", "openai_admin_api_key", "stripe_api_key", "stripe_live_restricted_key"];
         for (kind, key) in every().into_iter().filter(|(k, _)| !vary.contains(k)) {
             assert_eq!(found(&format!("{key}Zz")), Vec::<&str>::new(), "{kind}: a longer word");
             assert_eq!(found(&key[..key.len() - 12]), Vec::<&str>::new(), "{kind}: cut short");
@@ -357,10 +368,19 @@ mod tests {
         let key = summed("npm_");
         let mut seen = Seen::default();
         seen.look(format!("a\n{key} {key}\n").as_bytes(), id);
-        let (h, at) = seen.by_hash.iter().next().map(|(h, a)| (h.clone(), *a)).unwrap();
-        assert_eq!((seen.by_hash.len(), at.line), (1, 2));
+        let (h, at) = seen.by_hash.iter().next().map(|(h, k)| (h.clone(), k.clone())).unwrap();
+        assert_eq!((seen.by_hash.len(), at.places[&id]), (1, 2));
         assert!(!seen.clone().refusing(&[]).is_empty());
         assert!(seen.refusing(&[h]).is_empty(), "bypassed");
+        // However its objects are read, the same ones are kept.
+        let ids: Vec<_> = (0..40u8).map(|i| gix::ObjectId::from_bytes_or_panic(&[i; 20])).collect();
+        let kept = |order: &mut dyn Iterator<Item = &gix::ObjectId>| {
+            let mut seen = Seen::default();
+            order.for_each(|id| seen.look(key.as_bytes(), *id));
+            seen.by_hash.into_values().flat_map(|k| k.places.into_keys()).collect::<Vec<_>>()
+        };
+        assert_eq!(kept(&mut ids.iter()), ids[..MAX_PLACES]);
+        assert_eq!(kept(&mut ids.iter().rev()), ids[..MAX_PLACES]);
         let mut many = Seen::default();
         let text: String = (0..=MAX_SEEN).map(|i| format!("sk_live_{}{i:04} ", body(24, WORD))).collect();
         many.look(text.as_bytes(), id);

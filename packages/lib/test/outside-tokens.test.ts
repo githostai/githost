@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { crc32 } from "node:zlib";
+import formats from "../../../crates/engine/outside-tokens.json" with { type: "json" };
 import { findOutside, kindOf, LONGEST } from "../src/outside-tokens.ts";
 
 const enc = new TextEncoder();
@@ -47,6 +48,14 @@ void describe("other services' keys", () => {
     });
     assert.ok(claude.length < LONGEST);
     assert.equal(kindOf("anthropic_api_key")?.name, "Anthropic API Key");
+  });
+
+  void it("names one page for each type, where a key of it is ended", () => {
+    const pages = new Map<string, string>();
+    for (const { type, name, end } of formats) {
+      assert.equal(pages.get(type) ?? `${name} ${end}`, `${name} ${end}`, type);
+      pages.set(type, `${name} ${end}`);
+    }
   });
 
   void it("leaves placeholders, a wrong checksum, a longer word, AWS's own example and githost's stand-ins", () => {

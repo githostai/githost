@@ -1,6 +1,6 @@
 [
   { "type": "github_personal_access_token", "name": "GitHub Personal Access Token", "starts": "ghp_", "rest": "[A-Za-z0-9]{36}", "crc": true, "end": "https://github.com/settings/tokens" },
-  { "type": "github_personal_access_token", "name": "GitHub Personal Access Token", "starts": "github_pat_", "rest": "[A-Za-z0-9]{22}_[A-Za-z0-9]{59}", "distinct": 20, "end": "https://github.com/settings/personal-access-tokens" },
+  { "type": "github_fine_grained_personal_access_token", "name": "GitHub Fine-Grained Personal Access Token", "starts": "github_pat_", "rest": "[A-Za-z0-9]{22}_[A-Za-z0-9]{59}", "distinct": 20, "end": "https://github.com/settings/personal-access-tokens" },
   { "type": "github_oauth_access_token", "name": "GitHub OAuth Access Token", "starts": "gho_", "rest": "[A-Za-z0-9]{36}", "crc": true, "end": "https://github.com/settings/applications" },
   { "type": "github_app_user_access_token", "name": "GitHub App User Access Token", "starts": "ghu_", "rest": "[A-Za-z0-9]{36}", "crc": true, "end": "https://github.com/settings/apps/authorizations" },
   { "type": "github_app_installation_access_token", "name": "GitHub App Installation Access Token", "starts": "ghs_", "rest": "[A-Za-z0-9]{36}", "crc": true, "end": "https://github.com/settings/installations" },
@@ -15,7 +15,7 @@
   { "type": "anthropic_oauth_token", "name": "Claude Login Token", "starts": "sk-ant-oat01-", "rest": "[A-Za-z0-9_-]{93}AA", "distinct": 20, "end": "https://claude.ai/settings/claude-code" },
   { "type": "openai_api_key", "name": "OpenAI API Key", "starts": "sk-proj-", "rest": "[A-Za-z0-9_-]{20,90}T3BlbkFJ[A-Za-z0-9_-]{20,90}", "distinct": 20, "end": "https://platform.openai.com/api-keys" },
   { "type": "openai_api_key", "name": "OpenAI API Key", "starts": "sk-svcacct-", "rest": "[A-Za-z0-9_-]{20,90}T3BlbkFJ[A-Za-z0-9_-]{20,90}", "distinct": 20, "end": "https://platform.openai.com/api-keys" },
-  { "type": "openai_api_key", "name": "OpenAI Admin API Key", "starts": "sk-admin-", "rest": "[A-Za-z0-9_-]{20,90}T3BlbkFJ[A-Za-z0-9_-]{20,90}", "distinct": 20, "end": "https://platform.openai.com/settings/organization/admin-keys" },
+  { "type": "openai_admin_api_key", "name": "OpenAI Admin API Key", "starts": "sk-admin-", "rest": "[A-Za-z0-9_-]{20,90}T3BlbkFJ[A-Za-z0-9_-]{20,90}", "distinct": 20, "end": "https://platform.openai.com/settings/organization/admin-keys" },
   { "type": "stripe_api_key", "name": "Stripe API Key", "starts": "sk_live_", "rest": "[A-Za-z0-9]{24,120}", "distinct": 12, "end": "https://dashboard.stripe.com/apikeys" },
   { "type": "stripe_live_restricted_key", "name": "Stripe Live API Restricted Key", "starts": "rk_live_", "rest": "[A-Za-z0-9]{24,120}", "distinct": 12, "end": "https://dashboard.stripe.com/apikeys" },
   { "type": "slack_api_token", "name": "Slack API Token", "starts": "xoxb-", "rest": "[0-9]{10,13}-[0-9]{10,13}-([A-Za-z0-9]{24})", "distinct": 12, "end": "https://api.slack.com/apps" },

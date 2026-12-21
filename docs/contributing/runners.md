@@ -128,7 +128,7 @@ githostd reports when something changes, with a keepalive every few minutes. Mos
 - **The model somebody chose and the one that ran are kept apart.** With one value, an inherited model would look chosen. githost keeps no list of models, so a mistyped one is accepted, and the session says so.
 - **Whether a Remote Control link is live is read from what Claude Code prints,** about once a minute, and reported only when it changes. Claude Code prints nothing about some drops, so githost can call a link live when it isn't. The causes are in `packages/lib/src/remote-control.ts`, and a test in `harness.rs` holds githostd's to that list.
 
-A transcript goes up when a turn ends, and during a turn only while someone has the session's page open.
+A transcript goes up when a turn ends, and during a turn only while someone has the session's page open. It goes in pieces that end where a line does, so that a key it prints reaches githost's scan whole.
 
 ## An agent's machine is a codespace
 

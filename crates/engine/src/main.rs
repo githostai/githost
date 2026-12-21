@@ -2944,7 +2944,8 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             let outside = std::mem::take(&mut found.outside).refusing(&r.tokens_allow);
             if !outside.is_empty() && let Some(n) = new.as_ref() {
                 let ids: Vec<ObjectId> = commits.iter().filter_map(|c| ObjectId::from_hex(c.as_bytes()).ok()).collect();
-                let bases: Vec<ObjectId> = found.links.iter().copied().filter(|id| new_idx.as_ref().is_none_or(|i| i.lookup(id).is_none())).collect();
+                let mut bases: Vec<ObjectId> = found.links.iter().copied().filter(|id| new_idx.as_ref().is_none_or(|i| i.lookup(id).is_none())).collect();
+                bases.sort_unstable();
                 let refusing = outside.found(n, &ids, live, &bases)?;
                 if !refusing.found.is_empty() || refusing.more {
                     return Err(Box::new(refusing));
@@ -7767,6 +7768,9 @@ mod leaked_tests {
         let f = &new.found[0];
         assert_eq!((f.kind, f.path.as_deref(), f.line, f.commit.as_deref()), ("stripe_api_key", Some("test/other.txt"), 2, Some(copied.as_str())));
         assert!(!serde_json::to_string(&new.found).unwrap().contains(&key[8..]), "never a key's text");
+        // Both at once: the file that had it doesn't vouch for the other, whichever is read first.
+        let both = push(&commit(&[("fixture.txt", format!("{key}\nmore\n")), ("other.txt", format!("{key}\n"))], Some(&base)));
+        assert_eq!(both.found.iter().map(|f| f.path.as_deref()).collect::<Vec<_>>(), [Some("test/other.txt")]);
         std::fs::remove_dir_all(&root).ok();
     }
 

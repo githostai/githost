@@ -1673,6 +1673,24 @@ fn unanswered(conversation: &Path) -> usize {
         .count()
 }
 
+/// Most of a transcript githost takes at once.
+const MAX_PIECE: usize = 4 << 20;
+
+/// Where the piece of a transcript that starts at `from` ends: at a line's end, so that a key it prints isn't cut
+/// in two, whose first half would be stored before githost could tell what it was. A line still being written waits
+/// for its end, unless the session is over (`last`), and one longer than a piece goes in several.
+fn piece_end(data: &[u8], from: usize, last: bool) -> usize {
+    let most = data.len().min(from + MAX_PIECE);
+    if last && most == data.len() {
+        return most;
+    }
+    match data[from..most].iter().rposition(|&b| b == b'\n') {
+        Some(at) => from + at + 1,
+        None if most - from == MAX_PIECE => most,
+        None => from,
+    }
+}
+
 /// Where a copy of a conversation goes past the one it copied: the end of the copy's last line holding
 /// a record of the original. Claude Code keeps each record's `uuid` when it writes a copy.
 fn after_copied(copy: &[u8], copied: &[u8]) -> u64 {
@@ -6400,11 +6418,11 @@ impl Runner {
             .find(|p| p.exists())
     }
 
-    /// Send githost what it hasn't got of the transcript, by offset, in pieces of at most 4 MiB,
-    /// when a turn has ended (docs/contributing/runners.md): the harness says the session isn't in a turn
-    /// (`in_turn` false) and the file has stopped growing since the last tick, so the turn's last
-    /// records are in. During a long turn, only while someone watches (`LIVE_TAIL_SECS`). Sleep
-    /// and end send at once, whole. A quiet
+    /// Send githost what it hasn't got of the transcript, by offset, in pieces of at most 4 MiB
+    /// that end where a line does, when a turn has ended (docs/contributing/runners.md): the harness
+    /// says the session isn't in a turn (`in_turn` false) and the file has stopped growing since the
+    /// last tick, so the turn's last records are in. During a long turn, only while someone watches
+    /// (`LIVE_TAIL_SECS`). Sleep and end send at once, whole. A quiet
     /// session sends nothing. Until it's sent, the conversation file on this machine's disk is the
     /// turn's write-ahead copy, and githost's offset (409) is how a later upload catches up.
     fn upload_transcript_at_turn_end(&self, s: &Session, in_turn: bool) {
@@ -6573,10 +6591,11 @@ impl Runner {
             .saturating_sub(at_base)
             .min(data.len() as u64);
         let mut resent = 0;
-        // Bounded: a piece per 4 MiB, plus a few offset corrections from githost, and three pieces sent
-        // again with the try that gives up on one.
-        for _ in 0..(data.len() >> 22) + 8 {
-            let end = (off as usize + (4 << 20)).min(data.len());
+        // Bounded: any two pieces in a row hold more than MAX_PIECE, since the second begins with the line the
+        // first had no room for. Plus a few offset corrections from githost, and three pieces sent again with
+        // the try that gives up on one.
+        for _ in 0..2 * (data.len() / MAX_PIECE) + 8 {
+            let end = piece_end(data, off as usize, last);
             let fin = last && end == data.len();
             if end as u64 == off && !fin {
                 break;
@@ -8778,6 +8797,29 @@ mod tests {
         let (r, manifests) = with_storage_away("never-saved", usize::MAX);
         assert!(!r.save_last(Duration::from_millis(20), Duration::from_millis(1)));
         assert_eq!(*manifests.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_transcripts_piece_ends_where_a_line_does() {
+        let written = b"{one}\n{two}\n{thr";
+        assert_eq!(piece_end(written, 0, false), 12);
+        // The line still being written waits, and goes when the session is over.
+        assert_eq!(piece_end(written, 12, false), 12);
+        assert_eq!(piece_end(written, 12, true), written.len());
+        // A line with no room left in a piece goes whole in the next one, over or not.
+        let mut long = vec![b'a'; MAX_PIECE - 10];
+        long.push(b'\n');
+        long.extend([b'b'; 100]);
+        long.push(b'\n');
+        for last in [false, true] {
+            assert_eq!(piece_end(&long, 0, last), MAX_PIECE - 9);
+            assert_eq!(piece_end(&long, MAX_PIECE - 9, last), long.len());
+        }
+        // One longer than a piece goes in several.
+        let huge = vec![b'a'; MAX_PIECE + 5];
+        assert_eq!(piece_end(&huge, 0, false), MAX_PIECE);
+        assert_eq!(piece_end(&huge, MAX_PIECE, false), MAX_PIECE);
+        assert_eq!(piece_end(&huge, MAX_PIECE, true), huge.len());
     }
 
     #[test]
