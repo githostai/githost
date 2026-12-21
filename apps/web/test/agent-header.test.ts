@@ -8,6 +8,7 @@ import {
   waitsFor,
   type HeaderFacts,
 } from "../src/lib/account/agent-header.ts";
+import type { AgentSession, Budget } from "../src/lib/sessions.ts";
 
 const may = {} as HeaderFacts["may"];
 
@@ -70,25 +71,71 @@ void test("a retired agent reads Retired, stopped or not", () => {
   assert.equal(seen({ unavailable: true, retired: {} }).state.label, "Retired");
 });
 
-/** Its last session, ended by ada at 1,000, as she sees it at `now`, having written to it at `toldAt`. */
+/** Its last session, ended by ada at 1,000. */
+const endedSession: AgentSession = {
+  id: "s1",
+  agent: "ada/scout",
+  runner: "",
+  harness: "claude-code",
+  place: null,
+  state: "ended",
+  since: 500,
+  startedAt: 500,
+  startedBy: "ada",
+  cause: null,
+  goal: null,
+  message: null,
+  goalSetAt: null,
+  goalSetBy: null,
+  renews: null,
+  nativeId: null,
+  workdir: null,
+  endedAt: 1_000,
+  endedWhy: "stopped",
+  endedBy: "ada",
+  unheardSince: null,
+  asleepWhy: null,
+  queued: false,
+  wokenBy: null,
+  wokenAt: null,
+  wokenFrom: null,
+  overflowed: null,
+  role: null,
+  usage: null,
+  resumes: null,
+  resumed: null,
+  freshWhy: null,
+  kept: null,
+  remoteControl: false,
+  model: null,
+  effort: null,
+  modelFrom: null,
+  effortFrom: null,
+  ran: null,
+  remoteControlUrl: null,
+};
+
+const spentBudget: Budget = {
+  budget: 5,
+  spent: 5,
+  allotted: 0,
+  headroom: 0,
+  exhausted: true,
+  exhaustedAt: 900,
+  unpriced: [],
+};
+
+/** That agent as ada sees it at `now`, having written to it at `toldAt`. */
 const ended = (toldAt: number | null, now: number, spent = false) =>
   headerOf(
     facts({
       sessions: {
-        sessions: [
-          {
-            id: "s1",
-            state: "ended",
-            endedWhy: "stopped",
-            endedBy: "ada",
-            endedAt: 1_000,
-            place: null,
-          },
-        ],
+        sessions: [endedSession],
         compact: { state: "none", since: null, session: null },
         live: undefined,
-        budget: spent ? { exhausted: true } : null,
-      } as unknown as NonNullable<HeaderFacts["sessions"]>,
+        budget: spent ? spentBudget : null,
+        yourLogin: false,
+      },
     }),
     { id: 1, login: "ada" },
     { fundedAt: null, toldAt, now },

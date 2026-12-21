@@ -115,6 +115,15 @@ all.
   when and why, kept until it's answered again or the goal is changed; and, once it's done, the goal that was met, with
   who called it done. "Done" never stands without who called it. Colleagues see none of this but that it says it's done,
   and nothing once it is; a stranger sees no goal at all.
+- **Where its work is** comes right under its goal, as "Its work" (`WorkWhere.astro`, from `lib/account/work-where.ts`).
+  It reads the agent's newest pull request or push, whichever is later: merged and when, in an open pull request, or
+  pushed to a branch. For a branch, how many commits aren't on the default branch, and the pull request they're in,
+  arrive right after the page (`/-/read/where`, three calls at most), so the page itself asks nothing more.
+- **What it hasn't pushed** is one sentence (`NotPushed.astro`, from `lib/account/not-pushed.ts`). It counts files and
+  never lines, and says as of when, and where they are now: on its computer, kept on a branch of their own once it
+  ended, only on that computer when keeping them was refused, or on a computer that hasn't come back. Each file's
+  name goes through `FileName.astro`, which writes a control or right-to-left character as its code (`\u202E`), so
+  a name can't pass as another. A live machine's page says the same sentence, for now.
 - **Its role** shows only to someone who reads the repository it comes from, and to anyone else the page says nothing of
   it. It links the file at the commit it was read at, so one renamed or deleted since still opens.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was

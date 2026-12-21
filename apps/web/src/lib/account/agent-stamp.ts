@@ -7,8 +7,39 @@ export interface AgentNow {
   readonly at: number;
 }
 
+type Listed = Listing.Listed;
+type At = { readonly at: number } | null;
+
+/** As much of a listing row as the stamp reads, so it says what moves it. */
+export interface StampRow {
+  readonly changedAt: number;
+  readonly saidAt: number;
+  readonly retiredAt: number | null;
+  readonly revokedAt: number | null;
+  readonly run: Listed["run"];
+  readonly stop: At;
+  readonly incident: Pick<NonNullable<Listed["incident"]>, "cause"> | null;
+  readonly held: {
+    readonly state: NonNullable<Listed["held"]>["state"];
+    readonly version: NonNullable<Listed["held"]>["version"];
+    readonly claim: At;
+    readonly lastCall: At;
+  } | null;
+  readonly status: { readonly id: number } | null;
+  readonly spend: { readonly exhaustedAt: number | null } | null;
+  readonly withMe?:
+    | {
+        readonly last: {
+          readonly at: number;
+          readonly heardAt: number | null;
+        } | null;
+        readonly next: At;
+      }
+    | undefined;
+}
+
 /** The row's state as one short text, and when the newest of it happened. Its spend is left out: it moves with every step. */
-export function nowOf(row: Listing.Listed): AgentNow {
+export function nowOf(row: StampRow): AgentNow {
   const { run, status, stop, incident, held, withMe } = row;
   const last = withMe?.last ?? null;
   const next = withMe?.next ?? null;
@@ -20,7 +51,7 @@ export function nowOf(row: Listing.Listed): AgentNow {
     stop?.at,
     held?.claim?.at,
     held?.lastCall?.at,
-    row.budgetSpentAt,
+    row.spend?.exhaustedAt,
     row.retiredAt,
     row.revokedAt,
     last?.at,
