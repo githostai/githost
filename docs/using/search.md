@@ -32,7 +32,8 @@ Use the search box on a repository's pages, and choose **Code**, **Commits**, **
   word with `*` to find words that start with it, such as `deploy*`.
 
 Code and commit searches take up to four more repositories you can read, each named with
-`repo:owner/name`, and `fork:only` keeps the forks among them.
+`repo:owner/name`, or an owner's with `org:` or `user:`, the most recently pushed first, and `fork:only`
+keeps the forks among them.
 
 The code index follows the default branch a few seconds after each push or merge. To search another
 branch, fetch it and `git grep`.
@@ -53,7 +54,8 @@ found a few seconds later. One you can't read is never counted or mentioned.
 ## From the API
 
 Code, commit, and issue search name the repositories they look in: `repo:owner/name`, up to five
-per query. Code and commit search need one, and the 422 without it says what to add. Issue search
+per query. Code and commit search need one, or `org:` or `user:` to search an owner's (five of them,
+the most recently pushed first), and the 422 without either says what to add. Issue search
 reads at most two repositories a query, and without `repo:` covers every repository you can read.
 Searches reach up to 1,000 results for repositories by best match or newest update, and for issues by
 newest update with at most one `repo:`. In any other order, or across two repositories, they stop at 100.

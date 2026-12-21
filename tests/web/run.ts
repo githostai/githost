@@ -1355,6 +1355,8 @@ jobs:
     ["/repos", ["atlas", "builder"]],
     ["/pulls", ["Describe the parser", "Pull requests"]],
     ["/pulls?state=closed", ["Pull requests"]],
+    ["/issues", ["Issues"]],
+    ["/issues?filter=created&state=all", ["Issues"]],
     ["/agents", [">Agents</h1>", "Everyone here"]],
     // Every agent on the instance, for its administrator.
     ["/agents?everyone=1", ["builder", "critic"]],
