@@ -17,6 +17,7 @@
 //   lines and pictures start with the walk's file name. `export const as = "harbor/lead"` in a walk signs it in as
 //   someone other than --as.
 // - LOOK_OUT=<folder> writes the pictures there, each as it's taken, instead of printing them.
+// - LOOK_ZONE=<IANA zone> is the browser's time zone (America/Chicago unless set), so times read as a reader's.
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
@@ -260,6 +261,8 @@ try {
     const context = await browser.newContext({
       viewport: { width, height: width < 600 ? 844 : 900 },
       colorScheme: theme === "dark" ? "dark" : "light",
+      // A reader's own zone, not the machine's UTC, so a picture shows that times follow the reader.
+      timezoneId: process.env.LOOK_ZONE ?? "America/Chicago",
     });
     if (cookie !== undefined)
       await context.addCookies([

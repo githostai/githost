@@ -393,7 +393,7 @@ const STEP_OF = {
 
 /** A grant that lets an agent make agents. */
 const MAKES_AGENTS = {
-  scopes: { agents: "write" },
+  scopes: {},
   repos: [],
   refs: null,
   paths: null,
@@ -680,6 +680,7 @@ describe("an organization's agent whose creator leaves the organization", () => 
         creator: "mona",
         grant: null,
         token: false,
+        mayStart: true,
         stopped: field(was, "stop"),
       },
     );
@@ -1160,6 +1161,7 @@ describe("an organization's agent still being made as someone it answers to lose
         creator: null,
         grant: null,
         token: true,
+        mayStart: true,
         stopped: null,
       },
     );

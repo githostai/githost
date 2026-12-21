@@ -28,8 +28,23 @@ const KEY_REPOS = 8;
 
 /** At most this many events in one delivery (and under DO SQL's 100 KB statement limit, applied per event). */
 const MAX_DELIVER_EVENTS = 100;
+
+/** A Tenant's live invitations at most (reach-ops.ts MAX_INVITATIONS). */
+const MAX_INVITATIONS = 1_000;
+
+/**
+ * GET /directory/search at a Tenant's repository cap (usage-ops.ts MAX_REPOSITORIES, 1,000): about 8
+ * rows each to match and rank, and the count's walk to MAX_SEARCH_COUNT (1,000) more.
+ */
+const SEARCH_ROWS = 8 * 1_000 + 1_000 + 100;
 /** Most items one receive carries. */
 const MAX_RECEIVE_ITEMS = 100;
+/**
+ * A page of reviews, however it's asked (GET /reviews, GET /feed/pull): its measured worst, 5,167 R
+ * (tenant-domain.test.ts, a common word across repositories with its count), and a fifth (#489).
+ */
+const REVIEWS_PAGE_READ = 6_200;
+
 const TENANT_ROUTES: readonly Route[] = [
   // tenant
   {
@@ -92,6 +107,13 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The events this Tenant refused and keeps, oldest first, each whole (?after=<next>&limit=≤100): {refused: [{stream, seq, type, refused_at, event}], next}. A site administrator's, through api.",
+    // Each shown, and its row's index entry; ties on refused_at (one delivery's, at most
+    // MAX_DELIVER_EVENTS) are read whole to sort (tenant-domain.test.ts, "what the directory's…").
+    rows: {
+      read: 2 * MAX_DELIVER_EVENTS,
+      written: 0,
+      each: { read: 3, written: 0, most: 100 },
+    },
   },
   {
     aspect: "ingest",
@@ -101,6 +123,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{stream: {kind, id}, seq}: a refused event applied again, as delivered now (an authority event that throws denies its agent, as on delivery). {applied: true} forgets it; {applied: false, why} keeps it. 404 not-refused. A site administrator's, through api.",
+    // One event applied as /replication/deliver applies it (its floor and one event's), with the
+    // refusal read and forgotten: 22 read and 6 written for a rename.
+    rows: { read: 100, written: 60 },
   },
   // directory
   {
@@ -132,6 +157,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Which of these repositories (?ids=, 1 to 100) are public, and which of those show everyone what agents say about them (`publicStatuses`): {public: ids, shown: ids}. One that isn't here is in neither. At most one row read for each.",
+    rows: { read: 5, written: 0, each: { read: 3, written: 0, most: 100 } },
   },
   {
     aspect: "directory",
@@ -151,6 +177,11 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary: "Search the Tenant's repositories (?q=&cursor=&limit=), ranked.",
+    // Every repository the Tenant holds is matched and ranked for the reader (about 8 rows each), and
+    // a count goes on to at most MAX_SEARCH_COUNT (1,000) matches: the Tenant's repositories are at
+    // most its cap (usage-ops.ts MAX_REPOSITORIES, 1,000), so this is that cap's; a site administrator's
+    // higher cap for one Tenant raises it with the cap.
+    rows: { read: SEARCH_ROWS, written: 0 },
   },
   {
     aspect: "audit",
@@ -222,6 +253,15 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Unlist (Repo's delete saga), with the act that purged it ({cause}). 204 also when already gone; a newer repoId under the same name is untouched.",
+    // Each of the repository's grants and invitations goes, with its audit entry and what the
+    // views are told: about 11 read and 7 written each. Its invitations are found down their own
+    // index (reach 0030). Its grants have no cap of their own: each was written once when given, and
+    // goes once, here.
+    rows: {
+      read: 100,
+      written: 60,
+      each: { read: 12, written: 8, most: 2 * MAX_INVITATIONS },
+    },
   },
   {
     aspect: "directory",
@@ -231,6 +271,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "≤100 account ids to their logins, kinds and names, for display: repo's own (against an org's Tenant it says who's a member, collaborator or agent there, which isn't a principal's to ask).",
+    rows: { read: 5, written: 0, each: { read: 2, written: 0, most: 100 } },
   },
   // reach
   {
@@ -272,6 +313,27 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "An agent homed here: its grant and the grant's version, so a Domain acting for it refuses an older seal (401 grant-stale) and applies the grant. 404 for any other account, and for an agent whose grant hasn't arrived (the caller refuses it: fail closed). The agent's own account reads the version held here as it starts its stream over.",
     rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/grants/:accountId/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 0,
+    summary:
+      "The instance's backup of an agent homed here: {endedAt}, when its access last ended as its home heard it (null: never), which its restore keeps as it is so that what it was given before stays over. 404 for any other account, and for an agent whose grant hasn't arrived.",
+    rows: { read: 5, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "PUT",
+    path: "/reach/grants/:accountId/backup",
+    accepts: [service(["api"], "instance-restore")],
+    subrequests: 0,
+    summary:
+      "{endedAt?: ms | null, keyRepos: [repoId] (≤100)}, by the instance's restore alone, once the agent's grants and repositories are back: when its access last ended where it was backed up, in place of any end this home took from the restore's own steps (absent: as it is), and the repositories whose restored keys were given to it, which a session asks for them. Answers {endedAt} as it now is. 404 for any other account, and for an agent whose grant hasn't arrived; 422 malformed.",
+    // Each repository an agent_keys row, and agent_keys_above's trigger a row for each agent above it (≤8).
+    rows: { read: 1_000, written: 1_000 },
   },
   {
     aspect: "reach",
@@ -371,9 +433,53 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 1,
     summary:
-      "The org's members by account id, paged (?after=&limit=), only owners or only members with ?role= (an index, in the read), and the total of the role asked (a trigger-kept count).",
+      "The org's members by account id, paged (?after=&limit=), only owners or only members with ?role= (an index, in the read), each saying whether its membership is public, and the total of the role asked (a trigger-kept count).",
     // A page (≤100) and the trigger-kept total: measured 18 read with 11 members, 108 with 241, a full page.
     rows: { read: 115, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/public-members",
+    accepts: [anonymous, principal],
+    subrequests: 1,
+    summary:
+      "The org's public members (GitHub's public_members), to anyone, a stranger too: paged as GET /reach/members is (?after=&limit=&skip=, or ?sort=login&cursor=; ?role=), each public, through their own indexes (members_public, members_public_by_role) and never the private ones; the total of the role asked is a trigger-kept count (reach 0029).",
+    // A page (≤100) and the trigger-kept total, as GET /reach/members: measured 106 read with 118 public.
+    rows: { read: 115, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/public-members/:accountId",
+    accepts: [anonymous, principal],
+    subrequests: 1,
+    summary:
+      "{public}: whether that account's membership here is public, to anyone: its row by its key. An agent's never is.",
+    // Measured 4 read at 5 and 120 of everything.
+    rows: { read: 5, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "PUT",
+    path: "/reach/public-members/:accountId",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "The caller makes their own membership public (GitHub's publicize): only that member, anyone else 403 (an owner too). 422 not-a-user for an agent, whose membership is never public; 403 not-a-member.",
+    // The member's row, its two partial indexes and the trigger-kept count: measured 8 read and 4 written.
+    rows: { read: 10, written: 6 },
+  },
+  {
+    aspect: "reach",
+    method: "DELETE",
+    path: "/reach/public-members/:accountId",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "The caller makes their own membership private again (GitHub's conceal), as PUT's rule: only that member.",
+    // Measured 8 read and 2 written.
+    rows: { read: 10, written: 6 },
   },
   {
     aspect: "reach",
@@ -1033,6 +1139,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "May an agent's container start, {runnerId}: 403 machine-limit once the month's limit on what cloud machines cost is reached, and the runner is told when it's raised or the month turns; 403 over-limit past the period's minutes, which it shares with CI. Reads two rows for each machine running, and only where a limit is set.",
+    // Who holds a place, a row each, and at a limit what each machine running has cost (2 more): which
+    // the places bound (20 unless the operator raised it). 69 R at a limit beside 20, 29 R with none;
+    // a refusal keeps the wait and queues the tell (tenant-domain.test.ts).
+    rows: { read: 70, written: 5 },
   },
   {
     aspect: "usage",
@@ -1079,6 +1189,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "usage")],
     subrequests: 0,
     summary: "Record engine time per push (for the operator; never limited).",
+    // The push's id kept once, and the period's seconds: 7 R, 5 W.
+    rows: { read: 10, written: 5 },
   },
   {
     aspect: "usage",
@@ -1147,6 +1259,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{name, is_enabled, description?, color?}: a new issue type (an owner of the organization). 201 with it; 422 for a name taken or past 25.",
+    // Counts the types there are, at most MAX_ISSUE_TYPES (25), then the row, its index and the sequence.
+    rows: { read: 40, written: 10 },
   },
   {
     aspect: "issue-types",
@@ -1156,6 +1270,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{name, is_enabled, description?, color?}: the issue type replaced whole, as GitHub's PUT (an owner of the organization).",
+    rows: { read: 10, written: 8 },
   },
   {
     aspect: "issue-types",
@@ -1165,6 +1280,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The issue type deleted (an owner of the organization): an issue that carried it carries none. 204.",
+    // The row and its index: no issue is touched (each repository reads the types again, issues-types.ts).
+    rows: { read: 10, written: 6 },
   },
   // settings: what someone set here, for the instance's backup
   {
@@ -1241,7 +1358,22 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One page ranked for the reader (?kind=&cursor=&limit=), scanning ≤2,000 rows, with the reader's (sig, epoch).",
-    rows: { read: 60, written: 0 },
+    // Its costliest kind is reviews (and waiting), the same ReviewsOps.list as GET /reviews, so the
+    // same ceiling, measured there at two sizes. Events read as GET /feed/events does (1,500), and
+    // repositories as the directory's own routes do.
+    rows: { read: REVIEWS_PAGE_READ, written: 0 },
+  },
+  {
+    aspect: "feed",
+    method: "GET",
+    path: "/feed/wikis",
+    accepts: [principal, service(["repo"], "reads")],
+    subrequests: 1,
+    summary:
+      "The reader's best matches (?q=&limit=&in=&owner=) among this Tenant's wiki pages that aren't public, as it reads them now, with the reader's (sig, epoch): a /feed/pull answer.",
+    // A row for each match ranked, of the newest WIKI_WALK, and about 700 besides, whoever reads:
+    // 5,698 at 5,000 matches and at 6,000 (reads-wikis.test.ts). Wikis that don't match cost nothing.
+    rows: { read: 6_000, written: 0 },
   },
   {
     aspect: "feed",
@@ -1389,7 +1521,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // Most 5,167 R measured (tenant-domain.test.ts, a common word across repositories with its count),
     // and a fifth. A page walks at most MAX_SCAN entries of its order, a search whose own index names
     // at most FEW entries reads only those, and the count stops at MAX_COUNT: none of it grows (#489).
-    rows: { read: 6200, written: 0 },
+    rows: { read: REVIEWS_PAGE_READ, written: 0 },
   },
   // views
   {

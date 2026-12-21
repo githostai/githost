@@ -336,6 +336,17 @@ async function runnerRemoved(
   });
 }
 
+/** `POST /session/back`: a computer that stopped the agent is back (auth `runner-queue/moved`). */
+async function runnerBack(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.RunnerBackMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/back", {
+    json: body,
+  });
+}
+
 /** `POST /remove`: remove a folder from the agent's home; answered {job}. */
 async function removeFolder(
   access: Client.AccountAccess,
@@ -782,6 +793,7 @@ export {
   runnerDisk,
   runnerMachine,
   runnerRemoved,
+  runnerBack,
   sessionMoved,
   startByAssign,
   startByMod,

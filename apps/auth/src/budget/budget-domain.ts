@@ -125,9 +125,7 @@ async function postFundable(
   request: Request,
 ): Promise<Response> {
   const body = BudgetMessages.parseFundable(await AccountOps.readJson(request));
-  return AccountOps.json(
-    await BudgetMoneyOps.fundable(access, body, Date.now()),
-  );
+  return AccountOps.json(await BudgetMoneyOps.fundable(access, body));
 }
 
 /** POST /budget/give: an agent that spends from this budget hands some on. */

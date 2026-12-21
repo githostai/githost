@@ -32,6 +32,8 @@ const LEVELS = [
   // Where the content starts: the page's edge, and a head lined up with the sheet under it.
   "--page-pad",
   "--head-inset",
+  // A lone link's padding to its 24px target, taken back by a margin (components/target.css).
+  "--tap",
 ];
 const RADII = ["--radius-control", "--radius-container", "--radius-full"];
 const PROP =

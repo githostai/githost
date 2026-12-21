@@ -24,10 +24,6 @@ const GRANT: Agents.Grant = {
   expiresAt: null,
   makesRepos: false,
 };
-const DEPUTY: Agents.Grant = {
-  ...GRANT,
-  scopes: { contents: "write", agents: "write" },
-};
 
 /** Each part, and the route whose answer it is. */
 const PARTS = {
@@ -128,7 +124,6 @@ beforeEach(async () => {
 describe("GET /page", () => {
   it("answers each part as its own route does, to everyone who may ask", async () => {
     const agent = await ofOrg("worker", GRANT);
-    const deputy = await ofOrg("deputy", DEPUTY);
     const sibling = await ofOrg("sibling", GRANT);
     // Whether someone is an administrator is asked of their own account.
     expect((await construct("stranger")).status).toBe(201);
@@ -140,7 +135,6 @@ describe("GET /page", () => {
       ],
       // Which of its computers' transcripts go where is a person's: the one whose computer it is.
       ["itself", await sealOf(agent), ["machines"]],
-      ["a deputy", await sealOf(deputy), ["machines", "tokens"]],
       // Its organization's: the goal's sentence, as its status on the organization's Agents tab.
       [
         "an agent beside it",
@@ -318,7 +312,6 @@ describe("GET /page", () => {
 
   it("says what each caller may do to the agent, by each act's own check", async () => {
     const agent = await ofOrg("worker", GRANT);
-    const deputy = await ofOrg("deputy", DEPUTY);
     const sibling = await ofOrg("sibling", GRANT);
     expect((await construct("stranger")).status).toBe(201);
     const all = {
@@ -333,6 +326,7 @@ describe("GET /page", () => {
       restore: true,
       retire: true,
       grant: true,
+      startSwitch: true,
     };
     const none = {
       goal: false,
@@ -346,6 +340,7 @@ describe("GET /page", () => {
       restore: false,
       retire: false,
       grant: false,
+      startSwitch: false,
     };
     const callers: readonly (readonly [string, string, Page.May])[] = [
       [
@@ -355,26 +350,12 @@ describe("GET /page", () => {
       ],
       // It says what it's for, and does none of the rest to itself.
       ["itself", await sealOf(agent), { ...none, bio: true }],
-      // A deputy runs it, and funds it out of its own budget, not from outside; it revokes and restores none.
-      [
-        "a deputy",
-        await sealOf(deputy),
-        {
-          ...all,
-          fund: false,
-          give: true,
-          revoke: false,
-          restore: false,
-          // It may set the grant within what a person chose, and the choice itself is a person's.
-          grant: false,
-        },
-      ],
       ["an agent beside it", await sealOf(sibling), none],
       // An administrator stops and revokes any agent, and what it may do stays its owner's to choose.
       [
         "an administrator",
         await principalSeal("admin", "session"),
-        { ...all, grant: false },
+        { ...all, grant: false, startSwitch: false },
       ],
       ["a stranger", await principalSeal("stranger", "session"), none],
     ];

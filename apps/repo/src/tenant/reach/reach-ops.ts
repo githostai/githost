@@ -61,6 +61,7 @@ import {
   type AgentGrant,
   type AgentStop,
   type BulkAccessBody,
+  type EndAnswer,
   type GrantAnswer,
   type GrantChange,
   type GrantPut,
@@ -75,6 +76,8 @@ import {
   type InvitationListed,
   type Member,
   type MemberRole,
+  type MembersAnswer,
+  type PublicAnswer,
   type PeopleAnswer,
   type PeopleByRoleAnswer,
   type PeopleByRoleQuery,
@@ -322,6 +325,87 @@ function grantOf(context: Tenant.Context, accountId: number): GrantAnswer {
 }
 
 /**
+ * `GET /reach/grants/:accountId/backup`: when an agent homed here last had its access end, for its backup
+ * (null: never). 404 as grantOf.
+ */
+function endOf(context: Tenant.Context, accountId: number): EndAnswer {
+  const a = DirectorySql.selectAccount(context.sql, accountId);
+  const row =
+    a === undefined || a.kind !== "Bot"
+      ? undefined
+      : ReachSql.selectGrant(context.sql, accountId);
+  if (row === undefined)
+    return refuse(
+      404,
+      "not-found",
+      "No such agent here, or no grant for it yet",
+    );
+  return { endedAt: row.endedAt };
+}
+
+/** The most repositories a restore names as having given an agent keys: reach-keys-ops.ts's MAX_AGENT_KEYS. */
+const MAX_HOME_KEY_REPOS = 100;
+
+/**
+ * `PUT /reach/grants/:accountId/backup`, by the instance's restore alone, once the agent's grants and
+ * repositories are back: what its home keeps of it that the backup has elsewhere. `endedAt`, when its
+ * access last ended where it was backed up, in place of any end the restore's own steps made here (an
+ * empty grant, a revocation, a grant given before its creator's); absent, the end stays as it is.
+ * `keyRepos`, the repositories here whose restored keys were given to it, which a session asks for them.
+ */
+function restoreHome(
+  context: Tenant.Context,
+  accountId: number,
+  body: unknown,
+): EndAnswer {
+  const field = (name: string): unknown =>
+    typeof body === "object" && body !== null
+      ? Reflect.get(body, name)
+      : undefined;
+  const endedAt = field("endedAt");
+  const keyRepos = field("keyRepos");
+  if (
+    endedAt !== undefined &&
+    endedAt !== null &&
+    !(
+      typeof endedAt === "number" &&
+      Number.isSafeInteger(endedAt) &&
+      endedAt > 0
+    )
+  )
+    return refuse(422, "invalid", "endedAt: absent, null or a time in ms");
+  if (
+    !Array.isArray(keyRepos) ||
+    keyRepos.length > MAX_HOME_KEY_REPOS ||
+    !keyRepos.every(
+      (r): r is number =>
+        typeof r === "number" && Number.isSafeInteger(r) && r > 0,
+    )
+  )
+    return refuse(
+      422,
+      "invalid",
+      `keyRepos: at most ${String(MAX_HOME_KEY_REPOS)} repository ids`,
+    );
+  const { sql } = context;
+  const a = DirectorySql.selectAccount(sql, accountId);
+  const row =
+    a === undefined || a.kind !== "Bot"
+      ? undefined
+      : ReachSql.selectGrant(sql, accountId);
+  if (row === undefined)
+    return refuse(
+      404,
+      "not-found",
+      "No such agent here, or no grant for it yet",
+    );
+  if (endedAt !== undefined) ReachSql.setEndedAt(sql, accountId, endedAt);
+  for (const repoId of keyRepos)
+    ReachSql.insertAgentKeys(sql, accountId, repoId);
+  return { endedAt: endedAt === undefined ? row.endedAt : endedAt };
+}
+
+/**
  * An agent's grant, as its Account's stream delivered it: kept, with when the agent began again if
  * this ends a stop or a revocation. An older version than the one held changes nothing: false.
  */
@@ -334,6 +418,8 @@ function putGrant(
     readonly stopped: AgentStop | null;
     /** Heard before its turn: the last one that came in turn, as ReachSql.selectInTurn has it. */
     readonly inTurn?: string | undefined;
+    /** A restore's first grant: when the agent's access last ended where it was backed up (null: never). */
+    readonly restoredEnd?: number | null | undefined;
   },
   now: number,
 ): boolean {
@@ -357,7 +443,13 @@ function putGrant(
   const began = wasCutOff && !isNow;
   // An older version than the one held, replayed or late, changes nothing here either.
   const stale = old !== undefined && version < old.version;
+  // The empty grant a restore makes an agent with, at a home that never held it, isn't an ending: its end
+  // is the one its backup carried, kept as it is, so what was given before it stays over and what was
+  // given since is the agent's again. Nothing is audited or taken for it: that ending, if any, happened
+  // where it was backed up. Only the first grant a home hears; every other is the live rule's.
+  const restored = old === undefined ? next.restoredEnd : undefined;
   const ended =
+    restored === undefined &&
     !stale &&
     next.grant !== null &&
     next.grant !== "unreadable" &&
@@ -382,10 +474,10 @@ function putGrant(
     stoppedBy: isNow ? (stopped?.by ?? null) : (old?.stoppedBy ?? null),
     resumedAt: began ? now : (old?.resumedAt ?? null),
     // Revoked or retired: what it was given until now isn't its again if it's restored.
-    endedAt: ended ? now : null,
+    endedAt: restored !== undefined ? restored : ended ? now : null,
     inTurn: next.inTurn ?? null,
   });
-  // An organization's agent's rows follow its grants in turn, until grants go (docs/contributing/access.md). One
+  // An organization's agent's rows follow its grants in turn, until grants go (githost#609). One
   // heard early is only a cap, so what it adds is given in its turn, at the same version.
   if (
     next.inTurn === undefined &&
@@ -1317,6 +1409,110 @@ async function removeMember(
     ReachAskersOps.changed(context);
     return ViewsOps.standingChanged(context, accountId, now);
   });
+}
+
+/** A page of an org's members, as the route parsed it: by id after `after`, or by login from `cursor`. */
+interface MembersPage {
+  /** Only owners or only members; null for both. */
+  readonly role: MemberRole | null;
+  /** 1–100. */
+  readonly limit: number;
+  /** Only those whose membership is public (GitHub's public members). */
+  readonly publicOnly: boolean;
+  readonly from:
+    | { readonly by: "id"; readonly after: number; readonly skip: number }
+    | {
+        readonly by: "login";
+        readonly cursor: {
+          readonly login: string;
+          readonly accountId: number;
+        } | null;
+      };
+}
+
+/**
+ * `GET /reach/members` and `GET /reach/public-members`: a page of the org's members, each saying
+ * whether its membership is public, and the total of the role asked (trigger-kept counts, of the
+ * public ones for a public read). Who may ask is the route's to decide. One read of a page and one of a
+ * count; no calls.
+ */
+function members(context: Tenant.Context, q: MembersPage): MembersAnswer {
+  const { sql } = context;
+  const read = { limit: q.limit + 1, role: q.role, publicOnly: q.publicOnly };
+  // One past the page, so the last page names no next.
+  const found =
+    q.from.by === "login"
+      ? ReachSql.listMembersByLogin(sql, q.from.cursor, read)
+      : ReachSql.listMembers(sql, q.from.after, { ...read, skip: q.from.skip });
+  const rows = found.slice(0, q.limit);
+  const last = rows.at(-1);
+  const more = found.length > q.limit && last !== undefined;
+  const counts = q.publicOnly
+    ? ReachSql.selectPublicCounts(sql)
+    : ReachSql.selectCounts(sql);
+  return {
+    members: rows.map((r) => ({
+      accountId: r.accountId,
+      role: r.role,
+      state: "active",
+      public: r.public === 1,
+    })),
+    next: more && q.from.by === "id" ? last.accountId : null,
+    cursor:
+      more && "loginLc" in last
+        ? String(last.accountId) + ":" + last.loginLc
+        : null,
+    total:
+      q.role === "owner"
+        ? counts.owner
+        : q.role === "member"
+          ? counts.member
+          : counts.owner + counts.member,
+  };
+}
+
+/**
+ * `PUT` and `DELETE /reach/public-members/:accountId`: a member makes their own membership public or
+ * private (GitHub's publicize and conceal). Only that member, on their own seal: anyone else is refused
+ * 403, an owner too, as GitHub refuses them. An agent's is never public, since an organization's members
+ * who show are people (422 not-a-user); one who isn't a member is refused 403 not-a-member. No calls.
+ */
+function setPublic(
+  access: Tenant.ContextAccess,
+  accountId: number,
+  shown: boolean,
+): void {
+  const context = access.context;
+  requireOrg(context);
+  const p = TenantAuth.principalOf(access);
+  if (isAgentId(accountId))
+    return refuse(
+      422,
+      "not-a-user",
+      "An agent's membership is never public: an organization's members who show are people",
+    );
+  if (p.id !== accountId)
+    return refuse(
+      403,
+      "forbidden",
+      "Only that member makes their membership public or private",
+    );
+  if (!ReachSql.setMemberPublic(context.sql, accountId, shown))
+    refuse(403, "not-a-member", "Only a member's membership is made public");
+}
+
+/**
+ * `GET /reach/public-members/:accountId`: whether that account's membership is public, to anyone, a
+ * stranger too: its row by its key. An agent's never is. No calls.
+ */
+function publicMember(
+  context: Tenant.Context,
+  accountId: number,
+): PublicAnswer {
+  return {
+    public:
+      !isAgentId(accountId) && ReachSql.isPublicMember(context.sql, accountId),
+  };
 }
 
 function putBase(access: Tenant.ContextAccess, base: Role | null): void {
@@ -3608,7 +3804,10 @@ async function accept(
 }
 
 export { agentAll, agentsAll, putAgentAll, removeAgentAll, restoreAgentAll };
+export type { MembersPage };
 export {
+  endOf,
+  restoreHome,
   judgedRank,
   narrowTo,
   overtaken,
@@ -3617,6 +3816,9 @@ export {
   revoked,
   answersFor,
   restoreMember,
+  members,
+  publicMember,
+  setPublic,
   approvers,
   assignable,
   bulkAccess,

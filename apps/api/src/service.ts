@@ -340,6 +340,15 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "POST"
       ? await AdminSettings.postAdminSettings(call, s[1])
       : notAllowed();
+  if (
+    s.length === 3 &&
+    s[0] === "accounts" &&
+    s[1] !== undefined &&
+    s[2] === "home"
+  )
+    return routing.request.method === "PUT"
+      ? await AdminSettings.putAdminAgentHome(call, s[1])
+      : notAllowed();
   // One account as a backup carries it (an agent's `owner/name` as one segment, `owner%2Fname`).
   // One account as a backup carries it, and put back from one (an agent's `owner/name` as one
   // segment, `owner%2Fname`).
@@ -775,6 +784,15 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "PUT"
       ? await PrincipalsOps.putAgentGrant(call, b, c)
       : await get(() => PrincipalsOps.getAgentGrant(call, b, c));
+  if (
+    s.length === 4 &&
+    a === "agents" &&
+    b !== undefined &&
+    c !== undefined &&
+    act === "may_start" &&
+    routing.request.method === "PUT"
+  )
+    return await PrincipalsOps.putAgentMayStart(call, b, c);
   if (s.length === 2 && a === "users" && b !== undefined)
     return await get(() => RestOps.getUser(call, b));
   if (s.length === 2 && a === "apps" && b !== undefined)
@@ -1136,6 +1154,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         : await get(() => RestOps.getOrgRepos(call, b));
     if (s.length === 3 && c === "members")
       return await get(() => RestOps.getOrgMembers(call, b));
+    if (s.length === 3 && c === "public_members")
+      return await get(() => RestOps.getOrgPublicMembers(call, b));
+    if (s.length === 4 && c === "public_members" && s[3] !== undefined) {
+      const login = s[3];
+      return method === "PUT" || method === "DELETE"
+        ? await OrgV3Ops.setPublicMember(call, b, login, method === "PUT")
+        : await get(() => RestOps.getOrgPublicMember(call, b, login));
+    }
     if (s.length === 3 && c === "audit-log")
       return await get(() => OrgPeopleOps.getAuditLog(call, b));
     if (s.length === 3 && c === "teams")
@@ -1218,6 +1244,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await get(() => CodeOps.searchIssues(call));
   if (s.length === 2 && a === "search" && b === "repositories")
     return await get(() => CodeOps.searchRepositories(call));
+  if (s.length === 2 && a === "search" && b === "wikis")
+    return await get(() => CodeOps.searchWikis(call));
   if (s.length === 1 && a === "meta")
     return await get(() => RestOps.getMeta(call));
   if (s.length === 1 && a === "rate_limit")

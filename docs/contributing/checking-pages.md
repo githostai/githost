@@ -32,10 +32,10 @@ only mara can read. The script's header lists them. All of it is made up, so its
 Pages quote what agents write, so seeded agents write as good ones should. A seed that writes badly makes every page look
 wrong.
 
-**Its times are moved.** githost has no development clock, so everything a seed makes would read "just now".
-`scripts/seed-team-clock.ts` moves the stored times onto a story that ends now. It leaves alone times that schedule
-something, such as leases and alarms, and it can't see a time stored as text or inside JSON. If you add a table that keeps
-times that way, its rows will read "just now".
+**Its times are moved.** githost has no clock a script can set, since test switches don't ship, so everything a seed
+makes would read "just now". `scripts/seed-team-clock.ts` moves the stored times onto a story that ends now. It leaves
+alone times that schedule something, such as leases and alarms, and it can't see a time stored as text or inside JSON. If
+you add a table that keeps times that way, its rows will read "just now".
 
 Home's spend is added up every few minutes, so a picture taken right after seeding can show none. And a page that has
 moved still makes a picture, of whatever is at its old address, so look at each one.
@@ -74,8 +74,13 @@ every page, to see the gate fail.
 
 ### Accessibility
 
-`pnpm test:web` runs axe (WCAG 2.2 A and AA) on every listed page. Set `$PROGRAM_BROWSER` so that it also runs in real
-Chrome, which is where contrast and target sizes can be computed. `apps/web/test/contrast.test.ts` holds the tokens' pairs.
+The UI gate runs axe (WCAG 2.2 A and AA, and axe's best practice) on every page it opens, in light and dark, in each
+engine. There the page is real and drawn, so contrast and target sizes are measured. Anything axe finds fails the gate,
+listed by rule. `pnpm ui:rule --axe --only <ids>` runs it on your pages. `pnpm test:web` also runs axe, without contrast,
+on the pages it renders. `apps/web/test/contrast.test.ts` holds the tokens' pairs.
+
+axe reads the page; it doesn't use it. Keyboard use and the accessibility tree are checked by hand, flow by flow
+(githost/githost#544).
 
 ### A change that should move nothing
 

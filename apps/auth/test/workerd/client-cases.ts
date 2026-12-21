@@ -364,6 +364,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  anAgentSPersonOwnerRenamesTheAgentSToken: {
+    f: CredentialF.anAgentSPersonOwnerRenamesTheAgentSToken,
+    call: (sent) =>
+      CALLS["PATCH /tokens/:tokenId"](
+        CredentialF.anAgentSPersonOwnerRenamesTheAgentSToken,
+        sent,
+      ),
+  },
   aPersonSignsOutEverywhere: {
     f: CredentialF.aPersonSignsOutEverywhere,
     call: (sent) =>
@@ -620,6 +628,10 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
   adopt: {
     f: AgentsF.adopt,
     call: (sent) => CALLS["PUT /creator"](AgentsF.adopt, sent),
+  },
+  mayStartOff: {
+    f: AgentsF.mayStartOff,
+    call: (sent) => CALLS["PUT /may-start"](AgentsF.mayStartOff, sent),
   },
   memberLeft: {
     f: AgentsF.memberLeft,
@@ -896,6 +908,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
   removed: {
     f: SessionF.removed,
     call: (sent) => CALLS["POST /session/removed"](SessionF.removed, sent),
+  },
+  back: {
+    f: SessionF.back,
+    call: (sent) => CALLS["POST /session/back"](SessionF.back, sent),
   },
   removeStranger: {
     f: SessionF.removeStranger,

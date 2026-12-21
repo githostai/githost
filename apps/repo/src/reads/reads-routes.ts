@@ -45,6 +45,15 @@ const READS_ROUTES: readonly Route[] = [
   {
     aspect: "reads",
     method: "GET",
+    path: "/reads/wikis",
+    accepts: [service(FRONTS, "reads")],
+    subrequests: 9,
+    summary:
+      "The pages that say ?q= in every wiki the reader reads (Reads.WikisAnswer), best first (?in=title|text, ?owner=, ?page= and ?perPage=, the first 100): the public ones from the fact store (1), shown only once their owners' Tenants say, as to a stranger, that the repository is public and its wiki on (the directory ≤2, ≤4 Tenants or parts), and the others from the reader's own sources (their home 1, the child 1), each Tenant deciding for the reader it's given. 422 with no word to look for or past the first 100.",
+  },
+  {
+    aspect: "reads",
+    method: "GET",
     path: "/reads/assignable",
     accepts: [service(FRONTS, "reads")],
     subrequests: 4,

@@ -23,7 +23,7 @@ Local development enforces neither, so a design that breaks one passes every tes
 - **The test serve counts what really happened.** With `GITHOST_COUNT_SUBREQUESTS=1`, `tests/system/subrequests.ts` reads the runtime's own trace, and fails a request that made more calls than its route declares, or matches no route.
 - **Each web page has a ceiling** in `tests/web/budget.ts`, and its count in the `x-githost-web-subrequests` header. The web suite fails a page that goes past it, or that costs more once there's more data.
 
-**Nothing adds up the invocations across a chain for every route.** If your route calls a Worker that calls another, count them yourself and stay well under 32. Prefer one call that does the work to several that each start a Worker.
+**Count the invocations across a chain yourself.** The counts above are for each Worker. If your route calls a Worker that calls another, stay well under 32. Prefer one call that does the work to several that each start a Worker.
 
 When something needs more, read one page of a list in one call, send the work to a Container, or split it into steps that [the object's queue](queues.md) or the client drives one at a time. Count retries too: polling a Container until it starts once made a single call cost 304. Fix a loop like that, and don't raise the number to fit it.
 
@@ -89,7 +89,7 @@ So it takes two releases: the first reads both shapes and writes the old one, an
 
 ## Making a `gh` command work
 
-When a `gh` command fails here, it has nearly always asked something githost can't answer yet. [The `gh` page](../api/gh.md) lists what works.
+A `gh` command works here when githost answers every request it makes, in the shape GitHub would. [The `gh` page](../api/gh.md) lists the commands that work.
 
 1. **Run it and see what it asks,** since neither the command nor GitHub's documentation tells you. One command can mix REST and GraphQL. `node tests/gh/run.ts --serve --only issue` drives a real, pinned `gh`, and `GH_DEBUG=api` prints each request. `gh` also asks which fields exist and builds its next query from the answer, so run it again after each fix. `gh` treats the suite's `github.localhost` as github.com and any other host as Enterprise, and can ask each something different, so try the command against a real host too, with `GH_HOST` and `GH_ENTERPRISE_TOKEN`.
 2. **Answer within the fixed cost.** githost adds up a GraphQL query's calls before it makes any, and refuses one that costs more than `GRAPHQL_SUBREQUESTS` (`apps/api/src/routes.ts`). `graphql-sources.ts` says which read answers each field and what it costs, and `graphql-plan.ts` adds them up. A field that needs a read of its own is refused inside a list, so have the list's read bring it for every item. Look for a read the query already makes before you add one.

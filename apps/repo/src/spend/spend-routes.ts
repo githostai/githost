@@ -2,6 +2,9 @@
 // spent on each issue here, told by auth. can() once for the agent (one subrequest), then local SQL.
 import { FRONTS, type Route, service } from "@githost/lib/route-table";
 
+/** The most rows GET /spend and GET /spend/rules answer a page. */
+const MAX_ROWS = 200;
+
 const SPEND_ROUTES: readonly Route[] = [
   {
     aspect: "spend",
@@ -11,6 +14,13 @@ const SPEND_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "What agents spent on issues here (issues:read, can() 1): the `limit` largest rows (50 when none is asked, at most 200), or one issue's by `number`, largest first, each {issue, title, agentId, budgetId, ownerId, microUsd, at}, an agent's spend from two budgets in two rows, and `more` when rows were left out. Unfiltered by whose money it is: the reader asks auth which agents' budgets the viewer may read (requireBudgetReader) and shows only those. Web pages only, on the viewer's seal: never on api, MCP, record or search, since the rows are every agent's, unfiltered.",
+    // A page of the largest rows, of issues or of one issue, each by its own index, and each row's issue's
+    // title: 406 R for 200 rows beside 1,000 rules' and 1,000 agents' (repo-domain.test.ts).
+    rows: {
+      read: 10,
+      written: 0,
+      each: { read: 3, written: 0, most: MAX_ROWS },
+    },
   },
   {
     aspect: "spend",
@@ -20,6 +30,8 @@ const SPEND_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "auth, acting for an agent after it spent: what it has spent on one issue here from one budget so far ({ownerId, budgetId, chain, issue: {number}, microUsd, at}; `chain` from auth's own record of the agent, at most 8), kept as the larger, so a retry changes nothing. Kept only when the issue exists here and the agent can read this repository now (canNow(issues:read) for the claim's agent with that chain, as its own seal would, 1); otherwise `accepted: false`, and auth counts that money as not said. Never exported, and read only by the standing page and the issue sidebar.",
+    // The issue, and the agent's row kept as the larger: 3 R, 3 W, however many rows are kept.
+    rows: { read: 10, written: 5 },
   },
   {
     aspect: "spend",
@@ -29,6 +41,13 @@ const SPEND_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "What the agents each rule here started have spent (issues:read, can() 1, githost#114): the `limit` largest rows (50 when none is asked, at most 200), largest first, each {kind, rule, agentId, budgetId, ownerId, microUsd, weekMicroUsd, at} (`weekMicroUsd` of it in the last 7 days, UTC), and `more` when rows were left out. Unfiltered by whose money it is, as GET /spend: the reader asks auth which agents' budgets the viewer may read and shows only those. Web pages only, on the viewer's seal: never on api, MCP, record or search.",
+    // A page of the largest rules' rows by their own index, and each one's week of days (at most 7):
+    // 1,997 R for 200 rows (repo-domain.test.ts).
+    rows: {
+      read: 10,
+      written: 0,
+      each: { read: 11, written: 0, most: MAX_ROWS },
+    },
   },
   {
     aspect: "spend",
@@ -38,6 +57,8 @@ const SPEND_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "auth, acting for an agent after it spent in a session a rule here started: what it has spent in that rule's sessions from one budget so far ({ownerId, budgetId, kind, rule, microUsd, at}; `rule` the rule's name here, opaque, \"\" for a kind without one), kept as the larger, so a retry changes nothing. The rule is auth's record of what started the session, so it's kept without asking can(). What it grew by is kept as today's too, for a week. 204. Never exported, and read only by the Overview's \"Starts agents here\".",
+    // The rule's row kept as the larger, today's growth, and its days past a week pruned: 2 R, 4 W.
+    rows: { read: 10, written: 6 },
   },
   {
     aspect: "spend",
@@ -47,7 +68,9 @@ const SPEND_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "auth, acting for an agent at work on an issue here when the budget it spends from was used up ({ownerId, budgetId, chain, issue: {number}, funded}): the event `budget.spent`, which the repository's hooks and webhooks hear, naming the agent and the issue and no amount. Only when the issue exists here and the agent can read this repository now (as POST /spend/goal, 1), and once for each `funded` (when money last came in), so a retry says nothing more. 204.",
+    // The issue, the funding kept once, and the event budget.spent recorded: 22 R, 6 W.
+    rows: { read: 30, written: 10 },
   },
 ];
 
-export { SPEND_ROUTES };
+export { MAX_ROWS, SPEND_ROUTES };

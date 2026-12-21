@@ -64,12 +64,12 @@ const cutNote =
   cutTo === undefined
     ? undefined
     : narrowed !== undefined
-      ? `Days before ${momentDay(cutTo)} can't be shown yet with ${narrowed}.${read.wholeWithout ? ` Without ${narrowed === "a filter and a sum" ? "them" : "it"}, the chart shows every day.` : ""}`
+      ? `Days before ${momentDay(cutTo)} can't be shown with ${narrowed}.${read.wholeWithout ? ` Without ${narrowed === "a filter and a sum" ? "them" : "it"}, the chart shows every day.` : ""}`
       : read.unread > 0
         ? `Days before ${momentDay(cutTo)} can't be shown while some of the items are in repositories you can't read.`
         : counted !== null
           ? `Days before ${momentDay(cutTo)} can't be shown: they're from before this Project began counting each day, on ${momentDay(counted)}.`
-          : `Days before ${momentDay(cutTo)} can't be shown yet.`;
+          : `Days before ${momentDay(cutTo)} can't be shown.`;
 // One day has no line to draw: it's said as that day's counts.
 const [only] = points.length === 1 ? points : [];
 const onlyCounts =

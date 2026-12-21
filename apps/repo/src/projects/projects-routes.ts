@@ -20,6 +20,7 @@ const MAX_VIEWS: typeof Projects.MAX_VIEWS = 50;
 const MAX_PASTE: typeof Projects.MAX_PASTE = 50;
 const MAX_PASTE_REPOS: typeof Projects.MAX_PASTE_REPOS = 5;
 const MAX_COLLABORATORS: typeof Projects.MAX_COLLABORATORS = 100;
+const MAX_TEAM_COLLABORATORS: typeof Projects.MAX_TEAM_COLLABORATORS = 100;
 const MAX_OPTIONS: typeof Projects.MAX_OPTIONS = 50;
 const MAX_ITERATIONS_SAVED: typeof Projects.MAX_ITERATIONS_SAVED = 100;
 const MAX_COPIED_DRAFTS: typeof Projects.MAX_COPIED_DRAFTS = 100;
@@ -390,7 +391,28 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 4,
     rows: { read: 80, written: 8 },
     summary:
-      "Projects.WorkflowPatch {enabled, optionId} (an admin's) → Projects.FramedWorkflows. 422 for an option that isn't Status's. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "Projects.WorkflowPatch {enabled, optionId, filter, name} (an admin's; a name for a duplicate only) → Projects.FramedWorkflows. 422 for an option that isn't Status's, or a filter a workflow can't run by (@me, a part that doesn't apply). The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+  },
+  {
+    aspect: "projects",
+    method: "POST",
+    path: "/workflows/:workflowNumber(\\d+)/duplicate",
+    accepts: WRITE,
+    subrequests: 4,
+    // As PATCH: the workflows (at most MAX_WORKFLOWS) read to frame the answer, one row written.
+    rows: { read: 80, written: 8 },
+    summary:
+      "GitHub's Duplicate workflow (an admin's): another of its kind, filter and Status, off, as \"<name> (copy)\" → 201 Projects.FramedWorkflows. 422 for Auto-add sub-issues, or past MAX_WORKFLOWS. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+  },
+  {
+    aspect: "projects",
+    method: "DELETE",
+    path: "/workflows/:workflowNumber(\\d+)",
+    accepts: WRITE,
+    subrequests: 4,
+    rows: { read: 80, written: 8 },
+    summary:
+      "A duplicate workflow deleted (an admin's) → Projects.FramedWorkflows. 422 for one of GitHub's own, which is turned off instead. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
   {
     aspect: "projects",
@@ -842,7 +864,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: [ADMIN],
     subrequests: 1,
     summary:
-      "?after=: a page of a table at the snapshot's moment {columns, rows, next}; `people` and `repositories` name the accounts and repositories its rows hold, from the directory (1).",
+      "?after=: a page of a table at the snapshot's moment {columns, rows, next}; `people` and `repositories` name the accounts and repositories its rows hold, from the directory (1), and `teams` its organization's teams, from its owner's Tenant (1).",
     rows: { read: 2 * PAGE_ROWS + 10, written: 2 },
   },
   {
@@ -874,9 +896,14 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: [RESTORE],
     subrequests: 3,
     summary:
-      "{columns, rows}: a page staged, its ids made this instance's → {staged}. The directory, for a page of `people` (3) or of `repositories` (1).",
+      "{columns, rows}: a page staged, its ids made this instance's → {staged}. The directory, for a page of `people` (3) or of `repositories` (1); the owner's Tenant, for a page of `teams` (1).",
     rows: {
-      read: PROJECT_PEOPLE + PROJECT_REPOS + 2 * PAGE_ROWS + 20,
+      read:
+        PROJECT_PEOPLE +
+        PROJECT_REPOS +
+        MAX_TEAM_COLLABORATORS +
+        2 * PAGE_ROWS +
+        20,
       written: 2 * PAGE_ROWS + 10,
     },
   },
@@ -885,11 +912,16 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/restore/:restore/commit",
     accepts: [RESTORE],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "The staged rows made the Project, private → {rows, repositories}. The directory's row (1), counts (1) and status (1).",
+      "The staged rows made the Project, private → {rows, repositories}. The directory's row (1), counts (1), status (1) and teams (1).",
     rows: {
-      read: 2 * PROJECT_ROWS + PROJECT_PEOPLE + PROJECT_REPOS + 100,
+      read:
+        2 * PROJECT_ROWS +
+        PROJECT_PEOPLE +
+        PROJECT_REPOS +
+        2 * MAX_TEAM_COLLABORATORS +
+        100,
       written:
         PROJECT_ROWS * (PER_ROW + 1) +
         PROJECT_PEOPLE +

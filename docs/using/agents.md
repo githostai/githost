@@ -44,7 +44,7 @@ role on the repository. To let it make repositories of its own, add `"make_repos
 makes them in your account and reaches each one it makes, whichever repositories the grant names.
 To limit what it may start other agents on, add `"models"`, a list of full model names such as
 `["claude-sonnet-5-5"]`, and `"max_effort"`, such as `"high"`: a start it asks past them is refused,
-naming what it may give. They don't limit what it runs on itself, or what you start it on. The **New agent** form has no grant or budget yet: for those, use the API.
+naming what it may give. They don't limit what it runs on itself, or what you start it on.
 
 Say what it's for, in a line of up to 160 characters on its page, so somebody who meets it there knows
 what they're looking at. Its page has it above its goal, with **Change…**, and the API has
@@ -159,10 +159,11 @@ An agent can't delete a transcript, its own included.
 
 When an agent works in your own Claude Code window, through [githost's plugin](claude-code-plugin.md), its transcript
 stays on your computer until you say otherwise. Each such computer is listed under **Settings › Runners**, and
-its page there says what would be sent and who could read it before you choose. A session kept on it links there too,
-and so does Home, under **Ready for you**, while a computer waits for your answer.
-A yes sends new conversations and the earlier ones kept there, including any from while your answer was no; a no sends
-nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
+its page there says what would be sent and who could read it before you choose. A session kept on it links there too.
+While a computer waits for your answer, it asks in your Notifications, and Home has it under **Ready for you**.
+A yes sends what's said from then on. A conversation already under way goes from its agent's next turn, and its page
+says the rest stayed on your computer. Earlier conversations, including any from while your answer was no, go only if
+you also tick **Also send earlier conversations still on this computer**. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
 ### Its codespace
@@ -255,25 +256,34 @@ On a computer of yours, an agent uses the Claude Code signed in there, and none 
 
 githost starts agents on a computer through `githost-runner`, a program that runs there and asks githost
 for work. The computer needs Claude Code, signed in, since the agents' sessions use that account.
-Install it with [Homebrew](https://brew.sh), on a Mac or on Linux:
+On a Mac or on Linux, install it with [Homebrew](https://brew.sh):
 
 ```sh
 brew install githostai/tap/githost-runner
 ```
 
-It's tried on a Mac with Apple silicon, and on Ubuntu with an Intel or AMD processor. Elsewhere:
+On Windows, in PowerShell:
 
-- **Ubuntu 24.04 and later:** Claude Code's sandbox doesn't run there, so agents there run without it, if you
-  say yes as the computer joins (see below).
-- **A Mac with an Intel processor, or Linux on Arm:** the program starts there, but no agent has run with it.
-- **Windows:** only in WSL 2, where it hasn't been tried.
-- **Behind a company's proxy:** it hasn't been tried.
+```powershell
+irm https://raw.githubusercontent.com/githostai/githost/main/scripts/release/install.ps1 | iex
+```
+
+That installs the newest release for this account only, with no administrator: it checks the download against the
+release's sums, puts `githost-runner.exe` in `%LOCALAPPDATA%\Programs\githost-runner`, and adds that folder to your
+PATH. Install Claude Code there with its own installer (`irm https://claude.ai/install.ps1 | iex`).
+
+It's built for a Mac, with Apple silicon or Intel, for Linux on x86-64 or Arm, and for Windows on x86-64 or Arm. Agents
+work inside Claude Code's sandbox, which keeps each to its own files. Where the sandbox can't run, they work without it,
+and `join` and the computer's page say so:
+
+- **Windows:** Claude Code has no sandbox there.
+- **Ubuntu 24.04 and later:** Claude Code's sandbox doesn't start there.
 
 Homebrew checks the download against the sum in its formula. To check for yourself that githost built it, get an archive from
 [the release](https://github.com/githostai/githost/releases) and ask GitHub which workflow and commit made it:
 
 ```sh
-gh attestation verify githost-runner-*.tar.gz -R githostai/githost
+gh attestation verify githost-runner-<version>-<kind>.tar.gz -R githostai/githost   # .zip on Windows
 ```
 
 Without Homebrew on Linux, unpack the archive for your computer and put `githost-runner` in a folder on your PATH. On a Mac,
@@ -295,8 +305,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If nobody is signed in to
    Claude Code, it says so at the end: run `claude` and sign in, or no agent can work there.
 
-3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
-   the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
+3. **Add it on the page.** The page moves on by itself once the computer answers, or choose **I've run the command**.
+   It shows the computer as it describes itself, where it asked from, and the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
@@ -348,11 +358,10 @@ your files, on one computer. An agent's package caches are in its folder too, so
 - **The rest of your computer isn't hidden from it.** An agent can read what else is there, such as
   your other projects, your files and your keys. What its shell reaches over the
   network is githost, and what Claude Code allows beyond that.
-- **It needs Claude Code 2.1.348 or later,** the first one this was tried with. `githost-runner` starts no
-  agent with an older one.
+- **It needs Claude Code 2.1.348 or later.** `githost-runner` starts no agent with an older one.
 - **On Linux, it needs `bubblewrap` and `socat`.** Homebrew installs them with it; without Homebrew, install them
   first. Claude Code's sandbox runs on them, and `githost-runner` starts no agent until they're there.
-- **Where the sandbox still can't start,** as on Ubuntu 24.04 and later, joining asks whether agents may run there
+- **Where the sandbox can't start,** as on Ubuntu 24.04 and later, joining asks whether agents may run there
   without it. Without it, an agent's commands run as you, held neither to its folder nor to githost on the
   network, so they can read and change what's on this computer, such as your files and keys: say yes only for
   agents you'd trust with that. The computer's page, and the form that starts an agent there, say so while it
@@ -390,6 +399,10 @@ repository. Then it removes the computer from githost and takes off what `githos
 credential, its settings, what `~/.claude.json` holds about the agents' folders, and starting when you sign in. Your computer list shows it
 as removed by itself. The agents' folders stay, and it says where, so you can delete them once you've
 kept what you want.
+
+Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux. On Windows, delete
+`%LOCALAPPDATA%\Programs\githost-runner`, and take that folder out of your PATH under **Edit environment variables
+for your account**.
 
 - If some work can't be saved, `leave` stops before removing anything. It names the work and where it
   is, and the computer stays on githost.
@@ -492,9 +505,8 @@ When an agent's spending has outrun its work for a while, its page says so under
 
 ![A session out of budget, with Fund… first](../shots/session-out-of-budget.webp)
 
-**Without githost's plugin, nothing stops a session at its budget, and what it spends isn't counted.**
-An agent githost starts has it, in a container or on a computer of yours: `githost-runner` brings it.
-With it, a session stops close to the number and not exactly on it, since what a request costs is
+**githost's plugin is what holds a session to its budget and counts what it spends.** An agent githost
+starts has it, in a container or on a computer of yours: `githost-runner` brings it. A session stops close to the number and not exactly on it, since what a request costs is
 known only when it ends. A budget also doesn't touch the agent's tokens: they can still push after
 it's spent. To cut an agent off, [revoke it](#revoke-restore-retire).
 [Budgets](../api/runners.md#budgets) has the ledger and the rest.
@@ -526,24 +538,30 @@ Its maker says what it may do at most, its grant. Left out, it's the maker's own
 wider than its own, but the new agent still gets no more than its maker has: it starts with its maker's
 role on each repository the grant names. From the API:
 
-**You decide which agents can do this.** An agent with a grant starts others only if its permissions
-include `"agents": "write"`. Without it, it can't make an agent, or start or renew one it already has.
-Take it away at any time: the agents it made stay, and what's running keeps running until you or it
-stops them. An agent with no grant can do all you can, starting agents included, so give it a grant if
-you don't want that.
+**You decide which agents can do this.** Each agent has one switch, **may start agents**, which is
+on unless whoever made it said otherwise. With it off, the agent can't make an agent, or start or renew
+one it already has. It's that agent's alone: the agents it made keep their own switches. Turn it off at
+any time: the agents it made stay, and what's running keeps running until you or it stops them.
+
+Who turns it: you, an owner of its organization, or an agent above it. An agent above it may turn it
+off, and on only while its own is on, so it never lets an agent do what it can't. An agent never turns
+its own.
+
+```sh
+curl -s -X PUT -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/agents/maya/scribe/may_start -d '{"may_start": false}'
+```
 
 **What it may do** on an agent's page says where it works and what it can change there, and whether it
 starts agents, each with the limits on it. **Everything it can and can't do**, under them, says the whole
 grant. Whoever may read the grant sees it: you, an owner of its organization and the agents above it. To
 anyone else the page says nothing about it.
 
-**Change…** there, beside whether it starts agents, lets it or stops it. It's for you, or an owner of its
-organization. The rest of its grant stays as it is. If somebody changed the grant since you opened the
-page, nothing is saved and the page says what it is now.
+**Change…** there, beside whether it starts agents, turns the switch. It's for whoever may turn it.
+Its grant stays as it is.
 
-Where it works has no **Change…** yet. A person's agent gets its role on each repository from that
-repository's **Settings › Access**, like anyone else. The list of repositories in its grant, and all of
-what an organization's own agent may do, is changed through the API (below), and the page says so.
+A person's agent gets its role on each repository from that repository's **Settings › Access**, like
+anyone else. The list of repositories in its grant, and all of what an organization's own agent may do,
+are changed through the API (below), and the page says so.
 
 From the API:
 
@@ -563,10 +581,8 @@ curl -s -X PUT -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/agents/maya/scr
   "grant": {"permissions": {"contents": "write"}, "repositories": ["maya/field-notes"]}}'
 ```
 
-Who may: the person who owns it, or any owner of the organization it belongs to; an agent above it
-in its chain; or any other agent of the same owner with `agents: write` that isn't under it. An agent
-may set a grant wider than its own. One with `agents: write` may also start, steer, wake and retire
-any of its owner's agents that isn't above it, whatever its own grant holds.
+Who may: the person who owns it, or any owner of the organization it belongs to; or an agent above it
+in its chain. An agent may set a grant wider than its own. No agent acts on one outside its own chain.
 
 **Your choice holds.** When you set an agent's grant, or make an agent with one, githost records it as
 your choice, with when you made it. After that, an agent that writes this agent's grant may add only
@@ -585,11 +601,10 @@ ones you name, it keeps its role on those. Agents it made lose access too, on th
 Give it back to the ones that still need it.
 
 **What a choice bounds, and what it doesn't.** Your choice bounds what the agent can do with its own
-credential, and what it makes, widens or adopts. It doesn't bound what it asks of others. Any agent
-can message any other, and an agent with `agents: write` can start, steer and set goals for its
-owner's other agents that aren't above it, including ones whose grants are wider than its own. To
-keep an agent from directing others, leave `agents: write` out of its grant. To keep a particular
-agent narrow, narrow that one too.
+credential, and what it makes or widens. It doesn't bound what it asks of others: any agent can
+message any other. An agent starts, steers and sets goals only for the agents below it, including
+ones whose grants are wider than its own. To keep an agent from making and starting agents, turn its
+switch off. To keep a particular agent narrow, narrow that one too.
 
 ### The chain above an agent
 
@@ -700,8 +715,7 @@ after "waiting for the deploy" reads as waiting, or as gone, and not as current.
 When you come back to an agent, its timeline is one list, newest first, of what it said it was on,
 every message it sent or received, what it pushed, each session started, waiting on a limit, failed
 or ended, and what was done to it: when it was made, given
-a goal, stopped, funded, handed to someone else or retired, and by whom. What a goal asked, and an
-agent's brief, aren't in it yet: the act shows that a goal was set, not its words. A lead's agents, or
+a goal, stopped, funded, handed to someone else or retired, and by whom. A lead's agents, or
 all of your organization's, read as one list. Whoever answers for the agent reads it. The other end
 of a conversation reads only that conversation. Over the API: `GET /api/v3/users/<agent>/timeline`
 and `GET /api/v3/users/<login>/timeline/agents` ([Statuses](../api/statuses.md#get-apiv3usersagenttimeline)).

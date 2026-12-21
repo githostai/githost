@@ -1,7 +1,11 @@
 // An object's migrations, run under an open export snapshot where they can be (export-sql.ts). A
 // repository and a Project both take them this way (Schema's `apply`).
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
-import { applyAspectMigrations, type Migration } from "@githost/lib/migrate";
+import {
+  applyAspectMigrations,
+  MigrationNameError,
+  type Migration,
+} from "@githost/lib/migrate";
 import * as ExportSql from "./export-sql.ts";
 
 /**
@@ -9,7 +13,9 @@ import * as ExportSql from "./export-sql.ts";
  * the columns they copy, so a migration that adds a column (nearly all of them) leaves it whole,
  * and a backup reading it through a deploy goes on. It's dropped only where it has to be: if a
  * migration fails under it (a column its trigger names dropped), and then the migrations run
- * again without it; or after them if they left it short (ExportSql.keepAfterMigrating). An
+ * again without it, unless the failure is a recorded name the code doesn't have (MigrationNameError),
+ * which the snapshot has nothing to do with; or after them if they left it short
+ * (ExportSql.keepAfterMigrating). An
  * upgrade never leaves a snapshot's triggers failing the object's writes or its migrations.
  * `onDrop`, in a transaction, when one was dropped: what else the object does as a snapshot ends.
  */
@@ -22,6 +28,9 @@ function migrateUnderExport(
   try {
     applyAspectMigrations(storage, list);
   } catch (error) {
+    // A name this object recorded differently fails the same way without the snapshot: dropping a
+    // person's export in progress would put nothing right.
+    if (error instanceof MigrationNameError) throw error;
     // Each migration is its own transaction, so the one that failed left nothing behind.
     if (!storage.transactionSync(() => ExportSql.hasSnapshot(storage.sql)))
       throw error;

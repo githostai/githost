@@ -125,10 +125,12 @@ function template(v: unknown): Projects.ProjectTemplate {
       const kind = w["kind"];
       if (typeof kind !== "string" || !KINDS.has(kind))
         return contract("a template workflow's kind isn't a workflow");
+      const builtIn = Projects.WORKFLOWS.find((x) => x.kind === kind);
       return {
-        kind:
-          Projects.WORKFLOWS.find((x) => x.kind === kind)?.kind ??
-          "item_closed",
+        number: id(w["number"], "template workflow number"),
+        kind: builtIn?.kind ?? "item_closed",
+        name: str(w["name"], "template workflow name"),
+        filter: strOrNull(w["filter"], "filter"),
         enabled: boolOrNull(w["enabled"], "enabled") ?? false,
         optionId: strOrNull(w["optionId"], "optionId"),
       };
@@ -495,6 +497,8 @@ function parseWorkflowPatch(b: Json): Projects.WorkflowPatch {
   return {
     enabled: boolOrNull(b["enabled"], "enabled"),
     optionId: strOrNull(b["optionId"], "optionId"),
+    filter: strOrNull(b["filter"], "filter"),
+    name: strOrNull(b["name"], "name"),
   };
 }
 
@@ -719,7 +723,8 @@ function fieldSums(v: unknown): Projects.FieldSums {
   if (!isObject(v)) return contract("fieldSums must be an object");
   return {
     fields: ids(v["fields"] ?? [], "fieldSums.fields"),
-    count: boolOrNull(v["count"], "fieldSums.count") ?? false,
+    // Absent, the headings keep their counts, as a new view's do.
+    count: boolOrNull(v["count"], "fieldSums.count") ?? true,
   };
 }
 
@@ -1051,6 +1056,10 @@ function spanOf(
   return { from, to };
 }
 
+const measureOf = (v: unknown): Projects.ChartMeasure =>
+  Projects.CHART_MEASURES.find((m) => m === v) ??
+  contract("measure must be " + Projects.CHART_MEASURES.join(", "));
+
 const rangeOf = (v: unknown): Projects.BurnupRange =>
   Projects.BURNUP_RANGES.find((r) => r === v) ??
   contract("range must be " + Projects.BURNUP_RANGES.join(", "));
@@ -1066,6 +1075,8 @@ function chartDrawnOf(b: Json): Projects.ChartDrawn {
       xField: id(b["xField"], "xField"),
       groupField: idOrNull(b["groupField"], "groupField"),
       sumField,
+      // Absent, the field is summed, as before there was a choice.
+      measure: b["measure"] === undefined ? "sum" : measureOf(b["measure"]),
       filter,
     };
   if (b["kind"] !== "time") return contract("kind must be field or time");
@@ -1107,7 +1118,7 @@ function parseChartPatch(b: Json): Projects.ChartPatch {
 
 /**
  * GET /insights's query: `chart` (a saved chart's number; absent, the first), and unsaved changes:
- * `layout`, `xField`, `groupField`, `sumField` and `filter` (empty: none).
+ * `layout`, `xField`, `groupField`, `sumField`, `measure` and `filter` (empty: none).
  */
 function parseInsightsQuery(url: URL): Projects.InsightsQuery {
   const p = url.searchParams;
@@ -1123,12 +1134,14 @@ function parseInsightsQuery(url: URL): Projects.InsightsQuery {
   const layout = p.get("layout");
   const chart = p.get("chart");
   const filter = p.get("filter");
+  const measure = p.get("measure");
   return {
     chart: chart === null || chart === "0" ? null : id(Number(chart), "chart"),
     layout: layout === null ? null : chartLayoutOf(layout),
     xField: num("xField"),
     groupField: clearable("groupField"),
     sumField: clearable("sumField"),
+    measure: measure === null ? null : measureOf(measure),
     filter: filter === null ? null : (filterOf(filter) ?? ""),
   };
 }

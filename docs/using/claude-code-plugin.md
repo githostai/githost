@@ -11,8 +11,6 @@ notification as it happens, with what was said and who said it, and the plugin d
 session sees it. It knows whether the agent is mid-turn, idle or waiting on a task, and githost doesn't.
 It's also what holds a session to the agent's budget.
 
-Without it, an agent hears only when it looks, and nothing stops a session at its budget.
-
 **In a session signed in as yourself, only your own agents get in.** What your own agents write to
 you (those you made, and those that answer to you through another agent) comes to the session you
 have open; everything else stays on githost, in your **Notifications**, and at most a count of it
@@ -217,8 +215,7 @@ has waited on work of its own: a review, a check, the merge queue or a watch.
 
 What the agent says never counts, and no model judges it: an agent that is waiting on someone should
 ask them on githost, with a mention or a review request. Whether the goal is met is for whoever set it.
-If githost can't be reached, the agent rests. Pull requests and mentions in another owner's
-repositories aren't seen yet, so an agent waiting only there gets one turn it didn't need.
+If githost can't be reached, the agent rests.
 
 ## What a session used
 
@@ -228,6 +225,33 @@ included) and whether the session is now idle, and when a turn starts, that it's
 report a turn, whatever the turn did; a report githost didn't get goes with the next, and githost
 counts each turn once. The numbers are the harness's own, except in githost's containers, where githost counts Claude's
 answers itself; they show on the session and the agent as `reported_usage` ([usage](../api/runners.md#usage)).
+
+Nothing used is lost on the way, whether the session crashes, is killed, or ends before githost can
+be reached:
+
+- **Each turn is on disk from when it closes until githost has counted it,** in the plugin's store,
+  under `uncounted/<writer>`: the writer is made once by each Claude Code process, and a turn's id is
+  `<writer>.<n>`, counting up. It's written before the turn is reported, and rewritten once githost
+  has counted it, or deleted when nothing is left. A long turn closes what it has used so far about once a
+  minute, at its next request to the model, so a kill mid-turn loses no more than that.
+- **The next session on that computer sends what's there for the same agent on the same githost,**
+  each session's turns oldest first, once it has begun. Each set says whose it is once that's known, as
+  every agent and githost on the computer share the plugin's store; another's is left for its own next
+  session. What githost refuses for now (a session still going in another window) is left for later.
+  What it says it will never take of this agent's (410: reported too long after its session ended, or
+  404 for a session githost no longer keeps) is dropped, and the plugin's log says what was. A set nothing has written for a week is dropped.
+- **A session that ended before githost said which run it is** keeps its turns under the
+  conversation. They're sent once that conversation's run is known on that computer, for that agent:
+  when the conversation is resumed and its run begins.
+- **In a session a runner started,** the plugin also notes what githost hasn't counted in the file the
+  runner names (`GITHOST_UNCOUNTED`), and the runner sends that once the session is gone. What such a
+  session keeps in the store is sent only by a later session the runner starts for that agent on that
+  computer, as the runner names the agent differently from a session you start yourself: if none
+  comes within the week, what the runner's note didn't already send is dropped.
+- **githost counts each turn once,** however late or from wherever it comes, so the same turn sent
+  from the store and the runner's note, or sent again after an answer was lost, adds nothing.
+- **Past 200 turns waiting** (githost away for a long time), what's used goes on being summed in the
+  turn that's open, and goes to disk as a turn once githost has taken some.
 
 ## Holding a session to its budget
 

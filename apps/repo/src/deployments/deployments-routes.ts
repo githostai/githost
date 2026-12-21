@@ -30,8 +30,8 @@ const MAX_STATUSES = 1000;
 
 /**
  * A page: each item shown (at most 100) and each passed over to reach a numbered page, a row and
- * its index entry. An environment's page and a sha's walk their own index; a ref or a task alone
- * walks the table (tests/system/rows.json).
+ * its index entry. A sha, a ref, an environment or a task walks its own index; a second filter beside
+ * the first is checked on each row of the first's range.
  */
 const PAGE_ROWS = {
   read: 10,
@@ -124,7 +124,7 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "`?limit=&skip=`: environments by name, {items: EnvironmentVal[], total} (deployments:read).",
-    // Each shown with its newest deployment. `total` counts every environment (tests/system/rows.json).
+    // Each shown with its newest deployment; `total` is the kept count's one row.
     rows: {
       read: 10,
       written: 0,

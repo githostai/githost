@@ -1,10 +1,12 @@
 ---
 // An organization's people (target URL `/orgs/<org>/people`, GitHub's People tab): its members, in
-// login order, each with their role (lib/account/orgs.ts), to its members only. An owner manages
+// login order, each with their role (lib/account/orgs.ts). Someone who isn't a member sees only the
+// public ones: each member chooses that for themselves, on their own row ("public membership" or "private membership"), as
+// on GitHub. An owner manages
 // them here, as on GitHub: invite a person or add an agent as member or owner, change a role,
 // remove one through Confirm, and the pending invitations with Cancel…. Every change is the org's
 // Tenant's, on the viewer's seal (lib/account/org-settings.ts); its refusals become Flashes.
-// Subrequests: the org; a member reads a page of members (named in one directory call); an owner
+// Subrequests: the org; an outsider reads a page of public members (named in one directory call); a member reads a page of members (named in one directory call); an owner
 // reads members and invitations side by side, named in one call, and how many owners there are.
 import AgentAccessNote from "../../../components/AgentAccessNote.astro";
 import Blankslate from "../../../components/Blankslate.astro";
@@ -23,7 +25,7 @@ import { accountPath, agentsPath, orgPeoplePath } from "../../../lib/format";
 import { orgTabs } from "../../../lib/nav";
 import { unsent } from "../../../lib/form-fields";
 import { flash } from "../../../lib/page";
-import { orgMembers, readOrg } from "../../../lib/account/orgs";
+import { orgMembers, orgPublicMembers, readOrg, setOwnPublic } from "../../../lib/account/orgs";
 import { cancelInvite, leaving, ownerCount, removeMember, setMember, settingsPeople } from "../../../lib/account/org-settings";
 import { atLeast, exactly, keyAt, keyLinks, keyQuery, loginKey } from "../../../lib/paging";
 
@@ -36,8 +38,20 @@ const here = orgPeoplePath(o.login);
 const back = (q: Record<string, string>) => `${here}?${new URLSearchParams({ ...keyQuery(at), ...q })}`;
 
 if (Astro.request.method === "POST") {
-  if (!owner) return Astro.rewrite("/404");
+  if (o.viewerRole === null) return Astro.rewrite("/404");
   const form = await Astro.request.formData();
+  const visibility = String(form.get("action") ?? "");
+  // Any member may show or hide their own membership; the Tenant refuses anyone acting for another.
+  if (visibility === "public" || visibility === "private") {
+    try {
+      await setOwnPublic(services, o, Number(form.get("id")), visibility === "public");
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(back({ failed: `That didn't work: ${e.message}.` }), 303);
+    }
+    return Astro.redirect(`${here}?${new URLSearchParams({ ...keyQuery(at), done: visibility === "public" ? `Anyone can now see that you belong to ${o.login}.` : `Only members of ${o.login} can now see that you belong to it.` })}`, 303);
+  }
+  if (!owner) return Astro.rewrite("/404");
   const action = String(form.get("action") ?? "");
   const login = String(form.get("login") ?? "").trim();
   const go = (done: string) => Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
@@ -66,10 +80,11 @@ if (Astro.request.method === "POST") {
   }
 }
 
-// No membership is public: an outsider reads none.
+// Someone who isn't a member sees only those who chose to show they belong.
+const outside = o.viewerRole === null;
 const [people, owners] = owner
   ? await Promise.all([settingsPeople(services, o, { membersCursor: at.after, teamId: null, teamAfter: 0 }), ownerCount(services, o)])
-  : [o.viewerRole !== null ? { members: await orgMembers(services, o, at.after), invites: [], invitesMore: false, team: null } : null, 0];
+  : [{ members: outside ? await orgPublicMembers(services, o, at.after) : await orgMembers(services, o, at.after), invites: [], invitesMore: false, team: null }, 0];
 const list = people?.members ?? null;
 const members = list?.items ?? null;
 const invites = people?.invites ?? [];
@@ -108,13 +123,13 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
   <section class="set-sec" aria-labelledby="people-h">
   {(total !== null && total.n > 0) || owner ? (
     <div class="sec-head">
-      <h2 id="people-h">Members {total !== null && total.n > 0 && <Count n={total} quiet />}</h2>
+      <h2 id="people-h">{outside ? "Public members" : "Members"} {total !== null && total.n > 0 && <Count n={total} quiet />}</h2>
       {owner && <div class="sec-acts"><Button size="sm" href="#invite" icon="person-add">Invite member</Button></div>}
     </div>
   ) : <h2 class="sr-only" id="people-h">Members</h2>}
   <Pagination label="Member pages" previous={links.previous} following={links.next}>
-    {!members?.length && o.viewerRole === null ? (
-      <Blankslate icon="lock" title="Members only">Only members of {o.login} can see who belongs to it.</Blankslate>
+    {!members?.length && outside ? (
+      <Blankslate icon="lock" title="No public members">Each member of {o.login} chooses whether anyone can see that they belong, and none has yet.</Blankslate>
     ) : !members?.length ? (
       <Blankslate icon="person" title="No members yet">People who join {o.login} are listed here.</Blankslate>
     ) : (
@@ -123,9 +138,18 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
           <li>
             <div class="op-row">
               <IdentityMark name={m.login} kind={m.type} size={32} />
-              <span class="op-name"><a href={accountPath(m.login, m.type)}>{m.login}</a>{m.type === "Bot" && <Label size="sm">Agent</Label>}{m.revoked && (owner || m.role === "owner") && <Label size="sm">Can't sign in</Label>}</span>
+              <span class="op-name"><a href={accountPath(m.login, m.type)}>{m.login}</a>{!outside && m.login === me?.name && <span class="op-you">(you)</span>}{m.type === "Bot" && <Label size="sm">Agent</Label>}{m.revoked && (owner || m.role === "owner") && <Label size="sm">Can't sign in</Label>}</span>
               <span class="op-side">
-                {m.role !== null && <span class="op-role">{m.role === "owner" ? "Owner" : "Member"}</span>}
+                {(m.role !== null || (!outside && m.type === "User")) && (
+                  <span class="op-role">{m.role !== null && <span>{m.role === "owner" ? "Owner" : "Member"}</span>}{m.role !== null && !outside && m.type === "User" && " · "}{!outside && m.type === "User" && <span>{m.public ? "public membership" : "private membership"}</span>}</span>
+                )}
+                <span class="op-acts">
+                {!outside && m.type === "User" && m.login === me?.name && (
+                    <form method="post" action={here}>
+                      <input type="hidden" name="id" value={String(m.id)} />
+                      <Button size="sm" type="submit" name="action" value={m.public ? "private" : "public"} aria-label={m.public ? "Make private: your membership is public" : "Make public: your membership is private"}>{m.public ? "Make private" : "Make public"}</Button>
+                    </form>
+                )}
                 {owner && removing !== m && steppingDown !== m && (m.role === "owner" && soleOwner ? <span class="op-note">The only owner</span> : (
                   <>
                     {m.role === "owner" && m.login === me?.name ? <Button size="sm" href={`${back({ confirm: "step-down" })}#step-down`} aria-label="Make yourself a member">Make member…</Button> : !(m.type === "Bot" && m.role !== "owner") && <form method="post" action={here}>
@@ -136,6 +160,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
                     <Button size="sm" href={`${back({ confirm: "remove-member", login: m.login })}#remove-member`} aria-label={`Remove ${m.login}`}>Remove…</Button>
                   </>
                 ))}
+                </span>
               </span>
             </div>
             {steppingDown === m && (
@@ -203,13 +228,16 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
   .op-name a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
   .op-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-inline); }
   .op-side form { margin: 0; }
+  .op-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
+  .op-acts:empty { display: none; }
   .op-foot { margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
   /* Its role: a fact about this member, in ink. The role names itself. An agent is marked by a Label. */
   .op-role { font-size: var(--text-sm); }
   .op-note { font-size: var(--text-sm); color: var(--fg-muted); }
+  .op-you { color: var(--fg-muted); }
   /* A phone: the actions go under the name, so a login keeps its width. */
   @media (max-width: 47.99rem) {
     .op-row { grid-template-columns: 2rem minmax(0, 1fr); }
-    .op-side { grid-column: 2; justify-content: flex-start; }
+    .op-side { grid-column: 2; flex-direction: column; align-items: flex-start; }
   }
 </style>

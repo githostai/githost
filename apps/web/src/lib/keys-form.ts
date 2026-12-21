@@ -337,7 +337,7 @@ export function refusal(
       };
     case "unavailable":
       return {
-        form: "This githost isn't set up to keep keys yet. Whoever runs it can do that.",
+        form: "This githost isn't set up to keep keys. Whoever runs it can set that up.",
       };
     default:
       return { form: e.message + "." };

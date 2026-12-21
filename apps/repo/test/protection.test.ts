@@ -5,14 +5,17 @@ import { describe, expect, it } from "vitest";
 import { HttpError } from "@githost/lib/http-error";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as Protection from "../src/protection/protection.ts";
-import type * as ProtectionActor from "../src/protection/protection-actor.ts";
+import * as ProtectionActor from "../src/protection/protection-actor.ts";
 import { parseRuleWrite } from "../src/protection/protection-http.ts";
 import * as ProtectionOps from "../src/protection/protection-ops.ts";
 import * as ProtectionSql from "../src/protection/protection-sql.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
+import { rowsIn } from "./rows-of.ts";
 import * as Rules from "./fixtures/rules.ts";
 import type * as Repo from "../src/repo/repo.ts";
+import * as CiOps from "../src/ci/ci-ops.ts";
 import {
+  AGENT,
   OWNER,
   T0,
   acting,
@@ -81,6 +84,16 @@ function steps(access: Repo.ContextAccess): ProtectionActor.ChangedMessage[] {
     )
     .toArray()
     .map((r) => JSON.parse(r.payload) as ProtectionActor.ChangedMessage);
+}
+
+/** What protection/changed declares it reads and writes a step. */
+function declaredRows(): NonNullable<
+  (typeof ProtectionActor.policies)["protection/changed"]["rows"]
+> {
+  const rows = ProtectionActor.policies["protection/changed"].rows;
+  if (rows === undefined)
+    throw new Error("protection/changed declares no rows");
+  return rows;
 }
 
 function clearQueue(access: Repo.ContextAccess): void {
@@ -363,6 +376,128 @@ describe("protection/changed", () => {
       // No queues: nothing more.
       expect(queued(access)).toEqual([]);
     }));
+  it("holds a queues step within what it declares, each entry settled the same beside 3 queued and 100", async () => {
+    const G = "9".repeat(40);
+    const settled = async (entries: number) =>
+      withCollab(async (access) => {
+        const { sql } = access.context;
+        Rules.put(
+          sql,
+          "main",
+          {
+            ...Protection.MIGRATED,
+            reviews: null,
+            checks: { strict: false, contexts: ["ci/test"], runner: [] },
+            mergeQueue: {
+              timeout: 60,
+              grouping: "ALLGREEN",
+              maxBuild: 5,
+              maxMerge: 5,
+              minMerge: 1,
+              minWait: 0,
+              method: "SQUASH",
+            },
+          },
+          OWNER,
+          T0,
+        );
+        CiOps.createStatus(
+          access,
+          acting(AGENT, "write", OWNER),
+          G,
+          { state: "success", context: "ci/test" },
+          T0,
+        );
+        // Each waiting on its group's checks, which have passed: settling moves every one.
+        for (let n = 1; n <= entries; n++)
+          sql.exec(
+            "INSERT INTO merge_queue_entries (number, base, seq, head, state, enqueuer_id, act, enqueued_at, group_head) " +
+              "VALUES (?, 'main', ?, ?, 'awaiting_checks', ?, 1, ?, ?)",
+            n,
+            n,
+            "a".repeat(40),
+            OWNER,
+            T0,
+            G,
+          );
+        clearQueue(access);
+        const rows = await rowsIn(sql, async () => {
+          ProtectionOps.changedStep(
+            access,
+            {
+              type: "protection/changed",
+              pattern: "refs/heads/main",
+              pulls: null,
+              bases: "",
+            },
+            T0,
+          );
+          await Promise.resolve();
+        });
+        const moved = sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM merge_queue_entries WHERE state = 'mergeable'",
+          )
+          .one().n;
+        return { rows, moved };
+      });
+    const few = await settled(3);
+    const many = await settled(100);
+    console.log("protection/changed queues", JSON.stringify({ few, many }));
+    // The queue's first entry is the one schedule() takes up; every other is settled.
+    expect(few.moved).toBe(2);
+    expect(many.moved).toBe(99);
+    const declared = declaredRows();
+    const each = declared.each;
+    if (each === undefined)
+      throw new Error("protection/changed declares no each");
+    for (const [r, n] of [
+      [few.rows, 3],
+      [many.rows, 100],
+    ] as const) {
+      expect(r.read).toBeLessThanOrEqual(declared.read + each.read * n);
+      expect(r.written).toBeLessThanOrEqual(
+        declared.written + each.written * n,
+      );
+    }
+  });
+
+  it("holds a step within what it declares, a full page the same beside 60 open pulls and 120", async () => {
+    const step = async (open: number) =>
+      withCollab(async (access) => {
+        const { sql } = access.context;
+        for (let n = 1; n <= open; n++)
+          MergeSql.putOpen(sql, n, "release/" + String(n));
+        clearQueue(access);
+        const message = (
+          pulls: number | null,
+        ): ProtectionActor.ChangedMessage => ({
+          type: "protection/changed",
+          pattern: "refs/heads/release/*",
+          pulls,
+          bases: "",
+        });
+        // A page of pulls, every one covered, and the queues' step with no queues.
+        const pulls = await rowsIn(sql, async () => {
+          ProtectionOps.changedStep(access, message(0), T0);
+          await Promise.resolve();
+        });
+        const bases = await rowsIn(sql, async () => {
+          ProtectionOps.changedStep(access, message(null), T0);
+          await Promise.resolve();
+        });
+        return { pulls, bases };
+      });
+    const few = await step(ProtectionOps.PULLS_PAGE + 10);
+    const many = await step(2 * ProtectionOps.PULLS_PAGE + 20);
+    console.log("protection/changed rows", JSON.stringify({ few, many }));
+    expect(many.pulls).toEqual(few.pulls);
+    const declared = declaredRows();
+    for (const r of [few.pulls, many.pulls, few.bases, many.bases]) {
+      expect(r.read).toBeLessThanOrEqual(declared.read);
+      expect(r.written).toBeLessThanOrEqual(declared.written);
+    }
+  });
 });
 
 describe("PUT /protection/:pattern's body", () => {

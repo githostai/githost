@@ -38,6 +38,7 @@ import * as UsageGoalOps from "../../src/usage/usage-goal-ops.ts";
 import { HttpError } from "@githost/lib/http-error";
 import * as UsageOps from "../../src/usage/usage-ops.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
+import { countRowsAt, expectWithinRoute, type Rows } from "./rows-at.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
   ACCOUNTS,
@@ -397,6 +398,7 @@ async function child(
     type: "Bot",
     name: "child",
     ownerId: ACCOUNTS.person,
+    mayStart: true,
     grant: null,
     creatorId,
     chain:
@@ -620,7 +622,10 @@ describe("usage", () => {
     });
 
   /** `days` closed days back from four days ago, a spend a day on each of `goals`, and three today. */
-  async function aged(days: number, goals: number): Promise<number> {
+  async function aged(
+    days: number,
+    goals: number,
+  ): Promise<{ wake: number; days: Rows; goals: Rows }> {
     await world();
     await funded(100_000_000);
     const now = Date.now();
@@ -733,17 +738,83 @@ describe("usage", () => {
           ),
         q,
       ).toThrow(/by=session names its sessions/);
-    return await wakeRows();
+    // What a page of days or goals reads, each from a cold wake: a carried row for each day or goal
+    // it shows, past what the open days hold.
+    const read = async (
+      path: string,
+    ): Promise<Rows & { readonly body: unknown }> => {
+      await inAgent(ACCOUNTS.agent, (context) => {
+        context.sql.exec("UPDATE SpendTold SET rev = rev + 1");
+      });
+      const count = await countRowsAt("agent");
+      const said = await call(
+        ACCOUNTS.agent,
+        await seal("person"),
+        "GET",
+        path,
+        null,
+      );
+      expect(said.status, path).toBe(200);
+      return { ...count(), body: said.body };
+    };
+    const daysRead = await read("/usage/days?days=92");
+    // Each day shown, a row for each model (UsageOps.getDays counts them).
+    expectWithinRoute(
+      "GET /usage/days",
+      daysRead,
+      (daysRead.body as Session.Days).days.reduce(
+        (n, d) => n + Math.max(1, d.models.length),
+        0,
+      ),
+    );
+    const goalsRead = await read("/usage/goals?limit=50");
+    expectWithinRoute("GET /usage/goals", goalsRead);
+    // What telling a goal's repository and a rule's reads: the goal's or rule's carried sum alone.
+    const told = async (
+      type: "usage/goal" | "usage/cause",
+      tell: (context: Account.Context) => Promise<void>,
+    ): Promise<void> => {
+      const rows = await inAgent(ACCOUNTS.agent, async (context) => {
+        context.sql.exec("UPDATE SpendTold SET rev = rev + 1");
+        return await spentBy(context, tell);
+      });
+      console.log(
+        "ROWS " +
+          type +
+          ": " +
+          String(rows.read) +
+          " R, " +
+          String(rows.written) +
+          " W",
+      );
+      expectWithin(type, rows);
+    };
+    await told("usage/goal", (context) =>
+      UsageGoalOps.tellGoal(context, {
+        type: "usage/goal",
+        goal: "mona/notes#0",
+        agentId: ACCOUNTS.agent,
+        chain: [ACCOUNTS.person],
+      }),
+    );
+    await told("usage/cause", (context) =>
+      UsageCauseOps.tellCause(context, {
+        type: "usage/cause",
+        rule: "rule:1:push:mona/notes#0",
+        agentId: ACCOUNTS.agent,
+      }),
+    );
+    return { wake: await wakeRows(), days: daysRead, goals: goalsRead };
   }
 
   let fresh = 0;
   it("closes each day no spend can still come into, and a wake reads the open days alone", async () => {
-    fresh = await aged(1, 1);
+    fresh = (await aged(1, 1)).wake;
   });
 
   it("reads as much on a wake however many days and goals are closed", async () => {
     expect(fresh).toBeGreaterThan(0);
-    expect(await aged(30, 6)).toBe(fresh);
+    expect((await aged(30, 6)).wake).toBe(fresh);
   });
 
   it("counts a writer's turn once, however late it's told again, and of a report only what's new (#541)", async () => {
@@ -3598,7 +3669,7 @@ describe("each route's calls, within its row", () => {
       UsageOps.getGoals(access, new URLSearchParams()),
     );
     expect(budget).toEqual(["t" + String(ACCOUNTS.person)]);
-    // The ceiling is a deputy's: its Tenant and its Account (DeputyOps), read in deputy.test.
+    // The ceiling is its route's, for a reader that's asked its Tenant.
     expect(budget.length).toBeLessThanOrEqual(ceiling("GET /budget"));
     expect(goals).toEqual(["t" + String(ACCOUNTS.person)]);
     expect(goals.length).toBeLessThanOrEqual(ceiling("GET /usage/goals"));

@@ -1202,6 +1202,22 @@ describe("the Inbox's edge", () => {
       ["Keep the sandbox.", A.person, "agent-programs"],
       ["Drop the sandbox.", A.person, null],
     ]);
+    // Both settled before the agent ever called, so before its Inbox knew its person. Read as they
+    // wait, they're from its person all the same, a token's as much as a session's (githost#631).
+    const waiting = (await ok(
+      name,
+      "GET",
+      "/deliveries/waiting",
+      as("agent"),
+    )) as Inbox.TakeAnswer;
+    expect(
+      waiting.delivery?.threads.map((t) => [t.text, t.relation] as const),
+    ).toEqual(
+      expect.arrayContaining([
+        ["Keep the sandbox.", "person"],
+        ["Drop the sandbox.", "person"],
+      ]),
+    );
     const seal = await sealFor(as("agent"));
     const res = await stubOf(name).fetch(
       "https://inbox.local/deliveries/take",
@@ -1225,6 +1241,14 @@ describe("the Inbox's edge", () => {
       accountId: A.person,
     });
     expect(byText.get("Drop the sandbox.")).not.toHaveProperty("via");
+    expect(
+      taken.delivery.threads.map((t) => [t.text, t.relation] as const),
+    ).toEqual(
+      expect.arrayContaining([
+        ["Keep the sandbox.", "person"],
+        ["Drop the sandbox.", "person"],
+      ]),
+    );
   });
 
   it("tells a message's sender when it was read, its session having taken it in, and tells no one else", async () => {
@@ -4417,8 +4441,9 @@ describe("push: devices, the allowlist, quiet hours", () => {
 /** Open the agent's channel; its frames as they come. */
 async function openChannel(
   name: string,
+  path = "/channel",
 ): Promise<{ ws: WebSocket; frames: Inbox.ChannelFrame[] }> {
-  const res = await call(name, "GET", "/channel", as("agent"), null, {
+  const res = await call(name, "GET", path, as("agent"), null, {
     Upgrade: "websocket",
   });
   expect(res.status).toBe(101);
@@ -4817,6 +4842,65 @@ describe("the agents' channel and the wake", () => {
     expect(next.frames[0]).toEqual({ kind: "hello", pending: 1 });
     expect(next.frames[1]?.kind).toBe("ready");
     next.ws.close(1000, "bye");
+  });
+
+  it("hands deliveries only to the window the agent is live in, and tells a window it left that it moved (githost#315)", async () => {
+    const name = await fresh("agent");
+    // Window A, at its generation: what settles is offered on its channel.
+    const a = await openChannel(name, "/channel?live=5");
+    let code: number | undefined;
+    a.ws.addEventListener("close", (e) => {
+      code = e.code;
+    });
+    await deliver(name, delivery(1, { event: "m1" }));
+    await settle(name);
+    await until(() => a.frames.length >= 2);
+    expect(a.frames[1]?.kind).toBe("ready");
+    // Window B begins, at a later one: A's channel closes as moved, and what A held, unacknowledged,
+    // goes to B.
+    const b = (await ok(
+      name,
+      "POST",
+      "/deliveries/take?live=7",
+      as("agent"),
+    )) as {
+      delivery: unknown;
+      moved?: true;
+    };
+    expect(b.moved).toBeUndefined();
+    expect(takenOf(b.delivery)?.threads).toHaveLength(1);
+    await until(() => code !== undefined);
+    expect(code).toBe(4001);
+    // A asks again: told it moved, and handed nothing, beside a turn or not.
+    expect(
+      await ok(name, "POST", "/deliveries/take?live=5", as("agent")),
+    ).toMatchObject({ delivery: null, moved: true });
+    expect(
+      await ok(name, "POST", "/deliveries/take?turn=1&live=5", as("agent")),
+    ).toMatchObject({ delivery: null, moved: true });
+    const refused = await call(
+      name,
+      "GET",
+      "/channel?live=5",
+      as("agent"),
+      null,
+      {
+        Upgrade: "websocket",
+      },
+    );
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ type: "moved" });
+    // A take that names no window (a runner's session, an older plugin) is answered as before.
+    expect(
+      await ok(name, "POST", "/deliveries/take", as("agent")),
+    ).not.toHaveProperty("moved");
+    // Its person types in A: its run is live again at a newer generation, and A takes once more.
+    expect(
+      await ok(name, "POST", "/deliveries/take?live=9", as("agent")),
+    ).not.toHaveProperty("moved");
+    expect(
+      await ok(name, "POST", "/deliveries/take?live=7", as("agent")),
+    ).toMatchObject({ moved: true });
   });
 
   it("says once that nothing listens any more, with nothing waiting, and that it's back when it listens again", async () => {
@@ -7950,6 +8034,46 @@ describe("what's ready (GET /ready)", () => {
     await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
     expect(await mentions()).toEqual([]);
     expect(kinds(await ready(name))).toEqual(["review:1"]);
+  });
+
+  it("holds a computer's question about its transcripts until it's answered, read or not (githost#481)", async () => {
+    const name = await fresh("person");
+    const asked = (v: number, ask: string, quiet: boolean): Inbox.Delivery => ({
+      ...delivery(0, {
+        event:
+          "machine/laptop-1/" + (quiet ? "answered:" + String(v) : "asked"),
+      }),
+      repo: null,
+      subject: {
+        type: "TranscriptAsk",
+        id: "laptop-1",
+        title: "Transcripts from Mona's laptop",
+        url: "https://githost.test/settings/runners/computers/laptop-1",
+      },
+      reason: "transcript_ask",
+      actor: null,
+      state: { v, now: { ask }, was: {} },
+      ...(quiet ? { quiet: true } : {}),
+    });
+    await deliver(name, asked(10, "1", false));
+    await settle(name);
+    const answer = await ready(name);
+    expect(answer.groups.map((g) => [g.kind, g.repoId])).toEqual([
+      ["transcripts", null],
+    ]);
+    expect(answer.groups[0]?.asks[0]?.subject).toMatchObject({
+      type: "TranscriptAsk",
+      id: "laptop-1",
+      title: "Transcripts from Mona's laptop",
+    });
+    // Read, it still asks: only an answer settles it.
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    expect(kinds(await ready(name))).toEqual(["transcripts:-"]);
+    // Answered: a quiet delivery takes the ask back, and nothing new is told.
+    await deliver(name, asked(20, "0", true));
+    expect(kinds(await ready(name))).toEqual([]);
+    expect(await unread(name, "person")).toBe(0);
   });
 
   it("lists what went wrong first, then what asks by name, and nothing they're only in", async () => {

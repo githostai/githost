@@ -18,6 +18,8 @@ import migration0026 from "../../../migrations/reach/0026-own-logins-apart.sql";
 import accessSet0003 from "../../../migrations/access-set/0003-places-stand.sql";
 import migration0027 from "../../../migrations/reach/0027-team-places-paged.sql";
 import migration0028 from "../../../migrations/reach/0028-agent-keys-above.sql";
+import migration0029 from "../../../migrations/reach/0029-members-public.sql";
+import migration0030 from "../../../migrations/reach/0030-invitations-by-repo.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -56,6 +58,18 @@ const reachMigrations: readonly Migration[] = [
     version: 28,
     name: "agent-keys-above",
     sql: migration0028,
+  },
+  {
+    aspect: "reach",
+    version: 29,
+    name: "members-public",
+    sql: migration0029,
+  },
+  {
+    aspect: "reach",
+    version: 30,
+    name: "invitations-by-repo",
+    sql: migration0030,
   },
   // After reach's own and the audit log's: it adds to `access` and reads the log.
   {
@@ -167,12 +181,12 @@ function placeKept(tm: string): string {
  *
  * What it costs: a place's team is looked up (a primary-key read) only while some deleted team's rows
  * are still going, which teams_gone says, as it's written in the act that deletes a team and cleared once
- * that team's rows are gone; it doesn't name the place, so SQLite reads it once a statement. Then
- * placeKept.
+ * that team's rows are gone; it doesn't name the place, so SQLite reads it once a statement, through
+ * its key (`team_id > 0`: every team id is, and it keeps the read a search, not a scan). Then placeKept.
  */
 function placeStands(tm: string): string {
   return (
-    "((CASE WHEN NOT EXISTS (SELECT 1 FROM teams_gone) THEN 1 WHEN EXISTS (SELECT 1 FROM teams lt " +
+    "((CASE WHEN NOT EXISTS (SELECT 1 FROM teams_gone WHERE team_id > 0) THEN 1 WHEN EXISTS (SELECT 1 FROM teams lt " +
     "WHERE lt.team_id = " +
     tm +
     ".team_id) THEN 1 ELSE 0 END) = 1 AND " +
@@ -623,66 +637,114 @@ function selectMember(
     .toArray()[0];
 }
 
-/** Members by account id after `after`; with a role, only those holding it (members_by_role). */
+/** A member as the members list reads it: with whether its membership is public (reach 0029). */
+type ListedRow = MemberRow & { readonly public: 0 | 1 };
+
+/** Which members a members read answers: with a role, only those holding it; `publicOnly`, only the public. */
+interface MembersRead {
+  readonly limit: number;
+  readonly role: Reach.MemberRole | null;
+  readonly publicOnly: boolean;
+}
+
+/**
+ * Members by account id after `after`, passing over `skip` first. With a role, only those holding it
+ * (members_by_role); public only, through members_public or, with a role, members_public_by_role, so
+ * the private ones are never read.
+ */
 function listMembers(
   sql: SqlStorage,
   after: number,
-  limit: number,
-  role: Reach.MemberRole | null,
-  skip = 0,
-): MemberRow[] {
-  if (role !== null)
-    return sql
-      .exec<MemberRow>(
-        "SELECT account_id AS accountId, role FROM members WHERE role = ? AND account_id > ? " +
-          "ORDER BY account_id LIMIT ? OFFSET ?",
-        role,
-        after,
-        limit,
-        skip,
-      )
-      .toArray();
+  q: MembersRead & { readonly skip: number },
+): ListedRow[] {
+  const where: string[] = [];
+  const args: (string | number)[] = [];
+  if (q.publicOnly) where.push("public = 1");
+  if (q.role !== null) {
+    where.push("role = ?");
+    args.push(q.role);
+  }
+  where.push("account_id > ?");
+  args.push(after);
   return sql
-    .exec<MemberRow>(
-      "SELECT account_id AS accountId, role FROM members WHERE account_id > ? " +
-        "ORDER BY account_id LIMIT ? OFFSET ?",
-      after,
-      limit,
-      skip,
+    .exec<ListedRow>(
+      "SELECT account_id AS accountId, role, " +
+        (q.publicOnly ? "1" : "public") +
+        " AS public FROM members WHERE " +
+        where.join(" AND ") +
+        " ORDER BY account_id LIMIT ? OFFSET ?",
+      ...args,
+      q.limit,
+      q.skip,
     )
     .toArray();
 }
 
 /**
  * Members by login, case-insensitive, after `after` (the lowered login and account id of the last
- * one read, null from the start): logins' own index, joined to members for the role.
+ * one read, null from the start): logins' own index, joined to members for the role and whether
+ * it's public, which filter it as they ask: a filter that keeps few reads past those it doesn't.
  */
 function listMembersByLogin(
   sql: SqlStorage,
   after: { readonly login: string; readonly accountId: number } | null,
-  limit: number,
-  role: Reach.MemberRole | null,
-): (MemberRow & { readonly loginLc: string })[] {
+  q: MembersRead,
+): (ListedRow & { readonly loginLc: string })[] {
   const where: string[] = [];
   const args: (string | number)[] = [];
   if (after !== null) {
     where.push("(ifnull(l.login_lc, ''), l.account_id) > (?, ?)");
     args.push(after.login, after.accountId);
   }
-  if (role !== null) {
+  if (q.role !== null) {
     where.push("m.role = ?");
-    args.push(role);
+    args.push(q.role);
   }
+  if (q.publicOnly) where.push("m.public = 1");
   return sql
-    .exec<MemberRow & { readonly loginLc: string }>(
-      "SELECT m.account_id AS accountId, m.role, ifnull(l.login_lc, '') AS loginLc " +
-        "FROM logins AS l JOIN members AS m ON m.account_id = l.account_id" +
+    .exec<ListedRow & { readonly loginLc: string }>(
+      "SELECT m.account_id AS accountId, m.role, m.public, ifnull(l.login_lc, '') AS loginLc " +
+        // CROSS JOIN keeps logins outside, in its index's order: a filter's own index on members
+        // (members_by_role, members_public) would otherwise lead, and the page be sorted.
+        "FROM logins AS l CROSS JOIN members AS m ON m.account_id = l.account_id" +
         (where.length === 0 ? "" : " WHERE " + where.join(" AND ")) +
         " ORDER BY ifnull(l.login_lc, ''), l.account_id LIMIT ?",
       ...args,
-      limit,
+      q.limit,
     )
     .toArray();
+}
+
+/** Whether `accountId` is a member here whose membership is public: its row, by its key. */
+function isPublicMember(sql: SqlStorage, accountId: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM members WHERE account_id = ? AND public = 1",
+        accountId,
+      )
+      .toArray().length > 0
+  );
+}
+
+/**
+ * Make a member's membership public or private; false when `accountId` isn't a member, so nothing
+ * changed. A role's write (putMember) leaves it as it was, and a member who leaves takes it with them.
+ */
+function setMemberPublic(
+  sql: SqlStorage,
+  accountId: number,
+  shown: boolean,
+): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE members SET public = ? WHERE account_id = ? RETURNING account_id",
+        shown ? 1 : 0,
+        accountId,
+      )
+      .toArray().length > 0
+  );
 }
 
 /**
@@ -777,6 +839,17 @@ function selectCounts(sql: SqlStorage): CountsRow {
       "SELECT COALESCE(MAX(CASE name WHEN 'owner' THEN n END), 0) AS owner, " +
         "COALESCE(MAX(CASE name WHEN 'member' THEN n END), 0) AS member, " +
         "COALESCE(MAX(CASE name WHEN 'teams' THEN n END), 0) AS teams FROM reach_counts",
+    )
+    .one();
+}
+
+/** The public members by role, kept by triggers (reach 0029): its one row. */
+function selectPublicCounts(
+  sql: SqlStorage,
+): Pick<CountsRow, "owner" | "member"> {
+  return sql
+    .exec<Pick<CountsRow, "owner" | "member">>(
+      "SELECT owner, member FROM public_counts WHERE id = 1",
     )
     .one();
 }
@@ -2194,7 +2267,7 @@ function selectRepoInvitations(
 ): { readonly inviteId: number; readonly inviteeId: number }[] {
   return sql
     .exec<{ readonly inviteId: number; readonly inviteeId: number }>(
-      "SELECT invite_id AS inviteId, invitee_id AS inviteeId FROM invitations WHERE repo_id = ?",
+      "SELECT invite_id AS inviteId, invitee_id AS inviteeId FROM invitations INDEXED BY invitations_repo WHERE repo_id = ?",
       repoId,
     )
     .toArray();
@@ -2368,6 +2441,26 @@ function grantRowOf(row: StoredGrantRow): GrantRow {
     resumedAt,
     retiredAt,
   };
+}
+
+/**
+ * An agent's end as its backup has it, in place of any this home took during the restore (PUT
+ * /reach/grants/:accountId/backup). False where the home holds no grant row for it.
+ */
+function setEndedAt(
+  sql: SqlStorage,
+  accountId: number,
+  endedAt: number | null,
+): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE agent_grants SET ended_at = ? WHERE account_id = ? RETURNING account_id",
+        endedAt,
+        accountId,
+      )
+      .toArray().length > 0
+  );
 }
 
 /**
@@ -2690,6 +2783,7 @@ export type {
   HeldAllRow,
   GrantRow,
   InvitationRow,
+  ListedRow,
   MemberRow,
   Rank,
   RankOptions,
@@ -2697,6 +2791,7 @@ export type {
   TeamRow,
 };
 export {
+  setEndedAt,
   deleteMadeRepo,
   deleteMadeRepos,
   selectGiven,
@@ -2722,6 +2817,9 @@ export {
   memberAgentsOf,
   listMembers,
   listMembersByLogin,
+  isPublicMember,
+  selectPublicCounts,
+  setMemberPublic,
   oldestMemberLogin,
   selectLoginsDue,
   setLoginsDue,

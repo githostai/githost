@@ -2387,6 +2387,12 @@ function purgeMilestones(
   const now = numbers.slice(0, page);
   if (now.length > 0) {
     const list = JSON.stringify(now);
+    // Their counts first: past the restore window nothing reads them, and with no row the count's
+    // trigger (migrations/issues/0028) writes nothing for each issue cleared below.
+    sql.exec(
+      "DELETE FROM milestone_counts WHERE number IN (SELECT value FROM json_each(?))",
+      list,
+    );
     const cleared = sql
       .exec(
         "UPDATE issues SET milestone = NULL WHERE number IN (SELECT number FROM issues " +
@@ -3819,20 +3825,56 @@ function selectMilestonePicker(
     " FROM milestones m WHERE m.deleted_at IS NULL" +
     (state === "all" ? "" : " AND m.state = '" + state + "'") +
     " AND instr(lower(m.title), lower(?)) > 0";
-  return {
-    items: sql
+  // Every match's order, sorted here rather than in a temporary b-tree; then the first `limit` whole.
+  const matched = sql
+    .exec<{ number: number; state: string; dueOn: number | null }>(
+      "SELECT m.number, m.state, m.due_on AS dueOn" + filter,
+      q,
+    )
+    .toArray()
+    .sort(pickerOrder);
+  const first = matched.slice(0, limit).map((m) => m.number);
+  const rows = new Map(
+    sql
       .exec<MilestoneRow>(
         "SELECT " +
           MILESTONE_COLUMNS +
-          filter +
-          " ORDER BY m.state <> 'open', m.due_on IS NULL, m.due_on, m.number LIMIT ?",
-        q,
-        limit,
+          " FROM milestones m WHERE m.number IN (SELECT value FROM json_each(?))",
+        JSON.stringify(first),
       )
       .toArray()
-      .map((row) => fromMilestoneRow(repoId, row)),
-    total: sql.exec<{ n: number }>("SELECT COUNT(*) AS n" + filter, q).one().n,
+      .map((row) => [row.number, row]),
+  );
+  return {
+    items: first.flatMap((n) => {
+      const row = rows.get(n);
+      return row === undefined ? [] : [fromMilestoneRow(repoId, row)];
+    }),
+    total: matched.length,
   };
+}
+
+/** The picker's order: open before closed, then soonest due first, those with no due date last. */
+function pickerOrder(
+  a: {
+    readonly number: number;
+    readonly state: string;
+    readonly dueOn: number | null;
+  },
+  b: {
+    readonly number: number;
+    readonly state: string;
+    readonly dueOn: number | null;
+  },
+): number {
+  const open = Number(a.state !== "open") - Number(b.state !== "open");
+  if (open !== 0) return open;
+  if (a.dueOn !== b.dueOn) {
+    if (a.dueOn === null) return 1;
+    if (b.dueOn === null) return -1;
+    return a.dueOn - b.dueOn;
+  }
+  return a.number - b.number;
 }
 
 // ---- the retention sweep's mark ----

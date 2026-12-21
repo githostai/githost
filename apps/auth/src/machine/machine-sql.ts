@@ -5,6 +5,8 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0003 from "../../migrations/session-machines/0003-tables.sql";
 import migration0004 from "../../migrations/session-machines/0004-asked-always.sql";
+import migration0005 from "../../migrations/session-machines/0005-earlier.sql";
+import migration0006 from "../../migrations/session-machines/0006-live.sql";
 import * as Machine from "./machine.ts";
 
 /** The machine aspect's migrations, spread into the Domain's list. Append only. */
@@ -21,17 +23,37 @@ const machineMigrations: readonly Migration[] = [
     name: "asked-always",
     sql: migration0004,
   },
+  {
+    aspect: "session-machines",
+    version: 5,
+    name: "earlier",
+    sql: migration0005,
+  },
+  {
+    aspect: "session-machines",
+    version: 6,
+    name: "live",
+    sql: migration0006,
+  },
 ];
 
-const COLUMNS = "machineId, name, answer, askedAt, answeredAt";
+const COLUMNS = "machineId, name, answer, earlier, askedAt, answeredAt";
+
+/** A MachineAnswer row as SQL has it: `earlier` is 0 or 1. */
+type MachineRow = Omit<Machine.Val, "earlier"> & { earlier: number };
+
+const machineOf = ({ earlier, ...row }: MachineRow): Machine.Val => ({
+  ...row,
+  earlier: earlier === 1,
+});
 
 function selectMachine(
   sql: SqlStorage,
   accountId: number,
   machineId: string,
 ): Machine.Val | undefined {
-  return sql
-    .exec<Machine.Val>(
+  const row = sql
+    .exec<MachineRow>(
       "SELECT " +
         COLUMNS +
         " FROM MachineAnswer WHERE accountId = ? AND machineId = ?",
@@ -39,6 +61,7 @@ function selectMachine(
       machineId,
     )
     .toArray()[0];
+  return row === undefined ? undefined : machineOf(row);
 }
 
 /**
@@ -47,12 +70,13 @@ function selectMachine(
  */
 function listMachines(sql: SqlStorage, accountId: number): Machine.Val[] {
   return sql
-    .exec<Machine.Val>(
+    .exec<MachineRow>(
       "SELECT " + COLUMNS + " FROM MachineAnswer WHERE accountId = ? LIMIT ?",
       accountId,
       Machine.MAX_MACHINES,
     )
     .toArray()
+    .map(machineOf)
     .sort((a, b) =>
       a.answer === "unasked" && b.answer !== "unasked"
         ? -1
@@ -107,29 +131,37 @@ function ensureMachine(
     machineId: machine.id,
     name: machine.name,
     answer: "unasked",
+    earlier: false,
     askedAt: now,
     answeredAt: null,
   };
 }
 
-/** The person's answer. False when no such machine is kept, or it already said that. */
+/**
+ * The person's answer, and with `githost` whether earlier conversations go too (only then). False
+ * when no such machine is kept, or it already said that.
+ */
 function setAnswer(
   sql: SqlStorage,
   accountId: number,
   machineId: string,
   answer: "githost" | "machine",
+  earlier: boolean,
   now: number,
 ): boolean {
+  const early = answer === "githost" && earlier ? 1 : 0;
   return (
     sql
       .exec(
-        "UPDATE MachineAnswer SET answer = ?, answeredAt = ? " +
-          "WHERE accountId = ? AND machineId = ? AND answer <> ? RETURNING machineId",
+        "UPDATE MachineAnswer SET answer = ?, earlier = ?, answeredAt = ? " +
+          "WHERE accountId = ? AND machineId = ? AND (answer <> ? OR earlier <> ?) RETURNING machineId",
         answer,
+        early,
         now,
         accountId,
         machineId,
         answer,
+        early,
       )
       .toArray().length > 0
   );
@@ -169,6 +201,45 @@ function upsertSessionMachine(
   );
 }
 
+/** The generation at which the session last became the agent's live one; 0 for none (githost#315). */
+function selectLive(
+  sql: SqlStorage,
+  accountId: number,
+  session: string,
+): number {
+  return (
+    sql
+      .exec<{ live: number }>(
+        "SELECT live FROM SessionMachine WHERE accountId = ? AND session = ?",
+        accountId,
+        session,
+      )
+      .toArray()[0]?.live ?? 0
+  );
+}
+
+/**
+ * The session is the agent's live one from now: a generation newer than any of its sessions has, and
+ * never behind the clock, so it still grows after the newest ones are pruned (1 W). Returns it.
+ */
+function makeLive(
+  sql: SqlStorage,
+  accountId: number,
+  session: string,
+  now: number,
+): number {
+  return sql
+    .exec<{ live: number }>(
+      "UPDATE SessionMachine SET live = max(?, (SELECT coalesce(max(live), 0) + 1 FROM SessionMachine " +
+        "WHERE accountId = ?)) WHERE accountId = ? AND session = ? RETURNING live",
+      now,
+      accountId,
+      accountId,
+      session,
+    )
+    .one().live;
+}
+
 /**
  * One person's answer for the machine, for every session of the agent's there they were asked about
  * (a write for each whose answer changes: at most the sessions the agent keeps, once per answer).
@@ -197,15 +268,18 @@ function selectChoice(
   accountId: number,
   machineId: string,
   askedId: number,
-): "githost" | "machine" | undefined {
-  return sql
-    .exec<{ answer: "githost" | "machine" }>(
-      "SELECT answer FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
+): Machine.Asked | undefined {
+  const row = sql
+    .exec<{ answer: "githost" | "machine"; earlier: number }>(
+      "SELECT answer, earlier FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
       accountId,
       machineId,
       askedId,
     )
-    .toArray()[0]?.answer;
+    .toArray()[0];
+  return row === undefined
+    ? undefined
+    : { answer: row.answer, earlier: row.earlier === 1 };
 }
 
 /** Set (or, null, take back) the answer `askedId` gives for this agent alone on the machine. */
@@ -215,6 +289,7 @@ function setChoice(
   machineId: string,
   askedId: number,
   answer: "githost" | "machine" | null,
+  earlier: boolean,
   now: number,
 ): void {
   if (answer === null)
@@ -226,13 +301,14 @@ function setChoice(
     );
   else
     sql.exec(
-      "INSERT INTO MachineChoice (accountId, machineId, askedId, answer, at) VALUES (?, ?, ?, ?, ?) " +
+      "INSERT INTO MachineChoice (accountId, machineId, askedId, answer, earlier, at) VALUES (?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (accountId, machineId, askedId) DO UPDATE SET answer = excluded.answer, " +
-        "at = excluded.at",
+        "earlier = excluded.earlier, at = excluded.at",
       accountId,
       machineId,
       askedId,
       answer,
+      answer === "githost" && earlier ? 1 : 0,
       now,
     );
 }
@@ -249,8 +325,13 @@ function selectChoices(
 ): Machine.Choice[] {
   // Bare columns beside max() are SQLite's, taken from the row with the max: the latest session's.
   return sql
-    .exec<Machine.Choice & { latest: number }>(
-      "SELECT m.machineId, m.name, m.transcripts, c.answer AS choice, max(m.rowid) AS latest " +
+    .exec<
+      Omit<Machine.Choice, "earlier"> & {
+        earlier: number | null;
+        latest: number;
+      }
+    >(
+      "SELECT m.machineId, m.name, m.transcripts, c.answer AS choice, c.earlier, max(m.rowid) AS latest " +
         "FROM SessionMachine m LEFT JOIN MachineChoice c ON c.accountId = m.accountId " +
         "AND c.machineId = m.machineId AND c.askedId = m.askedId " +
         "WHERE m.accountId = ? AND m.askedId = ? GROUP BY m.machineId ORDER BY m.name",
@@ -258,11 +339,12 @@ function selectChoices(
       askedId,
     )
     .toArray()
-    .map(({ machineId, name, transcripts, choice }) => ({
+    .map(({ machineId, name, transcripts, choice, earlier }) => ({
       machineId,
       name,
       transcripts,
       choice,
+      earlier: earlier === 1,
     }));
 }
 
@@ -282,6 +364,8 @@ function deleteSessionMachines(
 
 export {
   deleteSessionMachines,
+  makeLive,
+  selectLive,
   selectChoice,
   selectChoices,
   setChoice,

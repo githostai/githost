@@ -23,7 +23,11 @@ import type {
   Reach,
   Views,
 } from "@githost/repo/tenant";
-import type { ReadableAnswer, ReposAnswer } from "@githost/repo/reads";
+import type {
+  ReadableAnswer,
+  ReposAnswer,
+  WikisAnswer,
+} from "@githost/repo/reads";
 import type * as Inbox from "@githost/repo/inbox";
 import {
   INBOX_FIXTURES,
@@ -397,7 +401,7 @@ const CODESPACE_MACHINE = {
 } as const;
 
 /** A listing row with nothing said: what a test spreads its own fields over. */
-const LISTED_ROW: Listing.Listed = {
+export const LISTED_ROW: Listing.Listed = {
   accountId: 0,
   login: "",
   name: "",
@@ -409,7 +413,7 @@ const LISTED_ROW: Listing.Listed = {
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "none", since: null, session: null },
+  run: { state: "none", since: null, session: null, resting: null },
   goal: null,
   held: null,
   stop: null,
@@ -441,7 +445,12 @@ function machinesListed(url: URL): Listing.Page {
       login,
       name: login === "helper" ? "Helper" : "",
       createdAt: 1_700_000_000_000,
-      run: { state: "asleep", since: 1_700_000_100_000, session: "s1" },
+      run: {
+        state: "asleep",
+        since: 1_700_000_100_000,
+        session: "s1",
+        resting: null,
+      },
       machine: { ...seen, mayOpen },
     }) satisfies Listing.Listed;
   const repo = url.searchParams.get("repo");
@@ -517,10 +526,11 @@ const tenantRepos = new Map<number, readonly Directory.RepoEntry[]>([
   // The Tenant ranks its reader: Mona owns the org, so she's admin on its repositories.
   [ORG, [entry(DOCS, "docs", ORG, "octo-org", "private", "admin")]],
 ]);
-const orgMembers: readonly Reach.Member[] = [
-  { accountId: MONA, role: "owner", state: "active" },
-  { accountId: HUBOT, role: "member", state: "active" },
-  { accountId: INVITEE, role: "member", state: "pending" },
+/** Hubot alone has made his membership public. */
+const orgMembers: readonly Reach.ListedMember[] = [
+  { accountId: MONA, role: "owner", state: "active", public: false },
+  { accountId: HUBOT, role: "member", state: "active", public: true },
+  { accountId: INVITEE, role: "member", state: "pending", public: false },
 ];
 const orgTeams: readonly Reach.Team[] = [
   { teamId: ORG * 1_000_000 + 1, slug: "core", name: "Core", members: 2 },
@@ -722,6 +732,27 @@ function tenantHandler(
       caller,
     } satisfies Reach.WhichAnswer;
   }
+  // The public members, to anyone: those who made theirs public, by id, as the Tenant pages them.
+  if (path === "GET /reach/public-members" && id === ORG) {
+    const role = url.searchParams.get("role");
+    const asked = orgMembers.filter(
+      (m) => m.public && (role === null || m.role === role),
+    );
+    const p = idPage(asked, (m) => m.accountId, url);
+    return {
+      members: p.items,
+      next: p.next,
+      cursor: null,
+      total: asked.length,
+    } satisfies Reach.MembersAnswer;
+  }
+  const shown = /^\/reach\/public-members\/(\d+)$/.exec(url.pathname);
+  if (method === "GET" && shown !== null)
+    return {
+      public:
+        id === ORG &&
+        orgMembers.some((m) => m.public && m.accountId === Number(shown[1])),
+    } satisfies Reach.PublicAnswer;
   if (path === "GET /reach/members" && id === ORG) {
     // The role filter is the Tenant's, in its read, so a page stays full.
     const role = url.searchParams.get("role");
@@ -919,7 +950,11 @@ function readsHandler(
       },
       found: [...found, ...named].map((f) => ({
         ...f,
-        repo: { ...f.repo, archived: f.repo.repoId === ARCHIVED },
+        repo: {
+          ...f.repo,
+          archived: f.repo.repoId === ARCHIVED,
+          hasWiki: true,
+        },
       })),
     } satisfies ReadableAnswer;
   }
@@ -941,6 +976,36 @@ function readsHandler(
         ? { total: { count: repos.length, capped: false } }
         : {}),
     };
+  }
+  if (method === "GET" && url.pathname === "/reads/wikis") {
+    READS_ASKED.push(url);
+    return {
+      pages: [
+        {
+          repoId: DOCS,
+          ownerId: ORG,
+          ownerLogin: "octo-org",
+          repoName: "docs",
+          visibility: "private",
+          name: "Release Process",
+          path: "ops/Release Process.md",
+          title: "Release process",
+          titleRanges: [[0, 7]],
+          lines: [
+            {
+              text: "cut a release",
+              ranges: [[6, 13]],
+              before: true,
+              after: false,
+            },
+          ],
+          updatedAt: null,
+          updatedBy: null,
+        },
+      ],
+      more: true,
+      withheld: ["contents"],
+    } satisfies WikisAnswer;
   }
   if (method === "GET" && url.pathname === "/reads/reviews") {
     READS_ASKED.push(url);
