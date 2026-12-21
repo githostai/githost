@@ -749,6 +749,57 @@ describe("refs", () => {
     expect((await open.fetch("https://repo/refs/nope")).status).toBe(404);
   });
 
+  it("keeps the refs whose name past the prefix holds the words, ignoring case, paged either way and counted", async () => {
+    const open = await fresh("refs-contains", "public");
+    await runInDurableObject(
+      open,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        RefsSql.apply(
+          state.storage.sql,
+          [
+            { name: "refs/heads/Fix-typo", old: ZERO_OID, new: A },
+            { name: "refs/heads/fix-login", old: ZERO_OID, new: B },
+            { name: "refs/heads/hotfix", old: ZERO_OID, new: B },
+            { name: "refs/heads/main", old: ZERO_OID, new: A },
+            { name: "refs/tags/fix-1", old: ZERO_OID, new: C, peeled: A },
+          ],
+          pushBy(7, 11),
+          1,
+          true,
+        );
+      },
+    );
+    const page = async (q: string): Promise<RefPage & { total?: number }> =>
+      await (
+        await open.fetch("https://repo/refs?prefix=refs/heads/" + q)
+      ).json();
+    const first = await page("&contains=FIX&limit=2&count=1");
+    expect(first.items.map((r) => r.name)).toEqual([
+      "refs/heads/Fix-typo",
+      "refs/heads/fix-login",
+    ]);
+    // Of the branches only: the tag holding it isn't under the prefix.
+    expect(first.total).toBe(3);
+    const rest = await page(
+      "&contains=FIX&limit=2&after=" + String(first.next),
+    );
+    expect(rest.items.map((r) => r.name)).toEqual(["refs/heads/hotfix"]);
+    expect(rest.next).toBeNull();
+    expect("total" in rest).toBe(false);
+    const down = await page("&contains=fix&order=desc&limit=2");
+    expect(down.items.map((r) => r.name)).toEqual([
+      "refs/heads/hotfix",
+      "refs/heads/fix-login",
+    ]);
+    const below = await page(
+      "&contains=fix&order=desc&limit=2&after=" + String(down.next),
+    );
+    expect(below.items.map((r) => r.name)).toEqual(["refs/heads/Fix-typo"]);
+    // The prefix itself isn't searched: "heads" is in every name, past it in none.
+    expect((await page("&contains=heads&count=1")).total).toBe(0);
+    expect((await page("&count=1")).total).toBe(4);
+  });
+
   it("says which branches and tags a path starts with, whole segments only", async () => {
     const open = await fresh("refs-leads", "public");
     await runInDurableObject(
