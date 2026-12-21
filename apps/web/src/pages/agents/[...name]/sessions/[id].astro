@@ -19,7 +19,7 @@ import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib/account/sessions";
-import { restingSince } from "../../../../lib/account/agent-state";
+import { asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
 import { placesOf } from "../../../../lib/account/profile";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
 import WokenFrom from "../../../../components/agents/WokenFrom.astro";
@@ -100,7 +100,10 @@ const woken = wokenWhen({ state, since: s.since, wokenAt: s.wokenAt });
 const canAct = me?.name !== name && isLive && isCurrent && read.agent.retiredAt === undefined;
 // The box shows to a signed-in person or agent other than this one, on the session that hears it.
 const canWrite = me !== null && canAct;
-const head = headerOf(read.about, { id: services.viewerId, login: me?.name ?? "" }, { fundedAt: null, now: Date.now() });
+const head = headerOf(read.about, { id: services.viewerId, login: me?.name ?? "" }, { fundedAt: null, now: Date.now() }, read.runners);
+// Asleep on a computer its person stopped: nothing wakes it until githost-runner runs there again.
+const off = offOf(s, read.runners);
+const offThere = asleepOff(s, off);
 // The agent's header says how this session stands: it's the one the agent is in.
 const inHeader = head.state.session === s.id;
 const newer = read.renewedBy ?? undefined;
@@ -189,7 +192,9 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       {(asleep || s.queued || latest !== undefined) && (
         <p class="ss-latest ink-links">
           {waitingFor !== null && <span><WaitingWhy {...waitingFor} /></span>}
-          {asleep && !s.queued && (s.asleepWhy === null && closedThere(s)
+          {asleep && !s.queued && (offThere
+            ? <span>{offWords(off ?? "").goesOn}.</span>
+            : s.asleepWhy === null && closedThere(s)
             ? <span>Claude Code isn't open on its machine, and githost can't start it there. What's sent to it waits until someone opens it.</span>
             : s.asleepWhy === null
             // Beside what the header says it waits for, never "nothing to do".

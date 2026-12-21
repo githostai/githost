@@ -418,7 +418,7 @@ const told = [
   ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null && answersTo(e.from) ? [e.at] : [])),
   ...(me.name !== null && answersTo(me.name) ? (a?.saidTo ?? []).flatMap((x) => (x.heard === null ? [x.at] : [])) : []),
 ];
-const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, toldAt: told.length === 0 ? null : Math.max(...told), now });
+const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, toldAt: told.length === 0 ? null : Math.max(...told), now }, a.runners);
 const canAct = head?.canAct === true;
 const runners = a?.runners ?? [];
 const owner = a?.agent.owner ?? null;

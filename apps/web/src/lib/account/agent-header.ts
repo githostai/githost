@@ -5,6 +5,7 @@ import { PROFILE_TABS } from "../nav.ts";
 import type { AgentSession, Budget } from "../sessions";
 import {
   agentState,
+  offOf,
   REACH,
   restingSince,
   type AgentState,
@@ -162,6 +163,8 @@ export function headerOf(
     readonly toldAt?: number | null;
     readonly now: number;
   },
+  /** Its owner's runners, as the page already read them (none where it didn't): whether its computer is off. */
+  runners: Parameters<typeof offOf>[1],
 ): AgentHead {
   const login = a.agent.login;
   const short = a.agent.name;
@@ -186,6 +189,7 @@ export function headerOf(
     gone: retired ? "Retired" : a.revoked ? "Revoked" : null,
     fundedAt: at.fundedAt,
     now: at.now,
+    off: offOf(live, runners),
   });
   const standing = starting(own, budget, at.toldAt ?? null, at.now) ?? own;
   const head = {
