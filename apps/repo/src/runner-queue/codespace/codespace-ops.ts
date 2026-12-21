@@ -1,0 +1,75 @@
+// A person's own codespace, as its queue has it (githost/program#474): a runner of kind `codespace`, which
+// is its person's, runs any agent they put there, and has a cloud machine as an agent's container does.
+// Its record is at its person's Account, which makes it, starts it and removes it here under auth's
+// `codespace` seal, acting for that person. Nobody else is ever let into its machine (requireItsPerson).
+//
+// Its machine is started for a job, as an agent's is, and also because its person wants it up
+// (`wanted_at`), with nothing to run.
+import { HttpError } from "@githost/lib/http-error";
+import type { OpenedClaims } from "@githost/lib/claims";
+import * as BootActor from "../boot/boot-actor.ts";
+import * as BootSql from "../boot/boot-sql.ts";
+import * as MachineOps from "../machine-ops.ts";
+import type * as Ctx from "../runner-queue-context.ts";
+import type * as RunnerQueue from "../runner-queue.ts";
+import * as CodespaceSql from "./codespace-sql.ts";
+
+/** In the caller's transaction: its person wants it up, so its container is asked for. */
+function want(context: Ctx.Context, now: number): void {
+  CodespaceSql.setWanted(context.sql, now);
+  BootActor.queueAsk(context, now);
+}
+
+/**
+ * Its person's start: 403 `over-limit` when their account may start no machine now, said while they
+ * wait for it rather than at its boot (1 call).
+ */
+async function start(context: Ctx.Context): Promise<void> {
+  const { ownerId, runnerId } = context.entity;
+  const refused = await context.ports.admitMinutes(ownerId, runnerId);
+  if (refused !== null)
+    throw new HttpError({
+      status: 403,
+      type: "over-limit",
+      message: refused.why,
+    });
+  context.storage.transactionSync(() => {
+    want(context, Date.now());
+  });
+}
+
+/**
+ * Before its machine is asked to stop: nobody waits for it any more. Whether there's a machine to ask:
+ * one that waits for a place has none, and says it's shut (1 send).
+ */
+async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
+  context.storage.transactionSync(() => {
+    CodespaceSql.setWanted(context.sql, null);
+    BootSql.settle(context.sql);
+  });
+  if (context.entity.machineState !== "Queued") return true;
+  await MachineOps.noteGone(context, false, now);
+  return false;
+}
+
+/**
+ * Its machine opens for its person alone: the seal acts for them, and the caller auth let in, named beside
+ * it, is them. Anyone else, or nobody named, is answered as for a codespace that isn't there.
+ */
+function isItsPerson(
+  row: RunnerQueue.Val,
+  opened: OpenedClaims | undefined,
+  by: string | null,
+): boolean {
+  const claims = opened?.claims;
+  return (
+    row.kind === "codespace" &&
+    opened?.iss === "auth" &&
+    claims?.kind === "service" &&
+    claims.acting.kind === "for" &&
+    claims.acting.id === row.ownerId &&
+    by === String(row.ownerId)
+  );
+}
+
+export { isItsPerson, start, stopping };

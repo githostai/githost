@@ -4,17 +4,23 @@
 // the rest as it ends (POST /ended), rounded up to a whole minute as a CI job is. Each stretch is
 // keyed by the run's start and its own, so the engine telling one again charges nothing more.
 import { DEFAULT_AGENT_SIZE, type AgentSize } from "@githost/lib/agent-size";
-import type * as RunnerQueue from "../runner-queue.ts";
+import * as RunnerQueue from "../runner-queue.ts";
 import type * as MachineTime from "../../tenant/machine-time/machine-time.ts";
 import type * as Usage from "../../tenant/usage/usage.ts";
 
 const MINUTE_MS = 60_000;
 
-/** The cloud machine of `agentId`'s runner, at the size it asked for or the one an agent gets. */
-const machineOf = (
-  agentId: number,
-  size: AgentSize | null,
-): MachineTime.Machine => ({ agentId, size: size ?? DEFAULT_AGENT_SIZE });
+/**
+ * The machine githost runs for this runner, at the size it asked for or the one an agent gets: its
+ * agent's, or its person's codespace, by name. Undefined for a computer of somebody's own.
+ */
+function machineOf(
+  row: Pick<RunnerQueue.Val, "kind" | "agentId" | "name" | "size">,
+): MachineTime.Machine | undefined {
+  const size: AgentSize = row.size ?? DEFAULT_AGENT_SIZE;
+  if (row.kind === "codespace") return { codespace: row.name, size };
+  return row.agentId === null ? undefined : { agentId: row.agentId, size };
+}
 
 /** The month a run is charged in, as the Tenant keys its periods ("YYYY-MM", UTC): when it ended. */
 const periodOf = (at: number): string => new Date(at).toISOString().slice(0, 7);

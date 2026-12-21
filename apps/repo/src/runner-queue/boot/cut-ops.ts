@@ -16,7 +16,7 @@
 // The caller's transaction. Synchronous, with no subrequest.
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import type * as Ctx from "../runner-queue-context.ts";
-import type * as RunnerQueue from "../runner-queue.ts";
+import * as RunnerQueue from "../runner-queue.ts";
 import * as LinkActor from "../link/link-actor.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
@@ -35,7 +35,7 @@ function cutOff(
   how: string,
   now: number,
 ): RunnerQueue.QueueSession[] {
-  if (context.entity.kind !== "container") return [];
+  if (!RunnerQueue.isCloud(context.entity.kind)) return [];
   const moved: RunnerQueue.QueueSession[] = [];
   for (const s of SessionsSql.selectLive(context.sql)) {
     if (s.state !== "running" || JobsSql.inFlight(context.sql, s.id)) continue;
