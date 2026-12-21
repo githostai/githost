@@ -80,8 +80,8 @@ function world(o: {
   admit?: boolean;
   /** What the address's verify key answers a credential that isn't seal-cached. */
   admitVerify?: boolean;
-  /** What the CredentialLimiter answers a seal-cached credential. */
-  admitCredential?: boolean;
+  /** How many of a CI job's seals the CredentialLimiter lets through before it sheds. */
+  admitCredentials?: number;
   /** The seals that open as a CI job's token. */
   jobSeals?: readonly string[];
   /** What auth answers when a seal-cached credential is charged to its account. */
@@ -156,7 +156,7 @@ function world(o: {
     },
     async admitCredential(c) {
       asked.credential.push(c);
-      return o.admitCredential ?? true;
+      return asked.credential.length <= (o.admitCredentials ?? Infinity);
     },
     async chargeSeal(_c, seal) {
       asked.charged.push(seal);
@@ -506,8 +506,8 @@ describe("shedding (only a credential that verifies earns its own bucket)", () =
     expect(asked.verify).toEqual(["ghp_x"]);
     expect(asked.ip).toBe(0);
     expect(asked.verifyIp).toBe(1);
-    // Once verified, it's charged to its own bucket instead, each time.
-    expect(asked.credential).toEqual(["ghp_x", "ghp_x"]);
+    // Once verified, no limiter is asked: auth charges it exactly.
+    expect(asked.credential).toEqual([]);
     // And to its account, on the seal it was cached under.
     expect(asked.charged).toEqual(["seal-1", "seal-1"]);
   });
@@ -671,8 +671,9 @@ describe("shedding (only a credential that verifies earns its own bucket)", () =
   });
 
   it("a push refused for rate after its GET was let through hears why in its report-status, once it's sent", async () => {
-    const { deps, asked } = world({ admitCredential: false });
-    const auth = { authorization: basic("u", "ghp_x") };
+    const job = "v2.am9i.c2ln";
+    const { deps, asked } = world({ jobSeals: [job], admitCredentials: 1 });
+    const auth = { authorization: basic("x-access-token", job) };
     expect(
       (await serveGit(new Request(URL_PUSH_REFS, { headers: auth }), deps, "r"))
         .status,
@@ -710,12 +711,13 @@ describe("shedding (only a credential that verifies earns its own bucket)", () =
     expect(asked.receive).toEqual([]);
   });
 
-  it("a verified credential over its own bucket is shed, and repo isn't asked", async () => {
-    const { deps, asked } = world({ admitCredential: false });
+  it("a CI job's seal over its own bucket is shed, and repo isn't asked", async () => {
+    const job = "v2.am9i.c2ln";
+    const { deps, asked } = world({ jobSeals: [job], admitCredentials: 1 });
     const call = () =>
       serveGit(
         new Request(URL_REFS, {
-          headers: { authorization: basic("u", "ghp_x") },
+          headers: { authorization: basic("x-access-token", job) },
         }),
         deps,
         "r",

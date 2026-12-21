@@ -39,7 +39,7 @@ fn digits(s: &[u8], i: usize, max: usize) -> Option<usize> {
 /// The token starting at `at` (where `gh` is), if one does: its account id and its text.
 fn token_at(hay: &[u8], at: usize) -> Option<(u64, &[u8])> {
     let s = &hay[at..];
-    if s.len() < PREFIX + SECRET + 4 || !b"pourcanwb".contains(&s[2]) || s[3] != b'_' {
+    if s.len() < PREFIX + SECRET + 4 || !b"pourcanwbm".contains(&s[2]) || s[3] != b'_' {
         return None;
     }
     if !s[PREFIX..PREFIX + SECRET].iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {

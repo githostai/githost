@@ -26,9 +26,10 @@ import type * as Routes from "../routes.ts";
  * token, minted for its runner; n: a runner's credential, whose tail is its owner's id (a Runner
  * row's hash, src/runner/); w: an agent's session in its browser, the page cookie (`ghw_`); b: the
  * one-time code a session's token gets to sign a browser in with (`ghb_`, only /signin/session takes
- * it). Only p and s are Token rows; a, w and b are kept beside their session (credential/0002, 0009).
+ * it); m: a codespace's terminal's, its person's, for its one repository (src/codespace/). Only p and s are
+ * Token rows; a, w and b are kept beside their session (credential/0002, 0009), and m beside its codespace.
  */
-type TokenKind = "p" | "s" | "u" | "r" | "c" | "a" | "n" | "w" | "b";
+type TokenKind = "p" | "s" | "u" | "r" | "c" | "a" | "n" | "w" | "b" | "m";
 
 /** The kinds kept in the Token table. */
 type StoredTokenKind = "p" | "s";
@@ -38,7 +39,7 @@ type StoredTokenKind = "p" | "s";
  * tokens (mcp's OAuth clients), agents' session tokens (an agent working on its runner), and an
  * agent's browser session (only for web's pages: verify refuses it to any other caller).
  */
-type VerifiedTokenKind = "p" | "s" | "u" | "a" | "w";
+type VerifiedTokenKind = "p" | "s" | "u" | "a" | "w" | "m";
 
 const VERIFIED_KINDS: ReadonlySet<TokenKind> = new Set([
   "p",
@@ -46,6 +47,7 @@ const VERIFIED_KINDS: ReadonlySet<TokenKind> = new Set([
   "u",
   "a",
   "w",
+  "m",
 ]);
 
 /** The format version this release mints. */
@@ -62,6 +64,7 @@ const PREFIX_OF_KIND: Readonly<Record<TokenKind, string>> = {
   n: "ghn_",
   w: "ghw_",
   b: "ghb_",
+  m: "ghm_",
 };
 const KIND_OF_LETTER: Readonly<Record<string, TokenKind>> = {
   p: "p",
@@ -73,9 +76,10 @@ const KIND_OF_LETTER: Readonly<Record<string, TokenKind>> = {
   n: "n",
   w: "w",
   b: "b",
+  m: "m",
 };
 const TOKEN_FORMAT =
-  /^gh([pourcanwb])_([A-Za-z0-9_-]{43})\.([1-9][0-9]{0,5})\.([1-9][0-9]{0,15})$/;
+  /^gh([pourcanwbm])_([A-Za-z0-9_-]{43})\.([1-9][0-9]{0,5})\.([1-9][0-9]{0,15})$/;
 
 /** What a token names, read from its text alone. */
 interface ParsedToken {

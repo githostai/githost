@@ -6,7 +6,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../../src/cloudflare.ts";
 
 export { AccountDomain } from "../../src/account/account-domain.ts";
-export { AddressDomain } from "../../src/address/address-domain.ts";
+export { LimitDomain } from "../../src/limit/limit-domain.ts";
 export { default } from "../../src/index.ts";
 
 /** One request a fake was sent. */
