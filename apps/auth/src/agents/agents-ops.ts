@@ -683,6 +683,99 @@ async function addGrantRepository(
 }
 
 /**
+ * POST /grant/named: repositories named for an agent that's made, one owner's a request, as a making names them
+ * (githost#648): each checked on its owner's side on the caller's own seal first (422 naming every one that can't
+ * be given, nothing changed), then added to the list its grant keeps it to (POST /grant/repositories' way: its
+ * person's choice grows with it, and the agents below keep what they have), then given. A person's agent is given
+ * a role on each that its person administers or writes in; one an organization's own takes part in others' public
+ * ones only, since its own are its grant's, given as it's made or from the repository's Access page. Safe to
+ * repeat: a repository it's already named and given stays as it is. Answers its grant, and as a making does, those
+ * not given after all (`notGiven`) and those it only takes part in (`takesPart`).
+ */
+async function nameRepositories(
+  access: Account.ContextAccess,
+  repos: readonly number[],
+  now: number,
+): Promise<Agents.NamedView> {
+  const { context } = access;
+  const { sql, entity } = context;
+  if (repos.length === 0) throw invalid("repos: at least one repository");
+  if (repos.length > MAX_GRANT_REPOS)
+    throw invalid(
+      "repos: at most " + String(MAX_GRANT_REPOS) + " repositories",
+    );
+  const { principal, within } = await requireGrantChooser(access);
+  const person = AccountOps.isPersonOwner(access);
+  const ownerLogin = entity.login.split("/")[0] ?? entity.login;
+  const first = AgentsSql.selectGrant(sql, entity.accountId);
+  if (first === undefined) throw notAnAgent();
+  const named = await AgentsNamedOps.checkNamed(
+    access,
+    repos,
+    // An agent no grant limits does the ordinary work where it's named, never administration by naming alone.
+    first.grant === null ? "write" : AgentsNamedOps.roleOf(first.grant),
+    person
+      ? { kind: "person" }
+      : {
+          kind: "organization",
+          id: entity.ownerId ?? 0,
+          where: "in " + ownerLogin,
+        },
+    AgentsNamedOps.ONE_OWNER,
+  );
+  /** The list with every one added; null where it needs nothing (no list, every repository, or named already). */
+  const added = (grant: Agents.Grant | null): Agents.Grant | null => {
+    if (grant === null || grant.repos === "all") return null;
+    const more = [...new Set(repos)].filter(
+      (id) => grant.repos !== "all" && !grant.repos.includes(id),
+    );
+    if (more.length === 0) return null;
+    if (grant.repos.length + more.length > MAX_GRANT_REPOS)
+      throw invalid(
+        "This agent's grant can name " +
+          String(MAX_GRANT_REPOS) +
+          " repositories, as many as one may: take some out first, or let it reach all of them",
+      );
+    return { ...grant, repos: [...grant.repos, ...more] };
+  };
+  const judge = () => {
+    requireNotRetired(context);
+    const held = AgentsSql.selectGrant(sql, entity.accountId);
+    if (held === undefined) throw notAnAgent();
+    if (within !== undefined) requireInReach(context, within);
+    const grant = added(held.grant);
+    if (within !== undefined && grant !== null)
+      requireWithinToken(within, grant);
+    return { held, grant };
+  };
+  if (judge().grant !== null) {
+    const tokenId = tokenUsed(access);
+    if (tokenId !== null)
+      await recordTokenAgent(access, principal.id, tokenId, entity.accountId);
+  }
+  // Judged again after those calls, and nothing is awaited from here to the write.
+  const { held, grant } = judge();
+  let view: Agents.GrantView = held;
+  if (grant !== null) {
+    const was = AgentsSql.selectChosen(sql, entity.accountId);
+    const chosen = added(was?.grant ?? null);
+    view = await writeGrant(
+      access,
+      held.version,
+      grant,
+      now,
+      was === undefined || chosen === null
+        ? undefined
+        : { ...was, grant: chosen },
+      { below: false },
+    );
+  }
+  // With the list at its home, each owner gives the roles on the same seal (one owner, one call).
+  const left = await AgentsNamedOps.giveNamed(access, named, entity.accountId);
+  return { ...view, ...left };
+}
+
+/**
  * PUT /grant from an agent: one above this agent in its chain, never a peer outside it (githost#530).
  * Grants don't nest (#105), so it widens or
  * narrows whatever its own grant holds, as far as the owner allows; what it adds lies within the
@@ -3066,6 +3159,7 @@ export {
   sealGrantVersion,
   sameGrant,
   addGrantRepository,
+  nameRepositories,
   setGrant,
   withinGrant,
   writeGrant,
