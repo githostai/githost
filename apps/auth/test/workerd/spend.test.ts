@@ -1203,6 +1203,46 @@ describe("usage", () => {
     expect(await stateOf(ACCOUNTS.agent)).toMatchObject({ spent: 40 });
   });
 
+  it("keeps what an idle session still has going of its own, until its next turn (githost#470)", async () => {
+    await world();
+    const doing = () =>
+      inAgent(
+        ACCOUNTS.agent,
+        (context) =>
+          SessionSql.select(context.sql, { accountId: ACCOUNTS.agent, id: "s1" })
+            ?.doing,
+      );
+    await report([{ ...turn("t1", 10, 1), state: "idle" }]);
+    expect(await doing()).toMatchObject({ waits: null, wakeAt: null });
+    // Within the minute, a change in what it waits on is written all the same.
+    await report([
+      { ...turn("t2", 20, 1), state: "idle", waits: "started", wakeAt: 5_000 },
+    ]);
+    expect(await doing()).toMatchObject({
+      activity: "idle",
+      waits: "started",
+      wakeAt: 5_000,
+    });
+    // Working again, it waits on nothing.
+    await report([{ ...turn("t3", 30, 1), state: "working" }]);
+    expect(await doing()).toMatchObject({
+      activity: "working",
+      waits: null,
+      wakeAt: null,
+    });
+    expect(
+      (
+        await call(
+          ACCOUNTS.agent,
+          await seal("agent"),
+          "POST",
+          "/session/usage",
+          { session: "s1", turns: [{ ...turn("t4", 40, 1), waits: "soon" }] },
+        )
+      ).status,
+    ).toBe(422);
+  });
+
   it("writes the same activity once a minute, and a late report still doesn't win", async () => {
     await world();
     const says = async (

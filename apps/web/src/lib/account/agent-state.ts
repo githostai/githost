@@ -241,6 +241,24 @@ export function agentState(f: AgentStateFacts): AgentState {
         compact.state === "unheard")
         ? "Working"
         : undefined;
+    // Resting with something it started still going (a background task, a wake it set): not done for now,
+    // since it goes on by itself when that finishes (githost#470).
+    const started =
+      !out && restingAt !== null && newest?.usage?.waits === "started"
+        ? newest.usage
+        : null;
+    if (started !== null)
+      return {
+        state: "done",
+        label: "Waiting",
+        at: restingAt,
+        live: true,
+        by: null,
+        why: "It's waiting for something it started",
+        until: started.wakeAt,
+        session: compact.session,
+        next: "none",
+      };
     // Waiting for a place among its owner's agents running at once: not working yet, and nothing it did.
     if (!out && newest?.id === compact.session && newest.queued)
       return {
