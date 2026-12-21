@@ -65,6 +65,9 @@ export default async function walk(w: Walk): Promise<void> {
       /** Its person says yes there. */
       yes: () =>
         computer("/api/runner/join/answer", { join, secret, yes: true }),
+      /** Its person says no there. */
+      no: () =>
+        computer("/api/runner/join/answer", { join, secret, yes: false }),
       /** It collects its credential, once the page has said yes. */
       collect: () => computer("/api/runner/join/collect", { join, secret }),
     };
@@ -118,12 +121,23 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("button", { name: /^Not this computer$/ }).click();
   await page.waitForLoadState("load");
   await says(
-    "the page says it wasn't added",
-    new RegExp(`${NAME} wasn't added`),
+    "the page says you didn't add it",
+    new RegExp(`You didn't add ${NAME}`),
   );
   await four("join-refused");
   await open(first.join);
   await four("join-refused-later");
+
+  // 6b. A no at the computer: the page says the person there answered no.
+  const third = await makeCode();
+  const three = await answer(third.code);
+  await three.no();
+  await open(third.join);
+  await says(
+    "the page says the computer said no",
+    new RegExp(`${NAME} said no`),
+  );
+  await four("join-refused-there");
 
   // 7. A code that no longer works: run out, used, or someone else's.
   await page.goto(`${base}/settings/runners/join/0-nothing`);
