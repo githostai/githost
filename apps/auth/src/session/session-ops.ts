@@ -1149,14 +1149,12 @@ function queueListed(context: Account.Context): void {
  * held at its budget meanwhile) would otherwise read as busy for good.
  */
 function activityOf(doing: Session.Doing, session: Session.Val): Session.Doing {
-  if (
-    doing.activity !== "working" ||
-    session.state === "running" ||
-    session.state === "starting"
-  )
-    return doing;
+  if (session.state === "running" || session.state === "starting") return doing;
+  // What it started goes with it once it isn't up: it isn't waiting on anything of its own.
+  const ended = { ...doing, waits: null, wakeAt: null };
+  if (doing.activity !== "working") return ended;
   return {
-    ...doing,
+    ...ended,
     activity: "idle",
     activitySince: Math.max(doing.activitySince, session.since),
   };

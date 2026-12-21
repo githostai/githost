@@ -589,6 +589,10 @@ describe("issues: every change can be undone", () => {
       IssuesOps.deleteComment(access, person, c.commentId, T0 + 2);
       const hidden = IssuesSql.selectComment(sql, 1001, c.commentId);
       const count = IssuesSql.select(sql, 1001, n)?.comments;
+      // The timeline says it went, and whose it was, so the page links who may restore it.
+      const said = IssuesSql.selectEvents(sql, 1001, n, 0, 100).items.flatMap(
+        (e) => (e.data.event === "comment_deleted" ? [e.data] : []),
+      );
       IssuesOps.restoreVersion(
         access,
         person,
@@ -605,6 +609,8 @@ describe("issues: every change can be undone", () => {
       return {
         hidden,
         count,
+        said,
+        id: c.commentId,
         back,
         armed,
         early,
@@ -617,6 +623,9 @@ describe("issues: every change can be undone", () => {
     });
     expect(out.hidden).toBeUndefined();
     expect(out.count).toBe(0);
+    expect(out.said).toEqual([
+      { event: "comment_deleted", comment: out.id, commentAuthor: PERSON },
+    ]);
     expect(out.back).toBe("oops");
     // Three kept versions arm one sweep, due when the first expires.
     expect(out.armed).toEqual([

@@ -121,8 +121,11 @@ export interface IssueQuery {
   readonly status: "pending" | "success" | "failure" | undefined;
   /** archived:true or archived:false; undefined for either, as GitHub's search has it. */
   readonly archived: boolean | undefined;
-  /** in:title: the words are matched in titles alone. */
-  readonly inTitle: boolean;
+  /**
+   * in:title, in:body and in:comments (or several, as `in:title,body`): where the words are
+   * matched; empty for all three.
+   */
+  readonly in: readonly TextIn[];
   readonly comments: Range | undefined;
   /** updated:, created:, closed: and merged: in ms since the epoch. */
   readonly updated: Range | undefined;
@@ -204,7 +207,7 @@ export function issueQuery(
   let review: IssueQuery["review"];
   let status: IssueQuery["status"];
   let archived: boolean | undefined;
-  let inTitle = false;
+  const within = new Set<TextIn>();
   let comments: Range | undefined;
   let updated: Range | undefined;
   let created: Range | undefined;
@@ -227,7 +230,8 @@ export function issueQuery(
       PEOPLE_KEYS.has((m[1] ?? "").toLowerCase()) ? accountLogin : String
     )(quoted.replaceAll('"', ""));
     const v = raw.toLowerCase();
-    if (!once(narrows(k, v))) ignored.push(t);
+    // in: adds where the words are matched: in:title in:body is both.
+    if (k !== "in" && !once(narrows(k, v))) ignored.push(t);
     else if ((k === "is" || k === "state") && (v === "open" || v === "closed"))
       state = v;
     else if (k === "is" && (v === "merged" || v === "unmerged")) {
@@ -252,8 +256,9 @@ export function issueQuery(
       blockingOf = linkedOf(raw, t);
       kind = "issue";
     }
-    // in:title matches the words in titles alone; in:body and in:comments aren't served yet.
-    else if (k === "in" && v === "title") inTitle = true;
+    // in:title, in:body and in:comments match the words there alone.
+    else if (k === "in" && textIn(v) !== null)
+      for (const w of textIn(v) ?? []) within.add(w);
     else if (k === "draft" && (v === "true" || v === "false"))
       draft = v === "true";
     // Only a pull request has a base, reviews or checks.
@@ -380,7 +385,7 @@ export function issueQuery(
     review,
     status,
     archived,
-    inTitle,
+    in: [...within].sort(),
     comments,
     updated,
     created,
@@ -480,7 +485,30 @@ function sortOf(t: string, v: string): IssueSort | undefined {
 const PARENT = /^([\w.-]+\/[\w.-]+)#([1-9]\d{0,15})$/;
 
 /** blocked-by:'s and blocking:'s value: `owner/name#n`, or `#n` or `n` in the repository searched. */
+/**
+ * The site's search across repositories as it reads issues: those that involve the viewer
+ * (involves:@me, unless the query names someone), but under a repo:, user: or org: every one
+ * there the viewer reads, as GitHub's (#669).
+ */
+export function involvingYou(q: IssueQuery): IssueQuery {
+  const scoped = q.repo !== null || q.owner !== null;
+  return { ...q, involves: q.involves ?? (scoped ? null : "@me") };
+}
+
 const LINKED = /^(?:([\w.-]+\/[\w.-]+)#|#)?([1-9]\d{0,15})$/;
+
+/** Where an issue search matches its words: an entry's title, its body, or its comments. */
+export type TextIn = "title" | "body" | "comments";
+
+/** in:'s value as where it matches (`title,body` names two); null for one it doesn't know. */
+function textIn(v: string): readonly TextIn[] | null {
+  const out: TextIn[] = [];
+  for (const w of v.split(",")) {
+    if (w !== "title" && w !== "body" && w !== "comments") return null;
+    out.push(w);
+  }
+  return out;
+}
 
 /** What blocked-by: or blocking: names, before the search's repository is known. */
 interface Linked {
