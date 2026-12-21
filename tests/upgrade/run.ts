@@ -35,7 +35,7 @@ import { compare, RULES, snapshot } from "../backup/snapshot.ts";
 import { addStray } from "../backup/stray.ts";
 import type * as Join from "../runner/join.ts";
 import { carryOn } from "./carry-on.ts";
-import { seedMore } from "./seed-more.ts";
+import { notRead, seedMore } from "./seed-more.ts";
 import { changedSince } from "./shipped.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -163,6 +163,8 @@ async function main(): Promise<void> {
     });
   const was = await read("snap-from");
   const wasMore = await more.facts();
+  for (const [part, v] of Object.entries(wasMore))
+    log(`it had ${part}: ${String(JSON.stringify(v)).slice(0, 300)}`);
   await before.stop();
   log(`seeded, read and stopped after ${since(t0)}`);
 
@@ -172,10 +174,10 @@ async function main(): Promise<void> {
       "what it answered, this version answers the same on its data",
       compare(was, await read("snap-to"), SAME),
     );
-    check(
-      `and of what seed-more.ts made: ${Object.keys(wasMore).join(", ")}`,
-      compare(wasMore, await more.facts(), SAME),
-    );
+    check(`and of what seed-more.ts made: ${Object.keys(wasMore).join(", ")}`, [
+      ...notRead(wasMore),
+      ...compare(wasMore, await more.facts(), SAME),
+    ]);
     check("used on, it takes new work", [
       ...(await carryOn({
         base: after.base,

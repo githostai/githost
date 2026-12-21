@@ -33,6 +33,32 @@ const said = (words: string): Uint8Array<ArrayBuffer> =>
     }) + "\n",
   );
 
+/** Every part it makes, as `facts` names each. */
+const PARTS: readonly string[] = [
+  "project",
+  "chart",
+  "workflows",
+  "key",
+  "hook",
+  "watches",
+  ...STATES.map((s) => `session ${s}`),
+  "transcript",
+];
+
+/** The parts `facts` has nothing for: nothing was compared of these, whatever else came back the same. */
+export function notRead(facts: Record<string, unknown>): string[] {
+  return PARTS.filter((p) => {
+    const v = facts[p];
+    return (
+      v === undefined ||
+      v === null ||
+      v === false ||
+      v === "" ||
+      (typeof v === "object" && Object.keys(v).length === 0)
+    );
+  }).map((p) => `${p}: the older version had nothing to compare`);
+}
+
 export interface More {
   /** What stopped it partway, if anything: `facts` then reads what it had made. */
   readonly stopped: readonly string[];
