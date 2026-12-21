@@ -1,5 +1,6 @@
 // Deletes an organization and restores it, signed in as mara on the seeded team (scripts/look.ts --walk,
-// githost#362): harbor's General settings, its Delete confirmation with what it stops, the typed name,
+// githost#362): harbor's General settings, its Delete confirmation with what it stops, its working agents
+// stopped first, the typed name,
 // Your organizations after, harbor's page while it's deleted, its Restore confirmation, and harbor back.
 // Only made-up people and repositories.
 import type { Walk } from "./look.ts";
@@ -31,6 +32,34 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await says("and what stays", "Not harbor's, so it stays:");
   await four("org-delete-confirm");
+
+  // Its working agents stop first, and the page comes back to the confirmation, Delete still there.
+  await page.getByRole("button", { name: /^Stop its .*first$/ }).click();
+  await says(
+    "it says they're told to stop",
+    "harbor's working agents are being told to stop and push their work.",
+  );
+  const quiet = async (): Promise<boolean> => {
+    await page.goto(base + "/orgs/harbor/settings?confirm=delete#danger");
+    return (
+      (await page
+        .getByRole("button", { name: /^Stop its .*first$/ })
+        .count()) === 0
+    );
+  };
+  const began = Date.now();
+  let stopped = await quiet();
+  while (!stopped && Date.now() - began < 90_000) {
+    await page.waitForTimeout(1_000);
+    stopped = await quiet();
+  }
+  check(
+    "every working agent was told, so nothing is left to stop first",
+    stopped,
+    `${String(Date.now() - began)} ms`,
+  );
+  await says("and it says they're pushing their work", "Stopping already:");
+  await four("org-delete-stopping");
 
   // A wrong name changes nothing.
   await page.fill("#verify", "harbour");

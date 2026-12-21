@@ -351,8 +351,10 @@ function parseAgentDeleted(body: unknown): {
   readonly org: string;
   readonly at: number;
 } {
-  const org = body instanceof Object ? Reflect.get(body, "org") : undefined;
-  const at = body instanceof Object ? Reflect.get(body, "at") : undefined;
+  const org: unknown =
+    body instanceof Object ? Reflect.get(body, "org") : undefined;
+  const at: unknown =
+    body instanceof Object ? Reflect.get(body, "at") : undefined;
   if (typeof org !== "string" || org === "" || !Number.isSafeInteger(at))
     throw new HttpError({
       status: 400,
@@ -364,7 +366,8 @@ function parseAgentDeleted(body: unknown): {
 
 /** `PUT /org-stopped`'s body. */
 function parseAgentStopped(body: unknown): { readonly org: string } {
-  const org = body instanceof Object ? Reflect.get(body, "org") : undefined;
+  const org: unknown =
+    body instanceof Object ? Reflect.get(body, "org") : undefined;
   if (typeof org !== "string" || org === "")
     throw new HttpError({
       status: 400,
