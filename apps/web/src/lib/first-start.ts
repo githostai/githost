@@ -1,7 +1,7 @@
 // What an agent's start form says before its first start (githost#648): where it works, and any repository
 // it was named for and can't work in, so nobody gives it work it can't reach.
 import type { MayDo, MaySentence } from "./account/may-do.ts";
-import { isNotGiven, notGivenWords } from "./new-agent.ts";
+import { isNotGiven, MOST_NAMED, notGivenWords } from "./new-agent.ts";
 
 /** A repository's name as an owner and a name can be written: no spaces, no punctuation a sentence needs. */
 const REPO_NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
@@ -87,8 +87,8 @@ export function firstStart(q: {
     opensPulls: q.may?.opensPulls === true && !none,
     // Not filtered by the grant, as the lists above are: what couldn't be added is just what the grant doesn't name. So
     // an entry is said only when its name could be a repository's and its key is one of ours, and anything else from
-    // the address is dropped: neither half can carry a sentence.
-    notNamed: (q.refused ?? []).flatMap((r) => {
+    // the address is dropped: neither half can carry a sentence. No more than a form could name, however many it lists.
+    notNamed: (q.refused ?? []).slice(0, MOST_NAMED).flatMap((r) => {
       const at = r.lastIndexOf(":");
       const name = r.slice(0, at);
       const key = r.slice(at + 1);

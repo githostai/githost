@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mayDo } from "../src/lib/account/may-do.ts";
 import { firstStart } from "../src/lib/first-start.ts";
+import { MOST_NAMED } from "../src/lib/new-agent.ts";
 
 const NAMES = new Map([
   [1, "ada/site"],
@@ -145,4 +146,14 @@ void test("what couldn't be named once it was made is said from its key, never f
     },
   ]);
   assert.deepEqual(ask({ has: [] }).notNamed, []);
+  // No more than a form could name, however many an address lists.
+  const many = ask({
+    has: [],
+    made: "1",
+    refused: Array.from(
+      { length: 1000 },
+      (_, k) => `acme/r${String(k)}:refused`,
+    ),
+  });
+  assert.equal(many.notNamed.length, MOST_NAMED);
 });
