@@ -1910,6 +1910,7 @@ async function makeOwned(
       id,
       names,
       by === "agent" ? creatorId : null,
+      { actor: AuditActs.actorOf(access), home: null },
     );
   };
   if (held === undefined) {
