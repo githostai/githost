@@ -13,7 +13,7 @@ import { loadRunner, runnersPost } from "../../../../../lib/account/runners";
 
 const org = Astro.params.org!;
 const id = Astro.params.id!;
-const { services } = Astro.locals;
+const { services, me } = Astro.locals;
 const o = await readOrg(services, org);
 if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
 const here = runnersPath(o.login, id);
@@ -35,7 +35,7 @@ const note = flash(Astro.url);
   <PageHeader title={runner.name} />
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <RunnerView r={runner} here={here} list={runnersPath(o.login)} confirm={Astro.url.searchParams.get("confirm")} />
+    <RunnerView r={runner} here={here} list={runnersPath(o.login)} confirm={Astro.url.searchParams.get("confirm")} viewer={me?.name ?? null} />
   </div>
 </SettingsLayout>
 <style>
