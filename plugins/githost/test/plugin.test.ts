@@ -1928,6 +1928,40 @@ void describe("metering", () => {
     assert.equal(m.waiting.length, 0);
   });
 
+  void test("an idle turn says when something it started still runs, and when it wakes itself (githost#470)", async () => {
+    const sent: Turn[] = [];
+    const m = new Meter(
+      async (_session, turns) => {
+        sent.push(...turns);
+        return undefined;
+      },
+      () => "s1",
+    );
+    const wakeAt = Date.parse("2026-12-21T19:00:00Z");
+    for (const still of [
+      undefined,
+      { background: false },
+      { background: true },
+      { background: false, wakeAt },
+    ]) {
+      await m.started();
+      await m.completed(still);
+    }
+    assert.deepEqual(
+      sent.filter((t) => t.state === "idle").map((t) => [t.waits, t.wake_at]),
+      [
+        [undefined, undefined],
+        [undefined, undefined],
+        ["started", undefined],
+        ["started", "2026-12-21T19:00:00.000Z"],
+      ],
+    );
+    // A working turn never says it.
+    assert.ok(
+      sent.filter((t) => t.state === "working").every((t) => !("waits" in t)),
+    );
+  });
+
   /**
    * githost as report_usage counts (githost#541): for each session and writer, only turns above the
    * highest n it has counted, so a report sent again, by whoever, counts once.

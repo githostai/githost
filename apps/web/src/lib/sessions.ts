@@ -196,6 +196,10 @@ export interface Usage {
   activity: "working" | "idle" | null;
   activitySince: number | null;
   reportedAt: number | null;
+  /** Resting with something of its own still going (a background task or a wake it set, githost#470); null otherwise. */
+  waits: "started" | null;
+  /** When it said it wakes itself, while it waits on something it started; null otherwise. */
+  wakeAt: number | null;
   models: {
     model: string;
     /** Read afresh or written to the cache: input's price and up. */

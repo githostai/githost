@@ -14,8 +14,8 @@
 // that tidies up shouldn't read as having built everything it closed. Closed by a commit or pull request, it's
 // whoever pushed or merged that.
 //
-// Bounds: LOOKED_AT rows, then for each item shown one event, what its closer wrote within a minute, and its
-// assignees.
+// Bounds: LOOKED_AT rows, then for each item shown one event, what its closer wrote within a minute, its
+// assignees, and its type's name.
 import { isAgentId } from "@githost/directory/read";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Issues from "./issues.ts";
@@ -67,6 +67,7 @@ function finished(
         commitOid: null,
         pull: null,
         for: null,
+        fixed: false,
       });
       continue;
     }
@@ -91,6 +92,10 @@ function finished(
         !assigned.includes(by)
           ? (assigned[0] ?? null)
           : null,
+      // Every issue here was closed as completed (finishedBy): of type Bug, that's fixed.
+      fixed:
+        x.typeId !== null &&
+        IssuesSql.selectHeldType(sql, x.typeId)?.name.toLowerCase() === "bug",
     });
   }
   return { items };

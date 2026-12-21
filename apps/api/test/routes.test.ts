@@ -4134,6 +4134,23 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
+    route: "/api/runner/door/:id",
+    // A computer dialing back for one call into its machine door: verify, then its own queue, once.
+    name: "a computer's dial-back to its door, at its own queue",
+    exact: true,
+    async run() {
+      const w = runnerWorld();
+      const r = await call(w, "GET", "/api/runner/door/" + "ab".repeat(32), {
+        auth: "Bearer " + RUNNER_CREDENTIAL,
+        headers: { Upgrade: "websocket" },
+      });
+      // Nobody waits for that id there.
+      expect(r.status, JSON.stringify(r.body)).toBe(404);
+      return w;
+    },
+  },
+  {
+    method: "GET",
     route: "/api/runner/codespace",
     name: "what a codespace is opened on: verify, its person's Account, the repository's name",
     exact: true,
@@ -5978,6 +5995,7 @@ describe("each route's subrequest bound", () => {
       "GET /api/runner/channel": 2,
       "POST /api/runner/ci/take": 2,
       "GET /api/runner/codespace": 3,
+      "GET /api/runner/door/:id": 2,
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
