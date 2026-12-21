@@ -1140,6 +1140,13 @@ describe("pick", () => {
         CodespaceSql.selectAsk(context.sql, id),
       ),
     ).toBeUndefined();
+    // Its person's own start on the place they chose brings it up as much as naming it: no name sent.
+    expect((await pick(null)).body).toMatchObject({ picked: true, id });
+    expect(
+      await inAccount("person", (context) =>
+        CodespaceSql.selectAsk(context.sql, id),
+      ),
+    ).toMatchObject({ up: true, standing: true });
   });
 
   it("takes a computer by its name, in any case, and refuses a name two share, with both ids", async () => {
