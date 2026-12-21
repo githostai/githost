@@ -97,7 +97,7 @@ describe("a person's connection at an Account", () => {
     expect(routes).toEqual(
       expect.arrayContaining([
         ...ConnectorOpen.OPEN_CHANGES,
-        ...ConnectorOpen.CLOSED_READS,
+        ...ConnectorOpen.OPEN_READS,
       ]),
     );
   });
@@ -131,12 +131,9 @@ describe("a person's connection at an Account", () => {
   it("reads how its person's agents stand", async () => {
     const chat = await principalSeal("person", "session", true);
     for (const [at, path] of [
-      ["person", "/"],
-      ["agent", "/"],
       ["person", "/agents"],
       ["agent", "/tree"],
-      ["agent", "/goal"],
-      ["agent", "/budget"],
+      ["agent", "/grant"],
       ["agent", "/session/list"],
     ] as const)
       expect((await ask(at, chat, "GET", path)).status, at + path).toBe(200);

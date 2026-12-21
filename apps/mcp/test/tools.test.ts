@@ -1900,9 +1900,9 @@ describe("the tool table", () => {
       }
     }
     expect(closed).toEqual([]);
-    // And each change that's open is one a tool makes.
-    expect([...asked]).toEqual(
-      expect.arrayContaining([...ConnectorOpen.OPEN_CHANGES]),
+    // And each route that's open is one a tool asks for.
+    expect([...asked].toSorted()).toEqual(
+      [...ConnectorOpen.OPEN_READS, ...ConnectorOpen.OPEN_CHANGES].toSorted(),
     );
   });
 
