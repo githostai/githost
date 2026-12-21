@@ -140,10 +140,11 @@ export function openDoor(access: DoorAccess): Door {
       if (ended()) return { error: "this run has ended" };
       if (calls >= DOOR_CALLS)
         return { error: `a run can make ${String(DOOR_CALLS)} calls` };
-      calls++;
       const late = AbortSignal.timeout(CALL_MS);
       const req = requestOf(ask, access, AbortSignal.any([over.signal, late]));
       if (typeof req === "string") return { error: req };
+      // Only a call that goes out counts: the limit is on Worker invocations, and a refusal here makes none.
+      calls++;
       try {
         const res = await access.api.fetch(req);
         const body = await textOf(res);

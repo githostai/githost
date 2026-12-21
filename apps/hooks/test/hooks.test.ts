@@ -369,6 +369,8 @@ void describe("with hooks on", () => {
         // Handed back, and not followed.
         await tried(e.url + "/away");
         await tried(e.url, { method: "TRACE" });
+        // A refusal above sent nothing, so it used no call: big, away and these three are 5 asked of 4.
+        await tried(e.url);
         await tried(e.url);
         await tried(e.url);
         try { await fetch(e.url); $.log("reached"); } catch { $.log("no network"); }
@@ -386,7 +388,8 @@ void describe("with hooks on", () => {
       "302 https://elsewhere.example/",
       "$.fetch: the method is one of GET, HEAD, POST, PUT, PATCH, DELETE",
       "200 null",
-      "$.fetch: a run can make 8 calls",
+      "200 null",
+      "$.fetch: a run can make 4 calls",
       "no network",
     ]);
   });

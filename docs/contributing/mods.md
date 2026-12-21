@@ -88,7 +88,7 @@ A hook with `fetch: ["githost"]` can call githost's API while it runs, as the re
 - **It isn't the isolate's own network.** `globalOutbound` stays null, because it's fixed when an isolate loads and a warm isolate is used again: a later run would call as the first. A door is one run's, and it's shut when the run ends, so one a hook kept calls nothing.
 - **It reaches `/api/v3/` on this instance and nothing else,** by service binding. It follows no redirect, and passes on only the headers it lists.
 - **A refusal is an answer, never a throw,** since a rejection that crosses the sandbox is reported as unhandled.
-- **A run makes at most `DOOR_CALLS` (8) calls.** Cloudflare allows 32 Worker invocations in one request, and each service binding call is one. Local development enforces neither that nor the CPU limit.
+- **A run makes at most `DOOR_CALLS` (4) calls,** counting only those it sends: an ask the door refuses reaches no Worker. Cloudflare allows 32 Worker invocations in one request, and each service binding call is one. Local development enforces neither that nor the CPU limit, so the number is 4 until githost.ai's Workers analytics have measured what a run of 8 costs (#562).
 
 ### The run
 

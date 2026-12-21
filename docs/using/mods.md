@@ -415,7 +415,7 @@ secrets or workflows. On any other repository it sees what a signed-out visitor 
 - **It stops while whoever put `register.ts` in place is a suspended agent,** as a schedule does.
 - **A `pre-receive` hook can't have `fetch`,** since the push it judges may still be refused.
 
-A run can make 8 calls, and has 200 ms of CPU and 30 seconds. githost has 10 seconds to answer each, a body is
+A run can make 4 calls, and has 200 ms of CPU and 30 seconds. githost has 10 seconds to answer each, a body is
 at most 256 KiB and an answer 1 MiB: ask for less with `per_page`. A hook can call 1,000 times an hour, 80 of
 them a minute and 500 an hour being writes, and past that the answer is 403 or 429 with `Retry-After`, as
 [anyone's is](../api/rate-limits.md). One hook's calls don't use up another's. At most 10 of a repository's

@@ -66,8 +66,11 @@ export const HOOKS_WALL_MS = 5_000;
 /** Each hook isolate's limits: CPU only, and no subrequests (it has no network anyway). */
 export const HOOK_LIMITS = { cpuMs: 50, subRequests: 0 };
 
-/** Calls one run may make: a fixed number of the 32 Worker invocations Cloudflare allows a request. */
-export const DOOR_CALLS = 8;
+/**
+ * Calls one run may make: a fixed number of the 32 Worker invocations Cloudflare allows a request.
+ * 4 until githost.ai's analytics have measured what 8 cost (githost#562).
+ */
+export const DOOR_CALLS = 4;
 
 /** The same for a hook that may call out: it waits for answers, and reads them. */
 export const CALLS_WALL_MS = 30_000;
