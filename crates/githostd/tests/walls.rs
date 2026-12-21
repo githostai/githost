@@ -1460,8 +1460,7 @@ struct Bare {
     seen: Arc<Mutex<Model>>,
 }
 
-///
-/// `at`: githost-runner's home, in the computer's folder.
+/// Make one. `at`: githost-runner's home, in the computer's folder.
 fn bare(fake: &Fake, claude: &str, at: &str, program: impl FnOnce(&Path) -> PathBuf) -> Bare {
     let base = std::env::temp_dir().real().unwrap().join(format!(
         "bare-{}",
