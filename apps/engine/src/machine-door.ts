@@ -47,6 +47,8 @@ const OPS = new Set([
   "names",
   "search",
   "ports",
+  "watch",
+  "draft",
   "health",
 ]);
 type MachineOp =
@@ -61,12 +63,14 @@ type MachineOp =
   | "names"
   | "search"
   | "ports"
+  | "watch"
+  | "draft"
   | "health";
 
 /**
  * What a page left open asks by itself (what changed lately, to hear of
  * the month's limit; the agent's changes; what's listening; the files' names), and its terminal joined
- * again when a connection drops: that's nobody in it.
+ * again when a connection drops, and hearing when what it has open changes: that's nobody in it.
  */
 const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
   "lately",
@@ -74,13 +78,15 @@ const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
   "ports",
   "names",
   "shell",
+  "watch",
 ]);
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
 
-/** The method each op takes: `file` both reads and writes. */
+/** The method each op takes: `file` and `draft` both read and write. */
 function allowed(op: MachineOp, method: string): boolean {
-  if (op === "file") return method === "GET" || method === "PUT";
+  if (op === "file" || op === "draft")
+    return method === "GET" || method === "PUT";
   return method === "GET";
 }
 
@@ -116,6 +122,11 @@ const PASSED = [
   "as",
   "cols",
   "rows",
+  "auto",
+  "act",
+  "from",
+  "tab",
+  "saved",
   "asked",
   // How `names` and `search` look (crates/githostd/src/find.rs); what for is a header (relay).
   "case",
@@ -174,14 +185,21 @@ async function relay(
   now: () => number,
   pipe: ShellPipe,
 ): Promise<Response> {
-  const url = doorUrl(op, new URL(request.url).searchParams);
+  const search = new URL(request.url).searchParams;
+  const url = doorUrl(op, search);
   const headers = new Headers({ [DOOR_HEADER]: key });
-  if (!ASKED_BY_THE_PAGE.has(op)) visits.touch(now());
-  if (op === "shell" || op === "tunnel") {
+  // A read a page makes again because a file it has open changed, and unsaved words sent only because somebody else's
+  // change came into them, say so with `auto=1`.
+  const byItself =
+    ASKED_BY_THE_PAGE.has(op) ||
+    ((request.method === "GET" || op === "draft") &&
+      search.get("auto") === "1");
+  if (!byItself) visits.touch(now());
+  // Whose terminals, unsaved words and saves: githostd shows a person only their own.
+  const by = request.headers.get(BY_HEADER);
+  if (by !== null) headers.set(BY_HEADER, by);
+  if (op === "shell" || op === "tunnel" || op === "watch") {
     headers.set("Upgrade", "websocket");
-    // Whose terminals: githostd shows a person only their own.
-    const by = request.headers.get(BY_HEADER);
-    if (by !== null) headers.set(BY_HEADER, by);
     const res = await port.fetch(url, { headers });
     const door: unknown = Reflect.get(res, "webSocket");
     if (res.status !== 101 || door === null || door === undefined) {
@@ -205,6 +223,7 @@ async function relay(
     "content-length",
     "content-digest",
     "if-none-match",
+    "if-match",
     "x-githost-find",
   ]) {
     const value = request.headers.get(name);
@@ -221,10 +240,10 @@ async function relay(
     "content-type",
     "content-length",
     "content-digest",
+    "etag",
     "x-size",
     "x-mtime",
     "x-truncated",
-    "etag",
   ]) {
     const value = res.headers.get(name);
     if (value !== null) out.set(name, value);
