@@ -11,6 +11,7 @@ pub mod config;
 pub mod devcontainer;
 pub mod disk;
 pub mod ended;
+mod find;
 pub mod harness;
 pub mod helper;
 pub mod join;
