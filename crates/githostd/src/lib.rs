@@ -25,7 +25,6 @@ pub mod plugin;
 pub mod ports;
 pub mod runner;
 pub mod secrets;
-pub mod service;
 pub mod session_env;
 pub mod socket;
 pub mod sweep;

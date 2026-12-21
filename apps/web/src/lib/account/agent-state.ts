@@ -343,6 +343,9 @@ export function stateWords(
     case "running":
     case "starting":
       return { state: "running", label: "Working" };
+    // For a place among its owner's agents running at once (condition.ts runShown).
+    case "waiting":
+      return { state: "starting", label: "Waiting" };
     case "unheard":
       return { state: "unheard", label: UNHEARD };
     case "failed":

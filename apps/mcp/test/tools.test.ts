@@ -1530,6 +1530,7 @@ const reviewListed = (
   state: "open",
   title,
   authorId: SCOUT,
+  authorRelation: "none",
   involved: [],
   createdAt: updatedAt,
   updatedAt,
