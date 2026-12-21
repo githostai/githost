@@ -1446,6 +1446,8 @@ const started = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
+  statusElsewhere: false,
+  spendWithheld: false,
   unavailable: false,
   goalWithheld: false,
   mayCall: false,
@@ -3886,6 +3888,8 @@ const teamRow = (
   saidAt: now - 90 * H,
   readyForYou: false,
   statusWithheld: false,
+  statusElsewhere: false,
+  spendWithheld: false,
   creatorLeft: false,
   ...rest,
 });
@@ -3919,6 +3923,8 @@ const TEAM: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 6, "fold-diacritics-in-lookups", 2, {
     creatorId: 2 ** 40 + 4,
     statusWithheld: true,
+    statusElsewhere: false,
+    spendWithheld: true,
     unavailable: true,
   }),
   teamRow(LEDGER, "ledger-bot", 1, {

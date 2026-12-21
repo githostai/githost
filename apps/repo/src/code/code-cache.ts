@@ -42,7 +42,7 @@ interface CacheScope {
  * same params (a field, a renderer, a highlighter): values under the old one are never read again.
  * A missed bump heals in TTL_S, the most a value lives.
  */
-const CODE_CACHE_VERSION = 2;
+const CODE_CACHE_VERSION = 3;
 /** A value's life: a day, so a forgotten bump or a stale epoch can't outlive it. */
 const TTL_S = 86_400;
 /** The largest answer kept (KV allows 25 MiB; the hot reads are far smaller). */
