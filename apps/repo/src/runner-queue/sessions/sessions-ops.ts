@@ -5,6 +5,7 @@
 import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
+import type { Cause } from "@githost/lib/causes";
 import { failedCause } from "@githost/lib/failed-turn";
 import * as OutboxActor from "../outbox/outbox-actor.ts";
 import type * as Ctx from "../runner-queue-context.ts";
@@ -19,6 +20,8 @@ interface MoveOptions {
   readonly nativeId?: string | undefined;
   readonly workdir?: string | undefined;
   readonly why?: string | undefined;
+  /** Why, as a key of lib's causes table: as its runner said it, or githost's own for a move it made. */
+  readonly cause?: Cause | null | undefined;
   /** A move githost asked for (a stop, a renew): the agent's record has it already. */
   readonly quiet?: boolean | undefined;
   /** Ending: what the runner kept of its work. */
@@ -57,6 +60,7 @@ function tellOf(
       agentId: s.agentId,
       state: s.state,
       why: s.why,
+      cause: s.cause,
       nativeId: s.nativeId,
       workdir: o.workdir ?? null,
       kept: o.kept ?? null,
@@ -134,6 +138,7 @@ function moveSession(
     now,
     o.nativeId ?? null,
     o.why ?? null,
+    o.cause ?? null,
   );
   if (after === undefined) return undefined;
   if (o.quiet !== true) tellOf(context, after, o, now);
@@ -151,6 +156,7 @@ function saySleepsWhy(
   why: string,
   now: number,
   again = false,
+  cause: Cause | null = null,
 ): RunnerQueue.QueueSession | undefined {
   const s = SessionsSql.selectSession(context.sql, id);
   if (s?.state !== "asleep" || (s.why === why && !again)) return undefined;
@@ -161,6 +167,7 @@ function saySleepsWhy(
     now,
     null,
     why,
+    cause,
   );
   if (after === undefined) return undefined;
   tellOf(context, after, { why }, now);
@@ -197,7 +204,7 @@ const LIMIT_WAITS_MAX = 24;
 function sessionState(
   context: Ctx.Context,
   id: string,
-  { state, why, until }: RunnerQueue.StateBody,
+  { state, why, until, cause }: RunnerQueue.StateBody,
   now: number,
 ): {
   readonly found: boolean;
@@ -211,7 +218,8 @@ function sessionState(
   if (state === "asleep" && s.cuts > 0) SessionsSql.setCuts(context.sql, id, 0);
   const limit =
     state === "asleep" &&
-    (why !== undefined ? LIMIT_WORDS.test(why) : until !== undefined);
+    (cause === "limit" ||
+      (why !== undefined ? LIMIT_WORDS.test(why) : until !== undefined));
   // Waits on the limit in a row; anything else it sleeps for starts the count again.
   const waits = limit ? s.limitWaits + 1 : 0;
   if (state === "asleep" && waits !== s.limitWaits)
@@ -223,7 +231,7 @@ function sessionState(
       id,
       state,
       now,
-      state === "asleep" ? asleepAs(why, until, waits, now) : {},
+      state === "asleep" ? asleepAs(why, until, waits, now, cause) : {},
     ),
   };
 }
@@ -264,17 +272,23 @@ function asleepAs(
   until: number | undefined,
   limitWaits: number,
   now: number,
+  cause: Cause | undefined,
 ): MoveOptions {
   if (limitWaits >= LIMIT_WAITS_MAX)
     return {
+      cause: "limit",
       why:
         "failed: still on its owner's Claude usage limit after " +
         String(limitWaits) +
         " waits in a row, so it isn't woken again until someone does",
     };
   if (why !== undefined && limitWaits === 0)
-    return { why: "failed: " + turnFailed(why) };
+    return {
+      why: "failed: " + turnFailed(why),
+      cause: cause ?? "turn-refused",
+    };
   return {
+    cause: cause ?? (until !== undefined || why !== undefined ? "limit" : null),
     until:
       until ??
       (why !== undefined
@@ -457,6 +471,7 @@ function reconcile(
       s.state === "ended"
         ? moveSession(context, s.session, "ended", now, {
             why: s.why ?? "ended on the runner",
+            cause: s.cause ?? "ended",
             incident,
           })
         : moveSession(context, s.session, s.state, now, {

@@ -15,6 +15,7 @@ import type { AgentSize } from "@githost/lib/agent-size";
 import type { JobDevcontainer } from "@githost/lib/devcontainer";
 import type { MachineState } from "@githost/lib/machine-state";
 import type { DomainStub } from "@githost/lib/domain-fetch";
+import type { Cause } from "@githost/lib/causes";
 
 /** The address of a RunnerQueue: its runner's id. */
 interface RunnerQueueRef {
@@ -313,6 +314,8 @@ interface JobResult {
   readonly error?: string | undefined;
   readonly resumed?: boolean | undefined;
   readonly why?: string | undefined;
+  /** Why it failed, or how a stop ended it: a key of the causes table (packages/lib/src/causes.ts). */
+  readonly cause?: Cause | undefined;
   readonly kept?: readonly KeptWork[] | undefined;
   readonly swept?:
     | readonly { readonly pid: number; readonly command: string }[]
@@ -390,6 +393,8 @@ interface StateBody {
   readonly state: "running" | "asleep";
   /** Asleep because its last turn failed for good, and how. Absent: it finished what it was doing. */
   readonly why?: string | undefined;
+  /** What it sleeps for, as the causes table names it, when the runner says. */
+  readonly cause?: Cause | undefined;
   /**
    * Asleep, with no why, because its turn met its owner's Claude limit: when that resets (ms, the
    * limit's resetsAt). The agent isn't woken before it, and is woken then.
@@ -424,6 +429,8 @@ interface Report {
     readonly ran?: RanOn | undefined;
     readonly state: "running" | "asleep" | "ended";
     readonly why?: string | undefined;
+    /** Ended: what ended it, as the causes table names it. */
+    readonly cause?: Cause | undefined;
   }[];
   readonly folders: readonly {
     readonly agent: string;

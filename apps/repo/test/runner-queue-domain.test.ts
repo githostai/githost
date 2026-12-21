@@ -985,7 +985,44 @@ describe("jobs", () => {
       session: "s-1",
       state: "ended",
       why: "stopped, not confirmed: claude stop failed",
+      cause: "stop-unconfirmed",
     });
+  });
+
+  it("tells the cause its runner names with a failed start, and its kind's own for one this table doesn't have (#209)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-1", 901, "ann"),
+    );
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-2", 902, "bob"),
+    );
+    const first = await take();
+    await ok(RN1, "POST", "/jobs/" + (first?.id ?? "") + "/ack", runnerSeal, {
+      ok: false,
+      error: "no space left on device",
+      cause: "disk-full",
+    });
+    const second = await take();
+    await ok(RN1, "POST", "/jobs/" + (second?.id ?? "") + "/ack", runnerSeal, {
+      ok: false,
+      error: "it broke",
+      cause: "a-cause-from-a-newer-runner",
+    });
+    await drain();
+    expect(f.sent).toMatchObject([
+      { session: first?.session, state: "ended", cause: "disk-full" },
+      { session: second?.session, state: "ended", cause: "start-failed" },
+    ]);
   });
 
   it("fails a job whose lease lapsed MAX_TRIES times, and ends its session", async () => {
@@ -1119,8 +1156,13 @@ describe("jobs", () => {
     await drain();
     expect(f.sent).toMatchObject([
       { session: "a-1", state: "running" },
-      { session: "a-1", state: "ended", why: "renewed" },
-      { session: "a-2", state: "ended", why: "failed: claude didn't start" },
+      { session: "a-1", state: "ended", why: "renewed", cause: "renewed" },
+      {
+        session: "a-2",
+        state: "ended",
+        why: "failed: claude didn't start",
+        cause: "start-failed",
+      },
     ]);
   });
 
