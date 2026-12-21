@@ -122,9 +122,9 @@ async function goalIssue(
  * What the credential this call came on may do: `full` for a session or a full-access token, which
  * reach what the account does; a
  * fine-grained token's permissions (metadata read always), repositories by name ("all", or those it
-  * names that it can open now), refs and paths (null: any), and when it ends. An agent's has its `grant`
-  * too, which bounds whichever credential it uses. Over REST, what both allow comes back on every answer,
-  * as `X-Githost-Token-Permissions` (docs/api/auth.md).
+ * names that it can open now), refs and paths (null: any), and when it ends. An agent's has its `grant`
+ * too, which bounds whichever credential it uses. Over REST, what both allow comes back on every answer,
+ * as `X-Githost-Token-Permissions` (docs/api/auth.md).
  */
 async function credentialView(
   ctx: ToolContext,
