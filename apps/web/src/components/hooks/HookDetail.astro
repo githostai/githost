@@ -38,7 +38,7 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
 <BackLink href={of.list} to="Webhooks" />
 <PageHeader title={target} description={hook.active ? "githost sends this address the events below." : "Off: githost sends this address nothing until it's turned on again."}>
   <Button slot="actions" href={`${here}/edit`}>Change</Button>
-  <Button slot="actions" href={`${here}?confirm=delete`} variant="outline-danger">Delete</Button>
+  <Button slot="actions" href={`${here}?confirm=delete`} variant="outline-danger">Delete…</Button>
 </PageHeader>
 <div class="stack-lg">
   {confirming && (
@@ -59,7 +59,7 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
     <div class="set-sheet">
       <dl class="facts set-body">
         <dt>Payload URL</dt><dd class="hook-url">{hook.config.url}</dd>
-        <dt>Events</dt><dd>{eventsText(hook.events)}</dd>
+        <dt>Events</dt><dd>{hook.events.includes("*") ? "Every event" : eventsText(hook.events)}</dd>
         <dt>Content type</dt><dd>{hook.config.contentType === "json" ? "application/json" : "application/x-www-form-urlencoded"}</dd>
         <dt>Secret</dt><dd>{hook.config.hasSecret ? "Set: each delivery is signed with it" : <span class="muted">None: deliveries aren't signed</span>}</dd>
         <dt>SSL verification</dt><dd>{hook.config.insecureSsl ? <span class="hook-off">Off</span> : "On"}</dd>
@@ -68,7 +68,7 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
     </div>
   </section>
   <section class="set-sec" aria-labelledby="deliveries-h">
-    <div class="hook-d-top">
+    <div class="set-head hook-d-top">
       <div>
         <h2 id="deliveries-h">Recent deliveries</h2>
         <p class="set-sub">Each is kept for 30 days{of.org && ", even if its repository is deleted or transferred"}. Open one to see what was sent and what came back.</p>
@@ -102,7 +102,6 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
                       {o.answered ? <span class="mono">{o.code}</span> : o.code}{o.why !== undefined && `: ${o.why}`}
                       {" · "}<Time at={d.deliveredAt} />
                       {" · "}{String(d.durationMs)} ms
-                      {" · "}<span class="mono hook-guid">{d.guid}</span>
                     </p>
                     {isOpen && opened !== undefined && (
                       <div class="hook-d-open stack">
@@ -144,9 +143,8 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
   .hook-d-event { font-family: var(--font-mono); font-weight: var(--fw-medium); color: var(--fg-default); overflow-wrap: anywhere; }
   .hook-d-tag { font-size: var(--text-sm); color: var(--fg-muted); border: 1px solid var(--border-default); border-radius: var(--radius-full); padding: 0 var(--space-parts); }
   .hook-d-repo { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .hook-guid { overflow-wrap: anywhere; }
   .hook-d-top > div { display: flex; flex-direction: column; gap: var(--space-pair); }
-  .hook-d-top h2 { margin: 0; }
+  .hook-d-top h2, .hook-d-top .set-sub { margin: 0; }
   .hook-d-none { font-weight: var(--fw-normal); color: var(--fg-muted); }
   .hook-d-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-parts); }
   .hook-d-top form { margin: 0; }
