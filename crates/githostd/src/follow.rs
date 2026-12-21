@@ -10,9 +10,9 @@
 //!   it: the lines since the last time this was said, as a unified diff's hunks, null where that isn't text or isn't
 //!   known. `during` has the ids of the steps that were running as it was written, which may be none.
 //!   `{"changed_many": n, "during"}` when a great many did at once, as a checkout's.
-//! - `{"now": {"turn_since", "waiting_since", "thinking_since", "running"}}`: what's going on, as its session's plugin
-//!   says: in a turn, waiting for its model to answer, thinking, and the ids of the steps that are running. Null for
-//!   what isn't so, or what the plugin can't tell.
+//! - `{"now": {…, "running"}}`: what's going on, as its session's plugin says in `NOW`, with `running` as the ids of
+//!   the steps that are, and any `path` as the steps have it. The rest is passed on as the plugin wrote it
+//!   (docs/using/claude-code-plugin.md): `turn_since`, `waiting_since`, `thinking_since`, each absent when it isn't so.
 //! - `{"away": why}`: there's no session to follow just now. A step or `now` after it says there is again.
 //!
 //! **What it did is read from Claude Code's own file, and what it's doing from the plugin's.** Claude Code writes the
@@ -73,13 +73,22 @@ fn end_of(s: &str) -> &str {
     &s[s.ceil_char_boundary(s.len().saturating_sub(MAX_TEXT))..]
 }
 
+/// A path as one in the agent's folder, or as it is when it's somewhere else.
+fn in_folder(path: &str, folder: &Path) -> String {
+    let p = Path::new(path);
+    p.strip_prefix(folder)
+        .unwrap_or(p)
+        .to_string_lossy()
+        .into_owned()
+}
+
 /// A tool call as a step, before anything has come of it.
 fn call(id: &str, tool: &str, input: &Value, folder: &Path) -> Value {
     let text = |name: &str| input[name].as_str().map(start_of);
     let path = input["file_path"]
         .as_str()
         .or_else(|| input["notebook_path"].as_str())
-        .map(|p| Path::new(p).strip_prefix(folder).unwrap_or(Path::new(p)));
+        .map(|p| in_folder(p, folder));
     let mut step = json!({ "step": id, "whole": false });
     match (tool, path) {
         ("Bash", _) => {
@@ -89,7 +98,7 @@ fn call(id: &str, tool: &str, input: &Value, folder: &Path) -> Value {
         }
         ("Edit" | "Write" | "MultiEdit" | "NotebookEdit", Some(path)) => {
             step["kind"] = "edit".into();
-            step["path"] = path.to_string_lossy().into();
+            step["path"] = path.into();
         }
         _ => {
             step["kind"] = "tool".into();
@@ -273,12 +282,16 @@ impl Now {
             }
         }
         let ids: Vec<String> = running.into_iter().map(id).collect();
-        let now = json!({
-            "turn_since": v["turn_since"],
-            "waiting_since": v["waiting_since"],
-            "thinking_since": v["thinking_since"],
-            "running": ids,
-        });
+        let mut now = v.as_object().cloned().unwrap_or_default();
+        now.insert("running".into(), ids.into());
+        if let Some(path) = now
+            .get_mut("writing")
+            .and_then(|w| w.get_mut("path"))
+            .filter(|p| p.is_string())
+        {
+            *path = in_folder(path.as_str().unwrap_or_default(), folder).into();
+        }
+        let now = Value::Object(now);
         if self.said != now {
             self.said = now.clone();
             out.push(json!({ "now": now }));
@@ -748,7 +761,8 @@ mod tests {
 
             // The plugin says it has begun, then Claude Code's file has it with its result.
             let input = json!({ "command": "sed -i s/two/2/ a.txt", "description": "Fix it" });
-            let going = json!({ "turn_since": 5, "running":
+            let to = d.join("work/app/a.txt");
+            let going = json!({ "turn_since": 5, "writing": { "tool": "Edit", "path": to }, "running":
                 [{ "id": "t1", "tool": "Bash", "input": input, "at": 7 }] });
             std::fs::write(d.join("n"), going.to_string()).unwrap();
             std::fs::rename(d.join("n"), &now).unwrap();
@@ -758,7 +772,8 @@ mod tests {
             assert_eq!(v["command"], "sed -i s/two/2/ a.txt");
             let v = next();
             assert_eq!(v["now"]["running"], json!(["t1"]));
-            assert_eq!(v["now"]["thinking_since"], Value::Null);
+            assert_eq!(v["now"]["turn_since"], 5);
+            assert_eq!(v["now"]["writing"]["path"], "app/a.txt");
 
             // Its files are watched from a moment after the page came.
             std::thread::sleep(Duration::from_secs(2));

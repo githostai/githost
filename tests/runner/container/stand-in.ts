@@ -5,10 +5,12 @@
 //
 // The last thing the person said decides the answer:
 //   RUN <command>    a Bash tool call with that command, then what it printed
+//   CALL <tool> <input as JSON>  that tool call; with several such lines, one after another
 //   REMEMBER <note>  noted
 //   RECALL           every note in the conversation it was sent
 //   anything else    "ok"
 // Each may be quoted ("  > RUN …"), as githost delivers a message to an agent that's running.
+// A line SLOWLY has each call's input arrive a few letters at a time, as a model writes it,
 // and a line SPEND <n> in it makes each answer of that turn report n output tokens, to reach a budget.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -22,7 +24,8 @@ type Body = {
   messages: Message[];
   tools?: { name: string }[];
 };
-type Answer = { text: string } | { command: string };
+type Call = { tool: string; input: unknown; slowly: boolean };
+type Answer = { text: string } | { command: string } | Call;
 
 const blocks = (m: Message): Block[] =>
   typeof m.content === "string"
@@ -33,10 +36,34 @@ const textOf = (m: Message): string =>
     .map((b) => (b.type === "text" ? (b.text ?? "") : ""))
     .join("\n");
 
+/** The next of the calls the person's latest message lists, by how many have been answered since it. */
+function nextCall(messages: Message[]): Call | undefined {
+  let done = 0;
+  for (const m of messages.toReversed()) {
+    if (m.role !== "user") continue;
+    const results = blocks(m).filter((b) => b.type === "tool_result").length;
+    done += results;
+    const said = textOf(m);
+    const calls = [...said.matchAll(/^(?: *> )?CALL (\w+) (.+)$/gm)];
+    if (calls.length === 0 && results > 0) continue;
+    const [, tool, input] = calls[done] ?? [];
+    return tool === undefined || input === undefined
+      ? undefined
+      : {
+          tool,
+          input: JSON.parse(input) as unknown,
+          slowly: /^(?: *> )?SLOWLY$/m.test(said),
+        };
+  }
+  return undefined;
+}
+
 function answer(body: Body): Answer {
   const last = body.messages.filter((m) => m.role === "user").at(-1);
   if (last === undefined) return { text: "ok" };
   const result = blocks(last).find((b) => b.type === "tool_result");
+  const next = nextCall(body.messages);
+  if (next !== undefined) return next;
   if (result !== undefined)
     return { text: `It printed: ${JSON.stringify(result.content)}` };
   const said = textOf(last);
@@ -128,15 +155,26 @@ async function handle(
     ).slice(0, 300),
   });
   n++;
-  const tool = "command" in a;
-  const block = tool
-    ? {
-        type: "tool_use",
-        id: `toolu_standin_${String(n)}`,
-        name: "Bash",
-        input: { command: a.command, description: "Run it" },
-      }
-    : { type: "text", text: a.text };
+  const call: Call | undefined =
+    "command" in a
+      ? {
+          tool: "Bash",
+          input: { command: a.command, description: "Run it" },
+          slowly: false,
+        }
+      : "tool" in a
+        ? a
+        : undefined;
+  const tool = call !== undefined;
+  const block =
+    "text" in a
+      ? { type: "text", text: a.text }
+      : {
+          type: "tool_use",
+          id: `toolu_standin_${String(n)}`,
+          name: call?.tool,
+          input: call?.input,
+        };
   const stop_reason = tool ? "tool_use" : "end_turn";
   const usage = { input_tokens: 10, output_tokens: spend(body) };
   const base = {
@@ -163,18 +201,25 @@ async function handle(
     index: 0,
     content_block: tool ? { ...block, input: {} } : { type: "text", text: "" },
   });
-  send("content_block_delta", {
-    index: 0,
-    delta: tool
-      ? {
+  if ("text" in a)
+    send("content_block_delta", {
+      index: 0,
+      delta: { type: "text_delta", text: a.text },
+    });
+  if (call !== undefined) {
+    const whole = JSON.stringify(call.input);
+    const size = call.slowly ? 24 : whole.length;
+    for (let at = 0; at < whole.length; at += size) {
+      if (call.slowly) await new Promise((r) => setTimeout(r, 100));
+      send("content_block_delta", {
+        index: 0,
+        delta: {
           type: "input_json_delta",
-          partial_json: JSON.stringify({
-            command: a.command,
-            description: "Run it",
-          }),
-        }
-      : { type: "text_delta", text: a.text },
-  });
+          partial_json: whole.slice(at, at + size),
+        },
+      });
+    }
+  }
   send("content_block_stop", { index: 0 });
   send("message_delta", {
     delta: { stop_reason, stop_sequence: null },
