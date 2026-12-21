@@ -140,7 +140,7 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
                 <div class="ag-body">
                   <p class="ag-who">
                     <a class="ag-name" href={accountPath(p.name, p.kind)}>{p.name}</a>
-                    {p.admin && <Label size="sm">administrator</Label>}
+                    {p.admin && <Label size="sm">Administrator</Label>}
                   </p>
                   {p.reposCount !== undefined && <p class="ag-access">{p.reposCount === 0 ? "In no repositories" : `In ${p.reposCount} ${p.reposCount === 1 ? "repository" : "repositories"}`}</p>}
                 </div>
