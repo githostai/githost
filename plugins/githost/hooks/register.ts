@@ -3487,6 +3487,39 @@ export const newestIn = <T>(
   };
 };
 
+/**
+ * Tells a runner whether a data rule keeps this session's text on the person's machine, in the file it
+ * named (`GITHOST_DATA_RULES`): the runner sends the transcript, and only Claude Code's own mods can ask.
+ * Once held, it says so for good. Asked at every look until it's known, then at every `LOOKS`th.
+ */
+export class RulesSaid {
+  private said: Rules | undefined;
+  private looks = 0;
+  private readonly read: () => Promise<Rules>;
+  private readonly say: (note: { rules: Rules }) => Promise<void>;
+
+  constructor(
+    read: () => Promise<Rules>,
+    say: (note: { rules: Rules }) => Promise<void>,
+  ) {
+    this.read = read;
+    this.say = say;
+  }
+
+  async look(): Promise<void> {
+    if (this.said === "held") return;
+    if (this.said === "clear" && ++this.looks % LOOKS !== 0) return;
+    const rules = await this.read().catch((): Rules => "unknown");
+    // What was clear stays so until a rule is there: a reading that failed isn't one.
+    if (rules === "unknown" && this.said !== undefined) return;
+    if (rules === this.said) return;
+    this.said = rules;
+    await this.say({ rules });
+  }
+}
+/** Looks, a second apart, from one asking to the next once a session is known to be clear. */
+const LOOKS = 10;
+
 /** How the meter's journal is written: to the file the runner names (`GITHOST_UNCOUNTED`). */
 export const journaler = (
   $: { fs: Pick<Host["fs"], "write" | "rename"> },
@@ -4086,7 +4119,8 @@ const asTurn = (t: KeptTurn): Turn => ({
 // What a session
 // couldn't send (githost unreachable, the person not yet asked, the session ended before its last
 // turn went) waits in the store for the same agent's next session here, which sends it once it may.
-// A session githostd started (GITHOST_SESSION) is githostd's to upload; the plugin sends none of it.
+// A session githostd started (GITHOST_SESSION) is githostd's to upload; the plugin sends none of it, and
+// tells githostd whether a data rule applies (RulesSaid).
 
 const BEGIN = "begin_session";
 const APPEND = "append_transcript";
@@ -6402,6 +6436,16 @@ export function register(on: On): void {
         now = new Now(newestIn<Doing>($, doing).say, undefined, () =>
           $.fs.exists(`${doing}.wanted`),
         );
+      // Where a runner on a person's machine reads whether it may send what's said.
+      const rules = (await $.env.get("GITHOST_DATA_RULES")) ?? "";
+      const rulesSaid =
+        rules === ""
+          ? undefined
+          : new RulesSaid(
+              () => dock($).rules(),
+              newestIn<{ rules: Rules }>($, rules).say,
+            );
+      await rulesSaid?.look();
       // Whose this session's use is, and on which githost, for what it keeps on disk: its run's, once
       // begun here; a runner's session begins none, and its runner names both.
       const runnerWho = runnersWho(
@@ -6483,6 +6527,7 @@ export function register(on: On): void {
         check.look(async (text) => (await submitOwn($, text)).drop);
       c.dropMachinery = (await $.env.get("GITHOST_MACHINERY")) !== "keep";
       $.clock.every(TICK_MS, () => {
+        void rulesSaid?.look();
         // Held until githost answers: ask here, as the long-poll may itself still be waiting.
         void purse?.askAgain(() => c.known()).catch(() => undefined);
         // Apart from the long-poll, which may be waiting: what has piled up a minute goes in.

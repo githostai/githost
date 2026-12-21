@@ -91,6 +91,12 @@ pub struct Session {
     /// and what's between them is as many bytes of the file (`sent_to`).
     #[serde(default)]
     pub transcript_at_base: u64,
+    /// A data rule applied while it ran, so no more of its transcript leaves this machine (`Rules::Held`).
+    #[serde(default)]
+    pub transcript_held: bool,
+    /// githost's copy says that the rest was kept here.
+    #[serde(default)]
+    pub transcript_held_said: bool,
     /// The conversation `transcript_base` is a place in, once anything was sent from it.
     #[serde(default)]
     pub transcript_file: String,
@@ -653,6 +659,22 @@ const UNSAVED: &str = "saving the agent's memory failed";
 
 /// The file in a session's folder where its plugin notes what githost hasn't counted (`settle_uncounted`).
 const UNCOUNTED: &str = "uncounted.json";
+
+/// The file in a session's folder where its plugin says whether a data rule applies to it (`rules`).
+const DATA_RULES: &str = "data-rules.json";
+
+/// Whether a rule on the person's Claude account (zero data retention, say) keeps what's said on their computer,
+/// as Claude Code tells the session's plugin.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Rules {
+    /// None does.
+    Clear,
+    /// One does, or did: once held, a session stays held.
+    Held,
+    /// Claude Code hasn't said.
+    Unknown,
+}
 
 /// How long a container's last save is tried for. githost ends a container that won't go about this
 /// long after it has no work (apps/engine container-life.ts).
@@ -2930,6 +2952,11 @@ impl Runner {
                 "GITHOST_UNCOUNTED",
                 dir.join(UNCOUNTED).display().to_string(),
             ),
+            // Where it says whether a data rule keeps what's said here (`rules`).
+            (
+                "GITHOST_DATA_RULES",
+                dir.join(DATA_RULES).display().to_string(),
+            ),
             // Where it keeps what's going on now, for a page that follows the agent (follow.rs).
             (
                 "GITHOST_NOW",
@@ -3266,6 +3293,8 @@ impl Runner {
             }
         }
         let (settings, mcp) = self.files(s)?;
+        // What this launch is under is its own plugin's to say.
+        let _ = std::fs::remove_file(self.files_dir(s).join(DATA_RULES));
         self.mcp_answers(s);
         // Trusting the agents' root covers a folder only while it isn't a git repository: one that
         // has become a clone takes its trust from itself, and `claude` refuses it ("Workspace not
@@ -4998,6 +5027,8 @@ impl Runner {
             transcripts: job.transcripts != Some(false),
             transcript_base: 0,
             transcript_at_base: 0,
+            transcript_held: false,
+            transcript_held_said: false,
             transcript_file: String::new(),
             files_of: None,
             plugin: self.budget_plugin().is_ok(),
@@ -5898,6 +5929,8 @@ impl Runner {
             transcripts: job.transcripts != Some(false),
             transcript_base: 0,
             transcript_at_base: 0,
+            transcript_held: false,
+            transcript_held_said: false,
             transcript_file: String::new(),
             files_of: files_of.or(job.resumes.clone()),
             plugin,
@@ -7596,7 +7629,77 @@ impl Runner {
             }
             return;
         };
-        self.send_conversation(s, &path, last);
+        self.send_by_rules(s, &path, last);
+    }
+
+    /// What's new of the conversation in `path`, where no data rule keeps it here.
+    fn send_by_rules(&self, s: &Session, path: &Path, last: bool) {
+        match self.rules(s) {
+            Rules::Clear => self.send_conversation(s, path, last),
+            Rules::Held => self.say_held(s, "data-rule", last),
+            // It may yet say, until the session is over.
+            Rules::Unknown if last => self.say_held(s, "rules-unknown", true),
+            Rules::Unknown => {}
+        }
+    }
+
+    /// Whether a data rule keeps this session's transcript here. It's a person's own account an agent works on
+    /// on their computer and in their codespace; in githost's containers there's nowhere else it's kept.
+    fn rules(&self, s: &Session) -> Rules {
+        if !self.cfg.persons() {
+            return Rules::Clear;
+        }
+        if s.transcript_held {
+            return Rules::Held;
+        }
+        #[derive(Deserialize)]
+        struct Said {
+            rules: Rules,
+        }
+        let said = std::fs::read(self.files_dir(s).join(DATA_RULES))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Said>(&b).ok())
+            .map_or(Rules::Unknown, |s| s.rules);
+        if said == Rules::Held {
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&s.session) {
+                    x.transcript_held = true;
+                }
+            });
+        }
+        said
+    }
+
+    /// Says in githost's copy, once, that the rest of it was kept here and `why`, for the session's page.
+    fn say_held(&self, s: &Session, why: &str, last: bool) {
+        if s.transcript_held_said && !last {
+            return;
+        }
+        let note = if s.transcript_held_said {
+            String::new()
+        } else {
+            json!({ "type": "githost", "kept": why }).to_string() + "\n"
+        };
+        let mut at = s.transcript_offset;
+        for _ in 0..3 {
+            match self.api.transcript(&s.session, at, note.as_bytes(), last) {
+                Ok(_) => {
+                    self.with_state(|st| {
+                        if let Some(x) = st.sessions.get_mut(&s.session) {
+                            // Where in the file that is stays as it was (`sent_to`).
+                            let sent = at + note.len() as u64;
+                            x.transcript_base = sent_to(x);
+                            x.transcript_offset = sent;
+                            x.transcript_at_base = sent;
+                            x.transcript_held_said = true;
+                        }
+                    });
+                    return;
+                }
+                Err(Ok(have)) if have != at => at = have,
+                Err(_) => return,
+            }
+        }
     }
 
     /// What's new of the conversation in `path`, to githost (said.rs says what of it).
@@ -7788,6 +7891,8 @@ impl Runner {
                 transcripts: true,
                 transcript_base: 0,
                 transcript_at_base: 0,
+                transcript_held: false,
+                transcript_held_said: false,
                 transcript_file: String::new(),
                 files_of: None,
                 plugin: false,
@@ -10903,6 +11008,49 @@ mod tests {
         h.write(&three);
         h.send(false);
         assert_eq!(got(), format!("{one}{two}{three}"));
+        server.unblock();
+    }
+
+    #[test]
+    fn what_a_data_rule_covers_stays_here_and_githosts_copy_says_so() {
+        let (one, two) = (said_line("one"), said_line("two"));
+        let kept = |why: &str| format!("{{\"type\":\"githost\",\"kept\":\"{why}\"}}\n");
+        let (host, copy, server) = takes_transcripts("", 0);
+        let h = holding("data-rules", &host, json!({}), &one);
+        let got = || String::from_utf8(copy.lock().unwrap().clone()).unwrap();
+        let send = |last| h.r.send_by_rules(&h.session(), &h.file, last);
+        let dir = h.r.files_dir(&h.session());
+        std::fs::create_dir_all(&dir).unwrap();
+        let says = |rules: &str| {
+            std::fs::write(dir.join(DATA_RULES), json!({ "rules": rules }).to_string()).unwrap()
+        };
+        // Not known yet, so nothing goes, and it may still.
+        send(false);
+        says("unknown");
+        send(false);
+        assert_eq!(got(), "");
+        says("clear");
+        send(false);
+        assert_eq!(got(), one);
+        // From when one applies, nothing more does, whatever is said later.
+        says("held");
+        h.write(&two);
+        send(false);
+        says("clear");
+        send(false);
+        let all = format!("{one}{}", kept("data-rule"));
+        assert_eq!(got(), all);
+        assert_eq!(sent_to(&h.session()), one.len() as u64);
+        send(true);
+        assert_eq!(got(), all);
+        server.unblock();
+
+        // Over, and Claude Code never said.
+        let (host, copy, server) = takes_transcripts("", 0);
+        let h = holding("data-rules-unknown", &host, json!({}), &one);
+        h.r.send_by_rules(&h.session(), &h.file, true);
+        let got = String::from_utf8(copy.lock().unwrap().clone()).unwrap();
+        assert_eq!(got, kept("rules-unknown"));
         server.unblock();
     }
 

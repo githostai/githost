@@ -144,6 +144,18 @@ function keptText(first: boolean, sent: boolean): string {
     : "What was said here, while it wasn't shared, " + where;
 }
 
+/** What the page says where a conversation, or the rest of one, stayed on the computer by a data rule. */
+function heldText(whole: boolean, applies: boolean): string {
+  const what = whole ? "This conversation" : "The rest of this conversation";
+  return (
+    what +
+    " was kept on the computer, because " +
+    (applies
+      ? "the Claude account it ran on has a data rule, such as zero data retention."
+      : "Claude Code there didn't say whether its Claude account has a data rule, such as zero data retention.")
+  );
+}
+
 /** `rows` with the notes of spans in `sent` saying they were sent later. */
 export function sentOut(rows: Row[], sent: readonly number[]): Row[] {
   if (sent.length === 0) return rows;
@@ -624,6 +636,15 @@ export function parse(
           at,
           text: keptText(lineAt === 0, false),
           kept: lineAt,
+        });
+      // githost-runner, where a rule on the person's Claude account keeps what's said there
+      // (crates/githostd/src/runner.rs say_held).
+      else if (o.kept === "data-rule" || o.kept === "rules-unknown")
+        rows.push({
+          kind: "note",
+          n: here,
+          at,
+          text: heldText(lineAt === 0, o.kept === "data-rule"),
         });
       // What was kept, sent after all once earlier conversations were chosen too (lateFrom,
       // lateNext, LATE_TO), each naming the marker whose span follows.
