@@ -1,5 +1,5 @@
 // What stopped an agent that nobody chose, in a person's words (auth's causes, session/ending.ts).
-import * as Ending from "@githost/auth/ending";
+import * as Ending from "./ending.ts";
 
 /** A stop's cause for several agents at once: "their machine isn't signed in to Claude". */
 export const causeOfMany = (cause: string): string =>

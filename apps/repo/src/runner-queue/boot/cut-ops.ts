@@ -52,7 +52,8 @@ function cutOff(
  * saying how (`cut`), for the agent's Account to wake it: only that knows what holds the agent (a stop,
  * a spent budget, a goal done or cleared), and its wake reaches this runner as any other does. The
  * MAX_CUTS-th in a row is asleep, failed, and not woken. In a codespace, Claude refusing the turn for want of
- * a sign-in (`credential`) is one too. Not found: a 404.
+ * a sign-in (`credential`) is one too. A row ends with a turn that ended
+ * (`afterTurn`: an idle session isn't asleep, so the runner says so with the cut). Not found: a 404.
  *
  * A computer off for longer than the link's grace had its session put to sleep as lost, before anyone
  * could know whether a turn was under way. Back now, its githostd says one was: the session was running
@@ -64,6 +65,8 @@ function stopped(
   id: string,
   cause: RunnerQueue.CutCause,
   now: number,
+  /** A turn ended since it was last started: whatever cut it off before is over. */
+  afterTurn = false,
 ): {
   readonly found: boolean;
   readonly moved: RunnerQueue.QueueSession | undefined;
@@ -84,7 +87,7 @@ function stopped(
       : SessionsSql.setCuts(
           sql,
           s.id,
-          !lost && now - s.since >= RAN_WELL_MS ? 1 : s.cuts + 1,
+          afterTurn || (!lost && now - s.since >= RAN_WELL_MS) ? 1 : s.cuts + 1,
         );
   const how = CUT_HOW[cause];
   return {

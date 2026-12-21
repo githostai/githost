@@ -190,6 +190,15 @@ async function add(
       JoinSql.refuse(context.sql, { accountId, id }, null, now);
     throw noJoin();
   }
+  // The words were right, so whoever asks has seen the computer's terminal: say what it waits for. Each side
+  // says yes after seeing the other's, so the page offers Add only from here, and a script waits the same.
+  if (asked.allowedAt === null)
+    throw new HttpError({
+      status: 409,
+      type: "computer-not-yet",
+      message:
+        "githost-runner on that computer hasn't said yes yet: answer y there, then say yes here.",
+    });
   const row = JoinSql.add(
     context.sql,
     { accountId, id },

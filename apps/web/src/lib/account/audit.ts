@@ -83,6 +83,7 @@ const WHAT: Readonly<Record<string, string>> = {
   mods: "mods",
   "computer-use": "who may use a computer",
   codespaces: "who may use codespaces",
+  "writers-bring": "whether people may bring their own agents",
   computer: "computer",
   rule: "branch rule",
   bypass: "branch rule skipped",
@@ -129,6 +130,8 @@ const WHY: Readonly<Record<string, string>> = {
   "stopped-above": "with everyone it works with",
   "started-above": "with everyone it works with",
   "team-deleted": "as its team was deleted",
+  "writers-said-no":
+    "as its organization stopped people bringing their own agents",
   retired: "as the agent was retired",
   "agent-retired": "as the agent was retired",
   "agent-ended": "as the agent was revoked or retired",
@@ -559,6 +562,10 @@ function sentenceOf(
       if (gone)
         return `${by} took ${who} off the people ${r.on} lets use codespaces`;
       return `${by} changed who may use codespaces on ${r.on}'s private repositories to ${codespacesWord(after)}`;
+    case "writers-bring":
+      return after?.["allowed"] === false
+        ? `${by} stopped people bringing their own agents to ${r.on}'s private repositories`
+        : `${by} let people bring their own agents to ${r.on}'s private repositories`;
     case "repository":
       return made
         ? `${by} made ${typeof after?.["visibility"] === "string" ? `the ${after["visibility"]} repository ` : ""}${r.on}`

@@ -1154,10 +1154,18 @@ type PackJobRow = {
   readonly roots_hash: string | null;
 };
 
-/** The highest seq listed, 0 with none: what a scan's set will have judged (Reach). */
+/**
+ * The highest seq ever listed, 0 with none: what a scan's set will have judged (Reach). Of every
+ * pack listed, not of those listed now: a rewrite that leaves the newest pack out lowers the highest
+ * one listed, and a scan after it would then count as older than the set in force, which stayed
+ * (adoptReach), giving a read by id what nothing reaches any more until storage was rewritten
+ * (githost/githost#690). packs.seq is AUTOINCREMENT, so SQLite keeps this in sqlite_sequence.
+ */
 function selectMaxSeq(sql: SqlStorage): number {
   const [row] = sql
-    .exec<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM packs")
+    .exec<{
+      seq: number | null;
+    }>("SELECT seq FROM sqlite_sequence WHERE name = 'packs'")
     .toArray();
   return row?.seq ?? 0;
 }

@@ -1214,6 +1214,8 @@ function applyEvent(
       TenantSql.bumpEpoch(sql);
       // Each direct grantee's home lists the grant by whether it's public: tell them again.
       ViewsOps.visibilityChanged(context, e.repoId, Date.now());
+      // Made private while its organization says no to writers' own agents: those brought go (githost#648).
+      ReachOps.broughtVisibility(context, e.visibility, Date.now());
       return true;
     case "repo/facts":
       // A repository not listed here (deleted, in its window) takes none: its restore sends them.
@@ -1685,6 +1687,13 @@ function applyBatch(
       });
     // A newer epoch (a transfer) starts the stream over at seq 1.
     const acked = epoch > here.epoch ? 0 : here.ackedSeq;
+    if (epoch === here.epoch && batch.stream.kind === "account")
+      RecoveredOps.checkBehind(
+        context,
+        batch.stream,
+        batch.ahead === null ? batch.events : [...batch.events, batch.ahead],
+        acked,
+      );
     if (epoch > here.epoch) {
       if (batch.stream.kind === "account")
         RecoveredOps.checkGrant(

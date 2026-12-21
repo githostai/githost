@@ -1828,6 +1828,51 @@ describe("a turn its computer stopped under", () => {
     expect(f.sent.at(-1)).not.toHaveProperty("cut");
   });
 
+  it("starts the row again at a crash after a turn that ended, which an idle session never sleeps for", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    const CRASHED = "Claude Code crashed in the middle of its turn";
+    const crashed = async (afterTurn: boolean): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "asleep",
+        cut: "harness-failed",
+        ...(afterTurn ? { after_turn: true } : {}),
+      });
+      await drain();
+    };
+    const woken = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+    };
+    await crashed(false);
+    await woken();
+    await crashed(false);
+    await woken();
+    // It finished a turn after that wake, then crashed in the next: the first of a new row.
+    await crashed(true);
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      why: null,
+      cut: CRASHED,
+    });
+    await woken();
+    await crashed(false);
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      why: null,
+      cut: CRASHED,
+    });
+    await woken();
+    await crashed(false);
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      why:
+        "failed: stopped 3 times in a row while it worked, the last time because " +
+        CRASHED,
+    });
+  });
+
   it("moves nothing for a session that isn't running", async () => {
     const f = await buildWorld();
     await ackOk(await handed());

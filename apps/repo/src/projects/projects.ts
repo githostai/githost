@@ -2061,7 +2061,14 @@ type Archived = "no" | "yes" | "all";
 interface ProjectAccess {
   readonly ProjectDomain: { getByName(name: string): DomainStub };
   readonly token: string | undefined;
+  /** The reader's zone, an IANA name, sent as ZONE_HEADER: a filter's `@today` and `@current` are their day. */
+  readonly zone?: string | undefined;
 }
+
+/** The header the reader's zone travels in, from githost's web to a Project. */
+const ZONE_HEADER = "githost-zone";
+
+export { ZONE_HEADER };
 
 export type {
   AutoClose,

@@ -105,7 +105,7 @@ function withMeAsked(params: URLSearchParams): boolean {
 /** Whether the caller reads `agentId`'s statuses: a refusal is false, never the page's failure. */
 function readsStatus(access: Tenant.ContextAccess, agentId: number): boolean {
   // auth's S(auth, listing) fills in its own agent lists' state, and reads no one's words.
-  if (!TenantAuth.isPrincipal(access)) return false;
+  if (!TenantAuth.actsAsPrincipal(access)) return false;
   try {
     StatusOps.requireAgent(access, agentId);
     return true;
@@ -275,7 +275,7 @@ async function listedOf(
     ReachSql.whichMembers(sql, heads).map((m) => m.accountId),
   );
   const readsGoal = goalReader(access, rows);
-  const reader = TenantAuth.isPrincipal(access)
+  const reader = TenantAuth.actsAsPrincipal(access)
     ? TenantAuth.principalOf(access).id
     : null;
   const answers = new Set(
@@ -350,7 +350,7 @@ function ownOnly(
   root: { readonly accountId: number } | null | undefined,
   creator: { readonly accountId: number } | null | undefined,
 ): boolean {
-  if (!TenantAuth.isPrincipal(access)) return false;
+  if (!TenantAuth.actsAsPrincipal(access)) return false;
   const p = TenantAuth.principalOf(access);
   if (p.kind !== "agent" || p.owner !== access.context.entity.tenantId)
     return false;
@@ -500,7 +500,7 @@ async function rows(
   ids: readonly number[],
   withMe: boolean,
 ): Promise<Listing.Rows> {
-  if (TenantAuth.isPrincipal(access)) TenantAuth.requireInside(access);
+  if (TenantAuth.actsAsPrincipal(access)) TenantAuth.requireInside(access);
   countItems(ids.length);
   const { sql } = access.context;
   return {

@@ -313,7 +313,11 @@ try {
   };
   const menu = async (p: Page, ...then: string[]) => {
     await p.locator("button[popovertarget=vt-menu]").click();
-    for (const t of then) await p.locator(`button[popovertarget=${t}]`).click();
+    // Each submenu's own Back button names it too, to hide it: the one to press opens it.
+    for (const t of then)
+      await p
+        .locator(`button[popovertarget=${t}]:not([popovertargetaction=hide])`)
+        .click();
   };
   const choose = async (p: Page, pop: string, name: string) => {
     await menu(p, pop);

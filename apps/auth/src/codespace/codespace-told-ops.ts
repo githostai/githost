@@ -48,6 +48,7 @@ const toldOf = (c: Codespace.Val, repoId: number) => ({
           at: c.git.at,
         },
   secrets: c.orgSecrets,
+  accessEndedAt: c.accessEndedAt,
 });
 
 /** What a Tenant that isn't there would have heard: nobody is left to tell. Any other failure is tried again. */

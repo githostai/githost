@@ -10,6 +10,7 @@ import type {
 import { describe, expect, it } from "vitest";
 import { HttpError } from "@githost/lib/http-error";
 import { applyAspectMigrations } from "@githost/lib/migrate";
+import * as QueueSql from "@githost/lib/queue-sql";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import * as UsageOps from "../src/tenant/usage/usage-ops.ts";
 import * as UsageSql from "../src/tenant/usage/usage-sql.ts";
@@ -44,7 +45,10 @@ async function withUsage(fn: (sql: SqlStorage) => void): Promise<void> {
   await runInDurableObject(
     stub,
     (_instance: RepoDomain, state: DurableObjectState) => {
-      applyAspectMigrations(state.storage, UsageSql.migrations);
+      applyAspectMigrations(state.storage, [
+        ...QueueSql.migrations,
+        ...UsageSql.migrations,
+      ]);
       fn(state.storage.sql);
     },
   );
@@ -416,6 +420,101 @@ describe("usage", () => {
     });
   });
 
+  it("reads what's reserved as one row, releasing what expired a few at a time", async () => {
+    await withUsage((sql) => {
+      const reserve = (repoId: number, now: number) =>
+        UsageOps.reserve(
+          sql,
+          { repoId, bytes: 1_000, use: "push", repo: true },
+          () => [],
+          now,
+        );
+      const first = reserve(1, NOW).reservationId;
+      for (let i = 2; i <= 25; i++) reserve(i, NOW);
+      /** What the rows still held add up to, beside the total the meters read. */
+      const held = () =>
+        sql
+          .exec<{ bytes: number; repos: number }>(
+            "SELECT COALESCE(SUM(bytes), 0) AS bytes, COALESCE(SUM(repo), 0) AS repos FROM reservations WHERE held = 1",
+          )
+          .one();
+      const queued = () =>
+        sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM actor_queue WHERE type = 'usage/expired'",
+          )
+          .one().n;
+      expect(held()).toEqual({ bytes: 25_000, repos: 25 });
+      expect(UsageOps.usage(sql, NOW).usage.reservedBytes).toBe(25_000);
+      // All 25 expire together: a reading releases ten, writes no more than they and the total
+      // and the queue's message, and leaves the rest to usage/expired.
+      const later = NOW + UsageOps.RESERVATION_TTL_MS;
+      const before = totalChanges(sql);
+      expect(UsageOps.usage(sql, later).usage.reservedBytes).toBe(15_000);
+      expect(totalChanges(sql) - before).toBeLessThanOrEqual(10 + 1 + 1);
+      expect(held()).toEqual({ bytes: 15_000, repos: 15 });
+      expect(queued()).toBe(1);
+      // A reservation made meanwhile holds until it's settled, and is counted beside them.
+      const { reservationId } = reserve(26, later);
+      UsageOps.releaseExpired(sql, later, UsageOps.PRUNE_PAGE);
+      expect(held()).toEqual({ bytes: 1_000, repos: 1 });
+      expect(UsageOps.usage(sql, later).usage.reservedBytes).toBe(1_000);
+      // A settle after its reservation expired takes nothing off twice; one held, only its own.
+      UsageOps.settle(
+        sql,
+        { repoId: 1, reservationId: first, stored: { bytes: 900, at: 1 } },
+        later,
+      );
+      UsageOps.settle(
+        sql,
+        { repoId: 26, reservationId, stored: { bytes: 900, at: 2 } },
+        later,
+      );
+      expect(held()).toEqual({ bytes: 0, repos: 0 });
+      expect(UsageOps.usage(sql, later).usage.reservedBytes).toBe(0);
+      UsageOps.prune(sql, later + UsageOps.KEEP_MS);
+      expect(UsageOps.usage(sql, later).usage.reservedBytes).toBe(0);
+    });
+  });
+
+  it("totals what reservations from before usage/9 hold, the expired ones left out", async () => {
+    next += 1;
+    const stub = env.RepoDomain.getByName(
+      "usage-" + String(next),
+    ) as DurableObjectStub<RepoDomain>;
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        applyAspectMigrations(state.storage, [
+          ...QueueSql.migrations,
+          ...UsageSql.migrations.filter((m) => m.version < 9),
+        ]);
+        const now = Date.now();
+        const insert = (bytes: number, repo: number, expiresAt: number) =>
+          sql.exec(
+            "INSERT INTO reservations (repo_id, bytes, repo, use_kind, created_at, expires_at) VALUES (1, ?, ?, 'push', ?, ?)",
+            bytes,
+            repo,
+            expiresAt - UsageOps.RESERVATION_TTL_MS,
+            expiresAt,
+          );
+        insert(1_000, 1, now + 60_000);
+        insert(2_000, 0, now + 60_000);
+        insert(4_000, 1, now - 60_000);
+        applyAspectMigrations(state.storage, [
+          ...QueueSql.migrations,
+          ...UsageSql.migrations,
+        ]);
+        expect(UsageSql.selectReserved(sql)).toEqual({
+          bytes: 3_000,
+          repos: 1,
+        });
+        expect(UsageOps.usage(sql, now).usage.reservedBytes).toBe(3_000);
+      },
+    );
+  });
+
   it("counts a settle that comes after its reservation expired, once", async () => {
     await withUsage((sql) => {
       const { reservationId } = UsageOps.reserve(
@@ -489,10 +588,11 @@ describe("usage", () => {
         );
         return [b - a, totalChanges(sql) - b];
       };
-      // Statements' rows; the meter adds each index entry (tests/system/rows-actions.ts).
-      expect(push(900)).toEqual([1, 3]);
-      expect(push(800)).toEqual([1, 3]);
-      expect(push(0)).toEqual([1, 1]);
+      // Statements' rows; the meter adds each index entry (tests/system/rows-actions.ts). The
+      // reservation and its settle each move the total of what's reserved, a row.
+      expect(push(900)).toEqual([2, 4]);
+      expect(push(800)).toEqual([2, 4]);
+      expect(push(0)).toEqual([2, 2]);
     });
   });
 
