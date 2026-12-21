@@ -3,7 +3,8 @@
 // object: two pushes reserving at once are handled one after the other, never interleaved.
 //
 // What a plan limits:
-// - storage: everything kept for the payer's repositories, as Repo settles it, plus what's reserved.
+// - storage: everything kept for the payer's repositories, as Repo settles it, the images its people
+//   and agents put into comments in any repository (countImages), plus what's reserved.
 //   Refusing starts at the limit times the grace factor.
 // - repositories: counted at create (a reservation with `repo` set), exact, with no grace.
 // - CI seconds a monthly period (UTC). Past the limit times grace, a new dispatch is refused; a
@@ -151,7 +152,10 @@ function useWords(use: Usage.Use): string {
  * upgrade". A deleted repository is kept to be restored, and counts while it is, so the words say
  * what does free its space.
  */
-function freeSpace(largest: readonly LargestRepo[]): string {
+function freeSpace(
+  largest: readonly LargestRepo[],
+  imageBytes: number,
+): string {
   const big = largest
     .filter((r) => r.bytes > 0)
     .toSorted((a, b) => b.bytes - a.bytes)
@@ -163,7 +167,13 @@ function freeSpace(largest: readonly LargestRepo[]): string {
         "; "
       : "";
   return (
-    "free space by deleting releases, artifacts or caches you no longer need, or repositories (" +
+    "free space by deleting releases, artifacts or caches you no longer need, " +
+    (imageBytes > 0
+      ? "images you or your agents put in comments, in any repository (" +
+        formatBytes(imageBytes) +
+        "), "
+      : "") +
+    "or repositories (" +
     list +
     "a deleted one counts until it's deleted for good, in " +
     String(RESTORE_WINDOW_DAYS) +
@@ -212,6 +222,7 @@ function setLimits(sql: SqlStorage, limits: Usage.Limits): Usage.Limits {
 /** What the payer uses now, reservations included. */
 interface Meters {
   readonly storageBytes: number;
+  readonly imageBytes: number;
   readonly reservedBytes: number;
   readonly repoCount: number;
   readonly reservedRepos: number;
@@ -227,6 +238,7 @@ function metersOf(sql: SqlStorage, now: number): Meters {
   const time = UsageSql.selectPeriod(sql, period);
   return {
     storageBytes: totals.storageBytes,
+    imageBytes: totals.imageBytes,
     reservedBytes: reserved.bytes,
     repoCount: totals.repoCount,
     reservedRepos: reserved.repos,
@@ -375,7 +387,7 @@ function reserve(
             "%), past " +
             formatBytes(at) +
             ", so pushes and uploads are refused. To push again, " +
-            freeSpace(largest()) +
+            freeSpace(largest(), before.imageBytes) +
             ". Nothing stored has been removed; clones, fetches and the API keep working.",
           numbers,
         );
@@ -397,7 +409,7 @@ function reserve(
             " plan (" +
             formatBytes(limits.storageBytes) +
             ") refuses new storage. To store it, " +
-            freeSpace(largest()) +
+            freeSpace(largest(), before.imageBytes) +
             ". Nothing of it was kept.",
           numbers,
         );
@@ -493,6 +505,36 @@ function settle(
   if (bytes === 0 && repos === 0) return null;
   const used = UsageSql.addTotals(sql, bytes, repos).storageBytes;
   return crossing(sql, before, used);
+}
+
+/**
+ * The images this payer's people and agents have put into a repository's comments are now `bytes`,
+ * whoever owns the repository: a total, so hearing it again changes nothing, and 0 once they're
+ * deleted or the repository is purged. Releases the upload's reservation with it. Answers the
+ * notice to send, as settle does.
+ */
+function countImages(
+  sql: SqlStorage,
+  body: Usage.ImagesBody,
+): StorageCrossing | null {
+  if (!Number.isSafeInteger(body.repoId) || body.repoId < 1)
+    throw contract("repoId must be a positive integer");
+  if (!Number.isSafeInteger(body.bytes) || body.bytes < 0)
+    throw contract("bytes must be a non-negative integer");
+  const key =
+    body.reservationId === undefined
+      ? undefined
+      : reservationKey(body.reservationId);
+  if (key !== undefined) UsageSql.deleteReservation(sql, key);
+  const delta = body.bytes - UsageSql.selectImageBytes(sql, body.repoId);
+  if (delta === 0) return null;
+  UsageSql.setImageBytes(sql, body.repoId, body.bytes);
+  const before = UsageSql.selectTotals(sql).storageBytes;
+  return crossing(
+    sql,
+    before,
+    UsageSql.addImageTotals(sql, delta).storageBytes,
+  );
 }
 
 /** The notice to send when stored bytes went from `before` to `used`: the level just crossed. */
@@ -735,6 +777,7 @@ export {
   limitsOf,
   setLimits,
   reserve,
+  countImages,
   settle,
   heard,
   largestRepos,

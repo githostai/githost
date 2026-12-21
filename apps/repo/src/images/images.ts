@@ -30,7 +30,7 @@ const UPLOADS_WINDOW_MS = 24 * 3600_000;
 
 /**
  * How long an upload that never completed (its client gone, its Worker ended) holds a row and the
- * owner's storage: an image is at most MAX_IMAGE_BYTES, so this is generous.
+ * payer's storage: an image is at most MAX_IMAGE_BYTES, so this is generous.
  */
 const STALE_UPLOAD_MS = 3600_000;
 
@@ -38,19 +38,11 @@ const STALE_UPLOAD_MS = 3600_000;
 const MAX_DELETABLE = 100;
 
 /**
- * The most bytes of images from people without write access a repository holds at once
- * (githost#488). They count here and not to the owner's storage plan, so nobody outside can fill
- * the plan the owner's pushes and releases reserve against; past it, such an upload is refused.
- * Nobody's plan pays for them, githost does, once per public repository: several hundred
- * screenshots (typically 0.2 to 1 MB) and a quarter of a GiB per repository at the worst.
+ * Whose storage an image counts against: whoever pays for its uploader, wherever the repository is
+ * (githost#488). A person pays for themselves, and an agent's owner for the agent.
  */
-const OUTSIDE_IMAGES_BYTES = 256 * 1024 * 1024;
-
-/**
- * Whom an image's bytes count against: the owner's storage plan, for someone with write access,
- * or the repository's allowance for outside images (OUTSIDE_IMAGES_BYTES), for anyone else.
- */
-type ImageCharge = "owner" | "allowance";
+const payerOf = (uploader: Repo.Actor): Repo.AccountId =>
+  uploader.ownerId ?? uploader.accountId;
 
 interface ImageRef {
   readonly repoId: number;
@@ -64,7 +56,11 @@ interface ImageVal extends ImageRef {
   /** `uploading` from the reserve until RepoService completes it; only `uploaded` is served. */
   readonly state: "uploading" | "uploaded";
   readonly uploader: Repo.Actor;
-  readonly charged: ImageCharge;
+  /**
+   * The account whose storage it counts against (payerOf). Undefined: it counts with the
+   * repository's own bytes, for the repository's payer, as one a restore brought does.
+   */
+  readonly payerId: Repo.AccountId | undefined;
   /** When a body saved in this repository first linked to it; undefined until then. */
   readonly usedAt: number | undefined;
   readonly createdAt: number;
@@ -143,7 +139,6 @@ export type {
   ImageReserved as Reserved,
   ImageComplete as Complete,
   ImageDownload as Download,
-  ImageCharge as Charge,
 };
 export {
   IMAGE_TYPES,
@@ -151,10 +146,10 @@ export {
   MAX_UPLOADS_A_DAY,
   SNIFF_BYTES,
   STALE_UPLOAD_MS,
-  OUTSIDE_IMAGES_BYTES,
   MAX_DELETABLE,
   UPLOADS_WINDOW_MS,
   imageKey,
+  payerOf,
   isImageId,
   isImageType,
   sniffType,

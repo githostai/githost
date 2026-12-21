@@ -1,19 +1,20 @@
 // The images aspect's queued work (backend-actor), as release files' (releases-actor.ts), for the
 // same reasons: R2 and the Tenant aren't in the object's transaction, so what a transaction decides
 // about them is queued in it.
-// - images/settle: an image's bytes counted to the owner's storage, or uncounted, one Tenant call,
-//   for an image from someone with write access (an outsider's count to the repository's allowance,
-//   in the transaction, githost#488),
-//   idempotent by its id. An image counts while its row exists: the reserve (which refuses past the
-//   plan) is settled as the row goes in, and uncounted as the row goes.
+// - images/count: how many bytes of images one payer has here now, told to its Tenant, one call
+//   (githost#488). An image counts against whoever pays for its uploader, wherever the repository
+//   is, so a repository has as many payers as people who put images here: each is told alone. It
+//   says the total and never a change, so a repeat is a no-op.
 // - images/delete-objects: the R2 delete of images whose rows a transaction removed, one R2 call.
 // - images/expire-upload, STALE_UPLOAD_MS after a reserve: an upload that never completed is removed
-//   then, so a dead upload holds none of the owner's storage for longer. No call of its own.
+//   then, so a dead upload holds none of its payer's storage for longer. No call of its own.
 // - images/forget, UPLOADS_WINDOW_MS after a removed image was reserved: its row, kept as gone so
 //   the uploader's daily cap still counts it (deleting an image doesn't give the upload back),
 //   deleted. No call of its own.
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as PacksActor from "../packs/packs-actor.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { STALE_UPLOAD_MS, UPLOADS_WINDOW_MS, imageKey } from "./images.ts";
 import type * as Images from "./images.ts";
@@ -21,6 +22,9 @@ import * as ImagesSql from "./images-sql.ts";
 
 /** The longest a failed call waits before it's tried again. */
 const RETRY_CAP_MS = 3600_000;
+
+/** Payers a purge's step tells: with the purge's other calls in one run, within its declared cost. */
+const UNCOUNT_PAGE = 2;
 
 /** The most keys one delete carries: R2's delete takes up to 1000. */
 const DELETE_KEYS = 1000;
@@ -31,15 +35,12 @@ interface ImagesDeleteObjectsMessage {
   readonly failures: number;
 }
 
-interface ImagesSettleMessage {
-  readonly type: "images/settle";
-  /** The settle's id: a repeat is a no-op at the Tenant. */
-  readonly id: string;
-  /** The reserve this settles; absent for an uncount. */
-  readonly reservationId?: string | undefined;
-  /** Bytes counted (negative: uncounted). */
-  readonly bytes: number;
+interface ImagesCountMessage {
+  readonly type: "images/count";
+  readonly payerId: Repo.AccountId;
   readonly failures: number;
+  /** The room its reserve held, released as the image counts; absent when none was. */
+  readonly reservationId?: string | undefined;
 }
 
 interface ImagesExpireUploadMessage {
@@ -54,7 +55,7 @@ interface ImagesForgetMessage {
 
 type ImagesMessage =
   | ImagesDeleteObjectsMessage
-  | ImagesSettleMessage
+  | ImagesCountMessage
   | ImagesExpireUploadMessage
   | ImagesForgetMessage;
 
@@ -73,21 +74,18 @@ function enqueueExpireUpload(
   });
 }
 
-/** Queue a settle of `bytes` to the owner's storage, in the caller's transaction. */
-function enqueueSettle(
+/** Queue telling `payerId` what its images here come to, in the caller's transaction. */
+function enqueueCount(
   context: Repo.Context,
-  id: string,
-  bytes: number,
-  reservationId: string | undefined,
+  payerId: Repo.AccountId,
+  reservationId: string,
   now: number,
 ): void {
-  if (bytes === 0 && reservationId === undefined) return;
-  const message: ImagesSettleMessage = {
-    type: "images/settle",
-    id,
-    ...(reservationId === undefined ? {} : { reservationId }),
-    bytes,
+  const message: ImagesCountMessage = {
+    type: "images/count",
+    payerId,
     failures: 0,
+    ...(reservationId === "" ? {} : { reservationId }),
   };
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
@@ -138,16 +136,18 @@ function removeImage(
       scheduled: forgetAt,
     });
   } else ImagesSql.deleteImage(context.sql, image.imageId);
-  if (image.charged === "allowance")
-    ImagesSql.addAllowance(context.sql, -image.bytes);
-  else
-    enqueueSettle(
-      context,
-      "image-gone:" + image.imageId,
-      -image.bytes,
+  if (image.payerId === undefined)
+    // Named with the repository: two restored from one export hold the same ids.
+    PacksActor.enqueueSettleOf(
+      context.sql,
+      "image-gone:" + String(image.repoId) + ":" + image.imageId,
       undefined,
-      now,
+      -image.bytes,
     );
+  else {
+    ImagesSql.addPayerBytes(context.sql, image.payerId, -image.bytes);
+    enqueueCount(context, image.payerId, "", now);
+  }
   enqueueDelete(context, [imageKey(image.repoId, image.imageId)], now);
 }
 
@@ -166,8 +166,46 @@ function expireUpload(context: Repo.Context, imageId: string): void {
 }
 
 /**
- * A settle or a delete; a failure never throws, but queues the same message again, backing off to
- * RETRY_CAP_MS, so neither the owner's count nor the bucket is left wrong for good.
+ * Tell a payer what its images here come to, and forget one with none. Once a purge has begun it's
+ * the purge's to tell (uncountStep), and an answer then would count again what the purge let go of.
+ */
+async function count(
+  context: Repo.Context,
+  message: ImagesCountMessage,
+): Promise<void> {
+  const deletion = RepoSql.selectDeletion(context.sql);
+  if (deletion !== undefined && deletion.purgedAt !== null) return;
+  const { payerId, reservationId } = message;
+  const bytes = ImagesSql.selectPayerBytes(context.sql, payerId);
+  await context.ports.tenant.countImages(payerId, {
+    repoId: context.entity.repoId,
+    bytes,
+    ...(reservationId === undefined ? {} : { reservationId }),
+  });
+  if (bytes === 0 && ImagesSql.selectPayerBytes(context.sql, payerId) === 0)
+    ImagesSql.deletePayer(context.sql, payerId);
+}
+
+/**
+ * One step of a purge's uncounting, for repo/delete: UNCOUNT_PAGE payers told they have no images
+ * here, and forgotten. True, with no call, once there are none left. A failure throws, and the purge
+ * tries again.
+ */
+async function uncountStep(context: Repo.Context): Promise<boolean> {
+  const payers = ImagesSql.selectPayers(context.sql, UNCOUNT_PAGE);
+  for (const payerId of payers) {
+    await context.ports.tenant.countImages(payerId, {
+      repoId: context.entity.repoId,
+      bytes: 0,
+    });
+    ImagesSql.deletePayer(context.sql, payerId);
+  }
+  return payers.length === 0;
+}
+
+/**
+ * A count or a delete; a failure never throws, but queues the same message again, backing off to
+ * RETRY_CAP_MS, so neither a payer's count nor the bucket is left wrong for good.
  */
 async function receiveImagesMessage(
   receive: Queue.ReceiveAccess<Repo.Context>,
@@ -183,17 +221,8 @@ async function receiveImagesMessage(
     return;
   }
   try {
-    if (message.type === "images/settle") {
-      const repo = context.entity;
-      await context.ports.tenant.settle(repo.tenantId, {
-        repoId: repo.repoId,
-        id: message.id,
-        ...(message.reservationId === undefined
-          ? {}
-          : { reservationId: message.reservationId }),
-        bytes: message.bytes,
-      });
-    } else await context.env.packs.delete([...message.keys]);
+    if (message.type === "images/count") await count(context, message);
+    else await context.env.packs.delete([...message.keys]);
   } catch (error) {
     console.error(message.type + " failed; queued again", error);
     const failures = message.failures + 1;
@@ -219,10 +248,9 @@ const imagesPolicies: Queue.Policies<ImagesMessage> = {
   },
   "images/expire-upload": {
     kind: "must-not-be-lost",
-    why: "Removes an upload that never completed, STALE_UPLOAD_MS after its reserve, uncounting its bytes from the owner's storage. Lost, a dead upload would hold up to 10 MiB of the owner's plan for good.",
+    why: "Removes an upload that never completed, STALE_UPLOAD_MS after its reserve, uncounting its bytes from its payer's storage. Lost, a dead upload would hold up to 10 MiB of that plan for good.",
     cost: 0,
-    // One image's row (and its index entry), and the settle and the delete it queues, or the
-    // allowance's row in the settle's place.
+    // One image's row (and its index entry), its payer's, and the count and the delete it queues.
     rows: { read: 16, written: 16 },
   },
   "images/forget": {
@@ -232,18 +260,18 @@ const imagesPolicies: Queue.Policies<ImagesMessage> = {
     // One image's row and its index entry.
     rows: { read: 2, written: 2 },
   },
-  "images/settle": {
+  "images/count": {
     kind: "must-not-be-lost",
-    why: "Counts an image's bytes to the owner's storage, or uncounts them, after the transaction that added or removed its row (the Tenant isn't in it). Lost, the owner's storage would be wrong for good. Idempotent by id at the Tenant; its receiver never throws: a failed settle is queued again, backing off.",
+    why: "Tells an uploader's payer how many bytes of its images are here, after the transaction that added or removed one (the Tenant isn't in it). Lost, that payer's storage would be wrong until its next image here. It says the total, so a repeat changes nothing; its receiver never throws: a failed one is queued again, backing off.",
     cost: 1,
-    rows: { read: 6, written: 6 },
+    rows: { read: 8, written: 6 },
   },
 };
 
 export type {
   ImagesMessage as Message,
   ImagesDeleteObjectsMessage as DeleteObjectsMessage,
-  ImagesSettleMessage as SettleMessage,
+  ImagesCountMessage as CountMessage,
   ImagesExpireUploadMessage as ExpireUploadMessage,
   ImagesForgetMessage as ForgetMessage,
 };
@@ -252,6 +280,7 @@ export {
   imagesPolicies as policies,
   enqueueDelete,
   enqueueExpireUpload,
-  enqueueSettle,
+  enqueueCount,
   removeImage,
+  uncountStep,
 };

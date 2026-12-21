@@ -106,6 +106,17 @@ interface SettleBody {
   readonly gone?: true | undefined;
 }
 
+/**
+ * The images the payer's people and agents have in one repository's comments, whoever owns it: their
+ * total now, so a repeat is a no-op. 0 once they're deleted or the repository is purged.
+ */
+interface ImagesBody {
+  readonly repoId: number;
+  readonly bytes: number;
+  /** The upload's reservation this counts, released with it. */
+  readonly reservationId?: string | undefined;
+}
+
 /** May a new CI dispatch start? A running one is never stopped. 403 `over-limit` refuses. */
 interface CiAdmitBody {
   readonly repoId: number;
@@ -154,6 +165,7 @@ export type {
   MakingAgent,
   ReserveAnswer,
   SettleBody,
+  ImagesBody,
   CiAdmitBody,
   CiAdmitAnswer,
   CiChargeBody,

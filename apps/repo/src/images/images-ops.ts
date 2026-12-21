@@ -9,7 +9,7 @@
 // - Deleting is for the image's uploader, and for whoever may delete others' comments (triage).
 //
 // Bounds: the reserve makes at most 2 subrequests (can()'s Tenant call, asked once for both
-// permissions, and the storage plan's reserve); the download and the delete at most 1 (can()'s);
+// permissions, and the reserve at the uploader's payer); the download and the delete at most 1 (can()'s);
 // the complete and the abort none. Bytes are counted and deleted after the transaction, by the
 // actor queue (images-actor.ts).
 //
@@ -26,13 +26,13 @@ import * as ImagesActor from "./images-actor.ts";
 import * as ImagesSql from "./images-sql.ts";
 import type * as Images from "./images.ts";
 import {
-  OUTSIDE_IMAGES_BYTES,
   MAX_DELETABLE,
   MAX_IMAGE_BYTES,
   MAX_UPLOADS_A_DAY,
   UPLOADS_WINDOW_MS,
   imageKey,
   isImageType,
+  payerOf,
 } from "./images.ts";
 
 const invalid = (message: string): never => {
@@ -109,8 +109,8 @@ async function mayRead(access: Repo.ContextAccess): Promise<boolean> {
  * `POST /images/reserve` (RepoService, on the caller's seal): a new `uploading` image and the R2 key
  * its bytes go to. 404 where the caller can't read the repository; 401 or 403 where they can but may
  * not comment; 429 past MAX_UPLOADS_A_DAY of theirs here; 422 bytes outside 1 to MAX_IMAGE_BYTES or
- * a type that isn't an image's; the storage plan's refusal past it, or, for someone without write
- * access, 403 over-limit past the repository's allowance for outside images.
+ * a type that isn't an image's; and 403 over-limit past the storage plan of whoever pays for the
+ * uploader (payerOf), which the image counts against, never the repository owner's.
  */
 async function reserveImage(
   access: Repo.ContextAccess,
@@ -149,63 +149,34 @@ async function reserveImage(
           " images into this repository in the last day; try again later",
       });
   };
-  // Someone with write access is the owner's to pay for; anyone else counts to the repository's
-  // allowance for outside images, never to the owner's plan (githost#488).
-  const charged: Images.Charge =
-    rank(acting.role) >= rank("write") ? "owner" : "allowance";
-  const roomy = (): void => {
-    if (
-      charged === "allowance" &&
-      ImagesSql.selectAllowance(context.sql) + reserve.bytes >
-        OUTSIDE_IMAGES_BYTES
-    )
-      throw new HttpError({
-        status: 403,
-        type: "over-limit",
-        message:
-          "this repository holds as many images from people without write access as it takes (256 MiB); " +
-          "until someone with triage access deletes some, only someone with write access can add images",
-      });
-  };
   // Refused before the storage plan is asked, and again in the transaction, which re-reads it.
   capped();
-  roomy();
   const repo = context.entity;
-  let reservationId: string | undefined;
-  if (charged === "owner") {
-    const held = await context.ports.tenant.reserve(repo.tenantId, {
-      repoId: repo.repoId,
-      bytes: reserve.bytes,
-      use: "image",
-    });
-    if (!held.ok) throw overLimit(held);
-    reservationId = held.reservationId;
-  }
+  const payerId = payerOf(uploader);
+  const held = await context.ports.tenant.reserve(payerId, {
+    repoId: repo.repoId,
+    bytes: reserve.bytes,
+    use: "image",
+    // The payer hears its images' total (images/count), so room is held only near its limit.
+    counted: true,
+  });
+  if (!held.ok) throw overLimit(held);
   const imageId = crypto.randomUUID();
   return context.storage.transactionSync(() => {
     capped();
-    roomy();
     const image = ImagesSql.insertImage(context.sql, {
       repoId: repo.repoId,
       imageId,
       type: reserve.type,
       bytes: reserve.bytes,
       uploader,
-      charged,
+      payerId,
       now,
     });
     ImagesActor.enqueueExpireUpload(context, imageId, now);
-    // Counted while its row exists: the owner's reserve settled as the row goes in, or the
-    // allowance's count raised with it.
-    if (charged === "owner")
-      ImagesActor.enqueueSettle(
-        context,
-        "image:" + imageId,
-        image.bytes,
-        reservationId,
-        now,
-      );
-    else ImagesSql.addAllowance(context.sql, image.bytes);
+    // Counted while its row exists.
+    ImagesSql.addPayerBytes(context.sql, payerId, image.bytes);
+    ImagesActor.enqueueCount(context, payerId, held.reservationId, now);
     return { image, key: imageKey(repo.repoId, imageId) };
   });
 }

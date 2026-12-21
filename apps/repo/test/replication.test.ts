@@ -142,6 +142,7 @@ async function withRepo<T>(
             roles: () => Promise.reject(new Error("no roles batch here")),
             grant: () => Promise.reject(new Error("no grant reads here")),
             reserve: () => Promise.reject(new Error("unused")),
+            countImages: () => Promise.resolve(),
             chargeCi: () => Promise.resolve(),
             places: () => Promise.reject(new Error("no places here")),
             admitCi: () => Promise.resolve({ ok: true as const }),

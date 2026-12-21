@@ -1124,6 +1124,17 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "usage",
     method: "POST",
+    path: "/usage/images",
+    accepts: [service(["repo"], "usage")],
+    subrequests: 0,
+    summary:
+      "The bytes of images this payer's people and agents have in one repository's comments, whoever owns it, {repoId, bytes, reservationId?}: a total, so a repeat counts nothing twice, and 0 once they're gone.",
+    // The reservation with its index, the repository's row, the totals and the limits; and a notice queued when it crosses 80% or 100%.
+    rows: { read: 12, written: 8 },
+  },
+  {
+    aspect: "usage",
+    method: "POST",
     path: "/usage/ci/admit",
     accepts: [service(["repo"], "admit")],
     subrequests: 0,
