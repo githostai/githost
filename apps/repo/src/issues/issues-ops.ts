@@ -271,6 +271,16 @@ function happened(
 
 // ---- labels and assignees on an issue ----
 
+/** A label's name as it's made by naming it on an issue: no longer than one made by itself. */
+function checkLabelName(name: string): void {
+  if (name.length > Issues.MAX_LABEL_NAME)
+    invalid(
+      "a label name is at most " +
+        String(Issues.MAX_LABEL_NAME) +
+        " characters",
+    );
+}
+
 /**
  * The live labels named, creating unknown names (as GitHub does, each with its own
  * issues.label_created), each once.
@@ -287,6 +297,7 @@ function labelsNamed(
     if (name.trim() === "") invalid("a label name is blank");
     let label = IssuesSql.selectLabelByName(sql, entity.repoId, name);
     if (label === undefined) {
+      checkLabelName(name);
       label = IssuesSql.insertLabel(
         sql,
         entity.repoId,

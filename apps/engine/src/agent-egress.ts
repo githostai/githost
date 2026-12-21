@@ -30,12 +30,12 @@ import * as Door from "./door.ts";
  * holds the key, and `ended`, which starts the container again.
  */
 const RUNNER_CALLS: Door.Place["calls"] = [
-  ["GET", /^\/api\/runner$/],
+  ["GET", /^\/api\/runner(?:\/codespace)?$/],
   ["POST", /^\/api\/runner\/jobs\/take$/],
   ["POST", /^\/api\/runner\/jobs\/[A-Za-z0-9_-]+\/ack$/],
   ["POST", /^\/api\/runner\/report$/],
   ["POST", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:state|token)$/],
-  ["PUT", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/transcript$/],
+  ["PUT", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:transcript|changes)$/],
 ];
 const RUNNER_HEADERS = [
   "accept",

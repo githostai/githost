@@ -209,6 +209,19 @@ describe("a pull merged by a push to its base", () => {
     });
   });
 
+  it("is merged as the commit that brought the head, not the tip the push moved the base on to (#536)", async () => {
+    await withCollab(async (access) => {
+      const n = world(access);
+      const M = "e".repeat(40);
+      pushMain(access, H2, T0 + 5);
+      expect(MergeOps.recordCheck(access, n, check(H1, H2), none, M)).toBe(
+        true,
+      );
+      const pull = PullsSql.selectRow(access.context.sql, n);
+      expect([pull?.mergedOid, pull?.mergeMethod]).toEqual([M, "push"]);
+    });
+  });
+
   it("stays open when it was opened already reachable: no push since made it so", async () => {
     await withCollab(async (access) => {
       const { sql } = access.context;

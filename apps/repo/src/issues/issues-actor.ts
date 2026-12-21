@@ -11,6 +11,7 @@ import * as IssuesDeps from "./issues-deps.ts";
 import * as IssuesDepsAway from "./issues-deps-away.ts";
 import * as IssuesSubs from "./issues-subs.ts";
 import * as IssuesXref from "./issues-xref.ts";
+import { LISTED_MOST } from "../packs/jobs-table.ts";
 
 /** Retry a failed sweep after an hour: nothing is lost meanwhile, versions only wait longer. */
 const SWEEP_RETRY_MS = 3_600_000;
@@ -128,7 +129,7 @@ const issuesPolicies: Queue.Policies<IssuesMessage> = {
     // The engine's log and the directory's owner login. At most 15 read past a message's floor in the
     // rows and system suites: the pack list it reads is kept in memory until something writes packs.
     cost: 2,
-    rows: { read: 30, written: 6 },
+    rows: { read: 30 + LISTED_MOST, written: 6 },
   },
   "issues/pull-closes": {
     kind: "must-not-be-lost",
