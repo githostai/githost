@@ -7,6 +7,7 @@
 // is now, and nothing is written.
 import { repoAndLogins } from "@githost/directory/read";
 import * as WikiClient from "@githost/repo/wiki-client";
+import { bareName } from "@githost/repo/wiki-links";
 import {
   COLLAB_PURPOSE,
   S,
@@ -40,7 +41,7 @@ const saveWikiPage: Tool = {
       page: {
         type: "string",
         description:
-          'The page\'s name ("Home", "Product-Status"), found wherever its file is (a new page\'s file goes at the root), or its file\'s path in the wiki, ending .md ("product/Product-Status.md"), to say exactly which file.',
+          'The page\'s name ("Home", "Product-Status"), found wherever its file is (a new page\'s file goes at the root), or its file\'s path in the wiki, ending .md or .markdown ("product/Product-Status.md"), to say exactly which file.',
       },
       content: {
         type: "string",
@@ -100,9 +101,7 @@ const saveWikiPage: Tool = {
       "/" +
       names.repo.name +
       "/wiki/" +
-      encodeURIComponent(
-        (saved.path.split("/").at(-1) ?? saved.path).replace(/\.md$/i, ""),
-      );
+      encodeURIComponent(bareName(saved.path));
     if (saved.saved)
       return toolResult(
         false,

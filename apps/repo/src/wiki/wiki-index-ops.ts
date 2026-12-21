@@ -26,7 +26,7 @@ import { codeGrant } from "../code/code-ops.ts";
 import { can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { files, headOf } from "./wiki-files.ts";
-import { titleOf, WikiIndex } from "./wiki-links.ts";
+import { bareName, titleOf, WikiIndex } from "./wiki-links.ts";
 import * as WikiIndexSql from "./wiki-index-sql.ts";
 import { noteShare } from "./wiki-index-note.ts";
 import { wikiPort } from "./wiki-port.ts";
@@ -270,7 +270,7 @@ async function search(
       if (file === undefined) throw new Error("a matched page has no row");
       const [title] = linesOf(page.title);
       return {
-        name: (file.path.split("/").at(-1) ?? file.path).slice(0, -3),
+        name: bareName(file.path),
         path: file.path,
         blob: file.blob,
         title: title?.text ?? "",
