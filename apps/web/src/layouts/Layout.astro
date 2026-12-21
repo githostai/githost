@@ -48,8 +48,10 @@ interface Props {
   /** A prerendered page anyone may read: its header comes after it, as a server island
    *  (components/docs/DocsHeader.astro), titled this on phones. */
   readerHeader?: string | undefined;
+  /** The page as a feed, for a feed reader pointed at the page to find. */
+  feed?: { href: string; title: string } | undefined;
 }
-const { title, barTitle = title.split(" · ")[0] ?? title, section = null, crumbs = [], repo, narrow = false, description, readerHeader } = Astro.props;
+const { title, barTitle = title.split(" · ")[0] ?? title, section = null, crumbs = [], repo, narrow = false, description, readerHeader, feed } = Astro.props;
 const codeViews = CODE_VIEWS.filter((v) => v.enabled);
 const codeHere = codeViews.find((v) => v.key === repo?.code);
 // The cross-repository pull request lists belong to the Overview: that is the section they mark.
@@ -77,6 +79,7 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
     <link rel="apple-touch-icon" href={icon("/icon-day-180.png")} media="(prefers-color-scheme: light)" />
     <link rel="apple-touch-icon" href={icon("/icon-night-180.png")} media="(prefers-color-scheme: dark)" />
     <link rel="manifest" href={icon("/manifest.webmanifest")} />
+    {feed !== undefined && <link rel="alternate" type="application/atom+xml" title={feed.title} href={feed.href} />}
     <meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#10131a" media="(prefers-color-scheme: dark)" />
     <meta property="og:site_name" content="githost" />

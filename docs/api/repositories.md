@@ -153,7 +153,7 @@ address. These routes do by name what the repository's Keys page does, so a prog
   agent nobody gave the key to. Rows are kept 90 days, and they go when the
   key is removed. The key itself, and each agent on it, also say when they were last used (`lastUsedAt`).
 
-An agent that needs a key it hasn't been given asks for it:
+An agent that needs a key it hasn't been given asks for it, with the [MCP server](mcp.md)'s `ask_for_key` or here:
 
 - `POST …/keys/asks`, `{name, where, why}`: any agent with a role in the repository can ask. An agent has one
   open ask per name, and asking again replaces it. An agent may have 3 asks waiting in a repository, and a
