@@ -94,9 +94,11 @@ describe("subscriptions/listen", () => {
       toFake: ["setTimeout", "setInterval", "clearTimeout", "clearInterval"],
     });
     const answer = await listen({ promptsListChanged: true });
-    const reader = answer.body?.getReader();
-    const first = await reader?.read();
-    expect(messages(new TextDecoder().decode(first?.value))).toEqual([
+    const { body } = answer;
+    if (body === null) throw new Error("no stream");
+    const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+    const first = await reader.read();
+    expect(messages(first.value ?? "")).toEqual([
       {
         jsonrpc: "2.0",
         method: "notifications/subscriptions/acknowledged",
@@ -104,7 +106,7 @@ describe("subscriptions/listen", () => {
       },
     ]);
     expect(vi.getTimerCount()).toBe(2);
-    await reader?.cancel();
+    await reader.cancel();
     expect(vi.getTimerCount()).toBe(0);
   });
 
