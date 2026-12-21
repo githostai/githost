@@ -28,6 +28,8 @@
 //!   `{entries: [{path, type, size, mtime}], truncated}` with `path` relative to the folder.
 //!
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
+//! - `GET /machine`, `POST /machine/rest`, `POST /machine/rise`: in a person's codespace, what githost asks
+//!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
 //! - `GET /shell?cols=&rows=`: a WebSocket to a login shell on a pty, in the agent's folder, with
 //!   its session's environment. Binary frames are the pty's bytes both ways; a text frame
 //!   `{"resize":[cols,rows]}` resizes it. Closing the socket hangs the shell up.
@@ -82,6 +84,16 @@ const MAX_FRAME: u64 = 1 << 20;
 /// Folders `/lately` and `/tar` pass over.
 const SKIP: &[&str] = &[".git", "node_modules", "target"];
 
+/// What githost asks of a person's codespace itself (`Door::on_machine`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ask {
+    State,
+    Rest,
+    Rise,
+}
+
+type OnMachine = Box<dyn Fn(Ask) -> Result<serde_json::Value, String> + Send + Sync>;
+
 /// Where the door finds the agent's folder, and the environment a shell gets.
 pub struct Door {
     key: String,
@@ -92,6 +104,7 @@ pub struct Door {
     last: Mutex<Instant>,
     shells: AtomicUsize,
     open: AtomicUsize,
+    machine: std::sync::OnceLock<OnMachine>,
 }
 
 impl Door {
@@ -111,7 +124,16 @@ impl Door {
             last: Mutex::new(Instant::now()),
             shells: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
+            machine: std::sync::OnceLock::new(),
         }))
+    }
+
+    /// Answer what githost asks of the machine, in a codespace. Once, before the door is served.
+    pub fn on_machine(
+        &self,
+        answer: impl Fn(Ask) -> Result<serde_json::Value, String> + Send + Sync + 'static,
+    ) {
+        let _ = self.machine.set(Box::new(answer));
     }
 
     /// When anyone last used the door: a request, or a frame on an open shell.
@@ -304,6 +326,23 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     };
     if let Err(answer) = guard(door, &h) {
         return w.write_all(&answer);
+    }
+    // githost's own, about the machine: nobody is in it for that, so it isn't a visit.
+    let ask = match (h.method.as_str(), h.path.as_str()) {
+        ("GET", "/machine") => Some(Ask::State),
+        ("POST", "/machine/rest") => Some(Ask::Rest),
+        ("POST", "/machine/rise") => Some(Ask::Rise),
+        _ => None,
+    };
+    if let Some(ask) = ask {
+        let said = match door.machine.get() {
+            None => plain(404, "this machine isn't a codespace of someone's own"),
+            Some(answer) => match answer(ask) {
+                Ok(v) => json_answer(&v),
+                Err(why) => plain(503, &why),
+            },
+        };
+        return w.write_all(&said);
     }
     // A page left open asks this by itself, to hear of the month's limit: that's nobody in it.
     if h.path != "/lately" {
@@ -1348,6 +1387,25 @@ mod tests {
             .find(|(n, _)| n == k)
             .map(|(_, v)| v.as_str())
             .unwrap_or("")
+    }
+
+    #[test]
+    fn a_codespace_answers_about_itself_and_no_other_machine_does() {
+        let d = tmp("machine");
+        let (door, port) = door_on(&d);
+        assert_eq!(get(port, "/machine").0, 404);
+        door.on_machine(|a| match a {
+            Ask::State => Ok(serde_json::json!({ "resting": false })),
+            Ask::Rest => Err("a job here is still under way".into()),
+            Ask::Rise => Ok(serde_json::json!({})),
+        });
+        let (status, _, body) = get(port, "/machine");
+        assert_eq!((status, &body[..]), (200, &br#"{"resting":false}"#[..]));
+        let rest = "POST /machine/rest HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nx-githost-door: k3y\r\n\r\n";
+        assert_eq!(ask(port, rest, b"").0, 503);
+        // Only through githost, which has the key.
+        assert_ne!(ask(port, &rest.replace("k3y", "no"), b"").0, 503);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
