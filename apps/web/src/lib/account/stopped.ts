@@ -3,8 +3,8 @@
 // Tenant listing, sort=stopped). Each says why in /agents' own words (condition.ts), since when, the goal
 // it had, and how the viewer brings it back. An agent githost never ran hasn't stopped, and isn't here.
 //
-// Bounds, in subrequests: the listing 1 (again from the top for a refused cursor 1), which goals'
-// repositories the viewer reads 1: 3 at most, however many agents.
+// Bounds, in subrequests: the listing 1, which goals' repositories the viewer reads 1: 2 at
+// most, however many agents.
 import { causeWords } from "@githost/auth/cause-words";
 import * as Tenant from "@githost/repo/tenant";
 import type { Goal } from "../sessions";
