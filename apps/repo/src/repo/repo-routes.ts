@@ -140,9 +140,9 @@ const REPO_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/restore",
     accepts: [principal, COLLAB],
-    subrequests: 2,
+    subrequests: 4,
     summary:
-      "Restore a deleted repository within its window (its owner, an owner of its organization, or whoever deleted it while they're still an admin of it): the payer reserves its slot, then it's live again. 409 while the delete is still settling; 404 once purged.",
+      "Restore a deleted repository within its window (its owner, an owner of its organization, or whoever deleted it while they're still an admin of it): the payer reserves its slot, then it's live again, and its owner's Tenant (1) and the directory (1) hear it before it answers, so it reads at once. 409 while the delete is still settling; 404 once purged.",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
     rows: { read: 70, written: 35 },
   },

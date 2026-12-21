@@ -1164,7 +1164,13 @@ describe("Repo shell", () => {
       repoId,
       state: "live",
     });
+    // Before the 200, not on the alarm (githost#706): the directory finds it by name again, and its
+    // owner's Tenant, which answers who may read it, has it listed.
+    expect(f.calls.at(-1)).toBe(`restore ${String(repoId)}`);
+    expect(f.sent.findLast((e) => e.type === "repo/created")).toBeDefined();
     await drain(stub);
+    // The queue's repo/restore finds it relisted, and only settles.
+    expect(f.calls.filter((c) => c === `restore ${String(repoId)}`)).toHaveLength(1);
     expect(f.calls.slice(-2)).toEqual([
       `restore ${String(repoId)}`,
       "settle res-1",
