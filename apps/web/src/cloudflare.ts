@@ -70,6 +70,8 @@ export interface Env {
   readonly SERVICE_PUBLIC_KEYS: string;
   /** The origin every absolute URL web writes starts with (`https://host`). */
   readonly PUBLIC_ORIGIN: string;
+  /** The domain apps in agents' machines are served under (lib's app-address.ts); empty: none are. */
+  readonly APPS_DOMAIN: string;
   /** Web Push's VAPID public key, for the browser's subscription; "" when push is off. */
   readonly VAPID_PUBLIC_KEY: string;
   /**

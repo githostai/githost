@@ -18,6 +18,7 @@ import * as ReachAskersOps from "./reach-askers-ops.ts";
 import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
 import * as ReachOps from "./reach-ops.ts";
+import * as ReachSql from "./reach-sql.ts";
 import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
 import * as ReachToldOps from "./reach-told-ops.ts";
 import * as TeamRanksOps from "./team-ranks-ops.ts";
@@ -62,11 +63,13 @@ type ReachMessage =
   | AccessSetOps.MovedMessage
   | AccessSetOps.RetiredMessage
   | ReachOps.TeamGoneMessage
+  | ReachOps.BroughtEndedMessage
   | TeamRanksOps.Message
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage
   | ReachToldOps.ToldMessage
-  | ReachAgentToldOps.AgentRoleMessage;
+  | ReachAgentToldOps.AgentRoleMessage
+  | ReachAgentToldOps.BroughtLimitsMessage;
 
 const reachPolicies: Queue.Policies<ReachMessage> = {
   "reach/logins": {
@@ -126,6 +129,15 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // 307 written for a full page of a team's 120 members and 120 grants, 228 and 68 for the whole of one
     // with 5 of each (reach-rows.test.ts), the message's own dispatch included.
     rows: { read: 700, written: 400 },
+  },
+  "reach/brought-ended": {
+    kind: "must-not-be-lost",
+    why: "Queued with an organization's no to people bringing their own agents (githost#648), one page of the rows it ended a message: they stand no more from the no itself, but lost, they'd stay listed as collaborators and the agents below them would keep their rows. The page and the next message are one transaction, so a step that throws runs again.",
+    cost: 0,
+    // BROUGHT_ENDED_PAGE (20) rows a page, each with its path, its indexes and audit entry, a told message
+    // and a withdrawal mark queued for the agents below, and its views. Worked out from the code, not
+    // measured yet: about 25 read and 18 written a row.
+    rows: { read: 600, written: 450 },
   },
   "reach/team-ranks": {
     kind: "must-not-be-lost",
@@ -198,6 +210,18 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // Worked out from the code, not measured.
     rows: { read: 12, written: 2 },
   },
+  "told/brought-limits": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that narrowed a person's branches or folders on a repository: the only way the agents they brought there hear that their own work there narrowed with it (githost#648). It only queues one told/agent-role each, so it can't fail halfway.",
+    cost: 0,
+    // The person's brought rows, at most MAX_BROUGHT by the index, and a told/agent-role queued for each (its
+    // row, its index entry), and the queue's own. Worked out from the code, not measured.
+    rows: {
+      read: 5,
+      written: 2,
+      each: { read: 1, written: 3, most: ReachSql.MAX_BROUGHT },
+    },
+  },
 };
 
 async function receiveReachMessage(
@@ -232,6 +256,9 @@ async function receiveReachMessage(
     case "reach/team-gone":
       ReachOps.teamGone(access.context, Date.now());
       return;
+    case "reach/brought-ended":
+      ReachOps.broughtEnded(access.context, Date.now());
+      return;
     case "reach/team-ranks":
       TeamRanksOps.step(access.context, Date.now());
       return;
@@ -246,6 +273,9 @@ async function receiveReachMessage(
       return;
     case "told/agent-role":
       await ReachAgentToldOps.tell(access.context, message);
+      return;
+    case "told/brought-limits":
+      ReachAgentToldOps.narrowed(access.context, message);
       return;
     case "reach/member-left": {
       const { context } = access;

@@ -12,7 +12,7 @@ services. Without one, push is off: Settings › Notifications says so, and noth
 
 ## How an instance uses the key
 
-Three of the eight Workers take part:
+Three of the nine Workers take part:
 
 - **`repo`** holds the whole pair, as the secret `VAPID_KEYS`. Each person's Inbox lives in `repo`,
   keeps their devices' subscriptions, and sends the pushes: it encrypts each one for the device and

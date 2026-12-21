@@ -1,6 +1,6 @@
 // A Cloudflare account for the tests of a move (quiet.test.ts, take-address.test.ts): `cf`'s answers for the
 // instances in it, kept as state, so a test can compare the account before and after.
-import { WORKERS, type Role } from "../../config/workers.ts";
+import { DEPLOYED, type Role } from "../../config/workers.ts";
 import type { CfResult, RunOptions } from "./cf.ts";
 import type {
   LiveExport,
@@ -101,7 +101,7 @@ export function standIn(instances: Readonly<Record<string, string>>): StandIn {
     },
   };
   for (const [prefix, host] of Object.entries(instances)) {
-    for (const { role, apex } of WORKERS) {
+    for (const { role, apex } of DEPLOYED) {
       const worker = `${prefix}-${role}`;
       const engine = role === "engine";
       a.versions.set(worker, [

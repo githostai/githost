@@ -13,7 +13,7 @@
 //! signed in to Claude, and nothing has changed then.
 
 use crate::runner::Runner;
-use crate::sign_in::STANDS_BY;
+use crate::sign_in::{GOES_ON, STANDS_BY, STOPPED_ELSEWHERE};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -27,13 +27,9 @@ fn socket(home: &Path) -> PathBuf {
     home.join("standing-by.sock")
 }
 
-/// What a codespace adds to it, where closing the page is what people wonder about.
-pub const GOES_ON: &str = "It goes on when you close this page or your laptop.";
-
 const NEEDS_SIGN_IN: &str = "sign-in";
 const STOPPED: &str = "stopped";
 const STOPPED_UNTOLD: &str = "stopped, untold";
-pub const STOPPED_ELSEWHERE: &str = "stopped, from its page";
 
 /// Answer `githost-runner` typed in this codespace, until the process ends.
 pub fn serve(r: &Arc<Runner>, home: &Path) -> std::io::Result<()> {
@@ -76,6 +72,13 @@ fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
                     front = Some(Front::new(r, terminal));
                 }
                 writeln!(w, "{STANDS_BY}")?;
+                // As on a person's computer (main.rs), so there's one place to change it.
+                writeln!(
+                    w,
+                    "Up to {} at once (`capacity` in {}).",
+                    r.capacity(),
+                    crate::trust::shown(&r.home().join("config.json"))
+                )?;
                 writeln!(w, "{GOES_ON}")?;
                 if told.is_err() {
                     writeln!(

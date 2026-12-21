@@ -65,6 +65,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
   "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
   "-/ui.astro": 2,
+  "-/port.astro": 4, // a browser sent by an app's address: the agent's machine (1), then its name where it's asleep or a one-use code where it's up (1), plus the shell's 2; a wake (POST) is 1, then a redirect
   "404.astro": 2,
   "-/deleted-org/[org].astro": 6, // a deleted organization's page, rewritten to from [org].astro and counted there: the deleted organization (lib/account/org-deletion.ts deletedOrg, 3), and Restore (1), plus the shell's 2
   "-/kept.astro": 2, // a save that wasn't made, with its words: counted in the page it stands for; asked for directly, the shell's alone
@@ -211,7 +212,7 @@ export const CEILINGS: Record<string, number> = {
   "notifications/index.astro": 18, // the shell's 2, the page's threads (2, or 4 for one repository's), what's ready on the first page (2 or 4) and the newest 100 (2), the reader's orgs (2), so their agents go by their own names, and on the first page the pull requests their agents have waiting on them (3: the review index, their authors' and repositories' names), and which of the asks' repositories are archived (1)
   "notifications/new.astro": 4, // the shell's 2; sending, the agent by name (1) and its Inbox (1), then a redirect
   "notifications/[id].astro": 10, // the shell's, the thread, marking it read, your replies to an agent (the directory, its timeline), the reader's organizations for someone else's agent (2); a reply sends instead of reading (POST /api/v3/users/:login/messages)
-  "orgs/[org]/agents.astro": 18, // an open box's repository (1); the org (who you are in it: 2), what its agents last said (4; again from the newest for a refused cursor, which then reads no stops), which of their issues' repositories you read (1), for its owners what stopped by itself (6), where a row asked you in a comment which of those repositories you read (1, lib/account/asked-in.ts), the titles of what the page names (1), plus the shell's 2 (lib/account/spoke.ts)
+  "orgs/[org]/agents.astro": 18, // for someone outside it, the org (2) and lib/account/org-at-work.ts (3) alone; for a member, an open box's repository (1); the org (who you are in it: 2), what its agents last said (4; again from the newest for a refused cursor, which then reads no stops), which of their issues' repositories you read (1), for its owners what stopped by itself (6), where a row asked you in a comment which of those repositories you read (1, lib/account/asked-in.ts), the titles of what the page names (1), plus the shell's 2 (lib/account/spoke.ts)
   "orgs/[org]/settings/agents.astro": 10, // the org (who you are in it) and its agents, Settings' own (whether the host has plans, for its Billing link), plus the shell's fixed calls; an action is one write in place of a read
   "orgs/[org]/people.astro": 16, // +2 asking to take somebody off: who they are and the saved keys they gave (one Tenant read); taking unticked ones away is one a repository, 8 at most; the org (3), the shell's 2; a member reads a page of members and their names (2); an owner, members and invitations named in one call (4) and how many owners (1), and asking to take an agent off, its id and how many are below it (2); an owner's change is the Tenant's write (inviting names the invitee first), then a redirect
   // A Project (GitHub's Projects v2, lib/projects/project-page.ts): the shell's 2, the directory's
@@ -307,6 +308,7 @@ export const CEILINGS: Record<string, number> = {
   "settings/agents.astro": 11, // the viewer's agents (with stats), the secrets a new one can be given while its form shows (2), plus the orgs they're in and their names (2), and the shell's
   // The owner's connector: the shell's 2, then one call (the list, or a revoke that redirects).
   "settings/connections.astro": 4,
+  "settings/security-log.astro": 4, // the shell's 2, then their Tenant's log (which reads the directory once for names)
   "settings/codespaces/[...path].astro": 12, // a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again
   "orgs/[org]/settings/secrets/[kind]/[...path].astro": 14, // the org (3) and the sign-in switches (whether Billing is listed); a secret's form (6): auth's claim, the secret, the key, the repositories it's selected for and their names, and those to choose from, plus the shell's; a refused save as a person's
   "[owner]/[repo]/settings/secrets/[kind]/[...path].astro": 9, // the repository's page reads; a secret's form: it and the key (2), plus the shell's; a save and its reply, 2

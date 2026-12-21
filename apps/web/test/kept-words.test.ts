@@ -6,8 +6,10 @@ import {
   NOT_PROSE,
   PROSE,
   keepable,
+  onlyToCopy,
   refusalOf,
   showsWords,
+  typedAgain,
   wordsOf,
 } from "../src/lib/kept-words.ts";
 
@@ -48,6 +50,118 @@ void test("a form nobody wrote in, a reaction and a secret keep nothing", () => 
     null,
   );
   assert.equal(wordsOf([["title", "Only a title"]]), null);
+});
+
+const typed = (...fields: unknown[]): [string, string] => [
+  "kept_typed",
+  JSON.stringify(fields),
+];
+
+void test("what the page says was typed is kept with its labels, whatever it's named", () => {
+  const kept = wordsOf([
+    ["action", "add"],
+    ["login", "hopper"],
+    ["patterns", "refs/heads/agent/*"],
+    ["until", "2027-01-31"],
+    typed(
+      ["login", "Login", "text"],
+      ["patterns", "Limit pushes to refs", "textarea"],
+      ["until", "", "date"],
+    ),
+  ]);
+  assert.deepEqual(
+    kept?.fields.map((f) => [f.name, f.as, f.label, f.type]),
+    [
+      ["action", "hidden", undefined, undefined],
+      ["login", "line", "Login", "text"],
+      ["patterns", "prose", "Limit pushes to refs", undefined],
+      ["until", "line", undefined, "date"],
+    ],
+  );
+  // Sent again from there, it says the same.
+  assert.deepEqual(typedAgain(kept.fields), [
+    ["login", "Login", "text"],
+    ["patterns", "Limit pushes to refs", "textarea"],
+    ["until", "", "date"],
+  ]);
+  // A button that carries a login nobody typed keeps nothing.
+  assert.equal(
+    wordsOf([
+      ["action", "remove"],
+      ["login", "hopper"],
+    ]),
+    null,
+  );
+});
+
+void test("a secret, a code, a name typed to confirm and a claim out of shape are never kept", () => {
+  assert.equal(
+    wordsOf([
+      ["token", "s3cret"],
+      ["verify", "acceptance/atlas"],
+      ["code", "ABCD-1234"],
+      typed(
+        ["token", "Token", "text"],
+        ["verify", "Type its name", "text"],
+        ["code", "Code", "text"],
+      ),
+    ]),
+    null,
+  );
+  for (const claim of [
+    "{",
+    "7",
+    '{"login":1}',
+    '[["login"]]',
+    '[["login","L","password"]]',
+    "[null]",
+  ])
+    assert.equal(
+      wordsOf([
+        ["login", "hopper"],
+        ["kept_typed", claim],
+      ]),
+      null,
+      claim,
+    );
+});
+
+void test("a line counts as shown only in a field: its word is on many pages anyway", () => {
+  const line =
+    wordsOf([["limit", "5"], typed(["limit", "Limit", "number"])])?.fields ??
+    [];
+  assert.equal(line.length, 1);
+  assert.equal(showsWords("<p>5 items</p>", line), false);
+  assert.equal(showsWords('<input name="limit" value="5">', line), true);
+});
+
+void test("a form about its page as it stood, or money that may have been added, isn't offered again", () => {
+  const form = (name: string) => [{ name, value: "5", as: "hidden" as const }];
+  assert.equal(onlyToCopy(422, form("head")), true);
+  assert.equal(onlyToCopy(422, form("was")), true);
+  assert.equal(onlyToCopy(422, form("amount")), false);
+  assert.equal(onlyToCopy(500, form("amount")), true);
+  assert.equal(onlyToCopy(500, form("body")), false);
+  // Signed out, nothing was done: it can be.
+  for (const name of ["head", "was", "amount"])
+    assert.equal(onlyToCopy(401, form(name)), false);
+});
+
+void test("signing in and joining answer for themselves", () => {
+  const at = (path: string) =>
+    keepable(
+      new Request(`https://githost.example${path}`, {
+        method: "POST",
+        headers: {
+          "sec-fetch-dest": "document",
+          "content-type": "application/x-www-form-urlencoded",
+          "content-length": "20",
+        },
+      }),
+    );
+  assert.equal(at("/signin"), false);
+  assert.equal(at("/join/claim"), false);
+  assert.equal(at("/joiner/atlas/settings"), true);
 });
 
 void test("a secret beside the words is left out, and said to be", () => {

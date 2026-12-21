@@ -161,7 +161,7 @@ function accept(context: Ctx.Context, server: WebSocket, now: number): void {
   for (const old of before) shut(old, 4001, "replaced");
   const jobs = context.storage.transactionSync(() => {
     if (before.length === 0 && RunnerSql.selectLinkTold(context.sql) !== true)
-      ToldActor.queueTold(context, now);
+      ToldActor.queueToldOnline(context, now);
     return JobsOps.push(context, now, true);
   });
   for (const job of jobs) send(server, { kind: "job", job });

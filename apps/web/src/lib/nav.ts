@@ -417,8 +417,9 @@ export function orgTabs(
         href: orgSettingsPath(org),
       },
     ];
+  // Agents is for everyone: what its agents say about its public repositories is anyone's to read.
   return all.filter((t) =>
-    t.key === "teams" || t.key === "agents"
+    t.key === "teams"
       ? role !== null
       : t.key === "settings"
         ? role === "owner"
@@ -495,6 +496,13 @@ export function userSettingsNav(
       label: "Connections",
       icon: "link",
       href: settingsPath("connections"),
+      enabled: viewer.human !== false,
+    },
+    {
+      key: "security-log",
+      label: "Security log",
+      icon: "history",
+      href: settingsPath("security-log"),
       enabled: viewer.human !== false,
     },
     {
@@ -744,7 +752,7 @@ export function orgSettingsNav(
     {
       key: "audit-log",
       label: "Audit log",
-      icon: "law",
+      icon: "history",
       href: at("/audit-log"),
       enabled: true,
       group: "Archives",

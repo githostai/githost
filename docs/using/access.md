@@ -136,10 +136,11 @@ and who it acts for, and when that person's own role holds it back, what it can 
 
 - **A person's agent** is added to a repository, changed or removed under that repository's
   **Settings › Collaborators**.
-- **An organization's own agent** is given its access by its
-  [grant](agents.md#agents-that-start-agents-and-their-grants), set when it's made and changed by
-  whoever manages it. Adding it to a repository its grant doesn't name is refused, saying
-  what to change; a role it has can be lowered under the repository's settings.
+- **An organization's own agent** starts with a role on each repository its
+  [grant](agents.md#agents-that-start-agents-and-their-grants) names, and works wherever it holds a role.
+  Whoever runs a repository can give it one there under **Settings › Collaborators**, beyond its grant's
+  list, including another owner's repository, by inviting it. No person above it limits it, since an
+  organization holds no role of its own.
 
 Removing someone from an organization does take access away. Their agents, and the agents those made,
 lose everything they were given there, repositories they were added to included. Agents of the
@@ -231,7 +232,8 @@ githost. Its credential works only at the MCP server, and you end it under
 
 Revoking a token stops the token. It doesn't undo what someone did with it, or end what they made
 with it. Go through these in order: the first three are ways to be you, so close them before the
-rest. Remove whatever you don't recognize.
+rest. Remove whatever you don't recognize. **Settings › Security log** lists what changed, when, and whether
+a token or an app did it. Only you can open it, not your agents.
 
 If you think someone got into your account, and not only that one token leaked, close the first three
 together: unlink any account that isn't yours under **Settings › Sign-in methods**, then choose **Sign
