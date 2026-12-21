@@ -6,6 +6,7 @@
 // and Repo's streams, the base role, and an invitation accepted. Nothing is written behind its back
 // except in the cross-test, which writes the rule's rows directly to reach worlds no route builds
 // in a few calls.
+import checkedMigration from "../migrations/audit-checked/0001-names.sql";
 import * as FactsSql from "../src/tenant/facts/facts-sql.ts";
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import * as ViewsOps from "../src/tenant/views/views-ops.ts";
@@ -19129,6 +19130,33 @@ describe("the record of who was given access", () => {
       },
     );
     expect(await step()).toBeNull();
+  });
+
+  it("checks its names daily whatever it heard the first from, and starts on a log that held names before", async () => {
+    await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (_: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const waiting = () =>
+          sql
+            .exec<{ scheduled: number }>(
+              "SELECT scheduled FROM actor_queue WHERE type = 'reach/audit-names'",
+            )
+            .toArray()
+            .map((r) => r.scheduled);
+        sql.exec("DELETE FROM actor_queue WHERE type = 'reach/audit-names'");
+        sql.exec("DELETE FROM audit_names WHERE kind = 'account'");
+        // The owner's own change names somebody: no copy, no member.
+        AuditSql.noteName(sql, "account", 9_000_001, "stranger", 1_000);
+        AuditSql.noteName(sql, "account", 9_000_002, "other", 2_000);
+        expect(waiting()).toEqual([1_000 + 24 * 3600_000]);
+        // A log that held names before the trigger: the migration gives it its first check now.
+        sql.exec("DROP TRIGGER audit_names_checked");
+        sql.exec("DELETE FROM actor_queue WHERE type = 'reach/audit-names'");
+        sql.exec(checkedMigration);
+        expect(waiting()).toEqual([0]);
+      },
+    );
   });
 
   it("follows the name of somebody only a copied entry names, until their account is deleted", async () => {
