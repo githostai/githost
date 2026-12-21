@@ -881,6 +881,10 @@ pub struct Runner {
     in_front: Mutex<Vec<String>>,
     /// Who is told what agents do here, besides this process's own output: each githost-runner in front.
     told: Mutex<Vec<std::sync::mpsc::Sender<String>>>,
+    /// Whether githost has taken a report from this githostd since it started.
+    heard: AtomicBool,
+    /// What to do once githost has heard this computer (`when_heard`).
+    on_heard: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Set while githost saves this codespace's disk before stopping it (`rest`).
     resting: AtomicBool,
     /// Set by a keep (`keep_codespace`): the codespace was woken only to keep its work, so it takes
@@ -2043,6 +2047,8 @@ impl Runner {
             stopped_elsewhere: AtomicBool::new(false),
             in_front: Mutex::default(),
             told: Mutex::default(),
+            heard: AtomicBool::new(false),
+            on_heard: Mutex::default(),
             resting: AtomicBool::new(false),
             keeping: AtomicBool::new(false),
             at_work: AtomicUsize::new(0),
@@ -3632,6 +3638,26 @@ impl Runner {
                 self.known.load(Ordering::SeqCst)
             })
             && self.choice.lock().unwrap().on
+    }
+
+    /// Do `f` once githost has taken a report from this githostd, and its jobs' socket is open or has had
+    /// its few seconds: what the computer's page says then is what it says here, not seconds ahead of it.
+    pub fn when_heard(&self, f: impl FnOnce() + Send + 'static) {
+        *self.on_heard.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(f));
+    }
+
+    fn say_if_heard(&self) {
+        if !self.heard.load(Ordering::SeqCst) {
+            return;
+        }
+        let f = self
+            .on_heard
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(f) = f {
+            f();
+        }
     }
 
     /// What agents do here from now on, a line each, for a githost-runner in front.
@@ -6870,6 +6896,7 @@ impl Runner {
         let stands;
         match self.api.report(&body) {
             Ok(a) => {
+                self.heard.store(true, Ordering::SeqCst);
                 *self.last_sent.lock().unwrap() = Some(said);
                 stands = a.standing_by;
                 self.heard_watched(a.watched.clone());
@@ -7709,6 +7736,9 @@ impl Runner {
         }
         let mut connects = channel.as_ref().map_or(0, |ch| ch.connects());
         while !self.stopping.load(Ordering::Relaxed) {
+            // After the few seconds the socket is given above: a githost that took the report but
+            // whose socket doesn't open still has this computer, and polls for its jobs.
+            self.say_if_heard();
             if let Some(ch) = &channel {
                 for p in
                     std::mem::take(&mut *ch.problems.lock().unwrap_or_else(PoisonError::into_inner))
