@@ -3697,6 +3697,7 @@ function checkRun(headOid: string, name: string): Ci.CheckVal {
     summaryBytes: null,
     cause: null,
     waitsFor: null,
+    ranOn: null,
     createdAt: 0,
     updatedAt: 0,
   };
@@ -3900,6 +3901,7 @@ function fakeCi(s: Sent): Answer | undefined {
         summaryBytes: null,
         cause: null,
         waitsFor: null,
+        ranOn: null,
         createdAt: 1000,
         updatedAt: 1000,
       } satisfies Ci.CheckVal,

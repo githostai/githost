@@ -7,6 +7,7 @@
 // artifacts (actions:read), and deletes them (actions:write); the bytes go through the releases
 // aspect's delete queue, and the owner's storage is settled through its settle queue.
 import { HttpError } from "@githost/lib/http-error";
+import * as CiPlansSql from "./ci-plans-sql.ts";
 import { MAX_SKIP } from "@githost/lib/page-skip";
 import * as Queue from "@githost/lib/queue";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -187,6 +188,7 @@ async function startArtifact(
 ): Promise<Ci.ArtifactStarted> {
   const { context } = access;
   const job = writableLogJob(context, jobId, false);
+  stillGoing(context, jobId);
   const repo = context.entity;
   const held = await context.ports.tenant.reserve(repo.tenantId, {
     repoId: repo.repoId,
@@ -324,6 +326,9 @@ function completeArtifact(
         message,
       });
     };
+    // Its bytes go: a job told to stop keeps no artifact.
+    if (CiPlansSql.toldToStop(context.sql, jobId))
+      return fail(409, stopped(jobId).message);
     if (done.size !== row.bytes)
       return fail(
         400,
@@ -372,6 +377,19 @@ function abortArtifact(
     openUpload(access, jobId, artifactId, uploadId);
     ArtifactsSql.setState(context.sql, artifactId, "failed", now);
   });
+}
+
+/** A job told to stop (a cancel, its computer taken off) keeps no artifact: 409. */
+const stopped = (jobId: number): HttpError =>
+  new HttpError({
+    status: 409,
+    type: "conflict",
+    message:
+      "job " + String(jobId) + " was told to stop, so it keeps no artifact",
+  });
+
+function stillGoing(context: Repo.Context, jobId: number): void {
+  if (CiPlansSql.toldToStop(context.sql, jobId)) throw stopped(jobId);
 }
 
 /** Run `runId`, if job `jobId` is of it (any attempt), else 403: a job reads only its run's artifacts. */

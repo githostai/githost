@@ -5,6 +5,7 @@
 //
 // A budget belongs to one agent and covers the agents under it, unless one is given its own share
 // (ledger.ts). It stops them once it's spent, never before.
+import type * as Audit from "@githost/lib/audit";
 import type * as Ledger from "./ledger.ts";
 
 /** Ledger lines one page lists when none is asked, and the most it lists. */
@@ -175,6 +176,8 @@ interface BudgetLandMessage {
   readonly entry: Ledger.Entry;
   /** Only where this entry stands: what this one takes back. */
   readonly undoes?: string | undefined;
+  /** The act that moved it, where one was in force: the land joins it (githost#732). */
+  readonly cause?: Audit.Cause | undefined;
   /** Its budget was taken away, by whom, and whether it was spent: it hears once this lands. */
   readonly removed?:
     | { readonly by: number; readonly wasSpent: boolean }
@@ -319,6 +322,8 @@ type BudgetGiven =
 interface BudgetLandBody {
   readonly entry: Ledger.Entry;
   readonly undoes?: string | undefined;
+  /** The act that moved it: its audit entry here joins that act, by whoever began it and through what. */
+  readonly cause?: Audit.Cause | undefined;
 }
 
 /** POST /budget/land's answer. */

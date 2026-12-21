@@ -164,15 +164,15 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                 return (
                   <li>
                     <div class="rv-row rv-allowed">
-                      <a class="rv-repo" href={repoPath(w.fullName)}>{w.fullName}</a>
-                      <span class="rv-small">offered <Time at={w.offeredAt} /></span>
+                      {w.gone ? <span class="rv-repo">{w.fullName}</span> : <a class="rv-repo" href={repoPath(w.fullName)}>{w.fullName}</a>}
+                      <span class="rv-small">{w.gone ? "deleted" : <>offered <Time at={w.offeredAt} /></>}</span>
                       {!removing && (
                         <span class="rv-off">
                           <Button size="sm" href={`${here}?confirm=workflows-${w.repoId}#take-off-repo`} aria-label={`Remove ${w.fullName}`}>Remove…</Button>
                         </span>
                       )}
                     </div>
-                    <p class="rv-small rv-words">{offerWords(w.fullName)}</p>
+                    <p class="rv-small rv-words">{w.gone ? "This repository was deleted, so none of its jobs come here. Remove it to free its place on the list." : offerWords(w.fullName)}</p>
                     {removing && (
                       <Confirm id="take-off-repo" neutral title={`Stop running ${w.fullName}'s workflows here?`} action={here} value="workflows-withdraw" confirm={`Take ${w.fullName} off`} cancel={`${here}#workflows`}>
                         <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repoId" value={String(w.repoId)} /><input type="hidden" name="repo" value={w.fullName} /></Fragment>

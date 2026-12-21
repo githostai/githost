@@ -282,7 +282,8 @@ function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
     .toSorted((a, b) => a.runner.name.localeCompare(b.runner.name))
     .flatMap(({ runner, live }) => {
       const c = records.get(runner.id);
-      return c === undefined
+      // One whose person's access to its repository has ended doesn't open, so nothing starts there.
+      return c === undefined || c.accessEndedAt !== null
         ? []
         : [
             {
@@ -1484,9 +1485,18 @@ function startLoads(context: Account.Context): {
   readonly loads: readonly Runner.Load[];
 } {
   const { sql, entity } = context;
-  const codespaces = RunnerSql.selectCodespaceLoads(sql, entity.accountId);
+  // One whose person's access to its repository has ended isn't a place: it doesn't open, and doesn't
+  // come up (program#474).
+  const records = new Map(
+    RunnerSql.selectCodespaceLoads(sql, entity.accountId).map(
+      (load) => [load, CodespaceSql.selectById(sql, load.runner.id)] as const,
+    ),
+  );
+  const codespaces = [...records]
+    .filter(([, c]) => c !== undefined && c.accessEndedAt === null)
+    .map(([load]) => load);
   const offered = codespaces.filter(
-    (load) => CodespaceSql.selectById(sql, load.runner.id)?.standingBy === true,
+    (load) => records.get(load)?.standingBy === true,
   );
   const computers = RunnerSql.selectLoads(sql, entity.accountId);
   return {

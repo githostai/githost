@@ -39,6 +39,7 @@ describe("what a person's connection can call", () => {
         "append_transcript",
         "ask_for_key",
         "begin_session",
+        "come_back",
         "compare",
         "end_session",
         "goal_done",
