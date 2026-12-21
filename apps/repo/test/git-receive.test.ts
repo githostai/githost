@@ -1988,21 +1988,23 @@ describe("RepoService POST /git/receive", () => {
   it("holds a branch's required checks on a direct push, as a merge is held, and lets a bypasser past saying so", async () => {
     const main = "refs/heads/main";
     const r = await repository("private", [[main, A]]);
-    // No pull request required: only the check `test`, admins not held to it.
-    await sql(r.repoId, (s) =>
-      Rules.put(
-        s,
-        "main",
-        {
-          ...Protection.MIGRATED,
-          reviews: null,
-          enforceAdmins: false,
-          checks: { strict: false, contexts: ["test"], runner: [] },
-        },
-        null,
-        1,
-      ),
-    );
+    // No pull request required: only the check `test`, admins not held to it, on main and release/*.
+    for (const pattern of ["main", "release/*"])
+      await sql(r.repoId, (s) =>
+        Rules.put(
+          s,
+          pattern,
+          {
+            ...Protection.MIGRATED,
+            reviews: null,
+            enforceAdmins: false,
+            blockCreations: false,
+            checks: { strict: false, contexts: ["test"], runner: [] },
+          },
+          null,
+          1,
+        ),
+      );
     const status = (oid: string, state: "success" | "failure") =>
       sql(r.repoId, (s) => {
         CiSql.insertStatus(
@@ -2038,6 +2040,17 @@ describe("RepoService POST /git/receive", () => {
           },
         ],
       },
+    });
+    // A new branch under the rule isn't held, as on GitHub: block_creations is what holds one.
+    expect(
+      await push(
+        await pushClaim(OTHER),
+        r.name,
+        [{ ref: "refs/heads/release/1.0", old: ZERO_OID, new: B }],
+        engine,
+      ),
+    ).toMatchObject({
+      report: { refs: [{ ref: "refs/heads/release/1.0", ok: true }] },
     });
     await status(B, "failure");
     expect(await to(A, B)).toMatchObject({

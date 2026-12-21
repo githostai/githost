@@ -1050,10 +1050,11 @@ function applyReceive(
         req.admin,
       );
       // A branch's required checks hold a direct push as they hold a merge, as on GitHub: the new
-      // commit has passed each, or the pusher may go past the rule and is told so. One probe per
+      // commit has passed each, or the pusher may go past the rule and is told so. A new branch
+      // isn't held (creating one is the rule's block_creations), nor is a deletion. One probe per
       // required context (CiSql.checkStates), for each of the push's capped refs.
       const checks =
-        c.new === ZERO_OID
+        c.new === ZERO_OID || c.old === ZERO_OID
           ? null
           : (mostSpecific(normalizePattern(c.ref), stored)?.rule.checks ??
             null);
