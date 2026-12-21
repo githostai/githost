@@ -1011,7 +1011,7 @@ const TENANT_FIXTURES = {
     caller: { kind: "service", iss: "repo", purpose: "admit", for: "person" },
     body: { repoId: REPOS.personRepo, bytes: 1_000_000, use: "push" },
     status: 200,
-    answer: { reservationId: "r1", warnings: [] },
+    answer: { reservationId: "r1", bytes: 1_000_000, warnings: [] },
     match: ["warnings"],
   } satisfies Fixture<Usage.ReserveBody, Usage.ReserveAnswer>,
   aPushPastTheLimitIs: {
@@ -1045,7 +1045,7 @@ const TENANT_FIXTURES = {
       creator: ACCOUNTS.person,
     },
     status: 200,
-    answer: { reservationId: "r1", warnings: [] },
+    answer: { reservationId: "r1", bytes: 0, warnings: [] },
     match: ["warnings"],
   } satisfies Fixture<Usage.ReserveBody, Usage.ReserveAnswer>,
   aStrangersCreateInTheOrgIsRefused: {

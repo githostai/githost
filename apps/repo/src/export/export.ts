@@ -1,4 +1,4 @@
-// The export aspect's types (docs/selfhost/backup.md): one repository's
+// The export aspect's types (docs/selfhost/data.md): one repository's
 // tables and objects, copied off this instance a page at a time. api's routes
 // (/api/repos/:r/export/…) call RepoService's /export with S(api, export) on the caller's seal;
 // RepoService asks this Domain for the manifest and the rows, and streams R2's objects itself.
@@ -12,37 +12,17 @@ import {
   type Accept,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { HttpError } from "@githost/lib/http-error";
 
 /** api's claim for an export, on the caller's seal. */
 const API_EXPORT: Accept = { iss: ["api"], purpose: "export" };
 
 /**
- * api's claim acting for a site administrator it has asked auth about (the operator's whole-instance
- * backup). A site administrator holds no role on a repository they aren't in; this claim lets them
- * export and restore one, and nothing else.
+ * api's claim acting for a site administrator it has asked auth about . A site administrator holds
+ * no role on a repository they aren't in; this claim lets them export one, and nothing else.
  */
 const API_ADMIN: Accept = { iss: ["api"], purpose: "admin" };
 
-/**
- * api's claim for the instance's own restore (api's admin/instance-restore.ts), acting for the site
- * administrator who started it. The only claim a restore's writes take: a person's own token, an
- * administrator's included, never restores into a repository or a Project.
- */
-const API_RESTORE: Accept = { iss: ["api"], purpose: "instance-restore" };
-
-/** What RepoService's restore routes take before the Domain decides: API_RESTORE, acting for someone. */
-function requireRestoreClaims(opened: OpenedClaims | undefined): void {
-  const c = requireService(opened, API_RESTORE);
-  if (c.acting.kind !== "for")
-    throw new HttpError({
-      status: 403,
-      type: "service-refused",
-      message: "A restore acts for the administrator who started it",
-    });
-}
-
-/** Either claim: what RepoService's export and restore routes take before the Domain decides. */
+/** Either claim: what RepoService's export routes take before the Domain decides. */
 function requireExportClaims(opened: OpenedClaims | undefined): void {
   requireService(
     opened,
@@ -53,7 +33,7 @@ function requireExportClaims(opened: OpenedClaims | undefined): void {
   );
 }
 
-/** Whether the caller is the operator's backup (API_ADMIN), which alone exports a deleted repository. */
+/** Whether the caller is a site administrator (API_ADMIN), who alone exports a deleted repository. */
 const isBackup = (opened: OpenedClaims | undefined): boolean =>
   opened?.iss === "api" &&
   opened.claims.kind === "service" &&
@@ -69,11 +49,9 @@ const PAGE_ROWS = 5000;
 const PEOPLE_PAGE = 500;
 /** Most objects one listing names (R2's list limit). */
 const OBJECTS_PAGE = 1000;
-/** A restore's staging not committed by then is dropped (export/restore-expire). */
-const KEEP_MS = 86_400_000;
 /**
  * An export's hold: one its client hasn't read for this long is dropped (export/expire), with its
- * triggers, copies and pins. Each read of its manifest, a page or its keys holds it this long again,
+ * triggers, copies and pins. Each read of its manifest, or a page holds it this long again,
  * and every object read starts with its manifest. A client that dies mid-export (a closed laptop,
  * an OOM, a stopped container) frees the repository within it, where a day's hold locked its
  * collection, and under a column-adding deploy its writes (githost.ai, 2026-12-16, githost/program).
@@ -83,10 +61,10 @@ const HOLD_MS = 30 * 60_000;
 
 /** The export's own table of who its rows name: each account id, with its login. */
 const PEOPLE = "people";
-/** SQLite's AUTOINCREMENT counters: a restore mustn't reuse an id the export used. */
+/** SQLite's AUTOINCREMENT counters: whoever loads the rows mustn't reuse an id the export used. */
 const SEQUENCES = "sqlite_sequence";
 
-/** What kind of id a column holds, for a restore's remap: another instance has its own. */
+/** What kind of id a column holds: another instance has its own. */
 type IdKind = "account" | "repo" | "network";
 
 /** An exported table: its columns, its rows at the moment, and which columns hold ids. */
@@ -96,11 +74,10 @@ interface ExportTable {
   readonly rows: number;
   readonly ids: Readonly<Record<string, IdKind>>;
   /**
-   * export-tables.ts names it neither way: its rows as they are, with no word on which hold ids. A
-   * restore has no table to put them in, so it leaves them in the copy.
+   * export-tables.ts names it neither way: its rows as they are, with no word on which hold ids.
    */
   readonly unknown?: true;
-  /** Id columns export-tables.ts names that the table lacks: if it holds those ids under another name, a restore won't map them. */
+  /** Id columns export-tables.ts names that the table lacks: it may hold those ids under another name. */
   readonly missing_ids?: readonly string[];
 }
 
@@ -115,8 +92,8 @@ interface ExportPack {
   readonly objects: number;
 }
 
-/** An open snapshot's manifest, whichever kind of object it's of: everything a restore checks before it stages a row. */
-interface ExportSnapshot {
+/** A repository's export: its open snapshot's manifest. */
+interface ExportManifest {
   readonly format: number;
   readonly id: string;
   readonly exported_at: string;
@@ -132,10 +109,6 @@ interface ExportSnapshot {
   readonly not_exported: Readonly<Record<string, string>>;
   /** The tables export-tables.ts names neither way that this export left out, each with its rows. */
   readonly unlisted: Readonly<Record<string, number>>;
-}
-
-/** A repository's export. */
-interface ExportManifest extends ExportSnapshot {
   /** The repository as exported: its id tells its own references from another repository's. */
   readonly repo: {
     readonly id: number;
@@ -144,11 +117,10 @@ interface ExportManifest extends ExportSnapshot {
     readonly default_branch: string;
   };
   /**
-   * That it was deleted and could still be undeleted, read with its rows: a restore puts it back so, with
-   * the time it had left. Null for one that was there; for a wiki too, which is as its repository is.
-   * Absent from a backup made before this, which had no deleted ones.
+   * That it was deleted and could still be undeleted, read with its rows. Null for one that was
+   * there; for a wiki too, which is as its repository is.
    */
-  readonly deleted?: ExportDeleted | null;
+  readonly deleted: ExportDeleted | null;
 }
 
 /** When a repository was deleted, by whom, and how long it could still be undeleted. */
@@ -156,24 +128,16 @@ interface ExportDeleted {
   readonly at: string;
   /** Who deleted it, by login; null for nobody (its owner's retirement) or an account gone since. */
   readonly by: string | null;
-  /**
-   * The same by the source's id, which the restore's own people map turns into the target's: absent
-   * from a backup made before it was kept, which is taken as nobody.
-   */
-  readonly by_id?: number | null | undefined;
+  /** The same by id. */
+  readonly by_id: number | null;
   readonly left_ms: number;
-}
-
-/** Whether a snapshot's manifest is a repository's. */
-function isRepositoryManifest(m: ExportSnapshot): m is ExportManifest {
-  return "repo" in m;
 }
 
 /**
  * A page of a table: `next` is the `after` of the next page, or null at the end. `people` are those
- * its rows' JSON names (restore-remap.ts's shapes) that the export's `people` doesn't list, as rows
- * of `people` ([id, login], a login of null for one the directory no longer has): a backup adds them
- * to it, so the restore resolves them by login and not to the ghost.
+ * its rows' JSON names (export-named.ts's shapes) that the export's `people` doesn't list, as rows
+ * of `people` ([id, login], a login of null for one the directory no longer has): whoever
+ * keeps the export adds them to it, so every account its rows name has its login there.
  */
 interface ExportPage {
   readonly columns: readonly string[];
@@ -198,23 +162,16 @@ function fillPath(path: string, repoId: number): string {
 /**
  * The R2 key a manifest path names for repository `repoId`, or undefined when the path isn't one
  * the export holds: a listed pack, or under one of its prefixes, with no `..` or `//`. A pack
- * resolves to where it lies now (`r2`) when `packs` are an export's, or to `repoId`'s own key.
+ * resolves to where it lies now (`r2`).
  */
 function objectKey(
-  m: {
-    readonly packs: readonly { readonly key: string; readonly r2?: string }[];
-    readonly prefixes: readonly string[];
-  },
+  m: Pick<ExportManifest, "packs" | "prefixes">,
   path: string,
   repoId: number,
-  where: "export" | "restore",
 ): string | undefined {
   if (path.includes("..") || path.includes("//")) return undefined;
   const pack = m.packs.find((p) => "packs/" + p.key === path);
-  if (pack !== undefined)
-    return where === "export" && pack.r2 !== undefined
-      ? "packs/" + pack.r2
-      : fillPath(path, repoId);
+  if (pack !== undefined) return "packs/" + pack.r2;
   if (path.startsWith("packs/")) return undefined;
   if (!m.prefixes.some((p) => path.startsWith(p) && path.length > p.length))
     return undefined;
@@ -226,7 +183,6 @@ export type {
   ExportManifest as Manifest,
   ExportPack as Pack,
   ExportPage as Page,
-  ExportSnapshot as Snapshot,
   ExportTable as Table,
   IdKind,
   ObjectsPage,
@@ -234,12 +190,9 @@ export type {
 export {
   API_ADMIN,
   API_EXPORT,
-  API_RESTORE,
   requireExportClaims,
-  requireRestoreClaims,
   EXPORT_FORMAT,
   HOLD_MS,
-  KEEP_MS,
   OBJECTS_PAGE,
   PAGE_BYTES,
   PAGE_ROWS,
@@ -248,6 +201,5 @@ export {
   SEQUENCES,
   fillPath,
   isBackup,
-  isRepositoryManifest,
   objectKey,
 };

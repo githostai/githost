@@ -97,7 +97,7 @@ that were deleted and can still be undeleted among them. `200` `[{"name", "full_
 ### `GET /api/admin/accounts/:login` (admin)
 
 One account's profile: `{"login", "id", "type", "name", "bio", "owner",
-"siteAdmin", "baseRole" (organizations), "rateLimit" (users and agents), "revoked",
+"siteAdmin", "rateLimit" (users and agents), "revoked",
 "createdAt", "identities"}`. `identities`: a user's linked sign-in identities, `[{"provider",
 "issuer", "subject", "email", "createdAt", "lastUsedAt"}]` (empty for agents and organizations).
 Never a token, session or secret.

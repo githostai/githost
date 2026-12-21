@@ -1269,7 +1269,7 @@ async function agentRoutes(
   if (method === "POST" && path === "/revoke")
     return json(JSON.stringify({ accountId: id, revokedAt: Date.now() }));
   if (method === "POST" && path === "/retire")
-    return new Response(null, { status: 202 });
+    return Response.json({ already: false }, { status: 202 });
   if (method === "POST" && path === "/restore")
     return json(
       JSON.stringify({ agent: { ...key, revoked: false }, token: token(id) }),

@@ -350,23 +350,6 @@ const SUITES: Suite[] = [
     ],
     prebuilt: true,
   },
-  // The backup test (tests/backup/run.ts): scripts/backup.ts's export and restore end to end, on a
-  // seeded instance and onto a second, empty one. Same version only: there is no data migration.
-  { name: "backup", cmd: [node, "tests/backup/run.ts"], prebuilt: true },
-  // The same end to end where nothing serves the acceptance interface (tests/backup/plain.ts), as on
-  // nearly every self-hosted instance.
-  {
-    name: "backup-plain",
-    cmd: [node, "tests/backup/plain.ts"],
-    prebuilt: true,
-  },
-  // The scheduled backup (tests/backup/scheduled.ts): backup-scheduled.ts as its Container runs it, with
-  // no credential, through BackupEgress's own code and api's instance-export reads, to a locked bucket.
-  {
-    name: "backup-scheduled",
-    cmd: [node, "tests/backup/scheduled.ts"],
-    prebuilt: true,
-  },
   // Sign-in with GitHub, Google and OIDC against a local mock IdP (tests/signin/): the flows, the
   // join policy, the claim and the refusals; real-browser flows too.
   {
@@ -540,7 +523,7 @@ if (args.includes("--plan")) {
   // full run ends with its longest suite. By main's own run of 2026-12-20: system 19 min, billing 17, api/3 13.
   const MACHINES: readonly (readonly string[])[] = [
     ["system"],
-    ["billing", "backup", "backup-plain", "backup-scheduled", "rows"],
+    ["billing", "rows"],
     ["cargo", "clippy"],
     ["api/3"],
     ["api/2"],

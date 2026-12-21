@@ -2256,7 +2256,7 @@ function coming(): void {
           {
             turn: `${name}-end`,
             state: "idle",
-            at: ago(m - 1),
+            at: new Date().toISOString(),
             usage: [],
           },
         ],

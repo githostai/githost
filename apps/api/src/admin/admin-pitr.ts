@@ -219,7 +219,7 @@ async function postPitr(call: AdminCall): Promise<Response> {
           status: 422,
           type: "pitr-refused",
           message:
-            "The repository had another owner at that moment, or wasn't there, so it's back as it was. Choose a later moment, or restore it from a backup",
+            "The repository had another owner at that moment, or wasn't there, so it's back as it was. Choose a later moment",
         });
       }
       warning = REPO_NOT_ENDED;

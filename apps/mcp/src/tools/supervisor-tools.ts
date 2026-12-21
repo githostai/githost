@@ -1991,15 +1991,16 @@ const retireAgent: Tool = {
     const report = await reportOf(ctx, a, "retired-too");
     if (!isReport(report)) return report;
     // The Account decides who may (its owner, its chain, an organization's owner, an
-    // administrator), of one retired already too: a repeat changes nothing there.
-    await ctx.call("auth", (token) =>
+    // administrator), of one retired already too: a repeat changes nothing there, and it says so.
+    // The directory hears of a retirement a moment after, so only the Account's answer is sure.
+    const answer = await ctx.call("auth", (token) =>
       AgentsClient.retireAgent(
         at(ctx, token),
         { accountId: report.id },
         { reason: null },
       ),
     );
-    if (report.retired)
+    if (answer.already)
       return toolResult(
         false,
         { agent: report.login, retired: true, already: true },

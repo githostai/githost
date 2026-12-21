@@ -10,7 +10,7 @@
 // Subrequests: the caller's (≤ 2), auth's site-admin (1), the directory (1), the Tenant (1).
 import * as TenantClient from "@githost/repo/tenant";
 import { limitOf, limitUsd, monthOf } from "../machine-time.ts";
-import { bodyOf } from "./admin-account-backup.ts";
+import { bodyOf } from "./admin-account.ts";
 import type { AdminCall } from "./admin-ops.ts";
 import { tenantOf } from "./admin-places.ts";
 
