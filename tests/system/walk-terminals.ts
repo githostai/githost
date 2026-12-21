@@ -273,16 +273,10 @@ try {
   await step("a sign-in left halfway and come back to", async () => {
     const w = open();
     const id = await w.id();
-    // Claude Code's own sign-in, in a home of its own so the agent's is left alone.
+    // Claude Code's own sign-in, in a home of its own so the agent's is left alone, and in a folder it trusts.
     w.type(
-      "mkdir -p /tmp/s && echo '{\"hasCompletedOnboarding\":true}' > /tmp/s/.claude.json && env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR=/tmp/s claude /login\r",
+      'mkdir -p /tmp/s/w && echo \'{"hasCompletedOnboarding":true,"projects":{"/tmp/s/w":{"hasTrustDialogAccepted":true}}}\' > /tmp/s/.claude.json && (cd /tmp/s/w && env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR=/tmp/s claude /login)\r',
     );
-    await sleep(6_000);
-    // A folder it hasn't seen: it asks whether to trust it first.
-    if (plain(w.seen).includes("trust")) {
-      w.type("\r");
-      await sleep(3_000);
-    }
     await w.shows("subscription");
     w.type("\r");
     await w.shows("Paste code here");
@@ -327,7 +321,10 @@ try {
     const [a, b] = [open(), open({ cols: "40", rows: "12" })];
     must((await a.id()) === (await b.id()), "one terminal");
     b.ask({ resize: [40, 12] });
-    await a.until("the size", () => JSON.stringify(a.last("size")) === "[40,12]");
+    await a.until(
+      "the size",
+      () => JSON.stringify(a.last("size")) === "[40,12]",
+    );
     b.type("echo from-$((1))-b\r");
     const ms = await a.shows("from-1-b");
     a.leave();

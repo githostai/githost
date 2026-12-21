@@ -32,6 +32,8 @@ use alacritty_terminal::vte::ansi::Rgb;
 use crate::machine_door::{Pty, frame};
 use crate::screen::{Screen, quietly};
 
+/// Tells what runs in a terminal which one it's in.
+pub const ID_ENV: &str = "GITHOST_TERMINAL";
 /// Terminals running at once on a machine: far more than anyone uses, so a loop can't fill it.
 const MAX_TERMINALS: usize = 64;
 /// Bytes a window may have been sent and not yet drawn.
@@ -230,23 +232,28 @@ impl Terminals {
             let how = ["-c", "exec \"$@\"", "terminal"].map(String::from);
             [&how[..], run].concat()
         });
+        let id = format!(
+            "{}-{}",
+            self.start,
+            self.next.fetch_add(1, Ordering::SeqCst)
+        );
+        let env = [setup.env, &[(ID_ENV.into(), id.clone())]].concat();
         let pty = Pty::spawn(
             setup.shell,
             &args,
             setup.folder,
-            setup.env,
+            &env,
             setup.cols,
             setup.rows,
         )?;
         let (reads, mut writes) = (pty.master.try_clone()?, pty.master.try_clone()?);
         let (input, typed) = std::sync::mpsc::sync_channel::<Vec<u8>>(64);
-        let n = self.next.fetch_add(1, Ordering::SeqCst);
         let mut screen = Screen::new(setup.cols, setup.rows);
         if let Some(lines) = setup.greeting.filter(|_| setup.run.is_none()) {
             screen.feed(lines.replace('\n', "\r\n").as_bytes());
         }
         let t = Arc::new(Terminal {
-            id: format!("{}-{n}", self.start),
+            id,
             by: by.to_string(),
             agent: match which {
                 Which::Agent(id) => Some(id.to_string()),

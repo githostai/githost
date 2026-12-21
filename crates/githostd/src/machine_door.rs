@@ -111,6 +111,12 @@ pub trait Machine: Send + Sync {
     fn first(&self) -> Option<String> {
         None
     }
+    /// Its person ended the terminal `id` on purpose, from a page. Told before anything in it is hung up, and
+    /// for nothing else that ends one: its shell, the machine, a right that was lost. A window that only
+    /// goes ends no terminal. What runs in one knows it as `GITHOST_TERMINAL`.
+    fn ended(&self, id: &str) {
+        let _ = id;
+    }
     /// The agent's session a person steps into: `session` as githost names it, or the newest. Err
     /// says why there's none to step into.
     fn agent(&self, session: Option<&str>) -> Result<Agent, String> {
@@ -1310,7 +1316,7 @@ fn shell(
     mut r: BufReader<TcpStream>,
     mut w: TcpStream,
 ) -> std::io::Result<()> {
-    use crate::terminals::{Setup, Which, ask};
+    use crate::terminals::{Ask, Setup, Which, ask};
     let upgrade = h
         .header("upgrade")
         .is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
@@ -1405,6 +1411,9 @@ fn shell(
         match f.opcode {
             1 => {
                 if let Some(a) = ask(&f.payload) {
+                    if a == Ask::End {
+                        door.machine.ended(&t.id);
+                    }
                     terminals.asked(&t, window, a);
                 }
             }
@@ -1462,6 +1471,9 @@ mod tests {
         }
         fn first(&self) -> Option<String> {
             Some("echo first-$((1+1))".into())
+        }
+        fn ended(&self, id: &str) {
+            std::fs::write(self.0.join(format!("ended-{id}")), "").unwrap();
         }
         fn agent(&self, session: Option<&str>) -> Result<Agent, String> {
             if session.is_some_and(|s| s != "s1") {
@@ -2042,6 +2054,10 @@ mod tests {
         no.until("refused", |w| w.closed);
         assert_eq!(no.told, [serde_json::json!({ "ended": true })]);
         assert!(no.seen.is_empty());
+        let ended = |id: &str| d.join(format!("ended-{id}")).exists();
+        let (one, two) = (a.id(), b.id());
+        a.types("echo \"in $GITHOST_TERMINAL\"\r");
+        a.shows(&format!("in {one}"));
         // One ends by its shell, with something left in the background holding its pty.
         b.types("sleep 30 & exit 3\r");
         b.until("ended", |w| w.closed);
@@ -2051,6 +2067,8 @@ mod tests {
         a.ask(r#"{"end":true}"#);
         a.until("ended", |w| w.closed);
         assert_eq!(a.last("ended"), true);
+        // Only that one was ended on purpose.
+        assert!(ended(&one) && !ended(&two));
         // Nobody may keep one past the right to open the machine.
         other
             .s
@@ -2059,6 +2077,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(500));
         let mut gone = Win::open(port, "8", &format!("terminal={theirs}"));
         gone.until("gone", |w| w.closed);
+        assert!(!ended(&theirs));
         // A call that names nobody opens nothing.
         let (status, _, _) = ask(
             port,
