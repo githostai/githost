@@ -29,6 +29,7 @@ import {
   isBackup,
   type Manifest,
   type Page,
+  type Preparing,
 } from "./export.ts";
 
 /**
@@ -79,8 +80,15 @@ const noSuchRepository = (): never => {
   throw new HttpError({ status: 404, type: "not-found", message: "Not Found" });
 };
 
-/** Snapshot the repository and describe it; replaces any snapshot open. */
-async function start(access: Repo.ContextAccess): Promise<Manifest> {
+/**
+ * Snapshot the repository and describe it; replaces any snapshot open. The start fixes the moment
+ * and takes the first step of counting its rows (ExportSql.prepareStep): a repository whose rows
+ * fit in it is answered its manifest, any other that it's preparing, and export/prepare takes a step
+ * at a time from there (githost#662).
+ */
+async function start(
+  access: Repo.ContextAccess,
+): Promise<Manifest | Preparing> {
   await admin(access);
   const { context } = access;
   // A site administrator's copy holds whatever is there (admin(): a site administrator's claim).
@@ -106,7 +114,10 @@ async function start(access: Repo.ContextAccess): Promise<Manifest> {
         type: "busy",
         message: "the repository was just deleted: try again",
       });
-    const { tables, tops, unlisted } = ExportSql.snapshot(context.sql, carry);
+    const { tables, tops, unlisted, people } = ExportSql.snapshot(
+      context.sql,
+      carry,
+    );
     const m: Manifest = {
       format: EXPORT_FORMAT,
       id: crypto.randomUUID(),
@@ -142,25 +153,80 @@ async function start(access: Repo.ContextAccess): Promise<Manifest> {
       unlisted,
     };
     const until = now + HOLD_MS;
-    ExportSql.insert(context.sql, m, tops, until);
+    const begun: ExportSql.Progress = {
+      at: 0,
+      after: "0",
+      rows: tables.map(() => 0),
+      people,
+    };
+    ExportSql.insert(context.sql, m, tops, until, begun);
     QueueSql.enqueue<ExportActor.Message>(
       context.sql,
       { type: "export/expire", id: m.id },
       { priority: Queue.PRIORITY_BACKGROUND, scheduled: until },
     );
-    return m;
+    return step(context, m, tops, begun);
   });
 }
+
+/**
+ * A step of the export `m`'s preparation from `p`, in the caller's transaction: its manifest once
+ * it's prepared, else that it's preparing, with export/prepare queued for the next step.
+ */
+function step(
+  context: Repo.Context,
+  m: Manifest,
+  tops: Readonly<Record<string, ExportSql.Top>>,
+  p: ExportSql.Progress,
+): Manifest | Preparing {
+  const next = ExportSql.prepareStep(context.sql, m, tops, p);
+  if ("manifest" in next) {
+    ExportSql.update(context.sql, m.id, next.manifest, undefined);
+    return next.manifest;
+  }
+  ExportSql.update(context.sql, m.id, m, next.progress);
+  QueueSql.enqueue<ExportActor.Message>(
+    context.sql,
+    { type: "export/prepare", id: m.id },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+  return { id: m.id, preparing: true };
+}
+
+/**
+ * export/prepare: the next step of the export `id`'s preparation, if it's open and still
+ * preparing. One that ended, or was replaced, meanwhile is left: its own export/expire, or the
+ * drop that ended it, took its triggers.
+ */
+function prepare(context: Repo.Context, id: string): void {
+  context.storage.transactionSync(() => {
+    const open = ExportSql.select(context.sql, id);
+    if (open?.progress === undefined) return;
+    step(context, open.manifest, open.tops, open.progress);
+  });
+}
+
+/** Not until it's prepared: its pages and objects wait for its manifest. */
+const stillPreparing = (): never => {
+  throw new HttpError({
+    status: 409,
+    type: "conflict",
+    message:
+      "the export is still being prepared: read its manifest until it's ready",
+  });
+};
 
 /** The open snapshot's manifest, if `id` names it. */
 async function manifest(
   access: Repo.ContextAccess,
   id: string,
-): Promise<Manifest> {
+): Promise<Manifest | Preparing> {
   await admin(access);
   const open = ExportSql.select(access.context.sql, id) ?? noSuchExport();
   hold(access.context, id);
-  return open.manifest;
+  return open.progress === undefined
+    ? open.manifest
+    : { id: open.manifest.id, preparing: true };
 }
 
 /** A read of the open export `id`: its client is there, so it's held HOLD_MS again. */
@@ -173,12 +239,13 @@ async function page(
   access: Repo.ContextAccess,
   id: string,
   table: string,
-  after: number,
+  after: string,
 ): Promise<Page> {
   await admin(access);
   const { context } = access;
   const open = ExportSql.select(context.sql, id) ?? noSuchExport();
   hold(context, id);
+  if (open.progress !== undefined) return stillPreparing();
   const t = open.manifest.tables.find((x) => x.name === table);
   if (t === undefined)
     throw new HttpError({
@@ -187,8 +254,21 @@ async function page(
       message: "no such table in this export",
     });
   // An upgrade in the middle kept the snapshot only if it left it whole (ExportOps.migrate).
+  const top = open.tops[table];
+  const from = ExportSql.parseAfter(top, after);
+  if (from === undefined)
+    throw new HttpError({
+      status: 400,
+      type: "validation",
+      message:
+        "after must be a page's next: a row number, or a table without rowids' key",
+    });
   if (table === PEOPLE) {
-    const ids = ExportSql.selectPeople(context.sql, after, PEOPLE_PAGE);
+    const ids = ExportSql.selectPeople(
+      context.sql,
+      typeof from === "number" ? from : 0,
+      PEOPLE_PAGE,
+    );
     const logins =
       ids.length === 0
         ? new Map<number, string>()
@@ -197,13 +277,12 @@ async function page(
       columns: t.columns,
       // An id the directory no longer has is a login of null.
       rows: ids.map((n) => [n, logins.get(n) ?? null]),
-      next: ids.length === PEOPLE_PAGE ? (ids.at(-1) ?? null) : null,
+      next: ids.length === PEOPLE_PAGE ? String(ids.at(-1) ?? 0) : null,
       people: [],
     };
   }
-  const top = open.tops[table];
   if (top === undefined) return noSuchExport();
-  const { named, ...rows } = ExportSql.selectPage(context.sql, t, top, after);
+  const { named, ...rows } = ExportSql.selectPage(context.sql, t, top, from);
   const logins =
     named.length === 0
       ? new Map<number, string>()
@@ -257,4 +336,4 @@ function migrate(
   });
 }
 
-export { admin, drop, expire, hold, manifest, migrate, page, start };
+export { admin, drop, expire, hold, manifest, migrate, page, prepare, start };

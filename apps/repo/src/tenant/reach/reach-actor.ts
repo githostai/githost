@@ -116,11 +116,10 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     kind: "must-not-be-lost",
     why: "Queued with the withdrawal mark, one page of its subtree a message: until the cascade clears the mark, the rows below it stay, refused by the mark but listed at their agents' homes. A step that throws leaves its cursor where it was, and the drain tries it again. Before the first page, it asks the directory for the paths of rows that lack one, at most PATHS_PAGE reads a message.",
     cost: AccessSetOps.PATHS_PAGE,
-    // CASCADE_PAGE (50) rows a page. A row on one repository is about 19 written (removals-paged.test.ts,
-    // 2026-12-21): its delete with its audit entry and logins count (9), the shut_out that keeps its agent
-    // out with its own audit entry (about 8), and its agent's line (githost#686, 1). Measured 956 for a full
-    // page (access-rows.test.ts). MECHANISMS.md §2 designs ≤ 4 an agent: one audit entry and one told
-    // message a page bring it there, and this comes back down with them. A page of a leaving person's
+    // CASCADE_PAGE (50) rows a page, audited as one entry (githost#686): a row on one repository is about 7
+    // written (removals-paged.test.ts, 2026-12-21), its delete with its logins count, the shut_out that keeps
+    // its agent out, and its agent's line; 364 for a full page, 956 when each row had its own audit entry.
+    // MECHANISMS.md §2 designs ≤ 4 an agent. A person's own rows, as they leave, are still audited one by one. A page of a leaving person's
     // places on teams is a step of its own: measured 469 read and 406 written for a full one.
     rows: { read: 1200, written: 1000 },
   },
@@ -179,8 +178,9 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     kind: "must-not-be-lost",
     why: "Queued as an agent's retirement arrives, one page of its rows a message: they give it nothing, since it stays retired, but a repository would go on listing it as a collaborator. The rows and the next page are one transaction, so a step that throws runs again.",
     cost: 0,
-    // CASCADE_PAGE (50) rows a page, each with its indexes and audit entry.
-    rows: { read: 600, written: 450 },
+    // CASCADE_PAGE (50) rows a page, each with its indexes and audit entry, whose trigger first looks whether
+    // a withdrawal's page stands it aside (access-set 0004): measured 628 read for a full page (access-rows).
+    rows: { read: 680, written: 450 },
   },
   "reach/owners": {
     kind: "must-not-be-lost",
