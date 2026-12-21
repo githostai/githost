@@ -11,7 +11,14 @@
 //
 // Cloudflare doesn't say which queue a message came from, so its shape tells. A consumer added to
 // any Worker whose queue ends here adds its shape to `describe`.
+//
+// One kind is also told: a wake lost on its way to auth goes back to its agent's Inbox, which asks
+// again later (githost#668). Otherwise a message waiting for an agent waits until something new
+// comes, though saying it once should be enough. One call a lost wake, at most a batch's.
 import type { Message, MessageBatch } from "@cloudflare/workers-types";
+import type { Env } from "../cloudflare.ts";
+import * as InboxClient from "../inbox/inbox-client.ts";
+import { mintRepoSeal } from "../repo/mint.ts";
 
 const STORAGE_KEY = /^r[0-9]+$/;
 /** An id or name of ours, or a GitHub event's: nothing that could carry a sentence, a path or a URL. */
@@ -78,9 +85,61 @@ function log(message: Message<unknown>): void {
   );
 }
 
-/** One batch: each message logged, and all acked as it returns. */
-function processBatch(batch: MessageBatch<unknown>): void {
-  for (const message of batch.messages) log(message);
+/** The agent a lost wake was for; undefined for any other message. */
+function lostWakeOf(body: unknown): number | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  if (Reflect.get(body, "kind") !== "wake") return undefined;
+  const agentId: unknown = Reflect.get(body, "agentId");
+  return typeof agentId === "number" && Number.isSafeInteger(agentId)
+    ? agentId
+    : undefined;
 }
 
-export { describe, processBatch };
+/** Tells each agent's Inbox that a wake for it was lost; a failure is the port's to log. */
+type LostWakes = (agentIds: readonly number[]) => Promise<void>;
+
+/** The real port: one seal, then one call to each agent's Inbox, a failure logged and let go. */
+function lostWakesPort(env: Env): LostWakes {
+  return async (agentIds) => {
+    const token = await mintRepoSeal(env.SERVICE_KEYS, {
+      sub: { kind: "service", purpose: "wake-lost", anonymous: true },
+      rid: crypto.randomUUID(),
+    });
+    await Promise.all(
+      agentIds.map(async (accountId) => {
+        try {
+          await InboxClient.wakeLost(
+            { InboxDomain: env.InboxDomain, token },
+            { accountId },
+          );
+        } catch (error) {
+          console.error(
+            `githost-dead: agent ${String(accountId)}'s Inbox didn't hear its wake was lost`,
+            error,
+          );
+        }
+      }),
+    );
+  };
+}
+
+/**
+ * One batch: each message logged, each agent with a lost wake told once, and all acked as it returns.
+ * A telling that fails is let go: the wake was lost already, and the next thing that comes for the
+ * agent wakes it.
+ */
+async function processBatch(
+  batch: MessageBatch<unknown>,
+  lost: LostWakes,
+): Promise<void> {
+  const agents = new Set<number>();
+  for (const message of batch.messages) {
+    log(message);
+    const agentId = lostWakeOf(message.body);
+    if (agentId !== undefined) agents.add(agentId);
+  }
+  if (agents.size > 0) await lost([...agents]);
+}
+
+export type { LostWakes };
+export { describe, lostWakeOf, lostWakesPort, processBatch };

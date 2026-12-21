@@ -366,6 +366,17 @@ const INBOX_ROUTES: readonly Route[] = [
   {
     aspect: "wake",
     method: "POST",
+    path: "/lost",
+    accepts: [service(["repo"], "wake-lost")],
+    subrequests: 0,
+    summary:
+      "A wake for the agent was lost in the queue (from githost-dead): asked again on a slow backoff while anything waits (githost#668).",
+    // The wake's row read and marked, and the judge armed.
+    rows: { read: 6, written: 4 },
+  },
+  {
+    aspect: "wake",
+    method: "POST",
     path: "/let-in",
     accepts: [service(["auth"], "let-in")],
     subrequests: READABLE_CALLS,

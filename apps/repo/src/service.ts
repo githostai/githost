@@ -238,7 +238,7 @@ class RepoService extends WorkerEntrypoint<Env> {
       case "githost-hook-deliveries":
         return await HookDeliveries.processBatch(this.env, batch);
       case "githost-dead":
-        return Dead.processBatch(batch);
+        return await Dead.processBatch(batch, Dead.lostWakesPort(this.env));
       default:
         // Retried, so nothing is lost, and dead-lettered past the limit; returning would ack it.
         console.error("repo: no consumer for queue " + batch.queue);

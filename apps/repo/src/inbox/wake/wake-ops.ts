@@ -82,6 +82,33 @@ const WAKE_AFTER_MS = 60_000;
  * wait may come less often. A session known asleep (auth's /asleep) doesn't wait for it.
  */
 const LISTEN_GAP_MS = 60_000;
+/**
+ * A wake the queue lost is asked again this long after githost-dead said so, doubling with each, at
+ * most LOST_TRIES times until the agent listens (githost#668): over about a day and a half, so a queue
+ * that's down for hours still delivers in the end, and an agent that can't start isn't asked forever.
+ * One auth took and couldn't start isn't lost, and isn't asked again.
+ */
+const LOST_AFTER_MS = 60 * 60_000;
+const LOST_TRIES = 5;
+
+/** When a lost wake is asked again; Infinity when none waits, or its tries are spent. */
+function lostAgainAt(row: WakeSql.WakeRow): number {
+  if (row.lostAt === null || row.lostTries >= LOST_TRIES) return Infinity;
+  return row.lostAt + LOST_AFTER_MS * 2 ** row.lostTries;
+}
+
+/**
+ * githost-dead said a wake for this agent was lost (githost#668): asked again on the slow backoff,
+ * if anything still waits then. In a transaction.
+ */
+function lost(context: Ctx.Context, at: number): void {
+  if (!WakeSql.setLost(context.sql, at)) return;
+  const row = WakeSql.select(context.sql);
+  if (row === undefined) return;
+  const again = lostAgainAt(row);
+  if (again !== Infinity) armJudge(context, again);
+}
+
 /** Nothing listening for this long: the agent's session is gone, or its machine is. */
 const GONE_AFTER_MS = 5 * 60_000;
 /**
@@ -412,6 +439,8 @@ function checkWake(
   const until = judgedAt(context, row, at);
   if (until > at) return { kind: "none", next: until };
   const said = saidOf(row.said);
+  // Past its own tries, a lost wake asked again (not one for something new): counted as that.
+  let lost = false;
   if (row.sentAt !== null) {
     const known = new Set(said);
     // A later event is new; a line acked since (the newest going back) isn't.
@@ -421,19 +450,24 @@ function checkWake(
     const again =
       row.tries < WAKE_TRIES
         ? row.sentAt + REWAKE_MS * 2 ** Math.max(row.tries - 1, 0)
-        : Infinity;
+        : lostAgainAt(row);
     const soonest = fresh ? row.sentAt + WAKE_AFTER_MS : Infinity;
     const due = Math.min(again, soonest);
     if (due === Infinity) return { kind: "none", next: undefined };
     if (at < due) return { kind: "none", next: due };
+    lost = row.tries >= WAKE_TRIES && due < soonest;
   }
   const tries = row.tries + 1;
   // Only the newest line's time is kept: one key, however many lines have come.
   const kept = said.filter((k) => !k.startsWith(NEWEST));
   const newest = Math.max(w.newest, newestSaid(said));
-  WakeSql.sayWake(sql, at, tries, [
-    ...new Set([...kept, ...keysOf({ ...w, newest })]),
-  ]);
+  WakeSql.sayWake(
+    sql,
+    at,
+    tries,
+    [...new Set([...kept, ...keysOf({ ...w, newest })])],
+    lost,
+  );
   return {
     kind: "wake",
     message: {
@@ -665,6 +699,8 @@ function heardAgain(context: Ctx.Context, at: number): void {
 }
 
 export {
+  LOST_AFTER_MS,
+  lost,
   ended,
   hasEnded,
   windowOf,
