@@ -524,7 +524,7 @@ const tabs = [
 const revoked = a?.revoked === true;
 // Revoked or retired, nothing it holds works: no credentials to manage, nothing to revoke.
 const gone = revoked || retired !== null;
-const labels = everywhere ? [{ text: "administrator" }] : [];
+const labels = everywhere ? [{ text: "Administrator" }] : [];
 const ROLE: Record<string, string> = { read: "Reads", triage: "Triages", write: "Writes", maintain: "Maintains", admin: "Administers" };
 const creds = `${tabPath()}#credentials`;
 // An agent goes by its short name where its owner is said beside it ("Revoke builder-1…").
@@ -588,6 +588,12 @@ const on = a === null || a.stream === null ? null : (() => {
   const shown = new Set([...notes.map((n) => n.id), ...(notes.length > 0 && before !== null ? [before.id] : [])]);
   return { latest: stream.latest, notes, before: notes.length > 0 ? before : null, rest: { ...stream, unheard: 0, entries: stream.entries.filter((e) => !shown.has(e.id)) } };
 })();
+// Its last words to the reader, where they've said nothing back since: the header leads with them.
+const wrote = (() => {
+  const back = Math.max(0, ...(a?.saidTo ?? []).map((x) => x.at));
+  const last = a?.stream?.entries.find((e) => (e.kind === "said" && e.to === me.name) || (e.kind === "note" && e.from === me.name));
+  return last?.kind === "said" && last.at > back ? { id: last.id, at: last.at, text: last.text } : null;
+})();
 // Its state, said once in the header; the "On" card says why it isn't working (lib/account/agent-state.ts).
 const st: AgentState = head?.state ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
 // Waiting for a place among its owner's agents running at once: how many run, for whoever may know (1, only then; a
@@ -641,13 +647,13 @@ const haltRunner = live === undefined ? null : (() => {
 <ProfileLayout login={login} kind={imported ? "unknown" : a !== null ? "Bot" : "User"} name={a?.name ?? person?.name ?? null} owner={owner !== null && owner !== "acceptance" ? owner : null} person={agentPerson} title={tab === "overview" ? name : `${name} · ${tab}`} labels={labels} tabs={tabs} solo={a !== null && !imported} keepsUp={sess !== null}>
   {sess !== null && !imported && head !== null && <KeepsUp slot="header" agent={login} at={now} until={head.until} />}
   <Fragment slot="facts">
-    {since !== undefined && <><dt>Since</dt><dd><Time at={since} format="long" /></dd></>}
+    {since !== undefined && <><dt>{a !== null ? "Created" : "Joined"}</dt><dd><Time at={since} format="long" /></dd></>}
     {(everywhere || (repoTally !== null && repoTally.n > 0)) && <><dt>Repositories</dt><dd>{everywhere ? "all" : repoCount}</dd></>}
     {a?.creator && a.creator !== agentPerson && <><dt>Made by</dt><dd><a href={profilePath(a.creator)}>{a.creator}</a></dd></>}
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions"}>
+    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions"}>
       {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its machine</Button>}
     </AgentHeader>
   )}

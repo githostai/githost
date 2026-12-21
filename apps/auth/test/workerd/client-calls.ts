@@ -957,6 +957,10 @@ const CALLS = {
     f: Fixture<Inbound.RunnerLinkMessage, unknown>,
     sent: Sent[],
   ) => RunnerClient.linkRunner(account(f, sent), refOf(f), f.body),
+  "POST /runner/said": (
+    f: Fixture<Inbound.RunnerSaidMessage, unknown>,
+    sent: Sent[],
+  ) => RunnerClient.runnerSaid(account(f, sent), refOf(f), f.body),
   "POST /session/removed": (
     f: Fixture<Inbound.RunnerRemovedMessage, unknown>,
     sent: Sent[],

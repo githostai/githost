@@ -932,6 +932,10 @@ main:focus {
   gap: var(--space-inline) var(--space-parts);
   margin-bottom: var(--gap-rows);
 }
+/* A section's heading right under it stands as far off as the later ones do from what's above them. */
+.page-header:has(+ .set-sec, + * > .set-sec:first-child) {
+  margin-bottom: var(--gap-section);
+}
 .page-header.word-actions {
   align-items: baseline;
 }

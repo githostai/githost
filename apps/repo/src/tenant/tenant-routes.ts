@@ -142,7 +142,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "directory",
     method: "POST",
     path: "/directory/repos/by-name",
-    whileStopped: true,
     accepts: [principal, service(["repo"], "resolve")],
     subrequests: 1,
     summary: "≤100 names to repositories, ranked for the principal.",
@@ -153,7 +152,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "directory",
     method: "GET",
     path: "/directory/repos/shown",
-    whileStopped: true,
     accepts: [service(["repo"], "shown")],
     subrequests: 0,
     summary:
@@ -164,7 +162,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "directory",
     method: "GET",
     path: "/directory/repos/:repoId/agents",
-    whileStopped: true,
     accepts: [service(["repo"], "shown")],
     subrequests: 0,
     summary:
@@ -288,15 +285,17 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{role, epoch} for ?repoId=&accountId=&chain= (≤8 ids): the lowest role over the principal and each link, with an agent's grant and its version (one read at its home Tenant, &homeId=, when that isn't this one). 400 chain-too-long; 403 no-grant for an agent whose home holds none.",
+    // The role reads the same however many teams the person is on (removals-paged.test.ts). Listing
+    // their teams, for branch protection and code owners, reads a row each, two while a deleted team's
+    // rows are going, to teamsOf's 100: 16 read on one team, 55 on 40.
     // An agent's first request here fills its rows' path where they were given before it was known:
     // once for a row, its index with it.
-    rows: { read: 50, written: 2 },
+    rows: { read: 230, written: 2 },
   },
   {
     aspect: "reach",
     method: "GET",
     path: "/reach/mentioned",
-    whileStopped: true,
     accepts: [service(["api", "web"], "reach")],
     subrequests: 0,
     summary:
@@ -421,7 +420,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "POST",
     path: "/reach/members/which",
-    whileStopped: true,
     accepts: [
       service(["auth"], "members"),
       service(["repo"], "members"),
@@ -590,7 +588,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "POST",
     path: "/reach/roles",
-    whileStopped: true,
     accepts: [
       service(["repo"], "authorize"),
       // api's collaborator reads, bounded by their viewer (reach-ops.ts rolesSeen): their own role on
@@ -606,7 +603,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "POST",
     path: "/reach/teams/which",
-    whileStopped: true,
     accepts: [
       service(["repo", "auth"], "teams"),
       // api's org routes, which name a team by slug: anyone inside, or a site administrator through
@@ -674,7 +670,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "{role?: member|maintainer}: add a team member, who must be an org member (not-a-member), or set their role (none: member, or the role they have); answers {role}. An org owner, the team's maintainer, or a site administrator through api.",
-    rows: { read: 30, written: 17 },
+    // What the team is granted, they hold in the act, to RANKS_AT_ONCE (50), 3 rows written each: measured
+    // 34 read and 30 written on a team granted 5 repositories, 78 and 165 on one granted 120
+    // (reach-rows.test.ts).
+    rows: { read: 85, written: 180 },
   },
   {
     aspect: "reach",
@@ -716,9 +715,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "Grant a team a role on a repository: an org owner, or a site administrator through api (a restore's team grants).",
-    // Measured 23 read and 12 written at 5 and 120 of everything: the repository, the team, the grant
-    // and its audit row, and the epoch.
-    rows: { read: 30, written: 15 },
+    // Its people whose best role this now is hold it in the act, to RANKS_AT_ONCE (50), 3 rows written
+    // each: measured 32 read and 30 written with 5 people and 76 and 165 with 120 (reach-rows.test.ts).
+    rows: { read: 85, written: 180 },
   },
   {
     aspect: "reach",
@@ -727,7 +726,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1 + TOLD_AT_ONCE,
     summary: "Withdraw a team's grant. Bumps the epoch.",
-    // Measured 21 read and 10 written at 5 and 120 of everything.
+    // Measured 23 read and 12 written at 5 and 120 of everything.
     rows: { read: 30, written: 15 },
   },
   {
@@ -749,7 +748,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "{role}: as PUT /reach/teams/:teamId/grants/:repoId, the team by its slug (an org owner).",
-    rows: { read: 30, written: 18 },
+    // Its people whose best role this now is hold it in the act, to RANKS_AT_ONCE (50), 3 rows written
+    // each: measured 33 read and 28 written with 5 people and 77 and 163 with 120 (reach-rows.test.ts).
+    rows: { read: 85, written: 180 },
   },
   {
     aspect: "reach",
@@ -759,7 +760,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "As DELETE /reach/teams/:teamId/grants/:repoId, the team by its slug (an org owner). 404 no such team.",
-    // Measured 22 read and 10 written at 5 and 120 of everything.
+    // Measured 23 read and 11 written at 5 and 120 of everything.
     rows: { read: 30, written: 15 },
   },
   {
@@ -1006,7 +1007,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "GET",
     path: "/reach/approvers",
-    whileStopped: true,
     accepts: [service(["repo"], "authorize")],
     subrequests: 0,
     summary:

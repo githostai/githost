@@ -1,0 +1,200 @@
+// What a connected chat proposes (program-tools.ts): what's stored is what the chat says, whole, with the page's
+// own defaults, and nothing is said to be started until it is.
+import type * as Proposal from "@githost/auth/proposal";
+import { AMOUNT, nameFrom } from "@githost/auth/proposal-defaults";
+import { describe, expect, it } from "vitest";
+import { fakeWorld, type Answer, type Sent } from "./fakes.ts";
+import { PROPOSAL } from "./proposal.ts";
+import { at, callTool, rpc } from "./rpc.ts";
+
+const WORDS = "I want a site where people can look up old street names.";
+
+/** An Account keeping one proposal: `as` to begin with; a write answers what it was asked. */
+function account(as: Proposal.View = PROPOSAL): (s: Sent) => Answer {
+  return (s) => {
+    if (s.method === "GET") return { status: 200, body: as };
+    const ask: unknown = s.method === "PUT" ? at(s.body, "ask") : s.body;
+    if (typeof ask !== "object") return { status: 422, body: {} };
+    return { status: 200, body: { ...as, ...ask } };
+  };
+}
+
+async function propose(
+  args: Readonly<Record<string, unknown>>,
+  as?: Proposal.View,
+) {
+  const w = fakeWorld({ account: account(as) });
+  const r = await callTool(
+    w,
+    w.accounts.connector.token,
+    "propose_program",
+    args,
+  );
+  return {
+    refused: at(r.body, "result", "isError") === true,
+    text: String(at(r.body, "result", "content", 0, "text")),
+    data: at(r.body, "result", "structuredContent"),
+    writes: w
+      .repoCalls()
+      .filter((c) => c.to === "account" && c.method !== "GET"),
+  };
+}
+
+describe("propose_program", () => {
+  it("fills in what nobody said as the page does, stores it whole, and says it and its link", async () => {
+    const r = await propose({ words: WORDS });
+    expect(r.writes.map((c) => [c.method, c.path, c.body])).toEqual([
+      [
+        "POST",
+        "/proposals",
+        {
+          words: WORDS,
+          understood: null,
+          repository: {
+            owner: "mona",
+            name: nameFrom(WORDS),
+            visibility: "private",
+          },
+          lead: "lead",
+          budget: Number(AMOUNT) * 1_000_000,
+        },
+      ],
+    ]);
+    // A client that draws nothing has it all in words.
+    expect(r.text).toContain("Nothing is made yet");
+    expect(r.text).toContain("mona/" + nameFrom(WORDS));
+    expect(r.text).toContain("mona/lead");
+    expect(r.text).toContain("The most it can spend: $" + AMOUNT);
+    expect(r.text).toContain("/new/program?proposal=" + PROPOSAL.id);
+    expect(at(r.data, "state")).toBe("open");
+  });
+
+  it("changes only what it's given, over the version it read", async () => {
+    const r = await propose({ proposal: PROPOSAL.id, budget_usd: 12.5 });
+    expect(r.writes.map((c) => [c.method, c.path, c.body])).toEqual([
+      [
+        "PUT",
+        "/proposals/" + PROPOSAL.id,
+        {
+          ask: {
+            words: PROPOSAL.words,
+            understood: null,
+            repository: PROPOSAL.repository,
+            lead: "lead",
+            budget: 12_500_000,
+          },
+          version: 3,
+        },
+      ],
+    ]);
+    expect(r.text).toContain("$12.50");
+  });
+
+  it("says how one stands, and changes nothing once it's pressed", async () => {
+    const plan: Proposal.Plan = {
+      words: PROPOSAL.words,
+      understood: null,
+      repository: {
+        ownerId: 101,
+        owner: "mona",
+        name: "birds",
+        visibility: "public",
+        repoId: null,
+      },
+      files: [],
+      lead: "wren",
+      budget: 30_000_000,
+      place: { place: "githost", runner: null },
+    };
+    const started: Proposal.View = {
+      ...PROPOSAL,
+      plan,
+      state: "started",
+      made: { issue: 1 },
+    };
+    // What they pressed, where they changed it on the page.
+    const is = await propose({ proposal: PROPOSAL.id }, started);
+    expect(is.data).toMatchObject({
+      state: "started",
+      repository: "mona/birds",
+      lead: "mona/wren",
+      budget_usd: 30,
+    });
+    expect(String(at(is.data, "issue"))).toMatch(/\/mona\/birds\/issues\/1$/);
+    expect(String(at(is.data, "page"))).toMatch(
+      new RegExp("/new/program/" + PROPOSAL.id + "$"),
+    );
+    const late = await propose(
+      { proposal: PROPOSAL.id, budget_usd: 90 },
+      started,
+    );
+    expect(late.text).toMatch(/^Nothing was changed\. Started\./);
+    const halfway = await propose(
+      { proposal: PROPOSAL.id },
+      { ...started, state: "starting" },
+    );
+    expect(halfway.text).toContain("hasn't finished");
+    const over = await propose(
+      { proposal: PROPOSAL.id },
+      { ...PROPOSAL, state: "expired" },
+    );
+    expect(over.text).toContain("run out");
+    for (const r of [is, late, halfway, over]) expect(r.writes).toEqual([]);
+  });
+
+  it("writes nothing it can't stand behind, and says what would do", async () => {
+    for (const [args, why] of [
+      [{}, /^words/],
+      [
+        { words: "\u79c1\u306e\u5ead\u306e\u8a18\u9332" },
+        /^name: nothing in their words/,
+      ],
+      [
+        { words: WORDS, name: "kiosk" },
+        /mona\/kiosk already[\s\S]*repo=mona%2Fkiosk/,
+      ],
+      [
+        { words: WORDS, lead: "scout" },
+        /^lead: there's an agent named mona\/scout/,
+      ],
+      [{ words: WORDS, budget_usd: 0.001 }, /^budget_usd/],
+      [{ words: WORDS, visibility: "secret" }, /visibility/],
+      [{ proposal: "nope" }, /^proposal/],
+    ] as const) {
+      const r = await propose(args);
+      expect([r.refused, r.writes], JSON.stringify(args)).toEqual([true, []]);
+      expect(r.text).toMatch(why);
+    }
+  });
+
+  it("names its view only to a client that draws views", async () => {
+    const w = fakeWorld();
+    const { token } = w.accounts.connector;
+    const listed = async (extensions: object) => {
+      const r = await rpc(w, {
+        token,
+        method: "tools/list",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/clientCapabilities": { extensions },
+          },
+        },
+      });
+      const tools = at(r.body, "result", "tools");
+      return (Array.isArray(tools) ? tools : []).find(
+        (t: unknown) => at(t, "name") === "propose_program",
+      ) as unknown;
+    };
+    expect(
+      at(
+        await listed({ "io.modelcontextprotocol/ui": {} }),
+        "_meta",
+        "ui",
+        "resourceUri",
+      ),
+    ).toBe("ui://githost/program");
+    const plain = await listed({});
+    expect(at(plain, "name")).toBe("propose_program");
+    expect(at(plain, "_meta")).toBeUndefined();
+  });
+});
