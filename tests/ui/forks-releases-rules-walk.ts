@@ -383,6 +383,28 @@ try {
           written.includes("/mara/harbor/compare/v1.0.0...v1.1.0"),
         written,
       );
+      await p.fill("#rel-tag", "v1.1.1");
+      await p.getByRole("button", { name: "Generate release notes" }).click();
+      await p.waitForFunction(() =>
+        document
+          .querySelector<HTMLTextAreaElement>("#rel-body")
+          ?.value.includes("v1.1.1"),
+      );
+      const again = await p.inputValue("#rel-body");
+      check(
+        "asked again for another tag, the new notes take the old ones' place",
+        again.split("Full Changelog").length === 2 &&
+          !again.includes("...v1.1.0") &&
+          (await p.inputValue("#rel-name")) === "Harbor 1.1",
+        again,
+      );
+      check(
+        "it says when nothing merged",
+        (await p.locator("[data-rel-wrote]").innerText()).startsWith(
+          "No pull requests merged since v1.0.0",
+        ),
+      );
+      await p.fill("#rel-tag", "v1.1.0");
       await submit(p, p.getByRole("button", { name: "Save draft" }));
       check("saving a draft says Done", p.url().includes("done="), p.url());
     },
@@ -398,6 +420,17 @@ try {
       !tags.some((t) => t.name === "v1.1.0"),
     tags.map((t) => t.name),
   );
+  await look("release-notes-written", "/mara/harbor/releases/new", {
+    act: async (p) => {
+      await p.fill("#rel-tag", "v1.2.0");
+      await p.getByRole("button", { name: "Generate release notes" }).click();
+      await p.waitForFunction(() =>
+        document
+          .querySelector<HTMLTextAreaElement>("#rel-body")
+          ?.value.includes("Full Changelog"),
+      );
+    },
+  });
   await look("release-published", "/mara/harbor/releases/tag/v1.0.0");
   await look("release-list", "/mara/harbor/releases", {
     act: async (p) => {

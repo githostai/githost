@@ -196,6 +196,10 @@ export function releaseForm(form: HTMLFormElement): void {
     const title = one<HTMLInputElement>("#rel-name");
     title.value =
       doc.querySelector<HTMLInputElement>("#rel-name")?.value ?? title.value;
+    // In the element that's there, so it's read out.
+    const wrote = one("[data-rel-wrote]");
+    wrote.textContent =
+      doc.querySelector("[data-rel-wrote]")?.textContent ?? wrote.textContent;
   };
 
   const save = async (by: HTMLButtonElement): Promise<void> => {

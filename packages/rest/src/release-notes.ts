@@ -36,6 +36,14 @@ export interface Notes {
   readonly body: string;
 }
 
+/** Notes, with what they were written from. */
+export interface Written extends Notes {
+  /** How many pull requests they list. */
+  readonly pulls: number;
+  /** The previous release's tag; null for the first. */
+  readonly since: string | null;
+}
+
 /** The commits the release has and the previous one lacks, newest first; `more` when there are others. */
 async function commitsOf(
   deps: Deps,
@@ -69,7 +77,7 @@ export async function notesFor(
   deps: Deps,
   d: Named,
   ask: Releases.NotesAsk,
-): Promise<Notes> {
+): Promise<Written> {
   const span = await releaseNotesSpan(deps.collab, d.id, ask);
   const commits = await commitsOf(deps, d, span);
   const { items, more } = await releaseNotesPulls(
@@ -93,6 +101,8 @@ export async function notesFor(
       ? `${at}/commits/${tag}`
       : `${at}/compare/${encodeURIComponent(span.previous.tag).replaceAll("%2F", "/")}...${tag}`;
   return {
+    pulls: items.length,
+    since: span.previous?.tag ?? null,
     name: ask.tag,
     body: [
       ...(list.length === 0 ? [] : [["## What's Changed", ...list].join("\n")]),
@@ -124,9 +134,10 @@ export async function generateNotes(
     throw invalid("configuration_file_path isn't supported");
   const d = await repoByName(deps.directory, owner, name);
   if (d === undefined) throw notFound();
-  return await notesFor(deps, d, {
+  const written = await notesFor(deps, d, {
     tag,
     target: text(b, "target_commitish"),
     previousTag: text(b, "previous_tag_name"),
   });
+  return { name: written.name, body: written.body };
 }

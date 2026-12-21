@@ -126,6 +126,12 @@ export async function filesNow(
   }
 }
 
+/** The notes the form last wrote, which it carries; undefined when it wrote none. */
+function postedNotes(form: FormData): WrittenNotes | undefined {
+  const body = text(form, "written").replace(/\r\n?/g, "\n");
+  return body === "" ? undefined : { body, name: text(form, "written_name") };
+}
+
 /** The files ticked to go when the form is saved. */
 const removed = (form: FormData): number[] =>
   form.getAll("remove").map(Number).filter(Number.isSafeInteger);
@@ -258,6 +264,12 @@ export async function latestOf(
   }
 }
 
+/** Notes the form wrote, which writing them again replaces: the notes, and the title they gave it. */
+export interface WrittenNotes {
+  readonly body: string;
+  readonly name: string;
+}
+
 /** The form as a post leaves it, when it isn't done. */
 export interface ReleaseState {
   readonly fields: ReleaseFields;
@@ -266,6 +278,9 @@ export interface ReleaseState {
   readonly gone?: boolean;
   readonly theirs?: ReleaseFields;
   readonly preview?: string;
+  readonly written?: WrittenNotes | undefined;
+  /** What writing the notes found, said beside its button. */
+  readonly wrote?: string;
   /** The files ticked to be removed. */
   readonly removing?: readonly number[];
 }
@@ -286,18 +301,20 @@ export async function answerRelease(
   const answer = await answered(s, found, form, removing);
   return "done" in answer
     ? { ...answer, again: text(form, "then") === "edit" }
-    : { ...answer, removing };
+    : { written: postedNotes(form), ...answer, removing };
 }
 
 /**
  * The form with notes written from what's merged since the release before, after what's typed there, and
- * its tag as the title when it has none. Nothing is saved.
+ * its tag as the title when it has none. Notes it wrote before (`before`) and nobody has changed are
+ * replaced, title and all. Nothing is saved.
  */
 async function withNotes(
   s: Services,
   found: FoundRepo,
   fields: ReleaseFields,
   opened: OpenedRelease | undefined,
+  before: WrittenNotes | undefined,
 ): Promise<ReleaseState> {
   if (fields.tag === "")
     return {
@@ -322,20 +339,38 @@ async function withNotes(
         },
       );
     });
+    const kept = before !== undefined && fields.body.includes(before.body);
     const said = fields.body.trimEnd();
+    const since = notes.since === null ? "so far" : `since ${notes.since}`;
     return {
       fields: {
         ...fields,
-        name: fields.name === "" ? notes.name : fields.name,
-        // Asked twice, the same notes go in once.
-        body:
-          said === ""
+        name:
+          fields.name === "" ||
+          (before !== undefined && fields.name === before.name)
+            ? notes.name
+            : fields.name,
+        body: kept
+          ? // A function, so a "$" in a title is itself.
+            fields.body.replace(before.body, () => notes.body)
+          : said === ""
             ? notes.body
-            : said.includes(notes.body)
-              ? fields.body
-              : said + "\n\n" + notes.body,
+            : said + "\n\n" + notes.body,
       },
       opened,
+      // The title it gave: one that was typed is never taken for its own.
+      written: {
+        body: notes.body,
+        name:
+          fields.name === "" ||
+          (before !== undefined && fields.name === before.name)
+            ? notes.name
+            : "",
+      },
+      wrote:
+        notes.pulls === 0
+          ? `No pull requests merged ${since}, so there's only a link to ${notes.since === null ? "the commits" : "the full comparison"}.`
+          : `Added ${notes.pulls === 1 ? "1 pull request" : `${String(notes.pulls)} pull requests`} merged ${since}.`,
     };
   } catch (e) {
     return { fields, opened, error: refusal(e, fields) };
@@ -351,7 +386,8 @@ async function answered(
   const fields = posted(form);
   const opened = postedOpened(form);
   const view = text(form, "view");
-  if (view === "notes") return await withNotes(s, found, fields, opened);
+  if (view === "notes")
+    return await withNotes(s, found, fields, opened, postedNotes(form));
   if (view !== "") {
     if (view !== "preview") return { fields, opened };
     const repo = { repoId: found.repoId, full: found.detail.name };

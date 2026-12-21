@@ -11,7 +11,7 @@
  * one as a draft, then each file is sent to it in parts, and publishing comes last.
  */
 import Flash from "../Flash.astro";
-import type { OpenedRelease, ReleaseFields, ReleaseFile } from "../../lib/repo/release-writes";
+import type { OpenedRelease, ReleaseFields, ReleaseFile, WrittenNotes } from "../../lib/repo/release-writes";
 import { bytes } from "../../lib/format";
 import Icon from "../Icon.astro";
 import FileChooser from "./FileChooser.astro";
@@ -25,6 +25,10 @@ interface Props {
   gone?: boolean;
   theirs?: ReleaseFields | undefined;
   preview?: string | undefined;
+  /** The notes it wrote, if they're to be written over. */
+  written?: WrittenNotes | undefined;
+  /** What the button says it does, or what it found. */
+  wrote?: string | undefined;
   branches: readonly string[];
   tags: readonly string[];
   cancel: string;
@@ -37,7 +41,7 @@ interface Props {
   /** Where a chosen file is sent (pages/[owner]/[repo]/releases/assets). */
   send: string;
 }
-const { fields, opened, error = null, gone = false, theirs, preview, branches, tags, cancel, posted, files = [], removing = [], send } = Astro.props;
+const { fields, opened, error = null, gone = false, theirs, preview, written, wrote = "Adds the pull requests merged since the last release.", branches, tags, cancel, posted, files = [], removing = [], send } = Astro.props;
 const was = opened?.was;
 const live = opened !== undefined && !opened.draft;
 const differs = theirs === undefined ? [] : ([["Tag", theirs.tag, fields.tag], ["Title", theirs.name, fields.name], ["Notes", theirs.body, fields.body]] as const).filter(([, a, b]) => a !== b);
@@ -57,6 +61,11 @@ const differs = theirs === undefined ? [] : ([["Tag", theirs.tag, fields.tag], [
     )}
     <input type="hidden" name="id" value={opened?.id ?? ""} />
     <input type="hidden" name="draft" value={opened?.draft ? "1" : ""} />
+    {written !== undefined && <>
+      {/* Notes it wrote: writing them again, for another tag, puts the new ones in their place. */}
+      <input type="hidden" name="written" value={written.body} />
+      <input type="hidden" name="written_name" value={written.name} />
+    </>}
     {was && <>
       {/* What each field held when it was opened: only what's changed is saved, and never over someone else's. */}
       <input type="hidden" name="tag_was" value={was.tag} />
@@ -90,7 +99,7 @@ const differs = theirs === undefined ? [] : ([["Tag", theirs.tag, fields.tag], [
   </div>
   <div class="rel-write">
     <button class="btn btn-sm" type="submit" name="view" value="notes" formnovalidate aria-describedby="rel-write-hint">Generate release notes</button>
-    <span class="hint" id="rel-write-hint">Adds the pull requests merged since the last release.</span>
+    <span class="hint" id="rel-write-hint" role="status" data-rel-wrote>{wrote}</span>
   </div>
   <PreviewedText id="rel-body" name="body" label="Release notes" content={fields.body} tabs preview={preview} placeholder="Say what's in this release" />
   <section class="rel-files" aria-labelledby="rel-files-h">
