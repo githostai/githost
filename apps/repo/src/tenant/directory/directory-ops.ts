@@ -22,8 +22,13 @@ import * as DirectoryNarrow from "./directory-narrow.ts";
 /** Most rows one listing scans to fill a page for a principal: a bounded read, never one that grows. */
 const MAX_SCAN = 2000;
 
-/** The reader's rank as SQL per `repos` row: every repository for `all`, public ones signed out. */
-function rankSql(reader: Directory.Reader): ReachSql.RankSql {
+/**
+ * The reader's rank as SQL per `repos` row: every repository for `all`, public ones signed out.
+ * `visits` is a read a visitor could make too (seesPublic). On its own merged lists an organization's
+ * agent has only the repositories it has a role on, as a list in its grant would leave it: a public one
+ * without a role isn't among them (githost#609).
+ */
+function rankSql(reader: Directory.Reader, visits: boolean): ReachSql.RankSql {
   switch (reader.kind) {
     case "all":
       return { sql: "1", args: [] };
@@ -31,7 +36,7 @@ function rankSql(reader: Directory.Reader): ReachSql.RankSql {
       return ReachSql.PUBLIC_RANK;
     case "account":
       return ReachSql.lowestRank(reader.accounts, {
-        public: true,
+        public: visits || reader.grant?.repos !== "roles",
         direct: true,
       });
   }
@@ -49,7 +54,11 @@ function grantedIds(
   const grant = reader.grant;
   if (grant !== null && grant.expiresAt !== null && grant.expiresAt <= now)
     return [];
-  const byGrant = grant === null || grant.repos === "all" ? null : grant.repos;
+  // An organization's own agent's list is its roles: each read ranks it.
+  const byGrant =
+    grant === null || grant.repos === "all" || grant.repos === "roles"
+      ? null
+      : grant.repos;
   const byToken = reader.tokenRepos;
   if (byGrant === null) return byToken;
   if (byToken === null) return byGrant;
@@ -243,7 +252,7 @@ async function listRepos(
   const granted = grantedIds(reader, now);
   // An owner's list is one a visitor opens; without an owner it's the reader's own.
   const open = q.ownerId !== null && seesPublic(reader, now);
-  const rank = rankSql(reader);
+  const rank = rankSql(reader, q.ownerId !== null);
   const repos: Directory.RepoEntry[] = [];
   let after =
     q.cursor === null
@@ -347,7 +356,7 @@ function rankedWhere(
   args: readonly (string | number)[],
   limit: number,
 ): DirectorySql.NamedRow[] {
-  const rank = rankSql(reader);
+  const rank = rankSql(reader, true);
   return context.sql
     .exec<DirectorySql.NamedRow>(
       "SELECT " +
@@ -498,7 +507,7 @@ function search(
   const esc = (w: string): string => w.replace(/[\\%_]/g, (c) => "\\" + c);
   const words = DirectoryNarrow.searchWords(q);
   const phrase = esc(words.join(" "));
-  const rank = rankSql(reader);
+  const rank = rankSql(reader, false);
   const granted = grantedIds(reader, now);
   // The matches the reader may see: every page's and the count's. Each word matches somewhere,
   // in any order: one parameter however many words.
