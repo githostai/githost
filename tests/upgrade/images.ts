@@ -109,6 +109,26 @@ function payersOf(
   });
 }
 
+/** What the repository itself keeps of its images: each, its payers' totals, and what's queued. */
+function rowsOf(state: string, repoId: number): unknown {
+  return each(state, "images", (db) =>
+    db.prepare("SELECT 1 FROM images WHERE repo_id = ?").get(repoId) ===
+    undefined
+      ? undefined
+      : {
+          images: db
+            .prepare("SELECT bytes, state, payer_id, gone_at FROM images")
+            .all(),
+          payers: db.prepare("SELECT * FROM images_payers").all(),
+          queue: db
+            .prepare(
+              "SELECT * FROM actor_queue WHERE type LIKE 'images/%' OR payload LIKE '%images/%'",
+            )
+            .all(),
+        },
+  );
+}
+
 /** What the Tenant at `file` stores in all. */
 function totalAt(state: string, file: string): number {
   const [total] = each(state, "usage", (db, f) =>
@@ -336,7 +356,7 @@ export async function seedImages({
         if (images === 0)
           return payer === undefined
             ? undefined
-            : `the outsider still pays: ${JSON.stringify(payer)}`;
+            : `the outsider still pays: ${JSON.stringify(payer)}; the repository has ${JSON.stringify(rowsOf(state, openId))}`;
         if (payer === undefined) return "nobody pays for the outsider's";
         const theirs = (all.get(payer.file) ?? 0) + images;
         return payer.file !== now.file &&
@@ -361,10 +381,18 @@ export async function seedImages({
         problems.push(
           `the outsider's image deleted -> ${String(gone.status)} ${JSON.stringify(gone.body).slice(0, 200)}`,
         );
-      else
+      else {
+        const left = await call(
+          outsider,
+          "GET",
+          String(field(made.outsider, "url")),
+        );
+        if (left.status !== 404)
+          problems.push(`the deleted image -> ${String(left.status)}`);
         problems.push(
           ...(await until("counted once it's deleted", counted(0))),
         );
+      }
       return problems;
     },
   };

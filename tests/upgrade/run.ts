@@ -66,9 +66,26 @@ const SETTLE_MS = 600_000;
 const log = (s: string): void => {
   process.stderr.write(`[upgrade] ${s}\n`);
 };
+/**
+ * What the next deploy answers differently on purpose, each with the change that decided it. A line goes once
+ * the version an instance runs has the change.
+ */
+const CHANGED = [
+  {
+    re: /^tokens\..+\.unlisted_repositories$/,
+    kind: "ignore" as const,
+    why: "a token's list no longer counts what it leaves out (githost/githost#548)",
+  },
+  {
+    re: /^project\.views\.\d+\.field_sums\.count$/,
+    kind: "ignore" as const,
+    why: "every view kept so far shows its counts, as it did whatever this said (projects/0030)",
+  },
+];
 /** What the backup's compare allows to differ, and a page's address, which is worked out and never stored. */
 const SAME = [
   ...RULES,
+  ...CHANGED,
   { re: /(^|\.)html_url$/, kind: "ignore" as const, why: "not stored" },
 ];
 const failures: string[] = [];
