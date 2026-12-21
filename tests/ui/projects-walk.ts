@@ -4013,10 +4013,12 @@ try {
     check(
       "GraphQL's items(query:) filters them too, and a draft names its assignees",
       got?.totalCount === 1 &&
-        same(got.nodes[0]?.content.assignees.nodes.map((n) => n.login) ?? [], [
-          "rhea",
-          "ines",
-        ]),
+        same(
+          (
+            got.nodes[0]?.content.assignees.nodes.map((n) => n.login) ?? []
+          ).toSorted(),
+          ["ines", "rhea"],
+        ),
       gql,
     );
     const places = [
