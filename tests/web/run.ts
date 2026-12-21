@@ -5172,12 +5172,16 @@ jobs:
         `redeliver: ${String(again.status)} ${again.location ?? ""}`,
       );
       let resent = "";
-      for (let i = 0; i < 40 && !resent.includes("hook-d-tag"); i++) {
+      for (
+        let i = 0;
+        i < 40 && !/hook-d-tag[^>]*>redelivery</.test(resent);
+        i++
+      ) {
         if (i > 0) await new Promise((done) => setTimeout(done, 500));
         resent = (await b.get(page)).html;
       }
       expect(
-        text(resent).includes("redelivery"),
+        /hook-d-tag[^>]*>redelivery</.test(resent),
         "the redelivery isn't listed",
       );
       for (const [at, html] of [
