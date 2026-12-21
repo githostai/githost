@@ -608,6 +608,10 @@ describe("deleting an issue (githost#551)", () => {
     expect((await call(stub, OWNER, "POST", "/issues/1/purge")).status).toBe(
       200,
     );
+    // Final the moment it's asked: nobody restores it while the sweep has yet to run.
+    expect((await call(stub, OWNER, "POST", "/issues/1/restore")).status).toBe(
+      410,
+    );
     await drained(stub);
     expect(
       await count("SELECT COUNT(*) AS n FROM issue_comments WHERE number = 1"),

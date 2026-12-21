@@ -530,7 +530,7 @@ async function routeIssues(
     }
     case "GET /issues/:number(\\d+)/deleted": {
       await can(access, "issues:read");
-      return json(IssuesDelete.readDeleted(access, number()));
+      return json(IssuesDelete.readDeleted(access, number(), now));
     }
     case "POST /issues/:number(\\d+)/restore": {
       const acting = actingOf(access, await can(access, "members:admin"));

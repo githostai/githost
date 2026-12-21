@@ -815,7 +815,12 @@ function placeOf(
   if (after === null || what === "goal" || what === "machine") return null;
   if (on.kind === "agent" && l.names.some((n) => n.id === Number(on.id)))
     return { href: agentPath(named(on.id)), label: "Agent" };
-  if (on.kind === "repository" && l.repository !== null && what !== "run" && what !== "issue")
+  if (
+    on.kind === "repository" &&
+    l.repository !== null &&
+    what !== "run" &&
+    what !== "issue"
+  )
     return {
       href: `${repoPath(`${org}/${l.repository}`)}/settings`,
       label: "Settings",

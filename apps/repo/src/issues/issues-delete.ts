@@ -25,27 +25,31 @@ interface IssueDeleted {
   readonly purged: boolean;
 }
 
-function deletedOf(row: IssuesSql.HiddenRow): IssueDeleted {
+function deletedOf(row: IssuesSql.HiddenRow, now: number): IssueDeleted {
   return {
     number: row.number,
     deletedAt: row.hiddenAt,
     deletedBy: row.hiddenBy,
+    // Judged against now: a person's purge is final the moment they ask, and a window that has
+    // passed is over, whether or not the sweep has reached it yet.
     restorableUntil:
-      row.purgedAt !== null ||
-      row.purgeAt === null ||
-      row.purgeAt <= row.hiddenAt
-        ? null
-        : row.purgeAt,
+      row.purgedAt === null && row.purgeAt !== null && row.purgeAt > now
+        ? row.purgeAt
+        : null,
     purged: row.purgedAt !== null,
   };
 }
 
 /** The deleted issue `number`, or 404 when there's no such deleted issue. */
-function readDeleted(access: Repo.ContextAccess, number: number): IssueDeleted {
+function readDeleted(
+  access: Repo.ContextAccess,
+  number: number,
+  now: number,
+): IssueDeleted {
   const row = IssuesSql.selectHidden(access.context.sql, number);
   if (row === undefined)
     return IssuesOps.notFound("no deleted issue " + String(number));
-  return deletedOf(row);
+  return deletedOf(row, now);
 }
 
 /** Run the sweep no later than `due`: the purge of a deleted issue waits on it. */
@@ -101,7 +105,7 @@ function deleteIssue(
       after: { number, deleted: true, restorableUntil: until },
     });
     sweepBy(sql, until);
-    return readDeleted(access, number);
+    return readDeleted(access, number, now);
   });
 }
 
@@ -114,7 +118,7 @@ function restoreIssue(
 ): Issues.Val {
   const { sql } = access.context;
   return AuditActs.byCaller(access, { now }, () => {
-    const was = readDeleted(access, number);
+    const was = readDeleted(access, number, now);
     if (was.restorableUntil === null)
       throw new HttpError({
         status: 410,
@@ -152,7 +156,7 @@ function purgeIssue(
 ): IssueDeleted {
   const { sql } = access.context;
   return AuditActs.byCaller(access, { now }, () => {
-    const was = readDeleted(access, number);
+    const was = readDeleted(access, number, now);
     if (was.restorableUntil === null) return was;
     IssuesSql.purgeSoon(sql, number, now);
     AuditSql.entry(sql, {
@@ -163,7 +167,7 @@ function purgeIssue(
       after: null,
     });
     sweepBy(sql, now);
-    return readDeleted(access, number);
+    return readDeleted(access, number, now);
   });
 }
 

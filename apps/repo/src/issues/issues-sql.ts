@@ -3881,7 +3881,12 @@ function restoreIssue(sql: SqlStorage, number: number): boolean {
     )
     .toArray()[0];
   if (kept?.row === undefined || kept.row === null) return false;
-  const columns = issueColumns(sql);
+  // Only the columns the row kept: one a later migration added takes its default (the row was
+  // hidden before it), rather than an explicit NULL.
+  const keys: unknown = JSON.parse(kept.row);
+  const columns = issueColumns(sql).filter(
+    (c) => typeof keys === "object" && keys !== null && c in keys,
+  );
   sql
     .exec(
       "INSERT INTO issues (" +
