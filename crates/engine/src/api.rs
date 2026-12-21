@@ -31,6 +31,8 @@ pub enum Out {
     Blob { data: Vec<u8>, oid: String, size: usize, permit: crate::flight::BlobPermit },
     /// A 200 JSON body already serialized (the gateway streams it through without parsing).
     JsonBytes(Vec<u8>),
+    /// 503: the reachable set the read is judged by changed in R2 (readable.rs), named in a header.
+    ReachChanged(crate::readable::SetChanged),
 }
 
 pub fn handle(cfg: &Cfg, repo: &str, action: &str, body: &[u8]) -> Out {

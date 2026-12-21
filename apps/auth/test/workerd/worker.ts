@@ -456,6 +456,22 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         },
       );
     }
+    // A repository, as its own object answers whoever asks: one a test set (`repoView`), or not found.
+    // `repoDown`: it can't be reached.
+    if (request.method === "GET" && url.pathname === "/") {
+      if ((await this.ctx.storage.get<boolean>("repoDown")) === true)
+        return Response.json(
+          { type: "unavailable", message: "The repository is down" },
+          { status: 503 },
+        );
+      const view = await this.ctx.storage.get("repoView");
+      return view === undefined
+        ? Response.json(
+            { type: "not-found", message: "Not Found" },
+            { status: 404 },
+          )
+        : Response.json(view);
+    }
     // Whether a computer can take a start now, as a test set (`placement`; connected, with room).
     if (request.method === "GET" && url.pathname === "/placement")
       return Response.json(

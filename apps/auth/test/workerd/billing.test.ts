@@ -124,6 +124,10 @@ describe("billing", () => {
     expect(
       Array.isArray(plans) ? plans.map((p) => field(p, "name")) : [],
     ).toEqual(["free"]);
+    expect(
+      Array.isArray(plans) ? Object.keys(field(plans[0], "limits") ?? {}) : [],
+      "each says what it includes",
+    ).toEqual(["ciMinutes", "storage", "repositories", "agents"]);
 
     const checkout = await call(
       "person",

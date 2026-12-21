@@ -3554,6 +3554,18 @@ void describe("server rendering", () => {
     );
     assert.equal(await at("tree/main"), ours("tree", "refs/heads/main", ""));
     assert.equal(
+      await at("commits/agents/builder-1/csv/src"),
+      ours("commits", "refs/heads/agents/builder-1/csv", "src"),
+    );
+    assert.equal(
+      await at("commits/main"),
+      ours("commits", "refs/heads/main", ""),
+    );
+    assert.equal(
+      await at("blame/main/README.md"),
+      ours("blame", "refs/heads/main", "README.md"),
+    );
+    assert.equal(
       await at("blob/HEAD/a%20b%23.md"),
       ours("blob", "", "a b#.md"),
     );
@@ -4463,7 +4475,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       joining,
-      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, in Claude Code\. When it stops, they stop\./,
+      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, in Claude Code, as the person signed in to it\. They run commands without asking first\. On githost they work under their own names, not yours\./,
     );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {
@@ -4709,7 +4721,7 @@ void describe("server rendering", () => {
       name: "",
     });
     assert.equal(taken.status, 200);
-    assert.match(await taken.text(), /That login won(&#39;|')t do/);
+    assert.match(await taken.text(), /The agent wasn(&#39;|')t created: /);
     const revoked = await post("/settings/agents", {
       action: "revoke",
       login: "ada/builder-1",
