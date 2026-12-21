@@ -58,6 +58,17 @@ const STARTS_ROUTES: readonly Route[] = [
   {
     aspect: "starts",
     method: "GET",
+    path: "/starts/setup",
+    // auth's, as the person whose codespace it is.
+    accepts: [principal],
+    subrequests: 4,
+    summary:
+      "?commit=&path=: the setup in the repository's devcontainer.json at that commit, for whoever may read the code (contents:read, 1), found and read as GET /starts/devcontainer does (the engine's blobs and tree ≤ 3), with nothing withheld: a person who makes a codespace of their own says whether to run it. null when there's none. 422 for what isn't a commit's id, or a `path` that isn't there.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "starts",
+    method: "GET",
     path: "/starts/roles",
     // The web's start form, on the viewer's seal.
     accepts: [anonymous, principal, job, service(FRONTS, "collab")],

@@ -6,6 +6,7 @@
 // ReportAnswer, KeptWork) is snake_case, because githostd speaks it.
 // githost's own side (the row, enqueue, the session view, the moves) is keyed by account ids.
 
+import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
@@ -440,6 +441,8 @@ interface Report {
     | undefined;
   /** A codespace's: whether Claude Code is signed in there. Absent: githostd can't say. */
   readonly claude_signed_in?: boolean | undefined;
+  /** A codespace's: how its setup stands. Absent: there's been no word of one. */
+  readonly setup?: MachineSetup | undefined;
   /**
    * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
    * number of the choice before it as githostd knew it.

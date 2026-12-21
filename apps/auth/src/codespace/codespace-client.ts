@@ -151,6 +151,21 @@ async function verifyMachine(
   return response.json<Runner.Verified>();
 }
 
+/** `POST /codespaces/opened`: what the codespace whose runner's seal this is was opened on. */
+async function openedOn(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+): Promise<Codespace.Opened> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/opened",
+    null,
+  );
+  return response.json<Codespace.Opened>();
+}
+
 /** `POST /codespaces/:id/look` (S(auth, codespace-look), for the person): ask again whether they may use it. */
 async function lookAgain(
   access: Client.AccountAccess,
@@ -174,6 +189,7 @@ export {
   listCodespaces as list,
   lookAgain as look,
   makeCodespaces as make,
+  openedOn as opened,
   standCodespaces as stand,
   toldOfCodespace as told,
   verifyMachine,

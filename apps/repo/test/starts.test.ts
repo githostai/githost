@@ -466,6 +466,27 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
     };
   };
 
+  it("reads a codespace's setup at the commit its person saw, withholding nothing", async () => {
+    const files = { ".devcontainer.json": '{"postCreateCommand": "b"}' };
+    await withCollab(async (plain) => {
+      push(plain, ZERO, A, T0);
+      const access = holding(plain, files, []);
+      const saw = "b".repeat(40);
+      expect(
+        await StartsDevcontainer.setup(access, 1, saw, null),
+      ).toMatchObject({
+        devcontainer: { commit: saw, recovery: false, postCreateCommand: "b" },
+      });
+      for (const [commit, path] of [
+        ["main", null],
+        [saw, ".devcontainer/api/devcontainer.json"],
+      ] as const)
+        await expect(
+          StartsDevcontainer.setup(access, 1, commit, path),
+        ).rejects.toMatchObject({ status: 422 });
+    });
+  });
+
   const read = async (
     files: Readonly<Record<string, string | null>>,
     path: string | null = null,

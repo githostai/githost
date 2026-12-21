@@ -1188,6 +1188,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "codespace",
     method: "POST",
+    path: "/codespaces/opened",
+    accepts: [runner],
+    subrequests: 3,
+    rows: { read: 12, written: 4 },
+    summary:
+      "What the codespace whose runner asks was opened on: {name, git: {name, email}, on: {repoId, ref}, refused, devcontainer}. Whether its person may still use codespaces there (the repository as them, 1; its owner's GET /codespaces/use, 1), then the setup they said to run, at the commit they saw (the Repo's GET /starts/setup as them, 1). 404 for a runner that's no codespace of theirs.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
     path: "/codespaces/:id/look",
     accepts: [service(["auth"], "codespace-look")],
     subrequests: 2,
