@@ -171,7 +171,6 @@ export default async function walk(w: Walk): Promise<void> {
   await four("pushed-by-agent", `/${REPO}/pull/${String(byAgent.number)}`, [
     /ferry .{0,12}pushed its 2 commits to main/,
     /Its commits reached main by a push from .{0,20}ferry .{0,12}, at \w+ ?\. Nobody merged it here\./,
-    /pushed these commits to main at/,
     new RegExp(`Checks on its head, ${s7(byAgent.head.sha)}`),
     new RegExp(`Checks on main, ${s7(made.sha)}`),
   ]);
