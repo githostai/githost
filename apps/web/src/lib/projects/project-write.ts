@@ -501,7 +501,7 @@ async function paste(
     });
   }
   const name = field?.name ?? "a field";
-  // Several cards dragged together: said as a move.
+  // Several cards dragged together, or sent to one place by a menu (form.moved): said as a move.
   const placed = form.sets.some((x) => x.after !== undefined);
   const w = await onProject(s, "project items set", (a) =>
     ProjectsClient.setValues(a, projectId, { fieldId: form.fieldId, sets }),
@@ -523,7 +523,9 @@ async function paste(
           : form.sets.every((x) => x.raw === null)
             ? `Cleared ${name} ${on}.`
             : keys.size === 1 && only !== undefined
-              ? `Set ${name} to ${keyName(field, only)} ${on}.`
+              ? form.moved
+                ? `Moved ${count(n, "item")} to ${keyName(field, only)}.`
+                : `Set ${name} to ${keyName(field, only)} ${on}.`
               : `Set ${name} ${on}.`,
     );
   }

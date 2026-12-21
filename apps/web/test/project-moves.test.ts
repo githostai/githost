@@ -722,6 +722,7 @@ void test("a paste pairs each cell with its value and what it held, and its Undo
         },
       ],
       undo: false,
+      moved: false,
     },
   );
   const bad = (pairs: [string, string][]) => {
@@ -746,7 +747,7 @@ void test("a paste pairs each cell with its value and what it held, and its Undo
     bad([["field", "7"], ...cell(1), ...cell(1)]),
     "the form names a cell twice",
   );
-  // One value for every cell (a group's "Move items to…"), each with what it held.
+  // One value for every cell (a group's "Move items to…", a chosen card's menu), each with what it held: a move.
   assert.deepEqual(
     paste([
       ["field", "7"],
@@ -767,6 +768,7 @@ void test("a paste pairs each cell with its value and what it held, and its Undo
         after: undefined,
       })),
       undo: false,
+      moved: true, // said as a move
     },
   );
   assert.equal(

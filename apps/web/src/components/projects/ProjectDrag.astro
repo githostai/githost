@@ -140,7 +140,7 @@ import Icon from "../Icon.astro";
     if (!many && item.dataset.many === undefined) return;
     if (many) item.dataset.many = "";
     else delete item.dataset.many;
-    const words: Record<string, string> = { to: `Move ${n} items to`, top: `Move ${n} items to top`, bottom: `Move ${n} items to bottom`, archive: `Archive ${n} items` };
+    const words: Record<string, string> = { to: `Move ${n} items to`, top: `Move ${n} items to top`, bottom: `Move ${n} items to bottom`, archive: `Archive ${n} items`, note: "You can also drag one, or press Space on its title and use the arrow keys." };
     // To the top or bottom of which column, when they're in several?
     const one = new Set(cards.map((c) => c.parentElement)).size === 1;
     for (const e of item.querySelectorAll<HTMLElement>("[data-pj-many]")) {
@@ -913,7 +913,7 @@ import Icon from "../Icon.astro";
   /* Chosen, to move with others: a ring all round, and a tint, so it isn't color alone against its neighbors. */
   html [data-pj-board] [data-pj-item].is-picked { border-color: var(--fg-accent); background: var(--bg-selected); box-shadow: 0 0 0 1px var(--fg-accent); }
   /* Over a swimlane they can't go to: the stack says so, before it's let go. */
-  .pj-ghost-no { display: none; position: absolute; top: calc(100% + var(--space-inline)); left: 0; width: max-content; max-width: min(18rem, 80vw); padding: var(--space-pair) var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); color: var(--fg-default); font-size: var(--text-sm); }
+  .pj-ghost-no { display: none; position: absolute; top: calc(100% + var(--space-inline)); left: 0; width: max-content; max-width: min(18rem, 80vw); padding: var(--space-pair) var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-overlay); color: var(--fg-default); font-size: var(--text-sm); }
   .pj-ghost.is-barred .pj-ghost-no { display: block; }
   html:has(.pj-picked:not([hidden])) .pj-flash[data-float] { bottom: calc(5rem + var(--space-inline)); }
   /* Carried with the lifted one: they close up until they land. */

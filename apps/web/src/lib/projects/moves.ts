@@ -390,6 +390,8 @@ export interface PasteForm {
   readonly fieldId: number;
   readonly sets: readonly PasteSet[];
   readonly undo: boolean;
+  /** One value for several cards, as a group's "Move items to…" or a chosen card's menu posts: said as a move. */
+  readonly moved: boolean;
 }
 
 /** The most cells one paste sets (projects.ts MAX_PASTE; this file imports types only). */
@@ -671,7 +673,7 @@ export function pasteFormOf(
   }
   if (new Set(sets.map((x) => x.item)).size !== sets.length)
     return { bad: "the form names a cell twice" };
-  return { op: "paste", fieldId, sets, undo };
+  return { op: "paste", fieldId, sets, undo, moved: one && cells.length > 1 };
 }
 
 /** A posted write, or a reason it can't be read (a form this page never draws). */
@@ -879,7 +881,7 @@ export interface Outcome {
   /** The items it archived, which its own Undo brings back. */
   readonly archived?: readonly number[];
   /** A paste's: what each cell held before, which its own Undo puts back (`op=paste`, `undo=1`). */
-  readonly pasted?: Omit<PasteForm, "undo"> | undefined;
+  readonly pasted?: Omit<PasteForm, "undo" | "moved"> | undefined;
 }
 
 /**

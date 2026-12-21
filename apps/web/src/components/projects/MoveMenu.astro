@@ -52,7 +52,7 @@ const del = `pj-del-${m.item}-${crypto.randomUUID().slice(0, 8)}`;
       </>
     )}
     {!reorder && m.columns.length === 0 && m.lanes.length === 0 && <p class="pj-move-h first small muted">Sorted by a field, so it stays where the sort puts it.</p>}
-    <p class="pj-move-note small muted">You can also drag it, or press Space on its title and use the arrow keys.</p>
+    <p class="pj-move-note small muted" data-pj-many="note">You can also drag it, or press Space on its title and use the arrow keys.</p>
   </form>
   {pick && <div class="pj-move-menu pj-pick-one" data-pj-pick-box><button type="button" class="menu-item" data-pj-pick><Icon name="check" /><span>Select</span></button></div>}
   <form method="post" action={m.action} class="pj-move-menu pj-archive-one" data-pj-op="archive">
