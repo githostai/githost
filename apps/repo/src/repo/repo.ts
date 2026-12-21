@@ -395,7 +395,7 @@ interface RepoContextAccess {
   readonly claims: Claims | undefined;
   /** The issuer of `claims`, which service-claim routes check. */
   readonly iss: IssuerName | undefined;
-  /** A push's start only: the SHA-256 (hex) of the claim token, which its commit may present late. */
+  /** A push's start and commit only: the SHA-256 (hex) of the claim token, which the commit may present late. */
   readonly sealHash?: string;
 }
 
