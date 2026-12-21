@@ -726,9 +726,16 @@ function parseEnded(body: Json): EndedBody {
   const failed = body.failed ?? false;
   if (typeof failed !== "boolean")
     return contract("failed must be true or false");
-  return body.ran === undefined
-    ? { cut, failed }
-    : { cut, failed, ran: parseRan(body.ran) };
+  const ended = { cut, failed, crash: crashOf(body.crash) };
+  return body.ran === undefined ? ended : { ...ended, ran: parseRan(body.ran) };
+}
+
+function crashOf(crash: unknown): EndedBody["crash"] {
+  if (crash === undefined) return undefined;
+  const savedAt: unknown = Reflect.get(Object(crash), "savedAt");
+  return savedAt === null || isCount(savedAt)
+    ? { savedAt }
+    : contract("crash must be {savedAt}: a time in ms, or null");
 }
 
 /** A stretch of a container's run: `start` ≤ `from` ≤ `to`, all within a day and an hour. */

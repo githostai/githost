@@ -1255,7 +1255,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 25, written: 12 },
     summary:
-      "Change one's display name, size, idle minutes or how long it's kept asleep, whichever are given; size and idle time from its next start. 409 `deletes-now` when it has been asleep longer than the new time, unless `evenIfDue`. 404 to anyone but the person.",
+      "Change one's display name, size, idle minutes or how long it's kept asleep, whichever are given; size and idle time from its next start. `crashesSeen`: put away the times it stopped by itself, up to that one's `at`. 409 `deletes-now` when it has been asleep longer than the new time, unless `evenIfDue`. 404 to anyone but the person.",
   },
   {
     aspect: "codespace",

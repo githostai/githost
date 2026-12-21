@@ -9,6 +9,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type { OpenedClaims } from "@githost/lib/claims";
 import * as BootActor from "../boot/boot-actor.ts";
 import * as BootSql from "../boot/boot-sql.ts";
+import { RAN_WELL_MS } from "../boot/cut-ops.ts";
 import * as MachineOps from "../machine-ops.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
@@ -16,6 +17,9 @@ import * as LinkOps from "../link/link-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as StandingBy from "./standing-by.ts";
+
+/** The crash in a row it isn't started again after. */
+const MAX_CRASHES = 2;
 
 /** In the caller's transaction: its person wants it up, so its container is asked for. */
 function want(context: Ctx.Context, now: number): void {
@@ -38,9 +42,57 @@ async function start(context: Ctx.Context): Promise<void> {
     });
   const now = Date.now();
   context.storage.transactionSync(() => {
+    CodespaceSql.setCrashes(context.sql, 0);
     want(context, now);
   });
   await MachineOps.noteStillUp(context, now);
+}
+
+/**
+ * Its container ended, once for each: `crash` when nobody asked it to, which its person is told (1 send). Whether
+ * to start it `again` by itself, as whoever was using it would do: not when the last such start ended the same way
+ * before it had run RAN_WELL_MS, since what stops it would go on stopping it.
+ */
+async function ended(
+  context: Ctx.Context,
+  end: {
+    readonly ran: RunnerQueue.Ran;
+    readonly crash: { readonly savedAt: number | null } | undefined;
+    readonly failed: boolean;
+  },
+  now: number,
+): Promise<boolean> {
+  const { crash, ran, failed } = end;
+  if (crash === undefined) {
+    CodespaceSql.setCrashes(context.sql, 0);
+    return false;
+  }
+  const crashes =
+    ran.to - ran.start >= RAN_WELL_MS
+      ? 1
+      : CodespaceSql.selectCrashes(context.sql) + 1;
+  CodespaceSql.setCrashes(context.sql, crashes);
+  const starts = crashes < MAX_CRASHES;
+  await MachineOps.noteCrashed(
+    context,
+    failed || !starts,
+    now,
+    starts
+      ? null
+      : "it stopped unexpectedly, and did again soon after githost started it",
+    { at: ran.to, savedAt: crash.savedAt },
+  );
+  return starts;
+}
+
+/**
+ * It's started again by itself. An agent's wake that comes too finds this start already asked for. The month's limit
+ * is asked as for any start (boot-actor.ts), and one deleted meanwhile starts nothing.
+ */
+function again(context: Ctx.Context): void {
+  context.storage.transactionSync(() => {
+    want(context, Date.now());
+  });
 }
 
 /**
@@ -103,4 +155,4 @@ function isItsPerson(
   );
 }
 
-export { isItsPerson, letGo, press, start, stopping };
+export { again, ended, isItsPerson, letGo, press, start, stopping };

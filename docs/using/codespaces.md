@@ -75,6 +75,11 @@ A codespace sleeps after 30 quiet minutes. Everything on its disk is there when 
 sleeps for 30 days is deleted, and githost tells you before. Its settings change both, as well as its name
 and size.
 
+A codespace can also stop with nobody asking, when the computer under it fails. githost starts it again by
+itself, with its files as they were last saved, which is at most about 30 minutes earlier while you're using it. Its
+page says when it stopped and when its files are from, and an agent that was working there is told as well. If it
+stops again soon after, it's left as **Failed** for you to start.
+
 ## Apps you run there
 
 An app you start in a codespace, such as a dev server on port 3000, opens in your browser at an address of its own:

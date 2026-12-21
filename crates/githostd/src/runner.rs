@@ -1748,8 +1748,20 @@ const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and 
 /// What a woken session is told when its machine stopped under it in the middle of its turn, and how,
 /// when githost said. Resumed without a word, Claude Code waits: nothing tells it that its turn was
 /// cut off. On a person's computer (githost-runner stopped, or the computer shut down) its files are
-/// as they were; in a container, its home folder is as last saved.
-fn cut_off(how: Option<&str>, in_container: bool) -> String {
+/// as they were; in a container, its home folder is as last saved, and in a person's codespace the whole disk
+/// is, which `how` says the age of.
+fn cut_off(how: Option<&str>, in_container: bool, codespace: bool) -> String {
+    if codespace {
+        return format!(
+            "{CUT_OFF} while this session was running{}. It was started again, and you're in the same \
+             conversation. Its whole disk is as it was last saved, which can be up to half an hour before the \
+             stop: files you changed since are as they were before, and so are commits you made and didn't push. \
+             Your conversation may be missing its end too. Commands that were running are gone, and so is \
+             anything you'd started in the background. What you had already pushed or posted did happen. Check \
+             where things stand before you repeat anything, then carry on. If you had finished, end your turn.",
+            how.map(|h| format!(" ({h})")).unwrap_or_default()
+        );
+    }
     if !in_container {
         return format!(
             "{CUT_OFF} while this session was running{}. You're in the same conversation, on the same \
@@ -6264,7 +6276,11 @@ impl Runner {
         if s.crashed && !s.cut {
             told = CRASHED.to_string();
         } else if s.cut || job.cut.is_some() {
-            told = cut_off(job.cut.as_deref(), self.cfg.container.is_some());
+            told = cut_off(
+                job.cut.as_deref(),
+                self.cfg.container.is_some(),
+                self.own.is_some(),
+            );
         }
         match self
             .unheard(&s)

@@ -99,6 +99,8 @@ function ownCodespaces(
       savedAs: null,
       save: null,
       git: null,
+      unpushed: null,
+      crashes: [],
       ...rest,
     };
   };

@@ -220,6 +220,16 @@ async function patchCodespace(
       ...("retentionMinutes" in fields
         ? { retentionMinutes: retentionMinutes(fields) }
         : {}),
+      ...("crashesSeen" in fields
+        ? {
+            crashesSeen: whole(
+              fields,
+              "crashesSeen",
+              0,
+              Number.MAX_SAFE_INTEGER,
+            ),
+          }
+        : {}),
       evenIfDue: "evenIfDue" in fields && flag(fields, "evenIfDue"),
     }),
   );

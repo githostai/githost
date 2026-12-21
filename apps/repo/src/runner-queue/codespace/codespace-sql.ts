@@ -9,6 +9,7 @@ import migration0004 from "../../../migrations/runner-queue/codespace/0004-setup
 import migration0005 from "../../../migrations/runner-queue/codespace/0005-display.sql";
 import migration0006 from "../../../migrations/runner-queue/codespace/0006-keep.sql";
 import migration0007 from "../../../migrations/runner-queue/codespace/0007-unpushed.sql";
+import migration0008 from "../../../migrations/runner-queue/codespace/0008-crashes.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import {
   machineUnpushedOf,
@@ -24,6 +25,7 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 5, name: "display", sql: migration0005 },
   { aspect: "codespace", version: 6, name: "keep", sql: migration0006 },
   { aspect: "codespace", version: 7, name: "unpushed", sql: migration0007 },
+  { aspect: "codespace", version: 8, name: "crashes", sql: migration0008 },
 ];
 
 interface CodespaceVal {
@@ -115,6 +117,24 @@ function setWanted(sql: SqlStorage, now: number | null): void {
     );
 }
 
+/** Its machine stopped with nobody asking, so many times in a row; 0: that's over. */
+function setCrashes(sql: SqlStorage, crashes: number): void {
+  sql.exec(
+    "UPDATE codespace SET crashes = ?1 WHERE k = 1 AND crashes <> ?1",
+    crashes,
+  );
+}
+
+function selectCrashes(sql: SqlStorage): number {
+  return (
+    sql
+      .exec<{ readonly crashes: number }>(
+        "SELECT crashes FROM codespace WHERE k = 1",
+      )
+      .toArray()[0]?.crashes ?? 0
+  );
+}
+
 function setSignedIn(sql: SqlStorage, signedIn: boolean): void {
   sql.exec("UPDATE codespace SET signed_in = ? WHERE k = 1", signedIn ? 1 : 0);
 }
@@ -182,7 +202,9 @@ export {
   selectCodespace as select,
   setSetup,
   setUnpushed,
+  selectCrashes,
   selectKeep,
+  setCrashes,
   setKeep,
   setSandboxRefused,
   setSignedIn,

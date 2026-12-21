@@ -4178,6 +4178,57 @@ describe("a person's own codespace", () => {
     expect(f.machines).toHaveLength(3);
   });
 
+  it("starts again once by itself when it stopped with nobody asking, and says when its files are from", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    let start = Date.now() - 60 * 60_000;
+    const up = async (): Promise<void> => {
+      await later(0);
+      await takeOne();
+      await report();
+      expect(states(f).at(-1)).toBe("Available");
+    };
+    const dies = async (ran: number, crash: boolean): Promise<void> => {
+      start += 1;
+      await ok(CS, "POST", "/ended", seal, {
+        ...(crash
+          ? { cut: "exit 137", failed: true, crash: { savedAt: start + 5 } }
+          : {}),
+        ran: { start, from: start, to: start + ran },
+      });
+    };
+    await up();
+    await dies(40 * 60_000, true);
+    expect(f.machines.at(-1)).toMatchObject({
+      state: "Failed",
+      why: null,
+      crash: { at: start + 40 * 60_000, savedAt: start + 5 },
+    });
+    // By itself, and told once.
+    await up();
+    expect(f.boots).toHaveLength(2);
+    expect(f.machines.filter((m) => "crash" in m)).toHaveLength(1);
+    // Again soon after: it's left, saying why.
+    await dies(60_000, true);
+    expect(f.machines.at(-1)).toMatchObject({
+      state: "Failed",
+      why: "it stopped unexpectedly, and did again soon after githost started it",
+    });
+    await later(0);
+    expect(f.boots).toHaveLength(2);
+    // Its person starts it: that's a new row of them.
+    await putOk({ start: true });
+    await up();
+    await dies(60_000, true);
+    await up();
+    expect(f.boots).toHaveLength(4);
+    // A stop somebody asked for starts nothing, and ends the row.
+    await dies(60_000, false);
+    expect(states(f).at(-1)).toBe("Shutdown");
+    await later(0);
+    expect(f.boots).toHaveLength(4);
+  });
+
   it("says whether it went down at the month's limit", async () => {
     const f = await fresh(CS);
     const limited = async (): Promise<unknown> => {

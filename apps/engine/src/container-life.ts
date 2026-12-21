@@ -29,6 +29,7 @@
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import type { Cause } from "@githost/lib/causes";
 import * as AgentGithost from "./agent-githost.ts";
+import { lostWords } from "@githost/lib/machine-crash";
 import * as CodespaceAwake from "./codespace-awake.ts";
 
 /** How often a running container's work is checked. */
@@ -486,6 +487,16 @@ class ContainerLife {
         view.stoppedAt === null &&
         view.spentAt === null &&
         !limited(view, ports.now());
+      // A codespace's disk comes back as it was last saved: its person is told, and so is an agent it cut off.
+      const crashed =
+        cut && record.stopping === null && "codespace" in record.of;
+      const savedAt = ports.codespace?.saved()?.at ?? null;
+      const since =
+        crashed && savedAt !== null
+          ? "; its files are as they were " +
+            lostWords((record.endedAt ?? ports.now()) - savedAt) +
+            " before that"
+          : "";
       const response =
         view === "refused"
           ? undefined
@@ -496,7 +507,8 @@ class ContainerLife {
               "/api/runner/ended",
               // When it ran: its minutes, charged to its owner's once.
               {
-                ...(cut ? { cut: how } : {}),
+                ...(cut ? { cut: how + since } : {}),
+                ...(crashed ? { crash: { saved_at: savedAt } } : {}),
                 // Only one seen to end says how: `failed` is the last start's until then.
                 ...(cut &&
                 record.endedAt !== undefined &&

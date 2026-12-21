@@ -12,6 +12,8 @@ import migration0006 from "../../migrations/codespace/0006-keep.sql";
 import migration0007 from "../../migrations/codespace/0007-image.sql";
 import migration0008 from "../../migrations/codespace/0008-image-asked.sql";
 import migration0009 from "../../migrations/codespace/0009-unpushed.sql";
+import migration0010 from "../../migrations/codespace/0010-crashes.sql";
+import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import { hasWork, type MachineUnpushed } from "@githost/lib/machine-unpushed";
 import * as Codespace from "./codespace.ts";
@@ -36,12 +38,13 @@ const migrations: readonly Migration[] = [
     sql: migration0008,
   },
   { aspect: "codespace", version: 9, name: "unpushed", sql: migration0009 },
+  { aspect: "codespace", version: 10, name: "crashes", sql: migration0010 },
 ];
 
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup, unpushed, sandboxRefused, savedAs, " +
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup, unpushed, crashes, sandboxRefused, savedAs, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
   "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones";
@@ -424,6 +427,42 @@ function setUnpushed(
   );
 }
 
+/** Most crashes kept until its person puts them away: the newest. */
+const MAX_CRASHES = 5;
+
+/** It stopped with nobody asking. One told twice is kept once. */
+function addCrash(sql: SqlStorage, id: string, crash: MachineCrash): void {
+  const kept = selectById(sql, id)?.crashes ?? [];
+  if (kept.some((c) => c.at === crash.at)) return;
+  setCrashes(
+    sql,
+    id,
+    [...kept, crash].sort((a, b) => a.at - b.at).slice(-MAX_CRASHES),
+  );
+}
+
+/** Its person has been told of those up to `at`: a later one they haven't seen stays. */
+function putCrashesAway(sql: SqlStorage, id: string, at: number): void {
+  const kept = selectById(sql, id)?.crashes ?? [];
+  setCrashes(
+    sql,
+    id,
+    kept.filter((c) => c.at > at),
+  );
+}
+
+function setCrashes(
+  sql: SqlStorage,
+  id: string,
+  crashes: readonly MachineCrash[],
+): void {
+  sql.exec(
+    "UPDATE Codespace SET crashes = ?1 WHERE id = ?2 AND crashes <> ?1",
+    JSON.stringify(crashes),
+    id,
+  );
+}
+
 /**
  * Whether its person may use codespaces on its repository, as the repository's owner said at `now`, and
  * whose the repository is. When access ended stays as it was first heard.
@@ -790,6 +829,8 @@ function removeToken(sql: SqlStorage, hash: string): boolean {
 
 export type { Keep, Untold };
 export {
+  addCrash,
+  putCrashesAway,
   addOrgSecrets,
   answerKeep,
   dropKeep,

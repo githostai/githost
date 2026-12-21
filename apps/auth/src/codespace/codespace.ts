@@ -15,6 +15,7 @@ import {
   type JobDevcontainer,
 } from "@githost/lib/devcontainer";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
+import { machineCrashOf, type MachineCrash } from "@githost/lib/machine-crash";
 import {
   machineUnpushedOf,
   type MachineUnpushed,
@@ -294,6 +295,8 @@ interface CodespaceVal extends CodespaceSettings {
    * other repositories. Null: it's up, or nobody has looked.
    */
   readonly unpushed: MachineUnpushed | null;
+  /** The times it stopped with nobody asking that its person hasn't put away, oldest first. */
+  readonly crashes: readonly MachineCrash[];
 }
 
 /**
@@ -321,6 +324,8 @@ interface CodespaceMake {
 interface CodespaceChange extends Partial<CodespaceSettings> {
   /** Said once they were told that keeping it for less time deletes it now. */
   readonly evenIfDue: boolean;
+  /** They've been told of its crashes up to this one's `at`, which go. */
+  readonly crashesSeen?: number | undefined;
 }
 
 /**
@@ -494,6 +499,7 @@ type CodespaceRow = {
   readonly orgSecrets: string;
   readonly setup: string | null;
   readonly unpushed: string | null;
+  readonly crashes: string;
 };
 
 function onOfRow(row: CodespaceRow): CodespaceOn | null {
@@ -576,6 +582,9 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
       row.unpushed === null
         ? null
         : (machineUnpushedOf(JSON.parse(row.unpushed)) ?? null),
+    crashes: (JSON.parse(row.crashes) as unknown[])
+      .map(machineCrashOf)
+      .filter((c) => c !== undefined),
   };
 }
 
