@@ -471,6 +471,8 @@ describe("rate limits", () => {
         login: "mona/scout",
         owner: 101,
         resource: "core",
+        // What it cost, by binding, for whoever reads the logs to add up a chain's invocations.
+        subrequests: expect.objectContaining({}) as unknown,
       }),
       expect.objectContaining({
         caller: "anonymous",

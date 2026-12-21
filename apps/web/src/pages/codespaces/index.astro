@@ -22,7 +22,7 @@ import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import Layout from "../../layouts/Layout.astro";
-import { actOnOwn, codespacesAvailable, ownCodespaces, type CodespaceAct } from "../../lib/account/codespaces";
+import { actOnOwn, ownCodespaces, type CodespaceAct } from "../../lib/account/codespaces";
 import { formText } from "../../lib/form";
 import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
@@ -60,8 +60,6 @@ if (Astro.request.method === "POST") {
   }
 }
 const at = keyAt(Astro.url, (k) => Codespace.parseCursor(k) !== undefined);
-/** Closed, none is offered: any made while it was open are still listed, to delete. */
-const open = await codespacesAvailable(services);
 const page = await ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) });
 const links = keyLinks(Astro.url, at, page.next);
 const note = flash(Astro.url);
@@ -93,7 +91,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
       <Fragment slot="actions">
         {page.rows.length > 1 && !selecting && <Button href={`${here}?select=1`} variant="invisible">Select</Button>}
         <Button href={terminalsPath()} icon="terminal">All terminals</Button>
-        {open && <Button href={newCodespacePath()} variant="primary" icon="plus">New codespace</Button>}
+        <Button href={newCodespacePath()} variant="primary" icon="plus">New codespace</Button>
       </Fragment>
     )}
   </PageHeader>
@@ -109,9 +107,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
         </Fragment>
       </Confirm>
     )}
-    {page.all.count === 0 && !open ? (
-      <p class="cs-closed">Codespaces aren't available on this githost.</p>
-    ) : page.all.count === 0 ? (
+    {page.all.count === 0 ? (
       <Blankslate icon="terminal" title="Your agents can work while your laptop is closed" level={2}>
         A codespace is a computer of yours on githost, for you and your agents. Sign in to Claude there with the plan you already have, and they keep working after you close your laptop, each under its own name. Only you can open it.
         <Button slot="action" variant="primary" href={newCodespacePath()}>New codespace</Button>
@@ -193,7 +189,6 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
   });
 </script>
 <style>
-  .cs-closed { margin: 0; color: var(--fg-muted); }
   .cs-many { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-inline); margin-bottom: var(--space-parts); }
   .cs-all { display: inline-flex; align-items: center; gap: var(--space-pair); font-size: var(--text-sm); }
   .cs-all[hidden] { display: none; }

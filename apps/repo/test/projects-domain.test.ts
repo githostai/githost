@@ -532,16 +532,26 @@ describe("a Project", () => {
       runInDurableObject(P, (o: ProjectDomain) => {
         o.ownerAnswers.clear();
       });
-    const viewOf = async (filter: string) =>
-      (
+    /** A table with this filter, sorted by Title unless `sorted` is false. */
+    const viewOf = async (filter: string, sorted = true) => {
+      const owner = await sealOf(OWNER);
+      const { fields } = await ok(
+        call<Projects.Framed>(P, owner, "GET", "/fields"),
+      );
+      const title = fields.find((f) => f.name === "Title");
+      return (
         await ok(
-          call<Projects.FramedView>(P, await sealOf(OWNER), "POST", "/views", {
+          call<Projects.FramedView>(P, owner, "POST", "/views", {
             name: filter,
             layout: "table",
             filter,
+            sortBy: sorted
+              ? [{ fieldId: title?.fieldId, direction: "asc" }]
+              : [],
           }),
         )
       ).view.number;
+    };
 
     beforeAll(async () => {
       const owner = await sealOf(OWNER);
@@ -596,7 +606,26 @@ describe("a Project", () => {
       expect(first?.page.rows.filter(isSeen)).toHaveLength(2);
     });
 
-    it("lists a filtered view once every owner has answered, also when the answers are lost halfway", async () => {
+    it("lists a filtered view a page at a time, each page's owners asked before it's filtered", async () => {
+      const path =
+        "/views/" +
+        String(await viewOf("is:open", false)) +
+        "/items?whole=1&first=4";
+      await forget();
+      const pages = await readAll(path);
+      // Each page ends before the first owner not yet asked: every item matches, none waits on the rest.
+      expect(pages.map((p) => p.page.rows.length)).toEqual([2, 2, 2, 2, 2]);
+      expect(pages.every((p) => !p.unasked)).toBe(true);
+      const first = await ok(
+        call<Projects.FramedViewItems>(P, undefined, "GET", path),
+      );
+      expect(first.counted).toBe(false);
+      expect(pages.flatMap((p) => p.page.rows).map((i) => i.itemId)).toEqual(
+        items,
+      );
+    });
+
+    it("lists a sorted view once every owner has answered, also when the answers are lost halfway", async () => {
       const path =
         "/views/" + String(await viewOf("is:open")) + "/items?whole=1&first=4";
       await forget();
@@ -656,7 +685,7 @@ describe("a Project", () => {
       }
       expect(last?.status).toBe(422);
       expect(JSON.stringify(last?.body)).toContain(
-        "List its items without a filter",
+        "List its items with no sort or search",
       );
       // Nor how many owners, which a redacted item doesn't say.
       expect(JSON.stringify(last?.body)).not.toContain(String(OWNERS.length));
@@ -672,6 +701,17 @@ describe("a Project", () => {
         return { page: got.page, unasked: got.unasked };
       };
       expect(await said('"Plan 4859"')).toEqual(await said('"No such title"'));
+      const unsorted = async (filter: string) => {
+        const n = await viewOf(filter, false);
+        await forget();
+        const got = await ok(
+          read("/views/" + String(n) + "/items?whole=1&first=4", null),
+        );
+        return { page: got.page, unasked: got.unasked };
+      };
+      expect(await unsorted('"Plan 4859"')).toEqual(
+        await unsorted('"No such title"'),
+      );
     });
 
     it("searches the archive the same way, and lists it whole", async () => {
@@ -2321,6 +2361,70 @@ describe("its fields and items", () => {
       ),
     );
     expect(page.rows.map((r) => r.itemId)).toEqual([item.itemId]);
+  });
+
+  it("reads a filtered view's page from the items it looks at, however many the Project holds (githost#715)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Scanned");
+    const P = projectOf(p.id);
+    const open = 300;
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      const sql = state.storage.sql;
+      const creator = { id: OWNER, login: "p4801", type: "User" } as const;
+      ProjectsSql.takeItemIds(sql, open).forEach((id, i) =>
+        ProjectsSql.insertItem(
+          sql,
+          id,
+          {
+            type: "DraftIssue",
+            draft: {
+              title: (i % 2 === 0 ? "Even " : "Odd ") + String(i),
+              body: "",
+              assignees: [],
+            },
+          },
+          creator,
+          i,
+        ),
+      );
+    });
+    const { view } = await ok(
+      call<Projects.FramedView>(P, owner, "POST", "/views", {
+        name: "Evens",
+        layout: "table",
+        filter: "even",
+      }),
+    );
+    const titleOf = (i: Projects.ItemVal): string =>
+      i.content.type === "DraftIssue" ? i.content.draft.title : "";
+    const at = "/views/" + String(view.number) + "/items?first=10";
+    let first: Projects.FramedViewItems | undefined;
+    // The first filtered read since the Project woke: what it reads is its page, not every open item.
+    const used = await rowsOf(P, async () => {
+      first = await ok(call<Projects.FramedViewItems>(P, owner, "GET", at));
+    });
+    expect(used.read).toBeLessThan(open);
+    expect(first?.counted).toBe(false);
+    expect(first?.page.rows.length).toBe(5);
+    // Paged to the end, it shows every match once, in the Project's order.
+    const titles: string[] = [];
+    let after = first?.page.after ?? null;
+    for (const r of first?.page.rows ?? []) titles.push(titleOf(r));
+    while (after !== null) {
+      const next = await ok(
+        call<Projects.FramedViewItems>(
+          P,
+          owner,
+          "GET",
+          at + "&after=" + encodeURIComponent(after),
+        ),
+      );
+      for (const r of next.page.rows) titles.push(titleOf(r));
+      after = next.page.after;
+    }
+    expect(titles).toEqual(
+      Array.from({ length: open / 2 }, (_, i) => "Even " + String(2 * i)),
+    );
   });
 
   it("finds an older iteration a saved filter names by title", async () => {
@@ -8249,18 +8353,37 @@ describe("a view's grid", () => {
       call(projectOf(p.id), owner, "PATCH", "/views/" + n, { filter: "ship" }),
     );
     const items = await ok(
-      call<Projects.FramedItems>(
+      call<Projects.FramedViewItems>(
         projectOf(p.id),
         owner,
         "GET",
         "/views/" + n + "/items?first=1",
       ),
     );
+    // A page of the items looked at, Plan alpha, which doesn't match: none, a cursor, no count.
     expect([
-      items.page.total,
       items.page.rows.length,
       items.page.after !== null,
-    ]).toEqual([2, 1, true]);
+      items.counted,
+    ]).toEqual([0, true, false]);
+    const matched = [];
+    for (let after = items.page.after; after !== null;) {
+      const next: Projects.FramedViewItems = await ok(
+        call<Projects.FramedViewItems>(
+          projectOf(p.id),
+          owner,
+          "GET",
+          "/views/" + n + "/items?first=2&after=" + encodeURIComponent(after),
+        ),
+      );
+      matched.push(
+        ...next.page.rows.map((r) =>
+          r.content.type === "DraftIssue" ? r.content.draft.title : "",
+        ),
+      );
+      after = next.page.after;
+    }
+    expect(matched).toEqual(["Ship gamma", "Ship delta"]);
   });
 
   it("draws a roadmap in one read: bars from date and iteration fields, spans over a whole group, markers' dates", async () => {
