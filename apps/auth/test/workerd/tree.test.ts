@@ -1293,6 +1293,7 @@ describe("an organization's agent", () => {
           retiredAt: null,
           revokedAt: null,
           readyForYou: true,
+          asks: null,
         },
       });
     });
