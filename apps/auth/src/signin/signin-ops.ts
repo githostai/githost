@@ -728,6 +728,7 @@ async function forget(
 
 export type { Admission, External, LinkRefusal, LinkUsed, Refusal, Settings };
 export {
+  settingsFrom,
   forget,
   issueLink,
   liveLink,

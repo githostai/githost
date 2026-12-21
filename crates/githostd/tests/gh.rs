@@ -37,6 +37,13 @@ fn home(name: &str) -> PathBuf {
 const OWN: (&str, &str) = ("GITHOST_OWN_TERMINAL", "1");
 
 fn gh(home: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
+    String::from_utf8(run_gh(home, args, env).stdout)
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
+fn run_gh(home: &Path, args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
     let run = || {
         Command::new(home.join("gh"))
             .args(args)
@@ -53,7 +60,7 @@ fn gh(home: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
     // process another test starts meanwhile holds this one's until it has started its own program.
     // That's over in moments, so it's tried again.
     let mut tries = 0;
-    let out = loop {
+    loop {
         match run() {
             Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
                 tries += 1;
@@ -61,8 +68,7 @@ fn gh(home: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
             }
             done => break done.unwrap(),
         }
-    };
-    String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
 }
 
 #[test]
@@ -90,21 +96,13 @@ fn their_own_terminal_signs_in_as_nobody_yet() {
         &["auth", "login", "--hostname", "github.com"],
         &["auth", "refresh"],
     ] {
-        let out = Command::new(home.join("gh"))
-            .args(args)
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
-            .env("HOME", &home)
-            .env("GITHOST_URL", "https://githost.example")
-            .env(OWN.0, OWN.1)
-            .output()
-            .unwrap();
+        let out = run_gh(&home, args, &[OWN]);
         assert!(!out.status.success());
         assert_eq!(out.stdout, b"", "gh itself never ran for {args:?}");
         assert!(
             String::from_utf8(out.stderr)
                 .unwrap()
-                .starts_with("gh can't sign in here yet")
+                .starts_with("Signing in to gh isn't available")
         );
     }
     // Asking who it is isn't signing in.

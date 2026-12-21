@@ -3,14 +3,21 @@
 // whoever the log names, a member or not: somebody named only in a repository's copied entries is in no
 // other list here. An agent's name stays when it's retired, as the directory keeps it.
 //
-// A page of names a message, each one directory read; the last queues the next day's first.
+// A page of names a message, each one directory read; the last queues the next day's first. A Tenant's first walk
+// is queued as it's made (begin), so a log checks its names however it heard them.
 import { accountsByIds, isAgentId } from "@githost/directory/read";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
+import migration0001 from "../../migrations/audit-checked/0001-names.sql";
+import type { Migration } from "@githost/lib/migrate";
 import type * as Tenant from "./tenant.ts";
+
+const checkedMigrations: readonly Migration[] = [
+  { aspect: "audit-checked", version: 1, name: "names", sql: migration0001 },
+];
 
 interface AuditNamesMessage {
   readonly type: "reach/audit-names";
@@ -30,8 +37,8 @@ function queue(sql: SqlStorage, after: string, at: number): void {
   );
 }
 
-/** The log heard an account's name: the next walk is within a day, unless one is queued already. */
-function heard(sql: SqlStorage, now: number): void {
+/** The first walk, a day after a Tenant is made: from then on each queues the next. */
+function begin(sql: SqlStorage, now: number): void {
   queue(sql, "", now + CHECK_MS);
 }
 
@@ -46,7 +53,7 @@ async function step(
   const last = page.at(-1);
   countItems(page.length);
   if (last === undefined) {
-    if (after !== "") heard(sql, now);
+    queue(sql, "", now + CHECK_MS);
     return;
   }
   const named = page.filter(
@@ -73,9 +80,9 @@ async function step(
         AuditSql.noteName(sql, "account", id, account.login, now);
     }
     if (page.length === NAMES_STEP) queue(sql, last.id, now);
-    else heard(sql, now);
+    else queue(sql, "", now + CHECK_MS);
   });
 }
 
 export type { AuditNamesMessage as Message };
-export { CHECK_MS, NAMES_STEP, heard, step };
+export { NAMES_STEP, begin, checkedMigrations as migrations, step };

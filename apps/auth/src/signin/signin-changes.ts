@@ -17,7 +17,7 @@ import { sha256b64url } from "./seal.ts";
 import * as SignInD1 from "./signin-d1.ts";
 import type { SignInAct } from "./signin-acts.ts";
 
-/** The most changes one run takes, 720 an hour: with the rest of the cron, the subrequests one of auth's may make (resources.ts). */
+/** The most changes one run takes, 360 an hour in its every other minute: with the rest of the cron, the subrequests one of auth's may make (resources.ts). */
 const CHANGES_BATCH = 12;
 
 /**
