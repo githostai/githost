@@ -14,6 +14,7 @@
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?} → {stop, unknown}
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
+//   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
 //   POST /api/runner/claude                  → may this container's agent call Claude, and with what key
@@ -1124,6 +1125,27 @@ async function transcript(
   throw refuse(404, "no such session on this runner");
 }
 
+/** PUT /api/runner/sessions/:id/changes {clones}: what its agent has changed and not pushed, replaced whole. */
+async function changes(
+  call: ProtocolCall,
+  who: Verified,
+  session: string,
+): Promise<Response> {
+  const bytes = await bytesOf(call.request);
+  const agentId = await agentOf(call, who, session);
+  const r = await SessionClient.putChanges(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: agentId },
+    session,
+    bytes,
+  );
+  if ("at" in r) return answer({ ok: true });
+  // For good: this session's conversation isn't kept, or no longer.
+  if (r.refused === "no-session")
+    throw refuse(404, "no such session on this runner");
+  throw refuse(409, "this session's conversation isn't kept");
+}
+
 async function dispatch(
   call: ProtocolCall,
   parts: readonly string[],
@@ -1191,6 +1213,7 @@ async function dispatch(
   if (parts.length === 3 && p0 === "sessions" && p1 !== undefined) {
     if (p2 === "transcript" && m === "PUT")
       return await transcript(call, who, p1);
+    if (p2 === "changes" && m === "PUT") return await changes(call, who, p1);
     if (p2 === "state" && m === "POST") return await state(call, who, p1);
     if (p2 === "token" && m === "POST") return await token(call, who, p1);
   }
