@@ -2143,6 +2143,7 @@ export function world(viewer?: Viewer, options?: WorldOptions): World {
   seedDirectory(d1);
   const deps: Deps = {
     origin: ORIGIN,
+    wholeImages: (html) => Promise.resolve(html),
     directory: reads(
       countedD1(d1, () => {
         counts.d1++;

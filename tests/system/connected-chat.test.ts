@@ -1,5 +1,5 @@
 // A connected chat on serve:system (docs/using/connect.md): an app a person approved over OAuth reads
-// their repositories through mcp, as them, and writes nothing. Reached as the app, so what's held to
+// their repositories through mcp, as them, and uses every tool it's listed. Reached as the app, so what's held to
 // is the whole path: the app's metadata document as auth fetches it, the consent page, the seal that
 // names the app, and the reads it makes as the person.
 import { deepStrictEqual, match, ok, strictEqual } from "node:assert/strict";
@@ -11,6 +11,7 @@ import { createInterface } from "node:readline";
 import { after, before, describe, it } from "node:test";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
+import { joinComputer } from "../runner/join.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CLAIM = "0123456789abcdef0123456789abcdef";
@@ -82,7 +83,7 @@ void describe("a connected chat on serve:system", () => {
     ok(field(body, "error") === undefined, JSON.stringify(body));
     return field(body, "result");
   }
-  /** A tool's whole result, refused or not. */
+  /** A tool's whole result, refused or not, on the repository. */
   const asked = (token: string, name: string, args: object) =>
     rpc(token, "tools/call", { name, arguments: { repo: REPO, ...args } });
   async function tool(
@@ -150,7 +151,10 @@ void describe("a connected chat on serve:system", () => {
       await asBrowser("GET", consent.pathname + consent.search)
     ).text();
     // The person is told what they're giving it before they give it.
-    match(page, /It reads what you can read/);
+    match(page, /Read what you can read/);
+    match(page, /Comment on issues and pull requests as you/);
+    match(page, /Send messages as you/);
+    match(page, /Start your agents that aren(?:'|&#39;)t running/);
     const approved = await asBrowser(
       "POST",
       consent.pathname + consent.search,
@@ -279,6 +283,77 @@ void describe("a connected chat on serve:system", () => {
       async () =>
         JSON.stringify(await tool(chat, "search", { query: "kettles" })),
       (s) => s.includes("README.md"),
+    );
+  });
+
+  void it("uses every tool it's listed, on the person's own agent", async () => {
+    // A computer for the agent to start on, and what each tool reads or answers.
+    await joinComputer(base, {
+      session: person.session,
+      name: "box",
+      capacity: 4,
+    });
+    const made = await call("POST", "/api/v3/user/agents", { name: "scout" });
+    strictEqual(made.status, 201, JSON.stringify(made.body));
+    const issue = await call("POST", `/api/v3/repos/${REPO}/issues`, {
+      title: "Sell teapots",
+    });
+    strictEqual(issue.status, 201, JSON.stringify(issue.body));
+    const project = await call("POST", "/api/graphql", {
+      query: "query { viewer { id } }",
+    });
+    const owner = field(project.body, "data", "viewer", "id");
+    const launch = await call("POST", "/api/graphql", {
+      query:
+        'mutation($o: ID!) { createProjectV2(input: {ownerId: $o, title: "Launch"}) { projectV2 { number } } }',
+      variables: { o: owner },
+    });
+    const number = field(
+      launch.body,
+      "data",
+      "createProjectV2",
+      "projectV2",
+      "number",
+    );
+    ok(typeof number === "number", JSON.stringify(launch.body));
+    const agent = "ines/scout";
+    const uses: readonly (readonly [string, object])[] = [
+      ["repos", {}],
+      ["record", { repo: REPO, read: "tree" }],
+      ["projects", { owner: "ines" }],
+      ["project_view", { owner: "ines", number }],
+      ["search", { repo: REPO, query: "kettles" }],
+      ["issue", { repo: REPO, number: 1 }],
+      ["comment", { repo: REPO, number: 1, markdown: "Blue ones first." }],
+      ["agents", {}],
+      ["agent", { agent }],
+      ["statuses", { agent }],
+      ["timeline", {}],
+      ["send", { to: agent, text: "Start with the blue ones." }],
+      ["start_agent", { agent, message: "Look at issue 1." }],
+    ];
+    let sent: unknown;
+    for (const [name, args] of uses) {
+      const result = await rpc(chat, "tools/call", { name, arguments: args });
+      ok(field(result, "isError") !== true, name + JSON.stringify(result));
+      if (name === "send") sent = field(result, "structuredContent", "sent");
+    }
+    ok(Array.isArray(sent) && sent.length === 1, JSON.stringify(sent));
+    const messages = sent.map((m: unknown) => ({
+      to: field(m, "to"),
+      id: field(m, "id"),
+    }));
+    const receipts = await rpc(chat, "tools/call", {
+      name: "receipts",
+      arguments: { messages },
+    });
+    ok(field(receipts, "isError") !== true, JSON.stringify(receipts));
+    // A tool added to its list is used here too.
+    const tools = field(await rpc(chat, "tools/list", {}), "tools");
+    ok(Array.isArray(tools));
+    deepStrictEqual(
+      new Set(tools.map((t: unknown) => field(t, "name"))),
+      new Set([...uses.map(([name]) => name), "receipts"]),
     );
   });
 });
