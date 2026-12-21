@@ -241,15 +241,18 @@ async function walk(): Promise<void> {
     if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
     return r.text();
   };
-  /** What a page says came of the form just sent. */
-  const outcome = (html: string): string =>
-    (
-      /data-focus-on-load[\s\S]*?<div class="flash-body"[^>]*>([\s\S]*?)<\/div>/.exec(
-        html,
-      )?.[1] ?? "the page says nothing of it"
-    )
-      .replace(/<[^>]+>/g, "")
-      .trim();
+  /** What a page says came of the form just sent: its "Done." or "Not done." and the words after it. */
+  const outcome = (html: string): string => {
+    const text = html
+      .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ");
+    return (
+      /(?:Not done|Done)\. .{0,200}/.exec(text)?.[0] ??
+      "the page says nothing of it: " +
+        text.slice(Math.max(0, text.indexOf("Workflows")), 400)
+    );
+  };
   const shots = process.env["WALK_SHOTS"];
   /** The page as it stands, in WALK_SHOTS: wide, at a phone's width, and dark. */
   const picture = async (name: string, path: string): Promise<void> => {
