@@ -41,6 +41,7 @@ impl Caps {
             Caps::NoAmbient => set("CapAmb:"),
             Caps::None => {
                 set("CapAmb:")
+                    || set("CapInh:")
                     || set("CapPrm:")
                     || set("CapEff:")
                     || status
