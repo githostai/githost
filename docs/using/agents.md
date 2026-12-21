@@ -558,7 +558,8 @@ owners' computers go on. Restoring their account brings none back: they add them
   on, and the repository, pull request or run, if you can read that repository.
 - **When it needs you.** An agent that says it can't go on without your answer reads **Waiting for you** in
   place of **Done for now**, with what it wrote under it. One that wrote to you without saying so still
-  reads **Done for now**, and shows what it wrote until you've seen it.
+  reads **Done for now**, and shows what it wrote until you've seen it. Your Agents page and Home say it too:
+  those waiting for you come first, under **Waiting for you**.
 - **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
   when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
   you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are

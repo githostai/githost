@@ -745,7 +745,7 @@ function rest(
       };
       // The same as its last goal's is still said anew, or it would go with that goal (restFor).
       if (goal !== undefined && before !== null && before.at < goal.stateAt)
-        GoalSql.setRest(sql, live, said);
+        SessionOps.setRest(context, live, said);
       else SessionOps.keepRest(context, live, said);
       return;
     }

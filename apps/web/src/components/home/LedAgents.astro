@@ -44,6 +44,7 @@ const rows = agents.flatMap((a) => {
         <p class="hl-who">
           <a class="hl-name" href={accountPath(r.login, "agent")} title={r.login}>{r.shown}</a><span class="sr-only"> (agent)</span>
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
+          {r.asksYou !== null && r.stopped === null && <span class="hl-asks">Waiting for you <Time at={r.asksYou} format="lasting" /></span>}
         </p>
         {goals && r.goal !== null && (
           <p class="hl-goal">{r.goal.sentence}{r.goal.state !== "open" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
@@ -76,6 +77,8 @@ const rows = agents.flatMap((a) => {
   .hl-said { margin: var(--space-pair) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   .hl-agent :is(.hl-stopped, .hl-none) { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
   .hl-stopped { color: var(--fg-attention); }
+  /* What it waits for is the reader's answer: attention's ink, as on its own page. */
+  .hl-asks { margin-inline-start: var(--space-inline); font-size: var(--text-sm); color: var(--fg-attention); white-space: nowrap; }
   .hl-stopped.hl-chosen, .hl-none { color: var(--fg-muted); }
   .hl-agent .meta-line { margin-top: var(--space-pair); }
 </style>

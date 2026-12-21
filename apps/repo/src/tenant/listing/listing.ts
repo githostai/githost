@@ -206,6 +206,12 @@ interface ListingStatus {
   readonly at: number;
 }
 
+/** Whom an agent asks, and since when. */
+interface ListingAsks {
+  readonly account: number;
+  readonly at: number;
+}
+
 /** One agent as its owner's listing keeps it. */
 interface ListingRow {
   readonly accountId: number;
@@ -227,6 +233,11 @@ interface ListingRow {
   /** When it retired: status order alone lists those, with their last words. Null for a live one. */
   readonly retiredAt: number | null;
   readonly run: ListingRun;
+  /**
+   * Whom it can't go on without, by account id, and since when: its rest said so (`send`'s asks), and it's
+   * between turns or asleep. Null otherwise; withheld, like its stop, from whoever isn't told why it waits.
+   */
+  readonly asks: ListingAsks | null;
   /** What its live session is on (`owner/name#12`), or null. */
   readonly goal: string | null;
   /** The goal it was set, with its claim and last call; null when none ever was. */
@@ -406,6 +417,7 @@ function isHeld(
 export { isHeld, RUN_WITHHELD };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
+  ListingAsks as Asks,
   ListingChoice as Choice,
   ListingIncident as Incident,
   ListingIncidents as Incidents,

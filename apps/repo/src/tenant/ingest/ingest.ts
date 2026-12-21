@@ -253,6 +253,10 @@ interface AccountRunEvent extends StreamEventBase {
   readonly session: string | null;
   /** Since when its running session has been between turns, as Listing.Run's `resting`; null otherwise. */
   readonly resting: number | null;
+  /** Whom its live session's rest says it can't go on without (`send`'s asks), by account id; null for nobody. */
+  readonly asks: number | null;
+  /** Since when it has asked; null with `asks`. */
+  readonly asksAt: number | null;
   /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */

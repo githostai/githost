@@ -31,6 +31,8 @@ export interface Spoke {
   readonly waiting: boolean;
   /** It's between turns, its session up or asleep: something sent to it brings it back. */
   readonly asleep: boolean;
+  /** Whom it said it can't go on without (`send`'s asks), by account id, and since when; null for nobody, or not told. */
+  readonly asks: { readonly id: number; readonly since: number } | null;
   readonly retired: boolean;
   readonly trouble: Trouble | null;
   /** The goal it was set, while it has one; null with none, or where its statuses are withheld. */

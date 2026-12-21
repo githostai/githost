@@ -114,6 +114,7 @@ export async function readAtWork(
       working: false,
       waiting: false,
       asleep: false,
+      asks: null,
       retired: false,
       trouble: null,
       goal: null,

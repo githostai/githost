@@ -741,6 +741,9 @@ function recordRun(
   if (agent.type !== "Bot") return;
   const live = SessionSql.selectLive(context.sql, agent.accountId);
   const now = Date.now();
+  const rest =
+    live === undefined ? null : GoalSql.selectRest(context.sql, live);
+  const asks = asksOf(rest);
   StreamOps.record(
     context,
     {
@@ -750,6 +753,8 @@ function recordRun(
       since: compact.since,
       session: compact.session,
       resting: compact.state === "running" ? resting : null,
+      asks,
+      asksAt: asks === null || rest === null ? null : rest.at,
       goal:
         live === undefined || live.goal === null
           ? null
@@ -759,6 +764,29 @@ function recordRun(
     now,
   );
   StreamOps.schedulePending(context, now);
+}
+
+/**
+ * Whom its rest says it can't go on without: the account of the first thing it waits on that it marked
+ * as asking (`send`'s asks). Null for none, or no rest.
+ */
+function asksOf(rest: Session.Rest | null): number | null {
+  if (rest === null || rest.as !== "waiting") return null;
+  return rest.what.find((w) => w.asks === true && w.account !== null)?.account ?? null;
+}
+
+/**
+ * Keep a session's rest as it's said, with nothing else that keeping it does (keepRest); its home hears
+ * whom it asks where that changed. Call it in a transaction.
+ */
+function setRest(
+  context: Account.Context,
+  live: Session.Ref,
+  rest: Session.Rest,
+): void {
+  const before = asksOf(GoalSql.selectRest(context.sql, live));
+  GoalSql.setRest(context.sql, live, rest);
+  if (asksOf(rest) !== before) recordNow(context);
 }
 
 /**
@@ -6082,7 +6110,7 @@ function keepRest(
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: rest.lookAt,
     });
-  GoalSql.setRest(sql, live, rest);
+  setRest(context, live, rest);
 }
 
 /** Wake an asleep session now for what its rest asked (`at`: its wakeAt or lookAt), as session/rested does. */
@@ -7606,6 +7634,7 @@ export {
   sessionToken,
   followGoal,
   keepRest,
+  setRest,
   tellRested,
   tellUnheard,
   isFinalRefusal,

@@ -6091,8 +6091,14 @@ void describe("server rendering", () => {
     // However many agents (lib/account/spoke.ts).
     assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 18);
     const mine = await res.text();
-    // What each agent last said, newest first; one that's never spoken where it was made.
-    const order = ["builder-1", "ledger-bot", "quiet", "new-hand"].map((n) =>
+    // One waiting for her answer first, under its own heading, and not again under its day (githost#653);
+    // then what each agent last said, newest first.
+    assert.match(
+      mine,
+      /<h2 id="day-asking"[^>]*>Waiting for you<\/h2>[\s\S]*?id="a-new-hand"[\s\S]*?class="sr-asks"[^>]*>waiting for you</,
+    );
+    assert.equal(mine.split('id="a-new-hand"').length, 2);
+    const order = ["new-hand", "builder-1", "ledger-bot", "quiet"].map((n) =>
       mine.indexOf(`id="a-${n}"`),
     );
     assert.ok(

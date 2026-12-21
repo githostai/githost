@@ -32,6 +32,8 @@ import Time from "../Time.astro";
 interface Props {
   /** Who's reading, so a stop of theirs reads "you"; null where every reader gets the same page. */
   viewer: string | null;
+  /** The reader's account id, so an agent asking them reads "waiting for you"; null or absent where every reader gets the same page. */
+  selfId?: number | null | undefined;
   agent: Spoke;
   /** What the page's statuses point to, read once for the page (lib/status-links.ts). */
   links: RefsNow;
@@ -61,7 +63,7 @@ interface Props {
     | { readonly viewer: string; readonly writerAgent: boolean; readonly action: string; readonly href: string; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: boolean }
     | undefined;
 }
-const { agent: a, viewer, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
+const { agent: a, viewer, selfId = null, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
 const owner = a.login.slice(0, a.login.indexOf("/"));
 const shown = agentShown(a.login, owner);
 const { said, trouble } = a;
@@ -88,11 +90,12 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     <div class="sr-id">
       <a class="sr-name" href={accountPath(a.login, "agent")} title={a.login}>{shown}</a>
       {at !== null && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={at} format="words" /></span>}
-      {(whose !== null || a.working || a.waiting || a.retired || trouble?.kind === "unavailable") && (
+      {(whose !== null || a.working || a.waiting || a.asks !== null || a.retired || trouble?.kind === "unavailable") && (
         <span class="sr-meta">
           {whose !== null && <span>{whose}</span>}
           {a.working && <span class="sr-on">working</span>}
           {a.waiting && <span>waiting for a place</span>}
+          {a.asks !== null && <span class="sr-asks">{a.asks.id === selfId ? "waiting for you" : "waiting for an answer"}</span>}
           {trouble?.kind === "unavailable" && <span>not available</span>}
           {a.retired && <span>Retired</span>}
         </span>
@@ -156,6 +159,8 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   .sr-name:is(:hover, :focus-visible) { text-decoration: underline; }
   .sr-meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-inline); color: var(--fg-muted); }
   .sr-on { color: var(--fg-success); white-space: nowrap; }
+  /* Its answer is what it waits for: in attention's ink, as "Waiting for you" is on its own page. */
+  .sr-asks { color: var(--fg-attention); white-space: nowrap; }
   .sr-on::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: var(--radius-full); background: currentColor; vertical-align: 1px; } /* spacing: sets it on the line beside it by eye */
   .sr-said { position: relative; min-width: 0; }
   /* The way to write sits beside the words, always there: shown on hover, a phone wouldn't have it. */

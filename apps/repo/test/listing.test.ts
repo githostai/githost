@@ -15,6 +15,7 @@ import type {
   SqlStorageCursor,
 } from "@cloudflare/workers-types";
 import { beforeEach, describe, expect, it } from "vitest";
+import { applyAspectMigrations } from "@githost/lib/migrate";
 import type { Principal } from "@githost/lib/claims";
 import { AGENT_IDS } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
@@ -223,6 +224,8 @@ describe("the owner's listing row", () => {
         since: 12,
         session: "s1",
         resting: null,
+        asks: null,
+        asksAt: null,
         goal: "mona/kiosk#3",
         stopped: null,
       },
@@ -476,6 +479,7 @@ describe("the owner's listing row", () => {
         id,
         { state: "running", since: 6, session: "s9", resting: null },
         null,
+        { account: null, at: null },
         null,
         6,
       );
@@ -516,6 +520,8 @@ describe("the owner's listing row", () => {
       since: seq,
       session: "s" + String(accountId),
       resting: null,
+      asks: null,
+      asksAt: null,
       goal: null,
       stopped,
     });
@@ -997,6 +1003,7 @@ describe("the owner's listing row", () => {
             id,
             { state: "asleep", since: 5, session: "s", resting: null },
             null,
+            { account: null, at: null },
             s,
             5,
           );
@@ -1492,6 +1499,7 @@ describe("the owner's listing row", () => {
         made(1),
         { state: "running", since: 90, session: "s", resting: null },
         null,
+        { account: null, at: null },
         null,
         90,
       );
@@ -2003,6 +2011,8 @@ describe("the owner's listing row", () => {
       since: 20,
       session: "s1",
       resting,
+      asks: null,
+      asksAt: null,
       goal: null,
       stopped: null,
     });
@@ -2039,6 +2049,112 @@ describe("the owner's listing row", () => {
       state: "asleep",
       resting: null,
     });
+  });
+
+  it("keeps whom it asks and since when, said between turns or asleep, and none in a turn (githost#653)", async () => {
+    const run = (
+      seq: number,
+      state: "running" | "asleep",
+      resting: number | null,
+      asks: number | null,
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: seq * 10,
+      accountId: AGENT,
+      state,
+      since: 20,
+      session: "s1",
+      resting,
+      asks,
+      asksAt: asks === null ? null : 22,
+      goal: null,
+      stopped: null,
+    });
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 10,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+      run(2, "running", null, A.person),
+    ]);
+    const row = () => within((sql) => ListingSql.select(sql, AGENT));
+    // In a turn, it has moved past what it asked.
+    expect((await row())?.asks).toBeNull();
+    // Between turns, it waits for the answer, since it asked; asleep, still.
+    await deliver(AGENT, [run(3, "running", 25, A.person)]);
+    expect((await row())?.asks).toEqual({ account: A.person, at: 22 });
+    await deliver(AGENT, [run(4, "asleep", null, A.person)]);
+    expect((await row())?.asks).toEqual({ account: A.person, at: 22 });
+    // Its rest said again without it: answered.
+    await deliver(AGENT, [run(5, "asleep", null, null)]);
+    expect((await row())?.asks).toBeNull();
+    // A run from an Account that hasn't said whom it asks reads as nobody.
+    await ok(
+      "POST",
+      "/replication/deliver",
+      await serviceSeal("replication", null),
+      {
+        stream: { kind: "account", id: AGENT },
+        events: [
+          {
+            type: "account/run",
+            seq: 6,
+            at: 60,
+            accountId: AGENT,
+            state: "asleep",
+            since: 20,
+            session: "s1",
+            resting: null,
+            goal: null,
+            stopped: null,
+          },
+        ],
+      },
+    );
+    expect((await row())?.asks).toBeNull();
+  });
+
+  it("adds whom it asks to a listing built before it, its rows read as asking nobody until their next run", async () => {
+    await within((sql) => {
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_at");
+      sql.exec("DELETE FROM _migrations WHERE aspect = 'listing-asks'");
+      ListingSql.insert(sql, A.person, {
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        name: "",
+        at: 10,
+      });
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        applyAspectMigrations(state.storage, ListingSql.migrations),
+    );
+    expect(
+      (await within((sql) => ListingSql.select(sql, AGENT)))?.asks,
+    ).toBeNull();
+    await within((sql) =>
+      ListingSql.setRun(
+        sql,
+        AGENT,
+        { state: "asleep", since: 20, session: "s1", resting: null },
+        null,
+        { account: A.person, at: 22 },
+        null,
+        30,
+      ),
+    );
+    expect(
+      (await within((sql) => ListingSql.select(sql, AGENT)))?.asks,
+    ).toEqual({ account: A.person, at: 22 });
   });
 
   it("keeps the goal it was set, its claim and its last call, for who reads the agent", async () => {

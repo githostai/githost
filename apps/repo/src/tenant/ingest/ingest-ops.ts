@@ -415,6 +415,9 @@ function parseEvent(v: unknown): StreamEvent | null {
         (v.session === null || (isStr(v.session) && v.session !== "")) &&
         // Absent from a run its Account wrote before it said so.
         (v.resting === undefined || isIntOrNull(v.resting)) &&
+        // Absent from a run its Account wrote before it said whom it asks.
+        (v.asks === undefined || isIntOrNull(v.asks)) &&
+        (v.asksAt === undefined || isIntOrNull(v.asksAt)) &&
         (v.goal === null || (isStr(v.goal) && v.goal.length <= MAX_GOAL))
         ? {
             ...base,
@@ -424,6 +427,8 @@ function parseEvent(v: unknown): StreamEvent | null {
             since: v.since,
             session: v.session,
             resting: v.resting ?? null,
+            asks: v.asks ?? null,
+            asksAt: v.asks === undefined || v.asks === null ? null : (v.asksAt ?? null),
             goal: v.goal,
             stopped,
           }
@@ -965,6 +970,7 @@ function applyEvent(
           resting: e.state === "running" ? e.resting : null,
         },
         e.goal,
+        { account: e.asks, at: e.asksAt },
         e.stopped,
         e.at,
       );

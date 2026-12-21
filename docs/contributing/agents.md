@@ -150,6 +150,12 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.
 
+**Whom it asks** (`asks`, the account and since when) is on the row while it's between turns or asleep and its rest
+said it can't go on without that answer (`send`'s `asks: true`). The Account tells it with `account/run`, again only
+when the answer changes, so a turn's end that says the same costs nothing. It's withheld with `stop`, since why it
+waits is its own words. The lists put those asking the reader first within the page they already read (Agents) or
+among the agents shown (Home), with no index and no order of their own, so a reader it's withheld from sees nothing move.
+
 **What's withheld is said, never left blank:** `status_withheld` and `goal_withheld`, as with spend. "Hasn't said anything" and "you can't read this" are different, and a page must say which.
 
 ## How a message reaches a session

@@ -282,6 +282,8 @@ interface AgentsListed {
   readonly goal: string | null;
   /** The stop that stands on it, or null. */
   readonly stop: Session.ListedStop | null;
+  /** Whom it can't go on without, and since when, between turns or asleep; null otherwise, and where the reader isn't told why it waits. */
+  readonly asks: { readonly account: number; readonly at: number } | null;
   /** When its run, stop or budget's state last changed (0: not since it was listed). */
   readonly changedAt: number;
   /** Suspended for a cause its owner can undo (a stop, a spent budget): its home Tenant's listing says. */

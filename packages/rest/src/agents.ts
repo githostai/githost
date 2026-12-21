@@ -700,6 +700,10 @@ export function listedShape(
             }
           : null,
     run: runOf(a),
+    // Whom it can't go on without, by account id, and since when: it said it's asking (send's asks), and it's
+    // between turns or asleep. Null otherwise, and for a reader who isn't told why it waits.
+    waiting_for:
+      a.asks === null ? null : { id: a.asks.account, since: iso(a.asks.at) },
     // What stopped it that nobody chose, as GET /user/home/stops counts it; null when nothing did.
     stopped_by:
       a.incident === null

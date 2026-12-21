@@ -145,6 +145,10 @@ export function spokeOf(a: Row): Spoke {
       (a.run?.status === "in_progress" || a.run?.status === "queued"),
     waiting,
     asleep: trouble === null && a.run?.status === "waiting",
+    asks:
+      trouble === null && a.waiting_for !== null
+        ? { id: a.waiting_for.id, since: ms(a.waiting_for.since) ?? 0 }
+        : null,
     retired: a.retired_at !== null,
     trouble,
     goal: goalOf(a),

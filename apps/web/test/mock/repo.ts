@@ -1435,6 +1435,7 @@ const started = (
   revokedAt: null,
   retiredAt: null,
   run: { state: "none", since: null, session: null, resting: null },
+  asks: null,
   goal: null,
   held: null,
   stop: null,
@@ -1629,6 +1630,7 @@ function builderMade(): Listing.Listed[] {
   return [
     started(BUILDER + 4, "ledger-bot", at, {
       run: { state: "running", since: at, session: "s9", resting: null },
+      asks: null,
       spend: {
         spent: 4_500_000,
         budget: 20_000_000,
@@ -3875,6 +3877,7 @@ const teamRow = (
   goalWithheld: false,
   mayCall: false,
   run: { state: "none", since: null, session: null, resting: null },
+  asks: null,
   goal: null,
   held: null,
   stop: null,
@@ -3899,6 +3902,7 @@ const TEAM: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
     created: 2,
     run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    asks: null,
     status: {
       id: 41,
       text: "Large files stream now.",
@@ -3967,6 +3971,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       version: 3,
     },
     run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    asks: null,
     status: {
       id: 41,
       text: "Large files stream now. I asked for more budget for ledger-bot. Next is acceptance/atlas#3.",
@@ -4028,9 +4033,12 @@ const SPOKEN: readonly Listing.Listed[] = [
       at: now - 30 * H,
     },
   }),
+  // Asleep since it asked ada for a role, which it can't go on without (githost#653).
   teamRow(2 ** 40 + 7, "new-hand", 0, {
     saidAt: now - 90 * H,
     creatorId: BUILDER,
+    run: { state: "asleep", since: now - H, session: "s2", resting: null },
+    asks: { account: 101, at: now - H },
   }),
 ];
 

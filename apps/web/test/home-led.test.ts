@@ -23,6 +23,7 @@ const row = (
   revokedAt: null,
   retiredAt: null,
   run: { state: "running", since: 1, session: "s", resting: null },
+  asks: null,
   goal: null,
   held: null,
   stop: null,
@@ -114,6 +115,7 @@ void test("one running between turns is at rest, as an asleep one is, since its 
   assert.equal(
     at({
       run: { state: "running", since: 1, session: "s", resting: 7 },
+      asks: null,
       spend: BROKE,
     }).state,
     "exhausted",
@@ -192,5 +194,32 @@ void test("an agent's words on Home are their first paragraph, never cut where t
   assert.equal(
     leadWords("  One line, and no more.  "),
     "One line, and no more.",
+  );
+});
+
+void test("those waiting for the viewer's answer come first, the longest waiting first, and nobody else's question moves a row (githost#653)", () => {
+  const led = ledOf(
+    [
+      {
+        agents: [
+          row(1, 50),
+          row(2, 10, { asks: { account: 7, at: 30 } }),
+          row(3, 20, { asks: { account: 7, at: 20 } }),
+          row(4, 40, { asks: { account: 8, at: 5 } }),
+        ],
+        more: false,
+      },
+    ],
+    null,
+    7,
+  );
+  assert.deepEqual(
+    led.agents.map((a) => [a.agentId, a.asksYou]),
+    [
+      [3, 20],
+      [2, 30],
+      [1, null],
+      [4, null],
+    ],
   );
 });
