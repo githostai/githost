@@ -425,19 +425,19 @@ try {
     [
       "tugs",
       "Tugs can be booked by the hour",
-      "tugs.csv",
+      "booking/tugs.csv",
       "tug,power_kw\nMolly,1200\n",
     ],
     [
       "cranes",
       "Cranes show their lifting limit",
-      "cranes.csv",
+      "booking/cranes.csv",
       "crane,limit_t\nC1,40\n",
     ],
     [
       "fees",
       "Berth fees are listed per metre",
-      "fees.csv",
+      "booking/fees.csv",
       "berth,eur_per_m\nA1,3\nA2,2\n",
     ],
   ] as const;
