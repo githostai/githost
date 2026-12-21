@@ -828,6 +828,9 @@ pub struct Runner {
     /// whether githost has said which it is since this container started: no agent is taken before.
     /// Always so anywhere else, where running at all is the choice.
     standing_by: AtomicBool,
+    /// In a codespace, why Claude Code's sandbox can't start there, while it can't (`check_sandbox`): no
+    /// agent starts, and its report says so (`no_sandbox`), for githost to hold its starts.
+    no_sandbox: Mutex<Option<String>>,
     chosen: AtomicBool,
     /// Who is told what agents do here, besides this process's own output: each githost-runner in front.
     told: Mutex<Vec<std::sync::mpsc::Sender<String>>>,
@@ -1794,8 +1797,7 @@ fn home_as_tilde(said: &str, home: &Path) -> String {
 const UNSANDBOXED: &str = "Agents here run without Claude Code's sandbox, which can't start on this \
                            computer.";
 
-/// Why no agent starts in a codespace whose sandbox can't: there it would run as its person. The start of
-/// a condition in its report while that's so, followed by the sandbox's own reason.
+/// Why no agent starts in a codespace whose sandbox can't: there it would run as its person.
 const NO_SANDBOX_HERE: &str = "No agent can start in this codespace: Claude Code's sandbox, which keeps \
                                agents from your sign-ins here, can't start";
 
@@ -1924,6 +1926,7 @@ impl Runner {
             behind: Mutex::default(),
             sign_in: Mutex::default(),
             standing_by: AtomicBool::new(!codespace),
+            no_sandbox: Mutex::new(None),
             chosen: AtomicBool::new(!codespace),
             told: Mutex::default(),
             resting: AtomicBool::new(false),
@@ -4016,17 +4019,13 @@ impl Runner {
         let no = crate::walls::sandbox_runs(&env).err();
         if self.cfg.codespace() {
             // No agent works here unwalled: the person's own terminal and sign-ins share this machine,
-            // and nobody is here to choose otherwise. Said in the report too, so githost holds its starts
-            // until it can (NO_SANDBOX_HERE), rather than handing them here to be refused.
-            let mut conditions = self.conditions.lock().unwrap();
-            conditions.retain(|c| !c.starts_with(NO_SANDBOX_HERE));
-            return match no {
+            // and nobody is here to choose otherwise. Said in the report too (`no_sandbox`), so githost
+            // holds its starts until it can, rather than handing them here to be refused.
+            let why = no.map(|n| n.why().to_string());
+            *self.no_sandbox.lock().unwrap() = why.clone();
+            return match why {
                 None => Ok(()),
-                Some(no) => {
-                    let why = format!("{NO_SANDBOX_HERE}: {}", no.why());
-                    conditions.push(why.clone());
-                    Err(why)
-                }
+                Some(why) => Err(format!("{NO_SANDBOX_HERE}: {why}")),
             };
         }
         let without = no.is_some();
@@ -6455,6 +6454,10 @@ impl Runner {
             if self.chosen.load(Ordering::SeqCst) {
                 said["standing_by"] = json!(self.standing_by.load(Ordering::SeqCst));
             }
+            // Present only while no agent can start here: the sandbox's own reason, in its words.
+            if let Some(why) = self.no_sandbox.lock().unwrap().clone() {
+                said["no_sandbox"] = json!(why);
+            }
         }
         said
     }
@@ -6498,7 +6501,7 @@ impl Runner {
             }
         }
         let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"] });
-        for k in ["claude_signed_in", "standing_by"] {
+        for k in ["claude_signed_in", "standing_by", "no_sandbox"] {
             if let Some(v) = said.get(k) {
                 body[k] = v.clone();
             }
@@ -7258,7 +7261,7 @@ impl Runner {
         if let Err(w) = self.check_sandbox() {
             eprintln!("githost-runner: {w}");
             record(&self.home, json!({ "warning": w }));
-            // A codespace's is in its conditions already, as itself (`check_sandbox`).
+            // A codespace's report says it as `no_sandbox` (`check_sandbox`).
             if !self.cfg.codespace() {
                 self.conditions.lock().unwrap().push(homeless(&w));
             }
