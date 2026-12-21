@@ -9,7 +9,7 @@ import { machineOf } from "@githost/lib/codespace-machines";
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
 import type { OwnCodespace } from "../../lib/account/codespaces";
-import { repoPath } from "../../lib/format";
+import { plural, repoPath } from "../../lib/format";
 
 interface Props {
   c: OwnCodespace;
@@ -25,7 +25,8 @@ const soon = c.expiresAt !== null && c.expiresAt - Date.now() < 7 * DAY ? c.expi
     {c.repo !== null && c.repo !== "lost" && c.ref !== null && <> on <code>{c.ref}</code></>}
   </span>
   <span>{machineOf(c.size).display_name.split(",")[0]}</span>
-  <span>Last used <Time at={c.lastUsedAt} /></span>
+  {c.agents > 0 && <span>{plural(c.agents, "agent")} there</span>}
+  {c.standing === "standing_by" && c.state === "Shutdown" ? <span>Asleep until an agent starts</span> : <span>Last used <Time at={c.lastUsedAt} /></span>}
 </p>
 {c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
 {soon !== null && <p class="cs-note">It's deleted <Time at={soon} format="moment" /> unless you use it before then.</p>}

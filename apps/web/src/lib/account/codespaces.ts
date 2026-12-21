@@ -45,7 +45,9 @@ export interface OwnCodespace {
   readonly retentionMinutes: number;
   /** When it's deleted for age; null while it's up. */
   readonly expiresAt: number | null;
-  readonly shared: boolean;
+  readonly standingBy: boolean;
+  /** How many agents have a place there now. */
+  readonly agents: number;
   readonly unpushed: Unpushed | null;
 }
 
@@ -57,6 +59,11 @@ export interface OwnCodespaces {
   readonly waiting: Codespace.Count;
 }
 
+/** What the person last chose, which auth's record is about to say (githost/program#474, 990). */
+interface Chosen {
+  readonly standingBy?: boolean | undefined;
+}
+
 const access = async (s: Services, on: string | null) => ({
   AccountDomain: (await s.env()).AccountDomain,
   token: on ?? undefined,
@@ -66,7 +73,7 @@ const access = async (s: Services, on: string | null) => ({
 async function shown(
   s: Services,
   on: string | null,
-  of: readonly Codespace.Val[],
+  of: readonly (Codespace.Val & Chosen)[],
 ): Promise<OwnCodespace[]> {
   const ids = of.map((c) => c.on?.repoId ?? null);
   if (ids.some((id) => id !== null)) {
@@ -88,11 +95,11 @@ async function shown(
       ref: c.on?.ref ?? null,
       size: c.size,
       state: c.state,
-      // The list doesn't say yet which agents are there, so an awake one signed in reads "Standing by".
       standing: codespaceStanding({
         state: c.state,
         signedIn: c.signedIn,
-        agents: 0,
+        standingBy: c.standingBy === true,
+        agents: c.agents,
       }),
       why: c.stateWhy,
       signedIn: c.signedIn,
@@ -102,7 +109,8 @@ async function shown(
       idleMinutes: c.idleMinutes,
       retentionMinutes: c.retentionMinutes,
       expiresAt: c.expiresAt,
-      shared: c.shared,
+      standingBy: c.standingBy === true,
+      agents: c.agents,
       unpushed:
         c.git === null
           ? null
@@ -123,11 +131,12 @@ export async function ownCodespaces(
 ): Promise<OwnCodespaces> {
   return s.withSeal(async (on) => {
     s.budget.spend("auth codespaces");
-    const page = await CodespaceClient.list(
-      await access(s, on),
-      viewerRef(s),
-      { repoId: null, waiting: false, after: q.after, limit: CODESPACES_PAGE },
-    );
+    const page = await CodespaceClient.list(await access(s, on), viewerRef(s), {
+      repoId: null,
+      waiting: false,
+      after: q.after,
+      limit: CODESPACES_PAGE,
+    });
     return {
       rows: await shown(s, on, page.codespaces),
       next: page.next,

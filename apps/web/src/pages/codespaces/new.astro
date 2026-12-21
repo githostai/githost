@@ -4,7 +4,8 @@
 // month's machine time is beside the button, before it's pressed.
 //
 // `?repo=owner/name` (a repository's Code button) and `?ref=` fill the form in; `?next=` is where somebody
-// came from (starting a program, an agent waiting for a place), and is where the codespace leads back to.
+// came from (starting a program, an agent waiting for a place), and is where the codespace leads back to; `?agents=1`
+// ticks "Let agents work here" for whoever comes for that.
 //
 // Calls: the month's machine time (1) and the viewer's repositories to offer (2), beside the shell's.
 import { AGENT_SIZES, AGENT_SIZE_WORDS, DEFAULT_AGENT_SIZE } from "@githost/lib/agent-size";
@@ -36,7 +37,7 @@ const over = left === 0;
 ---
 <Layout title="New codespace">
   <PageHeader title="New codespace">
-    <Fragment slot="description">A computer of yours on githost, where your agents work. Only you can open it.</Fragment>
+    <Fragment slot="description">A computer of yours on githost, for you and your agents. Only you can open it.</Fragment>
   </PageHeader>
   <div class="cn">
     <form method="post" action={newCodespacePath()} class="cn-sheet" data-cn>
@@ -79,9 +80,13 @@ const over = left === 0;
         <div class="field">
           <label for="cn-count">How many</label>
           <input id="cn-count" name="count" type="number" min="1" max={MAX_AT_ONCE} value="1" inputmode="numeric" aria-describedby="cn-count-hint" />
-          <span class="hint" id="cn-count-hint">Several agents can work in one. You sign in to Claude in each.</span>
+          <span class="hint" id="cn-count-hint">Several agents can work in one.</span>
         </div>
       </div>
+      <label class="cn-check">
+        <input type="checkbox" name="standingBy" checked={q.get("agents") === "1"} />
+        <span><span class="cn-h">Let agents work here</span><span class="cn-d">It opens at Claude's sign-in, and stands by for your agents once you've signed in. You can do this later too, by running <code>githost-runner</code> there.</span></span>
+      </label>
       <div class="cn-foot">
         {time !== null && (
           <p class="cn-cost" data-cn-cost aria-live="polite">
@@ -95,9 +100,10 @@ const over = left === 0;
     <aside class="cn-next" aria-labelledby="cn-next-h">
       <h2 id="cn-next-h">What happens next</h2>
       <ol>
-        <li><span class="cn-n">1</span><span><strong>You sign in to Claude.</strong> It opens on a terminal at Claude's own sign-in. Use the plan you already have. The sign-in stays on this codespace's disk.</span></li>
-        <li><span class="cn-n">2</span><span><strong>Your agents work there under their own names.</strong> They use your Claude plan, apart from everything else you own, and carry on when your laptop is closed.</span></li>
-        <li><span class="cn-n">3</span><span><strong>It sleeps after 30 quiet minutes.</strong> Everything on its disk is there when you open it again. One that sleeps for 30 days is deleted, and githost tells you before.</span></li>
+        <li class="cn-own"><span><strong>It opens on a terminal, in your repository.</strong> Install what you like. <code>git push</code> and <code>gh</code> work there as you.</span></li>
+        <li class="cn-agents"><span><strong>You sign in to Claude.</strong> It opens at Claude's own sign-in. Use the plan you already have. The sign-in stays on this codespace's disk.</span></li>
+        <li class="cn-agents"><span><strong>Your agents work there under their own names.</strong> They use your Claude plan, apart from everything else you own, and carry on when your laptop is closed.</span></li>
+        <li><span><strong>It sleeps after 30 quiet minutes.</strong> Everything on its disk is there when you open it again. One that sleeps for 30 days is deleted, and githost tells you before.</span></li>
       </ol>
     </aside>
   </div>
@@ -144,7 +150,10 @@ const over = left === 0;
   .cn-next ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--gap-rows); font-size: var(--text-sm); }
   .cn-next li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: var(--space-inline); }
   .cn-next strong { font-weight: var(--fw-medium); }
-  .cn-n { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: var(--radius-full); background: var(--bg-neutral); color: var(--fg-muted); font-size: var(--text-xs); font-weight: var(--fw-medium); }
+  .cn-next ol { counter-reset: step; }
+  .cn-next li { counter-increment: step; }
+  .cn-next li::before { content: counter(step); display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: var(--radius-full); background: var(--bg-neutral); color: var(--fg-muted); font-size: var(--text-xs); font-weight: var(--fw-medium); }
+  .cn:has([name="standingBy"]:checked) .cn-own, .cn:not(:has([name="standingBy"]:checked)) .cn-agents { display: none; }
   @media (max-width: 63.24rem) { .cn { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 33.99rem) {
     .cn-two { grid-template-columns: minmax(0, 1fr); }

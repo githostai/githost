@@ -75,7 +75,6 @@ function ownCodespaces(path: string, none: boolean): Response | undefined {
       size: "standard-1",
       idleMinutes: 30,
       retentionMinutes: 43_200,
-      shared: false,
       createdAt: now - 200 * HOUR,
       lastUsedAt: now - used * HOUR,
       expiresAt:
@@ -85,7 +84,8 @@ function ownCodespaces(path: string, none: boolean): Response | undefined {
       stoppedBy: null,
       signedIn: true,
       everSignedIn: true,
-      usedFor: null,
+      agents: 0,
+      standingBy: false,
       seq: 1,
       git: null,
       ...rest,
@@ -102,12 +102,19 @@ function ownCodespaces(path: string, none: boolean): Response | undefined {
     ? []
     : [
         one(1, "harbor-2", {
+          standingBy: true,
           state: "Available",
           used: 0.1,
           signedIn: false,
           everSignedIn: false,
         }),
-        one(2, "harbor", { state: "Available", used: 0.4, git: clean }),
+        one(2, "harbor", {
+          state: "Available",
+          used: 0.4,
+          git: clean,
+          standingBy: true,
+          agents: 2,
+        }),
         one(3, "week-numbers", {
           state: "Shutdown",
           used: 20,
@@ -126,7 +133,13 @@ function ownCodespaces(path: string, none: boolean): Response | undefined {
           state: "Shutdown",
           used: 300,
           on: null,
-          git: null,
+          standingBy: true,
+        }),
+        one(7, "docs", {
+          state: "Available",
+          used: 2,
+          signedIn: false,
+          everSignedIn: false,
         }),
       ];
   if (path === "/codespaces")
