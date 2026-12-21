@@ -25,7 +25,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { CLAIMS_MS } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
-import { agentEgress } from "./agent-egress.ts";
+import { agentEgress, codespaceEgress } from "./agent-egress.ts";
 import * as AgentKeys from "./agent-keys.ts";
 import type * as AgentGithost from "./agent-githost.ts";
 import type { EngineEnv } from "./cloudflare.ts";
@@ -102,12 +102,12 @@ export class JobEgress extends WorkerEntrypoint<EngineEnv, JobEgressProps> {
 
 /** What ContainerDomain gives each Container start: whose it is. */
 interface ContainerEgressProps {
-  readonly of?: AgentGithost.Of | undefined;
+  readonly of?: AgentGithost.MachineOf | undefined;
   /** This start of the container (ContainerDomain's), which the sign-in is given to once (agent-login.ts). */
   readonly boot?: string | undefined;
 }
 
-/** An agent's Container's calls to gateway.internal (agent-egress.ts). */
+/** An agent's Container's calls to gateway.internal, or a codespace's (agent-egress.ts). */
 export class ContainerEgress extends WorkerEntrypoint<
   EngineEnv,
   ContainerEgressProps
@@ -124,6 +124,8 @@ export class ContainerEgress extends WorkerEntrypoint<
           status: 403,
           message: "No container calls this",
         });
+      if (!("agentId" in of))
+        return await codespaceEgress(req, { of, githost: githostOf(this.env) });
       return await agentEgress(req, {
         of,
         boot,

@@ -164,10 +164,10 @@ interface InboxKept {
    */
   goneChecks?: number | undefined;
   /**
-   * The agent's ended sessions and when each ended (wake-sql.ts ended_sessions), read once and kept
-   * as they're added: a take or an acknowledgment checks its session here and reads no row.
+   * Whether each session a credential has named here ended (wake-sql.ts ended_sessions), in memory
+   * once looked up: a session's later takes and acknowledgments read no row for it.
    */
-  ended?: Map<string, number> | undefined;
+  ended?: Map<string, boolean> | undefined;
   /** What a session was handed and hasn't acknowledged, in memory (slots/handed.ts). */
   handed?: readonly Handed.Line[] | undefined;
   /** Reassigned on every init, so a test's fakes reach a cached context. */

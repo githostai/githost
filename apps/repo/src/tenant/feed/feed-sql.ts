@@ -24,8 +24,8 @@ function insertEvent(sql: SqlStorage, e: Ingest.FeedEvent): number {
       e.kind,
       JSON.stringify(e.payload),
       JSON.stringify(e.involved),
-      e.subject?.kind ?? null,
-      e.subject?.id ?? null,
+      e.subject.kind,
+      e.subject.id,
       e.title,
     )
     .one().seq;

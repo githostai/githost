@@ -9629,6 +9629,7 @@ jobs:
         });
       for (const path of [
         "/settings/sign-in",
+        "/settings/security-log",
         "/settings/instance/sign-in",
         "/settings/instance/organizations",
         "/settings/instance/version",
@@ -11199,6 +11200,18 @@ jobs:
           (declined.location ?? "").includes("did=declined"),
         `decline: ${declined.status}`,
       );
+      // Answered, its page sends whoever comes back to it to the keys, saying why.
+      const answered = await get(askPage);
+      expect(
+        answered.status === 303 &&
+          (answered.location ?? "").includes("did=ask-gone"),
+        `an answered ask: ${answered.status}`,
+      );
+      const told = await get(answered.location ?? page);
+      expect(
+        text(told.html).includes("That ask isn't waiting any more."),
+        "an answered ask: the keys page doesn't say why it's there",
+      );
       await audited(page, one.html);
 
       // Someone who can open the repository but not manage it: told so, and shown nothing of its
@@ -11528,7 +11541,7 @@ jobs:
           next.html.includes("/settings/tokens?for=ada%2Fada-helper&"),
         `after Create: ${next.status}`,
       );
-      v = await audit("New agent's second step", next.html);
+      v = await audit(made.location!, next.html);
       expect(v.length === 0, v.join("\n    "));
       const row = (html: string) =>
         pathsAsText(html)
@@ -11558,15 +11571,23 @@ jobs:
       });
       expect(
         refused.status === 200 &&
-          refused.html.includes("ada-nowhere isn't made yet.") &&
+          refused.html.includes("ada-nowhere isn&#39;t made yet.") &&
           refused.html.includes(
-            "There's no acceptance/no-such-place that you can see.",
+            "There&#39;s no acceptance/no-such-place that you can see.",
           ) &&
           refused.html.includes("Name it by its owner and its name") &&
           refused.html.includes('value="Nowhere"'),
-        `a repository that can't be given: ${refused.status}`,
+        `a repository that can't be given: ${refused.status} ${pathsAsText(
+          refused.html,
+        )
+          .split("<main")
+          .slice(1)
+          .join(" ")
+          .replace(/<[^>]+>/g, " ")
+          .replace(/\s+/g, " ")
+          .slice(0, 1500)}`,
       );
-      v = await audit("New agent, refused", refused.html);
+      v = await audit(page, refused.html);
       expect(v.length === 0, v.join("\n    "));
       expect(
         !(await b.get(page)).html.includes("ada-nowhere"),
@@ -12633,7 +12654,7 @@ jobs:
       });
       expect(
         added.html.includes("is added") &&
-          added.html.includes("You and one other"),
+          added.html.includes("you and one other"),
         `add the computer: ${added.status}, it doesn't say it is added, or for whom`,
       );
       const got = await computer("/collect", { join: offer["join"], secret });
@@ -16828,6 +16849,7 @@ jobs:
       await asked("/organizations/new", 200);
       await asked("/orgs/guild/teams", 200, [guild]);
       await asked("/settings/repositories", 200);
+      await asked("/settings/security-log?what=token", 200);
       // A computer's transcripts page reads the person's computers once, whichever it is: one that
       // isn't theirs is the same read, then a 404.
       await asked("/settings/runners/computers/not-a-computer-of-yours", 404);
@@ -16886,6 +16908,38 @@ jobs:
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
       await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
+      // An open agent's page asking whether it's fallen behind: the agent, then its home's row.
+      await asked("/-/read/agent?agent=ada%2Fada-runs", 200, [adaRuns]);
+      // An agent's page asking where its branch is, at its most: a branch ahead of the default one, so the open
+      // pull request from it is looked up too. In ada's own repository, so no other check's lists change.
+      const aheadOfMain = async (): Promise<void> => {
+        const auth = `Bearer ${ada.token}`;
+        await api("POST", "/api/v3/user/repos", {
+          auth,
+          body: { name: "where-ahead", private: false, auto_init: true },
+        });
+        const R = "/api/v3/repos/ada/where-ahead";
+        const main = await api<{ object: { sha: string } }>(
+          "GET",
+          `${R}/git/ref/heads/main`,
+          { auth },
+        );
+        await api("POST", `${R}/git/refs`, {
+          auth,
+          body: { ref: "refs/heads/ahead", sha: main.object.sha },
+        });
+        await api("PUT", `${R}/contents/AHEAD.md`, {
+          auth,
+          body: { message: "Ahead", content: btoa("ahead\n"), branch: "ahead" },
+        });
+        await api("POST", `${R}/pulls`, {
+          auth,
+          body: { title: "Ahead", head: "ahead", base: "main" },
+        });
+      };
+      await asked("/-/read/where?repo=ada%2Fwhere-ahead&branch=ahead", 200, [
+        aheadOfMain,
+      ]);
       // An agent's codespace page: the shell's calls alone, whatever its codespace holds.
       await asked("/agents/ada/ada-runs/codespace", 200, [adaRuns]);
       // An agent's machine: its id by its login, then its Account, which answers (asleep, or not its

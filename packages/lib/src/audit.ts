@@ -65,6 +65,8 @@ type AuditWhy =
   | "repository-transferred"
   /** A deleted repository's window ended; `act` is the deletion's. */
   | "window-ended"
+  /** A person's codespace, asleep for as long as they keep one; it's deleted. */
+  | "codespace-kept"
   /** A wiki following the repository it belongs to, whose own log says who changed it. */
   | "with-repository"
   | "key-deleted"
@@ -87,6 +89,8 @@ type AuditWhy =
   | "started-above"
   /** A deleted team's memberships and grants, gone after it from the queue; `act` is the deletion's. */
   | "team-deleted"
+  /** An agent its person brought, gone after the organization said no to them from the queue; `act` is the no's. */
+  | "writers-said-no"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */
   | "agent-retired"
   /** A revoked or retired agent's role on the repositories it made, taken back. */
@@ -246,7 +250,12 @@ type AuditWhat =
   | "computer-use"
   /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
   | "codespaces"
-  /** A person's codespace on an organization's repository, `on` the repository: `{op: "stop"}`, by one of its owners, and which, by the number they know it by. */
+  /** Whether people who write to an organization's private repositories may bring their own agents there (githost#648): its setting (everyone). */
+  | "writers-bring"
+  /**
+   * A person's codespace on an organization's repository, stopped by one of its owners. In the organization's log, `on` the
+   * repository: `{op: "stop", codespace}`, the number they know it by. In the person's, `on` the computer: `{op: "stop", org}`.
+   */
   | "codespace"
   /**
    * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own

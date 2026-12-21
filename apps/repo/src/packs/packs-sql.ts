@@ -8,6 +8,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ExportSql from "../export/export-sql.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import migration0020 from "../../migrations/packs/0020-tables.sql";
 import migration0021 from "../../migrations/packs/0021-roots-log.sql";
@@ -1123,10 +1124,15 @@ interface Reach {
 
 /**
  * The reachable set in force: with the SHA-256 (hex) its scan computed, which the engine checks
- * what it reads against; undefined for one stored before scans reported it.
+ * what it reads against. The column allows null, and the engine reads nothing from a set without one.
  */
 interface ReachInForce extends Reach {
   readonly sha256: string | undefined;
+}
+
+/** A reachable set as a scan's swap stores it: always with its hash. */
+interface ReachScanned extends Reach {
+  readonly sha256: string;
 }
 
 /** A Container job, as its swap reads it. */
@@ -1154,10 +1160,18 @@ type PackJobRow = {
   readonly roots_hash: string | null;
 };
 
-/** The highest seq listed, 0 with none: what a scan's set will have judged (Reach). */
+/**
+ * The highest seq ever listed, 0 with none: what a scan's set will have judged (Reach). Of every
+ * pack listed, not of those listed now: a rewrite that leaves the newest pack out lowers the highest
+ * one listed, and a scan after it would then count as older than the set in force, which stayed
+ * (adoptReach), giving a read by id what nothing reaches any more until storage was rewritten
+ * (githost/githost#690). packs.seq is AUTOINCREMENT, so SQLite keeps this in sqlite_sequence.
+ */
 function selectMaxSeq(sql: SqlStorage): number {
   const [row] = sql
-    .exec<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM packs")
+    .exec<{
+      seq: number | null;
+    }>("SELECT seq FROM sqlite_sequence WHERE name = 'packs'")
     .toArray();
   return row?.seq ?? 0;
 }
@@ -1174,13 +1188,13 @@ function selectReach(sql: SqlStorage): ReachInForce | undefined {
     : { key: row.key, seq: row.seq, sha256: row.sha256 ?? undefined };
 }
 
-function setReach(sql: SqlStorage, reach: ReachInForce, now: number): void {
+function setReach(sql: SqlStorage, reach: ReachScanned, now: number): void {
   sql.exec(
     "INSERT INTO pack_reach (id, key, seq, at, sha256) VALUES (1, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET key = excluded.key, seq = excluded.seq, at = excluded.at, sha256 = excluded.sha256",
     reach.key,
     reach.seq,
     now,
-    reach.sha256 ?? null,
+    reach.sha256,
   );
 }
 
@@ -1284,13 +1298,18 @@ function selectScanned(sql: SqlStorage, keys: readonly string[]): string[] {
     .map((r) => r.key);
 }
 
-/** A listed pack is about to go: its bytes come off the repository's stored total. */
+/**
+ * A listed pack is about to go: its bytes come off the repository's stored total, and the payer is
+ * told now, as for anything freed (a repack's smaller output, a reclaim), or nothing would tell it.
+ */
 function uncountPack(sql: SqlStorage, key: string): void {
   for (const { bytes } of sql.exec<{ bytes: number }>(
     "SELECT bytes FROM packs WHERE key = ?",
     key,
-  ))
+  )) {
     RepoSql.addStoredPack(sql, key, -bytes);
+    StoredSql.queueSettle(sql, -bytes);
+  }
 }
 
 /** Drop a live pack (a job's input, at its swap), and its scan row. */
