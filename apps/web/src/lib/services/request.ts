@@ -8,7 +8,7 @@ import type * as Service from "@githost/auth/service";
 import type { Env } from "../../cloudflare";
 import type { Budget } from "../budget";
 import { serviceClaim } from "./claims";
-import { chargeAddress } from "./identity";
+import { addressLimiter, chargeAddress } from "./identity";
 import { reads, type Reads } from "@githost/directory/read";
 import * as RepoClient from "@githost/repo/repo-client";
 import type * as Rest from "@githost/rest/deps";
@@ -289,7 +289,10 @@ export function services(init: ServicesInit): Services {
       const e = await env();
       return chargeAddress(
         address.key,
-        { name: "AnonLimiter", binding: e.AnonLimiter },
+        {
+          name: "AnonLimiter",
+          binding: addressLimiter(e.AddressDomain, "AnonLimiter"),
+        },
         {
           spend: (what) => budget.spend(what),
           now: Date.now(),

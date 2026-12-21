@@ -86,7 +86,10 @@ export function whyNotGiven(
       why:
         org === null
           ? `There's no ${name} that you can see. Check the name, or ask whoever runs it.`
-          : `${org} has no repository called ${name} that you can see. ${org}'s own agents work only in its repositories.`,
+          : repoParts(name)?.owner.toLowerCase() === org.toLowerCase()
+            ? `${org} has no repository called ${name} that you can see.`
+            : // Another owner's: auth doesn't say whether it's there, only that it isn't public (checkNamed).
+              `There's no public ${name} that you can see. In another owner's repositories, ${org}'s agents are named only where they're public. An administrator of a private one can add it under Collaborators.`,
     };
   });
 }

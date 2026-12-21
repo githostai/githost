@@ -22,6 +22,7 @@ const ask = (q: {
   part?: string[];
   made?: string;
   org?: boolean;
+  refused?: string[];
 }) =>
   firstStart({
     login: "ada/scout",
@@ -40,6 +41,7 @@ const ask = (q: {
     made: q.made ?? null,
     without: q.without ?? [],
     part: q.part ?? [],
+    refused: q.refused,
     has: q.has,
     person: q.org === true ? null : "Ada",
     tokens: "/t",
@@ -116,4 +118,19 @@ void test("an organization's agent names no repository in its sentence, and stil
   assert.deepEqual(first.takesPart, ["ada/site"]);
   assert.deepEqual(first.shutOut, []);
   assert.notEqual(first.works, null);
+});
+
+void test("what couldn't be named once it was made is said with why; anything without one is left out", () => {
+  const f = ask({
+    has: ["ada/site", "harbor/host"],
+    made: "1",
+    refused: [
+      "nobody/plans:There's no nobody/plans that you can see.",
+      "no-colon",
+    ],
+  });
+  assert.deepEqual(f.notNamed, [
+    { name: "nobody/plans", why: "There's no nobody/plans that you can see." },
+  ]);
+  assert.deepEqual(ask({ has: [] }).notNamed, []);
 });
