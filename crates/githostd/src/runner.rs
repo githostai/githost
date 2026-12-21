@@ -900,6 +900,8 @@ pub struct Runner {
     saying: Mutex<()>,
     /// It was stopped from its page: the agents at work here are to be put to sleep.
     stopped_elsewhere: AtomicBool,
+    /// Its whole disk, saved as soon as its person has signed in.
+    pub(crate) disk: crate::disk_save::DiskSave,
     /// The terminals a githost-runner is in front in, as the door names them (`GITHOST_TERMINAL`).
     in_front: Mutex<Vec<String>>,
     /// Who is told what agents do here, besides this process's own output: each githost-runner in front.
@@ -1275,6 +1277,9 @@ impl crate::machine_door::Machine for OnDoor {
     }
     fn agent(&self, session: Option<&str>) -> Res<crate::machine_door::Agent> {
         self.0.door_agent(session)
+    }
+    fn following(&self, session: Option<&str>) -> Res<crate::machine_door::Following> {
+        self.0.door_following(session)
     }
 }
 
@@ -2003,6 +2008,12 @@ impl Runner {
         let api = Client::new(cfg.runner_host(), runner_token);
         let exe = crate::walls::this_program(&home, &cfg.root(&home));
         // A refusal's body says why (stopped, not in the grant): ended.rs reads it.
+        let disk = crate::disk_save::DiskSave::new(
+            cfg.container
+                .as_ref()
+                .filter(|c| c.codespace)
+                .map(|c| c.gateway.as_str()),
+        );
         let git_http: ureq::Agent = ureq::Agent::config_builder()
             .user_agent(crate::util::USER_AGENT)
             .timeout_global(Some(Duration::from_secs(600)))
@@ -2068,6 +2079,7 @@ impl Runner {
             chose_at: Mutex::default(),
             saying: Mutex::default(),
             stopped_elsewhere: AtomicBool::new(false),
+            disk,
             in_front: Mutex::default(),
             told: Mutex::default(),
             heard: AtomicBool::new(false),
@@ -2483,6 +2495,14 @@ impl Runner {
         else {
             return;
         };
+        // Nobody follows a session yet: what an earlier githostd said would keep its plugin writing for nobody.
+        for d in std::fs::read_dir(self.home.join("sessions"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            crate::follow::nobody_follows(&d.path().join(crate::follow::NOW));
+        }
         // What an earlier githostd's tunnels left (tunnel_sshd.rs): their sshds died with it.
         #[cfg(unix)]
         crate::tunnel_sshd::sweep();
@@ -2527,6 +2547,23 @@ impl Runner {
             ],
             id: s.native.id,
             session: s.session,
+        })
+    }
+
+    /// Where a page that follows the agent looks (follow.rs). Asleep, it does nothing there's to see.
+    fn door_following(&self, session: Option<&str>) -> Res<crate::machine_door::Following> {
+        let s = match session {
+            None => self.door_session(),
+            Some(id) => self.sessions().into_iter().find(|s| s.session == id),
+        }
+        .ok_or("no agent has a session here")?;
+        if s.state != "running" {
+            return Err("the agent is asleep".into());
+        }
+        Ok(crate::machine_door::Following {
+            record: self.transcript_path(&s),
+            now: self.files_dir(&s).join(crate::follow::NOW),
+            folder: s.workdir,
         })
     }
 
@@ -2787,6 +2824,11 @@ impl Runner {
             (
                 "GITHOST_UNCOUNTED",
                 dir.join(UNCOUNTED).display().to_string(),
+            ),
+            // Where it keeps what's going on now, for a page that follows the agent (follow.rs).
+            (
+                "GITHOST_NOW",
+                dir.join(crate::follow::NOW).display().to_string(),
             ),
             // Git asks the runner for the agent's credential on githost, and only there. The
             // empty helper first clears every helper configured before it (system, global, the
@@ -3448,6 +3490,9 @@ impl Runner {
         }
         let said = crate::walls::signed_in(&self.cfg.claude, &self.base_env());
         let mut s = self.sign_in.lock().unwrap();
+        // A sign-in, or Claude Code's renewal of one: the disk saved before it may hold one that no longer
+        // works. Not at the first look, which finds what the disk came with.
+        let new = s.asked != 0 && files[0].is_some() && files[0] != s.files[0];
         s.refused = s.refused.filter(|at| files[0] == Some(*at));
         s.signed_in = if s.refused.is_some() {
             Some(false)
@@ -3455,6 +3500,9 @@ impl Runner {
             said
         };
         (s.files, s.asked) = (files, now());
+        if new && s.signed_in == Some(true) {
+            self.disk.want();
+        }
     }
 
     /// Whether githost is told who's signed in here: anywhere but an agent's own container.
@@ -4382,6 +4430,7 @@ impl Runner {
         if let Ok(t) = self.token_for(&s.session) {
             self.settle_uncounted(s, &t.token);
         }
+        self.nothing_now(s);
         self.upload_transcript(s, false);
         self.note_ran(s);
         // Before its state changes: the container ends when nothing runs and githost has been told so.
@@ -6141,6 +6190,7 @@ impl Runner {
             Ok(t) => self.settle_uncounted(&s, &t.token),
             Err(e) => json!({ "error": format!("no token to report with: {e}") }),
         };
+        self.nothing_now(&s);
         // What it started while it was being ended: the first sweep had already looked.
         swept.extend(sweep::sweep(
             &s.nonce,
@@ -6257,6 +6307,11 @@ impl Runner {
         let mut v = json!({ "ok": true, "kept": kept, "swept": swept, "uncounted": uncounted });
         Report::ended(cause, why.to_string()).put(&mut v);
         Ok(v)
+    }
+
+    /// Nothing goes on in a session that's over, whatever its plugin's file said last.
+    fn nothing_now(&self, s: &Session) {
+        let _ = std::fs::remove_file(self.files_dir(s).join(crate::follow::NOW));
     }
 
     /// Report what the session's plugin noted and githost never counted, once the session is gone.
@@ -6399,6 +6454,7 @@ impl Runner {
 
     pub fn tick(self: &Arc<Self>) {
         self.look_at_sign_in();
+        self.disk.tick();
         self.keep_login();
         self.read_versions();
         self.look_at_links();
@@ -9842,7 +9898,8 @@ mod tests {
     #[test]
     fn a_session_has_begun_once_its_model_is_asked() {
         use crate::harness::begun_since;
-        let p = std::env::temp_dir().join(format!("githostd-begun-{}.jsonl", std::process::id()));
+        let dir = crate::util::TestDir::new("begun");
+        let p = dir.join("begun.jsonl");
         let told = 1_797_383_322; // 2026-12-16T01:08:42Z
         let at = |kind: &str, t: &str| {
             json!({ "type": kind, "timestamp": format!("2026-12-16T01:{t}Z"), "message": {} })
@@ -9899,8 +9956,8 @@ mod tests {
 
     #[test]
     fn a_session_answered_since_or_keeps_asking() {
-        let p =
-            std::env::temp_dir().join(format!("githostd-answered-{}.jsonl", std::process::id()));
+        let dir = crate::util::TestDir::new("answered");
+        let p = dir.join("answered.jsonl");
         let said = r#"{"type":"user","message":{"content":"go"}}"#;
         let after = r#"{"type":"system","subtype":"turn_duration"}"#;
         let answered =

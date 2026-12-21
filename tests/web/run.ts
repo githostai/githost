@@ -16936,8 +16936,54 @@ jobs:
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
       await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
+      // An open agent's page asking whether it's fallen behind: the agent, then its home's row.
+      await asked("/-/read/agent?agent=ada%2Fada-runs", 200, [adaRuns]);
+      // An agent's page asking where its branch is, at its most: a branch ahead of the default one, so the open
+      // pull request from it is looked up too. In ada's own repository, so no other check's lists change.
+      const aheadOfMain = async (): Promise<void> => {
+        const auth = `Bearer ${ada.token}`;
+        await api("POST", "/api/v3/user/repos", {
+          auth,
+          body: { name: "where-ahead", private: false, auto_init: true },
+        });
+        const R = "/api/v3/repos/ada/where-ahead";
+        const main = await api<{ object: { sha: string } }>(
+          "GET",
+          `${R}/git/ref/heads/main`,
+          { auth },
+        );
+        await api("POST", `${R}/git/refs`, {
+          auth,
+          body: { ref: "refs/heads/ahead", sha: main.object.sha },
+        });
+        await api("PUT", `${R}/contents/AHEAD.md`, {
+          auth,
+          body: { message: "Ahead", content: btoa("ahead\n"), branch: "ahead" },
+        });
+        await api("POST", `${R}/pulls`, {
+          auth,
+          body: { title: "Ahead", head: "ahead", base: "main" },
+        });
+      };
+      await asked("/-/read/where?repo=ada%2Fwhere-ahead&branch=ahead", 200, [
+        aheadOfMain,
+      ]);
       // An agent's codespace page: the shell's calls alone, whatever its codespace holds.
       await asked("/agents/ada/ada-runs/codespace", 200, [adaRuns]);
+      // An app's address sent a browser here (lib/port-open.ts): ada-runs's machine, asked for and its name read
+      // where it's asleep (200), or nothing ada can open (404) after the same calls.
+      await at("/-/port", [adaRuns], async () => {
+        const me = await api<{ id: number }>("GET", "/api/v3/user", {
+          auth: `Bearer ${await adaRuns()}`,
+        });
+        const page = `/-/port?at=m${me.id.toString(36)}-5173&state=${"a".repeat(64)}&to=%2F`;
+        const got = await b.get(page);
+        expect(
+          (got.status === 200 && got.html.includes("ada-runs")) ||
+            got.status === 404,
+          `${page}: ${String(got.status)}, not its asleep page or 404`,
+        );
+      });
       // An agent's machine: its id by its login, then its Account, which answers (asleep, or not its
       // person's) after the same two calls as an open one.
       await at("/-/machine/ls", [adaRuns], async () => {

@@ -125,7 +125,14 @@ export class ContainerEgress extends WorkerEntrypoint<
           message: "No container calls this",
         });
       if (!("agentId" in of))
-        return await codespaceEgress(req, { of, githost: githostOf(this.env) });
+        return await codespaceEgress(req, {
+          of,
+          githost: githostOf(this.env),
+          folders: this.env.folders,
+          saveDisk: () =>
+            this.env.ContainerDomain.getByName(of.runnerId).saveDisk(),
+          sleep: () => this.env.ContainerDomain.getByName(of.runnerId).kept(),
+        });
       return await agentEgress(req, {
         of,
         boot,
