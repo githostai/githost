@@ -4,7 +4,8 @@
 //   tell are CodespaceTold's, which triggers keep, so whatever changes a codespace needn't say so: the
 //   object looks as each request ends (queueTell).
 // - codespace/ask: asking one codespace's queue for what its person did (CodespaceAsk), a message each.
-// - codespace/expire: deleting the next one asleep past the time it's kept.
+// - codespace/expire: deleting the next one asleep past the time it's kept, and telling its person two
+//   days before.
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -25,7 +26,7 @@ interface CodespaceAskMessage {
   readonly attempt?: number | undefined;
 }
 
-/** Delete the next codespace asleep past the time it's kept, if one is. */
+/** Delete the next codespace asleep past the time it's kept, and tell of the next that's soon to be. */
 interface CodespaceExpireMessage {
   readonly type: "codespace/expire";
 }
@@ -86,7 +87,7 @@ function queueAsk(
   );
 }
 
-/** Wake for the next to be deleted, if one is asleep. One waiting for a later time is brought forward. */
+/** Wake for the next to be deleted or told of, if one is asleep. One waiting for a later time is brought forward. */
 function queueExpiry(sql: SqlStorage): void {
   const scheduled = CodespaceSql.nextExpiry(sql);
   if (scheduled !== null)

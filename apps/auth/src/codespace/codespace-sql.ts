@@ -403,15 +403,31 @@ function heard(sql: SqlStorage, id: string, asked: Codespace.Ask): boolean {
   return selectAsk(sql, id) === undefined;
 }
 
-/** When the next is deleted for age, ms; null: none is asleep. */
+/** When the next is deleted for age, or its person told it's soon, ms; null: none is asleep. */
 function nextExpiry(sql: SqlStorage): number | null {
-  return (
+  return sql
+    .exec<{ readonly at: number | null }>(
+      "SELECT min(at) AS at FROM (SELECT min(expiresAt) AS at FROM Codespace WHERE expiresAt IS NOT NULL " +
+        "UNION ALL SELECT min(warnAt) FROM Codespace WHERE warnAt IS NOT NULL)",
+    )
+    .one().at;
+}
+
+/** The next whose person is to be told that it's deleted soon, which this says they were. */
+function takeWarned(sql: SqlStorage, now: number): Codespace.Val | undefined {
+  const c = one(
     sql
-      .exec<{ readonly expiresAt: number }>(
-        "SELECT expiresAt FROM Codespace WHERE expiresAt IS NOT NULL ORDER BY expiresAt LIMIT 1",
+      .exec<Codespace.Row>(
+        "SELECT " +
+          COLUMNS +
+          " FROM Codespace WHERE warnAt IS NOT NULL AND warnAt <= ? ORDER BY warnAt LIMIT 1",
+        now,
       )
-      .toArray()[0]?.expiresAt ?? null
+      .toArray(),
   );
+  if (c !== undefined)
+    sql.exec("UPDATE Codespace SET warnAt = NULL WHERE id = ?", c.id);
+  return c;
 }
 
 /** Those asleep past the time they're kept, the longest past first. */
@@ -458,4 +474,5 @@ export {
   setStandingBy,
   setState,
   setTold,
+  takeWarned,
 };

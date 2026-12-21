@@ -1,4 +1,7 @@
--- Codespace, version 3: what a codespace's queue is still to be asked (codespace-act-ops.ts hear). An act
+-- Codespace, version 3: what a codespace's queue is still to be asked, and when its person is told that
+-- one asleep is about to be deleted.
+
+-- What its queue is still to be asked (codespace-act-ops.ts hear). An act
 -- writes it here and its message (codespace/ask) carries it, so none is lost or overtaken by an older one,
 -- however long the queue takes to answer.
 CREATE TABLE CodespaceAsk (
@@ -13,3 +16,14 @@ CREATE TABLE CodespaceAsk (
 CREATE TRIGGER CodespaceAskDelete AFTER DELETE ON Codespace BEGIN
   DELETE FROM CodespaceAsk WHERE id = old.id;
 END;
+
+-- When its person is told that it's deleted soon: two days before, where it's kept four days or longer; null
+-- once they were, while it's up, and where they keep it for less, which is a choice to hear nothing.
+ALTER TABLE Codespace ADD COLUMN warnAt INTEGER;
+CREATE INDEX CodespaceWarn ON Codespace (warnAt) WHERE warnAt IS NOT NULL;
+CREATE TRIGGER CodespaceExpiry AFTER UPDATE OF expiresAt ON Codespace
+WHEN old.expiresAt IS NOT new.expiresAt BEGIN
+  UPDATE Codespace SET warnAt = CASE WHEN new.expiresAt - new.stateAt >= 4 * 86400000
+    THEN new.expiresAt - 2 * 86400000 END WHERE id = new.id;
+END;
+UPDATE Codespace SET warnAt = expiresAt - 2 * 86400000 WHERE expiresAt - stateAt >= 4 * 86400000;

@@ -552,4 +552,57 @@ describe("deleting one", () => {
     );
     expect(next).toEqual([{ scheduled: now + 60 * 60_000 }]);
   });
+
+  it("is said two days before, once, where it's kept for longer", async () => {
+    await world();
+    const [long, short] = [
+      await makeOne({ ...ON_REPO, retentionMinutes: 43_200 }),
+      await makeOne({ ...PLAIN, retentionMinutes: 60 }),
+    ];
+    await settle();
+    const asleep = Date.now();
+    for (const c of [long, short])
+      await machineSays(c.id, { state: "Shutdown", at: asleep });
+    const notices = () =>
+      sql((s) =>
+        s
+          .exec<{ title: string; url: string }>("SELECT title, url FROM Notice")
+          .toArray(),
+      );
+    const warnAt = () =>
+      sql(
+        (s) =>
+          s
+            .exec<{ warnAt: number | null }>(
+              "SELECT warnAt FROM Codespace WHERE id = ?",
+              long.id,
+            )
+            .one().warnAt,
+      );
+    expect(await warnAt()).toBe(asleep + 27.5 * DAY);
+    await sql((s) => CodespaceSql.remove(s, short.id));
+    expect(await notices()).toEqual([]);
+    // Two days are left: its time has come to be told.
+    await sql((s) => {
+      s.exec(
+        "UPDATE Codespace SET stateAt = ?1 - 27.5 * 86400000, expiresAt = ?1 + 2 * 86400000",
+        Date.now(),
+      );
+      s.exec(
+        "UPDATE actor_queue SET scheduled = 1 WHERE type = 'codespace/expire'",
+      );
+    });
+    await settle();
+    expect(await notices()).toEqual([
+      {
+        title:
+          "Your codespace harbor will be deleted in about 2 days, with everything on its disk. It may have work that was never pushed. Open it to keep it.",
+        url: "/codespaces/" + long.name,
+      },
+    ]);
+    expect(await warnAt()).toBeNull();
+    // Woken, it's kept, and told of again only after another long sleep.
+    await machineSays(long.id, { state: "Available", at: Date.now() });
+    expect(await read(long.id)).toMatchObject({ expiresAt: null });
+  });
 });
