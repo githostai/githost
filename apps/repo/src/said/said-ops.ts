@@ -26,7 +26,7 @@ import * as SaidNamesOps from "./said-names-ops.ts";
 import * as Said from "./said.ts";
 import * as SaidSql from "./said-sql.ts";
 
-/** `POST /statuses`, once can() has allowed issues:write: what it names (1 call), then who may be told of each (5). */
+/** `POST /statuses`, once can() has allowed issues:write: what it names (1 call), who may be told of each (5), then the copy, with both. */
 async function keep(
   access: Repo.ContextAccess,
   answer: CanAnswer,
@@ -51,11 +51,17 @@ async function keep(
     def.text,
     def.first?.repoId ?? null,
   );
+  const open = await SaidNamesOps.openAmong(
+    context,
+    names === "hidden" ? [] : names,
+  );
   context.storage.transactionSync(() => {
-    SaidSql.insert(context.sql, accountId, def, {
-      names,
-      visibility: context.entity.visibility,
-    });
+    SaidSql.insert(
+      context.sql,
+      accountId,
+      def,
+      SaidNamesOps.whenSaid(names, open, context.entity.visibility),
+    );
     // Naming an issue subscribes the agent to it, as taking part would: it hears what's said there
     // until it unsubscribes itself, whatever it names next (issues-sql.ts subscribe). The one it names
     // first: the rest are named in passing.
@@ -72,7 +78,7 @@ async function keep(
         def.at,
       );
   });
-  const shown = await shownAmong(context, [names]);
+  const shown = shownBy(open);
   const { visibility, settings } = context.entity;
   return {
     visibility,
@@ -95,7 +101,10 @@ async function readerOf(
   return access.context.entity.settings.publicStatuses ? "outside" : undefined;
 }
 
-/** Whether the repository was already the reader's to read when this was said: unknown is not. */
+/**
+ * Whether the repository, and every other its words name, was already the reader's to read when this was
+ * said: unknown is not.
+ */
 const saidTo = (
   context: Repo.Context,
   reader: SaidNamesOps.Reader,
@@ -116,9 +125,13 @@ async function shownAmong(
     context,
     all.flatMap((names) => (names === "hidden" ? [] : names)),
   );
-  return (reader, names) =>
-    names !== "hidden" && names.every((id) => open[reader].has(id));
+  return shownBy(open);
 }
+
+const shownBy =
+  (open: SaidNamesOps.Open) =>
+  (reader: SaidNamesOps.Reader, names: SaidNamesOps.Names): boolean =>
+    names !== "hidden" && names.every((id) => open[reader].has(id));
 
 /**
  * What a copy's words name. One kept before that was is shown only when its words name one repository
