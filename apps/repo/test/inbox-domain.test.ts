@@ -173,6 +173,8 @@ interface Fake {
   mentionsHeard: { repoId: number; heard: readonly unknown[] }[];
   /** Each session's state on its runner's queue, by session (githost#229); "fails" throws. */
   runnerStates: Map<string, string>;
+  /** Runs while the runner's queue is asked, before it answers (githost#229's race). */
+  whileAsked: (() => Promise<void>) | undefined;
   /** recordMessages fails: as a home that's down (500) or refuses (404); null answers. */
   recordFails: number | null;
   /** The agent's home holds no grant for it (403 `no-grant`). */
@@ -204,6 +206,7 @@ const freshFake = (): Fake => ({
   recorded: [],
   mentionsHeard: [],
   runnerStates: new Map(),
+  whileAsked: undefined,
   recordFails: null,
   noGrant: false,
 });
@@ -305,6 +308,9 @@ const ports: Ctx.Ports = {
     async sessionState(runner, session) {
       fake.calls.push("sessionState " + runner);
       const state = fake.runnerStates.get(session);
+      const meanwhile = fake.whileAsked;
+      fake.whileAsked = undefined;
+      if (meanwhile !== undefined) await meanwhile();
       if (state === "fails") throw new Error("the runner's queue is down");
       return state;
     },
@@ -1209,10 +1215,10 @@ describe("the Inbox's edge", () => {
       repoId: null,
     });
     await settle(name, 2 * 60_000);
-    const asleep = () =>
+    const asleep = (at = 0) =>
       ok(name, "POST", "/asleep", auth("asleep"), {
         sessionId: "s-9",
-        at: 0,
+        at,
         runner: "r-1",
       });
     // Asleep, its runner gone and the session still acting on its own: an orphan, handed nothing.
@@ -1236,6 +1242,22 @@ describe("the Inbox's edge", () => {
     await asleep();
     expect((await take()).status).toBe(200);
     expect(fake.calls).toContain("sessionState r-1");
+    // Starting is running too: a session brought up again under its id takes while it starts.
+    await asleep(1);
+    fake.runnerStates.set("s-9", "starting");
+    expect((await take()).status).toBe(200);
+    fake.calls.length = 0;
+    await take();
+    expect(fake.calls).not.toContain("sessionState r-1");
+    // Asleep again while a "running" from before it was on its way: that answer clears only its own mark.
+    await asleep(2);
+    fake.runnerStates.set("s-9", "running");
+    fake.whileAsked = async () => {
+      await asleep(3);
+    };
+    expect((await take()).status).toBe(200);
+    fake.runnerStates.set("s-9", "asleep");
+    expect((await take()).body).toMatchObject({ delivery: null, moved: true });
   });
 
   it("refuses a session that ended, and puts back what it took in after its end for the next (githost#279)", async () => {

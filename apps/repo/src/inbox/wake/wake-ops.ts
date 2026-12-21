@@ -678,7 +678,7 @@ function refused(
   session: string | null,
 ):
   | { readonly kind: "ended" }
-  | { readonly kind: "asleep"; readonly runner: string }
+  | { readonly kind: "asleep"; readonly runner: string; readonly at: number }
   | undefined {
   if (session === null) return undefined;
   if (hasEnded(context, session)) return { kind: "ended" };
@@ -686,7 +686,7 @@ function refused(
     context.asleepSession = WakeSql.selectAsleep(context.sql) ?? null;
   const asleep = context.asleepSession;
   return asleep !== null && asleep.session === session
-    ? { kind: "asleep", runner: asleep.runner }
+    ? { kind: "asleep", runner: asleep.runner, at: asleep.at }
     : undefined;
 }
 
@@ -698,13 +698,21 @@ function sleeps(
   at: number,
 ): void {
   WakeSql.setAsleep(context.sql, session, runner, at);
-  context.asleepSession = { session, runner };
+  context.asleepSession = { session, runner, at };
 }
 
-/** `session` isn't asleep: its runner's queue says it runs again, or it ended. In a transaction. */
-function awake(context: Ctx.Kept, session: string): void {
-  WakeSql.clearAsleep(context.sql, session);
-  if (context.asleepSession?.session === session) context.asleepSession = null;
+/**
+ * `session` isn't asleep: its runner's queue says it runs again, or it ended. Given `at`, only the
+ * mark made then goes: a newer `/asleep` that landed while the queue was asked stays. In a transaction.
+ */
+function awake(
+  context: Ctx.Kept,
+  session: string,
+  at?: number | undefined,
+): void {
+  WakeSql.clearAsleep(context.sql, session, at);
+  // The cache is dropped rather than judged, so the next refusal reads the row as it stands.
+  context.asleepSession = undefined;
 }
 
 /** The session ended at `at`: kept, so what its credential says from now on is refused. In a transaction. */

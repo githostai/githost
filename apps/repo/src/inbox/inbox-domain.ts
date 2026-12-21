@@ -339,8 +339,11 @@ async function sessionBarred(
       message: "Couldn't check that this session is running; try again",
     });
   }
-  if (state === "running") {
-    context.storage.transactionSync(() => WakeOps.awake(context, session));
+  // Starting counts as running: a session brought up again under its id takes while it starts.
+  if (state === "running" || state === "starting") {
+    context.storage.transactionSync(() =>
+      WakeOps.awake(context, session, why.at),
+    );
     console.log(
       "inbox: a session held asleep runs again",
       context.entity.accountId,

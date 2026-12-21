@@ -229,14 +229,18 @@ function insertEnded(sql: SqlStorage, session: string, at: number): void {
   );
 }
 
-/** The session githost last called asleep, and its runner (githost#229). */
-type AsleepSession = { readonly session: string; readonly runner: string };
+/** The session githost last called asleep, its runner, and when (githost#229). */
+type AsleepSession = {
+  readonly session: string;
+  readonly runner: string;
+  readonly at: number;
+};
 
 /** The session githost last called asleep (githost#229), or undefined (1 R). */
 function selectAsleep(sql: SqlStorage): AsleepSession | undefined {
   return sql
     .exec<AsleepSession>(
-      "SELECT session, runner FROM asleep_session WHERE id = 1",
+      "SELECT session, runner, at FROM asleep_session WHERE id = 1",
     )
     .toArray()[0];
 }
@@ -256,9 +260,23 @@ function setAsleep(
   );
 }
 
-/** `session` isn't asleep now: woken, or ended (1 W when it was the asleep one). */
-function clearAsleep(sql: SqlStorage, session: string): void {
-  sql.exec("DELETE FROM asleep_session WHERE id = 1 AND session = ?", session);
+/**
+ * `session` isn't asleep now: woken, or ended (1 W when it was the asleep one). Given `at`, only the
+ * mark made then goes, so an answer that predates a newer `/asleep` can't clear it.
+ */
+function clearAsleep(
+  sql: SqlStorage,
+  session: string,
+  at?: number | undefined,
+): void {
+  if (at === undefined)
+    sql.exec("DELETE FROM asleep_session WHERE id = 1 AND session = ?", session);
+  else
+    sql.exec(
+      "DELETE FROM asleep_session WHERE id = 1 AND session = ? AND at = ?",
+      session,
+      at,
+    );
 }
 
 /** What a slot was before a session's acknowledgment changed it (slots-ops.ts ack). */
