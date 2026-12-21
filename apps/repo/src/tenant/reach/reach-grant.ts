@@ -100,9 +100,12 @@ function stopOf(v: unknown): Reach.AgentStop | null | undefined {
   if (!(isObject(v) && isInt(v.at) && isStr(v.by) && v.by !== ""))
     return undefined;
   // A why past MAX_STOP_WHY is cut, never the grant's refusal: it's words for the page alone.
-  return isStr(v.why)
-    ? { at: v.at, by: v.by, why: v.why.slice(0, MAX_STOP_WHY) }
-    : { at: v.at, by: v.by };
+  return {
+    at: v.at,
+    by: v.by,
+    ...(isStr(v.why) ? { why: v.why.slice(0, MAX_STOP_WHY) } : {}),
+    ...(isStr(v.top) && v.top !== "" ? { top: v.top } : {}),
+  };
 }
 
 /** What auth tells the home of an agent revoked or retired: a grant of nothing. */

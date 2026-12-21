@@ -490,6 +490,7 @@ function insightsParams(q: Projects.InsightsQuery): URLSearchParams {
     );
   if (q.measure !== null) p.set("measure", q.measure);
   if (q.filter !== null) p.set("filter", q.filter);
+  if (q.zone !== null) p.set("zone", q.zone);
   return p;
 }
 
@@ -526,6 +527,7 @@ async function burnup(
   if (q.from !== null) p.set("from", String(q.from));
   if (q.to !== null) p.set("to", String(q.to));
   if (q.filter !== null) p.set("filter", q.filter);
+  if (q.zone !== null) p.set("zone", q.zone);
   return (
     await callProject(
       access,
