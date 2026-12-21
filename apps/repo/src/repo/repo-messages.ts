@@ -507,6 +507,9 @@ function parseHandBack(body: unknown): AgentWork.HandBackBody {
   const chain = to["chain"];
   if (!Array.isArray(chain) || chain.length > 64)
     return contract("to.chain must be the creator's chain of account ids");
+  const by = body["by"];
+  if (by !== undefined && !isRecord(by))
+    return contract("by must be {accountId, ownerId}");
   return {
     agentId: int(body["agentId"], "agentId"),
     ownerId: int(body["ownerId"], "ownerId"),
@@ -517,6 +520,14 @@ function parseHandBack(body: unknown): AgentWork.HandBackBody {
     },
     above:
       body["above"] === undefined ? undefined : int(body["above"], "above"),
+    by:
+      by === undefined
+        ? undefined
+        : {
+            accountId: int(by["accountId"], "by.accountId"),
+            ownerId:
+              by["ownerId"] === null ? null : int(by["ownerId"], "by.ownerId"),
+          },
   };
 }
 

@@ -4003,6 +4003,12 @@ describe("its items follow their issues", () => {
         number: opened.number,
       }),
     );
+    const { fields } = await ok(
+      call<Projects.Framed>(projectOf(p.id), owner, "GET", "/fields"),
+    );
+    const milestoneField = fields.find(
+      (f) => f.dataType === "MILESTONE",
+    )?.fieldId;
     /** What the card says, once the repository's queue has run. */
     const card = async () => {
       for (let i = 0; i < 10 && (await runDurableObjectAlarm(R)); i++);
@@ -4016,6 +4022,17 @@ describe("its items follow their issues", () => {
       );
       if (now.content.type !== "Issue") throw new Error("not an issue");
       const { labels, milestone: m } = now.content.facts;
+      // And as the web's table draws it, with the Milestone column shown.
+      const g = await ok(
+        call<Projects.Grid>(
+          projectOf(p.id),
+          owner,
+          "GET",
+          "/views/1/grid?fields=" + String(milestoneField),
+        ),
+      );
+      const row = g.groups[0]?.cells[0]?.rows[0];
+      expect(row?.milestone?.title ?? null).toBe(m?.title ?? null);
       return { labels: labels.map((l) => l.name), milestone: m?.title ?? null };
     };
     expect(await card()).toEqual({ labels: ["urgnt"], milestone: "Beta" });
