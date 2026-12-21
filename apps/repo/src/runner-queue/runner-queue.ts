@@ -408,6 +408,11 @@ interface Report {
     | undefined;
   /** Whether Claude Code is signed in there. Absent: githostd can't say. */
   readonly claude_signed_in?: boolean | undefined;
+  /**
+   * How many sessions it runs at once, as its own config file says: a person's computer is sized there and
+   * nowhere else. Absent, or out of range: it stays as it is.
+   */
+  readonly capacity?: number | undefined;
 }
 
 /**

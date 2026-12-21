@@ -280,15 +280,16 @@ function linkRunner(
 function saidRunner(
   sql: SqlStorage,
   ref: Runner.Ref,
-  said: Pick<Runner.Val, "claudeSignedIn" | "conditions"> & {
+  said: Pick<Runner.Val, "claudeSignedIn" | "conditions" | "capacity"> & {
     readonly at: number;
   },
 ): void {
   sql.exec(
-    "UPDATE Runner SET claudeSignedIn = ?, conditions = ?, saidAt = ? WHERE accountId = ? AND id = ? " +
-      "AND (saidAt IS NULL OR saidAt < ?)",
+    "UPDATE Runner SET claudeSignedIn = ?, conditions = ?, capacity = ?, saidAt = ? WHERE accountId = ? " +
+      "AND id = ? AND kind = 'local' AND (saidAt IS NULL OR saidAt < ?)",
     said.claudeSignedIn === null ? null : said.claudeSignedIn ? 1 : 0,
     JSON.stringify(said.conditions),
+    said.capacity,
     said.at,
     ref.accountId,
     ref.id,

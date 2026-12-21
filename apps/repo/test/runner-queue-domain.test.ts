@@ -2085,6 +2085,34 @@ describe("sessions", () => {
     expect(f.said).toHaveLength(3);
   });
 
+  it("takes a computer's capacity from what its config file says, telling its owner once, and a number out of range changes nothing", async () => {
+    const f = await buildWorld();
+    const report = async (capacity: unknown): Promise<void> => {
+      await ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        conditions: [],
+        claude_signed_in: true,
+        capacity,
+      });
+      await drain();
+    };
+    const capacity = async (): Promise<unknown> =>
+      ok(RN1, "GET", "/", runnerSeal);
+    await report(7);
+    await report(7);
+    expect(await capacity()).toMatchObject({ runner: { capacity: 7 } });
+    expect(f.said).toMatchObject([{ capacity: 7 }]);
+    for (const no of [0, 65, 2.5, "8", null]) await report(no);
+    expect(await capacity()).toMatchObject({ runner: { capacity: 7 } });
+    expect(f.said).toHaveLength(1);
+    await report(2);
+    expect(await capacity()).toMatchObject({ runner: { capacity: 2 } });
+    expect(f.said.at(-1)).toMatchObject({ capacity: 2 });
+    expect(f.said).toHaveLength(2);
+  });
+
   it("drops a version that isn't one from a report, and keeps the rest of it", async () => {
     await buildWorld();
     const answer = await ok(RN1, "POST", "/report", runnerSeal, {

@@ -958,13 +958,14 @@ describe("pick", () => {
     expect((await pick(null)).body).toMatchObject({ id: called.id });
   });
 
-  it("lists a computer with what it last said of itself, an older word changing nothing", async () => {
+  it("lists a computer with what it last said of itself, its capacity included, an older word changing nothing", async () => {
     await world();
     const { id } = await register("person", "person", "laptop");
     const tell = async (
       claudeSignedIn: boolean | null,
       conditions: readonly string[],
       at: number,
+      capacity = 4,
     ): Promise<void> => {
       const told = await call(
         "person",
@@ -979,6 +980,7 @@ describe("pick", () => {
           runner: id,
           claudeSignedIn,
           conditions,
+          capacity,
           at,
         },
       );
@@ -999,9 +1001,9 @@ describe("pick", () => {
     expect(await listed()).toMatchObject(out);
     await tell(true, [], 10);
     expect(await listed()).toMatchObject(out);
-    await tell(true, [], 30);
+    await tell(true, [], 30, 9);
     expect(await listed()).toMatchObject({
-      runners: [{ id, claudeSignedIn: true, conditions: [] }],
+      runners: [{ id, claudeSignedIn: true, conditions: [], capacity: 9 }],
     });
   });
 

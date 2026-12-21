@@ -421,6 +421,7 @@ const said = {
     runner: "r1",
     claudeSignedIn: false,
     conditions: ["Couldn't find a Claude Code sign-in on this computer"],
+    capacity: 4,
     at: 1,
   },
   status: 204,
