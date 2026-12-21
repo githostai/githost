@@ -2280,7 +2280,7 @@ function framedWorkflows(
           open.toLocaleString("en-US") +
           " open items, and auto-archive works on at most " +
           Projects.MAX_COPIED_ITEMS.toLocaleString("en-US") +
-          " for now."
+          ". It carries on once you've archived some."
         : null)(ProjectsSql.countOpenItems(ctx.sql)),
     // A repository's name is its readers' to see.
     autoAdds: ProjectsSql.selectAutoAdds(ctx.sql)

@@ -207,7 +207,12 @@ export function useFollowing({
     const hear = (message: unknown): void => {
       const heard = follower.hear(message);
       if (heard.away !== undefined) {
-        setDoing({ kind: "away", why: heard.away });
+        // Nobody at work is how a person's own codespace mostly is, so that's nothing to say there.
+        setDoing(
+          whose.agent === undefined
+            ? { kind: "idle" }
+            : { kind: "away", why: heard.away },
+        );
         return;
       }
       if (heard.folder !== undefined) setFolder(heard.folder);

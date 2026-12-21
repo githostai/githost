@@ -113,17 +113,32 @@ export function sessionOf(e: GitEvent): string | undefined {
   return p.session ?? (typeof last === "string" ? last : last?.url);
 }
 
+/** A link's or image's address, with its title; one cut short with the body ends where the body does. */
+const ADDRESS = /\]\((?:[^()\s…]|\([^()\s]*\))*(?:\s+"[^"]*")?\s*(?:\)|(?=…?$))/
+  .source;
+/** What an image shows, which stands in its place. A cut body can end inside the words. */
+const IMAGE = new RegExp(`!\\[([^\\]]*?)(?:${ADDRESS}|(?=…?$))`, "g");
+const LINK = new RegExp(`\\[([^\\]]*)${ADDRESS}`, "g");
+
 /**
  * A comment or review body as a line of words: fenced code becomes "(suggested change)" or
- * "(code)", inline marks and line breaks go, and it's cut at `max` characters.
+ * "(code)", an image "(image: what it shows)" and a link its words; the marks that open a line,
+ * inline marks and line breaks go, and it's cut at `max` characters.
  */
 export function excerpt(body: string, max = 200): string {
   const s = body
     .replace(/```(\w*)[^\n]*\n?[\s\S]*?(```|$)/g, (_m, lang: string) =>
       lang === "suggestion" ? " (suggested change) " : " (code) ",
     )
+    .replace(IMAGE, (_m, shows: string) =>
+      shows.trim() === "" ? "(image)" : `(image: ${shows.trim()})`,
+    )
+    .replace(LINK, "$1")
+    .replace(/^\s{0,3}(?:#{1,6}\s+|(?:>\s?)+)/gm, "")
     .replace(/`([^`]*)`/g, "$1")
-    .replace(/[*_]{1,2}([^*_]+)[*_]{1,2}/g, "$1")
+    .replace(/\*{1,3}([^*\s](?:[^*]*[^*\s])?)\*{1,3}/g, "$1")
+    // An underscore inside a name (merge_commit_sha) is the name's, as in Markdown.
+    .replace(/(?<!\w)_{1,3}(?=[^_\s])(.+?)_{1,3}(?!\w)/g, "$1")
     .replace(/\s+/g, " ")
     .replace(/\s+([.,;:])/g, "$1")
     .trim();
