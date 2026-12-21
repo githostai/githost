@@ -1594,6 +1594,15 @@ function mayHoldToken(
 }
 
 /**
+ * Since when `session` is ending, or null while it isn't: a stopping session (stopped, or left on a
+ * computer it was moved off) still holds its token until endsBy, but that token may only save its work
+ * (credential-ops signPrincipal: a seal `stopped`, `ending`), as the agent goes on in its next session.
+ */
+function endingSince(session: SessionVal | undefined): number | null {
+  return session?.state === "stopping" ? session.since : null;
+}
+
+/**
  * May `session` of `agent` sign a browser in, or a browser it signed in see a page, at `now`? Only
  * while it runs: starting, running or asleep between turns. Not once it's stopping (unlike a token,
  * which pushes the work home then), ended, or its agent revoked or retired (docs/api/runners.md).
@@ -1768,6 +1777,7 @@ export {
   isRecord,
   parseRepos,
   mayBrowse,
+  endingSince,
   endsBy,
   isOverdue,
   mayHoldToken,
