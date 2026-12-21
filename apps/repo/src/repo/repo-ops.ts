@@ -21,8 +21,10 @@ import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
+import * as SwapHold from "../packs/swap-hold.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
+import * as IssuesListSql from "../issues/issues-list-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
@@ -30,7 +32,6 @@ import * as ProjectItemsSql from "../project-items/project-items-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
-import * as StoredSql from "../stored/stored-sql.ts";
 import * as WebhooksSql from "../webhooks/webhooks-sql.ts";
 import * as WatchesOps from "../watches/watches-ops.ts";
 import type * as Audit from "@githost/lib/audit";
@@ -170,13 +171,7 @@ function constructRepo(
       CiDefaultOps.forked(context.sql, now);
     }
     if (reservationId !== null)
-      PacksActor.enqueueSettleOf(
-        context.sql,
-        "create:" + String(def.repoId),
-        reservationId,
-        0,
-        1,
-      );
+      PacksActor.enqueueSettleOf(context.sql, reservationId, 1);
     return made;
   });
 }
@@ -199,7 +194,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     // Bounded: at most Protection.MAX_RULES rows.
     protectedRefs: ProtectionSql.list(sql).map((r) => r.pattern),
     openPulls: IssuesSql.countOpenPulls(sql),
-    openIssues: IssuesSql.selectStateCounts(sql, "issues").open,
+    openIssues: IssuesListSql.selectStateCounts(sql, "issues").open,
     // The forks this reader's list shows: the public ones, and their own private ones (≤ 100, by index).
     forksCount:
       ForksSql.selectForkCount(sql) +
@@ -355,6 +350,8 @@ async function editRepo(
       now,
       { act: ActsSql.put(context.sql, act) },
     );
+    if (current.visibility !== after.visibility)
+      SwapHold.giveWay(context.sql, now);
     // Public no longer: the beacon's kept "public" purged once this commits (repo-actor.ts), its
     // wiki's too. A public one's wiki turned off: the wiki's alone.
     if (current.visibility === "public") {
@@ -411,6 +408,7 @@ async function removeRepo(
       now,
       { act: ActsSql.put(context.sql, act) },
     );
+    SwapHold.giveWay(context.sql, now);
     if (current.visibility === "public") enqueueBeaconPurge(context, now);
     // Its pulls into other repositories show their head as deleted (forks/head-gone).
     ForksOps.tellBases(context, actorOf(subject), lastSeq, false);
@@ -506,10 +504,12 @@ function restorable(context: Repo.Context): RepoSql.Deletion {
 
 /**
  * POST /restore: a deleted repository back, within its window, by its owner or an owner of its
- * organization (for an agent's repository, the agent's owner: can.ts factsOf). The payer
+ * organization (for an agent's repository, the agent's owner), or by whoever deleted it, while they
+ * could still delete it (can.ts factsOf). The payer
  * reserves its slot first (a refusal is 403 over-limit, and nothing changes); then one transaction
  * makes it live with a `restored` event (the Tenant lists it again as itself), ends the deletion, and
- * queues `repo/restore`: the directory row back to ready, and the reservation settled.
+ * queues `repo/restore`: the directory row back to ready, and the reservation settled. Before it
+ * answers, the Tenant hears the event and the directory row is ready again (2 calls), so it reads at once.
  */
 async function restoreRepo(
   access: Repo.ContextAccess,
@@ -528,7 +528,7 @@ async function restoreRepo(
     repo: true,
   });
   if (!held.ok) throw overLimit(held);
-  return AuditActs.byCaller(access, { now }, () => {
+  const restored = AuditActs.byCaller(access, { now }, () => {
     // Re-read after the await: a purge or another restore may have run. An unused reservation
     // lapses at the Tenant.
     const current = RepoSql.select(context.sql);
@@ -565,6 +565,25 @@ async function restoreRepo(
     context.entity = after;
     return after;
   });
+  // As a create (repo-domain.ts): a repository the restore answers 200 for reads at once
+  // (githost#706). Its owner's Tenant answers who may read it, and the directory finds it by name,
+  // so each hears now rather than on the alarm: one call each. A failure is left to the fan-out and
+  // to repo/restore, already queued, as before.
+  await ReplicationOps.tellTenantNow(context);
+  await relistNow(context);
+  return restored;
+}
+
+/** repo/restore's first part, in the request: the directory row ready again. Idempotent, as the queue's is. */
+async function relistNow(context: Repo.Context): Promise<void> {
+  try {
+    await context.ports.directory.restore(context.entity.repoId);
+    RepoSql.markRestorePart(context.sql, "relisted");
+  } catch (error) {
+    console.warn(
+      `restore r${String(context.entity.repoId)}: relisting is left to repo/restore: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 const notFoundRow = (): never => {
@@ -736,7 +755,7 @@ async function transferRepo(
   // epoch at the new owner, whose versions are epoch * 2^32 + seq, so it stays small.
   const generation = before.generation + 1;
   // A person's move counts what's stored at the new payer; a hand-back stays within one, uncounted.
-  const bytes = person ? StoredSql.select(context.sql).bytes : 0;
+  const bytes = person ? RepoSql.selectStored(context.sql).bytes : 0;
   let reservationId: string | null = null;
   if (t.toTenant !== before.tenantId) {
     const held = await context.ports.tenant.reserve(t.toTenant, {
@@ -814,7 +833,6 @@ async function transferRepo(
             toId: current.ownerId,
             toTenant: current.tenantId,
             reservationId: null,
-            bytes: 0,
           },
           now,
         );
@@ -824,6 +842,7 @@ async function transferRepo(
         RepoSql.update(context.sql, current, { name: renamed }, now);
       if (person) leaveBehind(context.sql, now);
       const after = RepoSql.updateOwner(context.sql, t, generation, now);
+      SwapHold.giveWay(context.sql, now);
       RecordEvent.event(
         context,
         {
@@ -855,7 +874,6 @@ async function transferRepo(
           toId: t.to,
           toTenant: t.toTenant,
           reservationId,
-          bytes,
         },
         now,
       );

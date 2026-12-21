@@ -193,14 +193,14 @@ async function storeHead(
       throw new Error("forks: the receive expired; the step retries");
     if (PullsSql.isLetGo(sql, pull.number)) {
       PacksSql.insertGarbage(sql, held.packKey, "its pull was let go", now);
-      PacksActor.enqueueSettle(context, held, 0);
+      PacksActor.enqueueSettle(context, held);
       then("let-go");
       return;
     }
     // Each of the three comes with no objects: only the last means the head is stored here.
     if (adopted.headMissing || adopted.tooLarge || adopted.objects === 0) {
       PacksSql.insertGarbage(sql, held.packKey, "nothing to adopt", now);
-      PacksActor.enqueueSettle(context, held, 0);
+      PacksActor.enqueueSettle(context, held);
       then(adopted.headMissing ? "gone" : adopted.tooLarge ? "too-large" : 0);
       return;
     }
@@ -218,7 +218,7 @@ async function storeHead(
       now,
     );
     JobsOps.noteInsert(sql, now);
-    PacksActor.enqueueSettle(context, held, adopted.bytes);
+    PacksActor.enqueueSettle(context, held);
     then(adopted.bytes);
   });
 }

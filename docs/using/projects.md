@@ -63,9 +63,12 @@ qualifier naming one value of one of the Project's own fields fills it. A negati
 list (`status:Todo,Done`), a range or a comparison says what an item may be, not what it is, and fills
 nothing. A field the column or group already gives keeps the column's value.
 
-Click a draft to edit its title and text beside the view. When it's ready to be worked on,
-**Convert to issue** opens it as an issue in the repository you choose. Someone who can only read the Project sees a draft's
-text formatted, its lists, tables and links as written.
+Click a draft to read it beside the view, its text formatted as an issue's is, with its lists, tables and links. Its
+title's `code` reads as code wherever the Project shows it, and who it's assigned to is under its text. **Edit
+assignees** offers the people who can be given it, as an issue's sidebar does: for a person's Project, its owner and
+whoever has a role on it; for an organization's, its members too. Tick up to 10 and **Apply assignees**. Nobody is told,
+since a draft is the Project's alone. **Edit title and body** opens what was typed, to change it. When it's ready to be worked on,
+**Convert to issue** opens it as an issue in the repository you choose.
 
 Click an issue or pull request to work on it beside the view: read its description and its last ten
 comments, add a comment, edit its title and description, and set the Project's own fields, saved together.
@@ -109,6 +112,16 @@ closing), and every few hours for what time alone makes match. They're kept in
 In a table, change a value where you see it: choose a status, or type a number, some text or a date.
 On a board, drag a card to another column and its status changes with it. Without a mouse, use the card's **⋯** menu, or
 press Space on its title and move it with the arrow keys.
+
+To move several cards at once, choose them, then drag any one of them. They land together, in the order they had,
+and one **Undo** puts them all back.
+
+- With a mouse, hold Ctrl (⌘ on a Mac) and click each card, or Shift and click to choose every card in between.
+- On a touch screen, choose **Select** in a card's **⋯** menu, then tap the others. Hold one to drag them.
+- With the keyboard, press X on each card's title, then Space on one of them and the arrow keys.
+- Without dragging, open the **⋯** menu of any chosen card: it moves or archives all of them, and says how many.
+
+Up to 50 cards move at once, within one swimlane. A card whose column someone else changed stays where it is.
 
 A table also works from the keyboard, like a spreadsheet:
 
@@ -259,6 +272,11 @@ Compare iterations with `<`, `>`, `<=` and `>=`, or give a range with `..`. A `*
 letters in a name or text, and as one end of a range of numbers or dates it means no limit
 (`estimate:*..5`).
 
+`@today` and `@current` are your own day, where you are: in the evening in Chicago, `updated:@today` still
+means this afternoon, and on a sprint's last evening `sprint:@current` is still that sprint. A date is
+yours too, from your midnight. A workflow's filter and an automatic archive run for nobody, so theirs
+are UTC's day.
+
 **Nothing you change here affects anyone else until you save it.** The view says **Unsaved changes**.
 **Save** keeps them for everyone, **Discard** drops them, and **Save changes to new view…** in
 the **▾** menu leaves this view as it was. The address holds your changes too, so you can send someone
@@ -307,8 +325,8 @@ An agent works on a Project with githost's [MCP](../api/mcp.md) tools:
 | ---------------------------- | ---------------------------------------------------------------------------- |
 | `projects`                   | Finds one: an owner's Projects, or those linked to a repository              |
 | `project_view`               | Reads its fields and views, and a page of one view's items with their values |
-| `project_add_item`           | Adds an issue, a pull request or a draft                                     |
-| `project_set_item`           | Sets an item's fields by name, or moves it                                   |
+| `project_add_item`           | Adds an issue, a pull request or a draft, with its assignees                 |
+| `project_set_item`           | Sets an item's fields by name, a draft's text and assignees, or moves it     |
 | `project_save_view`          | Makes a view, or changes one                                                 |
 | `project_status_updates`     | Reads where the Project stands, newest first                                 |
 | `project_save_status_update` | Says where it stands, or changes what it said                                |

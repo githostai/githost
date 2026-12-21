@@ -22,7 +22,7 @@ import PageHeader from "../../components/PageHeader.astro";
 import Time from "../../components/Time.astro";
 import Layout from "../../layouts/Layout.astro";
 import { machineTimeOf } from "../../lib/account/billing";
-import { makeOwn, mayUseOn, type MayUse } from "../../lib/account/codespaces";
+import { codespacesAvailable, makeOwn, mayUseOn, type MayUse } from "../../lib/account/codespaces";
 import { myRepos } from "../../lib/account/repos";
 import { viewerRef } from "../../lib/account/read";
 import { formText } from "../../lib/form";
@@ -34,6 +34,8 @@ import { readRepo, type RepoRead } from "../../lib/repo/read";
 const { services, me } = Astro.locals;
 if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`, 303);
 if (me.kind !== "user") return Astro.rewrite("/404");
+/** Whether this githost makes codespaces of people's own: closed, the page is one line and does nothing. */
+const open = await codespacesAvailable(services);
 const q = Astro.url.searchParams;
 type Found = Extract<RepoRead, { moved: false }>;
 /** The repository a form names, as the viewer reads it; what to say of the name otherwise. */
@@ -66,7 +68,7 @@ let setup = form === null || form.has("setup");
 let setupFor = field("setupFor");
 let refused: string | null = null;
 
-if (form !== null) {
+if (form !== null && open) {
   const on = repo === "" ? null : await named(repo);
   if (typeof on === "string") refused = on;
   else if (on !== null && setup && setupFor !== on.detail.name && strange(on)) {
@@ -100,7 +102,9 @@ if (form !== null) {
   Astro.response.status = 422;
 }
 
-const [time, mine, use] = await Promise.all([machineTimeOf(services, viewerRef(services).accountId), myRepos(services, null), form === null ? useOf() : null]);
+const [time, mine, use] = open
+  ? await Promise.all([machineTimeOf(services, viewerRef(services).accountId), myRepos(services, null), form === null ? useOf() : null])
+  : [null, { items: [], next: null, omitted: 0 }, null];
 /** Of the repository a link filled in: whether they may, and whose setup it is. */
 async function useOf(): Promise<MayUse | null> {
   if (repo === "") return null;
@@ -118,6 +122,7 @@ const left = time === null || time.limitMicros === null ? null : Math.max(0, tim
 const over = left === 0;
 ---
 <Layout title="New codespace">
+  {!open ? <PageHeader title="New codespace" description="Codespaces aren't available on this githost." /> : <>
   <PageHeader title="New codespace">
     <Fragment slot="description">A computer of yours on githost, for you and your agents. Only you can open it.</Fragment>
   </PageHeader>
@@ -194,6 +199,7 @@ const over = left === 0;
       </ol>
     </aside>
   </div>
+</>}
 </Layout>
 <script>
   // What the press makes and takes, as the size and the number change: the words are there without it.

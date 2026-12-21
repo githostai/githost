@@ -4,7 +4,7 @@
  * that someone else changed or deleted meanwhile comes back unsaved, beside theirs.
  *
  * Calls: the repository (2), then the release, the latest, and the branches and tags (4). A post saves
- * first (1, or 2 when someone changed it meanwhile) or renders a preview (3), and is done unless it's
+ * first (1, or 2 when someone changed it meanwhile) or writes notes (5) or renders a preview (3), and is done unless it's
  * refused; then the branches and tags, and its files (3).
  */
 import ReleaseForm from "../../../../../components/repo/ReleaseForm.astro";

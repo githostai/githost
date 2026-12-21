@@ -14,6 +14,7 @@
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
+import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
 import { ranOnOf, type RanOn } from "./agent-model.ts";
 import {
   remoteControlLinkOf,
@@ -26,6 +27,9 @@ import {
 } from "./machine-state.ts";
 
 /** The queues auth consumes. */
+/** A session move's cause, at most: longer than any key of lib's causes table. */
+const MAX_CAUSE = 40;
+
 const WAKE_QUEUE = "githost-wake";
 const SESSION_MOVED_QUEUE = "githost-session-moved";
 const MEMBER_LEFT_QUEUE = "githost-member-left";
@@ -229,6 +233,13 @@ interface InboundSessionMovedMessage {
    */
   readonly incident?: string | undefined;
   /**
+   * Why it ended or sleeps, as a key of lib's causes table: as its runner said it, or as githost set it
+   * for a move of its own. Absent where none was said, and then its words (`why`) are all there is.
+   * Any short word passes here: a key the reader's table doesn't have yet (a deploy rolling out, or
+   * rolled back) is read as none there (causeOfWire), and never loses the move it came with.
+   */
+  readonly cause?: string | undefined;
+  /**
    * Asleep because its machine stopped in the middle of its turn, and how: the agent's Account wakes
    * it to carry on, unless something holds it (a stop, a spent budget, a goal done or cleared).
    * Absent for any other move.
@@ -295,6 +306,10 @@ interface InboundRunnerCodespaceMessage {
   readonly limited: boolean;
   /** Null: its machine hasn't said. */
   readonly signedIn: boolean | null;
+  /** How its setup stands; null: its machine hasn't said. */
+  readonly setup: MachineSetup | null;
+  /** Why Claude Code's sandbox can't start there, in the sandbox's own words; null: it started, or nothing said. */
+  readonly sandbox: string | null;
   /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
   readonly standing: { readonly on: boolean; readonly choice: number };
   readonly at: number;
@@ -310,6 +325,24 @@ interface InboundRunnerLinkMessage {
   readonly runner: string;
   readonly online: boolean;
   /** When it opened or closed, ms: an older word than the one kept changes nothing. */
+  readonly at: number;
+}
+
+/**
+ * What a computer says of itself changed (RunnerQueue's said/said-actor.ts): its owner's Account keeps it,
+ * for wherever a computer is picked.
+ */
+interface InboundRunnerSaidMessage {
+  readonly kind: "runner/said";
+  readonly ownerId: number;
+  readonly runner: string;
+  /** Whether Claude Code is signed in there; null: it hasn't said. */
+  readonly claudeSignedIn: boolean | null;
+  /** What stands on it, a sentence each. */
+  readonly conditions: readonly string[];
+  /** How many sessions it runs at once, as its own config file says. */
+  readonly capacity: number;
+  /** When it was told, ms: an older word than the one kept changes nothing. */
   readonly at: number;
 }
 
@@ -744,6 +777,8 @@ function isRunnerCodespaceMessage(
     (v["why"] === null || typeof v["why"] === "string") &&
     typeof v["limited"] === "boolean" &&
     (v["signedIn"] === null || typeof v["signedIn"] === "boolean") &&
+    (v["setup"] === null || machineSetupOf(v["setup"]) !== undefined) &&
+    (v["sandbox"] === null || typeof v["sandbox"] === "string") &&
     isRecord(v["standing"]) &&
     typeof v["standing"]["on"] === "boolean" &&
     isBytes(v["standing"]["choice"]) &&
@@ -759,6 +794,22 @@ function isRunnerLinkMessage(v: unknown): v is InboundRunnerLinkMessage {
     isId(v["ownerId"]) &&
     typeof v["runner"] === "string" &&
     typeof v["online"] === "boolean" &&
+    isBytes(v["at"])
+  );
+}
+
+/** Is `v` what a computer says of itself, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerSaidMessage(v: unknown): v is InboundRunnerSaidMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/said" &&
+    isId(v["ownerId"]) &&
+    typeof v["runner"] === "string" &&
+    (v["claudeSignedIn"] === null ||
+      typeof v["claudeSignedIn"] === "boolean") &&
+    Array.isArray(v["conditions"]) &&
+    v["conditions"].every((c) => typeof c === "string") &&
+    isId(v["capacity"]) &&
     isBytes(v["at"])
   );
 }
@@ -830,6 +881,8 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
       (typeof v["incident"] === "string" &&
         v["incident"] !== "" &&
         v["incident"].length <= INCIDENT_MAX)) &&
+    (v["cause"] === undefined ||
+      (typeof v["cause"] === "string" && v["cause"].length <= MAX_CAUSE)) &&
     (v["cut"] === undefined ||
       (typeof v["cut"] === "string" &&
         v["cut"] !== "" &&
@@ -890,6 +943,7 @@ export type {
   InboundRunnerMachineMessage as RunnerMachineMessage,
   InboundRunnerCodespaceMessage as RunnerCodespaceMessage,
   InboundRunnerLinkMessage as RunnerLinkMessage,
+  InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
@@ -930,6 +984,7 @@ export {
   isRunnerMachineMessage,
   isRunnerCodespaceMessage,
   isRunnerLinkMessage,
+  isRunnerSaidMessage,
   isRunnerBackMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,

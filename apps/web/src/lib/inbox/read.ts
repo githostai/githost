@@ -48,6 +48,8 @@ const handleOf = (full: string): string =>
  * with a page of its own (a fork, a branch deleted).
  */
 function hookPage(repo: string, url: string): string | null {
+  // A file's page, or the repository's mods page, which says how each start stands now.
+  if (/\/blob\?[^/]+$/.test(url) || /\/mods$/.test(url)) return localOf(url);
   const [, kind, id] =
     /\/(pulls|issues|commits|actions\/runs|releases\/tags)\/([^?#]+)$/.exec(
       url,
@@ -75,8 +77,9 @@ export function pageOf(
   const n = numberOf(t);
   if (n !== null && t.subject.type === "PullRequest") return pullPath(r, n);
   if (n !== null && t.subject.type === "Issue") return issuePath(r, n);
-  if (t.subject.type === "Hook" && t.subject.url !== null)
-    return hookPage(r, t.subject.url) ?? repoPath(r);
+  // What GitHub's API has no resource for, a run or a file, has only its page's address.
+  if (t.subject.type === "Hook")
+    return hookPage(r, t.subject.url ?? t.subject.html_url) ?? repoPath(r);
   // A build's thread has no API url, as GitHub sends a CheckSuite's: its run's page, ours.
   if (t.subject.type === "CheckSuite") return localOf(t.subject.html_url);
   if (t.subject.type === "Release") return localOf(t.subject.html_url);

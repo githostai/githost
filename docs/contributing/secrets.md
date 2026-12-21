@@ -1,6 +1,6 @@
 ---
 title: How secrets and keys are kept
-description: "For contributors: where each kind of secret is sealed and who can open it, how an agent uses a key it never holds, and how a leaked githost token is ended."
+description: "For contributors: where each kind of secret is sealed and who can open it, how an agent uses a key it never holds, and what happens to a token or key that leaks."
 order: 22
 ---
 
@@ -60,6 +60,7 @@ It swaps only a whole credential in a header: a bearer token, a basic sign-in's 
 ## Taking a key back
 
 - **A saved key stops at the next request.** Every request asks, and nobody keeps the answer.
+- **A person's secret taken from an agent goes from those it passed it on to.** An agent gives what it makes only the secrets it uses itself, checked in the transaction that gives them (`selectAgent`). Each giving keeps who gave it, so taking one back follows it down, and an agent the person gave it to as well keeps it (`takeFrom`).
 - **A held-back secret stops within 10 seconds,** because the engine keeps each answer that long (`CACHE_MS` in `secret-use.ts`). Each call is still checked against the hosts and calls that answer named. Asking on every call would read the database at every model call an agent makes.
 - **Stopping an agent stops its keys, and starting it again brings them back.** Retiring it ends its uses for good. The agents below a stopped one carry on, but one whose maker's access has ended can't use a key.
 - **When the person who gave a key leaves, the uses they gave go on,** for agents that answer to somebody else. Quietly breaking an agent's work is worse than a use that someone can still see and take back. The agents that the person headed in that organization are stopped, so their keys stop too.
@@ -76,7 +77,6 @@ githost can push a public repository on to GitHub, with a saved key given to "th
 
 - **Naming the remote and giving the key are one act by one person.** A key goes to a host and not to one repository there, so an administrator who could change the remote could write with someone else's key.
 - **It only fast-forwards,** the default branch and `v*` tags, so it can't destroy history on the other side.
-- **A restored repository has no mirror until a person sets it up again,** so nothing starts publishing by itself.
 
 ## A githost token that leaks
 
@@ -89,7 +89,19 @@ githost looks for its own tokens in everything a write would store, whether it's
 - **A write that holds more than `MAX_LEAKS` is refused whatever was allowed,** because a token that isn't named can't be ended.
 - **In a transcript, every token is written over before it's stored** (`apps/auth/src/transcript/transcript-leaks.ts`). The agent's own, and those of the people it answers to, go on working, since whoever reads the transcript already answers for the agent. Anyone else's is ended, and its holder is told. A token split across two appends is ended whoever's it is, because its first half is already stored.
 
-Only githost's own tokens are recognized. Test a change with a live token: it should work before the write, and answer 401 after.
+Test a change with a live token: it should work before the write, and answer 401 after.
+
+## Another service's key that leaks
+
+A push that holds another service's key is refused the same way, under the same bypass, and a transcript that prints one stores it starred out. githost can't end those, so it says where whoever holds the key can.
+
+- **The formats are one list,** `crates/engine/outside-tokens.json`, read by the engine's scan of a push (`outside.rs`) and lib's of a transcript (`outside-tokens.ts`).
+- **A wrong match refuses somebody's honest push,** so a format is listed only if it can hardly be anything else: a fixed start and an exact shape, with the service's own checksum where there is one, and otherwise enough different characters that a placeholder isn't taken for a key. A format that only looks random isn't listed. Neither is one that's meant to be public, such as a Google browser key.
+- **One already in that file where the push began isn't new,** so a made-up key in a test is allowed once and doesn't refuse every later edit beside it. The same key put in another file is new there.
+- **So is a write made over the API** (`apps/repo/src/repo/leaked.ts`): a commit made from files (the contents API, `commit_files`, the web editor, the wiki, an applied suggestion), a file uploaded from a page, and an object made over the git database API, which the engine looks through as it does a push. A merge isn't looked through for one: the files it brings together were stored already. Its refusal names a placeholder for each key, at the same unblock page as a push's, and once the writer takes it, the same request goes in. It doesn't ask whether the file had the key already: the bypass covers a fixture's.
+- **An import isn't refused for one.** Its history was published somewhere else already, and refusing it protects nothing.
+- **What's kept is a hash, a type and a place,** and only for a refusal's bypass. A key that was let through is recorded nowhere but in the audit log's entry for the bypass, which doesn't name it.
+- **Never write a whole made-up key in this repository.** Put it together as the test runs, or GitHub's push protection refuses the mirror.
 
 ## The instance's own keys
 
@@ -100,6 +112,13 @@ githost's Workers trust one another through signed statements, and a few keys se
 - **One key, one purpose,** and every statement names its purpose, so one kind can't pass for another and each key can be replaced alone.
 - **Every key is a ring.** The first entry signs, every entry verifies, and what's signed names its key. So replacing one is add, switch, drop.
 - **Tokens and sessions are stored as hashes,** so a copy of storage holds nothing that signs in.
+
+## The record of who did it
+
+**Every change to a secret, a saved key or who gets one is in the owner's audit log,** written in the change's own transaction. Database triggers write the entries, so a new route can't forget one, and a change made with nobody named as its author fails. An entry has the secret's name and its version, never its value, sealed or not. So whoever names a secret after something private puts that in the log.
+
+- **A repository's log entries go to its owner's log,** and a transfer's go to both owners'. A repository's Codespaces secrets are deleted when it moves to a new owner, since they were chosen by people who no longer run it.
+- **What stood before recording began has an entry by nobody,** `already-there`.
 
 ## Before you change it
 

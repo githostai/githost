@@ -5,6 +5,7 @@ import type * as Places from "../tenant/places/places.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
+import type { Cause } from "@githost/lib/causes";
 import type * as Inbound from "@githost/lib/inbound";
 import type {
   DurableObjectState,
@@ -32,6 +33,8 @@ type RunnerQueueBoot = RunnerQueueMachineUser & {
   readonly size?: AgentSize | undefined;
   /** A boot's: the image the container starts with next; absent, the engine keeps what it has. */
   readonly image?: AgentImage | undefined;
+  /** A codespace's boot: its person pressed start and waits for it, so a stop they asked for before is off. */
+  readonly pressed?: true | undefined;
 };
 
 /**
@@ -41,8 +44,12 @@ type RunnerQueueBoot = RunnerQueueMachineUser & {
 type RunnerQueueBooted =
   /** `error`: how the container before this one failed, when it did: it may again. */
   | { readonly kind: "up"; readonly error: string | null }
-  | { readonly kind: "retry"; readonly error: string }
-  | { readonly kind: "refused"; readonly error: string };
+  | {
+      readonly kind: "retry" | "refused";
+      readonly error: string;
+      /** Why, as a key of lib's causes table, where the engine named one. */
+      readonly cause?: Cause | undefined;
+    };
 
 /**
  * What the queue reaches outside itself, each one subrequest. The Worker wires them from env
@@ -73,6 +80,8 @@ interface RunnerQueuePorts {
   ): Promise<void>;
   /** One send of a computer's socket opening or closing to githost-session-moved. */
   sendLink(message: Inbound.RunnerLinkMessage): Promise<void>;
+  /** One send of what a computer says of itself to githost-session-moved. */
+  sendSaid(message: Inbound.RunnerSaidMessage): Promise<void>;
   /** One sendBatch to githost-session-moved of a lost computer's being back, to the agents it stopped (≤ 100). */
   sendBacks(messages: readonly Inbound.RunnerBackMessage[]): Promise<void>;
   /** One send of a remove job's answer to githost-session-moved. */

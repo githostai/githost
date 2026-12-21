@@ -11,6 +11,7 @@ import Blankslate from "../../../../components/Blankslate.astro";
 import Button from "../../../../components/Button.astro";
 import Confirm from "../../../../components/Confirm.astro";
 import Count from "../../../../components/Count.astro";
+import BackLink from "../../../../components/BackLink.astro";
 import Flash from "../../../../components/Flash.astro";
 import IdentityMark from "../../../../components/IdentityMark.astro";
 import Label from "../../../../components/Label.astro";
@@ -110,8 +111,8 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
 ---
 <ProfileLayout login={o.login} name={o.name} kind="Organization" bio={o.description} title={`${team.name} · Teams · ${o.login}`} tabs={tabs}>
   <OrgFacts slot="facts" org={o} />
+  <div class="ot-back"><BackLink href={teamPath(o.login)} to="Teams" /></div>
   <div class="stack-lg">
-  <nav aria-label="Teams" class="small ot-back"><a href={teamPath(o.login)}>← Teams</a></nav>
   {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
   <section class="set-sec" aria-labelledby="members-h">
   <div class="sec-head">
@@ -272,9 +273,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
   </div>
 </ProfileLayout>
 <style>
-  .ot-back { margin: 0; padding-inline: var(--head-inset); }
-  .ot-back a { color: var(--fg-muted); text-decoration: none; }
-  .ot-back a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
+  .ot-back { padding-inline: var(--head-inset); }
   .ot-row { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: var(--space-parts); align-items: center; padding: var(--space-inline) var(--pad-inline); min-height: 2.75rem; }
   /* A repository has no mark: its name leads. */
   .ot-row.ot-repo { grid-template-columns: minmax(0, 1fr) auto auto; }

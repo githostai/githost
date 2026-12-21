@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { COLLAB_FIXTURES } from "../../repo/test/fixtures/collab.ts";
 import { API_ROUTES } from "../src/routes.ts";
 import { fakeWorld } from "./fakes.ts";
-import { call } from "./http.ts";
+import { askedOfRepo, call } from "./http.ts";
 
 const PATH = "/api/v3/repos/acceptance/pin/pulls/5/requested_reviewers";
 const bound = (method: string): number =>
@@ -71,7 +71,7 @@ describe("POST|DELETE /repos/:owner/:repo/pulls/:number/requested_reviewers", ()
       body: { reviewers: ["nobody-here"] },
     });
     expect(r.status).toBe(422);
-    expect(w.sent.filter((s) => s.to === "repo")).toEqual([]);
+    expect(askedOfRepo(w)).toEqual([]);
   });
 
   it("refuses the anonymous 401", async () => {

@@ -28,7 +28,7 @@ approve	/docs/using/pull-requests
 self-host	/docs/selfhost
 deploy to cloudflare	/docs/selfhost /docs/selfhost/deploy
 upgrade	/docs/selfhost/upgrading
-backup	/docs/selfhost/backup
+backup	/docs/selfhost/data
 sign in with google	/docs/selfhost/signin
 invite only	/docs/selfhost/signin /docs/using/access
 actions	/docs/using/ci /docs/api/ci

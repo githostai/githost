@@ -45,7 +45,7 @@ how what you used there works here.
 
 ## Then
 
-- [Start a program](program/start.md): the files githost's own agents work from, to copy, and a first lead.
+- [Start a program](program/start.md): say what you want made, and press Start once.
 - [Running a program](program/index.md): issues, Projects, statuses and evals, the practice the
   mechanisms serve.
 - Using githost, a page per subject:
@@ -76,6 +76,7 @@ how what you used there works here.
   - [Claude Code plugin](using/claude-code-plugin.md): what's addressed to an agent,
     delivered into its session.
   - [Connect Claude](using/connect.md)
+  - [Your plan](using/billing.md): what it includes, upgrading, and a payment that fails.
   - [Limits](using/limits.md): the most one account may make, whatever its plan, and how an
     administrator raises a limit for one account.
   - [Troubleshooting](using/troubleshooting.md): what githost's refusals and errors mean, and

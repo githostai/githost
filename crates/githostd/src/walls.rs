@@ -47,8 +47,17 @@ pub struct Walls {
 
 /// The folders a session has, and the ones it's kept from.
 pub struct Places<'a> {
-    /// githostd's folder.
+    /// githostd's folder. A project's is inside the person's own (`config::project_home`), and the whole
+    /// of that is kept from its agents: they come from another account.
     pub home: &'a Path,
+    /// The agents' folders of the other computers here, where they're set to be outside it.
+    pub others: &'a [PathBuf],
+    /// In the person's codespace, their home: hidden whole, and only the session's own given back. An
+    /// agent there could otherwise read whatever they keep in it, their sign-ins (`gh`'s, git's, SSH
+    /// keys) among it, and act as them. Not on their own computer, where they were told the rest of it
+    /// isn't hidden, "such as your files and your keys", and where the sandbox can't start nothing
+    /// could be.
+    pub person: Option<&'a Path>,
     /// The agents' folders, which may be elsewhere.
     pub root: &'a Path,
     /// Claude Code's folder, where every session's conversation is.
@@ -90,8 +99,15 @@ impl Walls {
             // Its own conversation's: Claude Code keeps a long result there, for it to read.
             real(&projects.join(project(&real(p.workdir)))),
         ];
-        let mut hidden = vec![real(p.home), real(p.root), real(&projects)];
+        let everyones = real(crate::config::everyones(p.home));
+        let mut hidden = vec![everyones, real(p.root), real(&projects)];
         hidden.extend(others.iter().map(|n| real(&p.claude.join(n))));
+        hidden.extend(p.others.iter().map(|r| real(r)));
+        if let Some(person) = p.person {
+            hidden.push(real(person));
+            // A session's shell starts from a snapshot Claude Code keeps there.
+            read.push(real(&p.claude.join("shell-snapshots")));
+        }
         let exe = real(p.exe);
         if hidden.iter().any(|h| under(&exe, h)) {
             read.push(exe);
@@ -124,13 +140,40 @@ impl Walls {
             return Vec::new();
         };
         let at = |p: &Path| literal(&rule_path(p));
-        let mut out: Vec<String> = KEPT_FILES.iter().map(|n| at(&home.join(n))).collect();
-        out.extend(claudes.iter().map(|p| at(p)));
+        // Not one that holds the session's own, as the person's home in their codespace does: a rule
+        // refuses whatever is under it, whatever else allows. The guard and the sandbox hold that one.
+        let mut out: Vec<String> = claudes
+            .iter()
+            .filter(|h| !self.read.iter().any(|r| under(r, h)))
+            .map(|p| at(p))
+            .collect();
         // The session's own, as `new` has them: its folder, its temporary one, its files, and the
         // folder of its conversation.
         let [workdir, tmp, files, conversation, ..] = &self.read[..] else {
             return Vec::new();
         };
+        out.extend(KEPT_FILES.iter().map(|n| at(&home.join(n))));
+        // The other computers' here (config.rs `project_home`): from the person's own, every project's;
+        // from a project's, the person's own and every other project's.
+        let mine = files.parent().and_then(Path::parent).unwrap_or(home);
+        let beside = home.join("projects");
+        let conversations = |of: &Path| format!("{}/{}", at(projects), literal(&project(of)));
+        match mine.file_name().filter(|_| mine != home) {
+            None => {
+                out.push(at(&beside));
+                out.push(format!("{}-*", conversations(&beside)));
+            }
+            Some(name) => {
+                out.extend(KEPT_FILES.iter().map(|n| at(&mine.join(n))));
+                out.extend(["agents", "sessions"].map(|n| at(&home.join(n))));
+                out.push(format!("{}-*", conversations(&home.join("agents"))));
+                let hash: String = name.to_string_lossy().chars().take(8).collect();
+                for n in differing(&hash) {
+                    out.push(format!("{}/{n}", at(&beside)));
+                    out.push(format!("{}-{n}", conversations(&beside)));
+                }
+            }
+        }
         // A session's id is random, so its first letters tell it from any other.
         for own in [tmp, files] {
             if let (Some(up), Some(id)) = (own.parent(), own.file_name()) {
@@ -218,7 +261,7 @@ impl Walls {
         }
         if within(&self.hidden) {
             return Some(
-                "githost-runner's own files, and other agents', aren't this session's to read",
+                "githost-runner's own files, other agents' and the person's own here aren't this session's to read",
             );
         }
         if at.is_dir() && self.hidden.iter().any(|h| under(h, &at)) {
@@ -323,6 +366,7 @@ pub fn agents_can_write(path: &Path, home: &Path, root: &Path) -> bool {
 /// This program, by a path that goes on leading to it when it's upgraded (`util::run_as`), unless an
 /// agent could point that path elsewhere: what's there guards the agents.
 pub fn this_program(home: &Path, root: &Path) -> PathBuf {
+    let home = crate::config::everyones(home);
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("githost-runner"));
     let named = crate::util::run_as(
         exe.clone(),
@@ -395,7 +439,7 @@ impl NoSandbox {
 /// its sandbox runs in `env`. If not, why.
 pub fn agents_can_start(claude: &str, env: &[(String, String)]) -> Result<(), String> {
     claude_ready(claude, env)?;
-    sandbox_runs(env).map_err(|n| n.why().to_string())
+    sandbox_runs(env, crate::caps::Caps::Kept).map_err(|n| n.why().to_string())
 }
 
 /// Whether `claude` is here and new enough for the walls to hold. If not, what to do about it.
@@ -448,7 +492,9 @@ pub fn signed_out(claude: &str, env: &[(String, String)]) -> bool {
 pub fn signed_in(claude: &str, env: &[(String, String)]) -> Option<bool> {
     let args = ["auth", "status"].map(str::to_string);
     let wait = std::time::Duration::from_secs(20);
-    let Ok((code, out, _)) = crate::harness::run_as(claude, &args, None, env, wait, false) else {
+    let Ok((code, out, _)) =
+        crate::harness::run_as(claude, &args, None, env, wait, crate::caps::Caps::Kept)
+    else {
         return None;
     };
     let said: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
@@ -488,14 +534,16 @@ fn new_enough(version: &str) -> Result<(), String> {
 /// takes those capabilities away, so making it alone passes where every command then fails
 /// (@anthropic-ai/sandbox-runtime 0.0.84, linux-sandbox-utils.ts and its README).
 #[cfg(target_os = "linux")]
-pub fn sandbox_runs(env: &[(String, String)]) -> Result<(), NoSandbox> {
+pub fn sandbox_runs(env: &[(String, String)], caps: crate::caps::Caps) -> Result<(), NoSandbox> {
+    // With what a session's Claude Code will have: bubblewrap refuses capabilities it didn't expect.
     let run = |program: &str, args: &[&str]| {
-        std::process::Command::new(program)
-            .args(args)
+        let mut c = std::process::Command::new(program);
+        c.args(args)
             .env_clear()
             .envs(env.iter().map(|(k, v)| (k, v)))
-            .stdin(std::process::Stdio::null())
-            .output()
+            .stdin(std::process::Stdio::null());
+        crate::caps::limit(&mut c, caps);
+        c.output()
     };
     // Claude Code names no bubblewrap: each command line says `bwrap`, found by the agent's shell on a
     // PATH of its own, which the person's shell files may order differently from the session's, and the
@@ -625,14 +673,14 @@ fn bwraps(env: &[(String, String)]) -> Vec<PathBuf> {
 
 /// On a Mac the sandbox is the system's own, always there.
 #[cfg(target_os = "macos")]
-pub fn sandbox_runs(_env: &[(String, String)]) -> Result<(), NoSandbox> {
+pub fn sandbox_runs(_env: &[(String, String)], _caps: crate::caps::Caps) -> Result<(), NoSandbox> {
     Ok(())
 }
 
 /// Claude Code has no sandbox on Windows: asked for one, it runs every command without it, and says
 /// nothing (tried with 2.1.348, githost#542).
 #[cfg(windows)]
-pub fn sandbox_runs(_env: &[(String, String)]) -> Result<(), NoSandbox> {
+pub fn sandbox_runs(_env: &[(String, String)], _caps: crate::caps::Caps) -> Result<(), NoSandbox> {
     Err(NoSandbox::Fails(
         "Claude Code has no sandbox on Windows, so an agent's commands can reach everything you can"
             .into(),
@@ -875,6 +923,8 @@ mod tests {
         let g = d.join("g");
         let walls = Walls::new(&Places {
             home: &g,
+            others: &[],
+            person: None,
             root: &g.join("agents"),
             claude: &d.join("claude"),
             workdir: &g.join("agents/o/me"),
@@ -1062,15 +1112,7 @@ mod tests {
     fn the_rules_cover_who_comes_later_and_never_its_own() {
         let c = computer("rules");
         let rules = c.walls.rules();
-        let covered = |p: &str| {
-            let p = rule_path(Path::new(&c.at(p)));
-            rules.iter().any(|r| {
-                let r = r.strip_prefix("Read(/").unwrap().strip_suffix(')').unwrap();
-                // A rule covers what it names and all beneath it.
-                let (r, p): (Vec<_>, Vec<_>) = (r.split('/').collect(), p.split('/').collect());
-                r.len() <= p.len() && r.iter().zip(&p).all(|(r, p)| matches(r, p))
-            })
-        };
+        let covered = |p: &str| covers(&rules, &c.at(p));
         for p in [
             "g/runner-token",
             "g/state.json",
@@ -1081,6 +1123,8 @@ mod tests {
             "g/tmp/s2/x",
             "g/sessions/s2/settings.json",
             "claude/history.jsonl",
+            "g/projects/40438a6cd9303da5-harbor/runner-token",
+            "g/projects/40438a6cd9303da5-harbor/agents/slate/ferry/x",
         ] {
             assert!(covered(p), "{p} in {rules:?}");
         }
@@ -1093,6 +1137,77 @@ mod tests {
             assert!(!covered(p), "{p} in {rules:?}");
         }
         // A long name's, still few and short enough for a Mac's sandbox.
+        assert!(rules.len() < 150, "{}", rules.len());
+    }
+
+    /// Whether one of `rules` covers `at`: what it names, and all beneath that.
+    fn covers(rules: &[String], at: &str) -> bool {
+        let p = rule_path(Path::new(at));
+        rules.iter().any(|r| {
+            let r = r.strip_prefix("Read(/").unwrap().strip_suffix(')').unwrap();
+            let (r, p): (Vec<_>, Vec<_>) = (r.split('/').collect(), p.split('/').collect());
+            r.len() <= p.len() && r.iter().zip(&p).all(|(r, p)| matches(r, p))
+        })
+    }
+
+    /// A project's agents come from another account than the person's own, and than another project's.
+    #[test]
+    fn a_projects_agents_are_kept_from_every_other_computers_here() {
+        let c = computer("project");
+        let g = c.d.join("g");
+        let home = g.join("projects/40438a6cd9303da5-harbor");
+        let tmp = crate::config::session_tmp(&home, "0123456789abcdef0123");
+        let mine = [
+            home.join("agents/slate/ferry"),
+            tmp.clone(),
+            home.join("sessions/0123456789abcdef0123"),
+        ];
+        for d in &mine {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let elsewhere = c.d.join("set-elsewhere");
+        let walls = Walls::new(&Places {
+            home: &home,
+            others: std::slice::from_ref(&elsewhere),
+            person: None,
+            root: &home.join("agents"),
+            claude: &c.d.join("claude"),
+            workdir: &mine[0],
+            tmp: &tmp,
+            files: &mine[2],
+            exe: &g.join("bin/githostd"),
+        });
+        let rules = walls.rules();
+        let reads = |p: &Path| {
+            let input = json!({ "file_path": p });
+            walls.refuse("Read", &input, &mine[0]).is_none()
+        };
+        let person = project(&g.join("agents/o/me"));
+        let another = project(&g.join("projects/9f00000000000000-harbor/agents/o/me"));
+        for p in [
+            g.join("runner-token"),
+            g.join("config.json"),
+            g.join("agents/o/me/work"),
+            g.join("sessions/s1/settings.json"),
+            g.join("tmp/s1/x"),
+            g.join("projects/9f00000000000000-harbor/runner-token"),
+            g.join("projects/9f00000000000000-harbor/agents/o/me/x"),
+            home.join("runner-token"),
+            home.join("agents/slate/other/x"),
+            elsewhere.join("o/me"),
+            c.d.join("claude/projects").join(person).join("a.jsonl"),
+            c.d.join("claude/projects").join(another).join("a.jsonl"),
+        ] {
+            assert!(!reads(&p), "{p:?}");
+            assert!(covers(&rules, &p.display().to_string()), "{p:?}: {rules:?}");
+        }
+        for d in &mine {
+            assert!(reads(&d.join("x")), "{d:?}");
+            assert!(
+                !covers(&rules, &d.join("x").display().to_string()),
+                "{d:?}: {rules:?}"
+            );
+        }
         assert!(rules.len() < 150, "{}", rules.len());
     }
 

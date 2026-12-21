@@ -10,6 +10,8 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as CodespaceActOps from "./codespace-act-ops.ts";
 import * as CodespaceMakeOps from "./codespace-make-ops.ts";
+import * as CodespaceOpenOps from "./codespace-open-ops.ts";
+import * as CodespaceOpenedOps from "./codespace-opened-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
 import * as Codespace from "./codespace.ts";
@@ -252,9 +254,19 @@ async function postMachine(
   );
 }
 
+/** GET /codespaces/held/:id. */
+function getHeld(access: Account.ContextAccess, id: string): Response {
+  return AccountOps.json(CodespaceOps.held(access, id));
+}
+
 /** POST /codespaces/owner-stop. */
 function postOwnerStop(access: Account.ContextAccess): Response {
   return AccountOps.json(CodespaceActOps.ownerStop(access));
+}
+
+/** POST /codespaces/opened. */
+async function postOpened(access: Account.ContextAccess): Promise<Response> {
+  return AccountOps.json(await CodespaceOpenedOps.opened(access));
 }
 
 /** POST /codespaces/:id/look. */
@@ -266,15 +278,28 @@ async function postLook(
   return new Response(null, { status: 204 });
 }
 
+/** GET and PUT /codespaces/:name/machine/:op: its person in its machine. */
+async function machineOp(
+  access: Account.ContextAccess,
+  name: string,
+  op: string,
+  request: Request,
+): Promise<Response> {
+  return await CodespaceOpenOps.open(access, name, op, request);
+}
+
 export {
   getCodespace as get,
   getCodespaces as list,
+  getHeld as held,
   getUse as use,
   patchCodespace as patch,
   postAct as act,
   postCodespaces as make,
   postLook as look,
+  machineOp as machine,
   postMachine,
   postOwnerStop as ownerStop,
+  postOpened,
   postTold,
 };

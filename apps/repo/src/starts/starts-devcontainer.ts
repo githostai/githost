@@ -1,6 +1,6 @@
 // A repository's devcontainer.json, for a codespace's start (lib's devcontainer.ts): where Codespaces looks,
-// at the default branch's tip, read as the starter may read it, and what a start takes from it. auth asks
-// as it prepares an agent's start whose goal is here; the Codespaces REST create may ask too.
+// at the default branch's tip, read as the agent that starts may read it, and what a start takes from it.
+// auth asks as it prepares an agent's start.
 //
 // Read only at a start, never per wake: a change applies at the next start, as GitHub applies one at the
 // next rebuild (docs/contributing/runners.md).
@@ -81,12 +81,14 @@ async function folderAt(
 /**
  * GET /starts/devcontainer?path=: what a codespace's start takes from the repository's devcontainer.json,
  * at the default branch's tip; null when it has none (or no commits). `path` names one, as `gh codespace
- * create --devcontainer-path` does: 422 when it isn't where Codespaces looks, or isn't there.
+ * create --devcontainer-path` does: 422 when it isn't where Codespaces looks, or isn't there. `at`: that
+ * commit, in place of the tip.
  */
 async function devcontainer(
   access: Repo.ContextAccess,
   forId: number | null,
   asked: string | null,
+  at: string | null = null,
 ): Promise<DevcontainerStart | null> {
   const { context } = access;
   if (asked !== null && !isDevcontainerPath(asked))
@@ -96,10 +98,10 @@ async function devcontainer(
       message:
         "path: .devcontainer/devcontainer.json, .devcontainer.json, or .devcontainer/<name>/devcontainer.json",
     });
-  const commit = RefsSql.select(
-    context.sql,
-    "refs/heads/" + context.entity.defaultBranch,
-  )?.oid;
+  const commit =
+    at ??
+    RefsSql.select(context.sql, "refs/heads/" + context.entity.defaultBranch)
+      ?.oid;
   if (commit === undefined) return null;
   if (asked !== null) {
     const [file] = await blobsAt(access, forId, commit, [asked]);
@@ -107,7 +109,13 @@ async function devcontainer(
       throw new HttpError({
         status: 422,
         type: "validation",
-        message: "there's no " + asked + " on " + context.entity.defaultBranch,
+        message:
+          "there's no " +
+          asked +
+          " " +
+          (at === null
+            ? "on " + context.entity.defaultBranch
+            : "at " + at.slice(0, 12)),
       });
     return devcontainerStart(asked, commit, file.text);
   }
@@ -126,8 +134,9 @@ async function devcontainer(
 }
 
 /**
- * The same for the agent that starts, which must be able to read the repository itself (contents:read,
- * 1; the starter's own read is the route's): what the starter can read is no reason to hand it over.
+ * The same for the agent that starts, as it may read the repository now, with its chain (contents:read, 1). Only its
+ * read: the file goes into its machine alone, which clones the repository anyway, and who may start it was judged at
+ * the start with the starter's own claims.
  *
  * Applied only where the agent's owner owns the repository and it isn't a fork; anywhere else it's withheld, with a note
  * (lib's withheld). The file's commands run as the agent before it has read anything, and its login
@@ -142,16 +151,36 @@ async function devcontainer(
  */
 async function devcontainerFor(
   access: Repo.ContextAccess,
-  forId: number | null,
   agent: Repo.Actor,
+  chain: readonly number[],
   asked: string | null,
 ): Promise<DevcontainerStart | null> {
-  if (agent.accountId !== forId) await canNow(access, agent, "contents:read");
-  const start = await devcontainer(access, forId, asked);
+  await canNow(access, agent, "contents:read", {}, chain);
+  const start = await devcontainer(access, agent.accountId, asked);
   if (start === null) return null;
   const { ownerId, parentId } = access.context.entity;
   if (agent.ownerId !== ownerId) return withheld(start, "other");
   return parentId === null ? start : withheld(start, "fork");
 }
 
-export { devcontainer, devcontainerFor };
+/**
+ * GET /starts/setup?commit=&path=: the setup a person said to run in a codespace of their own, at the commit
+ * they saw, for whoever may read the code. Nothing's withheld: they said to run it, whoever wrote it, and it
+ * runs as them and not as an agent of theirs.
+ */
+async function setup(
+  access: Repo.ContextAccess,
+  forId: number | null,
+  commit: string,
+  asked: string | null,
+): Promise<DevcontainerStart | null> {
+  if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(commit))
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "commit: a commit's id",
+    });
+  return await devcontainer(access, forId, asked, commit);
+}
+
+export { devcontainer, devcontainerFor, setup };

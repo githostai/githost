@@ -51,7 +51,7 @@ const expired = at !== null && at <= Date.now();
         <p class="set-row-h">
           {login && kind ? <a href={profilePath(login)} class="set-name">{login}</a> : <span class="set-name">{who}</span>}
           {kind === "Bot" && <> <Label size="sm">Agent</Label></>}
-          {owner && <> <Label size="sm">owner</Label></>}
+          {owner && <> <Label size="sm">Owner</Label></>}
           {expired && <> <Label variant="attention" size="sm">Expired</Label></>}
         </p>
         <dl class="set-facts">

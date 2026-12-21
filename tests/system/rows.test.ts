@@ -43,10 +43,12 @@ import { ok } from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import {
   type ActionCost,
   actionsAboveDesign,
   actionsOver,
+  wokeIn,
   actionsDrained,
   DRAIN_MS,
   declaredRoutes,
@@ -77,7 +79,7 @@ import {
   leftQueued,
   waitingBefore,
 } from "./rows.ts";
-import { startWorld, type World } from "./rows-world.ts";
+import { IDLE_MS, startWorld, type World } from "./rows-world.ts";
 import { alarmsQuiet } from "./subrequests.ts";
 
 const TABLE = join(import.meta.dirname, "rows.json");
@@ -268,11 +270,14 @@ void describe("rows read and written per use", () => {
     const leftBy = new Map<string, Record<string, number>[]>();
     // What was still due within a minute when actionsDrained gave up waiting for it.
     const stillDue: string[] = [];
-    for (const { name, act, rows, design, apart } of w.actions(LONG_POLL_S)) {
+    for (const { name, act, rows, design, apart, idle } of w.actions(
+      LONG_POLL_S,
+    )) {
       if (rows === undefined) continue;
       // Warm first, as rows-actions.ts does: the design's figure is a use's, not a machine's start.
       await act();
       const runs: Share[][] = [];
+      const woke: string[][] = [];
       const lefts: Record<string, number>[] = [];
       const background: Share[] = [];
       // Drained once here and then after each run, which is also the next run's before: draining on both
@@ -282,6 +287,7 @@ void describe("rows read and written per use", () => {
         ...(await actionsDrained(w.base)).map((d) => `${name}, before: ${d}`),
       );
       for (let i = 0; i < WHOLE_RUNS; i++) {
+        if (idle === true) await setTimeout(IDLE_MS);
         const since = await traceNow(w.base);
         const before = await waitingBefore(w.base, since);
         await act();
@@ -292,11 +298,13 @@ void describe("rows read and written per use", () => {
         actionUses.push(...uses);
         const caused = causedUses(uses);
         runs.push(wholeShares(caused, apart));
+        // After a pause of its own, a wake is what the action costs, not news.
+        woke.push(idle === true ? [] : wokeIn(caused));
         background.push(...wholeShares(notCaused(uses, caused), apart));
         lefts.push(leftQueued(before, caused));
       }
       leftBy.set(name, lefts);
-      costs.push({ name, ...mostOf(runs), rows, design });
+      costs.push({ name, ...mostOf(runs), rows, design, woke });
       if (background.length > 0)
         notEvery.push(
           `${name}: ${background.map((s) => `${s.key} ${String(s.read)} R ${String(s.written)} W`).join("; ")}`,

@@ -12,12 +12,7 @@ import type * as Repo from "../repo/repo.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import type * as SecretScanning from "./secret-scanning.ts";
-import {
-  BYPASS_MS,
-  REASONS,
-  TOKEN_TYPE,
-  TOKEN_TYPE_NAME,
-} from "./secret-scanning.ts";
+import { BYPASS_MS, REASONS, typeName } from "./secret-scanning.ts";
 import { SECRET_SCANNING_ROUTES } from "./secret-scanning-routes.ts";
 import * as SecretScanningSql from "./secret-scanning-sql.ts";
 
@@ -107,7 +102,7 @@ async function routeSecretScanning(
       const taken: SecretScanning.Taken = {
         reason,
         expire_at: new Date(expireAt).toISOString(),
-        token_type: TOKEN_TYPE,
+        token_type: p.type,
       };
       return json(taken);
     }
@@ -115,8 +110,8 @@ async function routeSecretScanning(
       const p = placeholderFor(access, params["placeholder"] ?? "");
       return json({
         placeholder_id: p.placeholder,
-        token_type: TOKEN_TYPE,
-        token_type_display_name: TOKEN_TYPE_NAME,
+        token_type: p.type,
+        token_type_display_name: typeName(p.type),
         commit: p.commit,
         path: p.path,
         line: p.line,

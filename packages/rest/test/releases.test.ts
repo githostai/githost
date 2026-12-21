@@ -13,6 +13,7 @@ import {
   type AssetPartUpload,
   type AssetUpload,
 } from "../src/releases.ts";
+import { BOUNDS as NOTES_BOUNDS, generateNotes } from "../src/release-notes.ts";
 import { textOf } from "../src/rendered.ts";
 import { KIOSK, MONA, ORIGIN, mona, stranger, within, world } from "./fakes.ts";
 
@@ -108,6 +109,39 @@ void describe("releases", () => {
     assert.equal(textOf("<p>&#99999999;&#xD800;</p>"), "\ufffd\ufffd");
   });
 
+  void it("writes a release's notes from what's merged since the one before, alone or as it's made", async () => {
+    const { deps, counts, collabCalls } = world(mona);
+    const at = ORIGIN + "/mona/kiosk";
+    const notes =
+      "## What's Changed\n* Wrap the header by @mona in " +
+      at +
+      "/pull/7\n\n**Full Changelog**: " +
+      at +
+      "/compare/v1.0.0...v2";
+    assert.deepEqual(
+      await generateNotes(deps, "mona", "kiosk", { tag_name: "v2" }),
+      { name: "v2", body: notes },
+    );
+    // The fake's seven commits are one page of the two it may read.
+    within(counts, NOTES_BOUNDS.generateNotes, 5);
+    const asked = collabCalls.at(-1);
+    assert.equal(asked?.path, "/releases/notes/pulls");
+    await createRelease(deps, "mona", "kiosk", {
+      tag_name: "v2",
+      body: "The second.",
+      generate_release_notes: true,
+    });
+    assert.deepEqual(collabCalls.at(-1)?.body, {
+      tag: "v2",
+      name: "v2",
+      body: "The second.\n\n" + notes,
+    });
+    await assert.rejects(
+      generateNotes(world().deps, "mona", "kiosk", { tag_name: "v2" }),
+      status(401),
+    );
+  });
+
   void it("creates from GitHub's body, refusing what it doesn't keep before any call", async () => {
     const { deps, collabCalls } = world(mona);
     const made = await createRelease(deps, "mona", "kiosk", {
@@ -125,7 +159,6 @@ void describe("releases", () => {
     for (const body of [
       {},
       { tag_name: "" },
-      { tag_name: "v2", generate_release_notes: true },
       { tag_name: "v2", discussion_category_name: "news" },
     ])
       await assert.rejects(

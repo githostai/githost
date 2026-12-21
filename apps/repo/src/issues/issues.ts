@@ -22,6 +22,8 @@ type IssueReaction = (typeof REACTIONS)[number];
 
 /** GitHub's own caps: labels and assignees on one issue. They keep every write bounded. */
 const MAX_LABELS = 100;
+/** Longest label name, in characters, made by itself or by naming it on an issue. */
+const MAX_LABEL_NAME = 100;
 const MAX_ASSIGNEES = 10;
 /** Longest title and body (GitHub's 65536), in characters. */
 const MAX_TITLE = 1024;
@@ -966,9 +968,17 @@ interface IssueLinkFacts {
 interface IssueCounts {
   readonly open: number;
   readonly closed: number;
+  /**
+   * Which of them are at least that many: counted among that state's newest LIST_WALK alone, under a
+   * filter that more than LIST_WALK match. Absent when both are exact.
+   */
+  readonly atLeast?: readonly IssueState[];
 }
 
-/** A list answer: a page, and the tab counts under the same filters but state. */
+/**
+ * A list answer: a page, and the tab counts under the same filters but state. A page may be short, or
+ * empty, with a `next`: it looked through LIST_WALK for what matches, and there's more to look through.
+ */
 interface IssueList<T> extends Repo.Page<T> {
   readonly counts: IssueCounts;
 }
@@ -1054,8 +1064,52 @@ interface Similar {
   }[];
 }
 
+/** A Markdown issue template (`.github/ISSUE_TEMPLATE/<file>`): what it starts an issue with. */
+interface IssueTemplate {
+  /** Its file's name in the folder, as `?template=` names it. */
+  readonly file: string;
+  readonly name: string;
+  readonly about: string;
+  /** The title it starts with; "" for none. */
+  readonly title: string;
+  readonly labels: readonly string[];
+  readonly assignees: readonly string[];
+  /** The issue type it asks for, by name; null for none. */
+  readonly type: string | null;
+  /** The text it starts with, after its front matter. */
+  readonly body: string;
+}
+
+/** A link the chooser offers in place of an issue (config.yml `contact_links`). */
+interface IssueContactLink {
+  readonly name: string;
+  readonly url: string;
+  readonly about: string;
+}
+
+/**
+ * GET /issues/templates: what the New issue page offers, read at the default branch's tip. `single` is
+ * a lone ISSUE_TEMPLATE.md (the older form), used when the folder offers none. `forms` are the folder's
+ * YAML issue forms, not offered; `wrong` names each file left out and why.
+ */
+interface IssueTemplates {
+  readonly commit: string | null;
+  readonly templates: readonly IssueTemplate[];
+  readonly single: { readonly file: string; readonly body: string } | null;
+  /** config.yml's `blank_issues_enabled`: true unless it says false. */
+  readonly blank: boolean;
+  readonly links: readonly IssueContactLink[];
+  readonly forms: readonly string[];
+  readonly wrong: readonly { readonly file: string; readonly why: string }[];
+  /** The folder held more than was looked through. */
+  readonly more: boolean;
+}
+
 export type {
   IssueTexts as Texts,
+  IssueTemplate as Template,
+  IssueTemplates as Templates,
+  IssueContactLink as ContactLink,
   Finished,
   FinishedItem,
   Similar,
@@ -1152,6 +1206,7 @@ export {
   MAX_ITEM,
   MAX_FINISHED,
   MAX_LABELS,
+  MAX_LABEL_NAME,
   MAX_LINK_NUMBERS,
   MAX_TEXTS,
   MAX_SUB_DEPTH,

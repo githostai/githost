@@ -2,7 +2,7 @@
 // anywhere can be carried on from or undone, and that nothing starts while something stands in the way.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apexOwner, WORKERS } from "../../config/workers.ts";
+import { apexOwner, DEPLOYED } from "../../config/workers.ts";
 import {
   domainsOf,
   giveDomains,
@@ -32,7 +32,6 @@ const M: MoveOf = {
   to: "new",
   zone: "example.com",
   commit: "c0ffee",
-  namespace: "3001",
 };
 
 /** The two instances, and the ports of a move between them. `new` is deployed as a deploy would leave it. */
@@ -53,7 +52,7 @@ function two(): {
     },
     deploy: () => {
       a.log.push("deploy");
-      for (const { role, apex } of WORKERS) {
+      for (const { role, apex } of DEPLOYED) {
         const me = `new-${role}`;
         const wants = (apex ?? []).map((p) => ADDRESS + p);
         for (const [w, has] of Object.entries(a.state.routes))
@@ -78,7 +77,7 @@ function two(): {
 const old = ({ state }: StandIn) =>
   structuredClone({
     of: Object.fromEntries(
-      WORKERS.map(({ role }) => [
+      DEPLOYED.map(({ role }) => [
         role,
         [
           state.serving[`old-${role}`],
@@ -96,7 +95,7 @@ void test("the address moves: the old instance is quiet and off it, the new one 
   assert.deepEqual(await moveProblems(M, ports), []);
   await takeAddress(M, ports);
   assert.equal(file.move?.stage, "moved");
-  for (const { role, apex } of WORKERS) {
+  for (const { role, apex } of DEPLOYED) {
     assert.match(a.state.serving[`old-${role}`] ?? "", /quiet/);
     assert.deepEqual(a.state.domains[`old-${role}`], []);
     assert.deepEqual(a.state.domains[`new-${role}`], domainsOf(role, ADDRESS));
@@ -121,7 +120,7 @@ void test("undone, the old instance is as it was, and the new one is quiet with 
   assert.deepEqual(old(a), before);
   assert.equal(file.move?.stage, "undone");
   assert.deepEqual(hosts, [OWN]);
-  for (const { role } of WORKERS) {
+  for (const { role } of DEPLOYED) {
     assert.match(a.state.serving[`new-${role}`] ?? "", /quiet/);
     assert.ok(
       ![
@@ -191,21 +190,21 @@ void test("a move in the middle leaves the old instance known to be quiet, and a
   a.failOn = "deployments create --worker old-auth";
   await assert.rejects(takeAddress(M, ports));
   const some = await quietWorkers("old", ports.run);
-  assert.ok(some.length > 0 && some.length < WORKERS.length);
+  assert.ok(some.length > 0 && some.length < DEPLOYED.length);
   a.failOn = undefined;
   await takeAddress(M, ports);
-  assert.equal((await quietWorkers("old", ports.run)).length, WORKERS.length);
+  assert.equal((await quietWorkers("old", ports.run)).length, DEPLOYED.length);
   assert.deepEqual(await quietWorkers("new", ports.run), []);
   await undoTakeAddress(M, ports);
   assert.deepEqual(await quietWorkers("old", ports.run), []);
-  assert.equal((await quietWorkers("new", ports.run)).length, WORKERS.length);
+  assert.equal((await quietWorkers("new", ports.run)).length, DEPLOYED.length);
 });
 
 void test("every Worker with a path of its own on the host is asked there", () => {
   const owners = ASKED.filter((url) => url.startsWith("https://*/")).map(
     (url) => apexOwner(url.slice("https://*".length)),
   );
-  for (const { role, apex } of WORKERS)
+  for (const { role, apex } of DEPLOYED)
     if (apex !== undefined) assert.ok(owners.includes(role), role);
 });
 
@@ -241,18 +240,6 @@ void test("what stands in the way is said, all of it, and nothing changes", asyn
     id: "new-repo-0",
     annotations: { "workers/tag": "0ldc0de" },
   });
-  a.versions.set("new-web", [
-    {
-      ...a.versions.get("new-web")![0]!,
-      bindings: [
-        {
-          type: "ratelimit",
-          name: "AnonLimiter",
-          ...{ namespace_id: "3101" },
-        },
-      ],
-    },
-  ]);
   for (const prefix of ["old", "new"]) {
     const v = a.versions.get(`${prefix}-engine`)![0]!;
     a.versions.set(`${prefix}-engine`, [
@@ -275,7 +262,6 @@ void test("what stands in the way is said, all of it, and nothing changes", asyn
   for (const why of [
     /api\.git\.example\.com is shop's, not old-api's/,
     /new-repo serves new-repo-0, uploaded from 0ldc0de/,
-    /give --namespace 3101/,
     /old is being backed up/,
     /new is being backed up/,
   ])

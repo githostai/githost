@@ -102,6 +102,16 @@ async function similarIssues(
   return (await callRepo(access, repoId, "GET", path)).json<Issues.Similar>();
 }
 
+/** `GET /issues/templates`: what the New issue page offers, at the default branch's tip. */
+async function issueTemplates(
+  access: CollabAccess,
+  repoId: number,
+): Promise<Issues.Templates> {
+  return (
+    await callRepo(access, repoId, "GET", "/issues/templates")
+  ).json<Issues.Templates>();
+}
+
 /** `GET /issues/finished`: what agents finished here, or one of them, newest first. */
 async function finishedIssues(
   access: CollabAccess,
@@ -701,6 +711,8 @@ async function commentOn(
   comment: { readonly body: string } & Mentions & {
       /** How mentioned agents hear it: account id to "now" or "send" (judged by the Repo). */
       readonly reach?: { readonly [accountId: string]: Issues.ReachChoice };
+      /** The author can't go on until whom it mentions answer (githost/githost#653). */
+      readonly asks?: true | undefined;
     },
 ): Promise<Issues.CommentVal> {
   return (
@@ -1134,6 +1146,7 @@ export {
   callRepo,
   listIssues as list,
   similarIssues as similar,
+  issueTemplates as templates,
   finishedIssues as finished,
   issueTexts as texts,
   openIssue as open,

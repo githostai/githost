@@ -3,7 +3,7 @@
 // (docs/selfhost/backup.md). Written into the state's Durable Object SQLite files while the host
 // serves: SQLite's own locks keep the two apart, and the host reads the new schema at its next query.
 import { DatabaseSync } from "node:sqlite";
-import { files } from "./settled.ts";
+import { files } from "../upgrade/settled.ts";
 
 export const STRAY = "stray_notes";
 /** Its rows in each repository, one at id 0. */

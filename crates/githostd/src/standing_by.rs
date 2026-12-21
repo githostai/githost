@@ -3,15 +3,17 @@
 //! On a person's computer, running githost-runner is what lets their agents start there. In a codespace
 //! one is running already, as the container's own: it serves the terminals and says whether Claude is
 //! signed in. So the one a person types tells that one to stand by, and stays in front, saying what their
-//! agents do, until Ctrl-C. Only that takes it back. The terminal going any other way (a tab closed, the
+//! agents do, until Ctrl-C. That takes it back, and so does ending that
+//! terminal on its page (`Machine::ended`). The terminal going any other way (a tab closed, the
 //! codespace asleep, a crash) leaves it as its person last chose. githost's record of the choice is the
 //! one that counts, since it can be made on the codespace's page too (choice.rs).
 //!
 //! The two talk over a Unix socket in the runner's home that only this user can open, a line at a time:
-//! `up` or `down` one way, and what to show the person the other. `up` answers `sign-in` while nobody is
+//! `up` (with the terminal it's in) or `down` one way, and what to show the person the other. `up` answers `sign-in` while nobody is
 //! signed in to Claude, and nothing has changed then.
 
 use crate::runner::Runner;
+use crate::sign_in::{GOES_ON, STANDS_BY, STOPPED_ELSEWHERE};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -28,10 +30,53 @@ fn socket(home: &Path) -> PathBuf {
 const NEEDS_SIGN_IN: &str = "sign-in";
 const STOPPED: &str = "stopped";
 const STOPPED_UNTOLD: &str = "stopped, untold";
-pub const STOPPED_ELSEWHERE: &str = "stopped, from its page";
 
-/// What githost-runner says once agents can start here, on a person's computer and in a codespace alike.
-pub const STANDS_BY: &str = "Standing by for your agents. Ctrl-C to stop.";
+/// The last line of an answer to `setup`, by how it went.
+const SET_UP: &str = "set up";
+const NOT_SET_UP: &str = "not set up";
+
+/// Whether a codespace's githost-runner is running here.
+pub fn here(home: &Path) -> bool {
+    UnixStream::connect(socket(home)).is_ok()
+}
+
+/// `githost-runner retry-setup` in a codespace: ask its own to run the setup that failed again, and say
+/// each step. Whose terminal this is says whose access it runs with. None where this isn't a codespace.
+pub fn retry_setup(home: &Path) -> Option<Result<(), String>> {
+    let mut s = UnixStream::connect(socket(home)).ok()?;
+    let own = std::env::var(crate::runner::OWN_TERMINAL).is_ok_and(|v| v == "1");
+    let session = std::env::var("GITHOST_SESSION").unwrap_or_default();
+    let ask = match (own, session.as_str()) {
+        (true, _) => "setup".to_string(),
+        (false, "") => {
+            return Some(Err(
+                "this terminal doesn't say whose it is. Run it in a terminal you opened in the \
+                 codespace, or have an agent run it"
+                    .into(),
+            ));
+        }
+        (false, session) => format!("setup {session}"),
+    };
+    let gone =
+        |e: std::io::Error| format!("this codespace's githost-runner stopped answering: {e}");
+    let mut run = || {
+        writeln!(s, "{ask}").map_err(gone)?;
+        for line in BufReader::new(s.try_clone().map_err(gone)?).lines() {
+            match line.map_err(gone)?.as_str() {
+                SET_UP => return Ok(true),
+                NOT_SET_UP => return Ok(false),
+                line => println!("{line}"),
+            }
+        }
+        Err("this codespace's githost-runner stopped before the setup was over".to_string())
+    };
+    Some(match run() {
+        Ok(true) => Ok(()),
+        // Said already, above.
+        Ok(false) => std::process::exit(1),
+        Err(e) => Err(e),
+    })
+}
 
 /// Answer `githost-runner` typed in this codespace, until the process ends.
 pub fn serve(r: &Arc<Runner>, home: &Path) -> std::io::Result<()> {
@@ -54,8 +99,12 @@ pub fn serve(r: &Arc<Runner>, home: &Path) -> std::io::Result<()> {
 
 fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
     let mut w = s.try_clone()?;
+    // Gone however it goes, it's in front in no terminal.
+    let mut front: Option<Front> = None;
     for line in BufReader::new(s).lines() {
-        match line?.as_str() {
+        let line = line?;
+        let (ask, terminal) = line.split_once(' ').unwrap_or((&line, ""));
+        match ask {
             "up" if r.signed_in_now() != Some(true) => writeln!(w, "{NEEDS_SIGN_IN}")?,
             "up" => {
                 // Before it stands by, so an agent that comes at once is heard of.
@@ -66,8 +115,18 @@ fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
                     writeln!(w, "{STOPPED_ELSEWHERE}")?;
                     continue;
                 }
+                if front.is_none() && !terminal.is_empty() {
+                    front = Some(Front::new(r, terminal));
+                }
                 writeln!(w, "{STANDS_BY}")?;
-                writeln!(w, "It goes on when you close this page or your laptop.")?;
+                // As on a person's computer (main.rs), so there's one place to change it.
+                writeln!(
+                    w,
+                    "Up to {} at once (`capacity` in {}).",
+                    r.capacity(),
+                    crate::trust::shown(&r.home().join("config.json"))
+                )?;
+                writeln!(w, "{GOES_ON}")?;
                 if told.is_err() {
                     writeln!(
                         w,
@@ -87,13 +146,57 @@ fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
                 });
             }
             "down" => {
+                front = None;
                 let told = r.stand_by(false).is_ok();
                 writeln!(w, "{}", if told { STOPPED } else { STOPPED_UNTOLD })?;
+            }
+            // `setup` from the person's own terminal; `setup <session>` from an agent's, by its key.
+            "setup" => {
+                let session = Some(terminal).filter(|t| !t.is_empty());
+                // Whoever asked may have gone: it goes on without them.
+                let done = r.retry_setup(session, &|line| {
+                    let _ = writeln!(&w, "{line}");
+                });
+                writeln!(w, "{}", if done { SET_UP } else { NOT_SET_UP })?;
             }
             _ => {}
         }
     }
     Ok(())
+}
+
+/// The terminal a githost-runner is in front in, for as long as it is.
+struct Front(Arc<Runner>, String);
+
+impl Front {
+    fn new(r: &Arc<Runner>, terminal: &str) -> Self {
+        r.front_in(terminal);
+        Self(r.clone(), terminal.to_string())
+    }
+}
+
+impl Drop for Front {
+    fn drop(&mut self) {
+        self.0.front_gone(&self.1);
+    }
+}
+
+/// The terminal's title says `githost-runner` until this goes, however it goes.
+struct Titled;
+
+impl Titled {
+    fn new() -> Self {
+        print!("\x1b]0;githost-runner\x07");
+        let _ = std::io::stdout().flush();
+        Self
+    }
+}
+
+impl Drop for Titled {
+    fn drop(&mut self) {
+        print!("\x1b]0;\x07");
+        let _ = std::io::stdout().flush();
+    }
 }
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -104,6 +207,11 @@ extern "C" fn stop(_: libc::c_int) {
 
 /// In a codespace, stand by in front of its own githost-runner until Ctrl-C. None where there isn't one:
 /// this is a computer, and githost-runner runs as itself. `home` is the codespace's runner's.
+/// Whether a codespace's githost-runner is at `home`.
+pub fn answers(home: &Path) -> bool {
+    UnixStream::connect(socket(home)).is_ok()
+}
+
 pub fn front(home: &Path, claude: &str) -> Option<Result<(), String>> {
     let s = UnixStream::connect(socket(home)).ok()?;
     Some(stay(s, claude))
@@ -116,19 +224,20 @@ fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
     // SAFETY: the handler only stores to an atomic.
     unsafe { libc::signal(libc::SIGINT, stop as *const () as libc::sighandler_t) };
     let mut lines = BufReader::new(s.try_clone().map_err(gone)?).lines();
+    let up = format!(
+        "up {}",
+        std::env::var("GITHOST_TERMINAL").unwrap_or_default()
+    );
     let mut next = || lines.next().transpose().map_err(gone);
-    writeln!(s, "up").map_err(gone)?;
+    writeln!(s, "{up}").map_err(gone)?;
+    // Its terminal's title while it runs, so its tab and the page's list say which terminal it's in front in.
+    let _titled = Titled::new();
     let mut first = next()?;
     if first.as_deref() == Some(NEEDS_SIGN_IN) {
-        println!(
-            "Sign in to Claude first: your agents here work on your sign-in. To sign in another way, such \
-             as with an API account, run `claude` and choose /login.\n"
-        );
-        let _ = std::process::Command::new(claude)
-            .args(["auth", "login"])
-            .status();
+        // Whether anybody is signed in after it is the codespace's runner's to say, below.
+        let _ = crate::sign_in::open(claude);
         STOP.store(false, Ordering::SeqCst);
-        writeln!(s, "up").map_err(gone)?;
+        writeln!(s, "{up}").map_err(gone)?;
         first = next()?;
         if first.as_deref() == Some(NEEDS_SIGN_IN) {
             return Err(

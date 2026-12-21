@@ -469,6 +469,62 @@ describe("reclaim", () => {
     });
   });
 
+  it("merges hidden packs before visible ones once more than eight wait, and only then", async () => {
+    // Pushed to without a stop, a repository always has a visible merge due (#651).
+    const started: JobRequest[] = [];
+    const visible = await repository(9274, 9, started);
+    const hidden = Array.from(
+      { length: 9 },
+      (_, i) => `r9274/${String(1700000000100 + i)}-h${String(i)}.pack`,
+    );
+    const list = (keys: readonly string[]): Promise<void> =>
+      inRepo(9274, (c) => {
+        c.storage.transactionSync(() => {
+          for (const key of keys)
+            listPack(
+              c.sql,
+              {
+                key,
+                objects: 2,
+                bytes: 200,
+                duplicates: 0,
+                agent: "githost",
+                cut: null,
+                merged: null,
+                hidden: true,
+              },
+              1,
+            );
+        });
+      });
+    const merging = async (): Promise<{
+      req: JobRequest;
+      merge: readonly string[];
+      key: string;
+    }> => {
+      started.length = 0;
+      await inRepo(9274, (c) => JobsOps.repack(c));
+      const [req] = started;
+      if (req?.job.kind !== "repack") throw new Error("no repack started");
+      return { req, merge: req.job.merge, key: req.job.key };
+    };
+    await list(hidden.slice(0, 8));
+    const first = await merging();
+    expect(first.merge.every((k) => visible.includes(k))).toBe(true);
+    // Refused, so the visible merge is due still.
+    await reportAndSwap(9274, first.req, { ok: false, error: "again" });
+    await list(hidden.slice(8));
+    const second = await merging();
+    expect(second.merge.every((k) => hidden.includes(k))).toBe(true);
+    await reportAndSwap(9274, second.req, {
+      ok: true,
+      kind: "repack",
+      value: { key: second.key, objects: 18, bytes: 1800 },
+    });
+    const third = await merging();
+    expect(third.merge.every((k) => visible.includes(k))).toBe(true);
+  });
+
   it("logs each swap's outcome with the list it leaves", async () => {
     const started: JobRequest[] = [];
     const keys = await repository(9269, 2, started);
@@ -519,6 +575,74 @@ describe("reclaim", () => {
     } finally {
       info.mockRestore();
     }
+  });
+
+  it("puts a newer scan's set in force after the newest pack left the list (#690)", async () => {
+    // A kept tip removed for good: the scan after it no longer reaches its commits, but the rewrites
+    // between the two scans had taken the newest packs out of the list, so the highest seq listed
+    // was lower than the set in force's. That set stayed, and a read by id was given the removed
+    // commits until storage was rewritten without them.
+    const started: JobRequest[] = [];
+    const [p0, p1] = await repository(9296, 2, started);
+    if (p0 === undefined || p1 === undefined) throw new Error("two packs");
+    const scanned = (key: string) => ({
+      key,
+      bytes: 1000,
+      live: 1000,
+      unreachable: 0,
+      hidden: 0,
+      duplicates: 0,
+    });
+    await step(9296);
+    const first = started[0];
+    if (first?.job.kind !== "scan") throw new Error("no scan started");
+    const firstReach = first.job.reach;
+    await reportAndSwap(
+      9296,
+      first,
+      {
+        ok: true,
+        kind: "scan",
+        value: {
+          packs: [scanned(p0), scanned(p1)],
+          reachable: 25,
+          missing: 0,
+          reach: firstReach,
+          reachSha256: "c".repeat(64),
+        },
+      },
+      true,
+    );
+    await inRepo(9296, (c) => {
+      expect(PacksSql.selectReach(c.sql)?.key).toBe(firstReach);
+      // A rewrite left the newest pack out of the list.
+      writePacksByHand(c.sql, "DELETE FROM packs WHERE key = ?", p1);
+      ReclaimOps.markReclaim(c.sql, Date.now());
+    });
+    await step(9296);
+    const second = started.at(-1);
+    if (second?.job.kind !== "scan" || second === first)
+      throw new Error("no second scan");
+    const secondReach = second.job.reach;
+    await reportAndSwap(
+      9296,
+      second,
+      {
+        ok: true,
+        kind: "scan",
+        value: {
+          packs: [scanned(p0)],
+          reachable: 20,
+          missing: 0,
+          reach: secondReach,
+          reachSha256: "c".repeat(64),
+        },
+      },
+      true,
+    );
+    await inRepo(9296, (c) => {
+      expect(PacksSql.selectReach(c.sql)?.key).toBe(secondReach);
+    });
   });
 
   it("puts a scan's reachable set in force at its swap, beside the packs listed since that may be read whole", async () => {
@@ -590,6 +714,7 @@ describe("reclaim", () => {
           reachable: 25,
           missing: 0,
           reach,
+          reachSha256: "c".repeat(64),
         },
       },
       true,
@@ -598,7 +723,11 @@ describe("reclaim", () => {
       expect(PacksSql.selectReach(c.sql)?.key).toBe(reach);
       expect(garbageAll(c.sql)).not.toContain(reach);
       // The set judges p0 and p1; p2 was listed since, and may be read whole.
-      expect(PacksSql.selectReadable(c.sql)).toEqual({ reach, fresh: [p2] });
+      expect(PacksSql.selectReadable(c.sql)).toEqual({
+        reach,
+        reachSha256: "c".repeat(64),
+        fresh: [p2],
+      });
       // A merge of p2 with p0, which held nothing unreachable, may be too. With p1, which did, only
       // the set vouches for it, and what it took from p2 waits for the next scan.
       expect(PacksSql.selectMergeSides(c.sql, [p0, p2])).toEqual({
@@ -639,6 +768,7 @@ describe("reclaim", () => {
         reachable: 26,
         missing: 0,
         reach: UNASKED_REACH,
+        reachSha256: "c".repeat(64),
       },
     });
     await inRepo(9250, (c) => {
@@ -765,6 +895,7 @@ describe("reclaim", () => {
         reachable: 25,
         missing: 0,
         reach,
+        reachSha256: "c".repeat(64),
       },
     });
     const blob = oid(9);
@@ -787,6 +918,7 @@ describe("reclaim", () => {
       });
       expect(ReadableOps.readableFor(c, [blob])).toEqual({
         reach,
+        reachSha256: "c".repeat(64),
         fresh: [p2],
         ids: [blob],
       });
@@ -802,7 +934,11 @@ describe("reclaim", () => {
       );
     expect(req.job.merge).toEqual([p0, p2]);
     // What p1 holds, no read is given but by the set: the engine keeps p2's copy of anything else.
-    expect(req.job.readable).toEqual({ reach, fresh: [] });
+    expect(req.job.readable).toEqual({
+      reach,
+      reachSha256: "c".repeat(64),
+      fresh: [],
+    });
     const merged = req.job.key;
     await reportAndSwap(9272, req, {
       ok: true,
@@ -814,6 +950,7 @@ describe("reclaim", () => {
       // The next save reads B by id: the merge that holds it now is listed as p2 was.
       expect(ReadableOps.readableFor(c, [blob])).toEqual({
         reach,
+        reachSha256: "c".repeat(64),
         fresh: [merged],
         ids: [blob],
       });
@@ -849,6 +986,7 @@ describe("reclaim", () => {
       expect(PacksSql.select(c.sql).map((p) => p.key)).toEqual([p1, merged]);
       expect(ReadableOps.readableFor(c, [blob])).toEqual({
         reach,
+        reachSha256: "c".repeat(64),
         fresh: [merged],
         ids: [blob],
       });
@@ -866,6 +1004,7 @@ describe("reclaim", () => {
     const scan = started[0];
     if (scan?.job.kind !== "scan") throw new Error("no scan started");
     const reach = scan.job.reach;
+    const reachSha256 = "a".repeat(64);
     const live = (key: string, unreachable: number, duplicates: number) => ({
       key,
       bytes: 1000,
@@ -903,7 +1042,13 @@ describe("reclaim", () => {
     await reportAndSwap(9273, scan, {
       ok: true,
       kind: "scan",
-      value: { packs: [live(p0, 400, 0)], reachable: 25, missing: 0, reach },
+      value: {
+        packs: [live(p0, 400, 0)],
+        reachable: 25,
+        missing: 0,
+        reach,
+        reachSha256,
+      },
     });
     await list([
       { key: landed, duplicates: 0 },
@@ -915,7 +1060,8 @@ describe("reclaim", () => {
     const req = started[0];
     if (req?.job.kind !== "repack") throw new Error("no merge started");
     expect(req.job.merge).toEqual([landed, again]);
-    expect(req.job.readable).toEqual({ reach, fresh: [] });
+    // With the set's hash, so the engine judges nothing by a set that isn't the scan's.
+    expect(req.job.readable).toEqual({ reach, reachSha256, fresh: [] });
     const merged = req.job.key;
     await reportAndSwap(9273, req, {
       ok: true,
@@ -925,6 +1071,7 @@ describe("reclaim", () => {
     await inRepo(9273, (c) => {
       expect(PacksSql.selectReadable(c.sql)).toEqual({
         reach,
+        reachSha256,
         fresh: [merged],
       });
       // It holds what another pack does, so no clone streams the two together.
@@ -997,6 +1144,7 @@ describe("reclaim", () => {
         reachable: 10,
         missing: 0,
         reach,
+        reachSha256: "c".repeat(64),
       },
     });
     // A merge lands on main and a branch is pushed beside it, in a pack listed since the scan; then
@@ -1047,6 +1195,7 @@ describe("reclaim", () => {
       move(c, "refs/heads/main", merge, oid(4), false);
       expect(ReadableOps.readableFor(c, [merge])).toEqual({
         reach,
+        reachSha256: "c".repeat(64),
         fresh: [p1],
         ids: [merge],
       });
@@ -1057,6 +1206,7 @@ describe("reclaim", () => {
       // A read by id still may be given the merge, which main reaches.
       expect(ReadableOps.readableFor(c, [merge])).toEqual({
         reach,
+        reachSha256: "c".repeat(64),
         fresh: [p1],
         ids: [merge],
       });
@@ -1085,6 +1235,7 @@ describe("reclaim", () => {
       ]);
       expect(ReadableOps.readableFor(c, [merge])).toEqual({
         reach,
+        reachSha256: "c".repeat(64),
         fresh: [],
         ids: [merge],
       });
@@ -1170,6 +1321,7 @@ describe("reclaim", () => {
         reachable: 25,
         missing: 0,
         reach: scan.job.reach,
+        reachSha256: "c".repeat(64),
       },
     });
     await inRepo(9264, (c) => ReclaimOps.reclaim(c));
@@ -1255,6 +1407,7 @@ describe("reclaim", () => {
         reachable: 27,
         missing: 0,
         reach: secondReach,
+        reachSha256: "c".repeat(64),
       },
     });
     await inRepo(9264, async (c) => {
@@ -1315,6 +1468,7 @@ describe("reclaim", () => {
         reachable: 25,
         missing: 0,
         reach: UNASKED_REACH,
+        reachSha256: "c".repeat(64),
       },
     });
     await inRepo(9201, async (c) => {
@@ -1606,6 +1760,7 @@ describe("reclaim", () => {
           extras: [`r9202/extra-${String(i)}.pack`],
           older: keys.slice(0, keys.indexOf(pick)),
           kept: first.kept,
+          moved: i + 1,
         });
         expect(queued(c.sql, "packs/reclaim")).toBeGreaterThan(0);
         await collectDue(c, started);
@@ -2066,6 +2221,7 @@ describe("reclaim", () => {
         reachable: 1,
         missing: 0,
         reach: UNASKED_REACH,
+        reachSha256: "c".repeat(64),
       },
     };
     // A scan that settles: the stray cadence now runs from it.
@@ -2167,6 +2323,7 @@ describe("reclaim", () => {
         reachable: 1,
         missing: 0,
         reach: UNASKED_REACH,
+        reachSha256: "c".repeat(64),
       },
     });
     const done = (req: JobRequest | undefined) => {
@@ -2250,6 +2407,7 @@ describe("reclaim", () => {
           reachable: 1,
           missing: 0,
           reach: UNASKED_REACH,
+          reachSha256: "c".repeat(64),
         },
       });
     } finally {
@@ -2288,6 +2446,7 @@ describe("reclaim", () => {
         reachable: 1,
         missing: 0,
         reach: UNASKED_REACH,
+        reachSha256: "c".repeat(64),
       },
     });
     // A push between the list stored for the scan and the rewrite: the rewrite has it only in its
@@ -2641,6 +2800,7 @@ describe("reclaim", () => {
         reachable: 10,
         missing: 0,
         reach: UNASKED_REACH,
+        reachSha256: "c".repeat(64),
       },
     });
     await runInDurableObject(stub(9221), async (instance: RepoDomain) => {
@@ -2744,6 +2904,7 @@ describe("reclaim", () => {
           reachable: 9,
           missing: 0,
           reach: UNASKED_REACH,
+          reachSha256: "c".repeat(64),
         },
       });
       expect(await ahead()).toEqual(["packs/swap", "packs/reclaim"]);
@@ -2809,6 +2970,7 @@ describe("reclaim", () => {
       reachable: 9,
       missing: 0,
       reach: UNASKED_REACH,
+      reachSha256: "c".repeat(64),
     },
   });
 
@@ -2925,7 +3087,7 @@ describe("reclaim", () => {
       await finish(c, started, scanned({ [p0]: 100, [p1]: 50 }));
       expect(rewriteOf(started[1]).pack).toBe(p0);
       // As swapRepack says of a merge that took p1 in.
-      ReclaimOps.noteMerged(c.sql);
+      ReclaimOps.noteMerged(c.sql, [p1]);
       PacksSql.deletePack(c.sql, p1);
       await finish(c, started, rewritten(started));
       expect(started.map((r) => r.job.kind)).toEqual([

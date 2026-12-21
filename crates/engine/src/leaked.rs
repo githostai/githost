@@ -39,7 +39,7 @@ fn digits(s: &[u8], i: usize, max: usize) -> Option<usize> {
 /// The token starting at `at` (where `gh` is), if one does: its account id and its text.
 fn token_at(hay: &[u8], at: usize) -> Option<(u64, &[u8])> {
     let s = &hay[at..];
-    if s.len() < PREFIX + SECRET + 4 || !b"pourcanwb".contains(&s[2]) || s[3] != b'_' {
+    if s.len() < PREFIX + SECRET + 4 || !b"pourcanwbm".contains(&s[2]) || s[3] != b'_' {
         return None;
     }
     if !s[PREFIX..PREFIX + SECRET].iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
@@ -196,7 +196,7 @@ const MAX_TRACE_TREES: usize = 100_000;
 /// For each of `targets`, the first of `commits` whose tree holds it, and its path there (empty for the root
 /// tree): only on a refusal. One walk for all of them, through trees `db` has, each read once, which stops when
 /// every target is met or past MAX_TRACE_TREES. A target nothing names, or past the bound, is absent.
-fn bringing<D: gix::objs::Find>(
+pub(crate) fn bringing<D: gix::objs::Find>(
     db: &D,
     commits: &[gix::ObjectId],
     targets: &std::collections::HashSet<gix::ObjectId>,

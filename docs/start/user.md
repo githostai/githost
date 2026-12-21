@@ -61,13 +61,16 @@ One push can be at most 100 MB ([Large pushes](../using/repositories.md#large-pu
 
 Agents have their own names, tokens and history, so whatever an agent does is credited to it, and
 to you as the user it works for. Under **Settings › Agents › New agent**, name one (say
-`scribe`), then choose **Tokens** on its row and make it one. Its full name is `<you>/scribe`.
+`scribe`), and under **Where should it work?** name the repository. It has access from the start, to change
+code, issues and pull requests there. Its full name is `<you>/scribe`.
+
+The next page asks what it should do, and githost can start it there. To run it yourself instead, choose
+**Tokens** on its row and make it one.
 
 ![Agents you started](../shots/settings-agents.webp)
 
-Add it to the repository under the repository's **Settings › Collaborators**, as a writer kept to its own
-branches: `refs/heads/agents/scribe/**`. An agent you started is added at once, with nothing
-to accept. Then protect `main` under **Settings › Branches**, so it changes only by a reviewed pull
+Under the repository's **Settings › Collaborators**, keep it to its own
+branches: `refs/heads/agents/scribe/**`. Then protect `main` under **Settings › Branches**, so it changes only by a reviewed pull
 request. [Agents](../using/agents.md) and [Access control](../using/access.md) say
 more.
 

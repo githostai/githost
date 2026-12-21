@@ -89,13 +89,6 @@ export interface ContainerResource {
   readonly logs?: true | undefined;
 }
 
-export interface RateLimitResource {
-  readonly binding: string;
-  readonly namespaceId: string;
-  readonly limit: number;
-  readonly period: 10 | 60;
-}
-
 /** A resource another Worker declares, bound here under the same binding name. */
 export interface Use {
   readonly owner: Role;
@@ -169,7 +162,6 @@ export interface WorkerResources {
   };
   /** Production only: locally the native processes stand in. */
   readonly containers: readonly ContainerResource[];
-  readonly ratelimits: readonly RateLimitResource[];
   readonly uses: readonly Use[];
   /** Secret names, each `bindings.secret()` in production; locally a var serve fills in. */
   readonly secrets: readonly string[];
@@ -237,7 +229,6 @@ export const NONE: Omit<WorkerResources, "subrequests"> = {
   kv: [],
   queues: { producers: [], consumers: [] },
   containers: [],
-  ratelimits: [],
   uses: [],
   secrets: [],
   required: [],
@@ -285,163 +276,21 @@ export function consumer(
 }
 
 /**
- * A rate limiter's namespace: a fixed one locally, where Miniflare emulates it, and in production
- * none here. Namespace ids are per account, so an instance's come from its own config, chosen by
- * selfhost for each instance (two instances in one account mustn't share counters); a production
- * build without them is refused (config/worker-config.ts).
- */
-function localNamespace(mode: Mode, local: string): string {
-  return mode === "local" ? local : "";
-}
-
-/**
  * The local origin: the one serve's, which the dev OAuth clients are registered for. Every
  * Worker's local PUBLIC_ORIGIN is this; an instance sets its own.
  */
 export const LOCAL_ORIGIN = "http://localhost:7800";
 
 /**
- * Anonymous callers per IP (an IPv6 client is its /64): GitHub's anonymous limit, counted where
- * the request is served (web's page views, git's anonymous fetches, api's and mcp's calls). One
- * namespace, so every Worker's count is the same count.
+ * The var naming the domain people's apps are served under (lib's app-address.ts; the ports Worker). It's never
+ * the instance's own domain, whose cookies an app could then set. Empty: this githost serves none.
  */
-export function anonLimiter(mode: Mode): RateLimitResource {
-  return {
-    binding: "AnonLimiter",
-    namespaceId: localNamespace(mode, "1001"),
-    limit: 60,
-    period: 60,
-  };
-}
-
-/**
- * Credentials checked per IP (an IPv6 client is its /64), apart from AnonLimiter: a request whose
- * credential no isolate has a seal for yet goes to auth's verify, charged here first (@githost/lib/shed
- * chargeVerify), so random credentials are still shed per address. It was AnonLimiter's 60 a minute, and
- * forty agents of one owner starting together behind one address (a box, a CI runner, a NAT) were refused
- * from the first minute (sh-sysdog's break-it): each fresh agent misses once in every isolate it reaches.
- * 1,000 a minute fits a fleet, and a flood of random credentials from one address still costs auth no
- * more than 1,000 of its cheapest refusals a minute. Shared by api, git and mcp, so a credential checked
- * by one counts for all.
- */
-export function verifyLimiter(mode: Mode): RateLimitResource {
-  return {
-    binding: "VerifyLimiter",
-    namespaceId: localNamespace(mode, "1006"),
-    limit: 1_000,
-    period: 60,
-  };
-}
-
-/**
- * A stranger's raw files per IP (an IPv6 client is its /64), apart from AnonLimiter: the images a
- * README or a Markdown file embeds load through `raw`, about ten on a well-illustrated page, so
- * charging them as page views turned a stranger away after five or six pages. GitHub serves them
- * from a host of its own with its own limits. 600 a minute, ten for each page view AnonLimiter
- * allows; spending it never spends the address's page views or API calls, nor the reverse.
- */
-export function rawLimiter(mode: Mode): RateLimitResource {
-  return {
-    binding: "RawLimiter",
-    namespaceId: localNamespace(mode, "1005"),
-    limit: 600,
-    period: 60,
-  };
-}
-
-/**
- * A stranger's page views per IP (an IPv6 client is its /64), apart from AnonLimiter: a repository's
- * pages, profiles, Projects and the sign-in pages, read signed out. Phones on a carrier's network, an
- * office or a classroom put many readers behind one address, and at AnonLimiter's 60 a minute a dozen
- * of them reading a public Agents tab together were turned away. Most of these pages are kept at the
- * edge and cost the repository nothing. 600 a minute; spending it never spends the address's API calls,
- * raw files or Agents-page reads, nor the reverse. Signed in, a reader has a limit of their own.
- */
-export function pageLimiter(mode: Mode): RateLimitResource {
-  return {
-    binding: "PageLimiter",
-    namespaceId: localNamespace(mode, "1008"),
-    limit: 600,
-    period: 60,
-  };
-}
-
-/**
- * Signed-out reads of a public repository's Agents page per IP (an IPv6 client is its /64), apart from
- * AnonLimiter: an open page asks every 10 seconds, so one visitor makes 6 a minute and 50 people behind
- * one address 300; twice that leaves room for opening it and paging. Everyone gets one shared answer,
- * kept for 5 seconds, so the number of people watching costs the repository nothing.
- */
-export function nowLimiter(mode: Mode): RateLimitResource {
-  return {
-    binding: "NowLimiter",
-    namespaceId: localNamespace(mode, "1007"),
-    // shed.ts NOW_LIMIT, which a refusal's headers state.
-    limit: 600,
-    period: 60,
-  };
-}
-
-/**
- * Anonymous git's POSTs per IP (an IPv6 client is its /64), apart from AnonLimiter: git clones and
- * fetches come in bursts (a clone is about 3 requests; ls-remote 2), and offices, CI fleets and
- * NATs put many people behind one address, so 900 in 10 s, three for each conversation
- * gitStartLimiter admits; spending it never spends the address's API calls or page views, nor the
- * reverse. git doesn't print a refused POST's body, so this limit is the looser one, met only by a
- * client that POSTs without beginning a conversation. Past it, git gets 429 with Retry-After
- * (apps/git src/serve.ts).
- */
-export function gitLimiter(mode: Mode): RateLimitResource {
-  return {
-    binding: "GitLimiter",
-    namespaceId: localNamespace(mode, "1003"),
-    // shed.ts GIT_LIMIT, which git's refusal states.
-    limit: 900,
-    period: 10,
-  };
-}
-
-/**
- * Anonymous git's conversations begun per IP: each GET info/refs of a clone, fetch or ls-remote,
- * 300 in 10 s. Sized for a NAT of real people (an office, a CI fleet's jobs starting together),
- * still a cap on a stranger's bulk reads. A push's anonymous probe isn't charged (it only earns
- * the 401 that makes git send its credential), and a client that sends its credential up front is
- * charged to its account instead (docs/start/agent.md). git prints a refused GET's body
- * ("remote: …") and not a refused POST's, so the tighter limit is here, where a person reads why;
- * git's http.maxRetries (git 2.54, off by default) honors its Retry-After.
- */
-export function gitStartLimiter(mode: Mode): RateLimitResource {
-  return {
-    binding: "GitStartLimiter",
-    namespaceId: localNamespace(mode, "1004"),
-    // shed.ts GIT_STARTS, which git's refusal states.
-    limit: 300,
-    period: 10,
-  };
-}
-
-/**
- * Each presented credential, shed in front of the Durable Objects: far above any rate GitHub's
- * limits allow, so only a runaway loop meets it. GitHub lets a token burst to its secondary limits,
- * 900 REST points and 2,000 GraphQL points a minute (about 480 in 10 s together), and gh driven
- * back to back does burst: 500 in 10 s stays above that, where 50 shed the real gh suite (tests/gh
- * --system) mid-run. Shed once per request, by the public Worker it arrives at (the router for
- * githost.ai's host, api and mcp on theirs), never again behind it, or a request would count twice.
- *
- * It keys the credential as presented, before anyone verifies it, so a client sending a fresh
- * random credential each time gets a fresh bucket each time and is never shed here. So the
- * fronts (web, git, api, mcp) also charge every request whose credential hasn't verified to
- * AnonLimiter, by IP: only a credential that verifies earns its own bucket, and one auth refuses
- * is charged to its IP. Each front's shed tests include the random-credential case.
- */
-export function credentialLimiter(mode: Mode): RateLimitResource {
-  return {
-    binding: "CredentialLimiter",
-    namespaceId: localNamespace(mode, "1002"),
-    limit: 500,
-    period: 10,
-  };
-}
+export const APPS_DOMAIN = "APPS_DOMAIN";
+/** Local development's: names under localhost are this computer, and another site than 127.0.0.1's pages. */
+export const LOCAL_APPS = "localhost:7800";
+/** APPS_DOMAIN's value in `mode`: an instance serves apps only once its own setting names a domain. */
+export const appsDomain = (mode: Mode): string =>
+  mode === "production" ? "" : LOCAL_APPS;
 
 /**
  * The claims every Worker verifies with: public keys only, as vars.

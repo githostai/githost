@@ -1,18 +1,26 @@
 // The auth Worker's environment, named so it can't collide with another Worker's (backend-domain,
 // "Worker entrypoint files"). Its bindings are config/workers.ts's auth entry (it defines
 // AccountDomain and binds repo's Domains) and resources.ts (D1, R2, queues, limiters, secrets and
-// vars): binding names PascalCase for DOs, services, queues and limiters, lowercase for D1 and R2,
+// vars): binding names PascalCase for DOs, services and queues, lowercase for D1 and R2,
 // SCREAMING_SNAKE for secrets and vars.
+import type { LimitNamespace } from "@githost/lib/limits";
 import type {
   D1Database,
   DurableObjectNamespace,
   R2Bucket,
-  RateLimit,
+  WorkerVersionMetadata,
 } from "@cloudflare/workers-types";
 
 interface AuthEnv {
+  /** Which upload runs, and when it was made (config/worker-config.ts), and the commit a secret's change keeps. */
+  readonly VERSION?: WorkerVersionMetadata | undefined;
+  readonly GITHOST_COMMIT?: string | undefined;
+  /** The release deployed; absent when it's any other commit (config/workers.ts RELEASE_VAR). */
+  readonly GITHOST_RELEASE?: string | undefined;
   /** The Domain this Worker defines. */
   readonly AccountDomain: DurableObjectNamespace;
+  /** Each address's, credential's or account's limits, on its own object (limit/limit-domain.ts): auth's own and the fronts'. */
+  readonly LimitDomain: LimitNamespace;
   /** repo's Domains (auth → repo): an account's Tenant and Inbox, the agents' RunnerQueue. */
   readonly RepoDomain: DurableObjectNamespace;
   readonly TenantDomain: DurableObjectNamespace;
@@ -25,9 +33,6 @@ interface AuthEnv {
   readonly directory: D1Database;
   /** R2: agents' session transcripts. */
   readonly transcripts: R2Bucket;
-  /** Shedding on auth's public paths: by IP before anything is verified, and by credential. */
-  readonly AnonLimiter: RateLimit;
-  readonly CredentialLimiter: RateLimit;
 
   /** The principal signing ring (auth only): `[{kid, privateJwk}]`, newest first. */
   readonly PRINCIPAL_KEYS: string;
@@ -43,6 +48,12 @@ interface AuthEnv {
    * Codespaces secret. Anything else runs none, for an operator who'd rather not (Claude.containersOn).
    */
   readonly AGENT_CONTAINERS: string;
+  /**
+   * "open": people make codespaces of their own here (program#474). Anything else makes none, and so
+   * none opens by any way in. Don't open it on an instance until the walls walk
+   * (`an_agent_in_a_persons_codespace_cant_act_as_its_person`, tests/walls.rs) passes on that instance's own image.
+   */
+  readonly PEOPLES_CODESPACES: string;
   /** Sign-in providers, each on when both of its pair are set (providers.ts). */
   readonly GITHUB_CLIENT_ID?: string | undefined;
   readonly GITHUB_CLIENT_SECRET?: string | undefined;

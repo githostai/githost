@@ -20,7 +20,7 @@ export const SHARED = 12;
 
 /** Test files that run alone, serving nothing. */
 const TEST =
-  /^(?:(?:apps|packages)\/[^/]+\/test\/.*|tests\/(?:build|paths|backup)\/[^/]+|brand\/test\/[^/]+|plugins\/githost\/test\/[^/]+)\.test\.tsx?$/;
+  /^(?:(?:apps|packages)\/[^/]+\/test\/.*|tests\/(?:build|paths|data|backup)\/[^/]+|brand\/test\/[^/]+|plugins\/githost\/test\/[^/]+)\.test\.tsx?$/;
 const LEFT_OUT = new Set(["node_modules", "dist", "target"]);
 const TOPS = [
   "apps",

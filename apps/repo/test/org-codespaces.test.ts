@@ -5,6 +5,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { codespaceStopOf } from "@githost/lib/codespace-stop";
+import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
@@ -12,6 +13,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as OrgCodespacesList from "../src/tenant/org-codespaces/org-codespaces-list.ts";
 import * as OrgCodespaces from "../src/tenant/org-codespaces/org-codespaces.ts";
+import * as OrgCodespacesSql from "../src/tenant/org-codespaces/org-codespaces-sql.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
@@ -282,6 +284,26 @@ describe("who may use codespaces on a repository", () => {
       expect(await use(STRANGER, SHUT), v).toEqual(HIDDEN);
       expect(await use(MEMBER, 9799), v).toEqual(HIDDEN);
     }
+  });
+
+  it("is no one's while the organization is deleted, and the setting's again once it's restored", async () => {
+    const mark = (set: string) => put(ORG, `UPDATE tenant SET ${set}`);
+    await mark(
+      `deleted_at = 1, deleted_by = ${String(OWNER)}, restorable_until = 9999999999999`,
+    );
+    for (const who of [OWNER, MEMBER, OUTSIDE, STRANGER])
+      for (const r of [SHUT, OPEN, WITHIN])
+        expect(await use(who, r), `${String(who)} on ${String(r)}`).toEqual(
+          HIDDEN,
+        );
+    // A fork of one of its repositories hears the same from it.
+    expect(await use(MEMBER, FORK, MEMBER)).toEqual({
+      may: false,
+      why: "original",
+    });
+    await mark("deleted_at = NULL, deleted_by = NULL, restorable_until = NULL");
+    expect(await use(MEMBER, SHUT)).toEqual(YES);
+    expect(await use(STRANGER, OPEN)).toEqual(YES);
   });
 
   it("asks only about the person the claim is for, and never an agent", async () => {
@@ -578,6 +600,7 @@ describe("the codespaces its owners see", () => {
       usedAt: 30,
       git: null,
       secrets: ["KEY"],
+      accessEndedAt: null,
       access: true,
     });
     const first = await list("?limit=1");
@@ -598,6 +621,38 @@ describe("the codespaces its owners see", () => {
     await told(MEMBER, "aa-1", { seq: 4, state: "Available" });
     expect((await list()).codespaces.map((c) => c.state)).toEqual(["Shutdown"]);
     expect(await told(MEMBER, "aa-1", { seq: 9 }, OUTSIDE)).toBe(403);
+    // Since when its person may not use codespaces here, as their Account says: the list says when it goes.
+    expect(await told(MEMBER, "aa-1", { seq: 6, accessEndedAt: 77 })).toBe(204);
+    expect((await list()).codespaces.map((c) => c.accessEndedAt)).toEqual([77]);
+    expect(await told(MEMBER, "aa-1", { seq: 7, accessEndedAt: "x" })).toBe(
+      400,
+    );
+    expect(await told(MEMBER, "aa-1", { seq: 8, accessEndedAt: null })).toBe(
+      204,
+    );
+    expect((await list()).codespaces.map((c) => c.accessEndedAt)).toEqual([
+      null,
+    ]);
+  });
+
+  it("adds since when access ended to a list kept before it, each row null until its next word", async () => {
+    await told(MEMBER, "aa-1");
+    await runInDurableObject(
+      tenant(ORG),
+      (_i: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        sql.exec("ALTER TABLE org_codespaces DROP COLUMN access_ended_at");
+        sql.exec(
+          "DELETE FROM _migrations WHERE aspect = 'org-codespaces' AND version = 3",
+        );
+        applyAspectMigrations(state.storage, OrgCodespacesSql.migrations);
+      },
+    );
+    expect((await list()).codespaces.map((c) => c.accessEndedAt)).toEqual([
+      null,
+    ]);
+    await told(MEMBER, "aa-1", { seq: 2, accessEndedAt: 50 });
+    expect((await list()).codespaces.map((c) => c.accessEndedAt)).toEqual([50]);
   });
 
   it("leaves out one on a public repository, unless it has the organization's secrets, until it's private", async () => {

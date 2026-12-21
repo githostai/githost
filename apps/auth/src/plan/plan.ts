@@ -61,7 +61,11 @@ interface PlanUsage {
     readonly included: number | null;
     readonly refusedAt: number | null;
   };
-  readonly repositories: { readonly included: number | null };
+  /** How many it owns, and the most its plan allows: a create past that is refused, with no grace. */
+  readonly repositories: {
+    readonly count: number;
+    readonly included: number | null;
+  };
   readonly agents: {
     readonly count: number;
     readonly included: number | null;

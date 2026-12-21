@@ -12,6 +12,9 @@ import migration0032 from "../../migrations/ci/0032-statuses-by-commit.sql";
 import migration0033 from "../../migrations/ci/0033-dispatches-index.sql";
 import migration0034 from "../../migrations/ci/0034-cache-parts.sql";
 import migration0035 from "../../migrations/ci/0035-workflows-now.sql";
+import migration0038 from "../../migrations/ci/0038-computers.sql";
+import migration0036 from "../../migrations/ci/0036-secrets-audit.sql";
+import * as AuditStart from "../audit/audit-start.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
@@ -30,6 +33,14 @@ const ciMigrations: readonly Migration[] = [
   },
   { aspect: "ci", version: 34, name: "cache-parts", sql: migration0034 },
   { aspect: "ci", version: 35, name: "workflows-now", sql: migration0035 },
+  { aspect: "ci", version: 36, name: "secrets-audit", sql: migration0036 },
+  {
+    aspect: "ci",
+    version: 37,
+    name: "secrets-audit-start",
+    run: (storage) => AuditStart.secrets(storage),
+  },
+  { aspect: "ci", version: 38, name: "computers", sql: migration0038 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
@@ -106,6 +117,7 @@ type CheckRow = {
   readonly phase: Plans.Phase | null;
   readonly tries: number | null;
   readonly startError: string | null;
+  readonly onComputer: number | null;
   readonly held: number | null;
 };
 
@@ -121,7 +133,7 @@ const CHECK_COLUMNS =
   "c.annotations_at AS annotationsAt, c.annotations_gone_at AS annotationsGoneAt, " +
   "c.log_gone_at AS logGoneAt, c.log_parts AS logParts, w.name AS workflowName, r.event AS runEvent, " +
   "(SELECT s.bytes FROM ci_summaries s WHERE s.job_id = c.check_id) AS summaryBytes, " +
-  "p.phase AS phase, p.tries AS tries, p.error AS startError, " +
+  "p.phase AS phase, p.tries AS tries, p.error AS startError, p.computer_asks IS NOT NULL AS onComputer, " +
   "(SELECT n.held FROM ci_plans n WHERE n.run_id = p.run_id) AS held";
 
 /**
@@ -160,7 +172,7 @@ function waitOf(r: CheckRow): Ci.Wait | null {
     case "place":
       return on(r.phase);
     case "starting":
-      return on("start");
+      return on(r.onComputer === 1 ? "computer" : "start");
     case "running":
     case "stopping":
     case "over":

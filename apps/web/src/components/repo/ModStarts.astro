@@ -1,0 +1,20 @@
+---
+/**
+ * Whom a mod starts, as a row says it: "→ harbor/clerk", or whoever is assigned or asked to review.
+ *
+ * @example <ModStarts starts={{ agent: "harbor/clerk" }} />
+ */
+import Login from "../Login.astro";
+import { agentPath } from "../../lib/format";
+import type { RuleHook } from "../../lib/repo/rules-shown";
+
+interface Props {
+  starts: RuleHook["starts"];
+}
+const { starts } = Astro.props;
+---
+{"agent" in starts
+  ? <a href={agentPath(starts.agent)}><Login name={starts.agent} /></a>
+  : "assignee" in starts
+    ? <span title={`An agent it's assigned to, among ${starts.assignee.join(", ")}`}>its assignee</span>
+    : <span title={`An agent asked to review it, among ${starts.reviewer.join(", ")}`}>its requested reviewer</span>}

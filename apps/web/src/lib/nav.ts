@@ -37,6 +37,7 @@ import {
   teamPath,
 } from "./format.ts";
 import type { IconName } from "../components/icons";
+import { startProgramPath } from "./start-program.ts";
 
 /** The global sections, shown in the navigation drawer (and, wide, beside the brand). Home has no
  *  item: the brand is its link ("githost, Home"), as GitHub's mark is, and a repository's first tab
@@ -74,6 +75,12 @@ export interface MenuLink {
 export function createMenu(me: Me): MenuLink[] {
   const all: MenuLink[] = [
     {
+      label: "Start a program",
+      href: startProgramPath(),
+      icon: "rocket",
+      enabled: me.kind === "user",
+    },
+    {
       label: "New repository",
       href: newRepoPath(),
       icon: "repo",
@@ -86,10 +93,12 @@ export function createMenu(me: Me): MenuLink[] {
       enabled: true,
     },
     {
+      // Only a person has codespaces of their own. Offered without asking whether this githost makes
+      // them: where it doesn't, the page says so in a line.
       label: "New codespace",
       href: newCodespacePath(),
       icon: "terminal",
-      enabled: true,
+      enabled: me.kind === "user",
     },
     {
       label: "New organization",
@@ -104,8 +113,6 @@ export function createMenu(me: Me): MenuLink[] {
     (l) =>
       l.enabled &&
       (l.href !== newRepoPath() || me.kind !== "admin") &&
-      // Only a person has codespaces of their own.
-      (l.href !== newCodespacePath() || me.kind === "user") &&
       (l.href !== newOrgPath() || me.kind === "user"),
   );
 }
@@ -129,6 +136,8 @@ export function avatarMenu(me: Me): MenuLink[] {
       label: "Your codespaces",
       href: codespacesPath(),
       icon: "terminal",
+      // Only a person has codespaces of their own. The page is theirs whether or not this githost
+      // makes new ones: it lists those they have, so the header asks nothing to offer it.
       enabled: me.kind === "user",
     },
     {
@@ -427,8 +436,9 @@ export function orgTabs(
         href: orgSettingsPath(org),
       },
     ];
+  // Agents is for everyone: what its agents say about its public repositories is anyone's to read.
   return all.filter((t) =>
-    t.key === "teams" || t.key === "agents"
+    t.key === "teams"
       ? role !== null
       : t.key === "settings"
         ? role === "owner"
@@ -508,6 +518,13 @@ export function userSettingsNav(
       enabled: viewer.human !== false,
     },
     {
+      key: "security-log",
+      label: "Security log",
+      icon: "history",
+      href: settingsPath("security-log"),
+      enabled: viewer.human !== false,
+    },
+    {
       key: "agents",
       label: "Agents",
       icon: "cpu",
@@ -545,6 +562,14 @@ export function userSettingsNav(
       label: "Sign-in",
       icon: "shield-check",
       href: "/settings/instance/sign-in",
+      enabled: viewer.admin === true,
+      group: "Instance",
+    },
+    {
+      key: "instance-version",
+      label: "Version",
+      icon: "tag",
+      href: "/settings/instance/version",
       enabled: viewer.admin === true,
       group: "Instance",
     },
@@ -755,7 +780,7 @@ export function orgSettingsNav(
     {
       key: "audit-log",
       label: "Audit log",
-      icon: "law",
+      icon: "history",
       href: at("/audit-log"),
       enabled: true,
       group: "Archives",

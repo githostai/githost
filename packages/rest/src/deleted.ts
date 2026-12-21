@@ -2,8 +2,10 @@
 // repositories deleted within the window and not yet purged, newest deletion first, to restore or to
 // delete for good. GitHub lists these only on its settings page; api serves the list as
 // `GET /user/deleted-repos` (the caller's own) and `GET /orgs/:org/deleted-repos` (an org's, for its
-// owners). Restoring and deleting for good go by id, since the name is hidden, and are the Repo's to
-// decide: an admin restores; only an owner signed in deletes for good.
+// owners). Restoring and deleting for good are the Repo's to decide: its owner, or whoever deleted it
+// while they could still delete it, restores; only an owner signed in deletes for good. Both go by id,
+// from the list. Restoring goes by name too, which the repository keeps while it's deleted: whoever
+// deleted one that isn't theirs has no list of it, and knows the name.
 //
 // These names are hidden everywhere else, so only the owner, or an organization's owner, sees them;
 // anyone else gets the 404 a missing page gets, which says nothing of what was deleted.
@@ -11,6 +13,7 @@
 import {
   accountsByIds,
   deletedRepos,
+  restorableRepoByName,
   isAgentId,
   type DeletedRepo,
   type DirectoryAccount,
@@ -29,6 +32,7 @@ export const BOUNDS = {
   deletedRepos: 3,
   viewerDeletedRepos: 2,
   restoreDeletedRepo: 2,
+  restoreRepoNamed: 3,
   purgeDeletedRepo: 1,
 } as const;
 
@@ -39,7 +43,7 @@ export interface DeletedRepoShape {
   readonly full_name: string;
   readonly created_at: string | null;
   readonly deleted_at: string | null;
-  /** When the window closes and the repository is purged; until then the owner restores it. */
+  /** When the window closes and the repository is purged; until then it can be restored. */
   readonly restorable_until: string | null;
 }
 
@@ -142,7 +146,7 @@ async function pageOf(
 }
 
 /**
- * A deleted repository live again, by its id: the Repo decides on the caller's seal (an admin of it),
+ * A deleted repository live again, by its id: the Repo decides on the caller's seal,
  * and refuses with 404 once it's gone for good, 409 while its delete is still settling and 403 when
  * the payer has no room. Calls: the Repo's POST /restore, directory accountsByIds (2).
  */
@@ -165,6 +169,23 @@ export async function restoreDeletedRepo(
     name: repo.name,
     full_name: owner.login + "/" + repo.name,
   };
+}
+
+/**
+ * restoreDeletedRepo by the name it was deleted under. Only a deleted repository is asked: a live one
+ * answers the 404 a name nothing has does, as the Repo would answer anyone who can't see it, so
+ * nobody learns from here that a name they can't see is taken. Calls: the directory's
+ * restorableRepoByName, then restoreDeletedRepo's (3).
+ */
+export async function restoreRepoNamed(
+  deps: Deps,
+  owner: string,
+  name: string,
+): ReturnType<typeof restoreDeletedRepo> {
+  signedIn(deps);
+  const found = await restorableRepoByName(deps.directory, owner, name);
+  if (found === undefined || !found.deleted) throw notFound();
+  return await restoreDeletedRepo(deps, found.repo.id);
 }
 
 /**

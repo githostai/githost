@@ -59,7 +59,7 @@ interface DeploymentVal extends DeploymentRef {
   readonly environmentUrl: string;
   /** Its newest status's description; "" when none said one. */
   readonly statusDescription: string;
-  /** Its newest status's log_url; "" when none said one. */
+  /** Its newest status's log_url, or the one before's when the newest is inactive and names none; "" for none. */
   readonly logUrl: string;
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis;

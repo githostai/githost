@@ -31,6 +31,16 @@ interface GrantLimits {
   readonly effort?: string | null | undefined;
 }
 
+/**
+ * What a new agent may do in the repositories named for it, where nobody said (githost#648): the ordinary
+ * work there, and never administration, which somebody has to choose.
+ */
+const ORDINARY_WORK: Readonly<Record<string, "read" | "write">> = {
+  contents: "write",
+  issues: "write",
+  pull_requests: "write",
+};
+
 /** Most models one grant names. */
 const MAX_GRANT_MODELS = 64;
 
@@ -60,7 +70,7 @@ function meetModels(
 
 /**
  * The lower of two most efforts: null for any. A level that isn't one of EFFORTS (one dropped since, or
- * stored before it was checked) counts as lower than every one, so a bad value narrows, never widens.
+ * one a restore or a damaged row carries) counts as lower than every one, so a bad value narrows, never widens.
  */
 function meetEffort(
   a: string | null | undefined,
@@ -210,6 +220,7 @@ function excessOfToken(
 
 export type { GrantLimits as Limits };
 export {
+  ORDINARY_WORK,
   MAX_GRANT_MODELS,
   effortWithin,
   choiceBeyond,

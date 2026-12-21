@@ -92,6 +92,9 @@ CREATE TABLE Session (
   -- Where the session runs: 'codespace' in githost's own container, 'computer' on a person's. Null for one
   -- started before this was kept, where its sentences say "its machine".
   place TEXT,
+  -- What else woke it, as JSON {count, also}: how many waiting lines others caused, and what the session
+  -- names of the rest (at most Inbound.WAKE_ALSO). Null when one woke it.
+  wokenAlso TEXT,
   PRIMARY KEY (accountId, id)
 ) STRICT;
 

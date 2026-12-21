@@ -26,11 +26,6 @@ const CASES: Readonly<Record<keyof typeof F, Case>> = {
     f: F.theRunnerReadsItsView,
     call: (a) => RunnerQueueClient.view(a, rn1),
   },
-  theOwnerSetsCapacity: {
-    f: F.theOwnerSetsCapacity,
-    call: (a) =>
-      RunnerQueueClient.setCapacity(a, rn1, F.theOwnerSetsCapacity.body),
-  },
   theWakeConsumerEnqueuesAWake: {
     f: F.theWakeConsumerEnqueuesAWake,
     call: (a) =>

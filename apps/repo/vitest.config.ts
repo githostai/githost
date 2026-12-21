@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 import { restageWasm } from "../../scripts/wasm.ts";
+import { CLAUDE_API, claudeAnswer } from "./test/claude.ts";
 import { TEST_KEYS } from "./test/keys.ts";
 import { testsTurn } from "../../scripts/turns.ts";
 
@@ -81,8 +82,12 @@ export default defineConfig({
           CredentialLeakedQueue: "githost-credential-leaked",
           // Webhook deliveries (webhooks-port.ts): webhooks.test.ts counts sends through a fake port.
           HookDeliveriesQueue: "githost-hook-deliveries",
+          // Hooks that may call out (pushhooks-runs.ts): the tests take each run from a fake port.
+          ModRunsQueue: "githost-mod-runs",
         },
         outboundService: (req: Request) => {
+          const claude = claudeAnswer(req);
+          if (claude !== undefined) return claude;
           throw new Error(`tests reach no network: ${req.method} ${req.url}`);
         },
         bindings: {
@@ -97,6 +102,7 @@ export default defineConfig({
           KEYS_PUBLIC_KEYS: TEST_KEYS.boxPublic,
           PUBLIC_ORIGIN: "http://127.0.0.1:8787",
           // The fixtures' push service (test/fixtures/inbox.ts); the Inbox's push port is a fake.
+          CLAUDE_API,
           PUSH_ORIGINS: "https://push.example.test",
           VAPID_KEYS: "",
           VAPID_SUBJECT: "",

@@ -15,11 +15,14 @@ import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
 import type { Env } from "../../src/cloudflare.ts";
+import * as Codespace from "../../src/codespace/codespace.ts";
+import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Credential from "../../src/credential/credential.ts";
 import type { Caller } from "../../src/route-guard.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as Runner from "../../src/runner/runner.ts";
 import * as JoinOps from "../../src/join/join-ops.ts";
+import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as RunnerOps from "../../src/runner/runner-ops.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import { RUNNER_FIXTURES } from "../fixtures/runner.ts";
@@ -378,14 +381,13 @@ describe("a runner's credential", () => {
     expect(strangers).toEqual([]);
   });
 
-  it("is added, sized and removed by the person, never a connector acting for them", async () => {
+  it("is added and removed by the person, never a connector acting for them", async () => {
     await world();
     const connector = await principalSeal("person", "session", true);
     const made = await call("person", connector, "POST", "/joins", null);
     expect(made.status).toBe(403);
     const { id } = await register("person", "person");
     for (const [method, path, body] of [
-      ["PUT", "/runners/" + id + "/capacity", { capacity: 2 }],
       ["DELETE", "/runners/" + id, null],
     ] as const)
       expect((await call("person", connector, method, path, body)).status).toBe(
@@ -393,14 +395,13 @@ describe("a runner's credential", () => {
       );
   });
 
-  it("is added by the person signed in, and sized and removed by a full credential, never a fine-grained token", async () => {
+  it("is added by the person signed in, and removed by a full credential, never a fine-grained token", async () => {
     await world();
     const narrow = await principalSeal("person", "fine-grained");
     const made = await call("person", narrow, "POST", "/joins", null);
     expect(made.status).toBe(403);
     const { id } = await register("person", "person");
     for (const [method, path, body] of [
-      ["PUT", "/runners/" + id + "/capacity", { capacity: 2 }],
       ["DELETE", "/runners/" + id, null],
     ] as const)
       expect((await call("person", narrow, method, path, body)).status).toBe(
@@ -417,14 +418,14 @@ describe("a runner's credential", () => {
         retiredAt: Date.now(),
       });
     });
-    const sized = await call(
+    const removed = await call(
       "person",
       await seal("person"),
-      "PUT",
-      "/runners/" + id + "/capacity",
-      { capacity: 2 },
+      "DELETE",
+      "/runners/" + id,
+      null,
     );
-    expect(sized.status).toBe(403);
+    expect(removed.status).toBe(403);
   });
 
   for (const field of ["revokedAt", "retiredAt"] as const)
@@ -692,14 +693,6 @@ describe("an account's runners", () => {
       null,
     );
     expect(again.status).toBe(404);
-    const resize = await call(
-      "person",
-      person,
-      "PUT",
-      "/runners/" + gone.id + "/capacity",
-      { capacity: 2 },
-    );
-    expect(resize.status).toBe(404);
   });
 
   it("holds MAX_RUNNERS at most", async () => {
@@ -958,6 +951,55 @@ describe("pick", () => {
     expect((await pick(null)).body).toMatchObject({ id: called.id });
   });
 
+  it("lists a computer with what it last said of itself, its capacity included, an older word changing nothing", async () => {
+    await world();
+    const { id } = await register("person", "person", "laptop");
+    const tell = async (
+      claudeSignedIn: boolean | null,
+      conditions: readonly string[],
+      at: number,
+      capacity = 4,
+    ): Promise<void> => {
+      const told = await call(
+        "person",
+        await serviceSeal("auth", "runner-queue/moved", {
+          for: ACCOUNTS.person,
+        }),
+        "POST",
+        "/runner/said",
+        {
+          kind: "runner/said",
+          ownerId: ACCOUNTS.person,
+          runner: id,
+          claudeSignedIn,
+          conditions,
+          capacity,
+          at,
+        },
+      );
+      expect(told.status).toBe(204);
+    };
+    const listed = async (): Promise<unknown> =>
+      (await call("person", await seal("person"), "GET", "/runners", null))
+        .body;
+    expect(await listed()).toMatchObject({
+      runners: [{ id, claudeSignedIn: null, conditions: [] }],
+    });
+    await tell(false, ["Nobody is signed in"], 20);
+    const out = {
+      runners: [
+        { id, claudeSignedIn: false, conditions: ["Nobody is signed in"] },
+      ],
+    };
+    expect(await listed()).toMatchObject(out);
+    await tell(true, [], 10);
+    expect(await listed()).toMatchObject(out);
+    await tell(true, [], 30, 9);
+    expect(await listed()).toMatchObject({
+      runners: [{ id, claudeSignedIn: true, conditions: [], capacity: 9 }],
+    });
+  });
+
   it("answers a named runner as it stands, and none for one removed, listing those it may start on", async () => {
     await world();
     const a = await register("person", "person", "a");
@@ -981,6 +1023,123 @@ describe("pick", () => {
       runners: [{ id: a.id, name: "a" }],
     });
     expect((await pick(null)).body).toMatchObject({ id: a.id });
+  });
+
+  it("starts in its person's own codespace by name, and with none named only once they've offered it (program#474)", async () => {
+    await world();
+    const laptop = await register("person", "person", "laptop");
+    const id = "rharbor0123456789";
+    const name = Codespace.nameOf("harbor");
+    await inAccount("person", (context) => {
+      const now = Date.now();
+      RunnerSql.insert(context.sql, {
+        accountId: ACCOUNTS.person,
+        id,
+        name,
+        kind: "codespace",
+        capacity: 2,
+        hash: null,
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+        createdAt: now,
+      });
+      CodespaceSql.insert(
+        context.sql,
+        {
+          id,
+          number: Codespace.newNumber(),
+          name,
+          displayName: "harbor",
+          on: null,
+          size: "standard-1",
+          idleMinutes: 30,
+          retentionMinutes: 60,
+          standingBy: false,
+          key: null,
+        },
+        now,
+      );
+    });
+    const offered = (standingBy: boolean, choice: number) =>
+      inAccount("person", (context) => {
+        CodespaceSql.setStandingBy(context.sql, id, { standingBy, choice });
+      });
+    // Named by its person, it's picked though nobody has said agents may work there yet, and asked to come
+    // up and stand by, as their "Let agents work here" would: the start waits there for that.
+    expect((await pick(name)).body).toMatchObject({ picked: true, id });
+    expect(
+      await inAccount("person", (context) =>
+        CodespaceSql.selectAsk(context.sql, id),
+      ),
+    ).toMatchObject({ up: true, standing: true });
+    await inAccount("person", (context) => {
+      context.sql.exec("DELETE FROM CodespaceAsk");
+    });
+    // Not named, it's passed over while its person hasn't offered it, however much room it has.
+    await standing(laptop.id, 24 * 60 * 60_000, 2);
+    await standing(id, 1000, 0);
+    expect((await pick(null)).body).toMatchObject({ id: laptop.id });
+    await offered(true, 1);
+    expect((await pick(null)).body).toMatchObject({ id, online: true });
+    await offered(false, 2);
+    expect((await pick(null)).body).toMatchObject({ id: laptop.id });
+    // An agent of theirs that isn't at work in it can't put another there, and isn't told it exists.
+    const byAgent = await call(
+      "person",
+      await serviceSeal("auth", "session", { for: ACCOUNTS.agent }),
+      "POST",
+      "/runners/pick",
+      { agentId: ACCOUNTS.agent, by: ACCOUNTS.agent, runner: name },
+    );
+    expect(byAgent.body).toMatchObject({ picked: false, why: "unknown" });
+    expect(JSON.stringify(byAgent.body)).not.toContain(id);
+    // One at work in it starts helpers beside itself.
+    await inAccount("person", (context) => {
+      RunnerSql.place(context.sql, {
+        accountId: ACCOUNTS.person,
+        agentId: ACCOUNTS.agent,
+        runnerId: id,
+        since: Date.now(),
+      });
+    });
+    const beside = await call(
+      "person",
+      await serviceSeal("auth", "session", { for: ACCOUNTS.agent }),
+      "POST",
+      "/runners/pick",
+      { agentId: ACCOUNTS.agent, by: ACCOUNTS.agent, runner: name },
+    );
+    expect(beside.body).toMatchObject({ picked: true, id });
+    // Started for somebody else (another's agent mentioning it, say), it goes nowhere of theirs on its own...
+    const waker = 987_654;
+    expect((await pickBy(waker, null)).body).toMatchObject({
+      picked: false,
+      why: "not-allowed",
+    });
+    // ...but once its person chose the codespace for it, it goes back there, whoever wakes it.
+    await inAccount("person", (context) => {
+      PlaceSql.set(
+        context.sql,
+        ACCOUNTS.agent,
+        { place: "computer", runner: id },
+        { id: ACCOUNTS.person, at: Date.now() },
+      );
+    });
+    expect((await pickBy(waker, null)).body).toMatchObject({
+      picked: true,
+      id,
+    });
+    // Named by them, it's still nobody else's to know of.
+    expect((await pickBy(waker, name)).body).toMatchObject({
+      picked: false,
+      why: "unknown",
+    });
+    // Nobody but its person asks it to stand by, an agent at work in it included.
+    expect(
+      await inAccount("person", (context) =>
+        CodespaceSql.selectAsk(context.sql, id),
+      ),
+    ).toBeUndefined();
   });
 
   it("takes a computer by its name, in any case, and refuses a name two share, with both ids", async () => {
@@ -1389,10 +1548,6 @@ describe("each route's calls, within its row", () => {
       ["POST /joins", (a) => JoinOps.make(a, Date.now())],
       ["GET /runners", (a) => RunnerOps.listRunners(a, Date.now())],
       ["GET /runners/:id", (a) => RunnerOps.getRunner(a, id)],
-      [
-        "PUT /runners/:id/capacity",
-        (a) => RunnerOps.setRunnerCapacity(a, id, { capacity: 2 }),
-      ],
       ["DELETE /runners/:id", (a) => RunnerOps.removeRunner(a, id, Date.now())],
     ];
     for (const [key, run] of runs) {
@@ -1410,10 +1565,6 @@ describe("each route's calls, within its row", () => {
       ["POST /joins", (a) => JoinOps.make(a, Date.now())],
       ["GET /runners", (a) => RunnerOps.listRunners(a, Date.now())],
       ["GET /runners/:id", (a) => RunnerOps.getRunner(a, id)],
-      [
-        "PUT /runners/:id/capacity",
-        (a) => RunnerOps.setRunnerCapacity(a, id, { capacity: 2 }),
-      ],
       ["DELETE /runners/:id", (a) => RunnerOps.removeRunner(a, id, Date.now())],
     ];
     for (const [key, run] of runs) {

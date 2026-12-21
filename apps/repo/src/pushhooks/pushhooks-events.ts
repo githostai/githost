@@ -9,6 +9,7 @@
 // work; the work itself is the overlaps rows', local SQL), the leaf's /event (1). A draft release's
 // asks whether whoever landed the file may see it (1). Each hook's run is recorded once however often this runs, and what it
 // asked for is its own message (pushhooks-effects.ts), queued with it.
+// A hook that may call out isn't run here: its run is recorded as going, and queued (pushhooks-runs.ts).
 // It schedules itself again when a call fails that may pass, up to TRIES; the last try records its
 // runs as failed.
 //
@@ -19,7 +20,11 @@ import * as Acts from "../acts/acts.ts";
 import type { HookChanges } from "@githost/engine/contract";
 import type { WebhookEvent } from "@githost/github-shapes/webhooks";
 import { hooksService, react as leafReact } from "@githost/hooks/client";
-import { HOOKS_WALL_MS } from "@githost/hooks/contract";
+import {
+  HOOKS_WALL_MS,
+  type EventRequest,
+  type HooksAnswer,
+} from "@githost/hooks/contract";
 import {
   isHookEvent,
   PUSHED_PULLS,
@@ -28,8 +33,11 @@ import {
   type EngineChange,
   type PushedPull,
   type PushedWorkList,
+  type RegisteredHook,
   type Registration,
   type Run,
+  type RunCause,
+  type SandboxEventInput,
 } from "@githost/hooks/types";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -52,11 +60,12 @@ import {
   type ModLine,
 } from "./pushhooks-about.ts";
 import { type CheckedReaction, checkReactions } from "./pushhooks-check.ts";
-import * as PushHooksEffects from "./pushhooks-effects.ts";
+import { type After, carryOut, NO_MOVE } from "./pushhooks-after.ts";
 import * as PushHooksJudge from "./pushhooks-judge.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
-import * as PushHooksStart from "./pushhooks-start.ts";
+import * as PushHooksRuns from "./pushhooks-runs.ts";
+import type { Landing } from "./pushhooks.ts";
 
 /** Tries of one message when a call it makes doesn't answer. */
 const TRIES = 11;
@@ -99,12 +108,8 @@ const messageOf = (error: unknown): string =>
 /** The event as the log has it, if the message's is still one of GitHub's events for it. */
 function eventAt(
   context: Repo.Context,
-  m: EventMessage,
-): {
-  readonly ev: Events.Val;
-  readonly by: Repo.Actor;
-  readonly w: WebhookEvent;
-} | null {
+  m: Pick<EventMessage, "seq" | "event" | "action">,
+): Happening | null {
   const [ev] = EventsSql.selectAfter(context.sql, m.seq - 1, 1);
   if (ev === undefined || ev.seq !== m.seq || ev.actor === null) return null;
   const w = WebhooksOps.githubEvents(ev).find(
@@ -258,58 +263,68 @@ const nothing = (
   ms = 0,
 ): CheckedReaction => ({ hook, outcome, message, ms, effects: [] });
 
-/** Run `hooks` on the event: the leaf, its answer checked (1). */
-async function react(
-  context: Repo.Context,
-  reg: Registration & { readonly bundle: string },
-  code: string,
+/** What the leaf is given beside which hooks to run. */
+interface LeafInput {
+  readonly event: string;
+  readonly key: string;
+  readonly payload: Record<string, unknown>;
+  readonly changed: Changed | null;
+  readonly work: Record<number, PushedWorkList> | undefined;
+  /** What one hook sees beside `payload`, by its index (SandboxEventInput.each). */
+  readonly each?: Record<string, Record<string, unknown>> | undefined;
+}
+
+/** `hooks`' input, as the sandbox takes it. */
+function sandboxInput(
   hooks: readonly number[],
-  input: {
-    readonly event: string;
-    readonly key: string;
-    readonly payload: Record<string, unknown>;
-    readonly changed: Changed | null;
-    readonly work: Record<number, PushedWorkList> | undefined;
-    /** What one hook sees beside `payload`, by its index (SandboxEventInput.each). */
-    readonly each?: Record<string, Record<string, unknown>> | undefined;
-  },
-): Promise<CheckedReaction[]> {
-  if (hooks.length === 0) return [];
-  const names = hooks.map((i) => reg.hooks[i]?.name ?? `#${String(i)}`);
-  const { changed, work, ...rest } = input;
-  const answer = await leafReact(
-    context.ports.hooks ?? hooksService(context.env.HooksService),
-    {
-      key: storageKey(context.entity.repoId),
-      bundle: reg.bundle,
-      code,
-      input: {
-        ...rest,
-        hooks: [...hooks],
-        ...(changed === null
-          ? {}
-          : {
-              changes: changed.changes.filter((c) =>
-                c.m.some((i) => hooks.includes(i)),
-              ),
-              cut: [...changed.cut],
-            }),
-        ...(work === undefined ? {} : { work }),
-      },
-    },
-  );
+  { changed, work, ...rest }: LeafInput,
+): SandboxEventInput {
+  return {
+    ...rest,
+    hooks: [...hooks],
+    ...(changed === null
+      ? {}
+      : {
+          changes: changed.changes.filter((c) =>
+            c.m.some((i) => hooks.includes(i)),
+          ),
+          cut: [...changed.cut],
+        }),
+    ...(work === undefined ? {} : { work }),
+  };
+}
+
+/** The call to the leaf: this repository's register.ts, and what its hooks see. */
+const requestOf = (
+  context: Repo.Context,
+  reg: { readonly bundle: string },
+  code: string,
+  input: SandboxEventInput,
+): EventRequest => ({
+  key: storageKey(context.entity.repoId),
+  bundle: reg.bundle,
+  code,
+  input,
+});
+
+/** What the leaf answered of the hooks `names`, checked, within `wallMs`. */
+function readAnswer(
+  answer: HooksAnswer,
+  names: readonly string[],
+  wallMs: number,
+): CheckedReaction[] {
   if (!answer.ran)
     return names.map((hook) =>
       answer.why === "timeout"
         ? nothing(
             hook,
             "timeout",
-            `timed out after ${String(HOOKS_WALL_MS / 1000)} s`,
+            `timed out after ${String(wallMs / 1000)} s`,
             answer.ms,
           )
         : nothing(hook, "threw", answer.message, answer.ms),
     );
-  const checked = checkReactions(answer.result, names, HOOKS_WALL_MS);
+  const checked = checkReactions(answer.result, names, wallMs);
   // A reaction has no `remote:` lines: what a hook logged is its run's message, when nothing else is.
   return checked.runs.map((r0) => {
     const r = { ...r0, ms: answer.ms };
@@ -318,6 +333,32 @@ async function react(
     return said.length === 0 ? r : { ...r, message: said.join("\n") };
   });
 }
+
+/** Run `hooks` on the event: the leaf, its answer checked (1). */
+async function react(
+  context: Repo.Context,
+  reg: Registration & { readonly bundle: string },
+  code: string,
+  hooks: readonly number[],
+  input: LeafInput,
+): Promise<CheckedReaction[]> {
+  if (hooks.length === 0) return [];
+  const names = hooks.map((i) => reg.hooks[i]?.name ?? `#${String(i)}`);
+  const answer = await leafReact(
+    context.ports.hooks ?? hooksService(context.env.HooksService),
+    requestOf(context, reg, code, sandboxInput(hooks, input)),
+  );
+  return readAnswer(answer, names, HOOKS_WALL_MS);
+}
+
+/** A hook that may call out runs by itself, off the queue: what's recorded of it until then. */
+const waiting = (hook: string): CheckedReaction => ({
+  hook,
+  outcome: "running",
+  message: null,
+  ms: 0,
+  effects: [],
+});
 
 /** A release that's still a draft, which only those who can write here see. */
 function isDraft(ev: Events.Val): boolean {
@@ -334,6 +375,207 @@ function isDraft(ev: Events.Val): boolean {
 /** What only those who can write here may see, so a hook's run on it is listed for them alone. */
 function isWritersOnly(ev: Events.Val): boolean {
   return isDraft(ev) || ev.subject.kind === "member";
+}
+
+/** Why hooks here aren't told of `ev`, whatever they listen to; null: they are. */
+const hiddenFrom = (ev: Events.Val, reg: Registration): string | null =>
+  isWritersOnly(ev) && PushHooksLanding.permissionsOf(reg).contents !== "write"
+    ? `only those who can write here see ${isDraft(ev) ? "a draft release" : "who collaborates here"}, and register.ts's permissions don't include contents: write`
+    : null;
+
+interface Happening {
+  readonly ev: Events.Val;
+  readonly by: Repo.Actor;
+  readonly w: WebhookEvent;
+}
+
+/** The event as its hooks see it, and as what they do names it. */
+interface Facts {
+  readonly payload: Record<string, unknown>;
+  readonly sender: string;
+  readonly about: About;
+  readonly mod: ModLine;
+}
+
+/** The webhook's body for `e` (≤ 3), and what's said of it. */
+async function factsOf(
+  access: Repo.ContextAccess,
+  e: Happening,
+  landed: Landing | null,
+): Promise<Facts> {
+  const payload = await eventBody(
+    access,
+    e.ev,
+    WebhooksOps.eventFacts(e.ev),
+    e.w,
+  );
+  const sender = senderOf(payload);
+  return {
+    payload,
+    sender,
+    about: aboutOf(e.w, payload, isDraft(e.ev)),
+    // What it writes may be anyone's to read: pushhooks-about.ts, `member`.
+    mod: modOf(
+      nameOf(e.w),
+      payload,
+      e.ev.subject.kind === "member" ? null : sender,
+      landed,
+    ),
+  };
+}
+
+/** Which of `hooks` run on the push, and which couldn't see all of it. */
+function coveredBy(
+  reg: Registration,
+  hooks: readonly number[],
+  changed: Changed | null,
+): { readonly run: number[]; readonly cut: number[] } {
+  const cut = hooks.filter(
+    (i) => changed?.cut.includes(i) === true && reg.hooks[i]?.partial !== true,
+  );
+  return {
+    cut,
+    run: hooks.filter(
+      (i) =>
+        !cut.includes(i) &&
+        (changed === null ||
+          (reg.hooks[i]?.paths ?? null) === null ||
+          changed.changes.some((c) => c.m.includes(i))),
+    ),
+  };
+}
+
+const CUT =
+  "couldn't see all of this push (over 1,000 changed paths, or too large a tree); set partial: true to see part of it";
+
+/** What `hooks` are given of the event: for a push that one with `work` hears, the logins (1). */
+async function inputOf(
+  context: Repo.Context,
+  reg: Registration,
+  hooks: readonly number[],
+  e: Happening,
+  facts: Facts,
+  moved: Moved | null,
+  changed: Changed | null,
+): Promise<LeafInput> {
+  return {
+    event: nameOf(e.w),
+    key: facts.about.key.slice(0, KEY_CHARS),
+    payload:
+      moved === null
+        ? facts.payload
+        : { ...facts.payload, pulls: pullsOf(context, moved.ref) },
+    changed,
+    work:
+      moved === null || changed === null
+        ? undefined
+        : await workOf(context, reg, hooks, moved, changed, e.by),
+  };
+}
+
+/** Why it happened, as a run about no ref update records it. */
+const causeOf = (
+  e: Happening,
+  sender: string,
+  about: About | null,
+): RunCause => ({
+  event: nameOf(e.w),
+  subject: about?.subject ?? {
+    type: e.ev.subject.kind,
+    id: e.ev.subject.id,
+  },
+  by: { accountId: e.by.accountId, login: sender },
+});
+
+/** What the event's runs' asks are judged by and say of themselves. */
+function afterEvent(
+  context: Repo.Context,
+  e: Happening,
+  facts: Facts,
+  moved: Moved | null,
+  act: Acts.Id,
+  standing: Events.Standing,
+  landing: Acts.Id,
+): After {
+  const { about, sender } = facts;
+  return {
+    standing,
+    sender,
+    cause:
+      moved === null
+        ? causeOf(e, sender, about)
+        : {
+            event: nameOf(e.w),
+            subject: { type: "ref", id: moved.ref },
+            by: { accountId: e.by.accountId, login: sender },
+          },
+    // A push: it came in commits, whose author lines name anyone.
+    brought: moved !== null,
+    landing,
+    by: act,
+    url: `/repos/${String(context.entity.repoId)}${about.path}`,
+    credit: about.credit,
+    mod: facts.mod,
+    // Whoever began a build is the one who wants to hear how it went.
+    quiet: about.build !== null && e.w.event !== "status" ? null : sender,
+    build: about.build,
+  };
+}
+
+/** Whether what a `standing` does is heard by `h`. */
+const hears = (standing: Events.Standing, h: RegisteredHook): boolean =>
+  standing === "writer" || standing === "limited" || h.from === "anyone";
+
+/**
+ * One hook's run on an event, from the queue (pushhooks-runs.ts): what it sees now, judged again by the
+ * register.ts there is now. The event's body (3), a push's changed paths (1) and the other work's
+ * pushers' logins (1). Throws when one fails.
+ */
+async function prepareEvent(
+  access: Repo.ContextAccess,
+  reg: Registration,
+  now: PushHooksRuns.Now,
+  of: Extract<PushHooksRuns.RunOf, { kind: "event" }>,
+): Promise<PushHooksRuns.Prepared> {
+  const { context } = access;
+  const { i, hook, landed } = now;
+  const e = eventAt(context, of);
+  if (e === null) return { why: "what set it off is no longer kept" };
+  const moved = e.w.event === "push" ? movedBy(e.ev) : null;
+  const standing = EventsSql.standingOf(context.sql, of);
+  if (
+    !PushHooksJudge.hearers(reg, nameOf(e.w), moved?.ref ?? null).includes(i) ||
+    !hears(standing, hook)
+  )
+    return {
+      why: "register.ts has changed since, and this hook doesn't hear of it now",
+    };
+  const hidden = hiddenFrom(e.ev, reg);
+  if (hidden !== null) return { why: hidden };
+  const facts = await factsOf(access, e, landed);
+  const changed =
+    moved === null ? null : await changesOf(context, reg, [i], moved);
+  const { run, cut } = coveredBy(reg, [i], changed);
+  if (cut.length > 0) return { why: CUT };
+  if (run.length === 0)
+    return {
+      why: "register.ts has changed since, and this hook doesn't cover it now",
+    };
+  return {
+    input: sandboxInput(
+      run,
+      await inputOf(context, reg, run, e, facts, moved, changed),
+    ),
+    after: afterEvent(
+      context,
+      e,
+      facts,
+      moved,
+      of.act,
+      standing,
+      landed.act.id,
+    ),
+  };
 }
 
 /** pushhooks/event: never lets a throw out. */
@@ -363,34 +605,19 @@ async function receiveEvent(
       .map((i) => nothing(hookOf(i), "skipped", `${why} (said once)`));
   };
   const standing = EventsSql.standingOf(sql, m);
-  const hooks =
-    standing === "writer" || standing === "limited"
-      ? matched
-      : matched.filter((i) => reg.hooks[i]?.from === "anyone");
+  const hooks = matched.filter((i) => {
+    const h = reg.hooks[i];
+    return h !== undefined && hears(standing, h);
+  });
   const deaf = matched.filter((i) => !hooks.includes(i));
   if (hooks.length === 0 && skip(deaf, "").length === 0) return;
   const landed = PushHooksSql.selectLanding(sql);
   const landing = landed?.act.id ?? Acts.NOBODY;
-  let sender = `account ${String(e.by.accountId)}`;
-  let about: About | null = null;
-  let mod: ModLine | null = null;
+  let facts: Facts | null = null;
   let runs: CheckedReaction[];
   try {
-    const payload = await eventBody(
-      access,
-      e.ev,
-      WebhooksOps.eventFacts(e.ev),
-      e.w,
-    );
-    sender = senderOf(payload);
-    about = aboutOf(e.w, payload, isDraft(e.ev));
-    // What it writes may be anyone's to read: pushhooks-about.ts, `member`.
-    mod = modOf(
-      nameOf(e.w),
-      payload,
-      e.ev.subject.kind === "member" ? null : sender,
-      landed,
-    );
+    facts = await factsOf(access, e, landed);
+    const { sender, about } = facts;
     const stranger = skip(
       deaf,
       e.ev.subject.kind === "member"
@@ -399,48 +626,28 @@ async function receiveEvent(
           ? `${sender} can't write here, so this hook didn't hear of it: add from: "anyone" to hear of what anyone does`
           : `this build runs code from someone who can't write here, so this hook didn't hear of it: add from: "anyone" to hear of anyone's`,
     );
-    const hidden =
-      isWritersOnly(e.ev) &&
-      PushHooksLanding.permissionsOf(reg).contents !== "write"
-        ? `only those who can write here see ${isDraft(e.ev) ? "a draft release" : "who collaborates here"}, and register.ts's permissions don't include contents: write`
-        : null;
+    const hidden = hiddenFrom(e.ev, reg);
     if (hidden !== null) runs = [...stranger, ...skip(hooks, hidden)];
     else {
       const changed =
         moved === null ? null : await changesOf(context, reg, hooks, moved);
-      const cut = hooks.filter(
-        (i) =>
-          changed?.cut.includes(i) === true && reg.hooks[i]?.partial !== true,
-      );
-      const run = hooks.filter(
-        (i) =>
-          !cut.includes(i) &&
-          (changed === null ||
-            (reg.hooks[i]?.paths ?? null) === null ||
-            changed.changes.some((c) => c.m.includes(i))),
-      );
+      const { run, cut } = coveredBy(reg, hooks, changed);
+      // One that may call out runs by itself (pushhooks-runs.ts); the rest here, together.
+      const own = run.filter((i) => reg.hooks[i]?.fetch !== undefined);
+      const here = run.filter((i) => !own.includes(i));
       runs = [
         ...stranger,
-        ...cut.map((i) =>
-          nothing(
-            hookOf(i),
-            "cut",
-            "couldn't see all of this push (over 1,000 changed paths, or too large a tree); set partial: true to see part of it",
-          ),
-        ),
-        ...(await react(context, { ...reg, bundle }, code, run, {
-          event: name,
-          key: about.key.slice(0, KEY_CHARS),
-          payload:
-            moved === null
-              ? payload
-              : { ...payload, pulls: pullsOf(context, moved.ref) },
-          changed,
-          work:
-            moved === null || changed === null
-              ? undefined
-              : await workOf(context, reg, run, moved, changed, e.by),
-        })),
+        ...cut.map((i) => nothing(hookOf(i), "cut", CUT)),
+        ...own.map((i) => waiting(hookOf(i))),
+        ...(here.length === 0
+          ? []
+          : await react(
+              context,
+              { ...reg, bundle },
+              code,
+              here,
+              await inputOf(context, reg, here, e, facts, moved, changed),
+            )),
       ];
     }
   } catch (error) {
@@ -457,24 +664,20 @@ async function receiveEvent(
     );
   }
   const now = Date.now();
+  const sender = facts?.sender ?? `account ${String(e.by.accountId)}`;
   const of: Pick<Run, "ref" | "old" | "new" | "event" | "draft" | "cause"> =
     moved !== null
       ? { ...moved, event: "push" }
       : {
-          ref: "",
-          old: "",
-          new: "",
+          ...NO_MOVE,
           event: name,
           draft: isWritersOnly(e.ev),
-          cause: {
-            event: name,
-            subject: about?.subject ?? {
-              type: e.ev.subject.kind,
-              id: e.ev.subject.id,
-            },
-            by: { accountId: e.by.accountId, login: sender },
-          },
+          cause: causeOf(e, sender, facts?.about ?? null),
         };
+  const after =
+    facts === null
+      ? null
+      : afterEvent(context, e, facts, moved, m.act, standing, landing);
   context.storage.transactionSync(() => {
     const seqs = PushHooksSql.insertRuns(
       sql,
@@ -482,54 +685,39 @@ async function receiveEvent(
       runs.map((r) => ({ ...of, ...r, bundle })),
       now,
     );
+    const queued: PushHooksRuns.RunMessage[] = [];
     for (const [i, r] of runs.entries()) {
       const run = seqs[i];
-      if (run === undefined || about === null) continue;
-      const effects = r.effects.flatMap((x) => (x.kind === "start" ? [] : [x]));
-      for (const x of r.effects)
-        if (x.kind === "start")
-          PushHooksStart.planStart(
-            context,
-            {
-              run,
-              hook: r.hook,
-              start: reg.hooks.find((h) => h.name === r.hook)?.start,
-              agent: x.agent,
-              goal: x.goal,
-              message: x.message,
-            },
-            {
-              standing,
-              sender,
-              cause: of.cause ?? {
-                event: name,
-                subject: { type: "ref", id: of.ref },
-                by: { accountId: e.by.accountId, login: sender },
-              },
-              // A push: it came in commits, whose author lines name anyone.
-              brought: moved !== null,
-            },
-            landing,
-            now,
-          );
-      PushHooksEffects.askEffects(
-        sql,
-        {
+      if (run === undefined) continue;
+      if (r.outcome === "running")
+        queued.push({
+          kind: "mod-run",
+          repoId: context.entity.repoId,
           run,
           hook: r.hook,
-          effects,
-          url: `/repos/${String(context.entity.repoId)}${about.path}`,
-          credit: about.credit,
-          mod: mod ?? modOf(nameOf(e.w), {}, sender, landed),
-          // Whoever began a build is the one who wants to hear how it went.
-          quiet: about.build !== null && e.w.event !== "status" ? null : sender,
-          landing,
-          by: m.act,
-        },
-        about.build,
-        now,
-      );
+          of: {
+            kind: "event",
+            seq: m.seq,
+            event: m.event,
+            action: m.action,
+            act: m.act,
+            foreign: m.foreign,
+          },
+        });
+      else if (after !== null)
+        carryOut(
+          context,
+          run,
+          {
+            name: r.hook,
+            start: reg.hooks.find((h) => h.name === r.hook)?.start,
+          },
+          r.effects,
+          after,
+          now,
+        );
     }
+    PushHooksRuns.queueRuns(sql, queued, now);
     QueueSql.finish(sql);
   });
 }
@@ -550,13 +738,18 @@ const eventPolicies: Queue.Policies<EventMessage> = {
   },
 };
 
-export type { EventMessage };
+export type { EventMessage, LeafInput };
 export {
   againAt,
   eventPolicies as policies,
   messageOf,
   nothing,
+  prepareEvent,
   react,
+  readAnswer,
+  requestOf,
+  sandboxInput,
+  waiting,
   receiveEvent,
   TRIES,
 };

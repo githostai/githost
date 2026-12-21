@@ -95,7 +95,7 @@ async function writer(access: Repo.ContextAccess): Promise<void> {
 
 /** The settle that releases an import's reservation: once, by the import's id. */
 const releaseHold = (context: Repo.Context, id: string, hold: string): void => {
-  PacksActor.enqueueSettleOf(context.sql, "import:" + id, hold, 0);
+  PacksActor.enqueueSettleOf(context.sql, hold);
 };
 
 async function start(

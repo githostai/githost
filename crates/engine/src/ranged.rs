@@ -65,7 +65,9 @@ const INDEX_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 3
 /// One listed pack.
 pub(crate) struct Pack {
     key: Arc<str>,
-    pub(crate) idx: gix_pack::index::File,
+    /// Its index, opened once: what else asks of it (readable.rs `Judge`) shares this one, never
+    /// opening the path again, where a retire may have moved it since.
+    pub(crate) idx: Arc<gix_pack::index::File>,
     /// Its file in the cache; None: read from R2.
     file: Option<PathBuf>,
     /// The pack's length, once a read has told it.
@@ -78,7 +80,7 @@ pub(crate) struct Pack {
 
 impl Pack {
     pub(crate) fn new(key: &str, idx: gix_pack::index::File, file: Option<PathBuf>) -> Self {
-        Pack { key: key.into(), idx, file, len: OnceLock::new(), last: Mutex::new((u64::MAX, 0)), offsets: OnceLock::new() }
+        Pack { key: key.into(), idx: Arc::new(idx), file, len: OnceLock::new(), last: Mutex::new((u64::MAX, 0)), offsets: OnceLock::new() }
     }
 
     /// The key it's listed under.
@@ -1420,6 +1422,8 @@ mod tests {
         let mut reach: Vec<String> = String::from_utf8(git(&src, &["rev-list", "--objects", "--no-object-names", &tip], b"")).unwrap().lines().map(str::to_owned).collect();
         reach.sort();
         let reach: Vec<u8> = reach.iter().flat_map(|id| gix::ObjectId::from_hex(id.as_bytes()).unwrap().as_bytes().to_vec()).collect();
+        // What its scan computed of it: a set is read only with its hash.
+        let sha256 = crate::checked::hex(&<sha2::Sha256 as sha2::Digest>::digest(&reach));
         let gone = root.join("gone.pack");
         std::fs::write(&gone, packed(&[&again])).unwrap();
         git(&src, &["index-pack", gone.to_str().unwrap()], b"");
@@ -1448,8 +1452,12 @@ mod tests {
             both
         };
         // The tree is in the set, so its kept copy will do; the commit let go of isn't.
-        let (said, held) = merge("r/m.pack", r#", "readable": {"reach": "r/set.reach", "fresh": []}"#);
+        let (said, held) = merge("r/m.pack", &format!(r#", "readable": {{"reach": "r/set.reach", "reachSha256": "{sha256}", "fresh": []}}"#));
         assert_eq!((said["duplicates"].as_u64(), held), (Some(1), both));
+        // A set that isn't what its scan stored vouches for nothing: the tree's copy stays too.
+        let other = format!(r#", "readable": {{"reach": "r/changed.reach", "reachSha256": "{}", "fresh": []}}"#, "0".repeat(64));
+        lock(&stored).insert("r/changed.reach".to_owned(), vec![0; 20]);
+        assert_eq!(merge("r/c.pack", &other).0["duplicates"].as_u64(), Some(2));
         // Beside a kept pack that vouches for its copy, or with nothing said of what a read is given
         // (a merge of what only the set vouches for), it's a duplicate as any other; and the set, which
         // no object needs then, isn't asked for again.

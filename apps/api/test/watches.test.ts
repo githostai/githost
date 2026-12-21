@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { API_ROUTES } from "../src/routes.ts";
 import { fakeWorld } from "./fakes.ts";
-import { call } from "./http.ts";
+import { askedOfRepo, call } from "./http.ts";
 
 const BASE = "/api/v3/repos/acceptance/pin/watches";
 
@@ -73,7 +73,7 @@ describe("GET /repos/:owner/:repo/overlaps", () => {
       auth: "Bearer " + w.accounts.person.token,
     });
     expect(r.status).toBe(422);
-    expect(w.sent.filter((s) => s.to === "repo")).toEqual([]);
+    expect(askedOfRepo(w)).toEqual([]);
   });
 
   it("shapes the Repo's rows as docs/api/overlaps.md gives them, and says when there were more", async () => {

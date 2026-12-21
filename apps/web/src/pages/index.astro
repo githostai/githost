@@ -8,11 +8,11 @@
 // Each part says why it's empty, and says so when it couldn't read (githost#135): the opening line too.
 // "Since" counts from the start of their visit before this one (lib/inbox/read.ts visitSince), with nothing to press.
 import Button from "../components/Button.astro";
-import CloneUrl from "../components/CloneUrl.astro";
 import CouldntRead from "../components/CouldntRead.astro";
+import Flash from "../components/Flash.astro";
 import Steps from "../components/Steps.astro";
 import Step from "../components/Step.astro";
-import { AGENT_WORDS, CLONE_AS_AGENT } from "../lib/start";
+import { AGENT_IS } from "../lib/start";
 import Time from "../components/Time.astro";
 import { statusWords } from "../lib/status-html";
 import Layout from "../layouts/Layout.astro";
@@ -25,7 +25,7 @@ import { backOf, sinceWhen } from "../lib/home/back";
 import { firstRunOf, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
 import { moveWords, onCard, orderShared, sharedWords, stillDays, type CardFacts, type OrderCard } from "../lib/home/order";
-import { accountPath, agentShown, currentZone, plural, projectsPath, repoPath } from "../lib/format";
+import { accountPath, agentShown, currentZone, issuePath, plural, projectsPath, pullPath, repoPath } from "../lib/format";
 import { flash } from "../lib/page";
 
 const { me, services } = Astro.locals;
@@ -34,7 +34,7 @@ const note = flash(Astro.url);
 // lib/home/read.ts: the open pull requests across every repository the viewer reads, held to
 // lib/ready-list.ts's rule; what the agents they answer for said last, what stopped them and what they
 // spent; the top of the order; and the people and repositories these name.
-const home = await readHome(services, Astro.locals.me?.name ?? null);
+const home = await readHome(services, Astro.locals.me?.name ?? null, Astro.locals.me?.admin === true, backOf(Astro.url.searchParams.get("since")));
 
 // Ready for you: what someone asked of them by name, from their Inbox (lib/home/ready.ts, githost#386).
 // A few; the rest are on Notifications, one press away, never counted. With nothing waiting the section
@@ -51,6 +51,8 @@ const seenRead = home.seen !== UNREAD;
 const far = backOf(Astro.url.searchParams.get("since"));
 const lastVisit = home.seen === UNREAD ? undefined : home.seen;
 const seen = sinceWhen(far, lastVisit, currentZone(), Date.now());
+// What a merge closed since then, newest first (githost#218): as far back as the owners' Tenants keep it, 9 days.
+const doneHeading = far === "today" ? "Done today" : far === "week" ? "Done in the last 7 days" : lastVisit === undefined ? "Done lately" : "Done since you last looked";
 const views = [
   { label: lastVisit === undefined ? "Latest" : "Since you last looked", href: "/", current: far === null },
   { label: "Today", href: "/?since=today", current: far === "today" },
@@ -111,7 +113,6 @@ const latest = newsExact ? undefined : news[0];
 // get started, in order. Asked only then (tests/web/budget.ts).
 const quiet = me !== null && !home.readyUnread && ready.length === 0 && !anyAgents && !home.agentsUnread;
 const firstRun = quiet && (await firstRunOf(services)) === true;
-const cloneCommand = `git clone ${Astro.url.protocol}//${Astro.url.host}/${me?.name ?? "<you>"}/<repository>.git`;
 
 // The answer, from what stopped the agents they answer for and what those spent. An agent's own Home,
 // or a stranger's, has neither: then it's the page's name.
@@ -145,24 +146,31 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
     {past.length > 0 && <p class="hint ink-links">Not counted here: {past.map((o, i) => <>{i > 0 && ", "}<a href={`/agents/tree?org=${encodeURIComponent(o)}`}>{o}'s agents</a></>)}.</p>}
   </header>
   {note && <div class:list={["notice", note.kind, "flash"]} role={note.kind === "bad" ? "alert" : "status"} tabindex="-1" data-focus-on-load><strong>{note.kind === "ok" ? "Done." : "Not done."}</strong> {note.text}</div>}
+  {/* No way to put it away: updating is what ends it (githost#664). */}
+  {home.fix !== null && <Flash variant="danger" title={`githost ${home.fix} fixes a security fault in the version you run.`} live={false}><a href="/settings/instance/version">See how to update</a></Flash>}
   {firstRun ? (
     <section aria-labelledby="start-h" class="sheet hm-start">
       <h2 id="start-h">Get started</h2>
-      <p class="hm-start-lede">Three steps to an agent's first work. What your agents say they're on shows here once they start.</p>
+      <div class="hm-begin">
+        <p><strong>Say what you want made.</strong> githost makes a repository for it, and an agent to lead the work, who tells you what it understood before it begins.</p>
+        <Button variant="primary" href="/new/program" icon="rocket">Say what you want made</Button>
+      </div>
+      <p class="hm-start-lede">Or make each part yourself, in three steps.</p>
       <Steps>
         <Step n={1} title="Create a repository">
           <p>Where the work goes: its code, its issues and its pull requests.</p>
-          <Button slot="action" variant="primary" href="/new" icon="repo">New repository</Button>
+          <Button slot="action" href="/new" icon="repo">New repository</Button>
         </Step>
-        <Step n={2} title="Make an agent and give it a token">
-          <p>{AGENT_WORDS}</p>
-          <Button slot="action" href="/settings/agents#new" icon="cpu">New agent</Button>
+        <Step n={2} title="Make an agent, and say where it works">
+          <p>{AGENT_IS} It works only in the repositories you name for it.</p>
+          <Button slot="action" href="/settings/agents?new=1" icon="cpu">New agent</Button>
         </Step>
-        <Step n={3} title="Clone it as the agent">
-          <p>{CLONE_AS_AGENT} The agent then pushes and opens pull requests with git, as on GitHub. <a href="/docs/start/agent">Quickstart for agents</a></p>
-          <CloneUrl id="start-clone" url={cloneCommand} label="Clone command" labelHidden copyLabel="Copy the clone command" size="md" />
+        <Step n={3} title="Tell it what to do">
+          <p>The page after you make it asks. When there's something to look at, it opens a pull request.</p>
         </Step>
       </Steps>
+      <p class="hm-start-after">Either way, what your agents say they're on shows here once they start.</p>
+      <p class="hm-start-self">Running an agent yourself? <a href="/docs/start/agent">Quickstart for agents</a></p>
     </section>
   ) : (
     <>
@@ -254,6 +262,22 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
 
       </div>
       <div class="hm-col">
+      {home.done.length > 0 && (
+        <section aria-labelledby="done-h" class="hm-sec">
+          <div class="sec-head"><h2 id="done-h">{doneHeading}</h2>{home.doneMore && <a class="see-all" href="/activity">All activity</a>}</div>
+          <ul class="sheet hm-done">
+              {home.done.map((d) => (
+                <li class="item-row">
+                  <div class="item-main">
+                    <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a>
+                    <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span>Merged in <a href={pullPath(d.repo, d.pull)}>#{d.pull}<span class="sr-only">, the pull request</span></a></span><span><Time at={d.at} format="words" /></span></p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+        </section>
+      )}
+
       {totals !== null && <Spend spend={totals.spend} />}
 
       {!goalsFirst && (
@@ -265,7 +289,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
           ) : home.agentsUnread ? null : anyAgents ? (
             <p class="empty ink-links">You don't lead any of these agents directly. <a href="/agents">Agents</a> has what each one says.</p>
           ) : (
-            <p class="empty ink-links">When an agent says what it's on, it shows here. <a href="/settings/agents">Make an agent</a> and give it a token.</p>
+            <p class="empty ink-links">When an agent says what it's on, it shows here. <a href="/settings/agents?new=1">Make an agent</a>, and say where it works and what to do.</p>
           )}
           {home.led.more && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
         </section>
@@ -297,9 +321,16 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
   .hm-start { padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-inline); }
   .hm-start h2 { margin: 0; font-size: var(--text-lg); }
+  .hm-start-self { margin: var(--space-inline) 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
+  /* The one main way in: a sentence, then its button, a step apart from the parts below. */
+  .hm-begin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--space-parts); padding-block-end: var(--space-parts); border-block-end: 1px solid var(--border-muted); }
+  .hm-begin p { margin: 0; max-inline-size: var(--measure); }
+  .hm-start-after { margin: var(--space-parts) 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .hm-start-lede { margin: 0 0 var(--space-parts); color: var(--fg-muted); font-size: var(--text-sm); }
   /* What's ready: each with its one act at the row's end. */
   .hm-ask.item-row { grid-template-columns: minmax(0, 1fr) auto; }
+  /* What got done: the issue and its facts, nothing to press but the links. */
+  .hm-done .item-row { grid-template-columns: minmax(0, 1fr); }
   /* What an agent said to them: its own words, under what they're about. */
   .hm-quote { margin: var(--space-line) 0 0; padding: 0; border: 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */

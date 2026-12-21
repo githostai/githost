@@ -5,6 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0016 from "../../../migrations/views/0016-tables.sql";
 import migration0017 from "../../../migrations/views/0017-acted-elsewhere.sql";
+import migration0018 from "../../../migrations/views/0018-source-deleted.sql";
 import { POSTED_SQL } from "../../events/excerpt.ts";
 import type * as Feed from "../feed/feed.ts";
 import type * as Reach from "../reach/reach.ts";
@@ -18,6 +19,7 @@ const viewsMigrations: readonly Migration[] = [
     name: "acted-elsewhere",
     sql: migration0017,
   },
+  { aspect: "views", version: 18, name: "source-deleted", sql: migration0018 },
 ];
 
 // ---- a home's sources ----
@@ -27,10 +29,14 @@ type SourceRow = {
   readonly role: Reach.MemberRole | null;
   readonly sig: string | null;
   readonly epoch: number;
+  /** 1 while its organization is deleted. */
+  readonly deleted: number;
 };
 
-/** An account's sources, by id: at most `limit`. */
-/** How many sources an account has (its primary key's range). */
+/**
+ * How many sources an account has (its primary key's range). A deleted organization's count: it can
+ * be restored, and whoever was in it is in it again.
+ */
 function countSources(sql: SqlStorage, accountId: number): number {
   return sql
     .exec<{ readonly n: number }>(
@@ -51,17 +57,16 @@ function selectMemberSources(sql: SqlStorage, accountId: number): number[] {
     .map((r) => r.sourceId);
 }
 
+/** An account's sources, by id: one pass of its primary key's range. */
 function selectSources(
   sql: SqlStorage,
   accountId: number,
-  limit: number,
-): SourceRow[] {
+): readonly SourceRow[] {
   return sql
     .exec<SourceRow>(
-      "SELECT source_id AS sourceId, role, sig, epoch FROM sources WHERE account_id = ? " +
-        "ORDER BY source_id LIMIT ?",
+      "SELECT source_id AS sourceId, role, sig, epoch, deleted FROM sources WHERE account_id = ? " +
+        "ORDER BY source_id",
       accountId,
-      limit,
     )
     .toArray();
 }
@@ -72,15 +77,17 @@ function putSource(
   accountId: number,
   sourceId: number,
   role: Reach.MemberRole | null,
+  deleted: boolean,
 ): void {
   sql
     .exec(
-      "INSERT INTO sources (account_id, source_id, role, sig, epoch) VALUES (?, ?, ?, NULL, 0) " +
+      "INSERT INTO sources (account_id, source_id, role, sig, epoch, deleted) VALUES (?, ?, ?, NULL, 0, ?) " +
         "ON CONFLICT (account_id, source_id) DO UPDATE SET role = excluded.role, sig = NULL, " +
-        "epoch = 0 RETURNING source_id",
+        "epoch = 0, deleted = excluded.deleted",
       accountId,
       sourceId,
       role,
+      deleted ? 1 : 0,
     )
     .toArray();
 }
@@ -92,7 +99,7 @@ function removeSource(
 ): void {
   sql
     .exec(
-      "DELETE FROM sources WHERE account_id = ? AND source_id = ? RETURNING source_id",
+      "DELETE FROM sources WHERE account_id = ? AND source_id = ?",
       accountId,
       sourceId,
     )
@@ -135,7 +142,7 @@ function setApplied(sql: SqlStorage, from: number, applied: number): void {
   sql
     .exec(
       "INSERT INTO views_in (from_tenant, applied) VALUES (?, ?) " +
-        "ON CONFLICT (from_tenant) DO UPDATE SET applied = excluded.applied RETURNING applied",
+        "ON CONFLICT (from_tenant) DO UPDATE SET applied = excluded.applied",
       from,
       applied,
     )
@@ -155,7 +162,7 @@ function append(sql: SqlStorage, home: number, item: Views.Item): number {
     .one().lastSeq;
   sql
     .exec(
-      "INSERT INTO views_out (home, seq, item) VALUES (?, ?, ?) RETURNING seq",
+      "INSERT INTO views_out (home, seq, item) VALUES (?, ?, ?)",
       home,
       seq,
       JSON.stringify(item),
@@ -182,11 +189,7 @@ function selectPending(
 /** Ack through `seq`: its items go. Whether any is left to send. */
 function ackThrough(sql: SqlStorage, home: number, seq: number): boolean {
   sql
-    .exec(
-      "DELETE FROM views_out WHERE home = ? AND seq <= ? RETURNING seq",
-      home,
-      seq,
-    )
+    .exec("DELETE FROM views_out WHERE home = ? AND seq <= ?", home, seq)
     .toArray();
   return selectPending(sql, home, 1).length > 0;
 }
@@ -210,12 +213,8 @@ function retryWaits(sql: SqlStorage, home: number, attempt: number): boolean {
 
 /** A home that's gone: its outbox and cursor go. */
 function dropHome(sql: SqlStorage, home: number): void {
-  sql
-    .exec("DELETE FROM views_out WHERE home = ? RETURNING seq", home)
-    .toArray();
-  sql
-    .exec("DELETE FROM views_cursor WHERE home = ? RETURNING home", home)
-    .toArray();
+  sql.exec("DELETE FROM views_out WHERE home = ?", home).toArray();
+  sql.exec("DELETE FROM views_cursor WHERE home = ?", home).toArray();
 }
 
 // ---- a home's received invitations ----
@@ -250,7 +249,7 @@ function putReceived(
   sql
     .exec(
       "DELETE FROM received_invitations WHERE account_id = ? AND tenant_id = ? AND kind = ? " +
-        "AND COALESCE(repo_id, 0) = ? RETURNING invite_id",
+        "AND COALESCE(repo_id, 0) = ?",
       accountId,
       tenantId,
       i.kind,
@@ -261,7 +260,7 @@ function putReceived(
     .exec(
       "INSERT INTO received_invitations (account_id, tenant_id, invite_id, kind, repo_id, role, " +
         "invited_by, created_at, expires_at, refs, paths) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT (account_id, tenant_id, invite_id) DO NOTHING RETURNING invite_id",
+        "ON CONFLICT (account_id, tenant_id, invite_id) DO NOTHING",
       accountId,
       tenantId,
       i.inviteId,
@@ -356,7 +355,7 @@ function putGrant(
     .exec(
       "INSERT INTO received_grants (account_id, repo_id, tenant_id, role, public) VALUES (?, ?, ?, ?, ?) " +
         "ON CONFLICT (account_id, repo_id) DO UPDATE SET tenant_id = excluded.tenant_id, " +
-        "role = excluded.role, public = excluded.public RETURNING repo_id",
+        "role = excluded.role, public = excluded.public",
       accountId,
       repoId,
       tenantId,
@@ -392,7 +391,7 @@ function removeGrantsFrom(
 ): void {
   sql
     .exec(
-      "DELETE FROM received_grants WHERE account_id = ? AND tenant_id = ? RETURNING repo_id",
+      "DELETE FROM received_grants WHERE account_id = ? AND tenant_id = ?",
       accountId,
       tenantId,
     )
@@ -451,7 +450,7 @@ function putActed(
     .exec(
       "INSERT INTO actor_feed (account_id, tenant_id, seq, at, repo_id, kind, payload, " +
         "subject_kind, subject_id, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT DO NOTHING RETURNING seq",
+        "ON CONFLICT DO NOTHING",
       accountId,
       tenantId,
       e.seq,
@@ -459,8 +458,8 @@ function putActed(
       e.repoId,
       e.kind,
       JSON.stringify(e.payload),
-      e.subject?.kind ?? null,
-      e.subject?.id ?? null,
+      e.subject.kind,
+      e.subject.id,
       e.title,
     )
     .toArray();
@@ -716,17 +715,37 @@ function selectActedIn(
   );
 }
 
-/** The repositories `accountId` acted in, the one it acted in last first. Its rows in the index, once. */
+/**
+ * `worked (id)`: at most ?2 of the repositories account ?1 acted in, newest made first, stepping from one
+ * to the next in the index: a seek each, however much it did in each. It ends in a null.
+ */
+const WORKED =
+  "WITH RECURSIVE worked (id) AS (SELECT MAX(repo_id) FROM actor_feed WHERE account_id = ?1 UNION ALL " +
+  "SELECT (SELECT MAX(repo_id) FROM actor_feed WHERE account_id = ?1 AND repo_id < worked.id) " +
+  "FROM worked WHERE worked.id IS NOT NULL LIMIT ?2) ";
+
+/** When account ?1 last acted in `w.id`: one seek. */
+const WORKED_AT =
+  "(SELECT MAX(at) FROM actor_feed WHERE account_id = ?1 AND repo_id = w.id)";
+
+/**
+ * The repositories `accountId` acted in, the one it acted in last first: two seeks each (WORKED), and
+ * past `most` it leaves out the oldest repositories.
+ */
 function selectWorkedIn(
   sql: SqlStorage,
   accountId: number,
+  most: number,
   limit: number,
 ): number[] {
   return sql
     .exec<{ readonly repoId: number }>(
-      "SELECT repo_id AS repoId FROM actor_feed WHERE account_id = ? " +
-        "GROUP BY repo_id ORDER BY MAX(at) DESC LIMIT ?",
+      WORKED +
+        "SELECT w.id AS repoId FROM worked w WHERE w.id IS NOT NULL ORDER BY " +
+        WORKED_AT +
+        " DESC LIMIT ?3",
       accountId,
+      most,
       limit,
     )
     .toArray()
@@ -748,16 +767,16 @@ function selectPublicWorkedIn(
 ): number[] {
   return sql
     .exec<{ readonly repoId: number }>(
-      "WITH RECURSIVE worked (id) AS (SELECT MAX(repo_id) FROM actor_feed WHERE account_id = ?1 UNION ALL " +
-        "SELECT (SELECT MAX(repo_id) FROM actor_feed WHERE account_id = ?1 AND repo_id < worked.id) " +
-        "FROM worked WHERE worked.id IS NOT NULL LIMIT ?3) " +
+      WORKED +
         "SELECT w.id AS repoId FROM worked w WHERE w.id IS NOT NULL AND (" +
         "EXISTS (SELECT 1 FROM repos r WHERE r.repo_id = w.id AND r.visibility = 'public') OR " +
-        "EXISTS (SELECT 1 FROM received_grants g WHERE g.account_id IN (?1, ?2) AND g.repo_id = w.id AND g.public = 1)) " +
-        "ORDER BY (SELECT MAX(at) FROM actor_feed WHERE account_id = ?1 AND repo_id = w.id) DESC LIMIT ?4",
+        "EXISTS (SELECT 1 FROM received_grants g WHERE g.account_id IN (?1, ?3) AND g.repo_id = w.id AND g.public = 1)) " +
+        "ORDER BY " +
+        WORKED_AT +
+        " DESC LIMIT ?4",
       accountId,
-      grantee,
       most,
+      grantee,
       limit,
     )
     .toArray()
@@ -784,7 +803,6 @@ export {
   removeGrantsFrom,
   selectGrants,
   patterns,
-  countSources,
   viewsMigrations as migrations,
   ackThrough,
   append,
@@ -797,6 +815,7 @@ export {
   selectApplied,
   selectPending,
   selectReceived,
+  countSources,
   selectMemberSources,
   selectSources,
   setApplied,

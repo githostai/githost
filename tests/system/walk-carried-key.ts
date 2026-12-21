@@ -32,7 +32,7 @@ import { keysIn, makeKeys, withSavedKeysOf } from "../../config/keys.ts";
 import { sealValue } from "../../apps/repo/src/ci/secret-seal.ts";
 import { backupAll, client } from "../../scripts/backup.ts";
 import { restoreLocally } from "../backup/restore-local.ts";
-import { instances } from "../backup/serve.ts";
+import { instances } from "../upgrade/serve.ts";
 import { standIn } from "../runner/container/stand-in.ts";
 
 const ROOT = "root";

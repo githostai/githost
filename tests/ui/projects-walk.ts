@@ -313,7 +313,11 @@ try {
   };
   const menu = async (p: Page, ...then: string[]) => {
     await p.locator("button[popovertarget=vt-menu]").click();
-    for (const t of then) await p.locator(`button[popovertarget=${t}]`).click();
+    // Each submenu's own Back button names it too, to hide it: the one to press opens it.
+    for (const t of then)
+      await p
+        .locator(`button[popovertarget=${t}]:not([popovertargetaction=hide])`)
+        .click();
   };
   const choose = async (p: Page, pop: string, name: string) => {
     await menu(p, pop);
@@ -484,8 +488,9 @@ try {
     await four("roadmap-dated", road);
 
     // An open issue whose target has passed says so in words, beside its number and in its bar's name (#478).
+    // Days are the reader's: this machine's zone is its browser's.
     const ago = (n: number) =>
-      new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+      new Date(Date.now() - n * 864e5).toLocaleDateString("en-CA");
     const behind = items.filter((i) => i.content_type === "Issue").at(-1)!;
     await api("PATCH", `${main.rest}/items/${String(behind.id)}`, {
       fields: [
@@ -522,6 +527,26 @@ try {
       rows,
     );
     await four("roadmap-late", road + "?at=" + ago(3));
+
+    // Today is the reader's day, not UTC's: at any hour, one of these two zones is on another date.
+    for (const zone of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+      await page
+        .context()
+        .addCookies([
+          { name: "tz", value: encodeURIComponent(zone), url: BASE },
+        ]);
+      const html = await (await page.request.get(BASE + road)).text();
+      const said = /aria-label="Today, ([^"]+)"/.exec(html)?.[1];
+      const there = new Date().toLocaleDateString("en-US", {
+        timeZone: zone,
+        month: "short",
+        day: "numeric",
+      });
+      check(`the roadmap's Today is the day it is in ${zone}`, said === there, {
+        said,
+        there,
+      });
+    }
   });
 
   await section("onedate", async () => {
@@ -2629,6 +2654,34 @@ try {
       .join(",");
     const t = `${big.path}/views/1?fields=${shown}`;
     await four("messy-table", t);
+    // A phone cuts the long title at two lines; a tap shows it whole.
+    {
+      const { ctx, page: p } = await context(session, {
+        width: 390,
+        dark: false,
+      });
+      await p.goto(BASE + t);
+      await p.waitForLoadState("load");
+      const title = p.locator(".pj-title-text");
+      const cut = await title.evaluate(
+        (e) => e.scrollHeight > e.clientHeight + 1,
+      );
+      check(
+        "on a phone the long title is cut, and is a button",
+        cut && (await title.getAttribute("role")) === "button",
+        await title.getAttribute("aria-expanded"),
+      );
+      await title.click();
+      const whole = await title.evaluate(
+        (e) => e.scrollHeight <= e.clientHeight + 1,
+      );
+      check(
+        "a tap shows it whole",
+        whole && (await title.getAttribute("aria-expanded")) === "true",
+      );
+      await picture(p, "messy-title-whole.phone-light");
+      await ctx.close();
+    }
     await page.goto(BASE + t);
     const first = await page.locator(".pj-row").count();
     const more = page.locator(".pj-more a").first();
@@ -3822,6 +3875,224 @@ try {
       await picture(p, "reader-dates.desk-light");
     }
     await four("reader-table", main.path + "/views/1", ines.session);
+  });
+
+  // A draft's text as it reads (#526): Markdown in its title and body, in a public Project of its own, on
+  // the table, board and roadmap and in its panel, for ines, who can only read it, and for rhea, who writes.
+  await section("drafts", async () => {
+    const md = await newProject("Pilot notes", []);
+    const board = await newView(md.path, "board");
+    const road = await newView(md.path, "roadmap");
+    await page.goto(BASE + road);
+    await page.getByRole("button", { name: "Add date fields" }).click();
+    await page.waitForURL(/done=/);
+    const me = await api<{ id: number }>("GET", "/user");
+    const made = await api<{ id: number }>(
+      "POST",
+      `/user/${String(me.id)}/projectsV2/${md.path.split("/").pop()}/drafts`,
+      {
+        title: "Print the `night` pilot guide",
+        body: "Before the **winter** timetable:\n\n- tide tables\n- the `VHF 12` channel\n\nAs in [the old guide](https://example.com/guide).",
+      },
+    );
+    const day = (n: number) =>
+      new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    await api("PATCH", `${md.rest}/items/${String(made.id)}`, {
+      fields: [
+        { id: (await fieldOf(md, "Start date")).id, value: day(-2) },
+        { id: (await fieldOf(md, "Target date")).id, value: day(5) },
+      ],
+    });
+    await page.goto(BASE + md.path + "/settings");
+    await page.locator("button[name=action][value=visibility]").first().click();
+    await page.waitForTimeout(1500);
+    const confirm = page.locator(
+      "dialog[open] button[name=action][value=visibility], [popover]:popover-open button[name=action][value=visibility]",
+    );
+    if ((await confirm.count()) > 0) {
+      await confirm.first().click();
+      await page.waitForTimeout(1500);
+    }
+    const panel = `${md.path}/views/1?pane=issue&itemId=${String(made.id)}`;
+    // Its assignees (#616), picked in the panel as an issue's are: whom the Project offers, ticked.
+    // A person's Project offers its owner and whoever has a role on it, so ines is given Read first.
+    await page.goto(BASE + md.path + "/settings/access");
+    await page.locator("#pja-login").fill("ines");
+    await page.locator("#pja-role").selectOption("read");
+    await page
+      .locator("section[aria-labelledby=pja-add-h]")
+      .getByRole("button", { name: "Give this role" })
+      .click();
+    await page.waitForURL(/done=/);
+    const assign = async (ticked: readonly string[]) => {
+      await page.goto(BASE + panel);
+      await page.locator(".pj-pane-who > summary").click();
+      const boxes = page.locator(".pj-pane-who input[name=assignee]");
+      const offered = await boxes.evaluateAll((es) =>
+        es.map((e) => (e as HTMLInputElement).value),
+      );
+      for (const login of offered) {
+        const box = page.locator(
+          `.pj-pane-who input[name=assignee][value="${login}"]`,
+        );
+        if ((await box.isChecked()) !== ticked.includes(login))
+          await box.click();
+      }
+      await Promise.all([
+        page.waitForResponse((r) => r.request().method() === "POST"),
+        page.getByRole("button", { name: "Apply assignees" }).click(),
+      ]);
+      await page.waitForLoadState("load");
+      await page.locator("#pj-pane").waitFor();
+      return {
+        offered,
+        said: (await page.locator("#pj-pane").innerText()).replace(/\s+/g, " "),
+      };
+    };
+    const first = await assign(["rhea"]);
+    check(
+      "the panel offers the Project's owner and whoever has a role on it, and nobody else",
+      first.offered.join(",") === "ines,rhea" &&
+        /Assigned rhea\./.test(first.said) &&
+        /Assigned to rhea/.test(first.said),
+      first,
+    );
+    const assigned = await assign(["rhea", "ines"]);
+    check(
+      "a writer assigns the draft in its panel",
+      /Assigned to (rhea ines|ines rhea)/.test(assigned.said),
+      assigned.said.slice(0, 300),
+    );
+    await api(
+      "POST",
+      `/user/${String(me.id)}/projectsV2/${md.path.split("/").pop()}/drafts`,
+      { title: "Order the winter buoys" },
+    );
+    // The same filter a view takes, over REST's q and GraphQL's items(query:).
+    const rest = async (q: string) =>
+      (
+        await api<{ content: { title?: string } | null }[]>(
+          "GET",
+          `${md.rest}/items?q=${encodeURIComponent(q)}`,
+        )
+      ).map((i) => i.content?.title ?? "");
+    const restSaw = {
+      ines: await rest("assignee:ines"),
+      none: await rest("no:assignee"),
+      text: await rest("winter"),
+    };
+    check(
+      "REST's q filters the items as a view's filter does",
+      same(restSaw.ines, ["Print the `night` pilot guide"]) &&
+        same(restSaw.none, ["Order the winter buoys"]) &&
+        same(restSaw.text, ["Order the winter buoys"]),
+      restSaw,
+    );
+    const gql = await call<{
+      data?: {
+        user: {
+          projectV2: {
+            items: {
+              totalCount: number;
+              nodes: {
+                content: {
+                  title: string;
+                  assignees: { nodes: { login: string }[] };
+                };
+              }[];
+            };
+          };
+        };
+      };
+      errors?: unknown;
+    }>(token, "POST", "/api/graphql", {
+      query: `query($n: Int!) { user(login: "rhea") { projectV2(number: $n) { items(first: 10, query: "assignee:@me has:assignee") { totalCount nodes { content { ... on DraftIssue { title assignees(first: 10) { nodes { login } } } } } } } } }`,
+      variables: { n: Number(md.path.split("/").pop()) },
+    });
+    const got = gql.data?.user.projectV2.items;
+    check(
+      "GraphQL's items(query:) filters them too, and a draft names its assignees",
+      got?.totalCount === 1 &&
+        same(
+          (
+            got.nodes[0]?.content.assignees.nodes.map((n) => n.login) ?? []
+          ).toSorted(),
+          ["ines", "rhea"],
+        ),
+      gql,
+    );
+    const places = [
+      ["table", md.path + "/views/1"],
+      ["board", board],
+      ["roadmap", road],
+      ["panel", panel],
+    ] as const;
+    const reader = await context(ines.session);
+    for (const [who, p] of [
+      ["a reader", reader.page],
+      ["a writer", page],
+    ] as const)
+      for (const [where, path] of places) {
+        const r = await p.goto(BASE + path);
+        const codes = await p.locator("main code").allInnerTexts();
+        const text = await p.locator("main").innerText();
+        check(
+          `${who} reads the draft's title on the ${where} with its code as code`,
+          r?.status() === 200 &&
+            codes.includes("night") &&
+            !text.includes("`night`"),
+          [r?.status(), codes, text.slice(0, 300)],
+        );
+      }
+    await reader.page.goto(BASE + panel);
+    const body = reader.page.locator("#pj-pane");
+    const read = {
+      bold: await body.locator("strong", { hasText: "winter" }).count(),
+      items: await body.locator("li").count(),
+      code: await body.locator("code", { hasText: "VHF 12" }).count(),
+      link: await body
+        .locator("a[href='https://example.com/guide']", {
+          hasText: "the old guide",
+        })
+        .count(),
+      typed: /\*\*|^- /m.test(await body.innerText()),
+      editable: await body.locator("textarea, input[name=title]").count(),
+    };
+    check(
+      "a reader reads the draft's body formatted, with nothing to edit",
+      read.bold === 1 &&
+        read.items === 2 &&
+        read.code === 1 &&
+        read.link === 1 &&
+        !read.typed &&
+        read.editable === 0,
+      read,
+    );
+    await page.goto(BASE + panel);
+    const mine = page.locator("#pj-pane");
+    const closed =
+      (await mine.locator("strong", { hasText: "winter" }).count()) === 1 &&
+      !(await page.locator("#pj-pane-body").isVisible());
+    await mine.locator(".pj-pane-edit:not(.pj-pane-who) > summary").click();
+    check(
+      "a writer reads the body formatted too, and edits it as typed behind Edit",
+      closed &&
+        (await page.locator("#pj-pane-body").isVisible()) &&
+        (await page.locator("#pj-pane-body").inputValue()).includes(
+          "**winter**",
+        ),
+      closed,
+    );
+    await reader.ctx.close();
+    for (const [where, path] of places)
+      await four(`draft-reader-${where}`, path, ines.session);
+    await four("draft-writer-panel", panel);
+    await four("draft-writer-edit", panel, session, async (p) => {
+      await p.locator(".pj-pane-edit:not(.pj-pane-who) > summary").click();
+    });
+    await four("draft-writer-assignees", panel, session, async (p) => {
+      await p.locator(".pj-pane-who > summary").click();
+    });
   });
 
   // Last, since a run of refused sign-ins slows every request after it (429).

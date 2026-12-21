@@ -7,12 +7,12 @@
 // it acts for, what it did in a sentence, then what someone wrote (as words, at reading color) and
 // the commit and session behind it. Bookkeeping (a pull request's own ref, a branch moved by a
 // merge) folds into the act it belongs to (lib/feedrows.ts).
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { critter } from "../lib/critters";
 import type { EventPage, GitEvent } from "../lib/api";
 import {
   accountPath,
-  agentShown,
+  agentNamed,
   commitPath,
   describeUpdate,
   isZero,
@@ -20,7 +20,6 @@ import {
   middleRef,
   moment,
   orgPath,
-  ownerObvious,
   pullPath,
   relative,
   repoPath,
@@ -50,7 +49,7 @@ interface Props {
   label?: string | undefined;
   /** What an empty feed says. */
   empty?: string | undefined;
-  /** Who's reading: whom their own agents act for goes unsaid (lib/format.ts ownerObvious). */
+  /** Who's reading: whom their own agents act for goes unsaid (lib/format.ts agentNamed). */
   viewer?: { readonly name: string; readonly kind: string } | null | undefined;
 }
 
@@ -68,6 +67,9 @@ const when = (at: number) => (
     {relative(at)}
   </time>
 );
+/** A phrase with its names in backticks (repo's bypassParts), each name set as code, as the pull request's page sets it. */
+const Quoted = ({ text }: { text: string }) =>
+  text.split("`").map((t, i) => (i % 2 === 1 ? <code key={i}>{t}</code> : t));
 const Oid = ({ repo, oid }: { repo: string; oid: string }) => (
   <a className="mono fe-oid" href={commitPath(repo, oid)} title={oid}>
     {short(oid)}
@@ -237,6 +239,12 @@ function Row({
   owner,
   viewer,
 }: RowProps) {
+  const named = agentNamed(
+    e.agent,
+    owner === "" ? undefined : owner,
+    undefined,
+    viewer,
+  );
   // Words that run into an element are written as strings ({"opened "}): a formatter that wraps
   // the line keeps them one text node, so the server's markup stays as it was.
   const inRepo = showRepo ? (
@@ -335,19 +343,27 @@ function Row({
           );
       } else if (e.action === "closed" && e.merged === true) {
         const base = e.pull_request?.base?.ref;
+        // Its commits reached the base by a push: nobody merged it here.
+        const pushed = e.merge_method === "push";
         what = (
           <>
-            merged {pr(e)}
+            {pushed ? "pushed the commits of" : "merged"} {pr(e)}
             {base !== undefined && base !== "" && (
               <>
-                {" into "}
+                {pushed ? " to " : " into "}
                 <Chip name={refWords(base).name} full={base} />
               </>
             )}
             {inRepo}
             {e.bypassed !== undefined && (
               <>
-                , <strong>bypassing its rule</strong>: {e.bypassed.join(", ")}
+                , <strong>bypassing the branch&apos;s rule</strong>:{" "}
+                {e.bypassed.map((part, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && ", "}
+                    <Quoted text={part} />
+                  </Fragment>
+                ))}
               </>
             )}
           </>
@@ -355,9 +371,11 @@ function Row({
         if (e.merge_commit_sha !== undefined && e.merge_commit_sha !== "")
           meta.push(
             <span key="m">
-              {e.merge_method === "fast-forward"
-                ? "fast-forward to"
-                : `${e.merge_method ?? "merge"} as`}{" "}
+              {pushed
+                ? "at"
+                : e.merge_method === "fast-forward"
+                  ? "fast-forward to"
+                  : `${e.merge_method ?? "merge"} as`}{" "}
               <Oid repo={e.repo} oid={e.merge_commit_sha} />
             </span>,
           );
@@ -457,25 +475,21 @@ function Row({
         <p className="fe-line">
           {showWho && (
             <>
-              {/* An agent by its bare name where "for <owner>" follows or goes without saying (program#392), its login in the title. */}
+              {/* Named the same on every row (format.ts agentNamed): the page's reader decides, never the row. */}
               <a
                 className="fe-name"
                 href={accountPath(e.agent, e.kind)}
-                title={
-                  agentShown(e.agent, owner) !== e.agent ? e.agent : undefined
-                }
+                title={named.shown !== e.agent ? e.agent : undefined}
               >
-                {agentShown(e.agent, owner)}
+                {named.shown}
               </a>
               {e.kind === "agent" && <span className="sr-only"> (agent)</span>}
-              {owner !== undefined &&
-                owner !== "" &&
-                !ownerObvious(owner, e.repo, viewer) && (
-                  <span className="fe-for">
-                    {" for "}
-                    <a href={orgPath(owner)}>{owner}</a>
-                  </span>
-                )}{" "}
+              {named.forWhom !== undefined && (
+                <span className="fe-for">
+                  {" for "}
+                  <a href={orgPath(named.forWhom)}>{named.forWhom}</a>
+                </span>
+              )}{" "}
             </>
           )}
           {what}

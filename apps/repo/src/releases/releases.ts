@@ -210,7 +210,45 @@ function assetKey(repoId: number, assetId: number): string {
   return "releases/" + String(repoId) + "/" + String(assetId);
 }
 
+/** What a release's notes are asked for: its tag, made or not, as a release's create names it. */
+interface NotesAsk {
+  readonly tag: string;
+  /** What a tag that isn't there yet would be made from; the default branch when absent. */
+  readonly target?: string | undefined;
+  /** The tag to count from; the release before this one when absent. */
+  readonly previousTag?: string | undefined;
+}
+
+/** What a release's notes cover: the commits `head` has and the previous release's tag lacks. */
+interface NotesSpan {
+  readonly head: Repo.Oid;
+  /** Null for the first release. */
+  readonly previous: { readonly tag: string; readonly oid: Repo.Oid } | null;
+}
+
+/** A pull request a release's notes name. */
+interface NotedPull {
+  readonly number: number;
+  readonly title: string;
+  readonly authorId: Repo.AccountId;
+}
+
+/** The pull requests that merged as one of the commits asked about, newest first; `more` past MAX_NOTED. */
+interface NotedPulls {
+  readonly items: readonly NotedPull[];
+  readonly more: boolean;
+}
+
+/** Pull requests one release's notes name, at most. */
+const MAX_NOTED = 200;
+/** Commits one ask for a release's pull requests names, at most. */
+const MAX_NOTED_COMMITS = 1000;
+
 export type {
+  NotesAsk,
+  NotesSpan,
+  NotedPull,
+  NotedPulls,
   ReleaseRef as Ref,
   ReleaseDef as Def,
   ReleaseVal as Val,
@@ -235,6 +273,8 @@ export type {
   ReleaseOfTag as OfTag,
 };
 export {
+  MAX_NOTED,
+  MAX_NOTED_COMMITS,
   MAKE_LATEST,
   MAX_ASSETS,
   MAX_TAGS_ASKED,

@@ -267,6 +267,7 @@ void describe("ContainerEgress", () => {
       ["POST", "/api/runner/report"],
       ["POST", "/api/runner/sessions/s-1/token"],
       ["PUT", "/api/runner/sessions/s-1/transcript"],
+      ["PUT", "/api/runner/sessions/s-1/changes"],
     ] as const) {
       const r = await call(method, path, {
         ...SENT,
@@ -791,7 +792,16 @@ void describe("ContainerEgress", () => {
     });
     assert.equal(last?.headers["x-githost-owner"], String(OWN.ownerId));
     assert.equal(last.headers["x-githost-codespace"], OWN.runnerId);
+    // Its terminal's credential is asked for by it alone: an agent's container has no such call.
+    assert.equal(
+      (await call("POST", "/api/runner/credential", {}, "Own")).status,
+      200,
+    );
     asked.length = 0;
+    assert.equal(
+      (await call("POST", "/api/runner/credential", {}, "Mine")).status,
+      404,
+    );
     for (const [method, path] of [
       ["POST", "/claude/v1/messages"],
       ["GET", "/disk/manifest"],
@@ -801,6 +811,7 @@ void describe("ContainerEgress", () => {
       ["POST", "/api/runner/ended"],
       ["DELETE", "/api/runner"],
       ["GET", "/api/v3/user"],
+      ["POST", "/saved-disk/other"],
     ] as const)
       assert.equal(
         (await call(method, path, {}, "Own")).status,
@@ -808,6 +819,34 @@ void describe("ContainerEgress", () => {
         method + " " + path,
       );
     assert.equal(asked.length + claude.length, 0);
+    // Its own disk's save, with no Container here to save: said so, and never as if it had been. An agent's
+    // container has no such call.
+    assert.equal((await call("GET", "/saved-disk", {}, "Own")).status, 405);
+    assert.equal((await call("POST", "/saved-disk", {}, "Own")).status, 503);
+    assert.equal((await call("POST", "/saved-disk", {}, "Mine")).status, 404);
+    // githost's own programs, as the machine image has them, and nothing else kept in that bucket.
+    const set = "/machine-tools/" + "d".repeat(64);
+    assert.equal((await call("GET", set, {}, "Own")).status, 404);
+    await (
+      await mf.getR2Bucket("folders", "githost-engine")
+    ).put(`machine-tools/${"d".repeat(64)}.tar.gz`, "set");
+    assert.equal((await call("GET", set, {}, "Own")).body, "set");
+    assert.equal((await call("PUT", set, { body: "x" }, "Own")).status, 405);
+    assert.equal((await call("GET", set, {}, "Mine")).status, 404);
+    // Its answer to a keep of its work, passed on as theirs. Its object holds no codespace here to put to sleep,
+    // and githost's answer stands. An agent's container has no such call.
+    const kept = await call("POST", "/api/runner/keep/job-1", SENT, "Own");
+    assert.deepEqual(kept, { status: 200, body: "answer" });
+    assert.equal(asked.at(-1)?.headers["x-githost-codespace"], OWN.runnerId);
+    assert.equal(
+      (await call("GET", "/api/runner/keep/job-1", {}, "Own")).status,
+      404,
+    );
+    assert.equal(
+      (await call("POST", "/api/runner/keep/job-1", SENT, "Mine")).status,
+      404,
+    );
+    asked.length = 0;
     // An agent's container names no codespace, whatever its call says.
     await call(
       "POST",

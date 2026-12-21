@@ -2,7 +2,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BY_KIND } from "../src/components/states.ts";
-import { codespaceStanding } from "../src/lib/codespace-words.ts";
+import {
+  codespaceStanding,
+  whyAsSentence,
+} from "../src/lib/codespace-words.ts";
 
 void test("one that agents may start on says so, asleep too, and asks for a sign-in only then", () => {
   const cases = [
@@ -66,4 +69,16 @@ void test("one whose person's access to its repository ended says that, whatever
       "access_ended",
     );
   assert.equal(BY_KIND.codespace["access_ended"]?.word, "Access ended");
+});
+
+void test("why a codespace couldn't start reads as a sentence, whoever said it", () => {
+  assert.equal(
+    whyAsSentence("this githost runs no containers"),
+    "This githost runs no containers.",
+  );
+  assert.equal(
+    whyAsSentence("No machine was free. Start it again to try once more."),
+    "No machine was free. Start it again to try once more.",
+  );
+  assert.equal(whyAsSentence("  out of disk!  "), "Out of disk!");
 });

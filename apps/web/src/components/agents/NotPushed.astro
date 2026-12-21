@@ -1,0 +1,42 @@
+---
+/**
+ * What an agent changed and hasn't pushed (githost#666): one sentence, files counted and as of when
+ * (lib/account/not-pushed.ts), and the files themselves where the reader may see their names, each
+ * with nothing hidden in it (FileName). Without `at`, it's now: as a live machine's page says it.
+ *
+ * @example <NotPushed facts={{ files: 2, unsure: false, at: null, where: { kind: "computer" } }} names={["app/tide.ts", "README.md"]} />
+ */
+import { notPushedWords, type NotPushedFacts } from "../../lib/account/not-pushed";
+import FileName from "../FileName.astro";
+import Time from "../Time.astro";
+
+interface Props {
+  facts: NotPushedFacts;
+  /** The files, from the agent's folder; none where the reader may not see them. */
+  names?: readonly string[] | undefined;
+}
+const { facts, names = [] } = Astro.props;
+const parts = notPushedWords(facts);
+const more = facts.files - names.length;
+---
+<div class="not-pushed">
+  <p class="not-pushed-line">{parts.map((p) => (typeof p === "string" ? p : "at" in p ? <Time at={p.at} /> : <code class="not-pushed-ref">{p.ref}</code>))}</p>
+  {names.length > 0 && (
+    <details class="not-pushed-files">
+      <summary>{names.length === 1 && more <= 0 ? "Which file" : "Which files"}</summary>
+      <ul role="list">
+        {names.map((n) => <li><FileName name={n} /></li>)}
+      </ul>
+      {more > 0 && <p class="not-pushed-more">{facts.unsure ? "Up to" : "And"}{" "}{more.toLocaleString("en-US")}{" "}more {more === 1 ? "file" : "files"}{facts.unsure ? " besides" : ""}.</p>}
+    </details>
+  )}
+</div>
+<style>
+  .not-pushed { font-size: var(--text-sm); color: var(--fg-muted); }
+  .not-pushed-line { margin: 0; overflow-wrap: anywhere; }
+  .not-pushed-ref { font-family: var(--font-mono); font-size: 0.9em; color: var(--fg-default); }
+  .not-pushed-files summary { cursor: pointer; color: var(--fg-default); inline-size: fit-content; }
+  .not-pushed-files ul { margin: var(--space-line) 0 0; padding: 0; list-style: none; }
+  .not-pushed-files li { overflow-wrap: anywhere; }
+  .not-pushed-more { margin: var(--space-line) 0 0; }
+</style>

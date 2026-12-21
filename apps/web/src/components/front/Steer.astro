@@ -62,6 +62,8 @@ const branch = (s: Scene) => {
 <style>
   /* The line runs on past the edge of the page. */
   .steer { margin: 0 calc(var(--b-pad) * -1) 0 0; } /* spacing: a public page's own composition, scaled to the window */
+  /* Its label stays inside the page's margin, in line with the others'. */
+  .steer::after { right: var(--b-pad); }
   .scene { position: relative; container-type: inline-size; --u: calc(100cqi / var(--w)); }
   .narrow { display: none; }
   .scene::before { content: ""; position: absolute; inset: 4% 0 0 -8%; background: radial-gradient(closest-side, color-mix(in oklab, var(--fg-agent) 12%, transparent), transparent); z-index: -1; }

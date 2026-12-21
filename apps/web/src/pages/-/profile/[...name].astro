@@ -54,7 +54,7 @@ const tabs = [
 {read.kind === "person" ? (
   <ProfileLayout login={read.person.login} name={read.person.name} kind="User" owner={null} bio={read.person.bio !== "" ? read.person.bio : null} tabs={tabs}>
     <Fragment slot="facts">
-      <dt>Since</dt><dd><Time at={read.person.createdAt} format="long" /></dd>
+      <dt>Joined</dt><dd><Time at={read.person.createdAt} format="long" /></dd>
     </Fragment>
     <AccountRepos login={read.person.login} publicOnly page={read.repos.page} cursor={{ newest: after !== null ? withParam(Astro.url, "after", null) : undefined, older: read.repos.next !== null ? withParam(Astro.url, "after", read.repos.next) : undefined }} />
   </ProfileLayout>

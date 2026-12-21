@@ -6,6 +6,7 @@
 // ReportAnswer, KeptWork) is snake_case, because githostd speaks it.
 // githost's own side (the row, enqueue, the session view, the moves) is keyed by account ids.
 
+import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
@@ -14,6 +15,7 @@ import type { AgentSize } from "@githost/lib/agent-size";
 import type { JobDevcontainer } from "@githost/lib/devcontainer";
 import type { MachineState } from "@githost/lib/machine-state";
 import type { DomainStub } from "@githost/lib/domain-fetch";
+import type { Cause } from "@githost/lib/causes";
 
 /** The address of a RunnerQueue: its runner's id. */
 interface RunnerQueueRef {
@@ -54,8 +56,11 @@ interface StandingBy {
   readonly choice: number;
 }
 
-/** Why a start waits in its codespace: its person hasn't had it stand by, or isn't signed in to Claude there. */
-type Wait = "not-standing-by" | "sign-in";
+/**
+ * Why a start waits in its codespace: Claude Code's sandbox can't start there, its person isn't signed in
+ * to Claude there, or hasn't had it stand by. In that order, the most pressing first.
+ */
+type Wait = "sandbox" | "sign-in" | "not-standing-by";
 
 /** Most sessions a runner runs at once. */
 const MAX_CAPACITY = 64;
@@ -104,6 +109,139 @@ interface RunnerQueueVal extends RunnerQueueDef {
   readonly runnerInstalledVersion: string | null;
   /** Claude Code's version on it; null: not said. */
   readonly claudeCodeVersion: string | null;
+  /** Its system and processor, as githostd last reported them (`platform`); null: not said. */
+  readonly os: WorkflowOs | null;
+  readonly arch: WorkflowArch | null;
+  /** Why githostd takes no workflow jobs, as it last said (`workflows.refused`); null: it takes them, or hasn't said. */
+  readonly workflowsRefused: string | null;
+  /** Whether Claude Code is signed in on it, as githostd last said; null: not said. */
+  readonly claudeSignedIn: boolean | null;
+  /** What its owner's Account was last told it says of itself (said-actor.ts); null: nothing yet. */
+  readonly saidTold: string | null;
+}
+
+/** A computer's system, as githostd reports it and a workflow's `runs-on` matches it. */
+const WORKFLOW_OS = ["linux", "macos"] as const;
+type WorkflowOs = (typeof WORKFLOW_OS)[number];
+/** A computer's processor. */
+const WORKFLOW_ARCH = ["x64", "arm64"] as const;
+type WorkflowArch = (typeof WORKFLOW_ARCH)[number];
+
+/** Most repositories one computer takes workflow jobs for (githost#463). */
+const MAX_WORKFLOW_REPOS = 50;
+
+/**
+ * What a githostd that never said whether it takes workflow jobs is taken to say: an older one, which
+ * can't. Its page and its queue's refusal say this, so "never said" has one form, a refusal.
+ */
+const WORKFLOWS_UNSAID =
+  "The githost-runner on this computer is too old to run workflow jobs: update it, and it will say whether it can";
+
+/** A report's `platform` (githost#463): the computer's system and processor. */
+interface ReportPlatform {
+  readonly os: WorkflowOs;
+  readonly arch: WorkflowArch;
+}
+
+/** A report's `workflows`: why githostd takes no workflow jobs (null: it takes them). */
+interface ReportWorkflows {
+  readonly refused: string | null;
+  /** The jobs it's running, as `<repoId>/<jobId>`: the answer names those to stop (`stop_workflows`). */
+  readonly running?: readonly string[] | undefined;
+}
+
+/** A repository a computer takes workflow jobs for, as its person offered it. */
+interface WorkflowRepo {
+  readonly repoId: number;
+  /** `owner/name` when it was offered: for the page, never for deciding. */
+  readonly fullName: string;
+  readonly offeredBy: number;
+  readonly offeredAt: number;
+}
+
+/** `PUT /workflows/repos/:repoId`: a repository offered. */
+interface WorkflowOfferBody {
+  readonly fullName: string;
+}
+
+/** `GET /workflows`: what a computer does with workflow jobs. */
+interface WorkflowsAnswer {
+  /** The computer's name, as its person gave it: what a repository's list shows. */
+  readonly name: string;
+  readonly os: WorkflowOs | null;
+  readonly arch: WorkflowArch | null;
+  /** Why it takes none (WORKFLOWS_UNSAID when githostd never said); null: it takes them. */
+  readonly refused: string | null;
+  readonly repos: readonly WorkflowRepo[];
+}
+
+/**
+ * A workflow job as its queue is asked for it (`POST /jobs` with `spec.kind` "workflow", repo's
+ * `dispatch` seal): which job, of which repository. The queue holds only that: githostd takes the job
+ * itself, secrets and all, from the repository at `POST /api/runner/ci/take`.
+ */
+interface WorkflowSpec {
+  readonly repo_id: string;
+  readonly job_id: number;
+  /** `owner/name`, for githostd's log and folder name. */
+  readonly repo: string;
+}
+
+/** `POST /jobs` for a workflow job: the job's own part; the queue fills the rest. */
+interface WorkflowEnqueueBody {
+  readonly spec: {
+    readonly kind: "workflow";
+    readonly workflow: WorkflowSpec;
+  };
+}
+
+/** How a workflow job's enqueue went, as `enqueueWorkflow` reads its answer. */
+type WorkflowEnqueued =
+  | { readonly kind: "taken" }
+  | { readonly kind: "offline" }
+  | { readonly kind: "not-offered" }
+  | { readonly kind: "refused"; readonly why: string };
+
+/**
+ * A workflow job's agent and session on the wire, which are an agent's job's: it has no agent, so
+ * its agent is empty, and its session is `<repo_id>/<job_id>`, the key it's deduplicated by.
+ */
+const NO_AGENT: JobAgent = { login: "", name: "", email: "", budget: false };
+const workflowKey = (w: Pick<WorkflowSpec, "repo_id" | "job_id">): string =>
+  w.repo_id + "/" + String(w.job_id);
+
+const isWorkflowOs = (v: unknown): v is WorkflowOs =>
+  WORKFLOW_OS.some((o) => o === v);
+const isWorkflowArch = (v: unknown): v is WorkflowArch =>
+  WORKFLOW_ARCH.some((a) => a === v);
+
+/** A report's `platform`, or undefined when it says none or anything else: never refused. */
+function platformOf(value: unknown): ReportPlatform | undefined {
+  const os: unknown = Reflect.get(Object(value), "os");
+  const arch: unknown = Reflect.get(Object(value), "arch");
+  return isWorkflowOs(os) && isWorkflowArch(arch) ? { os, arch } : undefined;
+}
+
+/** The most workflow jobs a report names as running: past what githostd runs at once (workflows.rs), waiting ones included. */
+const MAX_WORKFLOWS_RUNNING = 100;
+
+/** A report's `workflows`, its sentence cut; undefined when it says none or isn't one: never refused. */
+function reportWorkflowsOf(value: unknown): ReportWorkflows | undefined {
+  const refused: unknown = Reflect.get(Object(value), "refused");
+  const running: unknown = Reflect.get(Object(value), "running");
+  if (refused !== null && typeof refused !== "string") return undefined;
+  return {
+    refused:
+      refused === null || refused.trim() === "" ? null : refused.slice(0, 500),
+    running: Array.isArray(running)
+      ? running
+          .filter(
+            (j): j is string =>
+              typeof j === "string" && /^\d{1,15}\/\d{1,15}$/.test(j),
+          )
+          .slice(0, MAX_WORKFLOWS_RUNNING)
+      : [],
+  };
 }
 
 /** Whether a computer can take a start now (`GET /placement`). */
@@ -134,6 +272,13 @@ const JOB_KINDS = [
    * folder restored and githostd's machine door served, with no Claude started. The session stays asleep.
    */
   "open",
+  /**
+   * A workflow job with `runs-on: self-hosted`, for a repository this computer's person offered
+   * (githost#463). No agent and no session: githostd takes the job itself from the repository, runs it
+   * in a thread of its own and deletes its folder after. Never queued for a computer that's offline,
+   * and dropped, not requeued, when one is lost: githost's CI pump sends it elsewhere.
+   */
+  "workflow",
 ] as const;
 type JobKind = (typeof JOB_KINDS)[number];
 
@@ -228,6 +373,11 @@ interface Job {
    * absent, githostd's own default. GitHub's codespace field.
    */
   readonly idle_timeout_minutes?: number | undefined;
+  /**
+   * A `workflow` job's: which job, of which repository. Its `agent` is empty and its `session` is
+   * `<repo_id>/<job_id>`.
+   */
+  readonly workflow?: WorkflowSpec | undefined;
   readonly lease_until: number;
 }
 
@@ -305,6 +455,8 @@ interface JobResult {
   readonly error?: string | undefined;
   readonly resumed?: boolean | undefined;
   readonly why?: string | undefined;
+  /** Why it failed, or how a stop ended it: a key of the causes table (packages/lib/src/causes.ts). */
+  readonly cause?: Cause | undefined;
   readonly kept?: readonly KeptWork[] | undefined;
   readonly swept?:
     | readonly { readonly pid: number; readonly command: string }[]
@@ -371,13 +523,19 @@ interface AckAnswer {
 }
 
 /** What cut a session's turn off, as its runner says: githost wakes it to carry on (cut-ops.ts). */
-type CutCause = "machine-stopped" | "harness-failed";
+type CutCause =
+  | "machine-stopped"
+  | "harness-failed"
+  /** Claude refused its turn for want of a sign-in. Only in a codespace, whose person signs in there again. */
+  | "credential";
 
 /** `PUT /sessions/:id/state`. */
 interface StateBody {
   readonly state: "running" | "asleep";
   /** Asleep because its last turn failed for good, and how. Absent: it finished what it was doing. */
   readonly why?: string | undefined;
+  /** What it sleeps for, as the causes table names it, when the runner says. */
+  readonly cause?: Cause | undefined;
   /**
    * Asleep, with no why, because its turn met its owner's Claude limit: when that resets (ms, the
    * limit's resetsAt). The agent isn't woken before it, and is woken then.
@@ -389,6 +547,8 @@ interface StateBody {
    * carry on, as it does a container's cut off, up to MAX_CUTS in a row (cut-ops.ts).
    */
   readonly cut?: CutCause | undefined;
+  /** With `cut`: a turn ended since it was last started, so this cut begins a new row (cut-ops.ts). */
+  readonly after_turn?: true | undefined;
 }
 
 /** `GET /sessions/:id/agent`: the agent whose session it is (ended ones too, while kept). */
@@ -410,6 +570,8 @@ interface Report {
     readonly ran?: RanOn | undefined;
     readonly state: "running" | "asleep" | "ended";
     readonly why?: string | undefined;
+    /** Ended: what ended it, as the causes table names it. */
+    readonly cause?: Cause | undefined;
   }[];
   readonly folders: readonly {
     readonly agent: string;
@@ -427,6 +589,13 @@ interface Report {
    * githostd older than it does, none is known.
    */
   readonly versions?: RunnerVersions | undefined;
+  /** Its system and processor (githost#463). Left out, as a githostd older than it does, neither is known. */
+  readonly platform?: ReportPlatform | undefined;
+  /**
+   * Whether it takes workflow jobs (githost#463). Left out, as a githostd older than
+   * it does, it takes none (WORKFLOWS_UNSAID).
+   */
+  readonly workflows?: ReportWorkflows | undefined;
   /**
    * A container's machine, as its githostd says: said with every report, and told on only when it
    * changes. Absent from a githostd older than it: it reports, so it's up.
@@ -438,8 +607,12 @@ interface Report {
         readonly idle_timeout_minutes: number | null;
       }
     | undefined;
-  /** A codespace's: whether Claude Code is signed in there. Absent: githostd can't say. */
+  /** Whether Claude Code is signed in there. Absent: githostd can't say. */
   readonly claude_signed_in?: boolean | undefined;
+  /** A codespace's: how its setup stands. Absent: there's been no word of one. */
+  readonly setup?: MachineSetup | undefined;
+  /** A codespace's: why Claude Code's sandbox can't start there, in its own words. Absent: it runs. */
+  readonly sandbox_refused?: string | undefined;
   /**
    * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
    * number of the choice before it as githostd knew it.
@@ -447,6 +620,11 @@ interface Report {
   readonly standing_by?:
     | { readonly on: boolean; readonly saw: number }
     | undefined;
+  /**
+   * How many sessions it runs at once, as its own config file says: a person's computer is sized there and
+   * nowhere else. Absent, or out of range: it stays as it is.
+   */
+  readonly capacity?: number | undefined;
 }
 
 /**
@@ -495,6 +673,8 @@ const REPORT_MAX_FOLDERS = 500;
 interface ReportAnswer {
   readonly stop: readonly string[];
   readonly unknown: readonly string[];
+  /** The workflow jobs it said it's running for repositories it's no longer offered to: it stops them. Left out with none. */
+  readonly stop_workflows?: readonly string[] | undefined;
   /** A codespace's, as it stands with this report's own choice taken or not. */
   readonly standing_by?: StandingBy | undefined;
 }
@@ -522,20 +702,20 @@ interface ViewAnswer {
   readonly askedAt: number | null;
   /** A self-hosted runner's: whether its socket is open now (link-ops.ts). A container's is false. */
   readonly online: boolean;
-}
-
-interface CapacityBody {
-  readonly capacity: number;
+  /** The repositories whose workflow jobs it takes (the workflows aspect): githost-runner lists them as it starts. */
+  readonly workflowRepos: readonly WorkflowRepo[];
 }
 
 /** A frame on `GET /channel`'s WebSocket: there's something to take. */
 /**
  * What the queue says down a socket. `ready`: api's take channel, which then takes over HTTP. `job`: a
  * self-hosted runner's own socket (`GET /socket`), the job itself, leased to it while it's connected.
+ * `report`: the same socket, asking for a report now, whose answer says what to stop.
  */
 type ChannelFrame =
   | { readonly kind: "ready"; readonly queued: number }
-  | { readonly kind: "job"; readonly job: Job };
+  | { readonly kind: "job"; readonly job: Job }
+  | { readonly kind: "report" };
 
 /** What a client needs to call a RunnerQueue (backend-client): the namespace, and the caller's seal (the owner's, the runner's, or a service's for this call). */
 interface RunnerQueueDomainAccess {
@@ -597,12 +777,31 @@ export type {
   Report,
   ReportAnswer,
   ViewAnswer,
-  CapacityBody,
   ChannelFrame,
   LeftHow,
+  WorkflowOs,
+  WorkflowArch,
+  ReportPlatform,
+  ReportWorkflows,
+  WorkflowRepo,
+  WorkflowOfferBody,
+  WorkflowsAnswer,
+  WorkflowSpec,
+  WorkflowEnqueueBody,
+  WorkflowEnqueued,
 };
 export {
   JOB_KINDS,
+  MAX_WORKFLOW_REPOS,
+  NO_AGENT,
+  WORKFLOW_ARCH,
+  WORKFLOW_OS,
+  WORKFLOWS_UNSAID,
+  isWorkflowArch,
+  isWorkflowOs,
+  platformOf,
+  reportWorkflowsOf,
+  workflowKey,
   MAX_CAPACITY,
   MAX_KIT,
   REPORT_MAX_FOLDERS,

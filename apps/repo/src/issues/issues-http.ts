@@ -22,6 +22,7 @@ import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesFinished from "./issues-finished.ts";
 import * as IssuesSimilar from "./issues-similar.ts";
+import * as IssuesTemplates from "./issues-templates.ts";
 import * as PushHooksCalls from "../pushhooks/pushhooks-calls-ops.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as Issues from "./issues.ts";
@@ -311,6 +312,10 @@ async function routeIssues(
       return json({
         items: IssuesSimilar.closest(title, newest, Issues.SIMILAR_MAX),
       } satisfies Issues.Similar);
+    }
+    case "GET /issues/templates": {
+      const subject = await allows(access, "contents:read");
+      return json(await IssuesTemplates.templates(access, subject.accountId));
     }
     case "GET /issues/finished": {
       await allows(access, "issues:read");
@@ -845,9 +850,9 @@ async function routeIssues(
       return json({ ...page, items: IssuesSql.withMentioned(sql, page.items) });
     }
     case "POST /issues/:number(\\d+)/comments": {
-      const { body, mentions, teams } = Parse.parseText(
-        await readBody(request),
-      );
+      const posting = await readBody(request);
+      const { body, mentions, teams } = Parse.parseText(posting);
+      const asks = Parse.optBool(Parse.record(posting)["asks"], "asks");
       const acting = await writerOrJob(
         access,
         issueAction("issues:write", "pulls:write"),
@@ -871,6 +876,7 @@ async function routeIssues(
           body: body.trim() === "" ? body : PushHooksCalls.signed(access, body),
           mentions,
           teamMentions,
+          ...(asks === true ? { asks } : {}),
           // A mod's asks no one to look now: `$.comment` does, within its hook's hour.
           ...(PushHooksCalls.isMod(access) ? { now: [] } : {}),
         },

@@ -37,9 +37,12 @@ function containersOn(setting: string): boolean {
   return setting === "on";
 }
 
+/** GET /claude's `?agent=` for one that isn't made yet: starting a program asks before it makes its lead. */
+const NEW_AGENT = "new";
+
 /**
  * GET /claude, for the account's own people: whether this instance runs agents in its containers and, with `?agent=`,
- * whether that agent could run there now. Never anything of the credential but the name of one that isn't for it.
+ * whether that agent, or one made next (`new`), could run there now. Never anything of the credential but the name of one that isn't for it.
  */
 interface ClaudeHere {
   readonly containers: boolean;
@@ -86,4 +89,4 @@ export type {
   ClaudeCall as Call,
   ClaudeLoginStanding as LoginStanding,
 };
-export { containersOn };
+export { NEW_AGENT, containersOn };

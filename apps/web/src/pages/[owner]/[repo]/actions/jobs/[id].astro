@@ -13,6 +13,7 @@
 // A writer re-runs the job, and the jobs that need it, as the run's next attempt (one more call,
 // after the repository's read): "Re-run this job", on a finished run's latest attempt.
 import Button from "../../../../../components/Button.astro";
+import BackLink from "../../../../../components/BackLink.astro";
 import Flash from "../../../../../components/Flash.astro";
 import Oid from "../../../../../components/Oid.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
@@ -111,9 +112,9 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
   && run.rerun_closed === null;
 ---
 <Layout title={`${job.name} · ${run.name} #${run.run_number} · ${name}`} repo={{ name, tab: "actions", detail: found.detail, openPulls: found.openPulls }}>
+  <BackLink href={runPath(name, run.id, job.run_attempt !== run.run_attempt ? job.run_attempt : undefined)} to={`${run.name} #${run.run_number}${job.run_attempt > 1 ? `, attempt ${job.run_attempt}` : ""}`} />
   <div class="stack-lg">
     <div class="stack">
-      <nav aria-label="Run" class="small back"><a href={runPath(name, run.id, job.run_attempt !== run.run_attempt ? job.run_attempt : undefined)}>← {run.name} #{run.run_number}{job.run_attempt > 1 ? `, attempt ${job.run_attempt}` : ""}</a></nav>
       {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
       <PageHeader title={job.name}>
         <StateLabel kind="run" slot="status" state={st} label={ciWord(st)} />
@@ -171,8 +172,6 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
   /* The job at a glance: a row of facts, small labels over values (as the run page). */
   .sum { padding: var(--pad-sheet); }
   .job-summary { padding: var(--pad-sheet); overflow-x: auto; }
-  .back a { color: var(--fg-muted); text-decoration: none; }
-  .back a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
 </style>
 <style is:global>
   /* The steps as one sheet, each a row that opens onto its log, as GitHub's job view reads. */

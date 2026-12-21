@@ -4,6 +4,7 @@
 
 import type { ProjectAccess } from "@githost/repo/projects";
 import type { Services } from "../services/request";
+import { currentZone } from "../format";
 
 /**
  * `call` against a Project with the viewer's seal (none for a stranger), counted as `what` on the
@@ -17,6 +18,10 @@ export async function onProject<T>(
   const e = await s.env();
   return s.withSeal((on) => {
     s.budget.spend(what);
-    return call({ ProjectDomain: e.ProjectDomain, token: on ?? undefined });
+    return call({
+      ProjectDomain: e.ProjectDomain,
+      token: on ?? undefined,
+      zone: currentZone(),
+    });
   });
 }

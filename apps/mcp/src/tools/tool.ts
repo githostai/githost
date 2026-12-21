@@ -317,27 +317,50 @@ function unknownArgument(key: string, known: readonly string[]): string {
     : `no argument ${key}: this tool takes ${known.join(", ")}`;
 }
 
-/** Whether `schema` is a whole number's, and nothing a text could be. */
-const takesWhole = (schema: Readonly<Record<string, unknown>>): boolean => {
+/** Whether `schema` takes `kind`, and nothing a text could be. */
+const takesOnly = (
+  schema: Readonly<Record<string, unknown>>,
+  kind: "integer" | "boolean",
+): boolean => {
   const { type } = schema;
   return (
-    type === "integer" ||
-    (Array.isArray(type) &&
-      type.includes("integer") &&
-      !type.includes("string"))
+    type === kind ||
+    (Array.isArray(type) && type.includes(kind) && !type.includes("string"))
   );
 };
 
+/** A whole number's digits, or `true` or `false`, as what `schema` takes; else the text. */
+function scalar(schema: Readonly<Record<string, unknown>>, v: string): unknown {
+  if (takesOnly(schema, "boolean") && (v === "true" || v === "false"))
+    return v === "true";
+  const n =
+    takesOnly(schema, "integer") && /^-?\d+$/.test(v) ? Number(v) : undefined;
+  return Number.isSafeInteger(n) ? n : v;
+}
+
+/** The list or object `text` holds as JSON, where `schema` takes that and no text; else the text. */
+function parsed(
+  schema: Readonly<Record<string, unknown>>,
+  text: string,
+): unknown {
+  const { type } = schema;
+  if (type !== "array" && type !== "object") return text;
+  try {
+    const v: unknown = JSON.parse(text);
+    return (type === "array" ? Array.isArray(v) : isObject(v)) ? v : text;
+  } catch {
+    return text;
+  }
+}
+
 /**
- * `v` with each whole number `schema` asks for read from its digits too, at any depth: "111" is 111.
- * A client that doesn't know an argument (a session that began before it did) sends it as text.
+ * `v` with each whole number or boolean `schema` asks for read from its text too, at any depth:
+ * "111" is 111, "true" is true. A client that doesn't know an argument (a session that began before
+ * it did, githost#710) sends it as text.
  */
 function numbered(schema: unknown, v: unknown): unknown {
   if (!isObject(schema)) return v;
-  if (typeof v === "string") {
-    const n = takesWhole(schema) && /^-?\d+$/.test(v) ? Number(v) : undefined;
-    return Number.isSafeInteger(n) ? n : v;
-  }
+  if (typeof v === "string") return scalar(schema, v);
   if (Array.isArray(v)) return v.map((x) => numbered(schema["items"], x));
   const { properties } = schema;
   if (!isObject(v) || !isObject(properties)) return v;
@@ -351,7 +374,7 @@ function numbered(schema: unknown, v: unknown): unknown {
 
 /**
  * The arguments as `schema` names them: a text is taken as `markdown` or `body`, whichever the tool
- * calls it, in the items of a list too, and a whole number as its digits (numbered). The message when one is given both, saying different things,
+ * calls it, in the items of a list too, a whole number as its digits (numbered), and a list or an object as its JSON (parsed). The message when one is given both, saying different things,
  * or when one isn't in a schema that allows nothing else: a misnamed argument would otherwise be
  * dropped, and the call answer something other than what was asked.
  */
@@ -376,8 +399,11 @@ function named(
     if (unknown !== undefined) return unknownArgument(unknown, known);
   }
   for (const [key, property] of Object.entries(properties)) {
-    const list = out[key];
-    if (!isObject(property) || !isObject(property["items"])) continue;
+    if (!isObject(property)) continue;
+    const given = out[key];
+    const list = typeof given === "string" ? parsed(property, given) : given;
+    if (list !== given) out = { ...out, [key]: list };
+    if (!isObject(property["items"])) continue;
     if (!Array.isArray(list)) continue;
     const items: unknown[] = [];
     for (const item of list) {

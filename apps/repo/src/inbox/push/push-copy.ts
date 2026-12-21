@@ -47,9 +47,12 @@ function whyOf(s: Settled): string {
       return "You commented";
     case "hook": {
       const said = s.change.items.find((c) => c.kind === "said");
+      const several =
+        s.change.items.filter((c) => c.kind === "said").length > 1;
       return said?.kind === "said"
-        ? "register.ts's hook " +
-            said.hook +
+        ? (several
+            ? "register.ts's hooks"
+            : "register.ts's hook " + said.hook) +
             (said.on === null ? "" : ", " + said.on)
         : "A hook in this repository";
     }
@@ -110,6 +113,12 @@ function phraseOf(c: Inbox.Change, reason: string): string | undefined {
       return reason === "mention" ? undefined : "you were mentioned";
     case "referenced":
       return referencedWords(c);
+    case "unblocked":
+      return (
+        "Nothing blocks this now: #" +
+        String(c.number) +
+        (c.how === "closed" ? " closed" : " no longer blocks it")
+      );
     case "edited":
       return EDITED[c.field];
     case "state":

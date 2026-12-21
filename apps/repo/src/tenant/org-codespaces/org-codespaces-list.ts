@@ -27,6 +27,11 @@ interface CodespaceTold {
   readonly git: CodespaceGit | null;
   /** The names of the organization's secrets it was given. */
   readonly secrets: readonly string[];
+  /**
+   * Since when its person may not use codespaces here, as their Account last heard: it no longer opens
+   * for them, and goes 7 days after. Null while they may.
+   */
+  readonly accessEndedAt: number | null;
 }
 
 /** One, as the Tenant keeps it. */
@@ -77,6 +82,8 @@ const isCount = (v: unknown): v is number => isInt(v) && v >= 0;
 function parseTold(v: unknown): CodespaceTold | undefined {
   if (!isObject(v)) return undefined;
   const { seq, repoId, size, state, stateAt, madeAt, usedAt, git, secrets } = v;
+  // Absent from a word an Account sent before it said so: as null.
+  const accessEndedAt = v["accessEndedAt"] ?? null;
   if (
     !isCount(seq) ||
     !isCount(repoId) ||
@@ -87,10 +94,23 @@ function parseTold(v: unknown): CodespaceTold | undefined {
     !isCount(usedAt) ||
     !Array.isArray(secrets) ||
     secrets.length > MAX_SECRETS ||
-    !secrets.every((s): s is string => typeof s === "string" && s.length <= 255)
+    !secrets.every(
+      (s): s is string => typeof s === "string" && s.length <= 255,
+    ) ||
+    (accessEndedAt !== null && !isCount(accessEndedAt))
   )
     return undefined;
-  const base = { seq, repoId, size, state, stateAt, madeAt, usedAt, secrets };
+  const base = {
+    seq,
+    repoId,
+    size,
+    state,
+    stateAt,
+    madeAt,
+    usedAt,
+    secrets,
+    accessEndedAt,
+  };
   if (git === null) return { ...base, git };
   return isObject(git) &&
     isCount(git.ahead) &&

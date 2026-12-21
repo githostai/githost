@@ -219,6 +219,18 @@ function causedBy(
   };
 }
 
+/** What says whose a repository is here: all that settling reads. */
+type Home = Pick<Keys.Context, "sql" | "storage" | "ref">;
+
+/**
+ * Keep `owner` as whose the repository is, the first time this object hears of one. Its secrets may be from
+ * before that, so what stands is in the owner's log from here (codespaces-sql.ts startAudit).
+ */
+function meet(context: Home, owner: Keys.Owner, now: number): void {
+  KeysSql.putOwner(context.sql, owner, Keys.keysName(context.ref));
+  CodespacesSql.startAudit(context.storage, owner.tenantId, now);
+}
+
 /**
  * Whose the repository is, as Repo just said it. When it has changed hands since, every use here ends:
  * whoever has it now chose none of the agents given its keys, and that holds if it comes back too.
@@ -227,51 +239,53 @@ function causedBy(
  * act, when Repo says it; a write that gets here first can't.
  */
 function settled(
-  context: Keys.Context,
+  context: Home,
   owner: Keys.Owner,
   now: number,
   cause: Audit.Cause | null,
 ): boolean {
   const { sql, storage } = context;
   const held = KeysSql.selectOwner(sql);
-  if (held !== undefined && owner.generation <= held.generation)
+  if (held === undefined) {
+    meet(context, owner, now);
+    return true;
+  }
+  if (owner.generation <= held.generation)
     return owner.generation === held.generation;
   // Both owners get a copy of what the transfer ended, each key named by its whole id: an object
   // from before the log has no scope until it's written here.
-  if (held !== undefined) {
-    KeysSql.putOwner(sql, held, Keys.keysName(context.ref));
-    AuditSql.act(
-      storage,
-      causedBy(cause, now, "repository-transferred", [
-        held.tenantId,
-        owner.tenantId,
-      ]),
-      () => {
-        KeysSql.deleteUsers(sql);
-        // Given to the last owner's workflows, by its people.
-        KeysSql.deleteAllWorkflows(sql);
-        // Given to the last owner's mirror, by its people: whoever has it now sets up their own.
-        KeysSql.deleteAllMirror(sql);
-        // A job started under the last owner was given what that owner chose.
-        KeysSql.deleteJobs(sql);
-        // Asked of the last owner, by agents whoever has it now didn't choose.
-        KeysSql.deleteAsks(sql);
-        // Saved by the last owner's people, for their own use: they stay with them, and whoever
-        // has it now saves their own. A retired agent's hand-back stays with one payer, so keeps them.
-        if (held.tenantId !== owner.tenantId) {
-          KeysSql.deleteSaved(sql);
-          // A repository's Codespaces secrets live here too (`r<repoId>`), set by the same people.
-          CodespacesSql.deleteAll(sql);
-        }
-      },
-    );
-  }
+  KeysSql.putOwner(sql, held, Keys.keysName(context.ref));
+  AuditSql.act(
+    storage,
+    causedBy(cause, now, "repository-transferred", [
+      held.tenantId,
+      owner.tenantId,
+    ]),
+    () => {
+      KeysSql.deleteUsers(sql);
+      // Given to the last owner's workflows, by its people.
+      KeysSql.deleteAllWorkflows(sql);
+      // Given to the last owner's mirror, by its people: whoever has it now sets up their own.
+      KeysSql.deleteAllMirror(sql);
+      // A job started under the last owner was given what that owner chose.
+      KeysSql.deleteJobs(sql);
+      // Asked of the last owner, by agents whoever has it now didn't choose.
+      KeysSql.deleteAsks(sql);
+      // Saved by the last owner's people, for their own use: they stay with them, and whoever
+      // has it now saves their own. A retired agent's hand-back stays with one payer, so keeps them.
+      if (held.tenantId !== owner.tenantId) {
+        KeysSql.deleteSaved(sql);
+        // A repository's Codespaces secrets live here too (`r<repoId>`), set by the same people.
+        CodespacesSql.deleteAll(sql);
+      }
+    },
+  );
   KeysSql.putOwner(sql, owner, Keys.keysName(context.ref));
   return true;
 }
 
 /** Before any write: one sent before the repository changed hands is the last owner's, so it's refused. */
-function settle(context: Keys.Context, owner: Keys.Owner, now: number): void {
+function settle(context: Home, owner: Keys.Owner, now: number): void {
   if (!settled(context, owner, now, null))
     throw refusal(
       409,
@@ -308,7 +322,11 @@ function write<T>(
   });
 }
 
-/** PUT /owner, from Repo at each transfer. One that has no keys has nothing to end. */
+/**
+ * PUT /owner, from Repo at each transfer. A repository that never saved a key has heard of no owner, so Repo
+ * says who had it: with a new payer, the Codespaces secrets its last people set go here too. Its owner is kept
+ * from then on, so the same move said again takes nothing the new one set.
+ */
 function moved(
   access: Keys.ContextAccess,
   body: Keys.MovedBody,
@@ -316,14 +334,19 @@ function moved(
 ): void {
   const { context } = access;
   context.storage.transactionSync(() => {
-    if (KeysSql.selectOwner(context.sql) !== undefined)
-      settled(context, body, now, body.cause);
+    if (KeysSql.selectOwner(context.sql) === undefined)
+      meet(
+        context,
+        { tenantId: body.from, generation: body.generation - 1 },
+        now,
+      );
+    settled(context, body, now, body.cause);
   });
 }
 
 /**
- * DELETE /, from Repo's purge: every key and use goes, each with its entry, and those entries' copies go to
- * the owner's Tenant before the object empties. False: some haven't arrived yet, so Repo asks again. Said
+ * DELETE /, from Repo's purge: every key, use and Codespaces secret goes, each with its entry, and those entries'
+ * copies go to the owner's Tenant before the object empties. False: some haven't arrived yet, so Repo asks again. Said
  * again, it removes nothing more and writes no entry.
  */
 function purged(
@@ -334,12 +357,15 @@ function purged(
   const { context } = access;
   const { sql, storage } = context;
   return storage.transactionSync(() => {
-    const owner = KeysSql.selectOwner(sql);
-    if (owner === undefined) return true;
+    if (KeysSql.selectOwner(sql) === undefined)
+      meet(context, { tenantId: body.tenantId, generation: 0 }, now);
     AuditSql.act(
       storage,
-      causedBy(body.cause, now, "repository-purged", [owner.tenantId]),
+      causedBy(body.cause, now, "repository-purged", [
+        KeysSql.selectOwner(sql)?.tenantId ?? body.tenantId,
+      ]),
       () => {
+        CodespacesSql.deleteAll(sql);
         KeysSql.deleteKeys(sql);
         KeysSql.deleteJobs(sql);
       },
@@ -1003,6 +1029,72 @@ function takeAway(
   if (!taken) throw notFound();
 }
 
+/** A place among somebody's uses, as ByAnswer's `next` says it: the key's number, then the user's id. */
+const BY_AFTER = /^(\d{1,16})\.(-?\d{1,16})$/;
+
+/** GET /by/:accountId: what this account saved here and the uses it gave that stand, a page of uses. */
+function by(
+  access: Keys.ContextAccess,
+  accountId: number,
+  after: string | null,
+  now: number,
+): Keys.ByAnswer {
+  const { sql } = access.context;
+  const [, number, user] = after === null ? [] : (BY_AFTER.exec(after) ?? []);
+  if (after !== null && (number === undefined || user === undefined))
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "after must be a page's next",
+    });
+  const uses = KeysSql.selectGivenBy(
+    sql,
+    accountId,
+    { number: Number(number ?? 0), user: Number(user ?? 0) },
+    now,
+    Keys.BY_PAGE + 1,
+  );
+  const shown = uses.slice(0, Keys.BY_PAGE);
+  const last = shown.at(-1);
+  return {
+    saved:
+      after !== null
+        ? []
+        : KeysSql.selectKeys(sql).flatMap((k) =>
+            k.savedBy === accountId ? [{ number: k.number, name: k.name }] : [],
+          ),
+    uses: shown.map(({ number, name, user, givenAt, until }) => ({
+      number,
+      name,
+      user,
+      givenAt,
+      until,
+    })),
+    next:
+      last !== undefined && uses.length > shown.length
+        ? String(last.number) + "." + String(last.userId)
+        : null,
+  };
+}
+
+/**
+ * POST /keys/take: several uses taken away at once, where a person looks over what an agent or somebody leaving
+ * has. One that's gone already is as asked, so it's no refusal.
+ */
+function takeUses(
+  access: Keys.ContextAccess,
+  body: Keys.TakeBody,
+  now: number,
+): void {
+  const { sql } = access.context;
+  write(access, body, now, () => {
+    for (const { number, user } of body.uses)
+      if (user === "workflows") KeysSql.deleteWorkflows(sql, { number });
+      else if (user === "mirror") KeysSql.deleteMirror(sql, { number });
+      else KeysSql.deleteUser(sql, { number, agentId: user });
+  });
+}
+
 /** GET /agents/:agentId, from its home: what it was given here, whether or not it may use it now. */
 function givenTo(
   access: Keys.ContextAccess,
@@ -1638,6 +1730,8 @@ async function answer(
 }
 
 export {
+  by,
+  settle,
   actingFor,
   answer,
   ask,
@@ -1662,6 +1756,7 @@ export {
   startJob,
   takeAway,
   takeMirror,
+  takeUses,
   takeWorkflows,
   told,
   use,

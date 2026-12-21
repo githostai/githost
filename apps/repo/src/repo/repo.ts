@@ -30,6 +30,7 @@ import type * as PlanPort from "./plan-port.ts";
 import type * as Inbox from "./inbox-port.ts";
 import type * as Tenant from "./tenant-port.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
+import type { RunMessage } from "../pushhooks/pushhooks.ts";
 import type * as WebhooksPort from "../webhooks/webhooks-port.ts";
 import type { Reads } from "@githost/directory/d1";
 
@@ -380,6 +381,13 @@ interface RepoPorts {
   readonly wikis?: Wiki.Port | undefined;
   /** Where a hook's `$.start` goes (pushhooks-start.ts); absent: env's ModStartQueue, which auth consumes. */
   readonly starts?: RepoStartsPort;
+  /** Where the runs of hooks that may call out go (pushhooks-runs.ts); absent: env's ModRunsQueue. */
+  readonly modRuns?: RepoModRunsPort;
+}
+
+/** One send of runs, at most a queue's 100 (githost-mod-runs). */
+interface RepoModRunsPort {
+  send(runs: readonly RunMessage[]): Promise<void>;
 }
 
 /** A hook's start, or an assignment's, for auth to check at the agent (githost-mod-start). */
@@ -395,7 +403,7 @@ interface RepoContextAccess {
   readonly claims: Claims | undefined;
   /** The issuer of `claims`, which service-claim routes check. */
   readonly iss: IssuerName | undefined;
-  /** A push's start only: the SHA-256 (hex) of the claim token, which its commit may present late. */
+  /** A push's start and commit only: the SHA-256 (hex) of the claim token, which the commit may present late. */
   readonly sealHash?: string;
 }
 

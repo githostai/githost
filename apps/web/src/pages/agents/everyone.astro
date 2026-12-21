@@ -121,7 +121,7 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
         ) : index.agents === null && !work.byWord && noAgents ? (
           <p class="ag-note">Only {owner.login} sees {owner.login}'s agents.</p>
         ) : noAgents && work.next === null && agentsAt.after === null ? (
-          <Blankslate icon="cpu" title="No agents yet" level={3}>An agent works in your repositories with its own name and token. Make one in <a href="/settings/agents">Settings › Agents</a>, then give it access to a repository.</Blankslate>
+          <Blankslate icon="cpu" title="No agents yet" level={3}>An agent works in your repositories with its own name and token. <a href="/settings/agents?new=1">Make one</a>, and say where it works and what to do.</Blankslate>
         ) : (
           <p class="ag-note">{work.next !== null ? <>None on this page. <a href={agentLinks.next}>Next</a> has more.</> : "Nobody on this page."}</p>
         )}
@@ -140,7 +140,7 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
                 <div class="ag-body">
                   <p class="ag-who">
                     <a class="ag-name" href={accountPath(p.name, p.kind)}>{p.name}</a>
-                    {p.admin && <Label size="sm">administrator</Label>}
+                    {p.admin && <Label size="sm">Administrator</Label>}
                   </p>
                   {p.reposCount !== undefined && <p class="ag-access">{p.reposCount === 0 ? "In no repositories" : `In ${p.reposCount} ${p.reposCount === 1 ? "repository" : "repositories"}`}</p>}
                 </div>

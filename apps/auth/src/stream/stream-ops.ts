@@ -222,6 +222,11 @@ function askStartOver(
   );
 }
 
+/** Queue the delivery of what this transaction has just recorded: unacked for sure, so nothing is read. */
+function scheduleRecorded(context: Account.Context, now: number): void {
+  scheduleDelivery(context, now, 0);
+}
+
 /** Queue a delivery when anything recorded is still unacked; nothing when all of it was delivered. */
 function schedulePending(context: Account.Context, now: number): void {
   const { acked, lastSeq } = StreamSql.selectCursor(context.sql);
@@ -282,4 +287,5 @@ export {
   record,
   scheduleDelivery,
   schedulePending,
+  scheduleRecorded,
 };

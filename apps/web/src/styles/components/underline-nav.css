@@ -38,6 +38,11 @@
   display: flex;
   gap: var(--space-inline);
 }
+/* A tab keeps its width: squeezed a few pixels to fit the row, it would spring back once the list is
+   widened to scroll past its end (lib/tab-strip.ts), and the current one would end cut. */
+.underline-nav li {
+  flex: none;
+}
 .underline-nav a {
   position: relative;
   display: inline-flex;

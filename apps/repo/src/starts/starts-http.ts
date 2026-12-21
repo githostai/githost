@@ -39,19 +39,31 @@ async function guideReaderOf(
   );
 }
 
-/** The agent a start is for, by auth's word as the claim is: its id and its owner's (422 without both). */
-function agentParam(url: URL): Repo.Actor {
-  const id = (name: string): number => {
-    const v = Number(url.searchParams.get(name) ?? "");
-    if (!Number.isSafeInteger(v) || v <= 0)
-      throw new HttpError({
-        status: 422,
-        type: "validation",
-        message: name + ": an account's id",
-      });
-    return v;
-  };
-  return { accountId: id("agent"), ownerId: id("agentOwner") };
+/**
+ * The agent a start is for: the one auth's claim acts for, with its owner and its chain from auth's query, auth's
+ * word as the claim is (at most 8 above it, as auth's tree keeps them). The chain matters: an organization's
+ * agent with none given holds no role in its organization's repositories (can.ts, reach's `unrooted`).
+ */
+function startingAgentOf(
+  access: Repo.ContextAccess,
+  url: URL,
+): { readonly actor: Repo.Actor; readonly chain: readonly number[] } {
+  const c = access.claims;
+  const refused = (message: string): HttpError =>
+    new HttpError({ status: 422, type: "validation", message });
+  if (c?.kind !== "service" || c.acting.kind !== "for")
+    throw refused("auth's claim acts for the agent that starts");
+  const owner = Number(url.searchParams.get("owner") ?? "");
+  if (!Number.isSafeInteger(owner) || owner <= 0)
+    throw refused("owner: an account's id");
+  const said = url.searchParams.get("chain") ?? "";
+  const chain = said === "" ? [] : said.split(",").map(Number);
+  if (
+    chain.length > 8 ||
+    !chain.every((id) => Number.isSafeInteger(id) && id > 0)
+  )
+    throw refused("chain: at most 8 accounts' ids, by commas");
+  return { actor: { accountId: c.acting.id, ownerId: owner }, chain };
 }
 
 /**
@@ -88,6 +100,28 @@ async function routeStarts(
     return json(
       await StartsGuide.roles(access, await can(access, "contents:read")),
     );
+  if (route.path === "/starts/setup") {
+    const { subject } = await can(access, "contents:read");
+    return json(
+      await StartsDevcontainer.setup(
+        access,
+        subject.accountId,
+        url.searchParams.get("commit") ?? "",
+        url.searchParams.get("path"),
+      ),
+    );
+  }
+  if (route.path === "/starts/devcontainer") {
+    const agent = startingAgentOf(access, url);
+    return json(
+      await StartsDevcontainer.devcontainerFor(
+        access,
+        agent.actor,
+        agent.chain,
+        url.searchParams.get("path"),
+      ),
+    );
+  }
   const reader =
     route.path === "/starts/guide/check"
       ? await can(access, "contents:read")
@@ -106,15 +140,6 @@ async function routeStarts(
           access,
           reader,
           url.searchParams.get("role") ?? "",
-        ),
-      );
-    case "/starts/devcontainer":
-      return json(
-        await StartsDevcontainer.devcontainerFor(
-          access,
-          reader.subject.accountId,
-          agentParam(url),
-          url.searchParams.get("path"),
         ),
       );
   }

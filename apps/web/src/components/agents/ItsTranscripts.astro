@@ -50,7 +50,7 @@ const where = (m: Machine.Choice) =>
             <legend>Where {short}'s transcripts go from {m.name}</legend>
             <label class="tr-choice"><input type="radio" name="transcripts" value="follow" checked={m.choice === null} /><span>Follow the computer: what you choose on <a href={computerPage(m)}>its page</a></span></label>
             <label class="tr-choice"><input type="radio" name="transcripts" value="githost" checked={m.choice === "githost"} /><span>Keep them on githost: what's said from now on</span></label>
-            <label class="tr-choice tr-sub"><input type="checkbox" name="earlier" value="1" checked={m.choice === "githost" && m.earlier} /><span>With that, also send its earlier conversations still on {m.name}, including any from while your answer was no</span></label>
+            <label class="tr-choice tr-sub"><input type="checkbox" name="earlier" value="1" checked={m.choice === "githost" && m.earlier} /><span>With that, also send its earlier conversations still on {m.name}, including any from while your answer was no. They're sent after your next message to it.</span></label>
             <label class="tr-choice"><input type="radio" name="transcripts" value="machine" checked={m.choice === "machine"} /><span>Only on {m.name}</span></label>
           </fieldset>
         </div>

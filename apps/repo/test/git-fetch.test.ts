@@ -46,6 +46,7 @@ import { handleRepoService } from "../src/service.ts";
 import { addRepo } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { type Listed, listPack } from "./fixtures/packs.ts";
+import { rowsIn } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 /** Whatever packs the fixture lists: what a check is made against, beside the ids it names. */
@@ -1006,6 +1007,47 @@ describe("a fork pull's head on its base", () => {
     expect(names).toEqual([
       ["refs/heads/main " + MAIN, "refs/pull/1/head " + forked(1)],
       ["refs/heads/main " + MAIN],
+    ]);
+  });
+
+  it("costs a fetch that names a branch, or one pull request, the same however many pull requests there are", async () => {
+    const asked = async (
+      repoId: number,
+      count: number,
+      prefixes: readonly string[],
+    ): Promise<{ names: string[]; read: number }> => {
+      await based(repoId, count);
+      return runInDurableObject(
+        stub(repoId),
+        async (_: RepoDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          let names: string[] = [];
+          const { read } = await rowsIn(sql, () => {
+            names = GitSql.selectAdvertised(
+              sql,
+              repoId,
+              prefixes,
+              false,
+              true,
+            ).map((r) => r.name);
+            return Promise.resolve();
+          });
+          return { names, read };
+        },
+      );
+    };
+    const main = ["main", "refs/main", "refs/tags/main", "refs/heads/main"];
+    const few = await asked(941, 3, main);
+    expect(few.names).toEqual(["refs/heads/main"]);
+    expect(await asked(942, 60, main)).toEqual(few);
+    const one = await asked(943, 3, ["refs/pull/2/head"]);
+    expect(one.names).toEqual(["refs/pull/2/head"]);
+    expect(await asked(944, 60, ["refs/pull/2/head"])).toEqual(one);
+    // A prefix that ends within a number names every one that starts with it.
+    expect((await asked(945, 12, ["refs/pull/1"])).names).toEqual([
+      "refs/pull/1/head",
+      "refs/pull/10/head",
+      "refs/pull/11/head",
     ]);
   });
 

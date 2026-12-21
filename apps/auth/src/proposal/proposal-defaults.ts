@@ -1,0 +1,53 @@
+// What fills in a proposal where nobody said (githost/program#191, #314): the names it suggests, what
+// it may spend, and where its pages are. Pure, and one copy: the page, its own script and a connected chat
+// all propose the same program from the same words.
+
+/** What the lead may spend unless they say otherwise, in dollars: what the start form offers too. */
+export const AMOUNT = "20";
+export const LEAD = "lead";
+
+/** The page, for a proposal when there is one. */
+export const startProgramPath = (proposal?: string): string =>
+  proposal === undefined
+    ? "/new/program"
+    : `/new/program?${new URLSearchParams({ proposal }).toString()}`;
+
+/** A started program's first page. */
+export const startedPath = (id: string): string =>
+  `/new/program/${encodeURIComponent(id)}`;
+
+/** Words that say somebody wants something made, and not what. */
+const FILLER = new Set(
+  (
+    "a able about all also an and any app application are around as at be better build but by can could create do does " +
+    "for from get give good had has have help helps her his how i idea if in into is it its just kind let like look looking make " +
+    "makes making maybe me my need needs new of off on or our out people person program project really service should show " +
+    "simple site so some somebody someone something that the their them then there these they thing this those to tool up us " +
+    "use used uses using want wants was way we web website what when where which who will with would you your"
+  ).split(" "),
+);
+
+/** A repository's name from what somebody wants made; "" where nothing in it makes one. */
+export function nameFrom(words: string): string {
+  const said = (words.split(/[.!?\n]/).find((s) => s.trim() !== "") ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f'\u2019]/g, "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w !== "" && !FILLER.has(w));
+  let name = "";
+  for (const w of said.slice(0, 4)) {
+    const next = name === "" ? w : `${name}-${w}`;
+    if (next.length > 40) break;
+    name = next;
+  }
+  return name;
+}
+
+/** The lead's name where nobody chose one: "lead", or the repository's own where that's taken; "" for none. */
+export const leadFor = (repository: string, taken: boolean): string =>
+  !taken
+    ? LEAD
+    : repository === ""
+      ? ""
+      : `${repository.replace(/[^A-Za-z0-9]+/g, "-").slice(0, 34)}-${LEAD}`;

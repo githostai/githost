@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-// Tokens live in tokens.css; one that names another (`--radius-md: var(--radius-control)`) resolves to its target.
+// Tokens live in tokens.css; one that names another (`--head-inset: calc(var(--sheet-inset) + 1px)`) resolves to its target.
 const css = readFileSync(
   new URL("../src/styles/tokens.css", import.meta.url),
   "utf8",

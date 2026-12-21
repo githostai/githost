@@ -112,10 +112,10 @@ async function digestOf(text: string): Promise<string> {
     .replace(/=+$/, "");
 }
 
-/** A 304 to this answer: its tag, and the Link a client following pages still needs. */
+/** A 304 to this answer: its tag, how it's kept, and the Link a client following pages still needs. */
 function unchanged(response: Response, etag: string): Response {
   const out = notModifiedResponse(etag);
-  for (const name of ["Link", "X-Poll-Interval"]) {
+  for (const name of ["Link", "X-Poll-Interval", "Cache-Control"]) {
     const value = response.headers.get(name);
     if (value !== null) out.headers.set(name, value);
   }

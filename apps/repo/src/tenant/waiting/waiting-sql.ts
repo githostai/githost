@@ -4,27 +4,34 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../../migrations/waiting/0002-tables.sql";
+import migration0003 from "../../../migrations/waiting/0003-asks.sql";
 
 const waitingMigrations: readonly Migration[] = [
   { aspect: "waiting", version: 2, name: "tables", sql: migration0002 },
+  { aspect: "waiting", version: 3, name: "asks", sql: migration0003 },
 ];
 
-/** An agent mentioned `ids` on an issue or pull request: each again from `at`. */
+/**
+ * An agent mentioned `ids` on an issue or pull request: each again from `at`, and whether it said it
+ * can't go on without their answer. Its latest word there says which.
+ */
 function ask(
   sql: SqlStorage,
   askerId: number,
   on: { readonly repoId: number; readonly number: number },
   ids: readonly number[],
   at: number,
+  asks: boolean,
 ): void {
   sql.exec(
-    "INSERT INTO mention_asked (asker_id, repo_id, number, account_id, at) " +
-      "SELECT ?, ?, ?, value, ? FROM json_each(?) WHERE true " +
-      "ON CONFLICT DO UPDATE SET at = excluded.at",
+    "INSERT INTO mention_asked (asker_id, repo_id, number, account_id, at, asks) " +
+      "SELECT ?, ?, ?, value, ?, ? FROM json_each(?) WHERE true " +
+      "ON CONFLICT DO UPDATE SET at = excluded.at, asks = excluded.asks",
     askerId,
     on.repoId,
     on.number,
     at,
+    asks ? 1 : 0,
     JSON.stringify(ids),
   );
 }
@@ -59,6 +66,8 @@ type AskedRow = {
   readonly number: number;
   readonly accountId: number;
   readonly at: number;
+  /** 1 when the agent said it can't go on without their answer. */
+  readonly asks: number;
 };
 
 /** Whom the agent mentioned since `since` and who haven't written there: at most `limit` of them. */
@@ -70,7 +79,7 @@ function selectAsked(
 ): AskedRow[] {
   return sql
     .exec<AskedRow>(
-      "SELECT repo_id AS repoId, number, account_id AS accountId, at FROM mention_asked WHERE asker_id = ? AND at >= ? LIMIT ?",
+      "SELECT repo_id AS repoId, number, account_id AS accountId, at, asks FROM mention_asked WHERE asker_id = ? AND at >= ? LIMIT ?",
       askerId,
       since,
       limit,
@@ -124,6 +133,7 @@ type SpokeRow = {
   readonly otherId: number;
   readonly at: number;
   readonly direction: "sent" | "received";
+  readonly asks: number;
 };
 
 /** The agent's newest `limit` messages since `since`, newest first. */
@@ -135,7 +145,7 @@ function selectSpoken(
 ): SpokeRow[] {
   return sql
     .exec<SpokeRow>(
-      "SELECT other_id AS otherId, at, direction FROM timeline_message " +
+      "SELECT other_id AS otherId, at, direction, asks FROM timeline_message " +
         "WHERE account_id = ? AND at >= ? ORDER BY at DESC, seq DESC LIMIT ?",
       accountId,
       since,

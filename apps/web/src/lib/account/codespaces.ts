@@ -11,7 +11,11 @@ import { accountsByIds } from "@githost/directory/read";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
 import { reposWith } from "@githost/rest/codespaces";
-import { codespaceStanding, type CodespaceStanding } from "../codespace-words";
+import {
+  codespaceStanding,
+  type CodespaceStanding,
+  whyAsSentence,
+} from "../codespace-words";
 import type { Services } from "../services/request";
 import { viewerRef } from "./read";
 
@@ -37,7 +41,7 @@ export interface OwnCodespace {
   readonly size: AgentSize;
   readonly state: MachineState;
   readonly standing: CodespaceStanding;
-  /** Why it couldn't start, in the machine's words. */
+  /** Why it couldn't start, in the machine's words, as a sentence (whyAsSentence). */
   readonly why: string | null;
   readonly signedIn: boolean | null;
   readonly everSignedIn: boolean;
@@ -51,6 +55,11 @@ export interface OwnCodespace {
   /** How many agents have a place there now. */
   readonly agents: number;
   readonly unpushed: Unpushed | null;
+  /**
+   * Its machine has never said anything (no setup, no look at its work, no word on Claude's sign-in):
+   * it never ran, so nothing is on its disk. Every report githostd makes says at least the sign-in.
+   */
+  readonly neverRan: boolean;
   /**
    * Since when its person's access to its repository has been over: then it doesn't open for them and its
    * agents stop; access given back within 7 days finds it as it was, and after that it's deleted once its
@@ -112,7 +121,7 @@ async function shown(
         agents: c.agents,
         accessEndedAt: accessEnded,
       }),
-      why: c.stateWhy,
+      why: c.stateWhy === null ? null : whyAsSentence(c.stateWhy),
       signedIn: c.signedIn,
       everSignedIn: c.everSignedIn,
       createdAt: c.createdAt,
@@ -122,6 +131,11 @@ async function shown(
       expiresAt: c.expiresAt,
       standingBy: c.standingBy,
       agents: c.agents,
+      neverRan:
+        c.setup === null &&
+        c.git === null &&
+        c.signedIn === null &&
+        !c.everSignedIn,
       unpushed:
         c.git === null
           ? null
@@ -336,3 +350,13 @@ export function changeOwn(
     );
   });
 }
+
+/**
+ * Whether this githost makes codespaces of people's own (auth's sign-in info, which the page's shell has
+ * already asked for, so no call of its own). Closed, no page offers one.
+ */
+export const codespacesAvailable = (s: Services): Promise<boolean> =>
+  s.signInInfo().then(
+    (i) => i.codespaces,
+    () => false,
+  );

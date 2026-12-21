@@ -6,7 +6,7 @@
 //   node plugins/githost/test/two-windows.ts
 //
 // Needs `claude` on PATH (or CLAUDE=<path>), python3 with a pseudo-terminal, and no network: githost
-// is the plugin's MCP stand-in (stub.ts) and the model is made up, below. The stand-in keeps the
+// is the plugin's MCP stand-in (stub.ts) and the model is made up (made-up-model.ts). The stand-in keeps the
 // windows the way the Account and the Inbox do; apps/auth's machine tests and apps/repo's Inbox
 // tests hold githost to the same. .github/workflows/two-windows.yml runs it on GitHub's machines,
 // since a sandbox without a terminal can't. Prints what each window showed, and fails on the
@@ -21,166 +21,13 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs";
-import {
-  createServer,
-  type IncomingMessage,
-  type ServerResponse,
-} from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startModel } from "./made-up-model.ts";
 import { startStub, type StubLine } from "./stub.ts";
 
 const CLAUDE = process.env.CLAUDE ?? "claude";
 const PLUGIN = realpathSync(join(import.meta.dirname, ".."));
-
-// ---- a made-up model: answers at once ----
-// A `CALL <tool> <json>` in what was said since it last spoke is answered with that tool, once; it
-// answers anything else with "ok", and the `msg-N` marks it was handed, so a screen shows what came.
-
-interface Block {
-  type: string;
-  text?: string;
-}
-interface Msg {
-  role: string;
-  content: string | Block[];
-}
-
-async function bodyOf(req: IncomingMessage): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const c of req) chunks.push(c as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
-}
-
-function sse(
-  res: ServerResponse,
-  block: Record<string, unknown>,
-  stop: string,
-): void {
-  res.writeHead(200, { "content-type": "text/event-stream" });
-  const ev = (type: string, data: unknown) =>
-    res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
-  ev("message_start", {
-    type: "message_start",
-    message: {
-      id: "msg_made_up",
-      type: "message",
-      role: "assistant",
-      model: "claude-made-up",
-      content: [],
-      stop_reason: null,
-      stop_sequence: null,
-      usage: { input_tokens: 1, output_tokens: 1 },
-    },
-  });
-  if (block.type === "tool_use") {
-    ev("content_block_start", {
-      type: "content_block_start",
-      index: 0,
-      content_block: { ...block, input: {} },
-    });
-    ev("content_block_delta", {
-      type: "content_block_delta",
-      index: 0,
-      delta: {
-        type: "input_json_delta",
-        partial_json: JSON.stringify(block.input),
-      },
-    });
-  } else {
-    ev("content_block_start", {
-      type: "content_block_start",
-      index: 0,
-      content_block: { type: "text", text: "" },
-    });
-    ev("content_block_delta", {
-      type: "content_block_delta",
-      index: 0,
-      delta: { type: "text_delta", text: block.text },
-    });
-  }
-  ev("content_block_stop", { type: "content_block_stop", index: 0 });
-  ev("message_delta", {
-    type: "message_delta",
-    delta: { stop_reason: stop, stop_sequence: null },
-    usage: { output_tokens: 1 },
-  });
-  ev("message_stop", { type: "message_stop" });
-  res.end();
-}
-
-async function startModel(): Promise<string> {
-  const called = new Set<string>();
-  let n = 0;
-  const server = createServer((req, res) => {
-    void (async () => {
-      const body = await bodyOf(req);
-      const path = (req.url ?? "").split("?")[0] ?? "";
-      if (!path.endsWith("/messages")) {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(path.endsWith("/count_tokens") ? '{"input_tokens":1}' : "{}");
-        return;
-      }
-      const asked = JSON.parse(body === "" ? "{}" : body) as {
-        messages?: Msg[];
-        stream?: boolean;
-      };
-      const msgs = asked.messages ?? [];
-      const since = msgs.slice(
-        msgs.map((m) => m.role).lastIndexOf("assistant") + 1,
-      );
-      const blocks = since.flatMap((m): Block[] =>
-        typeof m.content === "string"
-          ? [{ type: "text", text: m.content }]
-          : m.content,
-      );
-      const final = blocks
-        .filter(
-          (b) =>
-            b.type === "tool_result" ||
-            (b.type === "text" && /CALL \S+ \{/.test(b.text ?? "")),
-        )
-        .at(-1);
-      const call =
-        final?.type === "text"
-          ? /CALL (\S+) (\{.*\})\s*$/m.exec(final.text ?? "")
-          : null;
-      const fresh = call !== null && !called.has(call[0]);
-      if (call !== null) called.add(call[0]);
-      const id = ++n;
-      const marks = [...new Set(JSON.stringify(since).match(/msg-\d+/g) ?? [])];
-      const block =
-        call !== null && fresh
-          ? {
-              type: "tool_use",
-              id: "toolu_made_up_" + String(id),
-              name: call[1],
-              input: JSON.parse(call[2] ?? "{}") as unknown,
-            }
-          : { type: "text", text: `ok ${String(id)} [${marks.join(",")}]` };
-      const stop = block.type === "tool_use" ? "tool_use" : "end_turn";
-      if (asked.stream === true) sse(res, block, stop);
-      else {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({
-            id: "msg_made_up",
-            type: "message",
-            role: "assistant",
-            model: "claude-made-up",
-            content: [block],
-            stop_reason: stop,
-            stop_sequence: null,
-            usage: { input_tokens: 1, output_tokens: 1 },
-          }),
-        );
-      }
-    })();
-  });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
-}
 
 // ---- a window: Claude Code at a pseudo-terminal, typed into on a schedule ----
 // A small Python driver (as crates/githostd/tests/walls.rs's probe has), since Node has no terminal of
@@ -257,7 +104,7 @@ async function main(): Promise<void> {
     }),
   );
   const stub = await startStub();
-  const model = await startModel();
+  const { url: model } = await startModel();
   const driver = join(base, "drive.py");
   writeFileSync(driver, DRIVER);
   const mcp = JSON.stringify({

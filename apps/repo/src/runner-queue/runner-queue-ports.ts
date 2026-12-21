@@ -3,6 +3,7 @@
 // (runner-queue-routes.ts).
 import type { Env } from "../cloudflare.ts";
 import { HttpError } from "@githost/lib/http-error";
+import { causeOfWire, type Cause } from "@githost/lib/causes";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import type * as Ctx from "./runner-queue-context.ts";
@@ -30,16 +31,26 @@ async function tenantAccess(
 const FINAL: ReadonlySet<number> = new Set([400, 404, 405, 422, 501]);
 
 /** What an engine's refusal says, or its status when it says nothing. */
-async function refusalText(res: Response): Promise<string> {
+/** The engine's refusal: its words, and its cause where it named one (lib's causes table). */
+async function refusalOf(
+  res: Response,
+): Promise<{ readonly error: string; readonly cause: Cause | null }> {
   const text = (await res.text()).slice(0, 2_000);
   try {
-    const message: unknown = Reflect.get(Object(JSON.parse(text)), "message");
+    const body: unknown = JSON.parse(text);
+    const message: unknown = Reflect.get(Object(body), "message");
     if (typeof message === "string" && message !== "")
-      return message.slice(0, 300);
+      return {
+        error: message.slice(0, 300),
+        cause: causeOfWire(Reflect.get(Object(body), "cause")),
+      };
   } catch {
     // Not JSON: its status says it.
   }
-  return "the container service answered " + String(res.status);
+  return {
+    error: "the container service answered " + String(res.status),
+    cause: null,
+  };
 }
 
 /** Ask the engine about one runner's container, under repo's seal for its agent, or its person. */
@@ -97,8 +108,12 @@ async function boot(env: Env, runner: Ctx.Boot): Promise<Ctx.Booted> {
         error: typeof failed === "string" ? failed.slice(0, 300) : null,
       };
     }
-    const error = await refusalText(res);
-    return { kind: FINAL.has(res.status) ? "refused" : "retry", error };
+    const { error, cause } = await refusalOf(res);
+    return {
+      kind: FINAL.has(res.status) ? "refused" : "retry",
+      error,
+      ...(cause === null ? {} : { cause }),
+    };
   } catch (error) {
     console.error("runner-queue boot " + runner.runnerId, error);
     return { kind: "retry", error: "the container service didn't answer" };
@@ -125,6 +140,8 @@ async function machine(
     "content-length",
     "content-digest",
     "if-none-match",
+    "if-match",
+    "x-githost-find",
     // Who auth let in, for the container's own check (a machine holding a person's secrets).
     "x-githost-by",
   ]) {
@@ -156,6 +173,9 @@ function portsFromEnv(env: Env): Ctx.Ports {
       await env.SessionMovedQueue.send(message);
     },
     async sendLink(message) {
+      await env.SessionMovedQueue.send(message);
+    },
+    async sendSaid(message) {
       await env.SessionMovedQueue.send(message);
     },
     async sendBacks(messages) {

@@ -76,6 +76,8 @@ pub struct State {
     pub held: usize,
     /// Agents that may read but not push: receive-pack answers them 403, saying so.
     pub read_only: BTreeSet<String>,
+    /// Logins whose credential reaches these repositories (`<name>.git`) alone: any other answers 404.
+    pub only: BTreeMap<String, BTreeSet<String>>,
     /// Repositories (`<name>.git`) whose pushes are answered 413, as a push too big for githost is.
     pub too_large: BTreeSet<String>,
     /// Repositories that can't take a push just now, and how many more asks each tells to wait, by
@@ -90,6 +92,8 @@ pub struct State {
     /// What each socket to `/api/runner/channel` is handed as it's accepted, a list a connection.
     /// With none left, the socket is refused (404), as by a githost that has none.
     pub sockets: VecDeque<Vec<serde_json::Value>>,
+    /// Whether a report made once a socket is open waits for its answer.
+    pub hold_reports: bool,
     /// Sockets accepted, and how many of those to close, oldest first.
     pub accepted: usize,
     pub close: usize,
@@ -100,6 +104,9 @@ pub struct State {
     pub disk: BTreeMap<String, (Vec<u8>, u64)>,
     /// While this folder is there, a pack's read waits: a clone half way back (`hold_disk`).
     pub disk_hold: Option<PathBuf>,
+    /// Whether a codespace stands by for its person's agents, as githost's record has it (choice.rs
+    /// `Stands`): said with each take and report, when set.
+    pub standing_by: Option<serde_json::Value>,
 }
 
 pub struct Fake {
@@ -211,6 +218,19 @@ impl Fake {
             .insert(login.into(), token.into());
     }
 
+    /// `login`'s credential reaches these repositories and no other, as a codespace's keep's does.
+    pub fn only_repos(&self, login: &str, names: &[&str]) {
+        self.state
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .only
+            .insert(
+                login.into(),
+                names.iter().map(|n| format!("{n}.git")).collect(),
+            );
+    }
+
     /// Answer every push to `name` 413, after advertising its refs as usual.
     pub fn refuse_pushes(&self, name: &str) {
         self.state
@@ -292,7 +312,8 @@ impl Fake {
 
     /// As githost queues it: the job says whether its agent has a budget (none, unless the test does).
     pub fn push_job(&self, mut job: serde_json::Value) {
-        if job["agent"]["budget"].is_null() {
+        // A keep is no agent's.
+        if job["kind"] != "keep" && job["agent"]["budget"].is_null() {
             job["agent"]["budget"] = serde_json::json!(false);
         }
         let (m, cv) = &*self.state;
@@ -411,8 +432,11 @@ fn json(rq: tiny_http::Request, status: u16, v: serde_json::Value) {
     );
 }
 
-/// A runner's socket: `jobs` pushed at once, its first ping answered, and closed when `until` returns.
-fn socket(rq: tiny_http::Request, jobs: Vec<serde_json::Value>, until: impl FnOnce()) {
+type Ws = tungstenite::WebSocket<Box<dyn tiny_http::ReadWrite + Send>>;
+
+/// A runner's socket: `jobs` pushed at once, its first ping answered, and closed when `until` returns. One
+/// with a `frame` is that frame, as it is, in place of a job's.
+fn socket(rq: tiny_http::Request, jobs: Vec<serde_json::Value>, until: impl FnOnce(&mut Ws)) {
     use tungstenite::{Message, WebSocket, protocol::Role};
     let key = rq
         .headers()
@@ -427,13 +451,16 @@ fn socket(rq: tiny_http::Request, jobs: Vec<serde_json::Value>, until: impl FnOn
     let stream = rq.upgrade("websocket", answer);
     let mut ws = WebSocket::from_raw_socket(stream, Role::Server, None);
     for job in jobs {
-        let frame = serde_json::json!({ "kind": "job", "job": job }).to_string();
-        ws.send(Message::text(frame)).unwrap();
+        let frame = match job.get("frame") {
+            Some(frame) => frame.clone(),
+            None => serde_json::json!({ "kind": "job", "job": job }),
+        };
+        ws.send(Message::text(frame.to_string())).unwrap();
     }
     if ws.read().is_ok() {
         let _ = ws.send(Message::text("pong"));
     }
-    until();
+    until(&mut ws);
     let _ = ws.close(None);
     let _ = ws.flush();
 }
@@ -465,10 +492,19 @@ fn handle(
         rq.as_reader().read_to_end(&mut body).unwrap();
     }
 
+    // A call without the runner's token is kept too, as githost's gateway would answer it as the machine:
+    // the walls test looks for one from an agent.
+    if (path == "/api/runner" || path.starts_with("/api/runner/"))
+        && bearer(&rq).as_deref() != Some(runner_token)
+    {
+        let mut g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.calls
+            .push(("UNAUTHORIZED".into(), path.clone(), serde_json::Value::Null));
+        st.1.notify_all();
+        drop(g);
+        return json(rq, 401, serde_json::json!({"error": "runner token"}));
+    }
     if path == "/api/runner" {
-        if bearer(&rq).as_deref() != Some(runner_token) {
-            return json(rq, 401, serde_json::json!({"error": "runner token"}));
-        }
         let g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
         let sessions: Vec<serde_json::Value> = g.sessions.values().cloned().collect();
         let mcp_url = g.mcp_url.clone().unwrap_or_default();
@@ -503,9 +539,19 @@ fn handle(
             g.calls.push(("SOCKET".into(), path.clone(), v.clone()));
             g.accepted += 1;
             let n = g.accepted;
+            let watched = g.hold_reports;
             cv.notify_all();
             drop(g);
-            return socket(rq, jobs, || {
+            return socket(rq, jobs, |ws| {
+                // Watched for the runner's own close, which is recorded among its calls.
+                if watched {
+                    while ws.read().is_ok() {}
+                    let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
+                    g.calls
+                        .push(("CLOSED".into(), path.clone(), serde_json::Value::Null));
+                    cv.notify_all();
+                    return;
+                }
                 let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
                 while g.close < n {
                     g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
@@ -525,15 +571,25 @@ fn handle(
                         .insert(j["id"].as_str().unwrap_or("").to_string(), j.clone());
                     g.taking -= 1;
                     cv.notify_all();
+                    let stands = g.standing_by.clone();
                     drop(g);
-                    return json(rq, 200, serde_json::json!({"job": j}));
+                    return json(
+                        rq,
+                        200,
+                        serde_json::json!({"job": j, "standing_by": stands}),
+                    );
                 }
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
                 if left.is_zero() {
                     g.taking -= 1;
                     cv.notify_all();
+                    let stands = g.standing_by.clone();
                     drop(g);
-                    return json(rq, 200, serde_json::json!({"job": null}));
+                    return json(
+                        rq,
+                        200,
+                        serde_json::json!({"job": null, "standing_by": stands}),
+                    );
                 }
                 g = cv
                     .wait_timeout(g, left)
@@ -651,7 +707,16 @@ fn handle(
             return json(rq, 200, serde_json::json!({}));
         }
         if rest == "report" {
-            return json(rq, 200, serde_json::json!({"stop": [], "unknown": []}));
+            while g.hold_reports && g.accepted > 0 {
+                g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
+            }
+            let stands = g.standing_by.clone();
+            drop(g);
+            return json(
+                rq,
+                200,
+                serde_json::json!({"stop": [], "unknown": [], "standing_by": stands}),
+            );
         }
         return json(rq, 200, serde_json::json!({}));
     }
@@ -818,6 +883,16 @@ fn handle(
             report.into_bytes(),
         );
     }
+    if st
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .only
+        .get(&login)
+        .is_some_and(|only| !only.contains(repo))
+    {
+        return respond(rq, 404, "text/plain", b"Repository not found\n".to_vec());
+    }
     if op == "git-receive-pack"
         && st
             .0
@@ -915,7 +990,7 @@ impl CommandLines {
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 let now = command_lines();
                 seen.lock().unwrap().extend(now);
-                std::thread::sleep(std::time::Duration::from_millis(5));
+                std::thread::sleep(std::time::Duration::from_millis(2));
             }
         });
         me
@@ -927,27 +1002,56 @@ impl CommandLines {
     }
 }
 
-#[cfg(unix)]
+#[cfg(not(any(target_os = "macos", windows)))]
 #[allow(dead_code)]
 fn command_lines() -> Vec<String> {
-    if cfg!(target_os = "linux") {
-        return std::fs::read_dir("/proc")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|d| std::fs::read(d.path().join("cmdline")).ok())
-            .filter(|c| !c.is_empty())
-            .map(|c| String::from_utf8_lossy(&c).replace('\0', " "))
-            .collect();
-    }
-    let out = std::process::Command::new("ps")
-        .args(["-axwwo", "args="])
-        .output();
-    out.map(|o| {
-        String::from_utf8_lossy(&o.stdout)
-            .lines()
-            .map(str::to_string)
-            .collect()
-    })
-    .unwrap_or_default()
+    std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|d| std::fs::read(d.path().join("cmdline")).ok())
+        .filter(|c| !c.is_empty())
+        .map(|c| String::from_utf8_lossy(&c).replace('\0', " "))
+        .collect()
+}
+
+/// This account's processes', asked of the kernel: a helper lives a few milliseconds, and `ps` takes many
+/// times that to answer once.
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+fn command_lines() -> Vec<String> {
+    let mut pids = vec![0i32; 8192];
+    let bytes = i32::try_from(std::mem::size_of_val(pids.as_slice())).unwrap();
+    // SAFETY: it writes no more than `bytes` into `pids`.
+    let n = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+    pids.truncate(usize::try_from(n).unwrap_or(0));
+    let mut b = vec![0u8; 1 << 20];
+    pids.into_iter()
+        .filter_map(|pid| {
+            let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+            let mut len = b.len();
+            // SAFETY: it writes no more than `len` into `b`, and says how much.
+            let got = unsafe {
+                libc::sysctl(
+                    name.as_mut_ptr(),
+                    3,
+                    b.as_mut_ptr().cast(),
+                    &mut len,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            // How many arguments, the program's path and its padding, then the arguments. The environment
+            // comes after them, and isn't on the command line.
+            let (count, rest) = b[..len].split_first_chunk::<4>().filter(|_| got == 0)?;
+            let args = &rest[rest.iter().position(|c| *c == 0)?..];
+            let args = &args[args.iter().position(|c| *c != 0)?..];
+            let args: Vec<_> = args
+                .split(|c| *c == 0)
+                .take(usize::try_from(i32::from_ne_bytes(*count)).ok()?)
+                .map(String::from_utf8_lossy)
+                .collect();
+            Some(args.join(" "))
+        })
+        .collect()
 }

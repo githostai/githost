@@ -35,8 +35,11 @@ interface Ending {
   readonly next: Next;
 }
 
-/** The runner's words kept, at most. */
-const MAX_DETAIL = 200;
+/**
+ * The runner's words kept, at most: room for a sentence with a folder's whole path in it and what to do about it,
+ * which is what somebody reading why a start failed came for.
+ */
+const MAX_DETAIL = 1_000;
 /** Ends of one cause in one program this close together read as one line, from FOLD_AT of them. */
 const FOLD_MS = 15 * 60_000;
 const FOLD_AT = 3;
@@ -108,10 +111,20 @@ const noModel = (text: string): string | null => {
     : "there's no model named " + name + " that it can use";
 };
 
+/** Text of at most `max` characters: a longer one is cut after a word, and "…" says it was. */
+function cutTo(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const kept = text.slice(0, max - 1);
+  const word = kept.search(/\s\S*$/);
+  // One long word, as a path is, is cut where it must be.
+  const cut = word > max / 2 ? kept.slice(0, word) : kept;
+  return cut.replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "…";
+}
+
 /** Text cut to MAX_DETAIL; null when empty. */
 const detailOf = (text: string): string | null => {
   const t = text.trim();
-  return t === "" ? null : t.slice(0, MAX_DETAIL);
+  return t === "" ? null : cutTo(t, MAX_DETAIL);
 };
 
 const by = (who: string | null): string =>
@@ -183,6 +196,8 @@ function sentence(
       return its + "'s disk is full";
     case "memory-failed":
       return "couldn't restore or save its memory";
+    case "secrets-unread":
+      return "couldn't start: the secrets chosen for it couldn't be read";
     case "turn-refused":
       return "Claude refused its last turn";
     case "unanswered":
@@ -291,6 +306,10 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     act: "start",
   },
   "disk-full": { words: "ran out of disk space", act: "start" },
+  "secrets-unread": {
+    words: "couldn't start: the secrets chosen for it couldn't be read",
+    act: "start",
+  },
   "memory-failed": {
     words: "couldn't restore or save its memory",
     act: "start",
@@ -380,8 +399,11 @@ interface EndingFacts {
   readonly queued?: boolean | undefined;
   /** Who ended it (or started the session that renewed it), by login; null when none. */
   readonly by: string | null;
-  /** The cause its runner reported, when it did; null to read its text. */
-  readonly cause?: string | null;
+  /**
+   * Why it isn't working, as stored (Session.stopCause): its end's cause, or its refused wake's.
+   * Null or absent where nobody named one: its words are read then.
+   */
+  readonly cause?: string | null | undefined;
   /** Where it runs (Session.View.place); left out or null where the reader doesn't know. */
   readonly place?: Place | null | undefined;
 }
@@ -397,7 +419,13 @@ function endingOf(f: EndingFacts): Ending | null {
   if (f.state === "ended") {
     const why = f.endedWhy ?? "";
     if (reported !== null)
-      return ending(reported, f.by, why.replace(/^failed: /, ""), null, false);
+      return ending(
+        reported,
+        f.by,
+        causeRow(reported).asked ? tail(why) : why.replace(/^failed: /, ""),
+        null,
+        false,
+      );
     // Asked for, whatever the runner added: "stopped, not confirmed: …", "retired; its folder was kept: …".
     if (/^stopped, not confirmed|^stopped; its runner didn't/.test(why))
       return ending("stop-unconfirmed", f.by, tail(why), null, false);
@@ -472,7 +500,12 @@ function endedOf(
   endedBy: string | null,
   renewedBy: string | null,
   place: Place | null,
+  cause: string | null,
 ): Ending | null {
+  const renewed =
+    cause === null
+      ? endedWhy?.startsWith("renewed") === true
+      : cause === "renewed";
   return endingOf({
     place,
     state: "ended",
@@ -480,10 +513,8 @@ function endedOf(
     wakeRefused: null,
     waitsUntil: null,
     exhausted: false,
-    by:
-      endedWhy?.startsWith("renewed") === true
-        ? (renewedBy ?? endedBy)
-        : endedBy,
+    by: renewed ? (renewedBy ?? endedBy) : endedBy,
+    cause,
   });
 }
 
@@ -555,6 +586,7 @@ export {
   FOLD_AT,
   FOLD_MS,
   MAX_DETAIL,
+  cutTo,
   causeOfText,
   endedOf,
   endingOf,

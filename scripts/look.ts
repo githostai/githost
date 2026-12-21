@@ -11,7 +11,7 @@
 //   /harbor/host/pull/{pull:listing}, /harbor/host/issues/{issue:floor},
 //   /agents/harbor/lead/sessions/{session:lead} (a long transcript).
 // - --walk runs a module of yours, signed in, after the paths: to click, type and check. Its default export gets
-//   a Walk (below). `shot` takes a picture; `check` says whether something held. A failed check fails the run.
+//   a Walk (below). `shot` takes a picture, `cut` one part of a page for a public page; `check` says whether something held. A failed check fails the run.
 //   Give it more than once for several walks: the team is seeded once, and each walk gets a copy of it as seeded, so
 //   nothing one changes reaches the next, and one that fails or runs past WALK_MS doesn't stop the others. Their
 //   lines and pictures start with the walk's file name. `export const as = "harbor/lead"` in a walk signs it in as
@@ -38,6 +38,15 @@ import {
   chromium,
   type Page,
 } from "playwright-core";
+import {
+  fileOf,
+  logged,
+  type Part,
+  SCALE,
+  takePart,
+  webpOf,
+  windowsOf,
+} from "./cuts.ts";
 
 /** What a walk works with. */
 export interface Walk {
@@ -49,6 +58,15 @@ export interface Walk {
   seed: Seeded;
   /** The page as it stands, as <name>.webp; `full` for the whole page. */
   shot: (name: string, full?: boolean) => Promise<void>;
+  /**
+   * One part of the page at `path`, for the changelog or /features (scripts/cuts.ts): for a desktop and a phone, in
+   * light and dark. `ready` runs on each before its picture, to open a menu, say.
+   */
+  cut: (
+    name: string,
+    path: string,
+    part: Part & { ready?: ((page: Page) => Promise<void>) | undefined },
+  ) => Promise<void>;
   check: (what: string, ok: boolean, saw?: unknown) => void;
 }
 interface Seeded {
@@ -257,10 +275,12 @@ try {
     width: number,
     theme: string,
     cookie: string | undefined,
+    scale = 1,
   ): Promise<{ context: BrowserContext; page: Page; errors: string[] }> => {
     const context = await browser.newContext({
       viewport: { width, height: width < 600 ? 844 : 900 },
       colorScheme: theme === "dark" ? "dark" : "light",
+      deviceScaleFactor: scale,
       // A reader's own zone, not the machine's UTC, so a picture shows that times follow the reader.
       timezoneId: process.env.LOOK_ZONE ?? "America/Chicago",
     });
@@ -331,7 +351,8 @@ try {
       const module = (await import(
         pathToFileURL(resolve(root, walk)).href
       )) as { default: (w: Walk) => Promise<void>; as?: string };
-      opened = await open(1440, "light", session(module.as ?? who));
+      const cookie = session(module.as ?? who);
+      opened = await open(1440, "light", cookie);
       const { context, page } = opened;
       page.on("pageerror", (e) => {
         says("no script error", false, e.message);
@@ -346,6 +367,31 @@ try {
           shot: async (file, full = false) => {
             const png = await capture(page, { full });
             if (!over) await keep(`${mark}${file}`, png);
+          },
+          cut: async (file, path, { ready, ...part }) => {
+            for (const width of windowsOf(part))
+              for (const theme of ["light", "dark"]) {
+                const view = await open(width, theme, cookie, SCALE);
+                const what = `cut ${file} at ${String(width)} in ${theme}`;
+                try {
+                  await view.page.goto(base + named(path), {
+                    waitUntil: "load",
+                  });
+                  await ready?.(view.page);
+                  await view.page.waitForTimeout(800);
+                  const png = await takePart(view.page, part, width);
+                  if (over) return;
+                  const webp = await webpOf(blank, png);
+                  pictures.push({ file: fileOf(file, theme, width), webp });
+                  if (dir !== "")
+                    writeFileSync(join(dir, fileOf(file, theme, width)), webp);
+                  says(what, true);
+                } catch (e) {
+                  says(what, false, e instanceof Error ? e.message : String(e));
+                } finally {
+                  await view.context.close();
+                }
+              }
           },
         }),
         new Promise<never>((_, fail) => {
@@ -386,11 +432,8 @@ try {
   await down();
 }
 
-for (const p of dir === "" ? pictures : []) {
-  const b = p.webp.toString("base64");
-  for (let i = 0; i < b.length; i += 8000)
-    console.log(`LOOK ${p.file} ${b.slice(i, i + 8000)}`);
-}
+for (const p of dir === "" ? pictures : [])
+  for (const l of logged(p.file, p.webp)) console.log(l);
 console.log(`look: ${String(pictures.length)} pictures, ${String(bad)} failed`);
 // A pipe is written in the background: leave only once the log has the last picture.
 await new Promise<void>((done) => {

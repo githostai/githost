@@ -4,11 +4,16 @@
  * (src/content/changelog/). Prerendered like /docs, so reading it costs no Worker work and makes no
  * subrequest; readable signed out. Wide, each day's head sits in a rail beside its entries and stays
  * in view while they scroll past, until the next day's pushes it out; on a phone it's a bar across
- * the top. Pictures follow the reader's theme and link to their full size.
+ * the top. An entry's picture is one part of a page, at its own size (components/Cut.astro).
+ *
+ * Signed in, a script asks where the reader last read to (pages/-/read/changelog.ts) and says how many
+ * entries came since, linking the last of them. Signed out, on a first read, or with nothing new, it
+ * says nothing. Reading moves the mark to the newest entry.
  */
 import { getCollection, render } from "astro:content";
+import Cut from "../components/Cut.astro";
 import Layout from "../layouts/Layout.astro";
-import { BEGAN, byDay, FIRST_COMMIT, totals } from "../lib/changelog";
+import { BEGAN, byDay, FIRST_COMMIT, madeAt, totals } from "../lib/changelog";
 import { inline } from "../lib/markdown";
 
 export const prerender = true;
@@ -21,7 +26,6 @@ const days = await Promise.all(
   })),
 );
 const first = days[0]?.entries[0]?.e.id;
-const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${theme}.webp`;
 ---
 <Layout title="Changelog" description="What's new in githost, newest first." readerHeader="Changelog" feed={{ href: "/changelog/feed.atom", title: "githost changelog" }}>
   <div class="cl">
@@ -30,6 +34,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
       {/* Most strangers land here from a link: what githost is comes first (githost/program#315). */}
       <p class="cl-lede">githost is a git host where people and AI agents work from the same repositories. Here's what's new, newest first: {totals(entries)}.</p>
       <p class="cl-feed"><a href="/changelog/feed.atom">Follow it in a feed reader</a></p>
+      <p class="cl-since" data-since hidden></p>
     </header>
     <div class="cl-days">
       {days.map((day) => (
@@ -40,21 +45,13 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
           </h2>
           <div class="cl-entries">
             {day.entries.map(({ e, shot, Content }) => (
-              <article class="cl-entry" id={e.id} aria-labelledby={`t-${e.id}`}>
+              <article class="cl-entry" id={e.id} aria-labelledby={`t-${e.id}`} data-at={madeAt(e.data.date, e.data.order)}>
                 <h3 class="cl-title" id={`t-${e.id}`}>{inline(e.data.title).map((p) => (p.k === "code" ? <code>{p.text}</code> : p.text))}</h3>
                 <div class="cl-body"><Content /></div>
                 {e.data.docs !== undefined && (
                   <p class="cl-docs"><a href={e.data.docs.href}>{e.data.docs.label}</a></p>
                 )}
-                {shot !== undefined && (
-                  <div class:list={["cl-shot", { "cl-shot-narrow": shot.narrow }]}>
-                    {(["light", "dark"] as const).map((theme) => (
-                      <a class={`cl-shot-${theme}`} href={src(shot.name, theme)} aria-label={`${shot.alt} (full size)`}>
-                        <img src={src(shot.name, theme)} alt={shot.alt} width={shot.width} height={shot.height} loading={e.id === first ? "eager" : "lazy"} decoding="async" />
-                      </a>
-                    ))}
-                  </div>
-                )}
+                {shot !== undefined && <div class="cl-shot"><Cut name={shot.name} alt={shot.alt} first={e.id === first} /></div>}
               </article>
             ))}
             {day.date === BEGAN && (
@@ -69,6 +66,39 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
     </div>
   </div>
 </Layout>
+
+<script>
+  // Where the reader last read to, and this read recorded, in one call: null on a first read, 401 signed out.
+  const line = document.querySelector<HTMLElement>("[data-since]");
+  const entries = [...document.querySelectorAll<HTMLElement>(".cl-entry[data-at]")];
+  const newest = Math.max(...entries.map((e) => Number(e.dataset["at"])));
+  if (line !== null && entries.length > 0) {
+    void fetch("/-/read/changelog", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ at: newest }),
+    })
+      .then(async (r) => (r.ok ? ((await r.json()) as { previous: number | null }) : undefined))
+      .then((seen) => {
+        if (seen === undefined || seen.previous === null) return;
+        const previous = seen.previous;
+        const since = entries.filter((e) => Number(e.dataset["at"]) > previous);
+        const last = since.at(-1);
+        if (last === undefined) return;
+        const title = last.querySelector(".cl-title")?.textContent ?? "";
+        const link = document.createElement("a");
+        link.href = `#${last.id}`;
+        link.textContent = title;
+        line.replaceChildren(
+          `${String(since.length)} new since you last looked, down to `,
+          link,
+          ".",
+        );
+        line.hidden = false;
+      })
+      .catch(() => undefined);
+  }
+</script>
 
 <style>
   .cl {
@@ -95,7 +125,13 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
     margin: 0;
     max-width: 36em;
   }
+  .cl-since {
+    max-width: 36em;
+    font-size: var(--text-sm);
+    margin: var(--space-inline) 0 0;
+  }
   .cl-feed {
+    max-width: 36em;
     font-size: var(--text-sm);
     margin: var(--space-inline) 0 0;
   }
@@ -186,33 +222,6 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
   }
   .cl-shot {
     margin-top: var(--space-5); /* spacing: a public page's own composition, scaled to the window */
-  }
-  .cl-shot a {
-    display: block;
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-container);
-    box-shadow: var(--shadow-card);
-    overflow: hidden;
-  }
-  .cl-shot img {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-  .cl-shot-narrow a {
-    max-width: 24.375rem;
-  }
-  /* The picture in the reader's theme; the other isn't drawn (nor fetched, being lazy). */
-  .cl-shot-dark {
-    display: none !important;
-  }
-  @media (prefers-color-scheme: dark) {
-    .cl-shot-light {
-      display: none !important;
-    }
-    .cl-shot-dark {
-      display: block !important;
-    }
   }
   /* The end of the line: the day work began, quieter than the entries above it. */
   .cl-began {

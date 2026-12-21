@@ -1,0 +1,77 @@
+---
+/**
+ * "Mods", in a repository's sidebar beside About, as GitHub stacks Releases and Deployments there
+ * (githost#114, githost#574): the short form of its Mods page, which it opens. What acts with nobody at the
+ * keyboard comes first: each mod on a schedule with when it next runs, then each that starts an agent with whom
+ * it starts and what that spent this week. The rest are counted. Hidden where there are none.
+ *
+ * Spend is said only to a reader who may see those agents' budgets (lib/repo/rules-here.ts), "of what
+ * you can see" when some of them it can't, so a part never reads as the whole.
+ *
+ * Signed in it's a server island, so the Overview keeps its own budget and its cache. To a stranger the
+ * Overview draws it in place, since an island answers no one signed out.
+ *
+ * Subrequests, at most 6: the shell's two, the registration (1), the rule spend (1), one ask per
+ * owner (2). Signed out, the registration alone.
+ *
+ * @example <ModsHere server:defer repoId={found.repoId} name={name} />
+ */
+import Time from "../Time.astro";
+import ModStarts from "./ModStarts.astro";
+import { modsPath } from "../../lib/format";
+import { modsShort } from "../../lib/repo/mods-here";
+import { scheduledOf } from "../../lib/repo/mods-words";
+import { dollars } from "../../lib/spend/spent";
+
+interface Props {
+  repoId: number;
+  /** owner/name, for the links. */
+  name: string;
+}
+const { repoId, name } = Astro.props;
+// Money differs by viewer: never shared from a cache. A stranger's page holds none.
+if (Astro.locals.me !== null) Astro.response.headers.set("cache-control", "private, no-store");
+
+// An island that throws draws the whole error page in its place (a second <main> in the sidebar):
+// a panel beside About isn't worth that, so a failed read draws nothing, and says so in the log.
+const mods = await modsShort(Astro.locals.services, repoId)
+  .then((r) => r.mods)
+  .catch((error: unknown) => {
+    console.error(`ModsHere: ${name}:`, error);
+    return [];
+  });
+const SHOWN = 5;
+const alone = [...scheduledOf(mods), ...mods.filter((m) => m.kind !== "schedule" && m.starts !== null)];
+// None acts alone: the first few still say what runs here.
+const shown = (alone.length > 0 ? alone : mods).slice(0, SHOWN);
+const more = mods.length - shown.length;
+const page = modsPath(name);
+const now = Date.now();
+---
+{shown.length > 0 && (
+  <section class="panel panel-pad stack" aria-labelledby="mods-here-h">
+    <div class="section-head"><h2 id="mods-here-h">Mods</h2><a class="small" href={page}>{more > 0 ? `All ${mods.length} mods` : "What they do"}</a></div>
+    <ul class="mh-list">
+      {shown.map((m) => (
+        <li>
+          <a class="mh-name" href={`${page}#${encodeURIComponent(m.name)}`}>{m.name}</a>
+          <div class="small muted facts-line">
+            <span>{m.when}</span>
+            {m.next !== null && <span>next {m.next > now ? <Time at={m.next} /> : "any moment"}</span>}
+          </div>
+          {m.starts !== null && (
+            <div class="small muted facts-line">
+              <span>starts <ModStarts starts={m.starts} /></span>
+              {m.spent !== null && m.spent.agents > 0 && <span>{dollars(m.spent.weekMicroUsd)} this week{m.spent.withheld && ", of what you can see"}</span>}
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  </section>
+)}
+<style>
+  .mh-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-parts); }
+  .mh-list li { min-width: 0; }
+  .mh-name { overflow-wrap: anywhere; }
+</style>

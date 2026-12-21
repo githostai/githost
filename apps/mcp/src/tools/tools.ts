@@ -69,7 +69,9 @@ import { saveWikiPage, wikiPages } from "./wiki-tools.ts";
 import { askForKey } from "./key-tools.ts";
 import { promote } from "./promote-tools.ts";
 import { overlaps } from "./overlap-tool.ts";
+import { proposeProgram } from "./program-tools.ts";
 import { showOpen } from "./view-tools.ts";
+import { waitingForMe } from "./waiting-tools.ts";
 import { unwatch, watch } from "./watch-tools.ts";
 import {
   projectAddField,
@@ -83,7 +85,7 @@ import {
   projectView,
   projects,
 } from "./projects-tools.ts";
-import { personSend, restartAgent } from "./connector-tools.ts";
+import { personSend, personStop, restartAgent } from "./connector-tools.ts";
 
 /** The agents' tools that are ported, in the gateway's AGENT_TOOLS order. */
 const AGENT_TOOLS: readonly Tool[] = [
@@ -176,7 +178,9 @@ const SUPERVISOR_TOOLS: readonly Tool[] = [
 
 /**
  * What a person's own connection sees: its repositories, then their agents (program#379): how each
- * stands and what it said, talking to it, answering on an issue, and restarting one that stopped.
+ * stands and what it said, talking to it, answering on an issue, restarting one that stopped, and
+ * writing down a program for them to start (program#314). What an app may do is said on the Connect
+ * page (apps/web's connect.astro), in the same change.
  */
 const CONNECTOR_TOOLS: readonly Tool[] = [
   repos,
@@ -193,6 +197,11 @@ const CONNECTOR_TOOLS: readonly Tool[] = [
   personSend,
   receipts,
   restartAgent,
+  waitingForMe,
+  setGoal,
+  answerGoal,
+  personStop,
+  proposeProgram,
 ];
 
 /** The views' tool: listed only to a person's connection whose client draws views. */
@@ -200,7 +209,7 @@ const VIEW_TOOLS: readonly Tool[] = [showOpen];
 
 /**
  * Every registered tool, once each: what the table's own test walks. `send` and
- * `start_agent` are each two tools of one name, an agent's and a connection's: no caller is listed
+ * `start_agent` are each two tools of one name (and `suspend_agent`), an agent's and a connection's: no caller is listed
  * both.
  */
 const ALL_TOOLS: readonly Tool[] = [
@@ -245,10 +254,10 @@ interface ToolDescription {
   readonly _meta?: Readonly<Record<string, unknown>>;
 }
 
-function describe(t: Tool): ToolDescription {
-  // A view's tool names its page under both keys (hosts read one or the other); an app-only one
+function describe(t: Tool, views: boolean): ToolDescription {
+  // To a client that draws views, a view's tool names its page under both keys (hosts read one or the other); an app-only one
   // is hidden from the model.
-  const page = t.resource;
+  const page = views ? t.resource : undefined;
   const meta =
     page === undefined
       ? undefined

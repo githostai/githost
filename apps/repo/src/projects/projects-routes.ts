@@ -244,10 +244,12 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/items",
     accepts: READ,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "A page of items in order (?first ≤ 100, ?after the last page's cursor, ?archived=no|yes|all): Projects.Page<ItemVal>. With ?texts=1 the page ends before its items come from more than MAX_TEXT_REPOS repositories. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 (the API's and MCP's) it ends before the first item whose owner wasn't asked.",
-    rows: { read: 100, written: 0 },
+      "A page of items in order (?first ≤ 100, ?after the last page's cursor, ?archived=no|yes|all): Projects.Page<ItemVal>. With ?texts=1 the page ends before its items come from more than MAX_TEXT_REPOS repositories. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 (the API's and MCP's) it ends before the first item whose owner wasn't asked. With ?query= (GitHub's items(query:) and REST's q) it's the open items that filter keeps, as a view's filter keeps them, cut from the copy a filtered view reads (archived=no only; a 422 past MAX_COPIED_ITEMS), and with ?whole=1 three more owners asked (3), as a filtered view's items.",
+    // A page, and with ?query= a filter's iteration offsets past the kept window, as a filtered
+    // view's items (projects-sql.ts fieldsTitled): at most 212 more.
+    rows: { read: 100 + 212, written: 0 },
   },
   {
     aspect: "projects",
@@ -564,14 +566,17 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 4 + MAX_PASTE_REPOS,
     summary:
-      "Projects.ValuesSet {fieldId, sets ≤ MAX_PASTE of {itemId, value, was, reopen}} (a writer's; githost's web, a table's paste, clear and their Undo): one field's value on many items in one write → Projects.FramedValuesSet: the items that hold it and what each held before, those left because they no longer held `was`, and those waiting. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2); with Status, at most MAX_PASTE_REPOS of the issues' Repos, one call each, told all of theirs, to close them when Auto-close issue says so or take that close back. Items of the repositories past those wait, unset.",
+      "Projects.ValuesSet {fieldId, sets ≤ MAX_PASTE of {itemId, value, was, reopen, after}} (a writer's; githost's web, a table's paste and clear, several cards dragged together, and their Undo): one field's value on many items in one write, each with an `after` placed just after that item (null: the top) → Projects.FramedValuesSet: the items that hold it and what each held before, those left because they no longer held `was`, and those waiting. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2); with Status, at most MAX_PASTE_REPOS of the issues' Repos, one call each, told all of theirs, to close them when Auto-close issue says so or take that close back. Items of the repositories past those wait, unset.",
     // Each item read with its values, before and after (2 × MAX_PASTE × (1 + MAX_FIELDS)), the field
     // and the Project with the caller's role (≈ 20); written: each item's value and its own row, with
     // their indexes (2 × PER_ROW each), and with Status an issue closed: its row again and its
     // burn-up history (2 × PER_ROW). When it moved (movedAt) is its row once more, and no index's.
+    // Placed too, each item's neighbors (10 read) and its row and place in the index (2 × PER_ROW).
+    // MAX_PASTE in one gap halve it past what it holds, so the items around it are respread at most
+    // twice, RESPREAD_ITEMS each (300 read and written, as PUT /items/:id/position allows for one).
     rows: {
-      read: 2 * MAX_PASTE * (1 + MAX_FIELDS) + 20,
-      written: MAX_PASTE * 4 * PER_ROW + 10,
+      read: 2 * MAX_PASTE * (1 + MAX_FIELDS) + 20 + MAX_PASTE * 10 + 600,
+      written: MAX_PASTE * 6 * PER_ROW + 10 + 600,
     },
   },
   {
@@ -763,6 +768,17 @@ const PROJECTS_ROUTES: readonly Route[] = [
     rows: { read: 50 + 2 * MAX_COLLABORATORS, written: 0 },
     summary:
       "Projects.FramedAccess (an admin's): every collaborator with their role, but agents retired or revoked, and the base role on the Project. The Tenant (1), the directory for its agents (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+  },
+  {
+    aspect: "projects",
+    method: "GET",
+    path: "/assignable",
+    accepts: READ,
+    subrequests: 4,
+    // Its collaborators once (projects-rows.test.ts).
+    rows: { read: 50 + MAX_COLLABORATORS, written: 0 },
+    summary:
+      "Projects.AssignableAnswer (a writer's): whom a draft may be assigned to, by id: a person's Project's owner, and the people and agents with a role on it. An organization's members come from its Tenant, and the directory names them all. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
   {
     aspect: "projects",

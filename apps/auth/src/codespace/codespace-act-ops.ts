@@ -1,6 +1,7 @@
 // What a person does to codespaces they have (githost/program#474), and what each one's machine says of
 // itself, at the person's object. An act is written here and asked of the codespace's queue after
 // (hear), so it's never lost, and what a page reads is so whether or not that queue answers now.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { AGENT_SIZE_ROOM } from "@githost/lib/agent-size";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -45,6 +46,21 @@ function each(
   });
 }
 
+/**
+ * Its queue asked to bring it up (and what else `of` asks with it), shown as queued if it was down. Every way
+ * a codespace is brought up goes through here: its person's Start, and their naming it for a start
+ * (runner-ops `offer`). In the caller's transaction.
+ */
+function askUp(
+  sql: SqlStorage,
+  c: Codespace.Val,
+  of: { readonly standing?: boolean },
+  now: number,
+): void {
+  if (isDown(c)) CodespaceSql.setState(sql, c.id, stateNow("Queued", now));
+  CodespaceActor.ask(sql, c.id, { ...of, up: true }, now);
+}
+
 /** POST /codespaces/start: up, each that isn't. 403 `machine-limit` for all of them (1 call). */
 async function start(
   access: Account.ContextAccess,
@@ -56,9 +72,7 @@ async function start(
   const now = Date.now();
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
-      if (isDown(c))
-        CodespaceSql.setState(context.sql, c.id, stateNow("Queued", now));
-      CodespaceActor.ask(context.sql, c.id, { up: true }, now);
+      askUp(context.sql, c, {}, now);
     }),
   );
 }
@@ -235,11 +249,14 @@ function change(
 function told(context: Account.Context, said: Codespace.Told): void {
   const { sql } = context;
   context.storage.transactionSync(() => {
-    if (
-      CodespaceSql.setState(sql, said.runner, { ...said, stoppedBy: null }) &&
-      said.signedIn !== null
-    )
-      CodespaceSql.setSignedIn(sql, said.runner, said.signedIn);
+    // The newest by the queue's clock, never by what the machine counts: one back with an empty disk is newer.
+    if (CodespaceSql.setState(sql, said.runner, { ...said, stoppedBy: null })) {
+      if (said.signedIn !== null)
+        CodespaceSql.setSignedIn(sql, said.runner, said.signedIn);
+      if (said.setup !== null)
+        CodespaceSql.setSetup(sql, said.runner, said.setup);
+      CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
+    }
     CodespaceSql.setStandingBy(sql, said.runner, {
       standingBy: said.standing.on,
       choice: said.standing.choice,
@@ -425,6 +442,7 @@ function expire(context: Account.Context, now: number): void {
 }
 
 export {
+  askUp,
   change,
   expire,
   hear,

@@ -55,3 +55,14 @@ export function codespaceStanding(c: CodespaceFacts): CodespaceStanding {
       return c.signedIn === false ? "sign_in" : "standing_by";
   }
 }
+
+/**
+ * The machine's reason as a sentence on a page: some come from the engine as a log line would say them
+ * ("this githost runs no containers"), so the first letter is raised and a period ends it.
+ */
+export function whyAsSentence(why: string): string {
+  const t = why.trim();
+  if (t === "") return t;
+  const raised = t.charAt(0).toUpperCase() + t.slice(1);
+  return /[.!?]$/.test(raised) ? raised : raised + ".";
+}

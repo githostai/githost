@@ -256,6 +256,7 @@ async function postAccounts(
           name: body.name,
           bio: body.bio,
           createdAt: body.createdAt,
+          madeBy: creator,
         },
   );
   const answer: Service.AccountCreated = { accountId: id, login: body.login };

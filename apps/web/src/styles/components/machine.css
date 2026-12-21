@@ -102,7 +102,7 @@
   border-radius: calc(var(--radius-control) - 2px);
   cursor: pointer;
 }
-.mc-seg button[aria-selected="true"],
+.mc-seg button[aria-pressed="true"],
 .mc-fseg button[aria-pressed="true"] {
   background: var(--bg-canvas);
   color: var(--fg-default);
@@ -496,8 +496,7 @@
 .mc-toast {
   position: fixed;
   left: 50%;
-  /* Above the shell's bar, wherever it is (Machine.tsx measures it); with none, near the foot. */
-  bottom: var(--mc-toast-at, 1rem);
+  bottom: 1rem;
   transform: translateX(-50%);
   width: min(40rem, calc(100vw - 2rem));
   background: var(--bg-overlay);
@@ -528,7 +527,141 @@
   padding: 0;
 }
 
-/* The shell, folded along the foot, beside the files, or filling the page. */
+/* What it changed. */
+.mc-changed {
+  padding: var(--gap-rows);
+}
+.ch-none {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.ch-clone + .ch-clone {
+  margin-top: var(--gap-section);
+}
+.ch-h {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.ch-where {
+  margin: var(--space-pair) 0 0;
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.ch-n {
+  font-size: var(--text-sm);
+  font-weight: var(--fw-normal);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ch-add {
+  color: var(--fg-success);
+}
+.ch-del {
+  color: var(--fg-danger);
+}
+.ch-commits,
+.ch-files {
+  list-style: none;
+  margin: var(--space-parts) 0 0;
+  padding: 0;
+}
+.ch-commits li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-parts);
+  padding: var(--space-pair) 0;
+}
+.ch-subject {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ch-subject a {
+  color: var(--fg-default);
+}
+.ch-when,
+.ch-loose,
+.ch-gone {
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.ch-files {
+  border: 1px solid var(--border-surface);
+  border-radius: var(--radius-container);
+  background: var(--bg-canvas);
+  overflow: hidden;
+}
+.ch-file + .ch-file {
+  border-top: 1px solid var(--border-muted);
+}
+.ch-file > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-parts);
+  width: 100%;
+  min-height: 2.5rem;
+  padding: var(--space-pair) var(--space-parts);
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--fg-default);
+  text-align: left;
+  cursor: pointer;
+}
+.ch-file > button:hover,
+.ch-file.open > button {
+  background: var(--bg-hover);
+}
+.ch-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.ch-dir {
+  color: var(--fg-muted);
+}
+.ch-lines {
+  overflow-x: auto;
+  border-top: 1px solid var(--border-muted);
+}
+.ch-lines table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  line-height: 1.6;
+}
+.ch-lines td {
+  padding: 0 var(--space-inline);
+  white-space: pre;
+}
+.ch-ln {
+  width: 1%;
+  color: var(--fg-muted);
+  text-align: right;
+  user-select: none;
+}
+.ch-mk {
+  user-select: none;
+}
+.ch-add td {
+  background: var(--diff-add-bg);
+}
+tr.ch-add,
+tr.ch-del {
+  color: var(--fg-default);
+}
+.ch-del td {
+  background: var(--diff-del-bg);
+}
+.ch-hunk td {
+  color: var(--fg-muted);
+  background: var(--diff-hunk-bg);
+}
+
+/* The terminals, folded along the foot, beside the files, or filling the page. */
 .mc-dockbar {
   position: sticky;
   bottom: 0;
@@ -582,6 +715,9 @@
 .mc-term.full {
   flex: 1;
 }
+.mc-shellbox[hidden] {
+  display: none;
+}
 .mc-term-h {
   display: flex;
   align-items: center;
@@ -591,17 +727,16 @@
   font-size: var(--text-xs);
   color: var(--fg-muted);
 }
-.mc-term-t {
-  color: var(--fg-default);
-}
-.mc-term-sp {
-  flex: 1;
-}
 .mc-term-tabs {
   display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
   gap: 0.25rem; /* spacing: the machine's dense controls, a scale of their own */
 }
 .mc-term-tabs button {
+  flex: none;
+  min-height: 1.75rem;
   font: inherit;
   border: 0;
   background: none;
@@ -610,7 +745,7 @@
   border-radius: 4px; /* spacing: a corner on one line of text or a mark, too small for a control's */
   cursor: pointer;
 }
-.mc-term-tabs button[aria-selected="true"] {
+.mc-term-tabs button[aria-pressed="true"] {
   color: var(--fg-default);
   background: var(--bg-canvas);
 }
@@ -651,11 +786,19 @@
   min-height: 0;
   overflow: hidden;
 }
+/* The box decides the terminal's size, never its rows: one last used in a taller window would otherwise
+   push a phone's page past its screen, and be measured at that. At another window's size it scrolls. */
 .mc-xterm {
   position: relative;
+  overflow: auto;
 }
 .mc-xterm-in {
-  height: 100%;
+  position: absolute;
+  inset: var(--space-inline) var(--space-parts);
+}
+/* Where typing goes, unseen: without a text box's own least height, which would give the box a scroll. */
+.mc-xterm .xterm-helper-textarea {
+  min-height: 0;
 }
 /* The address under the pointer, where a browser shows a page's. */
 .mc-link {
@@ -699,8 +842,14 @@
 .mc-xterm .xterm-viewport {
   background: transparent !important;
 }
+/* Over the terminal's foot, never above it: its size stays the same, since a smaller one moves lines out of sight. */
 .mc-term-state {
-  margin: var(--space-inline) var(--space-parts) 0;
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 11;
+  margin: 0;
+  padding: var(--space-inline) var(--space-parts);
+  background: var(--bg-canvas);
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
@@ -708,13 +857,23 @@
   margin: 0;
   font-size: var(--text-xs);
   color: var(--fg-muted);
-  padding: var(--space-inline) 0.875rem; /* spacing: the machine's dense controls, a scale of their own */
+  /* The same height for its button as for its words, so that starting to type doesn't resize the terminal. */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25em; /* spacing: scales with its text */
+  min-height: 2.75rem;
+  padding: 0 var(--space-parts);
   border-top: 1px solid var(--border-muted);
 }
 .mc-keys {
   display: none;
 }
 @media (pointer: coarse) {
+  /* A finger presses the terminal itself, and has no keys to give back. */
+  .mc-term-f {
+    display: none;
+  }
   .mc-keys {
     display: flex;
     gap: 0.375rem; /* spacing: the machine's dense controls, a scale of their own */
@@ -737,11 +896,12 @@
   }
 }
 
-/* 390 wide: one thing at a time. Files or Shell from the strip; a file open fills the view, with a way back. */
+/* 390 wide: one thing at a time. Files, Changes or Terminal from the strip; a file open fills the view, with a way back. */
 @media (max-width: 40rem) {
   /* The strip sits right under the header. */
   .mc {
-    margin-top: calc(-1 * var(--space-5)); /* spacing: the machine's dense controls, a scale of their own */
+    /* spacing: under the header's own space, so the strip meets it */
+    margin-top: calc(-1 * var(--space-5));
   }
   .mc-strip {
     flex-wrap: wrap;
@@ -758,7 +918,7 @@
     flex-basis: 100%;
     margin: 0;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 1fr 1fr;
   }
   .mc-note {
     padding-left: var(--page-pad, 1rem);
@@ -828,8 +988,7 @@
     gap: 0;
   }
   .mc-dock-k,
-  .mc-dockbar kbd,
-  .mc-term-f {
+  .mc-dockbar kbd {
     display: none;
   }
   .mc-dock.open {
@@ -928,4 +1087,256 @@
   font-size: var(--text-xs);
   color: var(--fg-muted);
   border-bottom: 1px solid var(--border-muted);
+}
+
+/* Following the agent (islands/Following.tsx): one line over its files saying what it's doing, with its face while
+   it runs something. */
+/* What it's doing, in the one bar at the top, after whether it's running. */
+.fl {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.fl-face,
+.fl-gap {
+  flex: none;
+  display: inline-flex;
+  width: 16px; /* spacing: the face's own size */
+}
+.fl-w {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-inline);
+  white-space: nowrap;
+  overflow: hidden;
+}
+@media (max-width: 47.99rem) {
+  /* One bar on a phone too: the agent, whether it runs and what it's doing. The page's name stays for readers. */
+  .mc-slash {
+    display: none;
+  }
+  .mc-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+.fl-why {
+  flex: none;
+  color: var(--fg-default);
+}
+.fl-c {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.fl-bad {
+  color: var(--fg-danger);
+  font-weight: var(--fw-medium);
+}
+.fl-good {
+  color: var(--fg-success);
+  font-weight: var(--fw-medium);
+}
+.fl-dots::after {
+  content: "…";
+  animation: fl-breathe 1.6s ease-in-out infinite;
+}
+@keyframes fl-breathe {
+  50% {
+    opacity: 0.3;
+  }
+}
+.ws-face {
+  display: inline-flex;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-dots::after {
+    animation: none;
+  }
+}
+
+/* Its words beside the files, and its command in front while it runs one. */
+.mc-with {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mc-with:has(> .fw) {
+  grid-template-columns: minmax(0, 1fr) 20rem;
+}
+.fw {
+  min-height: 0;
+  border-inline-start: 1px solid var(--border-default);
+  background: var(--bg-canvas);
+}
+.fw ol {
+  height: 100%;
+  margin: 0;
+  padding: var(--space-parts);
+  overflow: auto;
+  list-style: none;
+  display: grid;
+  align-content: end;
+  gap: var(--space-parts);
+}
+.fw p {
+  margin: 0;
+}
+.fw-who {
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.fw-t {
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.fw-to .fw-t {
+  padding: var(--space-inline) var(--space-parts);
+  border-radius: var(--radius-control);
+  background: var(--bg-inset);
+  max-height: 8lh;
+  overflow: hidden;
+}
+@media (max-width: 47.99rem) {
+  .mc-with:has(> .fw) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fw {
+    display: none;
+  }
+}
+.mc-term-run {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-pair);
+}
+.mc-term-runs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.fr {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-inset);
+}
+.fr-h {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  padding: var(--space-inline) var(--space-parts);
+  font-size: var(--text-sm);
+}
+.fr-face {
+  display: inline-flex;
+  min-width: 16px; /* spacing: the face's own size, kept while it's elsewhere */
+}
+.fr-state {
+  margin-inline-start: auto;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.fr-out {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--space-parts) var(--space-parts);
+  overflow: auto;
+  font: var(--text-sm) / var(--lh-normal) var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fr-p {
+  color: var(--fg-muted);
+}
+.fr-res {
+  color: var(--fg-muted);
+}
+.fr-failed {
+  color: var(--fg-danger);
+}
+.fr-caret::after {
+  content: "";
+  display: inline-block;
+  width: 0.55em;
+  height: 1.1em;
+  vertical-align: text-bottom;
+  background: var(--fg-default);
+  animation: fl-breathe 1s steps(1) infinite;
+}
+/* Thinking: its face breathes where it is. */
+.mc[data-doing="thinking"] :is(.ws-face, .fr-face) > .mark {
+  animation: fl-think 2.4s ease-in-out infinite;
+}
+@keyframes fl-think {
+  50% {
+    transform: scale(0.86);
+    opacity: 0.7;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fr-caret::after,
+  .mc[data-doing="thinking"] :is(.ws-face, .fr-face) > .mark {
+    animation: none;
+  }
+}
+.fl-said,
+.fw-x {
+  display: none;
+}
+@media (max-width: 47.99rem) {
+  .fl-said {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    min-height: var(--control-md);
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--fg-default);
+    text-align: start;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .fl[data-doing="running"] .fl-said,
+  .fl[data-doing="writing"] .fl-said {
+    display: none;
+  }
+  .fl:has(.fl-said) .fl-w {
+    flex: none;
+  }
+  .fw.open {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    border: 0;
+  }
+  .fw.open .fw-x {
+    display: block;
+    position: absolute;
+    inset-block-start: var(--space-inline);
+    inset-inline-end: var(--space-inline);
+  }
 }

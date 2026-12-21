@@ -36,7 +36,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
-use crate::machine_door::Door;
+use crate::machine_door::{Door, Use};
 use crate::tunnel_grpc::{CodespaceHost, Host, SshServerHost};
 use crate::tunnel_sshd::Sshd;
 
@@ -151,11 +151,11 @@ async fn tell_of_new(state: Arc<State>) {
 
 impl Host for State {
     fn activity(&self) {
-        self.door.touch();
+        self.door.note(Use::Sign);
     }
 
     async fn start_ssh(&self, key: String) -> Result<(u16, String), String> {
-        self.door.touch();
+        self.door.note(Use::Sign);
         if self.sshds.lock().unwrap().len() >= MAX_SSHD {
             return Err("this connection has started as many SSH servers as it may".into());
         }
@@ -281,7 +281,7 @@ impl russh::server::Handler for Tunnel {
         if name != "RefreshPorts" {
             return Ok(false);
         }
-        self.state.door.touch();
+        self.state.door.note(Use::Sign);
         self.announce(session)?;
         self.state.told.lock().unwrap().get_or_insert_default();
         for port in self.state.to_tell(&listening().await) {
@@ -300,7 +300,7 @@ impl russh::server::Handler for Tunnel {
         reply: russh::server::ChannelOpenHandle,
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
-        self.state.door.touch();
+        self.state.door.note(Use::Sign);
         let Ok(port) = u16::try_from(port) else {
             reply.reject(ChannelOpenFailure::ConnectFailed).await;
             return Ok(());
@@ -344,7 +344,7 @@ impl russh::server::Handler for Tunnel {
             let mut ch = channel.into_stream();
             let mut tcp = tcp;
             let _ = tokio::io::copy_bidirectional(&mut ch, &mut tcp).await;
-            door.touch();
+            door.note(Use::Sign);
         });
         Ok(())
     }
@@ -401,7 +401,7 @@ async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, env: Vec<(String
 
     let inbound = async {
         while let Some(Ok(m)) = ws_in.next().await {
-            door.touch();
+            door.note(Use::Sign);
             match m {
                 Message::Binary(b) => {
                     if to_ssh.write_all(&b).await.is_err() {
