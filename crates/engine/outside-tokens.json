@@ -13,6 +13,7 @@
   { "type": "anthropic_api_key", "name": "Anthropic API Key", "starts": "sk-ant-api03-", "rest": "[A-Za-z0-9_-]{93}AA", "distinct": 20, "end": "https://platform.claude.com/settings/keys" },
   { "type": "anthropic_admin_api_key", "name": "Anthropic Admin API Key", "starts": "sk-ant-admin01-", "rest": "[A-Za-z0-9_-]{93}AA", "distinct": 20, "end": "https://platform.claude.com/settings/admin-keys" },
   { "type": "anthropic_oauth_token", "name": "Claude Login Token", "starts": "sk-ant-oat01-", "rest": "[A-Za-z0-9_-]{93}AA", "distinct": 20, "end": "https://claude.ai/settings/claude-code" },
+  { "type": "anthropic_oauth_token", "name": "Claude Login Token", "starts": "sk-ant-ort01-", "rest": "[A-Za-z0-9_-]{40,200}", "distinct": 20, "end": "https://claude.ai/settings/claude-code" },
   { "type": "openai_api_key", "name": "OpenAI API Key", "starts": "sk-proj-", "rest": "[A-Za-z0-9_-]{20,90}T3BlbkFJ[A-Za-z0-9_-]{20,90}", "distinct": 20, "end": "https://platform.openai.com/api-keys" },
   { "type": "openai_api_key", "name": "OpenAI API Key", "starts": "sk-svcacct-", "rest": "[A-Za-z0-9_-]{20,90}T3BlbkFJ[A-Za-z0-9_-]{20,90}", "distinct": 20, "end": "https://platform.openai.com/api-keys" },
   { "type": "openai_admin_api_key", "name": "OpenAI Admin API Key", "starts": "sk-admin-", "rest": "[A-Za-z0-9_-]{20,90}T3BlbkFJ[A-Za-z0-9_-]{20,90}", "distinct": 20, "end": "https://platform.openai.com/settings/organization/admin-keys" },

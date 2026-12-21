@@ -1,5 +1,6 @@
 // A codespace of a person's own: who may read it, at its person's object, and whether it opens as its
 // person's access to its repository stands now.
+import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import { reads } from "@githost/directory/d1";
 import {
   env,
@@ -149,6 +150,31 @@ const asked = async (): Promise<string> =>
       return String(field(error, "type"));
     }
   });
+
+/** A look as its machine came to rest: work in its own repository's clone, and more in another of theirs. */
+const foundThere = (at: number): MachineUnpushed => {
+  const clone = {
+    path: "/workspaces/plan",
+    repository: "acme/plan",
+    own: true,
+    branch: "secret-plan",
+    commits: 2,
+    behind: 0,
+    files: 1,
+    stashes: 0,
+    unsure: false,
+  };
+  return {
+    at,
+    clones: [
+      clone,
+      { ...clone, repository: "mona/elsewhere", own: false, commits: 9 },
+    ],
+    more: 0,
+    unread: 0,
+    cut: false,
+  };
+};
 
 describe("whose a codespace is", () => {
   it("is its person's to read, on a session or a full token", async () => {
@@ -745,13 +771,7 @@ describe("what the owner of its repository is told of it", () => {
     expect(await heard(ACCOUNTS.org)).toEqual([]);
 
     await inPerson(({ sql }) => {
-      CodespaceSql.setGit(sql, id, {
-        ref: "secret-plan",
-        ahead: 2,
-        behind: 0,
-        uncommitted: true,
-        at: 5000,
-      });
+      CodespaceSql.setUnpushed(sql, id, foundThere(5000));
       CodespaceSql.addOrgSecrets(sql, id, ["NPM_TOKEN", "AWS_KEY"]);
       CodespaceSql.addOrgSecrets(sql, id, ["AWS_KEY"]);
     });
@@ -770,17 +790,45 @@ describe("what the owner of its repository is told of it", () => {
     ]);
     // A look that finds the same work says nothing new.
     await inPerson(({ sql }) => {
-      CodespaceSql.setGit(sql, id, {
-        ref: "secret-plan",
-        ahead: 2,
-        behind: 1,
-        uncommitted: true,
-        at: 6000,
-      });
+      CodespaceSql.setUnpushed(sql, id, foundThere(6000));
     });
     await lookAgain();
     expect(await heard(ACCOUNTS.org)).toEqual([]);
-    expect(JSON.stringify([first, second])).not.toMatch(/harbor|secret-plan/);
+    expect(JSON.stringify([first, second])).not.toMatch(
+      /harbor|secret-plan|elsewhere/,
+    );
+    // Up again: nobody knows, and the owner no longer hears what it was.
+    await inPerson(({ sql }) => {
+      CodespaceSql.setUnpushed(sql, id, null);
+    });
+    await lookAgain();
+    expect(await heard(ACCOUNTS.org)).toEqual([
+      ["PUT", path, expect.objectContaining({ git: null })],
+    ]);
+    // Its own found clean, but not everything looked at: that isn't clean.
+    await inPerson(({ sql }) => {
+      const found = foundThere(7000);
+      const clones = found.clones.map((c) =>
+        c.own ? { ...c, commits: 0, files: 0 } : c,
+      );
+      CodespaceSql.setUnpushed(sql, id, { ...found, clones, unread: 1 });
+      expect(CodespaceSql.selectById(sql, id)?.git).toBeNull();
+      // Only stashes: still work.
+      CodespaceSql.setUnpushed(sql, id, {
+        ...found,
+        clones: clones.map((c) => (c.own ? { ...c, stashes: 1 } : c)),
+        unread: 1,
+      });
+      expect(CodespaceSql.selectById(sql, id)?.git).toMatchObject({
+        ahead: 0,
+        uncommitted: true,
+      });
+      CodespaceSql.setUnpushed(sql, id, null);
+    });
+    await lookAgain();
+    expect(await heard(ACCOUNTS.org)).toEqual([
+      ["PUT", path, expect.objectContaining({ git: null })],
+    ]);
 
     await inPerson(({ sql }) => {
       CodespaceSql.remove(sql, id);

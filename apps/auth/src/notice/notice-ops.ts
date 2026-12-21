@@ -15,7 +15,7 @@ import type * as Account from "../account/account.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as Budget from "../budget/budget.ts";
 import type * as Codespace from "../codespace/codespace.ts";
-import * as PlanConfig from "../plan/plan-config.ts";
+import * as PlanConfig from "@githost/lib/plan-config";
 import type * as Plan from "../plan/plan.ts";
 import { signService } from "../sign.ts";
 import * as NoticeSql from "./notice-sql.ts";
@@ -34,9 +34,10 @@ const MAX_PAGE = 50;
 
 /** The payer's plan page, where a notice links when it names none: a person's or an org's. */
 function planPage(entity: Account.Val): string {
-  return entity.type === "Organization"
-    ? "/orgs/" + encodeURIComponent(entity.login) + "/settings/billing"
-    : "/settings/billing";
+  return PlanConfig.planPage({
+    login: entity.login,
+    organization: entity.type === "Organization",
+  });
 }
 
 /**

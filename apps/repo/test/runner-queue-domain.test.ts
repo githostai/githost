@@ -4329,6 +4329,25 @@ describe("a person's own codespace", () => {
     ]);
   });
 
+  it("tells what's unpushed there from its rest until it's up again, the machine's stop included", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const unpushed = { at: 7, clones: [], more: 0, unread: 1, cut: false };
+    const last = (): unknown =>
+      Reflect.get(Object(f.machines.at(-1)), "unpushed");
+    await report({ unpushed: null });
+    expect(last()).toBeNull();
+    await report({ unpushed, machine: { state: "ShuttingDown" } });
+    expect(last()).toEqual(unpushed);
+    // Nothing said is no word of it; what can't be read is no longer known.
+    await report({ machine: { state: "ShuttingDown" } });
+    expect(last()).toEqual(unpushed);
+    await report({ unpushed: "nothing", machine: { state: "ShuttingDown" } });
+    expect(last()).toBeNull();
+  });
+
   const enqueue = (id: string, agentId: number) =>
     ok(CS, "POST", "/jobs", session("session"), job(id, agentId));
   /** What was last told to its person's Account of it. */

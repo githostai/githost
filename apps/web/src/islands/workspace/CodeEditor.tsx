@@ -66,6 +66,8 @@ interface Props {
   path: string;
   /** Who's looking: what they type is kept under their name. */
   login: string;
+  /** The machine is down, which the page says over everything: a save that waits for it isn't said again here. */
+  stopped: boolean;
   shown: boolean;
   /** Where to open it, from 1. */
   at?: { readonly line: number; readonly end?: number | undefined } | undefined;
@@ -93,6 +95,7 @@ export default function CodeEditor({
   whose,
   path,
   login,
+  stopped,
   shown,
   at,
   focus,
@@ -481,7 +484,7 @@ export default function CodeEditor({
           </div>
         </div>
       )}
-      {trouble !== undefined && (
+      {trouble !== undefined && !(stopped && trouble.kind === "failed") && (
         <div className="ws-say trouble" role="alert">
           <TroubleWords trouble={trouble} name={name} unsaved={unsaved} />
           <div className="ws-say-acts">

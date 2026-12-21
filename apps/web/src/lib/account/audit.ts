@@ -147,6 +147,7 @@ const WHY: Readonly<Record<string, string>> = {
   "revoked-above": "as access above it was taken back",
   "access-set": "as its access was written down",
   "made-by-agent": "as an agent made it",
+  "program-started": "as a program was started",
   granted: "as its grant names them",
   "key-deleted": "as the key was deleted",
   reassigned: "as it was moved",

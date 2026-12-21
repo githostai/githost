@@ -30,6 +30,7 @@ import stops0001 from "../../migrations/session-stops/0001-stops-by.sql";
 import resting0001 from "../../migrations/session-resting/0001-told.sql";
 import machineAsk0001 from "../../migrations/session-machine-ask/0001-ask.sql";
 import stopCause0001 from "../../migrations/session-stop-cause/0001-stop-cause.sql";
+import moments0001 from "../../migrations/session-moments/0001-gone.sql";
 import told0001 from "../../migrations/session-told/0001-told.sql";
 import waits0001 from "../../migrations/session-waits/0001-waits.sql";
 import type * as Started from "./started.ts";
@@ -95,7 +96,8 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-from", version: 1, name: "initial", sql: from0001 },
   // SessionState's machine column remade to hold `Queued`: here, after session-from, for the same reason.
   // session's own numbers start at 13, folded from older ones, so an object's record of that aspect
-  // may hold a higher number than any file here, and a session/0014 would be skipped there.
+  // may hold a higher number than any file here under another name, and a session/0014 would stop it
+  // from starting (MigrationNameError).
   { aspect: "session-queued", version: 1, name: "state", sql: queued0001 },
   // How far each writer's turns are counted (SessionTurnMark): here for the same reason.
   { aspect: "session-turns", version: 1, name: "marks", sql: turns0001 },
@@ -116,6 +118,8 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-told", version: 1, name: "told", sql: told0001 },
   // Why a message would wait, as its Inbox was told (githost#200): a column of SessionState, after session-told.
   { aspect: "session-waits", version: 1, name: "waits", sql: waits0001 },
+  // No session moments any more (githost#373): Session's momentToldAt goes, after everything that made it.
+  { aspect: "session-moments", version: 1, name: "gone", sql: moments0001 },
 ];
 
 const COLUMNS =
@@ -131,7 +135,7 @@ const SELECT =
   COLUMNS.split(", ")
     .map((c) => "s." + c)
     .join(", ") +
-  ", s.momentToldAt, s.stopCause, g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
+  ", s.stopCause, g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
   "g.cut AS gCut, g.text AS gText, g.setAt AS gSetAt, g.setBy AS gSetBy " +
   "FROM Session s LEFT JOIN SessionGuide g ON g.accountId = s.accountId AND g.session = s.id ";
 
@@ -645,8 +649,6 @@ interface SessionMoveSaid {
   readonly refused: string | null;
   /** With `refused`: the cause its runner named for it; null where it named none. */
   readonly refusedCause: Cause | null;
-  /** Its home is told a moment of it, whatever state it comes to. */
-  readonly moment: boolean;
 }
 
 /**
@@ -679,8 +681,6 @@ function moveSession(
       : null;
   const { said } = move;
   const asleep = to === "asleep";
-  const told =
-    said !== undefined && (said.moment || asleep || to === "running");
   const written = sql
     .exec<Omit<Session.Row, keyof typeof NO_GUIDE>>(
       // Untold: its home hears of it from the session/told pass, or the next recompact (session-ops.ts).
@@ -698,11 +698,10 @@ function moveSession(
         "lastMoveSeq = coalesce(?, lastMoveSeq), " +
         "waitsUntil = CASE WHEN ? THEN ? ELSE waitsUntil END, " +
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
-        "stopCause = CASE WHEN ? THEN ? ELSE stopCause END, " +
-        "momentToldAt = CASE WHEN ? THEN coalesce(momentToldAt, ?) ELSE momentToldAt END " +
+        "stopCause = CASE WHEN ? THEN ? ELSE stopCause END " +
         "WHERE accountId = ? AND id = ? RETURNING " +
         COLUMNS +
-        ", momentToldAt, stopCause",
+        ", stopCause",
       to,
       to,
       to,
@@ -724,8 +723,6 @@ function moveSession(
         : said?.refused === null
           ? null
           : (said?.refusedCause ?? null),
-      told ? 1 : 0,
-      now,
       ref.accountId,
       ref.id,
     )
@@ -995,12 +992,18 @@ function markWoken(
   );
 }
 
-/** The wake it was asked came to nothing: no longer woken by anyone. */
-function clearWoken(sql: SqlStorage, ref: Session.Ref): void {
+/**
+ * The wake it was asked came to nothing: no longer woken by anyone. `tried`: it was given what it was
+ * woken for and never took it, so its sleep counts from that wake (session-ops.ts triedAlready). From
+ * the wake, not from giving up: what came in between has had no try of its own.
+ */
+function clearWoken(sql: SqlStorage, ref: Session.Ref, tried: boolean): void {
   sql
     .exec(
-      "UPDATE Session SET wokenBy = NULL, wokenAt = NULL, wokenFrom = NULL, wokenAlso = NULL " +
+      "UPDATE Session SET wokenBy = NULL, wokenAt = NULL, wokenFrom = NULL, wokenAlso = NULL, " +
+        "since = CASE WHEN ? THEN wokenAt ELSE since END " +
         "WHERE accountId = ? AND id = ? AND wokenAt IS NOT NULL RETURNING id",
+      tried ? 1 : 0,
       ref.accountId,
       ref.id,
     )
@@ -1037,27 +1040,6 @@ function setWakeRefused(
       ref.id,
     )
     .toArray();
-}
-
-/**
- * Mark that the home has been told a moment of this session; true when it hadn't been before. One
- * write, which a second call finds already done.
- */
-function markMomentTold(
-  sql: SqlStorage,
-  ref: Session.Ref,
-  at: number,
-): boolean {
-  return (
-    sql
-      .exec(
-        "UPDATE Session SET momentToldAt = ? WHERE accountId = ? AND id = ? AND momentToldAt IS NULL RETURNING id",
-        at,
-        ref.accountId,
-        ref.id,
-      )
-      .toArray().length > 0
-  );
 }
 
 /** Asleep until `until` on its owner's Claude limit; null once that's over, or it ran. */
@@ -2046,7 +2028,6 @@ export {
   takeUntold,
   setWakeRefused,
   compactOf,
-  markMomentTold,
   setWaitsUntil,
   upsertGuide,
   writeState,

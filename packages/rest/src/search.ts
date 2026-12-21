@@ -3,7 +3,7 @@
 // repository, each deciding the caller's access and reading the index in the same call.
 //
 // A search names its repositories with repo:, and with org: or user: those of one owner the caller reads, the most
-// recently pushed first (repo's reads search, one call): MAX_REPO_QUALIFIERS in all, and incomplete_results when
+// recently pushed first (its name, then its Tenant's list, two calls): MAX_REPO_QUALIFIERS in all, and incomplete_results when
 // the owner has more. A stranger naming one they can't read is
 // told what its pages tell them, 404; a signed-in caller, GitHub's 422. Each repository answers its own first results
 // and they're merged by score. With one repository that's exactly its page; with several, each is asked for the
@@ -19,10 +19,12 @@ import type {
   Refused,
 } from "@githost/repo/packs";
 import {
+  accountByLogin,
   accountsByIds,
   namedByIds,
   reposAndLogins,
   reposByIds,
+  type DirectoryAccount,
   type DirectoryRepo,
 } from "@githost/directory/read";
 import { termsOf } from "@githost/directory/rank";
@@ -32,6 +34,7 @@ import { repoMinimalShape } from "@githost/github-shapes/repos";
 import type { Account } from "@githost/github-shapes/users";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as ReadsClient from "@githost/repo/reads";
+import { listRepos } from "@githost/repo/tenant";
 import type { Deps } from "./deps.ts";
 import { answered as codeAnswered } from "./code.ts";
 import { cloneUrl } from "./names.ts";
@@ -68,9 +71,9 @@ export const MAX_PER_PAGE = 100;
  * named repository's access and its reviews, and who and where the results are.
  */
 export const BOUNDS = {
-  // The owner's repositories, and one code read a repository.
-  searchCode: 1 + MAX_REPO_QUALIFIERS,
-  searchCommits: 1 + MAX_REPO_QUALIFIERS,
+  // The owner's name and its repositories, and one code read a repository.
+  searchCode: 2 + MAX_REPO_QUALIFIERS,
+  searchCommits: 2 + MAX_REPO_QUALIFIERS,
   // The names, each repository's access and reviews, the people and repositories listed, and the
   // kept page read and the next one kept, and what blocked-by: and blocking: name.
   searchIssues: 1 + 2 * MAX_ISSUE_REPOS + 2 + 2 + LINKED_CALLS,
@@ -217,8 +220,28 @@ export function chargeOf(q: string): number {
 
 type SearchAnswer = CodeActions["search"]["answer"];
 
-/** What a code or commit search reads with: api's Deps, or a page's own. */
-export type CodeSearchDeps = Pick<Deps, "origin" | "code" | "viewer" | "reads">;
+/** Which of an owner's repositories a search takes in: fork:'s value, or null, which leaves forks out. */
+type OwnerForks = "true" | "only" | null;
+
+/** An owner's repositories for a search, by full name, the most recently pushed first. */
+export interface OwnedRepos {
+  readonly repos: readonly string[];
+  /** The owner may have others. */
+  readonly more: boolean;
+}
+
+/** The repositories of the owner org: or user: names, or undefined for nobody. */
+export type OwnerRepos = (
+  login: string,
+  fork: OwnerForks,
+) => Promise<OwnedRepos | undefined>;
+
+/**
+ * What a code or commit search reads with: api's Deps, or a page's own, whose `ownerRepos` counts
+ * its calls and asks again on a fresh seal (accountByLogin, then ownedRepos).
+ */
+export type CodeSearchDeps = Pick<Deps, "origin" | "code" | "viewer"> &
+  (Pick<Deps, "directory" | "tenant"> | { readonly ownerRepos: OwnerRepos });
 
 /** What a search's `repo:` scope and paging come to, once checked. */
 interface Scope {
@@ -230,7 +253,7 @@ interface Scope {
   /** The owner org: or user: names, whose repositories are read besides; null for none. */
   readonly owner: string | null;
   /** fork:'s value: true or only reads the owner's forks as well, or only them; null leaves them out. */
-  readonly fork: "true" | "only" | null;
+  readonly fork: OwnerForks;
   /** fork:only: each repository that isn't a fork answers nothing (repo's `fork` param). */
   readonly forks: { readonly fork?: "only" };
   /** More than one repository: each is asked for the merged page's end. */
@@ -326,45 +349,65 @@ function scope(
 }
 
 /**
- * Owner's repositories one search reads at most, before those it leaves out for being forks: the
- * reads search answers them in one call however many it lists.
+ * The repositories of `owner`'s a search may take in, from its own Tenant as REST's repository lists
+ * are: those the caller reads, the public ones to a stranger. Forks come only with fork:true or
+ * fork:only, as in GitHub's code search. 1 call.
  */
-const OWNER_READ = 4 * MAX_REPO_QUALIFIERS;
+export async function ownedRepos(
+  tenant: Deps["tenant"],
+  owner: DirectoryAccount,
+  fork: OwnerForks,
+): Promise<OwnedRepos> {
+  const answer = await listRepos(
+    tenant,
+    { tenantId: owner.id },
+    {
+      ownerId: owner.id,
+      sort: "pushed",
+      direction: null,
+      cursor: null,
+      // Those repo: names may be among them.
+      limit: 2 * MAX_REPO_QUALIFIERS,
+      ...(fork === "true" ? {} : { fork: fork === "only" }),
+    },
+  );
+  return {
+    repos: answer.repos.map((r) => owner.login + "/" + r.name),
+    more: answer.next !== null,
+  };
+}
+
+/** `ownerRepos` on api's Deps. 2 calls. */
+async function ownerReposOf(
+  deps: Pick<Deps, "directory" | "tenant">,
+  login: string,
+  fork: OwnerForks,
+): Promise<OwnedRepos | undefined> {
+  const owner = await accountByLogin(deps.directory, login);
+  return owner === undefined
+    ? undefined
+    : await ownedRepos(deps.tenant, owner, fork);
+}
 
 /**
- * The repositories a search reads: those repo: names, then the owner's the caller reads, the most
- * recently pushed first, in all at most MAX_REPO_QUALIFIERS; `more` when the owner has others.
- * Forks of the owner's are read only with fork:true or fork:only, as GitHub's code search does.
+ * The repositories a search reads: those repo: names, then the owner's, in all at most
+ * MAX_REPO_QUALIFIERS; `more` when the owner has others.
  */
-async function searched(
-  deps: CodeSearchDeps,
-  s: Scope,
-): Promise<{ readonly repos: readonly string[]; readonly more: boolean }> {
+async function searched(deps: CodeSearchDeps, s: Scope): Promise<OwnedRepos> {
   if (s.owner === null) return { repos: s.named, more: false };
-  const answer = await ReadsClient.search(deps.reads, {
-    q: "",
-    narrow: { owner: s.owner },
-    cursor: null,
-    limit: OWNER_READ,
-    rank: "bm25",
-    sort: "updated",
-  });
+  const owned = await ("ownerRepos" in deps
+    ? deps.ownerRepos(s.owner, s.fork)
+    : ownerReposOf(deps, s.owner, s.fork));
+  if (owned === undefined) return { repos: s.named, more: false };
   const repos = [...s.named];
   const seen = new Set(repos.map((n) => n.toLowerCase()));
-  let more = answer.cursor !== null || (answer.omitted ?? 0) > 0;
-  for (const r of answer.repos) {
-    const fork = r.parentId !== null;
-    if (s.fork === null ? fork : s.fork === "only" && !fork) continue;
-    const full = r.ownerLogin + "/" + r.name;
+  for (const full of owned.repos) {
     if (seen.has(full.toLowerCase())) continue;
-    if (repos.length === MAX_REPO_QUALIFIERS) {
-      more = true;
-      break;
-    }
+    if (repos.length === MAX_REPO_QUALIFIERS) return { repos, more: true };
     seen.add(full.toLowerCase());
     repos.push(full);
   }
-  return { repos, more };
+  return { repos, more: owned.more };
 }
 
 /** `owner/name` as a code read names it. */

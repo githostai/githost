@@ -1826,6 +1826,80 @@ describe("an agent's start puts its 👀 on the issue", () => {
   });
 });
 
+describe("a program's start, for the person who pressed it", () => {
+  const starts =
+    (stub: DurableObjectStub<RepoDomain>) =>
+    async (
+      person: number,
+      path: string,
+      body: unknown,
+      purpose = "program",
+    ): Promise<{ status: number; body: unknown }> => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { kind: "service", purpose, for: person },
+      });
+      const res = await stub.fetch("https://repo" + path, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: await res.json() };
+    };
+
+  it("opens their issue once, however often its answer is lost, as they'd open it themselves", async () => {
+    const { stub } = await repo("private", fakes(new Map([[OTHER, null]])));
+    const start = starts(stub);
+    // The same words by hand, before the start.
+    const words = { title: "A bird guide", body: "A bird guide, please." };
+    expect((await call(stub, OWNER, "POST", "/issues", words)).status).toBe(
+      201,
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    const since = Date.now();
+    const first = await start(OWNER, "/issues", { ...words, since });
+    expect(first).toMatchObject({
+      status: 201,
+      body: { number: 2, author: { accountId: OWNER } },
+    });
+    expect(await start(OWNER, "/issues", { ...words, since })).toMatchObject({
+      status: 201,
+      body: { number: 2 },
+    });
+    // Other words are another issue.
+    expect(
+      await start(OWNER, "/issues", { ...words, body: "And bats.", since }),
+    ).toMatchObject({ status: 201, body: { number: 3 } });
+    // It says when it first asked, always.
+    expect((await start(OWNER, "/issues", words)).status).toBe(422);
+  });
+
+  it("does nothing for somebody who couldn't by hand, or on another claim", async () => {
+    const { stub } = await repo("private", fakes(new Map([[OTHER, null]])));
+    const start = starts(stub);
+    const issue = { title: "Mine", body: "", since: 1 };
+    const files = { edits: [{ path: "AGENTS.md", content: "x", base: null }] };
+    for (const [path, body] of [
+      ["/issues", issue],
+      ["/commits", files],
+    ] as const) {
+      expect((await start(OTHER, path, body)).status, path).toBe(404);
+      // An agent never presses, and auth's other claims don't open these.
+      expect((await start(AGENT_IDS + 7, path, body)).status, path).toBe(403);
+      expect(
+        (await start(OWNER, path, body, "session")).status,
+        path,
+      ).toBeGreaterThanOrEqual(401);
+    }
+    const { body } = await call(stub, OWNER, "GET", "/issues");
+    expect((body as { items: unknown[] }).items).toEqual([]);
+  });
+});
+
 describe("references over HTTP", () => {
   it("keeps what a mention's source says from a token that doesn't read its kind, on every read of the timeline", async () => {
     const { stub, repoId } = await repo("private", fakes(new Map()));

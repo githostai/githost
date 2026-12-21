@@ -421,8 +421,13 @@ async function makerHeard(): Promise<string[]> {
     );
 }
 
-/** The agent's session moments, told its home or still to be, oldest first, without until. */
-async function startMoments(): Promise<unknown[]> {
+/**
+ * The agent's runs, told its home or still to be, oldest first, each once however often it's told:
+ * the state, why it isn't working, and the session that ended when none is live.
+ */
+async function toldRuns(): Promise<
+  { state: unknown; cause: unknown; last: unknown }[]
+> {
   const sent = (
     await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person))
   ).flatMap((s): readonly unknown[] => {
@@ -440,18 +445,20 @@ async function startMoments(): Promise<unknown[]> {
     [...sent, ...waiting]
       .filter(
         (e) =>
-          field(e, "type") === "account/session" &&
-          field(e, "accountId") === AGENT,
+          field(e, "type") === "account/run" && field(e, "accountId") === AGENT,
       )
       .map((e) => [Number(field(e, "seq")), e]),
   );
   return [...bySeq]
     .sort(([a], [b]) => a - b)
     .map(([, e]) => ({
-      moment: field(e, "moment"),
-      why: field(e, "why"),
-      detail: field(e, "detail"),
-    }));
+      state: field(e, "state"),
+      cause: field(e, "cause"),
+      last: field(e, "last"),
+    }))
+    .filter(
+      (run, i, all) => JSON.stringify(run) !== JSON.stringify(all[i - 1]),
+    );
 }
 
 /** What the agent's queue holds to tell its Inbox of why a message waits (githost#200), oldest first. */
@@ -1084,9 +1091,11 @@ describe("starting", () => {
     expect(await makerHeard()).toEqual([
       "mona/scout didn't start: githost couldn't run it just now",
     ]);
-    expect(await startMoments()).toEqual([
-      { moment: "failed", why: "start", detail: "The queue is down" },
-    ]);
+    expect((await toldRuns()).at(-1)).toEqual({
+      state: "none",
+      cause: "start-failed",
+      last: id,
+    });
     expect(
       await inAccount(AGENT, (c) => ({
         prepare: SessionSql.selectPrepare(c.sql, { accountId: AGENT, id }),
@@ -1276,10 +1285,10 @@ describe("starting", () => {
       expect.stringContaining("didn't start"),
       "mona/scout is back at work in its session: its renewal didn't start, so that one goes on",
     ]);
-    expect((await startMoments()).slice(-2)).toEqual([
-      expect.objectContaining({ moment: "failed", why: "start" }),
-      { moment: "resumed", why: null, detail: null },
-    ]);
+    expect((await toldRuns()).at(-1)).toMatchObject({
+      state: "running",
+      cause: null,
+    });
     const list = await call(
       AGENT,
       await seal("person"),
@@ -4353,6 +4362,51 @@ describe("a wake its runner refused", () => {
     expect(told).toMatchObject([{ body: { sessionId: id } }]);
   });
 
+  it("wakes one whose session never began only for something new since it gave up (#240)", async () => {
+    await world();
+    const id = await started();
+    const gaveUp = "failed: it hasn't answered since it was last started";
+    await move(moveOf(id, 1, "asleep", { why: gaveUp }));
+    const since = async (): Promise<number> =>
+      Number(field(await newest(), "since"));
+    const first = await since();
+    // What waited before is offered again as it sleeps: it had its try.
+    expect(await wakeCheck({ newest: first - 5_000 })).toEqual({
+      wake: false,
+      why: "tried",
+    });
+    // Woken for something new, it never begins again: that has had its try too, whether its runner
+    // names the same conversation or a new one. What came while it was trying hasn't.
+    const pause = async (): Promise<void> =>
+      await new Promise((r) => setTimeout(r, 20));
+    await pause();
+    let saidAt = Date.now();
+    for (const [seq, more] of [
+      [2, {}],
+      [3, { nativeId: "another" }],
+      [4, {}],
+    ] as const) {
+      await pause();
+      expect(await wakeCheck({ newest: saidAt })).toMatchObject({
+        wake: true,
+        session: id,
+      });
+      await pause();
+      const meanwhile = Date.now();
+      await pause();
+      await move(moveOf(id, seq, "asleep", { why: gaveUp, ...more }));
+      expect(await wakeCheck({ newest: saidAt }), String(seq)).toEqual({
+        wake: false,
+        why: "tried",
+      });
+      saidAt = meanwhile;
+    }
+    // One asleep for anything else still wakes for what it was handed before.
+    await move(moveOf(id, 5, "running"));
+    await move(moveOf(id, 6, "asleep"));
+    expect(await wakeCheck({ newest: 1 })).toMatchObject({ wake: true });
+  });
+
   it("tells the Inbox a session ended, so nothing it still says takes a message, but not a renew's old one (#279)", async () => {
     await world();
     const first = await started({ runner: "r1" });
@@ -4923,19 +4977,12 @@ describe("a session's Remote Control link", () => {
       remoteControl: true,
       remoteControlUrl: first,
     });
-    // A resume that couldn't reattach: a new link, a new moment.
+    // A resume that couldn't reattach: a new link.
     await move(
       moveOf(id, 4, "running", {
         remoteControlUrl: "https://claude.ai/code/session_02XyZ",
       }),
     );
-    const moments = (await startMoments()).filter(
-      (m) => Reflect.get(Object(m), "moment") === "remote-control",
-    );
-    expect(moments).toEqual([
-      { moment: "remote-control", why: null, detail: null },
-      { moment: "remote-control", why: null, detail: null },
-    ]);
     // Nothing in the stream names the link.
     const stream = await inAccount(AGENT, (context) =>
       context.sql
@@ -4986,41 +5033,7 @@ describe("whether a session's Remote Control link is live", () => {
   });
 });
 
-describe("a session's moments, for its supervisors", () => {
-  /**
-   * The moments the agent's stream holds for its home, oldest first: those after `after` (a mark), as
-   * ones already delivered may have gone.
-   */
-  const moments = async (after = 0): Promise<unknown[]> =>
-    await inAccount(AGENT, (context) =>
-      context.sql
-        .exec<{
-          event: string;
-        }>("SELECT event FROM StreamEvent WHERE seq > ? ORDER BY seq", after)
-        .toArray()
-        .map((r): unknown => JSON.parse(r.event))
-        .filter((e) => Reflect.get(Object(e), "type") === "account/session")
-        .map((e) => {
-          const read = (name: string): unknown => Reflect.get(Object(e), name);
-          return {
-            moment: read("moment"),
-            why: read("why"),
-            until: read("until"),
-            detail: read("detail"),
-          };
-        }),
-    );
-  /** The stream's newest seq, to read the moments after it. */
-  const mark = async (): Promise<number> =>
-    await inAccount(
-      AGENT,
-      (context) =>
-        context.sql
-          .exec<{
-            seq: number | null;
-          }>("SELECT MAX(seq) AS seq FROM StreamEvent")
-          .one().seq ?? 0,
-    );
+describe("a session's run, for its supervisors", () => {
   const toMaker = async (): Promise<string[]> =>
     (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
       .filter((s) => s.path === "/deliver")
@@ -5030,7 +5043,7 @@ describe("a session's moments, for its supervisors", () => {
         ),
       );
 
-  it("are its start, a wait, being back at work, a failure said once while it lasts, and its end", async () => {
+  it("is its start, a wait, being back at work, a failure while it lasts, and its end", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
@@ -5039,7 +5052,10 @@ describe("a session's moments, for its supervisors", () => {
     const until = Date.now() + 60_000;
     await move(moveOf(id, 4, "asleep", { until }));
     await move(moveOf(id, 5, "running"));
-    const failed = { why: "failed: its last turn failed: API Error: 400 away" };
+    const failed = {
+      why: "failed: its last turn failed: API Error: 400 away",
+      cause: "turn-refused",
+    };
     await move(moveOf(id, 6, "asleep", failed));
     // While it lasts, its session says so: the cause, never the turn's own text.
     expect(await newest()).toMatchObject({
@@ -5048,30 +5064,40 @@ describe("a session's moments, for its supervisors", () => {
     await move(moveOf(id, 7, "running"));
     // Woken, it's refused: running, then asleep with why. While it's refused, nothing more is said.
     await move(
-      moveOf(id, 8, "asleep", { why: "failed: githost couldn't run it" }),
+      moveOf(id, 8, "asleep", {
+        why: "failed: githost couldn't run it",
+        cause: "wake-refused",
+      }),
     );
     await move(moveOf(id, 9, "running"));
     await move(
-      moveOf(id, 10, "asleep", { why: "failed: githost couldn't run it" }),
+      moveOf(id, 10, "asleep", {
+        why: "failed: githost couldn't run it",
+        cause: "wake-refused",
+      }),
     );
     // Woken, a turn goes through and it sleeps plainly: back at work.
     await move(moveOf(id, 11, "running"));
     await move(moveOf(id, 12, "asleep"));
     expect(await newest()).toMatchObject({ failed: null });
-    await move(moveOf(id, 13, "ended", { why: "stopped" }));
-    const plain = { why: null, until: null, detail: null };
-    expect(await moments()).toEqual([
-      { moment: "started", ...plain },
-      { moment: "waiting", why: "limit", until, detail: null },
-      { moment: "resumed", ...plain },
-      {
-        moment: "failed",
-        why: "turn",
-        until: null,
-        detail: "Claude's API refused the turn (400)",
-      },
-      { moment: "resumed", ...plain },
-      { moment: "ended", why: "stopped", until: null, detail: null },
+    await move(moveOf(id, 13, "ended", { why: "stopped", cause: "stopped" }));
+    expect(
+      (await toldRuns()).map(({ state, cause }) => [state, cause]),
+    ).toEqual([
+      ["starting", null],
+      ["running", null],
+      ["asleep", null],
+      ["running", null],
+      ["asleep", "limit"],
+      ["running", null],
+      ["asleep", "turn-refused"],
+      ["running", null],
+      ["asleep", "wake-refused"],
+      ["running", null],
+      ["asleep", "wake-refused"],
+      ["running", null],
+      ["asleep", null],
+      ["none", "stopped"],
     ]);
     expect(await toMaker()).toEqual([
       "mona/scout is waiting for its owner's Claude usage limit to reset, and carries on by itself then",
@@ -5081,23 +5107,18 @@ describe("a session's moments, for its supervisors", () => {
     ]);
   });
 
-  it("tell its home the run waits on the usage limit while it does, and that a start githost gave up on failed", async () => {
-    const runs = (): Promise<unknown[]> =>
-      inAccount(AGENT, (c) =>
-        c.sql
-          .exec<{ event: string }>("SELECT event FROM StreamEvent ORDER BY seq")
-          .toArray()
-          .map((r): unknown => JSON.parse(r.event))
-          .filter((e) => field(e, "type") === "account/run")
-          .map((e) => [field(e, "state"), field(e, "cause")]),
-      );
+  it("tells its home it waits on the usage limit while it does, and that a start githost gave up on failed", async () => {
+    const now = async (): Promise<unknown[]> => {
+      const run = (await toldRuns()).at(-1);
+      return [run?.state, run?.cause];
+    };
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
     await move(moveOf(id, 2, "asleep", { until: Date.now() + 60_000 }));
-    expect((await runs()).at(-1)).toEqual(["asleep", "limit"]);
+    expect(await now()).toEqual(["asleep", "limit"]);
     await move(moveOf(id, 3, "running"));
-    expect((await runs()).at(-1)).toEqual(["running", null]);
+    expect(await now()).toEqual(["running", null]);
     await move(moveOf(id, 4, "ended", { why: "stopped", cause: "stopped" }));
     const second = await started();
     const undone = await call(
@@ -5108,23 +5129,7 @@ describe("a session's moments, for its supervisors", () => {
       { session: second, why: "failed: The queue is down" },
     );
     expect(undone.status, JSON.stringify(undone.body)).toBe(204);
-    expect((await runs()).at(-1)).toEqual(["none", "start-failed"]);
-  });
-
-  it("say a session the home was never told of is at work, once, at its next move", async () => {
-    await world();
-    const id = await started();
-    await move(moveOf(id, 1, "running"));
-    // As a session begun before githost kept moments: its home was never told.
-    await inAccount(AGENT, (c) => {
-      c.sql.exec("UPDATE Session SET momentToldAt = NULL WHERE id = ?", id);
-      c.sql.exec("DELETE FROM StreamEvent");
-    });
-    await move(moveOf(id, 2, "asleep"));
-    await move(moveOf(id, 3, "running"));
-    await move(moveOf(id, 4, "asleep"));
-    const plain = { why: null, until: null, detail: null };
-    expect(await moments()).toEqual([{ moment: "resumed", ...plain }]);
+    expect(await now()).toEqual(["none", "start-failed"]);
   });
 
   /** A turn of `id`'s that Claude answered, reported by the agent's plugin at `at`. */
@@ -5154,13 +5159,14 @@ describe("a session's moments, for its supervisors", () => {
         ).status,
     );
 
-  it("say a failed session is back at work at its first turn Claude answers, once, without waiting for it to sleep", async () => {
+  it("says a failed session is back at work at its first turn Claude answers, once, without waiting for it to sleep", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
     await move(
       moveOf(id, 2, "asleep", {
         why: "failed: its last turn failed: You've hit your weekly limit",
+        cause: "limit",
       }),
     );
     // The failed turn's own report, come late: it ran before the failure, so it says nothing.
@@ -5173,40 +5179,20 @@ describe("a session's moments, for its supervisors", () => {
     // Said once: the next turn, and the plain sleep after it, say nothing more.
     expect(await turnAt(id, "t3", Date.now() + 2_000)).toBe(200);
     await move(moveOf(id, 4, "asleep"));
-    const plain = { why: null, until: null, detail: null };
-    expect(await moments()).toEqual([
-      { moment: "started", ...plain },
-      {
-        moment: "failed",
-        why: "turn",
-        until: null,
-        detail: "Claude's usage limit was reached",
-      },
-      { moment: "resumed", ...plain },
+    expect(
+      (await toldRuns()).map(({ state, cause }) => [state, cause]),
+    ).toEqual([
+      ["starting", null],
+      ["running", null],
+      ["asleep", "limit"],
+      ["running", null],
+      ["asleep", null],
     ]);
-    // Its maker heard the failure; being back is in the home's timeline, at no call.
+    // Its maker heard the failure; being back is its run, at no call.
     expect(await toMaker()).toEqual(["mona/scout is out of Claude usage"]);
   });
 
-  it("say nothing at a turn while the newest moment is already started or resumed", async () => {
-    await world();
-    const id = await started();
-    await move(moveOf(id, 1, "running"));
-    expect(await turnAt(id, "t1", Date.now() + 1_000)).toBe(200);
-    const until = Date.now() + 60_000;
-    await move(moveOf(id, 2, "asleep", { until }));
-    await move(moveOf(id, 3, "running"));
-    expect(await turnAt(id, "t2", Date.now() + 2_000)).toBe(200);
-    await move(moveOf(id, 4, "asleep"));
-    const plain = { why: null, until: null, detail: null };
-    expect(await moments()).toEqual([
-      { moment: "started", ...plain },
-      { moment: "waiting", why: "limit", until, detail: null },
-      { moment: "resumed", ...plain },
-    ]);
-  });
-
-  it("are each queued for delivery to the home as they're kept, not left for the next thing", async () => {
+  it("is queued for delivery to the home as it changes, not left for the next thing", async () => {
     await world();
     const id = await started();
     const queued = (): Promise<number> =>
@@ -5224,7 +5210,7 @@ describe("a session's moments, for its supervisors", () => {
     await queued();
     await move(moveOf(id, 1, "running"));
     expect(await queued()).toBe(1);
-    // A plain sleep is no moment, and its run changed: the owner's listing hears.
+    // A plain sleep: its run changed.
     await move(moveOf(id, 2, "asleep"));
     expect(await queued()).toBe(1);
     // The same state again is nothing to deliver.
@@ -5244,36 +5230,7 @@ describe("a session's moments, for its supervisors", () => {
     expect(await queued()).toBe(1);
   });
 
-  it("say who stopped it, at the end the stop asked for, and nobody at any other", async () => {
-    await world();
-    const id = await started();
-    await move(moveOf(id, 1, "running"));
-    await inAccount(AGENT, (c) =>
-      StopSql.putMark(c.sql, AGENT, {
-        at: Date.now(),
-        by: { id: ACCOUNTS.person, login: "mona", rank: "person" },
-        why: "",
-      }),
-    );
-    await move(moveOf(id, 2, "ended", { why: "stopped" }));
-    const by = await inAccount(AGENT, (context) =>
-      context.sql
-        .exec<{ event: string }>("SELECT event FROM StreamEvent ORDER BY seq")
-        .toArray()
-        .map((r): unknown => JSON.parse(r.event))
-        .filter((e) => Reflect.get(Object(e), "type") === "account/session")
-        .map((e): unknown[] => [
-          Reflect.get(Object(e), "moment"),
-          Reflect.get(Object(e), "by"),
-        ]),
-    );
-    expect(by).toEqual([
-      ["started", null],
-      ["ended", ACCOUNTS.person],
-    ]);
-  });
-
-  it("open, when it can't use its Claude login, a page where whoever hears can put it right", async () => {
+  it("opens, when it can't use its Claude login, a page where whoever hears can put it right", async () => {
     await world();
     const opens = async (): Promise<unknown> => {
       const id = await started();
@@ -5308,7 +5265,7 @@ describe("a session's moments, for its supervisors", () => {
     expect(await opens()).toBe("/settings/codespaces");
   });
 
-  it("are a stop, which whoever answers for it hears of only when nothing confirmed it ended", async () => {
+  it("is a stop, which whoever answers for it hears of only when nothing confirmed it ended", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
@@ -5376,50 +5333,40 @@ describe("a session's moments, for its supervisors", () => {
     ]);
   });
 
-  it("are a start that failed, or an end nobody asked for, and its maker hears", async () => {
+  it("is a start that failed, or an end nobody asked for, and its maker hears", async () => {
     await world();
     const id = await started();
     await move(
-      moveOf(id, 1, "ended", { why: "failed: every container is in use" }),
+      moveOf(id, 1, "ended", {
+        why: "failed: every container is in use",
+        cause: "start-failed",
+      }),
     );
-    expect(await moments()).toEqual([
-      {
-        moment: "failed",
-        why: "start",
-        until: null,
-        detail: "every container is in use",
-      },
-    ]);
+    expect((await toldRuns()).at(-1)).toEqual({
+      state: "none",
+      cause: "start-failed",
+      last: id,
+    });
     expect(await toMaker()).toEqual([
       "mona/scout didn't start: githost couldn't run it just now",
     ]);
-    // Starting one runs the agent's queue, which may deliver (and so drop) what came before.
     const second = await started();
-    const before = await mark();
     await move(moveOf(second, 1, "running"));
     await move(moveOf(second, 2, "ended", { why: "ended on the runner" }));
-    expect(await moments(before)).toEqual([
-      { moment: "started", why: null, until: null, detail: null },
-      {
-        moment: "ended",
-        why: "runner-lost",
-        until: null,
-        detail: "ended on the runner",
-      },
-    ]);
+    expect((await toldRuns()).at(-1)).toMatchObject({
+      state: "none",
+      last: second,
+    });
     expect((await toMaker()).slice(1)).toEqual([
       "mona/scout stopped without being asked",
     ]);
     // Closed by its person on their own computer: how it's over, said so, and nobody's told.
     const closed = await started();
-    const at = await mark();
     await move(moveOf(closed, 1, "running"));
     await move(moveOf(closed, 2, "ended", { why: "ended on its machine" }));
-    expect((await moments(at)).at(-1)).toEqual({
-      moment: "ended",
-      why: null,
-      until: null,
-      detail: "ended on its machine",
+    expect((await toldRuns()).at(-1)).toMatchObject({
+      state: "none",
+      last: closed,
     });
     expect((await toMaker()).slice(1)).toEqual([
       "mona/scout stopped without being asked",
@@ -5447,22 +5394,19 @@ describe("a session's moments, for its supervisors", () => {
     });
     // Its runner refuses a wake: failed, said once.
     const third = await started();
-    const since = await mark();
     await move(moveOf(third, 1, "running"));
     await move(moveOf(third, 2, "asleep"));
     await move(moveOf(third, 3, "running"));
     await move(
-      moveOf(third, 4, "asleep", { why: "failed: the disk is nearly full" }),
+      moveOf(third, 4, "asleep", {
+        why: "failed: the disk is nearly full",
+        cause: "wake-refused",
+      }),
     );
-    expect(await moments(since)).toEqual([
-      { moment: "started", why: null, until: null, detail: null },
-      {
-        moment: "failed",
-        why: "wake-refused",
-        until: null,
-        detail: "the disk is nearly full",
-      },
-    ]);
+    expect((await toldRuns()).at(-1)).toMatchObject({
+      state: "asleep",
+      cause: "wake-refused",
+    });
     // Its computer gone past the grace with it running: the line is the computer's, naming it, one
     // with every other agent it stopped (githost#229). The maker owns this computer, so the line
     // they get is its person's, from the computer's Account (runner-ops.ts), and nothing from here.
@@ -8814,6 +8758,7 @@ describe("an agent's machine (program#394)", () => {
         body: "234",
         headers: { "content-digest": digest },
       }),
+      null,
     );
     expect(res.status).toBe(204);
     const put = (await sentTo(env.RunnerQueueDomain, "rr1")).filter((s) =>
@@ -8837,6 +8782,7 @@ describe("an agent's machine (program#394)", () => {
         "https://web/-/machine/commit?path=shop&author_name=hubot&author_name=x&author_email=hubot%40example.com",
         { method: "PUT", body: JSON.stringify(body) },
       ),
+      null,
     );
     expect(res.status).toBe(204);
     const sent = (await sentTo(env.RunnerQueueDomain, "rr1")).filter((s) =>
@@ -8902,6 +8848,10 @@ describe("an agent's machine (program#394)", () => {
 
   it("says what listens in it on a `ports` token, to someone the machine rule lets in now", async () => {
     await world();
+    // The token each of them asked gh's tunnel with, at their own Account.
+    for (const as of ["stranger", "admin"] as const) await construct(as);
+    for (const as of ["person", "stranger", "admin"] as const)
+      await rawToken(as, "personal", as);
     const id = await started();
     const ask = async (
       by: number,
@@ -8909,7 +8859,13 @@ describe("an agent's machine (program#394)", () => {
     ): Promise<{ status: number; body: unknown }> => {
       const { token } = await mintTunnelToken(
         env.SERVICE_KEYS,
-        { purpose: "ports", accountId: AGENT, codespace: undefined, by },
+        {
+          purpose: "ports",
+          accountId: AGENT,
+          codespace: undefined,
+          by,
+          openedWith: "t-personal",
+        },
         Date.now(),
       );
       const res = await stubOf("agent").fetch("https://auth/codespace/tunnel", {
@@ -8971,6 +8927,10 @@ describe("an agent's machine (program#394)", () => {
 
   it("carries gh's tunnel on its connect token alone, for the person it names, as that person", async () => {
     await world();
+    // The token each of them asked gh's tunnel with, at their own Account.
+    for (const as of ["stranger", "admin"] as const) await construct(as);
+    for (const as of ["person", "stranger", "admin"] as const)
+      await rawToken(as, "personal", as);
     const id = await started();
     await move(moveOf(id, 1, "running"));
     await setChain("agent", ["stranger"]);
@@ -9000,7 +8960,13 @@ describe("an agent's machine (program#394)", () => {
       (
         await mintTunnelToken(
           env.SERVICE_KEYS,
-          { purpose, accountId: agentId, codespace: undefined, by },
+          {
+            purpose,
+            accountId: agentId,
+            codespace: undefined,
+            by,
+            openedWith: "t-personal",
+          },
           Date.now(),
         )
       ).token;
@@ -9132,7 +9098,6 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
     );
     expect(r.status, JSON.stringify(r.body)).toBe(204);
   };
-  const plain = { why: null, detail: null };
 
   it("has no machine to open, and says so rather than seeming asleep (program#474, 1452)", async () => {
     await world();
@@ -9148,20 +9113,21 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
     expect(field(answer.body, "type")).toBe("in-claude-code");
   });
 
-  it("tells its home it started, came back and ended, and not its plain sleep", async () => {
+  it("tells its home it started, slept, came back and ended", async () => {
     await world();
     const id = await begin();
     // The same conversation again, still running: nothing happened.
     expect(await begin()).toBe(id);
-    expect(await startMoments()).toEqual([{ moment: "started", ...plain }]);
+    const running = { state: "running", cause: null, last: null };
+    expect(await toldRuns()).toEqual([running]);
     await leave(id, "away");
     expect(await begin()).toBe(id);
     await leave(id, "ended");
-    expect(await startMoments()).toEqual([
-      { moment: "started", ...plain },
-      { moment: "resumed", ...plain },
-      // Closed there, as its runner says it: ending.ts reads the words as `closed`.
-      { moment: "ended", ...plain, detail: "ended on its machine" },
+    expect(await toldRuns()).toEqual([
+      running,
+      { state: "asleep", cause: null, last: null },
+      running,
+      { state: "none", cause: "closed", last: id },
     ]);
   });
 
@@ -9238,9 +9204,11 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
     expect(await newest()).toMatchObject({ id, state: "asleep" });
     await heard({ at: Date.now() + 4_000 });
     expect(await newest()).toMatchObject({ id, state: "running" });
-    // A machine napping and back is nobody's act: only the start is on the timeline.
-    expect((await startMoments()).map((m) => field(m, "moment"))).toEqual([
-      "started",
+    // Its home hears the nap and the return as they were.
+    expect((await toldRuns()).map((run) => run.state)).toEqual([
+      "running",
+      "asleep",
+      "running",
     ]);
   });
 
@@ -9294,10 +9262,10 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
     });
     expect(told).toContainEqual(
       having({
-        type: "account/session",
-        session: id,
-        moment: "ended",
-        why: "renewed",
+        type: "account/run",
+        state: "none",
+        last: id,
+        cause: "renewed",
       }),
     );
   });
@@ -9311,9 +9279,9 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
     await move(moveOf(first, 2, "ended", { why: "stopped" }));
     await begin();
     await stop();
-    expect((await startMoments()).at(-1)).toMatchObject({
-      moment: "ended",
-      why: "stopped",
+    expect((await toldRuns()).at(-1)).toMatchObject({
+      state: "none",
+      cause: "stopped",
     });
 
     const removed = await call(AGENT, await seal("person"), "POST", "/remove", {
@@ -9358,9 +9326,9 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
         endedWhy: "revoked",
       });
     });
-    expect((await startMoments()).at(-1)).toMatchObject({
-      moment: "ended",
-      why: "revoked",
+    expect((await toldRuns()).at(-1)).toMatchObject({
+      state: "none",
+      cause: "revoked",
     });
     expect(await jobs()).toEqual([]);
   });

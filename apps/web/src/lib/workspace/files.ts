@@ -5,6 +5,7 @@ import {
   machineUrl,
   SHOW_BYTES,
   contentDigest,
+  shutFor,
   type Whose,
 } from "../machine-view.ts";
 import { readText, toBytes, type Ends } from "./shared-file.ts";
@@ -49,7 +50,9 @@ async function why(
     why:
       of("message") !== ""
         ? `${of("message").replace(/\.$/, "")}.`
-        : `The machine answered ${String(res.status)}.`,
+        : res.status >= 500
+          ? "The machine didn't answer."
+          : `The machine refused it (${String(res.status)}).`,
     type: of("type"),
   };
 }
@@ -217,8 +220,9 @@ export class Watch {
         this.#onNews({ file, etag: typeof etag === "string" ? etag : null });
       else if (typeof folder === "string") this.#onNews({ folder });
     });
-    s.addEventListener("close", () => {
+    s.addEventListener("close", (e) => {
       if (this.#closed || this.#away || this.#socket !== s) return;
+      if (shutFor(e) !== undefined) return;
       // Sooner at first, then every half minute: a machine that's asleep isn't woken by this, and may be a while.
       const after = Math.min(30_000, 1000 * 2 ** this.#tries++);
       this.#timer = window.setTimeout(() => this.#connect(), after);

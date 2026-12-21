@@ -69,6 +69,7 @@ const OPS = new Set([
   "follow",
   "draft",
   "commit",
+  "unpushed",
   "health",
 ]);
 type MachineOp =
@@ -87,6 +88,7 @@ type MachineOp =
   | "follow"
   | "draft"
   | "commit"
+  | "unpushed"
   | "health";
 
 /**
