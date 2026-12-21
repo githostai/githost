@@ -211,7 +211,11 @@ export type MayUse =
     };
 
 /** Asked before they press, so nobody fills a form in for a no (1 call at auth, and 1 for the name in a no). */
-export async function mayUseOn(s: Services, repoId: number): Promise<MayUse> {
+export async function mayUseOn(
+  s: Services,
+  repo: { readonly repoId: number; readonly name: string },
+): Promise<MayUse> {
+  const { repoId } = repo;
   const use = await s.withSeal(async (on) => {
     s.budget.spend("auth codespaces use");
     return CodespaceClient.mayUse(await access(s, on), viewerRef(s), repoId);
@@ -230,10 +234,13 @@ export async function mayUseOn(s: Services, repoId: number): Promise<MayUse> {
   s.budget.spend("directory accounts by id");
   const org = (await accountsByIds(await s.directory(), [use.by])).get(use.by);
   const who = org?.login ?? "Its organization";
-  const said =
+  // A private fork answers to its original's organization: said, or the no reads as about another repository.
+  const fork = org !== undefined && repo.name.split("/")[0]?.toLowerCase() !== org.login.toLowerCase();
+  const rule =
     use.why === "off"
-      ? `${who} has turned off codespaces on its private repositories.`
-      : `${who} chooses who may use codespaces on its private repositories, and you aren't on the list.`;
+      ? `${who} has turned off codespaces on ${fork ? "those" : "its private repositories"}.`
+      : `${who} chooses who may use codespaces on ${fork ? "those" : "its private repositories"}, and you aren't on the list.`;
+  const said = fork ? `${repo.name} is a fork of ${who}'s private repository, and ${rule}` : rule;
   return {
     may: false,
     said,

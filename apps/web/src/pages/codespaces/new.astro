@@ -108,7 +108,7 @@ async function useOf(): Promise<MayUse | null> {
   if (typeof on === "string") return { may: false, said: on, mine: null, ask: null };
   setupFor = on.detail.name;
   setup = !strange(on);
-  return mayUseOn(services, on.repoId);
+  return mayUseOn(services, { repoId: on.repoId, name: on.detail.name });
 }
 /** To the cent, as a price is read. */
 const hour = (micros: number): string => usdExact(Math.round(micros / 1e4) / 100);
@@ -181,7 +181,7 @@ const over = left === 0;
             {left !== null && time.limitMicros !== null ? <>{" "}It comes out of your monthly machine time, not your card: {usdDown(left / 1e6)} of {usdExact(time.limitMicros / 1e6)} is left.</> : <>{" "}It counts as machine time, and nobody charges you for it.</>}
           </p>
         )}
-        <Button type="submit" variant="primary" disabled={over}><span data-cn-make>Create codespace</span></Button>
+        <Button type="submit" variant={use?.may === false ? "default" : "primary"} disabled={over}><span data-cn-make>Create codespace</span></Button>
       </div>
     </form>
     <aside class="cn-next" aria-labelledby="cn-next-h">

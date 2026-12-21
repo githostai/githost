@@ -21,7 +21,7 @@ if (me === null) return nothing(401);
 if (me.kind !== "user") return nothing(404);
 const repo = await readRepo(services, repoParam(Astro.params));
 if (repo.moved) return nothing(404);
-const [{ rows, more }, use] = await Promise.all([codespacesOn(services, repo.repoId), mayUseOn(services, repo.repoId)]);
+const [{ rows, more }, use] = await Promise.all([codespacesOn(services, repo.repoId), mayUseOn(services, { repoId: repo.repoId, name: repo.detail.name })]);
 Astro.response.headers.set("cache-control", "private, no-store");
 ---
 {!use.may && <p class="code-space-no" data-codespaces-no>{use.said}{use.mine !== null && <>{" "}<a href={`${orgSettingsPath(use.mine)}/codespaces`}>Change it</a></>}{use.ask !== null && <>{" "}One of its <a href={orgPeoplePath(use.ask)}>owners</a> can change that.</>}</p>}
