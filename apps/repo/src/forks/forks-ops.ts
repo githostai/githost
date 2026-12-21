@@ -192,9 +192,17 @@ function withDefault(
     : { ...page, refs: [...missing, ...page.refs] };
 }
 
-/** `GET /forks/original`: a network is named by the repository it started from (snapshot). */
-const original = ({ sql }: Repo.Context): number | null =>
-  ForksSql.selectNetwork(sql) ?? null;
+/**
+ * `GET /forks/above`: the repository it was forked from, and the one its network started from, which
+ * names it (snapshot), each once; none for one that's no fork.
+ */
+function above({ sql, entity }: Repo.Context): readonly number[] {
+  const all = [ForksSql.selectNetwork(sql), entity.parentId];
+  return [...new Set(all)].filter(
+    (id): id is number =>
+      id !== undefined && id !== null && id !== entity.repoId,
+  );
+}
 
 /**
  * GET /forks/refs, in the parent, for one of its forks' copy steps: 404 for a repository it never
@@ -1033,6 +1041,7 @@ export type {
   ForksFollowMessage as FollowMessage,
 };
 export {
+  above,
   addPacks,
   borrowedFor,
   loanFor,
@@ -1049,7 +1058,6 @@ export {
   initFork,
   lend,
   listForks,
-  original,
   readersOf,
   refsPage,
   snapshot,

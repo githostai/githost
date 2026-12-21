@@ -39,13 +39,13 @@ async function listForks(
   ).json<Forks.List>();
 }
 
-/** `GET /forks/original` in `repoId` (S(repo, codespace-use)): the repository its forks all come from; null for none. */
-async function original(
+/** `GET /forks/above` in `repoId` (S(repo, codespace-use)): what it was forked from, and what its forks all come from; none for no fork. */
+async function above(
   access: CollabAccess,
   repoId: number,
-): Promise<{ readonly original: number | null }> {
-  return (await callRepo(access, repoId, "GET", "/forks/original")).json<{
-    original: number | null;
+): Promise<{ readonly above: readonly number[] }> {
+  return (await callRepo(access, repoId, "GET", "/forks/above")).json<{
+    above: readonly number[];
   }>();
 }
 
@@ -107,4 +107,4 @@ async function createFork(
 }
 
 export type { ForksServiceAccess };
-export { createFork, listForks, original, mergeUpstream, upstreamStanding };
+export { above, createFork, listForks, mergeUpstream, upstreamStanding };

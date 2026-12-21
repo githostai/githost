@@ -205,8 +205,8 @@ async function routeForks(
         ),
       );
     }
-    case "/forks/original":
-      return json({ original: ForksOps.original(access.context) });
+    case "/forks/above":
+      return json({ above: ForksOps.above(access.context) });
     case "/forks/refs": {
       const fork = Parse.queryInt(url, "fork");
       const visibility = url.searchParams.get("visibility");

@@ -56,8 +56,8 @@ repositories. Anyone may have one on a public repository, and the setting isn't 
 | `selected_members`                      | The people chosen by name, at most 1,000                              |
 | `disabled`                              | Nobody, its owners included                                           |
 
-A private fork holds the original's code, so the original's owners decide for its forks too, whoever a fork
-belongs to.
+A private fork holds the code of the repository it was forked from, so that one's owners decide for the fork
+too, whoever the fork belongs to. For a fork of a fork, so do the owners of the first original.
 
 | Method and path                                              | What it does                                                                                                                                                                                                                                           |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

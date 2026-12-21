@@ -29,6 +29,8 @@ const OPEN = 9702;
 const WITHIN = 9703;
 /** MEMBER's private fork of SHUT, in their own account. */
 const FORK = 9704;
+/** OWNER's private fork of FORK, in their own account. */
+const AGAIN = 9706;
 /** MEMBER's own private repository, which is nobody's fork. */
 const OWN = 9705;
 
@@ -175,12 +177,12 @@ beforeAll(async () => {
     key: TEST_KEYS.repoPrivate,
     sub: { kind: "service", purpose: "construct", anonymous: true },
   });
-  for (const [repoId, ownerId, visibility] of [
-    [SHUT, ORG, "private"],
-    [WITHIN, ORG, "internal"],
-    [FORK, MEMBER, "private"],
-    [OWN, MEMBER, "private"],
-  ] as const) {
+  const make = async ([repoId, ownerId, visibility, parentId]: readonly [
+    number,
+    number,
+    string,
+    number | null,
+  ]): Promise<void> => {
     const made = await repo(repoId).fetch("https://repo/", {
       method: "POST",
       headers: {
@@ -193,11 +195,37 @@ beforeAll(async () => {
         tenantId: ownerId,
         name: "r" + String(repoId),
         visibility,
+        parentId,
       }),
     });
+    if (parentId !== null)
+      await runInDurableObject(
+        repo(repoId),
+        (_: RepoDomain, state: DurableObjectState) => {
+          state.storage.sql.exec(
+            "INSERT INTO fork_network (one, network_id) VALUES (1, ?)",
+            SHUT,
+          );
+        },
+      );
+    await env.directory
+      .prepare("INSERT OR REPLACE INTO repo_tenants (id, tenant) VALUES (?, ?)")
+      .bind(repoId, ownerId)
+      .run();
     expect(made.status, await made.text()).toBe(201);
-  }
-});
+  };
+  await Promise.all(
+    (
+      [
+        [SHUT, ORG, "private", null],
+        [WITHIN, ORG, "internal", null],
+        [FORK, MEMBER, "private", SHUT],
+        [AGAIN, OWNER, "private", FORK],
+        [OWN, MEMBER, "private", null],
+      ] as const
+    ).map(make),
+  );
+}, 60_000);
 
 beforeEach(async () => {
   await applyDirectory(env.directory);
@@ -255,6 +283,16 @@ describe("who may use codespaces on a repository", () => {
     expect(await use(OUTSIDE, SHUT)).toEqual(YES);
     expect(await use(MEMBER, SHUT)).toEqual(no("not-chosen"));
     expect(await use(OWNER, SHUT)).toEqual(no("not-chosen", true));
+    // Anyone signed in reads an internal repository, so there they're refused by the setting alone.
+    for (const [v, may] of [
+      ["disabled", no("off")],
+      ["selected_members", no("not-chosen")],
+      ["all_members", no("not-chosen")],
+      ["all_members_and_outside_collaborators", YES],
+    ] as const) {
+      expect(await set(v, [])).toBe(204);
+      expect(await use(STRANGER, WITHIN), v).toEqual(may);
+    }
     // Whatever the setting: a public repository is anyone's, and the setting is never told to someone
     // who can't read the repository, nor is one that isn't here told from it.
     for (const v of OrgCodespaces.VISIBILITIES) {
@@ -262,7 +300,6 @@ describe("who may use codespaces on a repository", () => {
       for (const who of [STRANGER, OUTSIDE, MEMBER, OWNER])
         expect(await use(who, OPEN), v).toEqual(YES);
       expect(await use(STRANGER, SHUT), v).toEqual(HIDDEN);
-      expect(await use(OUTSIDE, WITHIN), v).toEqual(HIDDEN);
       expect(await use(MEMBER, 9799), v).toEqual(HIDDEN);
     }
   });
@@ -276,19 +313,6 @@ describe("who may use codespaces on a repository", () => {
   });
 
   it("lets a private fork's original answer too", async () => {
-    await runInDurableObject(
-      repo(FORK),
-      (_: RepoDomain, state: DurableObjectState) => {
-        state.storage.sql.exec(
-          "INSERT INTO fork_network (one, network_id) VALUES (1, ?)",
-          SHUT,
-        );
-      },
-    );
-    await env.directory
-      .prepare("INSERT OR REPLACE INTO repo_tenants (id, tenant) VALUES (?, ?)")
-      .bind(SHUT, ORG)
-      .run();
     expect(await use(MEMBER, FORK, MEMBER)).toEqual(YES);
     expect(await use(MEMBER, OWN, MEMBER)).toEqual(YES);
     expect(await set("disabled")).toBe(204);
@@ -317,6 +341,25 @@ describe("who may use codespaces on a repository", () => {
       may: false,
       why: "original",
     });
+  });
+
+  it("asks a fork of a fork's parent, and the first original", async () => {
+    await put(
+      OWNER,
+      `INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES
+        (${String(AGAIN)}, 'shut', ${String(OWNER)}, 'private')`,
+    );
+    const mine = () => use(OWNER, AGAIN, OWNER);
+    // They own the first original's organization, and can't read the one between.
+    expect(await mine()).toEqual({ may: false, why: "original" });
+    await put(
+      MEMBER,
+      `INSERT INTO access (repo_id, account_id, role, given_at) VALUES
+        (${String(FORK)}, ${String(OWNER)}, 'read', 1)`,
+    );
+    expect(await mine()).toEqual(YES);
+    expect(await set("disabled")).toBe(204);
+    expect(await mine()).toEqual(no("off", true));
   });
 });
 

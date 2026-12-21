@@ -4,8 +4,9 @@
 // is made, when one asks for a credential or a secret, and when an organization's agent starts there;
 // never when its person opens it, which is theirs alone to do.
 //
-// A private fork is still the original's code, so the original's owner answers for it too, whoever the
-// fork belongs to: otherwise forking would be a way round the setting.
+// A private fork is still the code of the repository it was forked from, and of the one that was a fork
+// of, so their owners answer for it too, whoever the fork belongs to: otherwise forking would be a way
+// round the setting. The two asked are its parent and the first of them all.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentId, primary, repoTenantQuery } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -55,7 +56,11 @@ function useHere(
   const { sql, entity } = context;
   if (repo === undefined) return { may: false, why: "no-access" };
   if (repo.visibility === "public") return { may: true };
-  if (ReachOps.judgedRank(context, repo.repoId, [personId]) === 0)
+  // Anyone signed in reads an internal repository (can.ts), with a role there or not.
+  if (
+    repo.visibility !== "internal" &&
+    ReachOps.judgedRank(context, repo.repoId, [personId]) === 0
+  )
     return { may: false, why: "no-access" };
   if (entity.kind === "User") return { may: true };
   const visibility = OrgCodespacesSql.selectVisibility(sql);
@@ -82,8 +87,8 @@ function useHere(
 
 /**
  * `GET /codespaces/use?repoId=` (S(auth, codespace-use), for the person asked about). A private
- * repository is asked whether it's a fork (1). For one that is, its original's owner answers too: whose
- * that is (1), and their answer (1). One that can't be reached fails the call, which is never a yes.
+ * repository is asked what it's a fork of (1). For a fork, the owners of those answer too: whose they
+ * are (1), and each one's answer (≤2). One that can't be reached fails the call, which is never a yes.
  */
 async function use(
   access: Tenant.ContextAccess,
@@ -99,25 +104,34 @@ async function use(
     sub: { kind: "service", purpose: "codespace-use", for: personId },
     rid: crypto.randomUUID(),
   });
-  const { original } = await ForksClient.original(
+  const { above } = await ForksClient.above(
     { RepoDomain: context.env.RepoDomain, token },
     repoId,
   );
-  if (original === null || original === repoId) return here;
-  // On the primary: a replica that hasn't heard of it yet would read as gone, and let them in.
-  const [[owner]] = await primary(context.directory, [
-    repoTenantQuery(original),
-  ]);
-  // Gone for good: nobody is left to answer for it but the fork's own owner.
-  if (owner === undefined) return here;
-  const there = await TenantClient.codespacesUseHere(
-    { TenantDomain: context.env.TenantDomain, token },
-    { tenantId: owner.tenant },
-    original,
+  if (above.length === 0) return here;
+  // On the primary: a replica that hasn't heard of one yet would read as gone, and let them in.
+  const owners = await primary(
+    context.directory,
+    above.map((id) => repoTenantQuery(id)),
   );
-  return !there.may && there.why === "no-access"
+  const answers = await Promise.all(
+    above.map((id, i) => {
+      const owner = owners[i]?.[0];
+      // Gone for good: nobody is left to answer for that one.
+      return owner === undefined
+        ? here
+        : TenantClient.codespacesUseHere(
+            { TenantDomain: context.env.TenantDomain, token },
+            { tenantId: owner.tenant },
+            id,
+          );
+    }),
+  );
+  const no = answers.find((a) => !a.may);
+  if (no === undefined) return here;
+  return !no.may && no.why === "no-access"
     ? { may: false, why: "original" }
-    : there;
+    : no;
 }
 
 /** `GET /codespaces/use/here?repoId=` (S(repo, codespace-use)): this owner's answer alone, for a fork's. */

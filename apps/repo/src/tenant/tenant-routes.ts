@@ -1290,9 +1290,9 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/codespaces/use",
     accepts: [service(["auth"], "codespace-use")],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true}, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read any more). A private repository is asked whether it's a fork, and a fork's original's owner answers too: whose it is and their answer. 422 for an agent.",
+      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true}, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read any more). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
     rows: { read: 30, written: 0 },
   },
   {
