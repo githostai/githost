@@ -174,12 +174,12 @@ function placeKept(tm: string): string {
  *
  * What it costs: a place's team is looked up (a primary-key read) only while some deleted team's rows
  * are still going, which teams_gone says, as it's written in the act that deletes a team and cleared once
- * that team's rows are gone; it doesn't name the place, so SQLite reads it once a statement. Then
- * placeKept.
+ * that team's rows are gone; it doesn't name the place, so SQLite reads it once a statement, through
+ * its key (`team_id > 0`: every team id is, and it keeps the read a search, not a scan). Then placeKept.
  */
 function placeStands(tm: string): string {
   return (
-    "((CASE WHEN NOT EXISTS (SELECT 1 FROM teams_gone) THEN 1 WHEN EXISTS (SELECT 1 FROM teams lt " +
+    "((CASE WHEN NOT EXISTS (SELECT 1 FROM teams_gone WHERE team_id > 0) THEN 1 WHEN EXISTS (SELECT 1 FROM teams lt " +
     "WHERE lt.team_id = " +
     tm +
     ".team_id) THEN 1 ELSE 0 END) = 1 AND " +
