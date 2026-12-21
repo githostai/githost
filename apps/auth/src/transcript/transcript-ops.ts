@@ -41,6 +41,7 @@ import type * as Session from "../session/session.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as Transcript from "./transcript.ts";
+import * as TranscriptChanges from "./transcript-changes.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
 
 const noSession = (): HttpError =>
@@ -484,6 +485,59 @@ async function deleteTranscript(
     );
     scheduleAfterChange(context);
   });
+}
+
+/**
+ * PUT /transcripts/:session/changes: what the session's agent has changed and not pushed, from whoever
+ * may append its transcript, replaced whole. Refused as an append is where the conversation isn't kept,
+ * was deleted, or its session ended over a day ago. Its last piece doesn't close this: what a stop left
+ * behind is looked at after it.
+ */
+async function putChanges(
+  access: Account.ContextAccess,
+  session: string,
+  body: unknown,
+  now: number,
+): Promise<Session.ChangesTaken> {
+  const clones = TranscriptChanges.parseChanges(body);
+  const appending = await appendersSession(access, session);
+  if (typeof appending === "string") return { refused: appending };
+  const { context } = access;
+  const t = transcriptOf(context, session);
+  if (t.deletedAt !== null) return { refused: "deleted" };
+  const { endedAt } = appending.row;
+  if (
+    t.keepDays === 0 ||
+    (endedAt !== null && now - endedAt > Transcript.OPEN_AFTER_END_MS)
+  )
+    return { refused: "closed" };
+  context.storage.transactionSync(() => {
+    TranscriptSql.putChanges(
+      context.sql,
+      { accountId: context.entity.accountId, session },
+      JSON.stringify(clones),
+      now,
+    );
+    // It may have made the row of a session that has ended, which goes when its days pass.
+    if (endedAt !== null) scheduleAfterChange(context);
+  });
+  return { at: now };
+}
+
+/** GET /transcripts/:session/changes: the same, to whoever may read the transcript. */
+async function readChanges(
+  access: Account.ContextAccess,
+  session: string,
+): Promise<Session.Changes> {
+  await requireReader(access, session);
+  const { context } = access;
+  const ref = { accountId: context.entity.accountId, session };
+  if (transcriptOf(context, session).deletedAt !== null) throw deleted();
+  const held = TranscriptSql.selectChanges(context.sql, ref);
+  if (held === undefined) return { at: null, clones: [] };
+  // Written by putChanges alone, from what parseChanges let through.
+  const clones: unknown = JSON.parse(held.changes);
+  return { at: held.at, clones: TranscriptChanges.parseChanges({ clones }) };
 }
 
 /**
@@ -1078,6 +1132,8 @@ function isUploaded(v: unknown): v is R2UploadedPart {
 }
 
 export {
+  putChanges,
+  readChanges,
   appendTranscript,
   deletionOf,
   goesOn,
