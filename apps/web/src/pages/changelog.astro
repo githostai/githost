@@ -5,11 +5,15 @@
  * subrequest; readable signed out. Wide, each day's head sits in a rail beside its entries and stays
  * in view while they scroll past, until the next day's pushes it out; on a phone it's a bar across
  * the top. An entry's picture is one part of a page, at its own size (components/Cut.astro).
+ *
+ * Signed in, a script asks where the reader last read to (pages/-/read/changelog.ts) and says how many
+ * entries came since, linking the last of them. Signed out, on a first read, or with nothing new, it
+ * says nothing. Reading moves the mark to the newest entry.
  */
 import { getCollection, render } from "astro:content";
 import Cut from "../components/Cut.astro";
 import Layout from "../layouts/Layout.astro";
-import { BEGAN, byDay, FIRST_COMMIT, totals } from "../lib/changelog";
+import { BEGAN, byDay, FIRST_COMMIT, madeAt, totals } from "../lib/changelog";
 import { inline } from "../lib/markdown";
 
 export const prerender = true;
@@ -30,6 +34,7 @@ const first = days[0]?.entries[0]?.e.id;
       {/* Most strangers land here from a link: what githost is comes first (githost/program#315). */}
       <p class="cl-lede">githost is a git host where people and AI agents work from the same repositories. Here's what's new, newest first: {totals(entries)}.</p>
       <p class="cl-feed"><a href="/changelog/feed.atom">Follow it in a feed reader</a></p>
+      <p class="cl-since" data-since hidden></p>
     </header>
     <div class="cl-days">
       {days.map((day) => (
@@ -40,7 +45,7 @@ const first = days[0]?.entries[0]?.e.id;
           </h2>
           <div class="cl-entries">
             {day.entries.map(({ e, shot, Content }) => (
-              <article class="cl-entry" id={e.id} aria-labelledby={`t-${e.id}`}>
+              <article class="cl-entry" id={e.id} aria-labelledby={`t-${e.id}`} data-at={madeAt(e.data.date, e.data.order)}>
                 <h3 class="cl-title" id={`t-${e.id}`}>{inline(e.data.title).map((p) => (p.k === "code" ? <code>{p.text}</code> : p.text))}</h3>
                 <div class="cl-body"><Content /></div>
                 {e.data.docs !== undefined && (
@@ -61,6 +66,39 @@ const first = days[0]?.entries[0]?.e.id;
     </div>
   </div>
 </Layout>
+
+<script>
+  // Where the reader last read to, and this read recorded, in one call: null on a first read, 401 signed out.
+  const line = document.querySelector<HTMLElement>("[data-since]");
+  const entries = [...document.querySelectorAll<HTMLElement>(".cl-entry[data-at]")];
+  const newest = Math.max(...entries.map((e) => Number(e.dataset["at"])));
+  if (line !== null && entries.length > 0) {
+    void fetch("/-/read/changelog", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ at: newest }),
+    })
+      .then(async (r) => (r.ok ? ((await r.json()) as { previous: number | null }) : undefined))
+      .then((seen) => {
+        if (seen === undefined || seen.previous === null) return;
+        const previous = seen.previous;
+        const since = entries.filter((e) => Number(e.dataset["at"]) > previous);
+        const last = since.at(-1);
+        if (last === undefined) return;
+        const title = last.querySelector(".cl-title")?.textContent ?? "";
+        const link = document.createElement("a");
+        link.href = `#${last.id}`;
+        link.textContent = title;
+        line.replaceChildren(
+          `${String(since.length)} new since you last looked, down to `,
+          link,
+          ".",
+        );
+        line.hidden = false;
+      })
+      .catch(() => undefined);
+  }
+</script>
 
 <style>
   .cl {
@@ -86,6 +124,11 @@ const first = days[0]?.entries[0]?.e.id;
     font-size: var(--text-md);
     margin: 0;
     max-width: 36em;
+  }
+  .cl-since {
+    max-width: 36em;
+    font-size: var(--text-sm);
+    margin: var(--space-inline) 0 0;
   }
   .cl-feed {
     font-size: var(--text-sm);

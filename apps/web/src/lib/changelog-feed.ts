@@ -1,5 +1,6 @@
 // The changelog as an Atom feed (RFC 4287), for people who'd rather hear what's new than come back to
 // look: every entry whole, newest first, built with the page (pages/changelog/feed.atom.ts).
+import { madeAt as madeAtMs } from "./changelog.ts";
 
 /** What the feed says of an entry. */
 export interface FeedEntry {
@@ -34,7 +35,7 @@ const escaped = (s: string): string =>
  * every zone, and a minute earlier for each place down keeps a day's entries in the page's order.
  */
 const madeAt = (e: FeedEntry): string =>
-  new Date(Date.parse(`${e.date}T12:00:00Z`) - e.order * 60_000).toISOString();
+  new Date(madeAtMs(e.date, e.order)).toISOString();
 
 /** Links and pictures in an entry's text, from the site's root to whole addresses. */
 const absolute = (html: string): string =>
