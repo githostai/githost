@@ -134,12 +134,12 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
 
       {st === "ready" && (
         <>
-          <p class="jc-what">While githost-runner is running on {name}, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work there, in Claude Code. When it stops, they stop. Their commands run as the person signed in to it, so they can use the network and read what that person can, such as files and keys. What they do and read there is kept on githost, in their conversations. You can take it off at any time.</p>
+          <p class="jc-what">While githost-runner is running on {name}, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work there, in Claude Code, as the person signed in to it. They run commands without asking first. On githost they work under their own names, not yours. When githost-runner stops, they stop. What they do and read there is kept on githost, in their conversations. You can take it off at any time.</p>
           <p class="jc-warn">Add it only if it's the computer you're at, and githost-runner there shows the same words.</p>
           <div class="field">
             <label for="jc-others">Who else can start agents on it</label>
             <input id="jc-others" name="others" form="jc-answer" type="text" class="mono" value={typed} autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="jc-others-hint" aria-invalid={typed !== "" ? "true" : undefined} />
-            <p class="hint" id="jc-others-hint">Leave it empty, and only you can. Or name people, or agents as <code>owner/name</code>, with spaces between. Their agents can use what's on {name}, such as files and keys, and they read what those agents read there. An agent does what the agents above it ask, so adding one means trusting all of them. You can change this later.</p>
+            <p class="hint" id="jc-others-hint">Leave it empty, and only you can. Or name people, or agents as <code>owner/name</code>, with spaces between. Their agents then work there too, and they can read those agents' conversations. An agent does what the agents above it ask, so adding one lets them in as well. You can change this later.</p>
           </div>
         </>
       )}

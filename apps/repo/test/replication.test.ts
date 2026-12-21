@@ -142,6 +142,7 @@ async function withRepo<T>(
             roles: () => Promise.reject(new Error("no roles batch here")),
             grant: () => Promise.reject(new Error("no grant reads here")),
             reserve: () => Promise.reject(new Error("unused")),
+            countImages: () => Promise.resolve(),
             chargeCi: () => Promise.resolve(),
             places: () => Promise.reject(new Error("no places here")),
             admitCi: () => Promise.resolve({ ok: true as const }),
@@ -343,6 +344,8 @@ describe("replication: recording", () => {
         state: "open",
         title: "Broken",
         authorId: OWNER,
+        // How it stood to the repository when it wrote it: search's author_association.
+        authorRelation: "owner",
         assignees: [],
         requested: [],
         labelIds: [],
