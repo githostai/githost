@@ -661,6 +661,8 @@ void describe("server rendering", () => {
     ).text();
     assert.match(after, /Version 1 is deleted from the history\./);
     assert.doesNotMatch(after, /Rows with quotes break\./);
+  });
+
   void test("/issues lists your issues across repositories, by whose they are (githost#359)", async () => {
     const get = async (path: string) =>
       (
