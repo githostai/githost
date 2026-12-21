@@ -19,6 +19,8 @@ interface GridInput {
   /** Every item not archived. */
   readonly items: readonly Projects.ItemVal[];
   readonly callerLogin: string | undefined;
+  /** A filter's logins to whose account each is now (ProjectsFilter's scope `people`). */
+  readonly people?: ReadonlyMap<string, number> | undefined;
   readonly now: number;
   /** The caller's role, and every view (for its tabs). */
   readonly role: Projects.ProjectRole;
@@ -501,6 +503,7 @@ function matching(
   const { match, errors } = ProjectsFilter.compile(applied.filter, {
     fields: input.fields,
     callerLogin: input.callerLogin,
+    people: input.people,
     now: input.now,
   });
   return {
@@ -1020,6 +1023,8 @@ interface ChartInput {
   readonly chart: Projects.FieldChart;
   readonly items: readonly Projects.ItemVal[];
   readonly callerLogin: string | undefined;
+  /** A filter's logins to whose account each is now (ProjectsFilter's scope `people`). */
+  readonly people?: ReadonlyMap<string, number> | undefined;
   readonly now: number;
 }
 
@@ -1109,6 +1114,7 @@ function chart(
   const { match, errors } = ProjectsFilter.compile(c.filter ?? "", {
     fields,
     callerLogin: input.callerLogin,
+    people: input.people,
     now,
   });
   const items = input.items.filter(match);

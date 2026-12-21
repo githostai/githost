@@ -1,8 +1,8 @@
 ---
 /**
  * One removal of a commit for good (docs/api/archived-refs.md, "Removing a commit"), as an
- * administrator follows it: what's in the way of it, what confirming lets go of, and then how far
- * it has got. Its steps run on their own; while one does, the page says so and offers to look again
+ * administrator follows it: first what they can do about a secret whatever happens here, then
+ * what's in the way of it, what confirming lets go of, and how far it has got. Its steps run on their own; while one does, the page says so and offers to look again
  * rather than refreshing itself. Confirming posts here (`action=confirm`).
  *
  * The commit is named as a person knows it, by its subject, author and date (one code read, while it
@@ -69,14 +69,14 @@ const unnamed = r.state === "ready" ? r.count.holding_total - letsGo.length : 0;
 const look = r.state === "shown" || r.state === "ready" || r.state === "counting" ? r.look : null;
 // What goes with it, named in words a person uses, for the confirmation's one sentence.
 const names: { readonly ref?: string; readonly text: string }[] = [
-  ...kept.map((h) => ({ ref: refName(h.ref), text: "'s kept tip" })),
+  ...kept.map((h) => ({ ref: refName(h.ref), text: "'s saved copy" })),
   ...pulls.map((h) => ({ text: `pull request #${String(h.number)}` })),
   ...made.map(() => ({ text: "a merge preview githost made" })),
   ...(unnamed > 0 ? [{ text: n(unnamed, "more") }] : []),
 ];
 // Where only the total is left: the ones that held it, said as one group.
 const heldIt = (k: number) =>
-  k === 1 ? "The kept tip or pull request that held it no longer does." : `The ${n(k, "kept tip or pull request", "kept tips and pull requests")} that held it no longer do.`;
+  k === 1 ? "The saved copy or pull request that held it no longer does." : `The ${n(k, "saved copy or pull request", "saved copies and pull requests")} that held it no longer do.`;
 
 const title =
   commit === null
@@ -107,12 +107,19 @@ const status: Record<Removal.State["state"], string> = {
   <div class="rm stack">
     {Astro.url.searchParams.get("confirmed") === "1" && r.state !== "ready" && <Flash variant="success" title="Confirmed." focus>Its holders are being let go of. This page says how far it has got.</Flash>}
 
+    {r.state !== "refused" && (
+      <section class="rm-first" aria-labelledby="rm-first-h">
+        <h2 id="rm-first-h">{r.state === "gone" ? "If it held a secret, make sure it's changed" : "If it holds a secret, change it now"}</h2>
+        <p>Change the password, key or token where it was issued{underWay(r) || r.state === "ready" || r.state === "shown" ? ". Don't wait for this to finish" : ""}. Clones made earlier keep the commit, and so does a fork until its owner removes it there. A new secret is safe whoever has the old one.</p>
+      </section>
+    )}
+
     {underWay(r) && (
-      <p class="rm-wait"><span>This runs on its own and can take a few minutes on a large repository. You can leave this page.</span> <Button size="sm" href={here}>Check again</Button></p>
+      <p class="rm-wait"><span>This runs on its own, and you can leave this page.{r.state === "removing" && " People can go on pushing: none is refused for it, though one may wait up to 30 seconds."}</span> <Button size="sm" href={here}>Check again</Button></p>
     )}
 
     {r.state === "refused" && <Flash variant="danger" title="Not removed.">{r.reason}. Check the id: it's the commit's full id, as <code>git log</code> shows it. <a href={removalsPath(name)}>Ask again</a></Flash>}
-    {r.state === "failed" && <Flash variant="danger" title="Failed.">{r.error}. <a href={removalsPath(name) + (commit === null ? "" : `?commit=${commit}`)}>Ask again</a></Flash>}
+    {r.state === "failed" && <Flash variant="danger" title="It didn't finish.">{r.error}. The commit may still be here. You can <a href={removalsPath(name) + (commit === null ? "" : `?commit=${commit}`)}>ask again</a>.</Flash>}
 
     {r.state === "shown" && (
       <section aria-labelledby="rm-way-h" class="rm-sec">
@@ -139,12 +146,12 @@ const status: Record<Removal.State["state"], string> = {
         <h2 id="rm-go-h">What goes with it</h2>
         <p><strong>Every commit after it goes too:</strong> any commit that has it in its history. The commits before it stay.</p>
         {r.count.holding_total === 0 ? (
-          <p>Nothing else here keeps it: no kept tip, closed pull request or preview.</p>
+          <p>Nothing else here keeps it: no saved copy of a replaced branch, closed pull request or preview.</p>
         ) : (
           <>
             <p>These keep it now, and lose it for good:</p>
             <ul class="rm-list">
-              {kept.map((h) => <li>The kept tip of <span class="ref"><span class="ref-t">{refName(h.ref)}</span></span>, replaced <Time at={h.at} />. It can't be restored afterwards.</li>)}
+              {kept.map((h) => <li>The copy githost saved of <span class="ref"><span class="ref-t">{refName(h.ref)}</span></span> when a push replaced it <Time at={h.at} />. It can't be restored afterwards.</li>)}
               {pulls.length > 0 && <li>{pulls.map((h, i) => <>{i > 0 && ", "}<a href={pullPath(name, h.number)}>Pull request #{h.number}</a></>)}, {pulls.length === 1 ? "closed or merged. It keeps its conversation, but loses its commits and diff, and can't be reopened." : "closed or merged. They keep their conversation, but lose their commits and diffs, and can't be reopened."}</li>}
               {made.length > 0 && <li>{made.length === 1 ? "A merge preview githost made from it." : `${n(made.length, "merge preview")} githost made from it.`}</li>}
             </ul>
@@ -177,7 +184,7 @@ const status: Record<Removal.State["state"], string> = {
 
     {r.state === "confirmed" && <p>{r.letGo === 0 ? "Nothing has lost it yet." : heldIt(r.letGo)}</p>}
     {r.state === "stopped" && (
-      <Flash variant="danger" title="Stopped.">{r.reason}. {r.letGo > 0 ? `${n(r.letGo, "kept tip or pull request", "kept tips and pull requests")} lost it before it stopped, and stay that way.` : "Nothing lost it."} <a href={`${removalsPath(name)}?commit=${r.commit}`}>Ask again</a> once nothing is in the way.</Flash>
+      <Flash variant="danger" title="It stopped, and the commit is still here.">{r.reason}. Once that's dealt with, <a href={`${removalsPath(name)}?commit=${r.commit}`}>ask again</a>.{r.letGo > 0 && ` ${n(r.letGo, "saved copy or pull request", "saved copies and pull requests")} had already lost it, and ${r.letGo === 1 ? "stays" : "stay"} that way.`}</Flash>
     )}
     {(r.state === "clearing" || r.state === "removing") && (
       <p>{r.letGo > 0 && heldIt(r.letGo)}{r.state === "removing" && <> Nothing points at this commit any more, but anyone who can read the repository and knows its id, or the id of one of its files, can still fetch it until storage is rewritten without it.</>}</p>
@@ -190,15 +197,17 @@ const status: Record<Removal.State["state"], string> = {
           {r.commentsCleared > 0 && ` ${n(r.commentsCleared, "review comment")} lost ${r.commentsCleared === 1 ? "its" : "their"} diff text.`}
           {r.commentsUnchecked > 0 && <> At least {n(r.commentsUnchecked, "review comment")} on commits that couldn't be read {r.commentsUnchecked === 1 ? "keeps its" : "keep their"} diff text: look at them.</>}
         </Flash>
-        <p>Clones made earlier still have it, and so does a fork until its owner removes it there.</p>
       </>
     )}
   </div>
 </Layout>
 <style>
   .rm { max-inline-size: 56rem; }
+  .rm-first { background: var(--bg-attention-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-container); padding: var(--pad-row); }
+  .rm-first h2 { margin: 0 0 var(--space-inline); font-size: var(--text-md); }
+  .rm-first p { margin: 0; font-size: var(--text-sm); }
   .rm-sec h2 { margin: 0 0 var(--space-inline); font-size: var(--text-md); }
   .rm-sec p { margin: 0 0 var(--space-inline); font-size: var(--text-sm); }
   .rm-list { margin: 0 0 var(--space-inline); padding-inline-start: var(--gap-rows); display: grid; gap: var(--space-pair); font-size: var(--text-sm); }
-  .rm-wait { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .rm-wait { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); margin-block-end: 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>
