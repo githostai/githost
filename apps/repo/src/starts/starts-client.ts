@@ -54,6 +54,19 @@ async function readDevcontainer(
   ).json<DevcontainerStart | null>();
 }
 
+/** `GET /starts/setup`: the setup at a commit, or null, as whoever's seal this is may read it. */
+async function readSetup(
+  access: CollabAccess,
+  repoId: number,
+  of: { readonly commit: string; readonly path: string | null },
+): Promise<DevcontainerStart | null> {
+  const q: Record<string, string> = { commit: of.commit };
+  if (of.path !== null) q["path"] = of.path;
+  return (
+    await callRepo(access, repoId, "GET", "/starts/setup" + query(q))
+  ).json<DevcontainerStart | null>();
+}
+
 /** `GET /starts/guide/check`: whether the starter may read a role's guide, without reading it (auth's). */
 async function checkGuide(
   access: CollabAccess,
@@ -78,4 +91,11 @@ async function listRoles(
   ).json<Starts.Roles>();
 }
 
-export { readTranscripts, readGuide, readDevcontainer, checkGuide, listRoles };
+export {
+  readTranscripts,
+  readGuide,
+  readDevcontainer,
+  readSetup,
+  checkGuide,
+  listRoles,
+};
