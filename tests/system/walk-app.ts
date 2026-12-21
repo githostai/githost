@@ -419,18 +419,18 @@ APP`,
     });
     const name = String(field(made, "name"));
     const madeAt = Date.now();
-    let state = "";
-    while (state !== "Available" && Date.now() - madeAt < 600_000) {
+    let ownState = "";
+    while (ownState !== "Available" && Date.now() - madeAt < 600_000) {
       await new Promise((r) => setTimeout(r, 3_000));
-      state = String(
+      ownState = String(
         field(await api("GET", "/user/codespaces/" + name), "state"),
       );
     }
     const container = containers().find((id) => !existing.includes(id)) ?? "";
     says(
       `a codespace of the person's own, up in ${String(Math.round((Date.now() - madeAt) / 1000))} s`,
-      { name, state, container },
-      state === "Available" && container !== "",
+      { name, state: ownState, container },
+      ownState === "Available" && container !== "",
     );
     const ownAt = (port: number, path = "/"): string =>
       `http://${formatAppLabel({ codespace: name, port })}.localhost:${new URL(base).port}${path}`;

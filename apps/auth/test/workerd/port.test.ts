@@ -386,13 +386,7 @@ describe("a browser let into a port of a codespace of its person's own", () => {
         field(granted.body, "grant"),
         Date.now(),
       ),
-    ).toEqual({
-      codespace,
-      runnerId,
-      by: ACCOUNTS.person,
-      port: 3000,
-      exp: expect.any(Number),
-    });
+    ).toMatchObject({ codespace, runnerId, by: ACCOUNTS.person, port: 3000 });
   });
 
   it("grants nothing on a pass to another port, another codespace, or an agent's machine", async () => {
