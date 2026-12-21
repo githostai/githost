@@ -95,7 +95,7 @@ async function writer(access: Repo.ContextAccess): Promise<void> {
 
 /** The settle that releases an import's reservation: once, by the import's id. */
 const releaseHold = (context: Repo.Context, id: string, hold: string): void => {
-  PacksActor.enqueueSettleOf(context.sql, "import:" + id, hold, 0);
+  PacksActor.enqueueSettleOf(context.sql, hold);
 };
 
 async function start(
@@ -430,6 +430,7 @@ async function commit(
   const refused: RefReport[] = [];
   const allowed: EngineCommand[] = [];
   const bypass: string[] = [];
+  const bypassers: string[] = [];
   const seen = new Set<string>();
   // Past the cap nothing is checked: every check is work the cap exists to bound.
   const over = wanted.length > MAX_REF_UPDATES;
@@ -451,6 +452,7 @@ async function commit(
     else {
       allowed.push(c);
       if (checked.bypass) bypass.push(c.ref);
+      if (checked.bypasser) bypassers.push(c.ref);
     }
   }
   if (wanted.length === 0) refused.push({ ref: "", error: NOTHING });
@@ -474,6 +476,7 @@ async function commit(
             })),
           ],
       bypass,
+      bypassers,
       scopes: paths.scopes,
       admin: role === "admin",
       act: answer.act,

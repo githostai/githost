@@ -8,18 +8,21 @@
 // GET /api/admin/accounts/:name exports it. A site administrator's only (siteAdmin: 403 for anyone else);
 // the name within 100 characters (400).
 // - A person: auth's POST /service/accounts on the caller's seal, then, when `admin`, their Account's
-//   PUT /site-admin. `token` is null whatever was asked, and `message` says how they get in: a
+//   PUT /site-admin, which takes a session the administrator signed in to or the instance's restore
+//   (403 sign-in-required on a token, before anyone is made). `token` is null whatever was asked, and `message` says how they get in: a
 //   one-time sign-in link (POST /api/admin/signin/links). Only the person makes a full token of theirs
 //   (auth refuses anyone else, 403), so an administrator never holds one.
 // - An agent: made at its owner's Account (a person or an organization here, 422 otherwise) by POST
 //   /agents/restore with S(api, admin): `restore {creator, grant}` rebuilds it no wider than it was, its
 //   creator by login and its grant to come empty until PUT /api/admin/accounts/:name/grant sets it, and
-//   `restore.stopped`, a stop that stood on it, made with it as it was (#197). Its
+//   `restore.stopped`, a stop that stood on it, made with it as it was (#197), `restore.may_start`,
+//   whether it may start agents (githost#530), and `restore.endedAt`, when its access last ended there,
+//   which its home keeps instead of taking the restore as an end (#188). Its
 //   first token is answered once, unless `token: false` or the caller is the instance's restore
 //   (instance-restore.ts), which never gets one.
-// - With `placeholder: true`, a retired agent of an organization that a backup's history names and its
-//   accounts don't carry: made already retired, with no token, grant or budget, so the restored rows
-//   still say who acted (its Account's POST /agents/placeholders with S(api, admin)). 200 when it's
+// - With `placeholder: true`, a retired agent of a person or an organization that a backup's history
+//   names and its accounts don't carry: made already retired, with no token, grant or budget, so the
+//   restored rows and its commits (`formerIds`, a restore's alone) still say who acted (its Account's POST /agents/placeholders with S(api, admin)). 200 when it's
 //   there already; 409 when a real agent has or had the name, which names them already.
 // 409 for a name taken.
 //
@@ -37,7 +40,12 @@ import { raiseIdsAbove, registerAccount } from "@githost/auth/service-client";
 import { invalidLogin, validLogin } from "@githost/auth/names";
 import { accountsByLoginsQuery, primary } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
-import { adminAccess, siteAdmin, type AdminCall } from "./admin-ops.ts";
+import {
+  adminAccess,
+  siteAdmin,
+  type AdminCall,
+  type AdminWho,
+} from "./admin-ops.ts";
 import { ownSeal } from "./instance-export.ts";
 import { isRestoreCaller } from "./instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
@@ -89,7 +97,9 @@ async function readBody(
 }
 
 /**
- * A restore's `{creator, grant, stopped}` (main's restoreTree): only null or absent grant says none.
+ * A restore's `{creator, grant, stopped, may_start}` (main's restoreTree): only null or absent grant says none.
+ * `may_start` is whether it may start agents (githost#530), true or false as the backup kept it: 400
+ * otherwise, so a damaged line never restores it wider. With no restore at all, on.
  * `stopped` is the stop that stood on it, as GET /api/admin/accounts/:name exports it (its time an
  * ISO string); auth checks the rest of its shape (422).
  */
@@ -97,8 +107,11 @@ function rebuildOf(v: unknown): {
   readonly creator: string | null;
   readonly grant: "pending" | "empty" | null;
   readonly stopped: Agents.RestoredStop | null;
+  readonly mayStart: boolean;
+  readonly endedAt?: number | null;
 } {
   const r = isRecord(v) ? v : {};
+  const ended = endedOf(r["endedAt"]);
   const creator = r["creator"];
   const grant = r["grant"];
   return {
@@ -110,7 +123,30 @@ function rebuildOf(v: unknown): {
           ? null
           : "pending",
     stopped: stoppedOf(r["stopped"]),
+    // No restore at all is an administrator making an agent, not a backup's line: on, as its owner's.
+    mayStart: isRecord(v) ? mayStartOf(r["may_start"]) : true,
+    ...(ended === undefined ? {} : { endedAt: ended }),
   };
+}
+
+/** A restore's `may_start` (githost#530): true or false, 400 otherwise. */
+function mayStartOf(v: unknown): boolean {
+  return typeof v === "boolean"
+    ? v
+    : fail(400, "restore.may_start must be true or false");
+}
+
+/**
+ * When an agent's access last ended, as GET /api/admin/accounts/:name exports it: an ISO time, or null for
+ * never. Absent stays absent: the backup can't say, and the agent's home takes the restore as the end
+ * (fail closed). 400 when it's there and isn't one, never read as absent.
+ */
+function endedOf(v: unknown): number | null | undefined {
+  if (v === undefined || v === null) return v;
+  const ms = typeof v === "string" ? Date.parse(v) : Number.NaN;
+  return Number.isNaN(ms) || ms <= 0
+    ? fail(400, "restore.endedAt must be null or an ISO 8601 time")
+    : ms;
 }
 
 /** An exported stop: {by, at: ISO, rank, why}, or none. 400 when it isn't one. */
@@ -142,6 +178,15 @@ function takenAs409(error: unknown): never {
   throw error;
 }
 
+/** Whether the caller signed in to githost themselves, or is the instance's own restore. */
+function mayMakeAdmin(caller: AdminWho["caller"]): boolean {
+  return (
+    isRestoreCaller(caller) ||
+    ("credential" in caller.principal &&
+      caller.principal.credential.kind === "signed-in")
+  );
+}
+
 /** Who a restore puts back: a person by login, or an agent `owner/name` under its owner. */
 interface Restored {
   readonly name: string;
@@ -170,6 +215,15 @@ async function restoreAccount(
 
   if (kind === "user") {
     if (!validLogin(name)) return fail(400, invalidLogin("invalid name", name));
+    const admin = v["admin"] === true;
+    // Before anyone is made: the new Account would refuse it after (auth's putSiteAdmin).
+    if (admin && !mayMakeAdmin(caller))
+      throw new HttpError({
+        status: 403,
+        type: "sign-in-required",
+        message:
+          "A site administrator is made by another, signed in to githost themselves. A token, or a session opened with one, can't",
+      });
     const made = await registerAccount(
       {
         AuthService: call.env.AuthService,
@@ -188,7 +242,6 @@ async function restoreAccount(
     ).catch(takenAs409);
     const account = { AccountDomain: call.env.AccountDomain, token: seal };
     const ref = { accountId: made.accountId };
-    const admin = v["admin"] === true;
     if (admin) await setSiteAdmin(account, ref, { siteAdmin: true });
     return json(
       {
@@ -226,15 +279,13 @@ async function restoreAccount(
   if (o === undefined || o.retired_at !== null)
     return fail(422, "owner must be a user or organization");
   if (v["placeholder"] === true) {
-    if (o.type !== "Organization")
-      return fail(422, "a placeholder is an organization's");
     const held = await makePlaceholder(
       {
         AccountDomain: call.env.AccountDomain,
         token: (await adminAccess(call.env, caller, req)).token,
       },
       { accountId: o.id },
-      { name: own, createdAt: createdAt ?? null },
+      { name: own, createdAt: createdAt ?? null, formerIds },
     ).catch(takenAs409);
     return json(
       {
@@ -251,6 +302,13 @@ async function restoreAccount(
     );
   }
   const rebuild = rebuildOf(v["restore"]);
+  // An agent's end keeps its home from reading the restore's empty grant as one: only the instance's
+  // own restore, whose backup says when it was, sets it (#188).
+  if (rebuild.endedAt !== undefined && !isRestoreCaller(caller))
+    return fail(
+      403,
+      "restore.endedAt: only the instance's own restore carries an agent's end: POST /api/admin/restore",
+    );
   const body: Agents.RebuildBody = {
     name: own,
     displayName: fullName === "" ? null : fullName,
@@ -260,13 +318,27 @@ async function restoreAccount(
     token: v["token"] !== false && !isRestoreCaller(caller),
     // Made stopped, in the transaction that makes it, so it's never here unstopped (#197).
     stopped: rebuild.stopped,
+    mayStart: rebuild.mayStart,
+    // When its access last ended where it was backed up, which its home keeps as it is (#188).
+    ...(rebuild.endedAt === undefined ? {} : { endedAt: rebuild.endedAt }),
     createdAt: createdAt ?? null,
     formerIds,
   };
+  // On the caller's own seal, so auth sees whether it's the instance's restore, the one caller whose
+  // end for the agent it takes (#188).
   const made = await restoreOwnedAgent(
     {
       AccountDomain: call.env.AccountDomain,
-      token: (await adminAccess(call.env, caller, req)).token,
+      token: await serviceClaim(
+        call.env.SERVICE_KEYS,
+        {
+          callee: "auth",
+          purpose: "admin",
+          acting: { kind: "on", seal },
+          rid: req.rid,
+        },
+        req.now,
+      ),
     },
     { accountId: o.id },
     body,

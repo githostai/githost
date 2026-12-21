@@ -96,6 +96,7 @@ function restOn(w: unknown): Session.RestOn {
     account: w.account === null ? null : int(w.account, "rest"),
     repoId: w.repoId === null ? null : int(w.repoId, "rest"),
     thing: w.thing === null ? null : str(w.thing, "rest"),
+    ...(w.asks === true ? { asks: true } : {}),
   };
 }
 

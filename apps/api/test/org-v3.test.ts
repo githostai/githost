@@ -107,6 +107,28 @@ describe("an organization's settings and people at GitHub's paths", () => {
     ]);
   });
 
+  it("deletes the organization, 202 as GitHub's, on the caller's own seal", async () => {
+    const { w, status, body } = await asPerson("DELETE", ORG);
+    expect(status).toBe(202);
+    expect(body).toEqual({});
+    expect(domainCalls(w)).toEqual([["account", "PUT", "/deletion", null]]);
+    expect(w.subrequests()).toBeLessThanOrEqual(
+      bound("DELETE", "/api/v3/orgs/:org"),
+    );
+  });
+
+  it("restores a deleted organization, found by its login, and is 404 for one that isn't deleted", async () => {
+    const { w } = await asPerson("POST", "/api/v3/orgs/gone/restore");
+    // The answer is getOrg's, which this fake's Tenant can't serve.
+    expect(domainCalls(w)[0]).toEqual(["account", "DELETE", "/deletion", null]);
+    expect(w.subrequests()).toBeLessThanOrEqual(
+      bound("POST", "/api/v3/orgs/:org/restore"),
+    );
+    const live = await asPerson("POST", ORG + "/restore");
+    expect(live.status).toBe(404);
+    expect(domainCalls(live.w)).toEqual([]);
+  });
+
   it("invites with PUT memberships, admin as the owner role, and answers GitHub's pending membership", async () => {
     const r = await asPerson("PUT", ORG + "/memberships/mona", {
       role: "admin",

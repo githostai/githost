@@ -3,6 +3,7 @@
 // (runner-queue-routes.ts).
 import type { Env } from "../cloudflare.ts";
 import { HttpError } from "@githost/lib/http-error";
+import { causeOfWire, type Cause } from "@githost/lib/causes";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import type * as Ctx from "./runner-queue-context.ts";
@@ -30,19 +31,29 @@ async function tenantAccess(
 const FINAL: ReadonlySet<number> = new Set([400, 404, 405, 422, 501]);
 
 /** What an engine's refusal says, or its status when it says nothing. */
-async function refusalText(res: Response): Promise<string> {
+/** The engine's refusal: its words, and its cause where it named one (lib's causes table). */
+async function refusalOf(
+  res: Response,
+): Promise<{ readonly error: string; readonly cause: Cause | null }> {
   const text = (await res.text()).slice(0, 2_000);
   try {
-    const message: unknown = Reflect.get(Object(JSON.parse(text)), "message");
+    const body: unknown = JSON.parse(text);
+    const message: unknown = Reflect.get(Object(body), "message");
     if (typeof message === "string" && message !== "")
-      return message.slice(0, 300);
+      return {
+        error: message.slice(0, 300),
+        cause: causeOfWire(Reflect.get(Object(body), "cause")),
+      };
   } catch {
     // Not JSON: its status says it.
   }
-  return "the container service answered " + String(res.status);
+  return {
+    error: "the container service answered " + String(res.status),
+    cause: null,
+  };
 }
 
-/** Ask the engine about one runner's container, under repo's seal for its agent. */
+/** Ask the engine about one runner's container, under repo's seal for its agent, or its person. */
 async function ask(
   env: Env,
   path: "boot" | "forget",
@@ -52,7 +63,7 @@ async function ask(
     sub: {
       kind: "service",
       purpose: "container." + path,
-      for: runner.agentId,
+      for: "agentId" in runner ? runner.agentId : runner.ownerId,
     },
     aud: ["engine"],
     rid: crypto.randomUUID(),
@@ -65,7 +76,10 @@ async function ask(
         authorization: "Bearer " + seal,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ kind: "agent", ...runner }),
+      body: JSON.stringify({
+        kind: "agentId" in runner ? "agent" : "codespace",
+        ...runner,
+      }),
     },
   );
   return new Response(res.body, res);
@@ -94,23 +108,27 @@ async function boot(env: Env, runner: Ctx.Boot): Promise<Ctx.Booted> {
         error: typeof failed === "string" ? failed.slice(0, 300) : null,
       };
     }
-    const error = await refusalText(res);
-    return { kind: FINAL.has(res.status) ? "refused" : "retry", error };
+    const { error, cause } = await refusalOf(res);
+    return {
+      kind: FINAL.has(res.status) ? "refused" : "retry",
+      error,
+      ...(cause === null ? {} : { cause }),
+    };
   } catch (error) {
     console.error("runner-queue boot " + runner.runnerId, error);
     return { kind: "retry", error: "the container service didn't answer" };
   }
 }
 
-/** A person's call into an agent's machine, carried to its container under repo's seal (machine-door.ts). */
+/** A person's call into a machine, carried to its container under repo's seal (machine-door.ts). */
 async function machine(
   env: Env,
-  runner: { readonly runnerId: string; readonly agentId: number },
+  runner: { readonly runnerId: string; readonly user: number },
   op: string,
   request: Request,
 ): Promise<Response> {
   const seal = await mintRepoSeal(env.SERVICE_KEYS, {
-    sub: { kind: "service", purpose: "container.machine", for: runner.agentId },
+    sub: { kind: "service", purpose: "container.machine", for: runner.user },
     aud: ["engine"],
     rid: crypto.randomUUID(),
   });
@@ -122,6 +140,8 @@ async function machine(
     "content-length",
     "content-digest",
     "if-none-match",
+    "if-match",
+    "x-githost-find",
     // Who auth let in, for the container's own check (a machine holding a person's secrets).
     "x-githost-by",
   ]) {
@@ -154,6 +174,15 @@ function portsFromEnv(env: Env): Ctx.Ports {
     },
     async sendLink(message) {
       await env.SessionMovedQueue.send(message);
+    },
+    async sendSaid(message) {
+      await env.SessionMovedQueue.send(message);
+    },
+    async sendBacks(messages) {
+      await env.SessionMovedQueue.sendBatch(messages.map((body) => ({ body })));
+    },
+    async sendHelds(messages) {
+      await env.SessionMovedQueue.sendBatch(messages.map((body) => ({ body })));
     },
     async sendRemoved(message) {
       await env.SessionMovedQueue.send(message);

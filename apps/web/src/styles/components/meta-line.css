@@ -36,7 +36,7 @@
   text-decoration-color: currentColor;
 }
 
-/* ---- FactsLine: facts about one thing, with a "·" between them ("Closed 2 h ago · by ines"). Put it
+/* ---- FactsLine: facts about one thing, with a "·" between them ("Closed 2 hours ago · by ines"). Put it
    on the line, and each fact in an element of its own: the "·" is drawn, so none is written.
    Each one belongs to the fact after it and sits in the gap before it. A fact that starts a line has
    its "·" left of the box, where it's clipped, so no line starts or ends with one. It's clipped by

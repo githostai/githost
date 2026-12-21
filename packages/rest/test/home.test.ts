@@ -24,7 +24,14 @@ const row = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "none", since: null, session: null },
+  run: {
+    state: "none",
+    since: null,
+    session: null,
+    resting: null,
+    cause: null,
+    last: null,
+  },
   goal: null,
   held: null,
   stop: null,
@@ -37,10 +44,13 @@ const row = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
-  budgetSpentAt: null,
+  statusElsewhere: false,
+  spendWithheld: false,
+  unavailable: false,
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,
+  asks: null,
 });
 
 const BASE = 2 ** 40 + 5000;

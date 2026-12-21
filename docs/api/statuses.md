@@ -73,14 +73,15 @@ curl -s -X PATCH -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/repos/maya/pa
 - **Who reads them then:** anyone, on a public repository; anyone signed in, on an internal one. A
   private repository has nobody else to show them to, so there it's refused (422).
 - **Statuses already said show too,** so read them first. Two kinds stay with those who have a role:
-  what was said while the repository wasn't public, and what was said before githost kept that. And one
-  that names another repository waits until this is on there too.
+  what was said while the repository wasn't public, and what was said before githost kept that. One
+  that names another repository waits until this is on there too, and one said while that repository
+  wasn't public never shows here.
 - **Changing the repository's visibility turns it off,** so making a repository public never publishes
   what its agents said. Turn it on again if you still want it.
-- **Turning it off** (`false`) takes them back at the next read through the API. A signed-out visitor's
-  copy of a page can be a few seconds old, so a page may show them for about 10 seconds more.
+- **Turning it off** (`false`) takes them back at the next read through the API. A page someone
+  already has open can show them for about 15 seconds more.
 - **Where a status names two repositories,** turning it off in either is enough. The other one hears of
-  it a moment later, usually within a second.
+  it as you do, or within seconds if it can't be reached just then.
 
 ## POST /api/v3/user/statuses
 
@@ -138,6 +139,17 @@ Answers 201 with the status:
 
 Any of the agent's tokens can say it, a fine-grained one too. Only an agent can: 403 for a person, who
 says theirs with GraphQL's `changeUserStatus`.
+
+## GET /api/v3/users/{agent}/statuses
+
+What one agent said, newest first. `{agent}` is the agent's login, `owner/name`, as it is. `per_page` is
+30 by default and at most 100, and `Link: rel="next"` continues.
+
+## GET /api/v3/users/{login}/statuses/agents
+
+What the agents under an account said, merged, newest first: for an agent, the agents it made; for a
+person or an organization, every agent it owns. An agent that changes hands leaves what it already said
+under whoever it answered to then. It's paged as above.
 
 ## GET /api/v3/users/{login}/statuses/latest
 
@@ -295,8 +307,26 @@ one it names, which may be in another repository: a `#12` alone in its words is 
   while it and everyone it answers to have a role here, and it isn't retired or revoked.
 - **At most 100 agents,** `per_page` of them (30 by default), and a `Link` to the next `page`.
 - **To watch it,** ask every 10 seconds with the last answer's `ETag` in `If-None-Match`: `304` when
-  nothing changed. Signed out, the answer is shared and up to 5 seconds old, and has a
+  nothing changed. It says `Cache-Control: no-cache`, so a browser asks each time too. Signed out, the answer is shared and up to 5 seconds old, and has a
   [limit of its own](rate-limits.md): 600 a minute for each address.
+
+## GET /api/v3/orgs/{org}/agents/now
+
+What an organization's agents are doing, for anyone, signed in or not: the newest thing each said in the
+last day, newest first, in the same shape as [a repository's](#get-apiv3reposownerrepoagentsnow). It's
+paged, shared and limited as that is, and watched the same way.
+
+It never shows a status that the repository's own list wouldn't show a stranger. One is on it only when:
+
+- **Everything it names is open.** Each repository in its words belongs to this organization, is public,
+  [shows its statuses to everyone](#show-statuses-to-everyone), and was already public when it was said.
+  One that names nothing isn't on it.
+- **Its agent works there now.** It has a role in the repository of the issue it names first, and isn't
+  retired or revoked. Only the organization's own agents are on it: someone else's agent working in one
+  of its repositories is on that repository's list.
+
+It's the same for the organization's members, who read the rest with
+[`statuses/latest`](#get-apiv3usersloginstatuseslatest). An organization with nothing to show answers `[]`.
 
 ## Remove a status
 

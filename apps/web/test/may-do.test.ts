@@ -21,11 +21,12 @@ const FULL: Covers = {
   expiresAt: null,
   makesRepos: false,
 };
-const answer = (covers: Covers | null): Answer => ({
+const answer = (covers: Covers | null, mayStart = true): Answer => ({
   grant: covers,
   version: 1,
   covers,
   chosen: null,
+  mayStart,
 });
 const name = (id: number) => (id < 100 ? `ada/r${String(id)}` : undefined);
 const shown = (read: MayDoRead, org = false) => {
@@ -38,17 +39,17 @@ const everything = (read: MayDoRead, org = false) => {
   const m = shown(read, org);
   return m.all.length > 0 ? m.all : [m.works.says];
 };
-const words = (covers: Covers | null, org = false) =>
-  everything(answer(covers), org).map((m) => m.words);
+const words = (covers: Covers | null, org = false, mayStart = true) =>
+  everything(answer(covers, mayStart), org).map((m) => m.words);
 
 const RUNS =
-  "Can make agents, and start, steer, fund and retire any of its owner's agents that isn't above it, and change what they may do";
+  "Can make agents, and start, steer, fund and retire those it made, and change what they may do";
 
 void test("a refusal shows nothing", () => {
   assert.equal(mayDo(null, name, false, NOW), null);
 });
 
-void test("with no grant, its roles decide, and it runs its owner's other agents", () => {
+void test("with no grant, its roles decide, and it runs the agents it makes", () => {
   assert.deepEqual(words(null), [
     "Has no limits but its role in each of",
     RUNS,
@@ -58,28 +59,33 @@ void test("with no grant, its roles decide, and it runs its owner's other agents
 void test("an organization's agent with no grant set reads as what it covers, not as unlimited", () => {
   const m = everything(
     {
-      ...answer({ ...FULL, scopes: { metadata: "read", contents: "read" } }),
+      ...answer(
+        { ...FULL, scopes: { metadata: "read", contents: "read" } },
+        false,
+      ),
       grant: null,
     },
     true,
   ).map((x) => x.words);
   assert.deepEqual(m, [
     "Can read metadata and contents, but can't change them",
+    "Works everywhere it has a role",
     "Can't make repositories",
     "Can't make or start agents",
     "Never does more than the person it acts for could, in each of",
   ]);
 });
 
-void test("a full grant says each thing it allows, agents among them in their own words", () => {
+void test("a full grant says each thing it allows, starting agents among them in their own words", () => {
   assert.deepEqual(
     words({
       ...FULL,
-      scopes: { contents: "write", administration: "write", agents: "write" },
+      scopes: { contents: "write", administration: "write" },
       makesRepos: true,
     }),
     [
       "Can read and change contents and administration",
+      "Can't open pull requests",
       "Can't change workflow files or hooks",
       "Can make repositories",
       RUNS,
@@ -91,9 +97,8 @@ void test("a full grant says each thing it allows, agents among them in their ow
 void test("the models it starts agents on are said only where it starts agents", () => {
   const on = "Can start agents on Sonnet 5.5, up to high effort";
   const limits = { models: ["claude-sonnet-5-5"], effort: "high" };
-  const starts = { ...FULL, ...limits, scopes: { agents: "write" as const } };
-  assert.ok(words(starts).includes(on));
-  const doesnt = words({ ...FULL, ...limits });
+  assert.ok(words({ ...FULL, ...limits }).includes(on));
+  const doesnt = words({ ...FULL, ...limits }, false, false);
   assert.ok(!doesnt.includes(on));
   assert.ok(doesnt.includes("Can't make or start agents"));
 });
@@ -107,16 +112,6 @@ void test("a narrow grant still reads what's public, and works in what it makes 
       "Can make repositories, and works in those it makes",
     ),
   );
-});
-
-void test("an organization's agent runs others only while the person it acts for is an owner", () => {
-  const m = words({ ...FULL, scopes: { agents: "write" } }, true);
-  assert.ok(
-    m.includes(
-      "Can do the same for its organization's other agents that aren't above it, while the person it acts for is an owner",
-    ),
-  );
-  assert.ok(!m.includes(RUNS));
 });
 
 void test("files that take a permission of their own are said only of an agent that writes contents", () => {
@@ -161,7 +156,7 @@ void test("a grant that will end says when", () => {
 });
 
 void test("a grant of nothing says it can't act", () => {
-  assert.deepEqual(words({ ...FULL, scopes: {}, repos: [] }), [
+  assert.deepEqual(words({ ...FULL, scopes: {}, repos: [] }, false, false), [
     "Has no permissions until its access is set",
   ]);
 });
@@ -229,6 +224,7 @@ void test("where it works and what it changes there are one sentence, with its l
     {
       says: "Works only in ada/r1, and can change code and issues there",
       limits: [
+        "Can't open pull requests",
         "Pushes and merges only to",
         "Its role is set in each of",
         "Which repositories it's kept to is changed through the API",
@@ -241,16 +237,21 @@ void test("where it works and what it changes there are one sentence, with its l
   );
 });
 
-void test("an organization's agent isn't sent to a role, which isn't what holds it", () => {
+void test("an organization's agent works where it has a role, whatever its grant names", () => {
   assert.deepEqual(works(FULL, true), {
-    says: "Works in every repository its organization has, and can change code there",
+    says: "Works everywhere it has a role, and can change code there",
     limits: [
-      "Where it works, and what it can do there, is changed through the API",
+      "Can't open pull requests",
+      "Its role is set in each of",
+      "The most it can do is changed through the API",
     ],
   });
   const unset = shown(
     {
-      ...answer({ ...FULL, scopes: { metadata: "read", contents: "read" } }),
+      ...answer(
+        { ...FULL, scopes: { metadata: "read", contents: "read" } },
+        false,
+      ),
       grant: null,
     },
     true,
@@ -270,5 +271,34 @@ void test("nobody has limited it: it says so, and it starts agents", () => {
 
 void test("with nothing it says in force, whether it starts agents isn't said", () => {
   assert.equal(shown(answer({ ...FULL, expiresAt: NOW })).starts, null);
-  assert.equal(shown(answer({ ...FULL, scopes: {}, repos: [] })).starts, null);
+  assert.equal(
+    shown(answer({ ...FULL, scopes: {}, repos: [] }, false)).starts,
+    null,
+  );
+});
+
+void test("a repository its grant names, and it has no role in, is said before anything it's given to do there", () => {
+  const m = mayDo(
+    answer({
+      ...FULL,
+      scopes: { contents: "write", pull_requests: "write" },
+      repos: [1, 2, 3],
+    }),
+    name,
+    false,
+    NOW,
+    (id) => (id === 1 ? "private" : id === 2 ? "public" : undefined),
+  );
+  assert.deepEqual(
+    m?.works.limits
+      .slice(0, 2)
+      .map((l) => `${l.words} ${l.repos.join(" ")}${l.then}`),
+    [
+      "Has no role yet in ada/r1, so it can't see it",
+      "Has no role yet in ada/r2, so it can't push there",
+    ],
+  );
+  assert.deepEqual(m.noRole, ["ada/r1", "ada/r2"]);
+  // It may open pull requests, so nothing says it can't.
+  assert.ok(m.works.limits.every((l) => !/pull requests/.test(l.words)));
 });

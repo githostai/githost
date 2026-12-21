@@ -71,6 +71,8 @@ const TENANT_TABLES: OwnerTables = {
       "accounts.jsonl: how many jobs and agents' sessions a site administrator let the account run at once",
     machine_limit:
       "accounts.jsonl: the most a site administrator let the account's cloud machines cost a month",
+    machine_own_limit:
+      "accounts.jsonl: the most the account let its own cloud machines cost a month",
     invitations:
       "accounts.jsonl and each repository's grants.json: the invitations nobody had answered, to the organization and to its repositories, until each would have lapsed",
     agent_made_repos:
@@ -89,6 +91,8 @@ const TENANT_TABLES: OwnerTables = {
       "which agents work on all of the owner's repositories, and at what role: each has to be given again",
     withdrawals:
       "which repositories were taken from which agents, and when, until the rows of the agents below them are deleted: a backup taken meanwhile carries those rows",
+    writers_bring:
+      "whether people who can write to the organization's private repositories may bring their own agents there (githost#648): an owner who said no says it again",
   },
   leftOut: {
     ...INTERNAL,
@@ -99,8 +103,17 @@ const TENANT_TABLES: OwnerTables = {
       "the newest withdrawal mark's time, kept only so a mark is never stamped before a row given just ahead of it: a restore starts it again from now, past every time the backup holds",
     teams_gone:
       "work in flight: deleted teams whose members and grants the queue is still deleting. A backup reads teams through the API, which lists neither a deleted team nor what it left",
+    team_ranks:
+      "derived from team_members and team_grants (the best role someone's teams give them on each repository), so it's made again as those are restored",
+    team_ranks_due:
+      "work in flight: changes of a team that team_ranks hasn't caught up with",
+    team_ranks_refreshing:
+      "work in flight: how far a best role being worked out again a page of someone's teams at a time has got",
     agent_keys_above:
       "derived from agent_keys and each agent's chain by triggers, so it's made again as those are restored",
+    codespaces_access:
+      "who the organization lets use codespaces on its private repositories: its owners' to set again",
+    codespaces_users: "the people it chose for that",
     tenant:
       "which account this object is: the target's is made with the account",
 
@@ -111,6 +124,11 @@ const TENANT_TABLES: OwnerTables = {
     accounts: "a copy of the directory's: made again with the accounts",
     account_chain_since:
       "since when each account above an agent reads its messages: none of those messages is restored, and whoever the agent is made under again reads what's said from then",
+    org_codespaces:
+      "a copy of what each person's Account says of the codespaces they have on the organization's repositories",
+    org_codespaces_count: "derived: how many of those there are",
+    org_codespaces_due:
+      "work in flight: which of those are to be asked about again",
     logins: "a copy of the directory's logins for its members",
     member_logins_state: "when those are next read again",
     reviews:
@@ -145,6 +163,7 @@ const TENANT_TABLES: OwnerTables = {
       "which of its repositories' wikis the fact store holds, and how far each is sent",
     wiki_out: "wiki pages in flight to the fact store",
     agent_listing: "derived: what each agent's account and its statuses say",
+    agent_listing_counts: "derived, with agent_listing",
     agent_retired:
       "derived: the retired agents by when each last spoke, from their statuses",
     agent_incident: "derived: the agents stopped now, by cause",
@@ -166,6 +185,8 @@ const TENANT_TABLES: OwnerTables = {
     feed_window: "where that feed starts now",
     mention_asked:
       "derived from that feed: whom an agent mentioned and hasn't heard from, for a day at most",
+    outcomes:
+      "derived from that feed: each issue a merge closed, for Home, kept 9 days",
     feed_replaced:
       "where each ref's history was last taken back, in that feed's own numbering",
     retention_state: "when the next pruning is due",
@@ -178,6 +199,7 @@ const TENANT_TABLES: OwnerTables = {
     received_grants:
       "a copy of the grants its accounts hold elsewhere: in those repositories' grants.json",
     actor_feed: "derived: what its accounts did elsewhere, recently",
+    acted_elsewhere: "derived: which other owners that was at",
     agent_reach_marks: "work in flight: agents whose reach is being told again",
     agent_reach_state: "whether that work is queued",
 
@@ -189,17 +211,23 @@ const TENANT_TABLES: OwnerTables = {
     usage:
       "derived: the bytes and repositories it has, counted as they're restored",
     usage_repos: "derived, with usage",
+    usage_images:
+      "the images it put in comments on the source, in any repository: a restored image counts with its repository",
     usage_periods: "the time the source spent for it each month",
     usage_applied: "which changes to usage are counted: with usage",
     reservations: "bytes held for pushes in flight",
+    reserved_totals: "what those hold: with reservations",
     ci_charges: "which CI charges are counted: with usage_periods",
     machine_months: "what its cloud machines cost each month on the source",
     machine_spend: "the same for each agent",
+    machine_codespaces: "the same for each codespace of a person's own",
     machines: "which cloud machines are running now",
+    machine_running: "what runs now by size: with machines",
     machine_waits: "which agents wait for that limit to be lifted",
     ci_notices: "which warnings about its CI limit were sent",
     places: "what is running now",
     place_waits: "what is waiting to run now",
+    place_counts: "how many run and wait now: with places and place_waits",
     agent_spend_total:
       "the team's money left and what it spent over the last nine days: derived from its agents' listing rows, and started afresh on the target as they spend",
   },
@@ -228,6 +256,8 @@ const PROJECT_TABLES: OwnerTables = {
     item_ids: "the last item id given out, so none is given out twice",
     views: "its views: layout, filter, sorting and grouping",
     collaborators: "who may read or change it besides its owner",
+    team_collaborators:
+      "which of its organization's teams may read or change it, by each team's slug: a team that isn't back has no role",
     workflows: "its workflows: which are on, and what each sets",
     charts: "its insights charts: what each counts, by what, and its filter",
     status_updates:
@@ -240,8 +270,6 @@ const PROJECT_TABLES: OwnerTables = {
   },
   missing: {
     ...AUDIT.missing,
-    team_collaborators:
-      "which of its organization's teams may read or change it: a team id is its organization's own, and an export doesn't name teams yet",
   },
   leftOut: {
     ...INTERNAL,

@@ -193,6 +193,18 @@ function withDefault(
 }
 
 /**
+ * `GET /forks/above`: the repository it was forked from, and the one its network started from, which
+ * names it (snapshot), each once; none for one that's no fork.
+ */
+function above({ sql, entity }: Repo.Context): readonly number[] {
+  const all = [ForksSql.selectNetwork(sql), entity.parentId];
+  return [...new Set(all)].filter(
+    (id): id is number =>
+      id !== undefined && id !== null && id !== entity.repoId,
+  );
+}
+
+/**
  * GET /forks/refs, in the parent, for one of its forks' copy steps: 404 for a repository it never
  * forked; 403 when the fork (`visibility`) is more widely read than this repository is now, which
  * a parent made private mid-copy is: its packs are lent to no wider audience.
@@ -1029,6 +1041,7 @@ export type {
   ForksFollowMessage as FollowMessage,
 };
 export {
+  above,
   addPacks,
   borrowedFor,
   loanFor,

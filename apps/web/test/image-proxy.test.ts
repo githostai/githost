@@ -11,9 +11,9 @@ import {
   type AssetStore,
   type Fetcher,
 } from "../src/lib/image-proxy/serve.ts";
+import { imageMarkerSigner } from "../src/lib/image-proxy/stream.ts";
 import {
   expiryFor,
-  imageMarkerSigner,
   importImageProxyRing,
   markerFor,
   ownImagePath,
@@ -21,8 +21,9 @@ import {
   signImageMarkers,
   signedPath,
   verifyProxyPath,
+  wholeImages,
   type ImageProxyRing,
-} from "../src/lib/image-proxy/sign.ts";
+} from "@githost/lib/image-sign";
 
 const key = (fill: number) => Buffer.alloc(32, fill).toString("base64");
 const RING_JSON = JSON.stringify([{ kid: "k1", key: key(1) }]);
@@ -150,6 +151,24 @@ void describe("markers and signing", () => {
     );
   });
 
+  void test("for the API, every image's address is whole and signed, and nothing else changes", async () => {
+    const origin = "https://githost.example";
+    const own = { origin, reserved: new Set(["settings"]) };
+    const id = "0b0e3a4e-5a53-4a3e-9d0e-0123456789ab";
+    const outside = markerFor("https://img.example/a.png");
+    const signed = (await signedPath(await ring(), b64Of(outside), NOW)) ?? "";
+    const mine = markerFor(`${origin}/ada/web/images/${id}`);
+    const html =
+      `<p>${outside} <a href="/ada/web/issues/1">#1</a> ` +
+      `<img src="${outside}" alt="x > y src="> <img alt="own" src="${mine}"> ` +
+      `<source srcset="${outside} 2x, /ada/web/raw?path=d.png"> <img src="https://a.example/b.png"></p>`;
+    assert.equal(
+      await wholeImages(html, await ring(), NOW, own),
+      `<p>${outside} <a href="/ada/web/issues/1">#1</a> ` +
+        `<img src="${origin}${signed}" alt="x > y src="> <img alt="own" src="${origin}/ada/web/images/${id}"> ` +
+        `<source srcset="${origin}${signed} 2x, ${origin}/ada/web/raw?path=d.png"> <img src="https://a.example/b.png"></p>`,
+    );
+  });
   void test("a ring leaves out malformed and short keys, and kid '-'", async () => {
     const r = await ring(
       JSON.stringify([

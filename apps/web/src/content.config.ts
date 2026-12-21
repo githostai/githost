@@ -34,7 +34,7 @@ const docs = defineCollection({
         ? {
             title: "Architecture",
             description:
-              "How githost works: its eight Workers, who owns which data, how a push, a clone, a CI run and a notification travel, and what runs in a Container.",
+              "How githost works: its nine Workers, who owns which data, how a push, a clone, a CI run and a notification travel, and what runs in a Container.",
             order: 1,
           }
         : {},
@@ -58,15 +58,11 @@ const changelog = defineCollection({
     /** Its place within its day, 1 the newest. */
     order: z.number().int().positive(),
     docs: z.object({ href: z.string(), label: z.string() }).optional(),
-    /** A picture in public/changelog/: <name>.light.webp and <name>.dark.webp, at 2x. */
+    /** A picture in assets/cuts/, by its name (components/Cut.astro). */
     shot: z
       .object({
         name: z.string().regex(/^[a-z0-9-]+$/),
         alt: z.string().min(1),
-        width: z.number().int().positive(),
-        height: z.number().int().positive(),
-        /** A phone's screen, or a detail of a page: shown at most a phone's width, not the column's. */
-        narrow: z.boolean().default(false),
       })
       .optional(),
   }),

@@ -69,7 +69,7 @@ export default async function walk(w: Walk): Promise<void> {
     role: "owner",
   });
   const grant = {
-    permissions: { contents: "read", issues: "write", agents: "write" },
+    permissions: { contents: "read", issues: "write" },
     repositories: ["harbor/host"],
   };
   const agent = async (

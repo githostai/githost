@@ -20,14 +20,38 @@ export interface Spoke {
     readonly at: number;
     readonly issue: SpokeIssue | null;
   } | null;
-  /** The viewer may not read this agent's statuses. */
+  /** The viewer may not read its newest status here. */
   readonly withheld: boolean;
-  readonly madeAt: number;
+  /** Withheld only because it names another owner's repository, which its own page asks about and may show. */
+  readonly elsewhere: boolean;
+  /** Null where that isn't recorded, as for a retired agent. */
+  readonly madeAt: number | null;
   /** Who made it, by login: an agent has an owner in its. Null where that's unknown. */
   readonly creator: string | null;
   readonly working: boolean;
-  /** Its session is asleep: something sent to it wakes it. */
+  /** It waits for a place among its owner's agents running at once, and starts by itself. */
+  readonly waiting: boolean;
+  /** It's between turns, its session up or asleep: something sent to it brings it back. */
   readonly asleep: boolean;
+  /**
+   * Whom it said it can't go on without (`send`'s or `comment`'s asks), by account id, since when, and on
+   * what (`message`, `mention`…, with a mention's repository by id and `issue/12`); null for nobody, or not told.
+   */
+  readonly asks: {
+    readonly id: number;
+    readonly since: number;
+    readonly on: string | null;
+    readonly repoId: number | null;
+    readonly thing: string | null;
+    /**
+     * For a start held on their codespace or computer (on "codespace" or "computer", `thing` its
+     * reason), which machine: its name, for the link, and the name it shows. Null otherwise.
+     */
+    readonly machine: {
+      readonly name: string;
+      readonly displayName: string;
+    } | null;
+  } | null;
   readonly retired: boolean;
   readonly trouble: Trouble | null;
   /** The goal it was set, while it has one; null with none, or where its statuses are withheld. */
@@ -51,6 +75,49 @@ export interface WithMe {
   readonly last: (RowMessage & { readonly heardAt: number | null }) | null;
   /** The first message it sent the viewer after that. Nothing says it's an answer. */
   readonly next: RowMessage | null;
+  /** Where it waits for the viewer, the newest message it sent them: what it asked. */
+  readonly asked: RowMessage | null;
+}
+
+/**
+ * Whether it waits for the viewer with something they can answer: what it asked in a message, or a
+ * comment it asked them in. A list says "Waiting for you" only then, so it never sits beside nothing.
+ */
+export function asksYou(a: Spoke, selfId: number | null): boolean {
+  if (a.asks === null || selfId === null || a.asks.id !== selfId) return false;
+  const inMessage = a.asks.on === null || a.asks.on === "message";
+  return !inMessage || (a.withMe?.asked ?? null) !== null;
+}
+
+/**
+ * A start held on the viewer's codespace or computer, in the words every page says it with (settings-pages'
+ * heldWords heads), and where to go to move it. Null for any other ask.
+ */
+export function heldAsk(asks: Spoke["asks"]): {
+  readonly head: string;
+  readonly href: string;
+  readonly place: string;
+} | null {
+  if (asks === null || asks.machine === null) return null;
+  const d = asks.machine.displayName;
+  const head =
+    asks.thing === "sign-in"
+      ? `Waiting for you to sign in to Claude in ${d}`
+      : asks.thing === "runner"
+        ? `Waiting for you to run githost-runner in ${d}`
+        : asks.thing === "sandbox"
+          ? `Waiting: Claude Code's sandbox can't start in ${d}`
+          : asks.thing === "offline"
+            ? `Waiting for you to start ${d}`
+            : null;
+  if (head === null) return null;
+  return asks.on === "codespace"
+    ? {
+        head,
+        href: `/codespaces/${encodeURIComponent(asks.machine.name)}`,
+        place: d,
+      }
+    : { head, href: "/settings/runners", place: d };
 }
 
 /** How long the viewer's words stay under a line once the agent has said something since. */
@@ -79,9 +146,13 @@ export const unheardYet = (w: WithMe): boolean =>
 
 /** When it reads what's written to it now, a sentence. */
 export function whenRead(a: Spoke, viewer: string | null): string {
+  // Retiring is for good: nothing starts it again to read it.
+  if (a.retired) return "It was retired before it read this.";
   const t = a.trouble;
   if (t?.kind === "chosen")
     return `Stopped by ${whoDid(t.by, viewer)}. It reads this when it's started again.`;
+  if (t?.kind === "unavailable")
+    return "It isn't available now, so this waits.";
   if (t?.kind === "unheard")
     return "Messages aren't getting through to it now, so this waits.";
   if (t?.kind === "fault") {
@@ -92,7 +163,12 @@ export function whenRead(a: Spoke, viewer: string | null): string {
       : "It's stopped. It reads this when it's started again.";
   }
   if (a.working) return "It reads this after the step it's on.";
-  if (a.asleep) return "It's asleep. This wakes it.";
+  if (a.waiting)
+    return "It's waiting for a place to run in. It reads this once it starts.";
+  if (a.asleep)
+    return a.asks !== null
+      ? "It's waiting for an answer. This brings it back."
+      : "It's done for now. This brings it back.";
   return "It isn't running. It reads this when it next starts.";
 }
 
@@ -134,12 +210,44 @@ export type Trouble =
       readonly by: string;
       readonly why: string | null;
       readonly since: number | null;
+      /** The agent, or person, it was stopped with (githost#428); null for a stop of its own. */
+      readonly top: string | null;
     }
+  /** Something holds it, and the viewer isn't told what: whoever answers for it is. */
+  | { readonly kind: "unavailable" }
   /** It runs, and nothing sent to it is reaching it. */
   | { readonly kind: "unheard"; readonly since: number | null };
 
-/** When it last spoke, or was made where it never has: the order of the page. */
-export const spokeAt = (s: Spoke): number => s.said?.at ?? s.madeAt;
+/**
+ * When it last spoke, or was made where it never has: the day a page puts it under. Null where the
+ * viewer may not read what it said, or nobody recorded either.
+ */
+export const spokeAt = (s: Spoke): number | null =>
+  s.withheld ? null : (s.said?.at ?? s.madeAt);
+
+/** A page's rows under the days they last spoke, in its order; those without one last, under none. */
+export function byDay(
+  rows: readonly Spoke[],
+  dayName: (at: number) => string,
+): readonly {
+  readonly name: string | null;
+  readonly rows: readonly Spoke[];
+}[] {
+  const days: { name: string | null; rows: Spoke[] }[] = [];
+  const undated: Spoke[] = [];
+  for (const r of rows) {
+    const at = spokeAt(r);
+    if (at === null) {
+      undated.push(r);
+      continue;
+    }
+    const name = dayName(at);
+    const last = days.at(-1);
+    if (last?.name === name) last.rows.push(r);
+    else days.push({ name, rows: [r] });
+  }
+  return undated.length === 0 ? days : [...days, { name: null, rows: undated }];
+}
 
 /** The one act beside a stop: fund it, start it, or nothing while githost does it by itself. */
 export const actOf = (cause: string, until: number | null) =>

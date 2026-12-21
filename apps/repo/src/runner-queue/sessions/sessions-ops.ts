@@ -5,19 +5,23 @@
 import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
+import type { Cause } from "@githost/lib/causes";
 import { failedCause } from "@githost/lib/failed-turn";
 import * as OutboxActor from "../outbox/outbox-actor.ts";
 import type * as Ctx from "../runner-queue-context.ts";
-import type * as RunnerQueue from "../runner-queue.ts";
+import * as RunnerQueue from "../runner-queue.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as LinkOps from "../link/link-ops.ts";
 import * as RunnerSql from "../runner-queue-sql.ts";
+import * as SaidActor from "../said/said-actor.ts";
 import * as SessionsSql from "./sessions-sql.ts";
 
 interface MoveOptions {
   readonly nativeId?: string | undefined;
   readonly workdir?: string | undefined;
   readonly why?: string | undefined;
+  /** Why, as a key of lib's causes table: as its runner said it, or githost's own for a move it made. */
+  readonly cause?: Cause | null | undefined;
   /** A move githost asked for (a stop, a renew): the agent's record has it already. */
   readonly quiet?: boolean | undefined;
   /** Ending: what the runner kept of its work. */
@@ -56,6 +60,7 @@ function tellOf(
       agentId: s.agentId,
       state: s.state,
       why: s.why,
+      cause: s.cause,
       nativeId: s.nativeId,
       workdir: o.workdir ?? null,
       kept: o.kept ?? null,
@@ -133,21 +138,28 @@ function moveSession(
     now,
     o.nativeId ?? null,
     o.why ?? null,
+    o.cause ?? null,
   );
   if (after === undefined) return undefined;
   if (o.quiet !== true) tellOf(context, after, o, now);
   return SessionsSql.view(after);
 }
 
-/** A session asleep already sleeps for `why`: said to its agent's Account, unless it was already. */
+/**
+ * A session asleep already sleeps for `why`: said to its agent's Account, unless it was already.
+ * `again` says it even so: a wake asked again and refused again is over, and its Account has to hear
+ * that it is. The session as it now is, or undefined when nothing was said.
+ */
 function saySleepsWhy(
   context: Ctx.Context,
   id: string,
   why: string,
   now: number,
-): void {
+  again = false,
+  cause: Cause | null = null,
+): RunnerQueue.QueueSession | undefined {
   const s = SessionsSql.selectSession(context.sql, id);
-  if (s?.state !== "asleep" || s.why === why) return;
+  if (s?.state !== "asleep" || (s.why === why && !again)) return undefined;
   const after = SessionsSql.updateState(
     context.sql,
     id,
@@ -155,8 +167,11 @@ function saySleepsWhy(
     now,
     null,
     why,
+    cause,
   );
-  if (after !== undefined) tellOf(context, after, { why }, now);
+  if (after === undefined) return undefined;
+  tellOf(context, after, { why }, now);
+  return SessionsSql.view(after);
 }
 
 /**
@@ -189,7 +204,7 @@ const LIMIT_WAITS_MAX = 24;
 function sessionState(
   context: Ctx.Context,
   id: string,
-  { state, why, until }: RunnerQueue.StateBody,
+  { state, why, until, cause }: RunnerQueue.StateBody,
   now: number,
 ): {
   readonly found: boolean;
@@ -203,7 +218,8 @@ function sessionState(
   if (state === "asleep" && s.cuts > 0) SessionsSql.setCuts(context.sql, id, 0);
   const limit =
     state === "asleep" &&
-    (why !== undefined ? LIMIT_WORDS.test(why) : until !== undefined);
+    (cause === "limit" ||
+      (why !== undefined ? LIMIT_WORDS.test(why) : until !== undefined));
   // Waits on the limit in a row; anything else it sleeps for starts the count again.
   const waits = limit ? s.limitWaits + 1 : 0;
   if (state === "asleep" && waits !== s.limitWaits)
@@ -215,7 +231,7 @@ function sessionState(
       id,
       state,
       now,
-      state === "asleep" ? asleepAs(why, until, waits, now) : {},
+      state === "asleep" ? asleepAs(why, until, waits, now, cause) : {},
     ),
   };
 }
@@ -256,17 +272,23 @@ function asleepAs(
   until: number | undefined,
   limitWaits: number,
   now: number,
+  cause: Cause | undefined,
 ): MoveOptions {
   if (limitWaits >= LIMIT_WAITS_MAX)
     return {
+      cause: "limit",
       why:
         "failed: still on its owner's Claude usage limit after " +
         String(limitWaits) +
         " waits in a row, so it isn't woken again until someone does",
     };
   if (why !== undefined && limitWaits === 0)
-    return { why: "failed: " + turnFailed(why) };
+    return {
+      why: "failed: " + turnFailed(why),
+      cause: cause ?? "turn-refused",
+    };
   return {
+    cause: cause ?? (until !== undefined || why !== undefined ? "limit" : null),
     until:
       until ??
       (why !== undefined
@@ -298,7 +320,7 @@ function moved(
  * started writes (the runner row and its folders), unless the computer's socket is open: between an idle
  * one's reports this object sleeps, so each is the first since it started, and it's held to what's
  * stored, written once that's SEEN_STEP_MS old. Past that only a change: whether it keeps
- * budgets, what stands on it (its conditions), what it runs (its versions; left out, none is known), its disk free by DISK_STEP, its folders' set or one's size by FOLDER_STEP. A report
+ * budgets, what stands on it (its conditions), how many it runs at once (its capacity), what it runs (its versions; left out, none is known), whether Claude Code is signed in there, its platform and its word on workflow jobs (the same), its disk free by DISK_STEP, its folders' set or one's size by FOLDER_STEP. A report
  * that changes nothing writes nothing.
  */
 function noteHeard(
@@ -311,6 +333,7 @@ function noteHeard(
   const diskFree = report.disk_free ?? null;
   const conditions = report.conditions ?? [];
   const versions = report.versions ?? {};
+  const signedIn = report.claude_signed_in ?? null;
   const folders = report.folders.map((f) => ({
     agent: f.agent.toLowerCase(),
     bytes: f.bytes,
@@ -321,6 +344,11 @@ function noteHeard(
     (seenAt === null ||
       now - seenAt > SEEN_STEP_MS ||
       !LinkOps.connected(context));
+  // One that doesn't say takes none, whatever else it says of itself: a yes is only ever said.
+  const workflowsRefused =
+    report.workflows === undefined
+      ? RunnerQueue.WORKFLOWS_UNSAID
+      : report.workflows.refused;
   let storedDiskFree =
     before === undefined ? context.entity.diskFree : before.storedDiskFree;
   if (
@@ -328,18 +356,35 @@ function noteHeard(
     report.budgets !== context.entity.budgets ||
     !sameConditions(conditions, context.entity.conditions) ||
     !sameVersions(versions, context.entity) ||
+    !samePlatform(report.platform, context.entity) ||
+    workflowsRefused !== context.entity.workflowsRefused ||
+    signedIn !== context.entity.claudeSignedIn ||
     moved(storedDiskFree, diskFree, DISK_STEP)
   ) {
-    const entity = RunnerSql.seen(
-      sql,
-      now,
+    const entity = RunnerSql.seen(sql, now, {
       diskFree,
-      report.budgets,
+      budgets: report.budgets,
       conditions,
       versions,
-    );
+      platform: report.platform,
+      workflowsRefused,
+      claudeSignedIn: signedIn,
+    });
     if (entity !== undefined) context.entity = entity;
+    SaidActor.queueSaid(context, now);
     storedDiskFree = diskFree;
+  }
+  // A person's computer, or their codespace, is sized by its own config file: what it says it runs at once
+  // is its capacity (1 W, only when that changes), and its owner hears. An agent's own container is githost's.
+  const capacity = report.capacity;
+  if (
+    context.entity.kind !== "container" &&
+    capacity !== undefined &&
+    capacity !== context.entity.capacity
+  ) {
+    const entity = RunnerSql.setCapacity(sql, capacity);
+    if (entity !== undefined) context.entity = entity;
+    SaidActor.queueSaid(context, now);
   }
   let storedFolders =
     before?.storedFolders ??
@@ -375,6 +420,16 @@ function sameVersions(said: RunnerVersions, stored: RunnerQueue.Val): boolean {
   );
 }
 
+/** Whether a report's platform is the one stored, one not said matching none stored. */
+function samePlatform(
+  said: RunnerQueue.ReportPlatform | undefined,
+  stored: RunnerQueue.Val,
+): boolean {
+  return (
+    (said?.os ?? null) === stored.os && (said?.arch ?? null) === stored.arch
+  );
+}
+
 /** The runner row with what was heard since the object started in place of what's stored. */
 function withHeard(
   entity: RunnerQueue.Val,
@@ -401,6 +456,13 @@ function reconcile(
 } {
   const sql = context.sql;
   noteHeard(context, report, now);
+  // githostd says the same every few minutes. Unless this database has changed since a reconcile
+  // that moved nothing, the same sessions get that answer again: nothing here is read.
+  const said = JSON.stringify(report.sessions);
+  const changes = SessionsSql.changes(sql);
+  const last = context.reconciled;
+  if (last !== undefined && last.said === said && last.changes === changes)
+    return { answer: last.answer, moved: [] };
   const stop: string[] = [];
   const unknown: string[] = [];
   const moved: RunnerQueue.QueueSession[] = [];
@@ -426,6 +488,7 @@ function reconcile(
       s.state === "ended"
         ? moveSession(context, s.session, "ended", now, {
             why: s.why ?? "ended on the runner",
+            cause: s.cause ?? "ended",
             incident,
           })
         : moveSession(context, s.session, s.state, now, {
@@ -443,7 +506,13 @@ function reconcile(
     const m = moveSession(context, s.id, "asleep", now);
     if (m !== undefined) moved.push(m);
   }
-  return { answer: { stop, unknown }, moved };
+  const answer = { stop, unknown };
+  // Kept only when it wrote nothing: a write here may yet be rolled back with its transaction.
+  context.reconciled =
+    SessionsSql.changes(sql) === changes
+      ? { said, changes, answer }
+      : undefined;
+  return { answer, moved };
 }
 
 export type { MoveOptions };

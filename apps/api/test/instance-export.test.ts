@@ -106,7 +106,7 @@ describe("the scheduled backup's reads", () => {
     for (const s of account)
       expect(await claimAt(s, "auth")).toEqual({
         iss: "api",
-        purpose: s.path === "/tree" ? "tree" : "instance-export",
+        purpose: "instance-export",
         acting: "for",
       });
   });

@@ -8,6 +8,7 @@ import migration0017 from "../../migrations/agents/0017-tables.sql";
 import migration0018 from "../../migrations/agents/0018-owner-demoted.sql";
 import migration0019 from "../../migrations/agents/0019-no-retell.sql";
 import migration0020 from "../../migrations/agents/0020-walks-kept.sql";
+import migration0021 from "../../migrations/agents/0021-may-start.sql";
 import since0001 from "../../migrations/chain-since/0001-initial.sql";
 import * as Agents from "./agents.ts";
 
@@ -17,6 +18,7 @@ const agentsMigrations: readonly Migration[] = [
   { aspect: "agents", version: 18, name: "owner-demoted", sql: migration0018 },
   { aspect: "agents", version: 19, name: "no-retell", sql: migration0019 },
   { aspect: "agents", version: 20, name: "walks-kept", sql: migration0020 },
+  { aspect: "agents", version: 21, name: "may-start", sql: migration0021 },
   // A table of its own, so an aspect of its own.
   { aspect: "chain-since", version: 1, name: "initial", sql: since0001 },
 ];
@@ -541,6 +543,37 @@ function upsertGrant(
     version: row.version,
     grant: row.limits === null ? null : Agents.decodeGrant(row.limits),
   };
+}
+
+/**
+ * Whether the agent may make and start agents (githost#530); undefined when there's no grant row
+ * (not an agent). It applies to this agent alone.
+ */
+function selectMayStart(
+  sql: SqlStorage,
+  accountId: number,
+): boolean | undefined {
+  const row = sql
+    .exec<{ readonly mayStart: number }>(
+      "SELECT mayStart FROM AgentGrant WHERE accountId = ?",
+      accountId,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : row.mayStart === 1;
+}
+
+/** Turn the agent's switch on or off; whether it changed. */
+function setMayStart(sql: SqlStorage, accountId: number, on: boolean): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE AgentGrant SET mayStart = ? WHERE accountId = ? AND mayStart <> ? RETURNING accountId",
+        on ? 1 : 0,
+        accountId,
+        on ? 1 : 0,
+      )
+      .toArray().length > 0
+  );
 }
 
 /** A person's choice of the agent's grant (#105), or undefined: none, or no grant row. */
@@ -1101,6 +1134,8 @@ export {
   pathSegment,
   isBelow,
   selectGrant,
+  selectMayStart,
+  setMayStart,
   selectLiveByName,
   selectCreatedCount,
   selectLiveCount,

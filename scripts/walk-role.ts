@@ -72,7 +72,7 @@ export default async function walk(w: Walk): Promise<void> {
     await send("POST", "/api/v3/orgs/harbor/agents", {
       name,
       grant: {
-        permissions: { contents: "write", issues: "write", agents: "write" },
+        permissions: { contents: "write", issues: "write" },
         repositories: ["harbor/host", "harbor/trials"],
         budget_usd: 20,
       },

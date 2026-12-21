@@ -89,7 +89,7 @@ export async function budgetActions({
       fresh: true,
     });
 
-  const keeper = await made(me.token, "keeper", 1000, { agents: "write" });
+  const keeper = await made(me.token, "keeper", 1000);
   // Those it makes are given the repository, so it has to have it.
   await rest(
     "PUT",

@@ -30,6 +30,7 @@ import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as MergeSql from "../merge/merge-sql.ts";
 import * as CollectOps from "../packs/collect-ops.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
@@ -461,7 +462,7 @@ async function commit(
       // Another call began it while this one waited for the payer: what this one held goes back.
       if (RestoreSql.progress(sql, id)?.phase !== "staged") {
         if (held !== undefined)
-          PacksActor.enqueueSettleOf(sql, id + "/again", held.reservationId, 0);
+          PacksActor.enqueueSettleOf(sql, held.reservationId);
         return;
       }
       // The log it replaces may hold what this repository still owes others: kept to send.
@@ -540,20 +541,24 @@ async function commit(
       const after = RepoSql.select(sql) ?? noSuchRestore();
       context.entity = after;
       if (after.wikiOf !== null) WikiIndexNote.noteTip(sql, now);
+      // The rows went in by table, so nothing counted them: what they store is summed here, once.
+      StoredSql.recount(sql);
+      StoredSql.queueSettle(sql, 0);
       // The packs it brought may supersede none, but collection's mark wasn't exported: arm it.
       CollectOps.rearm(sql, now);
       // Nor was the last scan's reachable set (export-tables.ts pack_reach): until one is taken here,
       // a read by id reads every pack it brought whole, what nothing reaches in them included. So a
       // scan is due at once.
       ReclaimOps.markReclaim(sql, now);
+      // Its bytes are in the total now, so the room held for them goes back, live or held.
+      if (p.reservation !== null)
+        PacksActor.enqueueSettleOf(sql, p.reservation);
       // Deleted in the backup: it tells nobody of itself, which its undelete does, and stays shut until
       // markDeleted.
       if (m.deleted !== null) {
         RestoreSql.hold(sql, id, now + KEEP_MS);
         return open;
       }
-      if (p.reservation !== null)
-        PacksActor.enqueueSettleOf(sql, id, p.reservation, p.bytes);
       RecordEvent.event(
         context,
         {
@@ -642,8 +647,6 @@ async function markDeleted(
       if (p?.phase === "done" && marked()) return;
       if (p?.phase !== "held")
         return invalid(409, "this restore ended before it was marked deleted");
-      if (p.reservation !== null)
-        PacksActor.enqueueSettleOf(sql, id, p.reservation, p.bytes);
       RestoreSql.finish(sql, id);
       ReplicationOps.recordDeleted(context, now);
       enterWindow(
@@ -781,8 +784,6 @@ function endHeld(context: Repo.Context, id: string, asked: boolean): void {
       // Read again in the act's own transaction: marked or ended meanwhile, it's not this one's.
       const p = RestoreSql.progress(sql, id);
       if (p?.phase !== "held" || (!asked && p.until > now)) return;
-      if (p.reservation !== null)
-        PacksActor.enqueueSettleOf(sql, id, p.reservation, p.bytes);
       RestoreSql.finish(sql, id);
       ReplicationOps.recordDeleted(context, now);
       enterWindow(
@@ -811,8 +812,9 @@ async function undo(context: Repo.Context): Promise<boolean> {
     }
     if (!RestoreSql.undoStep(context.storage, MIGRATIONS, p.kept, UNDO_ROWS))
       return true;
+    StoredSql.recount(context.sql);
     if (p.reservation !== null)
-      PacksActor.enqueueSettleOf(context.sql, at.id, p.reservation, 0);
+      PacksActor.enqueueSettleOf(context.sql, p.reservation);
     RefsSql.forget(context.sql);
     return false;
   });

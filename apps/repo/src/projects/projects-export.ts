@@ -4,8 +4,9 @@
 // for one: a Project's own admins have no export.
 //
 // Beside its tables it holds two lists, so a restore elsewhere can tell who and what its ids name,
-// and only the ids its own rows hold: `people` (account id → login) and `repositories` (id →
-// owner/name, and whether the Project is linked to it). An issue's or pull request's text isn't in
+// and only the ids its own rows hold: `people` (account id → login), `repositories` (id →
+// owner/name, and whether the Project is linked to it) and `teams` (its organization's team id →
+// slug, as a restore gives teams ids of its own). An issue's or pull request's text isn't in
 // it: it's its repository's, in that repository's export. A draft's is, since it's nowhere else.
 //
 // The snapshot ends with the backup's DELETE, or by the object's alarm once unread for HOLD_MS.
@@ -34,10 +35,41 @@ import {
   type Table,
 } from "../export/export.ts";
 import { PROJECT_TABLES } from "../export/owner-tables.ts";
+import { mintRepoSeal } from "../repo/mint.ts";
 import { directoryPort } from "../repo/ports.ts";
+import * as TenantClient from "../tenant/tenant-client.ts";
+import type { TeamsWhichAnswer } from "../tenant/reach/reach.ts";
 import * as ProjectsExportSql from "./projects-export-sql.ts";
-import { REPOSITORIES } from "./projects-export-sql.ts";
+import { REPOSITORIES, TEAMS } from "./projects-export-sql.ts";
 import * as ProjectsSql from "./projects-sql.ts";
+
+/** The most teams named in one Tenant call (reach.ts MAX_WHICH), and so in a page of `teams`. */
+const MAX_TEAMS_NAMED = 100;
+
+/**
+ * An organization's teams by id or slug, as its Tenant has them now (1): repo's service claim, as
+ * ports.ts asks it. A user's Tenant has none.
+ */
+async function teamsNamed(
+  env: Env,
+  orgId: number,
+  asked:
+    | { readonly ids: readonly number[] }
+    | { readonly slugs: readonly string[] },
+): Promise<TeamsWhichAnswer["teams"]> {
+  const ref = { tenantId: orgId };
+  const token = await mintRepoSeal(env.SERVICE_KEYS, {
+    sub: { kind: "service", purpose: "teams", anonymous: true },
+    rid: crypto.randomUUID(),
+  });
+  return (
+    await TenantClient.teamsWhich(
+      { TenantDomain: env.TenantDomain, token },
+      ref,
+      asked,
+    )
+  ).teams;
+}
 
 const isProjectManifest = (m: Snapshot): m is ProjectManifest => "project" in m;
 
@@ -55,6 +87,8 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   item_ids: {},
   views: {},
   collaborators: { account_id: "account" },
+  // A team's id is its organization's, mapped by the `teams` list's slug (projects-restore.ts).
+  team_collaborators: {},
   workflows: { by_id: "account" },
   charts: {},
   status_updates: {},
@@ -112,7 +146,7 @@ async function wakeBy(
  * its collaborators' entries in the audit log are on, then the rest.
  */
 function inOrder(tables: readonly Table[]): Table[] {
-  const first = [PEOPLE, REPOSITORIES, "project"];
+  const first = [PEOPLE, REPOSITORIES, TEAMS, "project"];
   const at = (t: Table): number =>
     first.includes(t.name) ? first.indexOf(t.name) : first.length;
   return [...tables].sort((a, b) => at(a) - at(b));
@@ -165,6 +199,12 @@ async function start(
           rows: ProjectsExportSql.copyRepositories(sql, linked),
           ids: { id: "repo" },
         },
+        {
+          name: TEAMS,
+          columns: ["id", "slug"],
+          rows: ProjectsExportSql.copyTeams(sql),
+          ids: {},
+        },
       ]),
       packs: [],
       prefixes: [],
@@ -174,7 +214,11 @@ async function start(
     ExportSql.insert(
       sql,
       m,
-      { ...tops, [REPOSITORIES]: "copied" as const },
+      {
+        ...tops,
+        [REPOSITORIES]: "copied" as const,
+        [TEAMS]: "copied" as const,
+      },
       until,
     );
     return m;
@@ -249,6 +293,23 @@ async function page(
       people: [],
     };
   }
+  if (table === TEAMS) {
+    // At most the Project's MAX_TEAM_COLLABORATORS, so this is the list whole.
+    const ids = ProjectsExportSql.selectTeams(sql, after, MAX_TEAMS_NAMED);
+    const owner = ProjectsSql.selectProject(sql);
+    const named =
+      ids.length === 0 || owner === undefined
+        ? []
+        : await teamsNamed(env, owner.ownerId, { ids });
+    const slugs = new Map(named.map((t) => [t.teamId, t.slug]));
+    return {
+      columns: t.columns,
+      // One deleted since has no slug: a restore has nothing to give its role to.
+      rows: ids.map((n) => [n, slugs.get(n) ?? null]),
+      next: ids.length === MAX_TEAMS_NAMED ? (ids.at(-1) ?? null) : null,
+      people: [],
+    };
+  }
   const top = open.tops[table];
   if (top === undefined) return noSuchExport();
   const { named, ...rows } = ExportSql.selectPage(sql, t, top, after);
@@ -285,6 +346,8 @@ async function expire(storage: DurableObjectStorage): Promise<void> {
 
 export {
   CLASSES,
+  MAX_TEAMS_NAMED,
+  teamsNamed,
   drop,
   expire,
   manifest,

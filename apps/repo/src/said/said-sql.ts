@@ -3,6 +3,7 @@ import type { SqlStorage, SqlStorageValue } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0005 from "../../migrations/said/0005-tables.sql";
 import migration0006 from "../../migrations/said/0006-no-path.sql";
+import migration0007 from "../../migrations/said/0007-when-said.sql";
 import type * as Repo from "../repo/repo.ts";
 import type { Issue, Removed } from "../tenant/status/status.ts";
 import type { Names } from "./said-names-ops.ts";
@@ -11,6 +12,7 @@ import * as Said from "./said.ts";
 const migrations: readonly Migration[] = [
   { aspect: "said", version: 5, name: "tables", sql: migration0005 },
   { aspect: "said", version: 6, name: "no-path", sql: migration0006 },
+  { aspect: "said", version: 7, name: "when-said", sql: migration0007 },
 ];
 
 type SaidRow = {
@@ -28,7 +30,10 @@ type SaidRow = {
   readonly first: string | null;
 };
 
-/** A copy with what its words name, and who could read the repository then: undefined for one kept before either was. */
+/**
+ * A copy with what its words name, and who could read all of it when it was said: undefined where that
+ * isn't known.
+ */
 interface Kept {
   readonly seq: number;
   readonly said: Said.Val;
@@ -84,7 +89,7 @@ function insert(
   {
     names,
     visibility,
-  }: { readonly names: Names; readonly visibility: Repo.Visibility },
+  }: { readonly names: Names; readonly visibility: Repo.Visibility | null },
 ): void {
   if (select(sql, def) !== undefined) return;
   sql.exec(

@@ -53,6 +53,56 @@ async function setGrant(
   return response.json<Agents.GrantView>();
 }
 
+/**
+ * `POST /grant/repositories`: one repository more in the list the agent's grant keeps it to, on the seal of
+ * whoever may set its grant; as it stands where it needs nothing. Its other limits, and the agents below, stay.
+ */
+async function addGrantRepository(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  repoId: number,
+): Promise<Agents.GrantView> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/grant/repositories",
+    { json: { repoId } },
+  );
+  return response.json<Agents.GrantView>();
+}
+
+/**
+ * `POST /grant/named`: one owner's repositories named for an agent that's made, checked, added to its grant and
+ * given, on the seal of whoever may set its grant (githost#648).
+ */
+async function nameRepositories(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  repos: readonly number[],
+): Promise<Agents.NamedView> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/grant/named",
+    { json: { repos } },
+  );
+  return response.json<Agents.NamedView>();
+}
+
+/** `PUT /may-start`: whether the agent may make and start agents (githost#530). */
+async function setMayStart(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  mayStart: boolean,
+): Promise<{ readonly mayStart: boolean }> {
+  const response = await Client.callAccount(access, ref, "PUT", "/may-start", {
+    json: { mayStart },
+  });
+  return response.json<{ readonly mayStart: boolean }>();
+}
+
 /** `POST /agents`: create an owned agent; its first token is shown once. */
 async function createAgent(
   access: Client.AccountAccess,
@@ -65,9 +115,21 @@ async function createAgent(
   return response.json<Agents.Created>();
 }
 
+/** `POST /agents` with no first token: for a caller that starts the agent and shows nobody one. */
+async function createAgentWithoutToken(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Omit<Agents.CreateBody, "firstToken">,
+): Promise<Agents.CreatedWithoutToken> {
+  const response = await Client.callAccount(access, ref, "POST", "/agents", {
+    json: { ...body, firstToken: false },
+  });
+  return response.json<Agents.CreatedWithoutToken>();
+}
+
 /**
  * `POST /agents/placeholders`: at an organization, a placeholder agent for an identity from before
- * githost, made already retired (201), or the one there already (200). 409 names a real agent of
+ * githost, or at any owner a restored backup's retired agent, made already retired (201), or the one there already (200). 409 names a real agent of
  * that name.
  */
 async function makePlaceholder(
@@ -360,9 +422,13 @@ export {
   getTree,
   resolveAgent,
   getGrant,
+  addGrantRepository,
+  nameRepositories,
   setGrant,
+  setMayStart,
   createAcceptanceAgent,
   createAgent,
+  createAgentWithoutToken,
   agentTree,
   listAgents,
   revokeAccount,

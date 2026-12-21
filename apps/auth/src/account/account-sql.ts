@@ -1,17 +1,46 @@
 // The account aspect's DO SQL: the Account row, one per object. Every statement touches that row.
 
-import type { SqlStorage } from "@cloudflare/workers-types";
+import type {
+  DurableObjectStorage,
+  SqlStorage,
+} from "@cloudflare/workers-types";
+import * as AuditSql from "@githost/lib/audit-sql";
 import migration0002 from "../../migrations/account/0002-tables.sql";
+import migration0003 from "../../migrations/account/0003-site-admin-audit.sql";
 import type { Migration } from "@githost/lib/migrate";
+import * as AuditStart from "../audit/audit-start.ts";
 import * as Account from "./account.ts";
 
 /** The account aspect's migrations, spread into the Domain's list. Append only. */
 const accountMigrations: readonly Migration[] = [
   { aspect: "account", version: 2, name: "tables", sql: migration0002 },
+  {
+    aspect: "account",
+    version: 3,
+    name: "site-admin-audit",
+    sql: migration0003,
+  },
+  { aspect: "account", version: 4, name: "site-admin-start", run: startAdmin },
 ];
 
 const ACCOUNT_COLUMNS =
   "accountId, login, type, name, bio, siteAdmin, ownerId, createdAt, revokedAt, retiredAt, placeholder";
+
+/** A site administrator from before their being one was recorded. */
+function startAdmin(storage: DurableObjectStorage): void {
+  const account = selectAccount(storage.sql);
+  if (account === undefined || !account.siteAdmin) return;
+  const id = account.accountId;
+  AuditStart.alreadyThere(storage, id, Date.now(), () => {
+    AuditSql.entry(storage.sql, {
+      what: "site-admin",
+      who: { kind: "account", id },
+      on: { kind: "account", id },
+      before: null,
+      after: { siteAdmin: true },
+    });
+  });
+}
 
 /**
  * The account, or undefined when its row isn't there. The Domain reads it only once its schema is

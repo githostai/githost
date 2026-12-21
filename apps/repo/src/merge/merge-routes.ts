@@ -45,6 +45,7 @@ const MERGE_ROUTES: readonly Route[] = [
     aspect: "merge",
     method: "PUT",
     path: "/pulls/:number(\\d+)/merge",
+    movesRoots: true,
     accepts: merging,
     subrequests: 12,
     summary:
@@ -62,6 +63,7 @@ const MERGE_ROUTES: readonly Route[] = [
     aspect: "merge",
     method: "PUT",
     path: "/pulls/:number(\\d+)/update-branch",
+    movesRoots: true,
     accepts: merging,
     subrequests: 27,
     summary:

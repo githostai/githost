@@ -1,8 +1,10 @@
 // The sessions aspect's tables: the queue's view of the sessions on its runner, and the agents'
 // folders the runner last reported. Only this module writes them.
+import type { Cause } from "@githost/lib/causes";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0004 from "../../../migrations/runner-queue/sessions/0004-tables.sql";
 import migration0005 from "../../../migrations/runner-queue/sessions/0005-link.sql";
+import migration0006 from "../../../migrations/runner-queue/sessions/0006-cause.sql";
 import { ranOnOf, type RanOn } from "@githost/lib/agent-model";
 import type { Migration } from "@githost/lib/migrate";
 import {
@@ -14,6 +16,7 @@ import type * as RunnerQueue from "../runner-queue.ts";
 const sessionsMigrations: readonly Migration[] = [
   { aspect: "sessions", version: 4, name: "tables", sql: migration0004 },
   { aspect: "sessions", version: 5, name: "link", sql: migration0005 },
+  { aspect: "sessions", version: 6, name: "cause", sql: migration0006 },
 ];
 
 /** Most sessions not ended on one runner (live ones, and those starting or stopping). */
@@ -30,6 +33,8 @@ type SessionRow = {
   readonly nativeId: string | null;
   readonly since: number;
   readonly why: string | null;
+  /** Why, as a key of lib's causes table; null where none was said. */
+  readonly cause: Cause | null;
   /** Times in a row its container stopped while it worked (boot/cut-ops.ts). */
   readonly cuts: number;
   /** Times in a row it went to sleep on its owner's Claude usage limit (sessions-ops.ts). */
@@ -44,7 +49,7 @@ type SessionRow = {
 
 const COLUMNS =
   "session_id AS id, agent_id AS agentId, agent_login AS agentLogin, state, " +
-  "native_id AS nativeId, since, why, cuts, limit_waits AS limitWaits, " +
+  "native_id AS nativeId, since, why, cause, cuts, limit_waits AS limitWaits, " +
   "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran";
 
 const view = (r: SessionRow): RunnerQueue.QueueSession => ({
@@ -55,6 +60,15 @@ const view = (r: SessionRow): RunnerQueue.QueueSession => ({
   since: r.since,
   why: r.why,
 });
+
+/**
+ * How many rows this object's database has changed since it started (SQLite's total_changes): any
+ * write moves it, so an unchanged count says nothing was written in between. Reads no row.
+ */
+function changes(sql: SqlStorage): number {
+  return sql.exec<{ readonly n: number }>("SELECT total_changes() AS n").one()
+    .n;
+}
 
 function selectSession(sql: SqlStorage, id: string): SessionRow | undefined {
   return sql
@@ -216,17 +230,19 @@ function updateState(
   now: number,
   nativeId: string | null,
   why: string | null,
+  cause: Cause | null,
 ): SessionRow | undefined {
   return sql
     .exec<SessionRow>(
       "UPDATE sessions SET state = ?, since = CASE WHEN state = ? THEN since ELSE ? END, " +
-        "native_id = coalesce(?, native_id), why = ? WHERE session_id = ? RETURNING " +
+        "native_id = coalesce(?, native_id), why = ?, cause = ? WHERE session_id = ? RETURNING " +
         COLUMNS,
       state,
       state,
       now,
       nativeId,
       why,
+      cause,
       id,
     )
     .toArray()[0];
@@ -294,6 +310,7 @@ function selectFolders(sql: SqlStorage): FolderRow[] {
 
 export type { SessionRow };
 export {
+  changes,
   linkOfRow,
   ranOfRow,
   setRemoteControlLink,

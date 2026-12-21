@@ -15,6 +15,7 @@ import type {
   SqlStorageCursor,
 } from "@cloudflare/workers-types";
 import { beforeEach, describe, expect, it } from "vitest";
+import { applyAspectMigrations } from "@githost/lib/migrate";
 import type { Principal } from "@githost/lib/claims";
 import { AGENT_IDS } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
@@ -222,6 +223,16 @@ describe("the owner's listing row", () => {
         state: "running",
         since: 12,
         session: "s1",
+        resting: null,
+        cause: null,
+        last: null,
+        asks: null,
+        asksAt: null,
+        asksOn: null,
+        asksRepo: null,
+        asksThing: null,
+        asksMachine: null,
+        asksMachineName: null,
         goal: "mona/kiosk#3",
         stopped: null,
       },
@@ -261,7 +272,12 @@ describe("the owner's listing row", () => {
         accountId: CHILD,
         version: 1,
         grant: null,
-        stopped: { at: 22, by: "mona", why: "wait for review" },
+        stopped: {
+          at: 22,
+          by: "mona",
+          why: "wait for review",
+          top: "mona/mona-bot",
+        },
       },
     ]);
     const seal = await personSeal();
@@ -293,7 +309,12 @@ describe("the owner's listing row", () => {
           login: "helper",
           depth: 1,
           creatorId: AGENT,
-          stop: { at: 22, by: "mona", why: "wait for review" },
+          stop: {
+            at: 22,
+            by: "mona",
+            why: "wait for review",
+            top: "mona/mona-bot",
+          },
           readyForYou: true,
         },
       ],
@@ -463,8 +484,24 @@ describe("the owner's listing row", () => {
       ListingSql.setRun(
         run.sql,
         id,
-        { state: "running", since: 6, session: "s9" },
+        {
+          state: "running",
+          since: 6,
+          session: "s9",
+          resting: null,
+          cause: null,
+          last: null,
+        },
         null,
+        {
+          account: null,
+          at: null,
+          on: null,
+          repoId: null,
+          thing: null,
+          machine: null,
+          machineName: null,
+        },
         null,
         6,
       );
@@ -504,6 +541,16 @@ describe("the owner's listing row", () => {
       state: stopped === null ? "running" : "asleep",
       since: seq,
       session: "s" + String(accountId),
+      resting: null,
+      cause: null,
+      last: null,
+      asks: null,
+      asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
       goal: null,
       stopped,
     });
@@ -604,7 +651,12 @@ describe("the owner's listing row", () => {
     ]);
     // A stop with no reason is kept as "", and read as none: there's one form for "no reason".
     const stop = await within((sql) => ListingSql.select(sql, AGENT)?.stop);
-    expect(stop).toStrictEqual({ at: 3, by: "mona", why: undefined });
+    expect(stop).toStrictEqual({
+      at: 3,
+      by: "mona",
+      why: undefined,
+      top: undefined,
+    });
     await deliver(AGENT + 1, [
       { type: "account/revoked", seq: 3, at: 3, accountId: AGENT + 1 },
       runOf(AGENT + 1, 4, {
@@ -738,6 +790,15 @@ describe("the owner's listing row", () => {
       // One made by a person spent today: the leads are those right below it.
       leads: [{ accountId: below, login: "below", days: [0, 2_000_000] }],
     });
+    // Revoked, the lead can spend none of what it has left, so the team has none; given back, it does.
+    await within((sql) => ListingSql.setRevoked(sql, lead, 5));
+    expect(
+      await ok("GET", "/agents/spend?at=" + at.join(","), seal),
+    ).toMatchObject({ left: null });
+    await within((sql) => ListingSql.setRevoked(sql, lead, null));
+    expect(
+      await ok("GET", "/agents/spend?at=" + at.join(","), seal),
+    ).toMatchObject({ left: 9_000_000 });
     // The lead's own row has its own and everyone's below it.
     const rows = await within((sql) =>
       sql
@@ -762,10 +823,11 @@ describe("the owner's listing row", () => {
     expect(
       await ok("GET", "/agents/spend?at=" + at.join(","), seal),
     ).toMatchObject({ days: [0, 3_000_000] });
-    // Home asks for both at once: each as its own route answers it.
+    // Home asks for both at once: each as its own route answers it, and what a merge got done (githost#218).
     expect(await ok("GET", "/agents/home?at=" + at.join(","), seal)).toEqual({
       incidents: await ok("GET", "/agents/incidents", seal),
       spend: await ok("GET", "/agents/spend?at=" + at.join(","), seal),
+      done: { closed: [], more: false },
     });
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), () =>
@@ -978,8 +1040,24 @@ describe("the owner's listing row", () => {
           ListingSql.setRun(
             on,
             id,
-            { state: "asleep", since: 5, session: "s" },
+            {
+              state: "asleep",
+              since: 5,
+              session: "s",
+              resting: null,
+              cause: null,
+              last: null,
+            },
             null,
+            {
+              account: null,
+              at: null,
+              on: null,
+              repoId: null,
+              thing: null,
+              machine: null,
+              machineName: null,
+            },
             s,
             5,
           );
@@ -1358,6 +1436,87 @@ describe("the owner's listing row", () => {
     });
   });
 
+  it("refuses an end older than the grant held, from an account gone back before it, until it starts over", async () => {
+    const grant = (
+      seq: number,
+      version: number,
+      g: Ingest.AccountGrantEvent["grant"],
+    ): Ingest.StreamEvent => ({
+      type: "account/grant",
+      seq,
+      at: 10 + seq,
+      accountId: AGENT,
+      version,
+      grant: g,
+      stopped: null,
+    });
+    const given: Ingest.AccountGrantEvent["grant"] = {
+      scopes: {},
+      repos: [],
+      refs: null,
+      paths: null,
+      expiresAt: null,
+      makesRepos: false,
+    };
+    const base: readonly Ingest.StreamEvent[] = [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 1,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "Mona's bot",
+      },
+      {
+        type: "account/chain",
+        seq: 2,
+        at: 1,
+        accountId: AGENT,
+        chain: [A.person],
+      },
+    ];
+    const held = (): Promise<unknown> =>
+      within((sql) => {
+        const g = ReachSql.selectGrant(sql, AGENT);
+        return { version: g?.version, limits: g?.limits };
+      });
+    await deliver(AGENT, [...base, grant(3, 1, given), grant(4, 3, given)]);
+    const before = await held();
+    expect(before).toMatchObject({ version: 3 });
+
+    // Its account went back to seq 3 (version 1), then ended it: the revoke's seq is one the home has,
+    // and its grant is older than the one held.
+    const behind = await call(
+      "POST",
+      "/replication/deliver",
+      await serviceSeal("replication", null),
+      {
+        stream: { kind: "account", id: AGENT },
+        events: [
+          { type: "account/revoked", seq: 4, at: 20, accountId: AGENT },
+          grant(5, 2, null),
+        ],
+      },
+    );
+    expect(behind.status).toBe(409);
+    expect(await behind.json()).toMatchObject({ type: "grant-held" });
+    expect(await held()).toEqual(before);
+
+    // It starts over past the held version, saying it's revoked: no grant stands.
+    await deliver(
+      AGENT,
+      [
+        ...base,
+        { type: "account/revoked", seq: 3, at: 20, accountId: AGENT },
+        grant(4, 4, null),
+      ],
+      1_000,
+    );
+    expect(await held()).toEqual({ version: 4, limits: null });
+  });
+
   it("lets an agent denied here have the grant its account says as it starts over, whatever its version", async () => {
     const grant = (
       seq: number,
@@ -1473,8 +1632,24 @@ describe("the owner's listing row", () => {
       ListingSql.setRun(
         sql,
         made(1),
-        { state: "running", since: 90, session: "s" },
+        {
+          state: "running",
+          since: 90,
+          session: "s",
+          resting: null,
+          cause: null,
+          last: null,
+        },
         null,
+        {
+          account: null,
+          at: null,
+          on: null,
+          repoId: null,
+          thing: null,
+          machine: null,
+          machineName: null,
+        },
         null,
         90,
       );
@@ -1752,6 +1927,7 @@ describe("the owner's listing row", () => {
         const { id } = StatusSql.insert(sql, {
           text,
           copies: [],
+          shownRepos: null,
           issue: null,
           at,
           agentId,
@@ -1972,6 +2148,549 @@ describe("the owner's listing row", () => {
     });
   });
 
+  it("keeps why its run isn't working, and with none live the run that ended (#209)", async () => {
+    const run = (
+      seq: number,
+      state: "asleep" | "none",
+      cause: "no-model" | "stopped" | null,
+      last: string | null,
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: seq * 10,
+      accountId: AGENT,
+      state,
+      since: 20,
+      session: state === "none" ? null : "s1",
+      resting: null,
+      cause,
+      last,
+      asks: null,
+      asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
+      goal: null,
+      stopped: null,
+    });
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 10,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+      run(2, "asleep", "no-model", null),
+    ]);
+    const row = () => within((sql) => ListingSql.select(sql, AGENT));
+    expect((await row())?.run).toMatchObject({
+      state: "asleep",
+      cause: "no-model",
+      last: null,
+    });
+    await deliver(AGENT, [run(3, "none", "stopped", "s1")]);
+    expect((await row())?.run).toMatchObject({
+      state: "none",
+      session: null,
+      cause: "stopped",
+      last: "s1",
+    });
+  });
+
+  it("keeps since when a running agent has been between turns without moving the order, and none for another state", async () => {
+    const run = (
+      seq: number,
+      state: "running" | "asleep",
+      resting: number | null,
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: seq * 10,
+      accountId: AGENT,
+      state,
+      since: 20,
+      session: "s1",
+      resting,
+      cause: null,
+      last: null,
+      asks: null,
+      asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
+      goal: null,
+      stopped: null,
+    });
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 10,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+      run(2, "running", null),
+    ]);
+    const row = () => within((sql) => ListingSql.select(sql, AGENT));
+    expect(await row()).toMatchObject({
+      run: {
+        state: "running",
+        since: 20,
+        session: "s1",
+        resting: null,
+        cause: null,
+        last: null,
+      },
+      changedAt: 20,
+    });
+    // Its turn ended at 25, told once that lasted: the row says so, and the order stays.
+    await deliver(AGENT, [run(3, "running", 25)]);
+    expect(await row()).toMatchObject({
+      run: { state: "running", resting: 25 },
+      changedAt: 20,
+    });
+    // The next turn starts: in one again.
+    await deliver(AGENT, [run(4, "running", null)]);
+    expect((await row())?.run.resting).toBeNull();
+    // Said of any other state, it's none.
+    await deliver(AGENT, [run(5, "asleep", 45)]);
+    expect((await row())?.run).toMatchObject({
+      state: "asleep",
+      resting: null,
+    });
+  });
+
+  it("keeps whom it asks and since when, said between turns or asleep, and none in a turn (githost#653)", async () => {
+    const run = (
+      seq: number,
+      state: "running" | "asleep",
+      resting: number | null,
+      asks: number | null,
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: seq * 10,
+      accountId: AGENT,
+      state,
+      since: 20,
+      session: "s1",
+      resting,
+      cause: null,
+      last: null,
+      asks,
+      asksAt: asks === null ? null : 22,
+      asksOn: asks === null ? null : "message",
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
+      goal: null,
+      stopped: null,
+    });
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 10,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+      run(2, "running", null, A.person),
+    ]);
+    const row = () => within((sql) => ListingSql.select(sql, AGENT));
+    // In a turn, it has moved past what it asked.
+    expect((await row())?.asks).toBeNull();
+    // Between turns, it waits for the answer, since it asked; asleep, still.
+    await deliver(AGENT, [run(3, "running", 25, A.person)]);
+    expect((await row())?.asks).toEqual({
+      account: A.person,
+      at: 22,
+      on: "message",
+      repoId: null,
+      thing: null,
+      machine: null,
+      machineName: null,
+    });
+    // Asking is saying something: a list by who spoke last has it at when it asked (githost#681).
+    expect((await row())?.saidAt).toBe(22);
+    await deliver(AGENT, [run(4, "asleep", null, A.person)]);
+    expect((await row())?.asks).toEqual({
+      account: A.person,
+      at: 22,
+      on: "message",
+      repoId: null,
+      thing: null,
+      machine: null,
+      machineName: null,
+    });
+    // Its rest said again without it: answered.
+    await deliver(AGENT, [run(5, "asleep", null, null)]);
+    expect((await row())?.asks).toBeNull();
+    // A run from an Account that hasn't said whom it asks reads as nobody.
+    await ok(
+      "POST",
+      "/replication/deliver",
+      await serviceSeal("replication", null),
+      {
+        stream: { kind: "account", id: AGENT },
+        events: [
+          {
+            type: "account/run",
+            seq: 6,
+            at: 60,
+            accountId: AGENT,
+            state: "asleep",
+            since: 20,
+            session: "s1",
+            resting: null,
+            cause: null,
+            last: null,
+            goal: null,
+            stopped: null,
+          },
+        ],
+      },
+    );
+    expect((await row())?.asks).toBeNull();
+  });
+
+  it("says a start held on its person while it's starting, and only to them (githost/program#474)", async () => {
+    const held = (
+      seq: number,
+      state: "starting" | "running",
+      reason: string | null,
+      account: number = A.person,
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: seq * 10,
+      accountId: AGENT,
+      state,
+      since: 20,
+      session: "s1",
+      resting: null,
+      cause: null,
+      last: null,
+      asks: reason === null ? null : account,
+      asksAt: reason === null ? null : 24,
+      asksOn: reason === null ? null : "codespace",
+      asksRepo: null,
+      asksThing: reason,
+      asksMachine: reason === null ? null : "fuzzy-garden-7x9",
+      asksMachineName: reason === null ? null : "garden",
+      goal: null,
+      stopped: null,
+    });
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 10,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+      held(2, "starting", "sign-in"),
+    ]);
+    const row = () => within((sql) => ListingSql.select(sql, AGENT));
+    expect((await row())?.asks).toEqual({
+      account: A.person,
+      at: 24,
+      on: "codespace",
+      repoId: null,
+      thing: "sign-in",
+      machine: "fuzzy-garden-7x9",
+      machineName: "garden",
+    });
+    // Waiting on them puts it where a list by who spoke last looks first (githost#681).
+    expect((await row())?.saidAt).toBe(24);
+    // Their list says it to them.
+    const seal = await personSeal();
+    const listed = async (): Promise<unknown> => {
+      const page = await ok("GET", "/agents/listing?sort=changed", seal);
+      const agents: unknown = Reflect.get(Object(page), "agents");
+      return Array.isArray(agents)
+        ? (agents.find(
+            (a) => Reflect.get(Object(a), "accountId") === AGENT,
+          ) as unknown)
+        : undefined;
+    };
+    expect(await listed()).toMatchObject({
+      asks: { account: A.person, thing: "sign-in", machineName: "garden" },
+    });
+    // Held on someone else, the owner who reads its words is told nothing of their machine or why.
+    await deliver(AGENT, [held(3, "starting", "runner", A.person + 1)]);
+    expect((await row())?.asks).toMatchObject({ account: A.person + 1 });
+    expect(await listed()).toMatchObject({ asks: null });
+    // Running, nothing holds it: a held ask is said while it's starting alone.
+    await deliver(AGENT, [held(4, "running", "sign-in")]);
+    expect((await row())?.asks).toBeNull();
+    await deliver(AGENT, [held(5, "starting", null)]);
+    expect((await row())?.asks).toBeNull();
+  });
+
+  it("counts the team's money again with revoked agents left out", async () => {
+    await within((sql) => {
+      sql.exec(
+        "DELETE FROM _migrations WHERE aspect = 'listing-spend' AND version = 2",
+      );
+      sql.exec("DELETE FROM agent_listing");
+      const insert = (
+        id: number,
+        path: string,
+        revokedAt: number | null,
+        budget: number | null,
+        spent: number | null,
+        allotted: number | null,
+      ) =>
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, path, changed_at, revoked_at, budget, spent, allotted) " +
+            "VALUES (?, ?, '', ?, 0, ?, ?, ?, ?)",
+          id,
+          "mona/a" + String(id),
+          path,
+          revokedAt,
+          budget,
+          spent,
+          allotted,
+        );
+      const top = "0".repeat(32);
+      insert(AGENT, top, null, 40, 15, 10);
+      insert(AGENT + 1, top + "0".repeat(16), null, 10, 0, null);
+      insert(AGENT + 2, top, 5, 70, 0, null);
+      insert(AGENT + 3, top, null, null, 3, null);
+      insert(AGENT + 4, top, 5, null, 3, null);
+      insert(AGENT + 5, top, null, 50, null, null);
+      // As counted before: the revoked ones in it.
+      sql.exec(
+        "UPDATE agent_spend_total SET left = 95, limited = 3, unlimited = 2",
+      );
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        applyAspectMigrations(state.storage, ListingSql.migrations),
+    );
+    expect(
+      await within((sql) =>
+        sql
+          .exec<{ left: number; limited: number; unlimited: number }>(
+            "SELECT left, limited, unlimited FROM agent_spend_total",
+          )
+          .one(),
+      ),
+    ).toEqual({ left: 25, limited: 2, unlimited: 1 });
+  });
+
+  it("fills the run that ended, and its cause, for an agent with none live before the run's cause was kept (#209)", async () => {
+    await within((sql) => {
+      sql.exec(
+        "DELETE FROM _migrations WHERE aspect = 'listing-run-cause' AND version = 2",
+      );
+      sql.exec("DELETE FROM agent_listing");
+      for (const [id, run] of [
+        [AGENT + 1, "none"],
+        [AGENT + 2, "running"],
+        [AGENT + 3, "none"],
+        [AGENT + 4, "none"],
+        [AGENT + 5, "none"],
+        [AGENT + 6, "none"],
+        [AGENT + 7, "none"],
+      ] as const)
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, path, changed_at, run_state) VALUES (?, ?, '', '', 0, ?)",
+          id,
+          "a" + String(id),
+          run,
+        );
+      const moment = (
+        id: number,
+        session: string,
+        moment: string,
+        why: string | null,
+        detail: string | null,
+        at: number,
+      ) =>
+        sql.exec(
+          "INSERT INTO timeline_session (account_id, session, moment, why, detail, at) VALUES (?, ?, ?, ?, ?, ?)",
+          id,
+          session,
+          moment,
+          why,
+          detail,
+          at,
+        );
+      moment(AGENT + 1, "s1", "ended", "stopped", "stopped", 5);
+      moment(AGENT + 1, "s2", "started", null, null, 6);
+      moment(AGENT + 1, "s2", "ended", "runner-lost", "lost: gone", 7);
+      moment(AGENT + 2, "s3", "ended", "stopped", "stopped", 3);
+      moment(
+        AGENT + 3,
+        "s4",
+        "ended",
+        "stopped",
+        "stopped, not confirmed: x",
+        2,
+      );
+      // Told by its Account already, between the two deploys: that stands.
+      moment(AGENT + 5, "s5", "ended", "stopped", "stopped", 2);
+      sql.exec(
+        "UPDATE agent_listing SET run_last = 's6', run_cause = 'disk-full' WHERE account_id = ?",
+        AGENT + 5,
+      );
+      // Its newest session failed to start, with no end after.
+      moment(AGENT + 6, "s7", "ended", "stopped", "stopped", 2);
+      moment(AGENT + 6, "s8", "failed", "start", "no machine", 3);
+      // Its newest moment is a start, which none disagrees with: left for its Account to tell.
+      moment(AGENT + 7, "s9", "ended", "stopped", "stopped", 2);
+      moment(AGENT + 7, "s10", "started", null, null, 3);
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        applyAspectMigrations(state.storage, ListingSql.migrations),
+    );
+    expect(
+      await within((sql) =>
+        sql
+          .exec<{ id: number; cause: string | null; last: string | null }>(
+            "SELECT account_id AS id, run_cause AS cause, run_last AS last FROM agent_listing ORDER BY account_id",
+          )
+          .toArray(),
+      ),
+    ).toEqual([
+      // Its newest end, not an earlier one.
+      { id: AGENT + 1, cause: "machine-lost", last: "s2" },
+      // Live: its run is its session, and nothing ended is said of it.
+      { id: AGENT + 2, cause: null, last: null },
+      { id: AGENT + 3, cause: "stop-unconfirmed", last: "s4" },
+      // Never ran: nothing to fill.
+      { id: AGENT + 4, cause: null, last: null },
+      { id: AGENT + 5, cause: "disk-full", last: "s6" },
+      { id: AGENT + 6, cause: "start-failed", last: "s8" },
+      { id: AGENT + 7, cause: null, last: null },
+    ]);
+  });
+
+  it("counts what deleting it stops from a listing built before the counts, the revoked left out", async () => {
+    await within((sql) => {
+      sql.exec("DROP TABLE agent_listing_counts");
+      sql.exec("DELETE FROM _migrations WHERE aspect = 'listing-counts'");
+      sql.exec("DELETE FROM agent_listing");
+      const insert = (
+        id: number,
+        run: string,
+        revokedAt: number | null,
+        budget: number | null,
+        spent: number | null,
+      ) =>
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, path, changed_at, revoked_at, run_state, budget, spent) " +
+            "VALUES (?, ?, '', '', 0, ?, ?, ?, ?)",
+          id,
+          "mona/a" + String(id),
+          revokedAt,
+          run,
+          budget,
+          spent,
+        );
+      insert(AGENT, "running", null, 40, 15);
+      insert(AGENT + 1, "stopping", null, 10, null);
+      insert(AGENT + 2, "asleep", 5, 70, 0);
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        applyAspectMigrations(state.storage, ListingSql.migrations),
+    );
+    expect(await within((sql) => ListingSql.deletionCounts(sql))).toEqual({
+      agents: 2,
+      working: 1,
+      stopping: 1,
+      budgetLeft: 25,
+    });
+  });
+
+  it("adds whom it asks to a listing built before it, its rows read as asking nobody until their next run", async () => {
+    await within((sql) => {
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_at");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_on");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_repo");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_thing");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_machine");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_machine_name");
+      sql.exec("DELETE FROM _migrations WHERE aspect = 'listing-asks'");
+      ListingSql.insert(sql, A.person, {
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        name: "",
+        at: 10,
+      });
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        applyAspectMigrations(state.storage, ListingSql.migrations),
+    );
+    expect(
+      (await within((sql) => ListingSql.select(sql, AGENT)))?.asks,
+    ).toBeNull();
+    await within((sql) =>
+      ListingSql.setRun(
+        sql,
+        AGENT,
+        {
+          state: "asleep",
+          since: 20,
+          session: "s1",
+          resting: null,
+          cause: null,
+          last: null,
+        },
+        null,
+        {
+          account: A.person,
+          at: 22,
+          on: "mention",
+          repoId: 7,
+          thing: "issue/12",
+          machine: null,
+          machineName: null,
+        },
+        null,
+        30,
+      ),
+    );
+    expect(
+      (await within((sql) => ListingSql.select(sql, AGENT)))?.asks,
+    ).toEqual({
+      account: A.person,
+      at: 22,
+      on: "mention",
+      repoId: 7,
+      thing: "issue/12",
+      machine: null,
+      machineName: null,
+    });
+  });
+
   it("keeps the goal it was set, its claim and its last call, for who reads the agent", async () => {
     const goal = {
       type: "account/goal",
@@ -2130,6 +2849,24 @@ describe("the owner's listing row", () => {
     await set({});
     expect(await mayCall(personSeal())).toEqual({ worker: true, lead: false });
     expect(await mayCall(lead)).toEqual({ worker: true, lead: false });
+    // Asked by a chat (mcp's waiting_for_me), it's the person asking: the goal's words, and whether they call it.
+    const throughMcp = testSeal({
+      iss: "mcp",
+      key: TEST_KEYS.mcpPrivate,
+      sub: { kind: "service", purpose: "status", on: await personSeal() },
+    });
+    expect(await mayCall(throughMcp)).toEqual({ worker: true, lead: false });
+    const heard = await call(
+      "GET",
+      "/agents/listing?sort=changed",
+      await throughMcp,
+    );
+    const { agents: told } = await heard.json<Listing.Page>();
+    expect(told.find((a) => a.login === "worker")).toMatchObject({
+      statusWithheld: false,
+      held: { sentence: "Keep main green" },
+      status: { text: "worker spoke" },
+    });
     // Set by the person: an agent never stands over a person.
     await set({ setBy: A.person });
     expect(await mayCall(lead)).toMatchObject({ worker: false });
@@ -2470,6 +3207,84 @@ describe("the owner's listing row", () => {
         goal === "octo-org/gone#1" ? [null, true] : [goal, false],
       );
     }
+    // What holds it: the owner reads which, and a member only that it isn't available, the same
+    // whatever it is.
+    const row = async (id: number): Promise<Listing.Listed> => {
+      const { agents } = (await send(
+        "GET",
+        "/agents/listing/rows?ids=" + String(AGENT),
+        await person(id),
+      )) as Listing.Rows;
+      const [one] = agents;
+      if (one === undefined) throw new Error("no row");
+      return one;
+    };
+    const held = async (sets: string): Promise<Listing.Listed> => {
+      await inOrg((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET " + sets + " WHERE account_id = ?",
+          AGENT,
+        );
+      });
+      return await row(A.member);
+    };
+    expect(await row(A.member)).toMatchObject({ unavailable: false });
+    const spent = await held(
+      "spent = 5, budget = 5, allotted = 0, exhausted_at = 7, run_state = 'asleep', run_since = 6",
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      spend: { exhaustedAt: 7 },
+      run: { state: "asleep" },
+    });
+    expect(spent).toMatchObject({
+      unavailable: true,
+      spend: null,
+      run: { state: "none", since: null, session: null },
+    });
+    const stopped = await held(
+      "exhausted_at = NULL, run_state = 'none', stopped_at = 8, stopped_by = 'mona', stopped_why = 'on hold'",
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      stop: { by: "mona", why: "on hold" },
+    });
+    const faulted = await held(
+      "stopped_at = NULL, stopped_by = NULL, stopped_why = NULL, incident_cause = 'limit', incident_about = 'account:1', incident_since = 9",
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      incident: { cause: "limit" },
+    });
+    const left = await held(
+      "incident_cause = NULL, incident_about = NULL, incident_since = NULL, head_id = " +
+        String(A.stranger),
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      incident: null,
+      creatorLeft: true,
+    });
+    // Whole answers, so a field added later can't tell one from another. Whose agent it is, whoever
+    // that is, is on every row.
+    expect(stopped).toEqual(spent);
+    expect(faulted).toEqual(spent);
+    expect({ ...left, headId: spent.headId }).toEqual(spent);
+    // Nor which agents one cause stopped, which would say it another way.
+    for (const path of [
+      "/agents/incidents",
+      "/agents/listing?sort=incident&cause=budget&about=account%3A1",
+    ]) {
+      const ask = async (id: number): Promise<number> => {
+        const res = await org.fetch("https://tenant.local" + path, {
+          headers: { Authorization: "Bearer " + (await person(id)) },
+        });
+        await res.text();
+        return res.status;
+      };
+      expect(await ask(A.member), path).toBe(404);
+      expect(await ask(A.person), path).toBe(200);
+    }
   });
 
   it("lists an organization's agent's own agents to it when its grant names only some repositories", async () => {
@@ -2667,6 +3482,7 @@ describe("the owner's listing row", () => {
       chain: [AGENT, A.person],
       last: null,
       next: null,
+      asked: null,
     });
     await within((sql) => {
       said(
@@ -2719,6 +3535,21 @@ describe("the owner's listing row", () => {
       next: null,
     });
 
+    // By id, as an open agent's page asks for its one row (web's /-/read/agent).
+    const byId = async (more: string) =>
+      (
+        (await ok(
+          "GET",
+          "/agents/listing/rows?ids=" + String(CHILD) + more,
+          await seal({}),
+        )) as Listing.Rows
+      ).agents[0]?.withMe;
+    expect(await byId("")).toBeUndefined();
+    expect((await byId("&with_me=1"))?.last).toMatchObject({
+      at: 20,
+      heardAt: 25,
+    });
+
     // Two seeks, whatever was sent since: one row for each of the two.
     const rows = await within((raw) => {
       const m = metered(raw);
@@ -2761,6 +3592,10 @@ describe("the owner's listing row", () => {
             TimelineSql.selectLastFrom(m.sql, id, A.person, 1_200)?.at,
           ).toBe(10);
           TimelineSql.selectFirstTo(m.sql, id, A.person, [10, 0], 1_200);
+          // What it asked, where it waits for the reader (githost#653): its newest, however many.
+          expect(TimelineSql.selectLastTo(m.sql, id, A.person, 1_200)?.at).toBe(
+            10 + since,
+          );
         }
         return m.rows().read;
       });
@@ -2769,7 +3604,7 @@ describe("the owner's listing row", () => {
     const many = await pageAt(100);
     console.info("with_me rows, 100 agents", { few, many });
     expect(many).toBeLessThanOrEqual(few + 100);
-    expect(many).toBeLessThanOrEqual(400);
+    expect(many).toBeLessThanOrEqual(600);
   });
 });
 

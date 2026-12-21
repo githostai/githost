@@ -21,8 +21,11 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import {
   applyAspectMigrations,
   type Migration,
+  MigrationNameError,
   Schema,
 } from "@githost/lib/migrate";
+import { migrateUnderExport } from "../src/export/export-migrate.ts";
+import * as ExportSql from "../src/export/export-sql.ts";
 import * as CodespacesClaudeSql from "../src/codespaces/codespaces-claude-sql.ts";
 import * as CodespacesSql from "../src/codespaces/codespaces-sql.ts";
 import * as KeysSql from "../src/keys/keys-sql.ts";
@@ -227,6 +230,105 @@ describe("the schema, once per wake", () => {
   }
 });
 
+/**
+ * A list's newest entry that isn't its aspect's first, and the list without it: what an older githost
+ * would have run.
+ */
+function newestOf(list: readonly Migration[]): {
+  readonly last: Migration;
+  readonly before: readonly Migration[];
+} {
+  const newest = new Map<string, Migration>();
+  for (const m of list) newest.set(m.aspect, m);
+  const last = [...newest.values()]
+    .filter((m) =>
+      list.some((o) => o.aspect === m.aspect && o.version < m.version),
+    )
+    .at(-1);
+  if (last === undefined) throw new Error("no aspect with two migrations");
+  return { last, before: list.filter((m) => m !== last) };
+}
+
+describe("a migration's name, once recorded", () => {
+  it("throws where the code has another name at a recorded version, rather than skip it", async () => {
+    next += 1;
+    await inObject(
+      env.TenantDomain.getByName("named-" + String(next)),
+      (_instance: Initiated, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        // An object an older githost made, every migration but one aspect's newest.
+        const { last, before } = newestOf(TENANT);
+        applyAspectMigrations(state.storage, before);
+        // As two branches' same number would have it: the last one, recorded under another name.
+        sql.exec(
+          "INSERT INTO _migrations (aspect, version, name, at) VALUES (?, ?, ?, 0)",
+          last.aspect,
+          last.version,
+          "another",
+        );
+        expect(() => applyAspectMigrations(state.storage, TENANT)).toThrow(
+          `migrations: ${last.aspect} version ${String(last.version)} is recorded here as another, and this code has ${last.name}`,
+        );
+        // The same names apply as before: nothing new, nothing thrown.
+        sql.exec(
+          "UPDATE _migrations SET name = ? WHERE aspect = ? AND version = ?",
+          last.name,
+          last.aspect,
+          last.version,
+        );
+        expect(applyAspectMigrations(state.storage, TENANT)).toEqual([]);
+      },
+    );
+  });
+
+  it("leaves a person's export in progress open: dropping it would put nothing right", async () => {
+    next += 1;
+    await inObject(
+      env.RepoDomain.getByName("named-export-" + String(next)),
+      (_instance: Initiated, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        const { last, before } = newestOf(REPO);
+        applyAspectMigrations(state.storage, before);
+        sql.exec(
+          "INSERT INTO exports (export_id, manifest, tops, until) VALUES ('e1', '{}', '{}', ?)",
+          Date.now() + 3_600_000,
+        );
+        sql.exec(
+          "INSERT INTO _migrations (aspect, version, name, at) VALUES (?, ?, ?, 0)",
+          last.aspect,
+          last.version,
+          "another",
+        );
+        expect(() => migrateUnderExport(state.storage, REPO)).toThrow(
+          MigrationNameError,
+        );
+        expect(ExportSql.hasSnapshot(sql)).toBe(true);
+      },
+    );
+  });
+
+  it("compares an aspect's first entry too, so its number is never another migration's", async () => {
+    next += 1;
+    await inObject(
+      env.InboxDomain.getByName("named-first-" + String(next)),
+      (_instance: Initiated, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        applyAspectMigrations(state.storage, INBOX);
+        const first = INBOX[0];
+        if (first === undefined) throw new Error("no migrations");
+        sql.exec(
+          "UPDATE _migrations SET name = 'another' WHERE aspect = ? AND version = ?",
+          first.aspect,
+          first.version,
+        );
+        expect(() => applyAspectMigrations(state.storage, INBOX)).toThrow(
+          MigrationNameError,
+        );
+      },
+    );
+  });
+});
+
 describe("objects with no initContext", () => {
   it("Project: nobody made it, so a request finds no schema and builds none", async () => {
     next += 1;
@@ -294,7 +396,10 @@ describe("two schemas in one object (a keys object's keys and codespace secrets)
         const sql = state.storage.sql;
         const keysList = [...AuditSql.migrations, ...KeysSql.migrations];
         const codespacesList = [
-          ...CodespacesSql.migrations,
+          ...CodespacesSql.migrations(() => ({
+            kind: "repository",
+            repoId: 800_000 + next,
+          })),
           ...CodespacesClaudeSql.migrations,
         ];
         new Schema(state.storage, keysList, { name: "keys" }).build();
@@ -368,6 +473,9 @@ describe("a Project's charts, made again so one may be over time (projects/24)",
         const before = stored();
         applyAspectMigrations(state.storage, upTo(24));
         expect(stored()).toEqual(before);
+        // Read as today's code reads them, every migration since applied (a chart's measure is
+        // projects/29's, a sum for each kept).
+        applyAspectMigrations(state.storage, ProjectsSql.migrations);
         expect(ProjectsSql.selectCharts(sql)).toEqual(
           before.map((r) => ({
             kind: "field",
@@ -377,6 +485,7 @@ describe("a Project's charts, made again so one may be over time (projects/24)",
             xField: r["x_field"],
             groupField: r["group_field"],
             sumField: r["sum_field"],
+            measure: "sum",
             filter: r["filter"],
           })),
         );

@@ -24,6 +24,7 @@ import {
 } from "../fixtures/fixture.ts";
 import {
   construct,
+  ownsRepos,
   makeWorld,
   principalSeal,
   serviceSeal,
@@ -220,6 +221,7 @@ beforeEach(async () => {
   await makeWorld(AGENTS_FIXTURES.create);
   for (const account of ["org", "stranger"] as const)
     expect((await construct(account)).status).toBe(201);
+  await ownsRepos("org", [7, 8, 9]);
 });
 
 describe("a person's token", () => {
@@ -524,10 +526,7 @@ describe("a token with an end", () => {
   it("gives an agent that can't outlast it by any token of its own", async () => {
     const at = Date.now() + 30 * DAY;
     const { seal } = await makeToken("person", { expires: { kind: "at", at } });
-    const { id, token } = await makeAgent(seal, "worker", {
-      ...GRANT,
-      scopes: { ...GRANT.scopes, agents: "write" },
-    });
+    const { id, token } = await makeAgent(seal, "worker", GRANT);
     const own = await sealFor(id, token);
     const mint = (expires: unknown) =>
       call(id, own, "POST", "/tokens", { ...FINE, expires });
@@ -711,10 +710,7 @@ describe("the warning before agents' tokens run out", () => {
   it("comes a week before and the day before, once for all whose tokens end together", async () => {
     const at = Date.now() + 8 * DAY;
     const { seal } = await makeToken("person", { expires: { kind: "at", at } });
-    const a = await makeAgent(seal, "one", {
-      ...GRANT,
-      scopes: { ...GRANT.scopes, agents: "write" },
-    });
+    const a = await makeAgent(seal, "one", GRANT);
     const b = await makeAgent(seal, "two");
     const kid = await makeAgent(await sealFor(a.id, a.token), "kid");
     const ids = [a.id, b.id, kid.id];
@@ -889,10 +885,7 @@ describe("carrying an agent on", () => {
     const kept = await makeToken("person", ends);
     const stolen = await makeToken("person", ends);
     const mine = await makeAgent(kept.seal, "a-mine");
-    const theirs = await makeAgent(stolen.seal, "theirs", {
-      ...GRANT,
-      scopes: { ...GRANT.scopes, agents: "write" },
-    });
+    const theirs = await makeAgent(stolen.seal, "theirs", GRANT);
     const child = await makeAgent(
       await sealFor(theirs.id, theirs.token),
       "theirs-too",
@@ -911,6 +904,104 @@ describe("carrying an agent on", () => {
       { agentId: theirs.id, madeWith: "revoked" },
       { agentId: mine.id, madeWith: null },
     ]);
+  });
+
+  it("leaves an agent told of before its givers were kept unchecked, until it says them", async () => {
+    const at = Date.now() + 2 * DAY;
+    const { seal } = await makeToken("person", { expires: { kind: "at", at } });
+    const { id } = await makeAgent(seal, "older");
+    await wakes(id, Date.now());
+    // As a row written before 0015-ending-givers.
+    await runInDurableObject(stubOfId(ACCOUNTS.person), (_instance, state) => {
+      state.storage.sql.exec("UPDATE EndingAgent SET givers = NULL");
+    });
+    expect(await listed()).toMatchObject([
+      { agentId: id, givenWith: "unknown" },
+    ]);
+    // Its next warning says them: none here.
+    await wakes(id, at - DAY);
+    expect(await listed()).toMatchObject([{ agentId: id, givenWith: null }]);
+  });
+
+  it("marks what another owner's token gave, once they revoke it, and what those agents made", async () => {
+    const at = Date.now() + 2 * DAY;
+    const ends = { expires: { kind: "at", at } };
+    await setMembers("org", ["person", "stranger"], []);
+    const own = await makeToken("person", ends);
+    const theirs = await makeToken("stranger", ends);
+    const mine = await makeAgent(own.seal, "a-mine");
+    const given = await makeAgent(own.seal, "given", GRANT);
+    const replaced = await call(
+      given.id,
+      theirs.seal,
+      "POST",
+      "/tokens/replace",
+    );
+    expect(replaced.status).toBe(201);
+    const child = await makeAgent(
+      await sealFor(given.id, text(replaced.body, "token", "token")),
+      "given-too",
+    );
+    for (const { id } of [mine, given, child]) await wakes(id, Date.now());
+    const fine = { madeWith: null, givenWith: null };
+    const like = (row: Readonly<Record<string, unknown>>): unknown =>
+      expect.objectContaining(row);
+    /** The list as it's read, and in order: those to look at first, then the rest. */
+    const first = async (): Promise<readonly number[][]> => {
+      const read: unknown = await listed();
+      if (!Array.isArray(read)) throw new Error("no list");
+      const agents: readonly unknown[] = read;
+      const ids = (rows: readonly unknown[]): number[] =>
+        rows.map((a) => Number(field(a, "agentId"))).toSorted((x, y) => x - y);
+      const marked = agents.filter((a) => field(a, "givenWith") !== null);
+      const rest = agents.filter((a) => field(a, "givenWith") === null);
+      expect(agents.slice(0, marked.length)).toEqual(marked);
+      return [ids(marked), ids(rest)];
+    };
+    expect(await listed()).toEqual(
+      expect.arrayContaining(
+        [mine, given, child].map(({ id }) => like({ agentId: id, ...fine })),
+      ),
+    );
+    // Revoked after the agents told their person: the list asks as it's read.
+    const revoked = await call(
+      ACCOUNTS.stranger,
+      await signedIn("stranger"),
+      "DELETE",
+      "/tokens/" + theirs.tokenId,
+    );
+    expect(revoked.status).toBe(204);
+    const both = [given.id, child.id].toSorted((x, y) => x - y);
+    expect(await first()).toEqual([both, [mine.id]]);
+    expect(await listed()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          agentId: given.id,
+          madeWith: null,
+          givenWith: "revoked",
+        }),
+        expect.objectContaining({
+          agentId: child.id,
+          madeWith: null,
+          givenWith: "revoked",
+        }),
+      ]),
+    );
+    // An owner whose Account can't say leaves them to be looked at, never fine.
+    await runInDurableObject(
+      stubOfId(ACCOUNTS.stranger),
+      (_instance, state) => {
+        state.storage.sql.exec("ALTER TABLE TokenAgent RENAME TO Away");
+      },
+    );
+    expect(await first()).toEqual([both, [mine.id]]);
+    expect(await listed()).toEqual(
+      expect.arrayContaining(
+        [given, child].map(({ id }) =>
+          like({ agentId: id, givenWith: "unknown" }),
+        ),
+      ),
+    );
   });
 
   it("is refused to every token, a session one opened, the agent and a stranger", async () => {
@@ -1412,15 +1503,21 @@ describe("setting an organization's agent's grant", () => {
     }
   });
 
-  it("on agents: write, may let the agent make agents, and take it away", async () => {
+  it("never names agents: whether it may start them is its own switch, turned on the same token (#530)", async () => {
     const { seal } = await makeToken("person");
+    const { id } = await makeAgent(seal, "lead");
     const leads = { ...GRANT, scopes: { ...GRANT.scopes, agents: "write" } };
-    const { id } = await makeAgent(seal, "lead", leads);
-    expect((await set(id, seal, GRANT)).status).toBe(200);
-    expect((await set(id, seal, leads, 1)).status).toBe(200);
-    // Making agents has no lesser level.
-    const reads = { ...GRANT, scopes: { agents: "read" } };
-    expect((await set(id, seal, reads, 2)).status).toBe(422);
+    expect((await set(id, seal, leads)).status).toBe(422);
+    const turn = async (on: boolean) =>
+      (await call(id, seal, "PUT", "/may-start", { mayStart: on })).status;
+    expect(await turn(false)).toBe(200);
+    expect(await turn(true)).toBe(200);
+    // A token that manages another's agents, or none, doesn't.
+    const plain = await makeToken("person", { agentsOrg: null });
+    expect(
+      (await call(id, plain.seal, "PUT", "/may-start", { mayStart: false }))
+        .status,
+    ).toBe(403);
   });
 
   it("is recorded under the token that sets it, and only when it changes", async () => {
@@ -1648,6 +1745,7 @@ describe("an organization's agent on a member's own machine (requirements §7)",
       name: MACHINE.name,
       transcripts: "machine",
       choice: "machine",
+      earlier: false,
     });
     expect(await append(made.id, made.token, session, 7)).toEqual({
       refused: "not-chosen",

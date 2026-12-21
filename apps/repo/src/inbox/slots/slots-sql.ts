@@ -7,6 +7,7 @@ import migration0008 from "../../../migrations/slots/0008-no-lease.sql";
 import migration0009 from "../../../migrations/slots/0009-unheard.sql";
 import migration0010 from "../../../migrations/slots/0010-asks.sql";
 import migration0011 from "../../../migrations/slots/0011-fewer-indexes.sql";
+import migration0012 from "../../../migrations/slots/0012-asks-filled.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -20,6 +21,7 @@ const slotsMigrations: readonly Migration[] = [
   { aspect: "slots", version: 9, name: "unheard", sql: migration0009 },
   { aspect: "slots", version: 10, name: "asks", sql: migration0010 },
   { aspect: "slots", version: 11, name: "fewer-indexes", sql: migration0011 },
+  { aspect: "slots", version: 12, name: "asks-filled", sql: migration0012 },
 ];
 
 /**
@@ -836,7 +838,7 @@ function readyGroup(
   },
   scope: Inbox.Scope | null,
 ): AskRow[] {
-  const scoped = scopeTerm(scope);
+  const scoped = scopeTerm(scope, "", q.repoId);
   return sql
     .exec<AskRow>(
       "SELECT key, repo, subject, reason, seen_facets AS seen, now_facets AS now, ask_at AS at FROM slots INDEXED BY slots_ask " +

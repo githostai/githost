@@ -5,9 +5,10 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
 
-/** GET /machine/:op, PUT /machine/file: a person in the agent's machine, its answer as it comes. */
+/** GET /machine/:op, PUT /machine/:op: a person in the agent's machine, its answer as it comes. */
 async function machine(
   access: Account.ContextAccess,
   op: string,
@@ -45,7 +46,7 @@ async function getCodespace(
   );
 }
 
-/** POST /codespace/tunnel {token}: a `ports` tunnel token's tunnel, for api's management routes. */
+/** POST /codespace/tunnel {token, ports?}: a `ports` tunnel token's tunnel, for api's management routes. */
 async function postCodespaceTunnel(
   access: Account.ContextAccess,
   request: Request,
@@ -61,7 +62,11 @@ async function postCodespaceTunnel(
       type: "invalid",
       message: "token: a tunnel token",
     });
-  return AccountOps.json(await SessionOps.tunnelOf(access, token));
+  const ports =
+    typeof body === "object" && body !== null
+      ? Reflect.get(body, "ports") === true
+      : false;
+  return AccountOps.json(await SessionOps.tunnelOf(access, token, ports));
 }
 
 /** POST /codespace/start: its machine woken, the agent left asleep; then its codespace. */
@@ -289,6 +294,31 @@ async function postDisk(
   return new Response(null, { status: 204 });
 }
 
+/**
+ * PUT /session/machine-ask: a start of its held on its person, or no longer ({ask: null}), as its
+ * codespace's or computer's queue says (githost/program#474). 204.
+ */
+async function putMachineAsk(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const raw: unknown =
+    typeof body === "object" && body !== null
+      ? Reflect.get(body, "ask")
+      : undefined;
+  const ask = raw === null ? null : Session.machineAskOf(raw);
+  if (raw === undefined || (raw !== null && ask === null))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message:
+        "{ask: {account, on: codespace | computer, reason, runner: {name, displayName}, at} | null}",
+    });
+  SessionOps.setMachineAsk(access, ask);
+  return new Response(null, { status: 204 });
+}
+
 /** POST /session/codespace: a runner/machine message, as the githost-session-moved consumer passes it on. */
 async function postMachineState(
   access: Account.ContextAccess,
@@ -313,10 +343,7 @@ async function postRemove(
   const { path } = SessionOps.parseRemoveBody(
     await AccountOps.readJson(request),
   );
-  return AccountOps.json(
-    await SessionOps.removeFolder(access, path, Date.now()),
-    202,
-  );
+  return AccountOps.json(await SessionOps.removeFolder(access, path), 202);
 }
 
 /** POST /session/removed: a runner/removed message, as the githost-session-moved consumer passes it on. */
@@ -332,6 +359,22 @@ async function postRemoved(
       message: "A runner/removed message",
     });
   await SessionOps.runnerRemoved(access, body, Date.now());
+  return new Response(null, { status: 204 });
+}
+
+/** POST /session/back: a runner/back message, as the githost-session-moved consumer passes it on. */
+async function postBack(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isRunnerBackMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A runner/back message",
+    });
+  await SessionOps.runnerBack(access, body);
   return new Response(null, { status: 204 });
 }
 
@@ -433,6 +476,7 @@ export {
   postMachineState,
   postRemove,
   postRemoved,
+  postBack,
   postMoved,
   postSession,
   postUndo,
@@ -440,6 +484,7 @@ export {
   postWakeCheck,
   putGoal,
   putListed,
+  putMachineAsk,
   putRole,
   putStop,
 };

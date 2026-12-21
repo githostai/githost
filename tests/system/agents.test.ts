@@ -285,7 +285,7 @@ void describe("an agent makes, runs and retires another", () => {
     const made = await rest("POST", "/api/v3/user/agents", person, {
       name: "lead",
       grant: {
-        permissions: { contents: "write", issues: "write", agents: "write" },
+        permissions: { contents: "write", issues: "write" },
         repositories: [SHOP, NOTES],
         budget_usd: 10,
       },
@@ -347,6 +347,7 @@ void describe("an agent makes, runs and retires another", () => {
       agent: "worker",
       name: "The worker",
       grant: { ...NARROW, budget_usd: 4 },
+      may_start: false,
       message: "Open an issue for the empty shelves",
     });
     strictEqual(field(started, "agent"), WORKER);
@@ -432,13 +433,13 @@ void describe("an agent makes, runs and retires another", () => {
       1,
       "the worker's issue landed in " + NOTES,
     );
-    // Its grant leaves out making agents, and says so.
+    // Its lead made it with its switch off, and it says so (githost#530).
     match(
       await refused(worker, "start_agent", {
         agent: "helper",
         grant: { ...NARROW, budget_usd: 1 },
       }),
-      /agents: write/,
+      /may not start agents/,
     );
     // It isn't its own supervisor, nor its maker's.
     await refused(worker, "fund", { agent: WORKER, amount_usd: 1 });
@@ -605,7 +606,7 @@ void describe("an agent makes, runs and retires another", () => {
     const made = await rest("POST", `/api/v3/orgs/${ORG}/agents`, person, {
       name: "lead",
       grant: {
-        permissions: { contents: "write", issues: "write", agents: "write" },
+        permissions: { contents: "write", issues: "write" },
         repositories,
         budget_usd: 5,
       },

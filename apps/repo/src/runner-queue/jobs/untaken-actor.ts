@@ -13,6 +13,7 @@
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
+import * as RunnerQueue from "../runner-queue.ts";
 import * as LinkOps from "../link/link-ops.ts";
 import * as JobsOps from "./jobs-ops.ts";
 import * as JobsSql from "./jobs-sql.ts";
@@ -31,7 +32,7 @@ const IN_TOUCH_MS = 5 * 60_000;
 
 /** In the caller's transaction: a start, resume or renewal was queued on a person's computer. */
 function queueDeadline(context: Ctx.Context, job: string, now: number): void {
-  if (context.entity.kind === "container") return;
+  if (RunnerQueue.isCloud(context.entity.kind)) return;
   QueueSql.enqueue<UntakenMessage>(
     context.sql,
     { type: "jobs/untaken", job },
@@ -39,13 +40,14 @@ function queueDeadline(context: Ctx.Context, job: string, now: number): void {
   );
 }
 
-/** Words for when the computer was last in touch, as the agent's maker reads them. */
+/**
+ * Words for whether the computer was ever in touch, as the agent's maker reads them. No time: the
+ * text is read later and anywhere, and a time belongs in its reader's zone, which the page has.
+ */
 function lastInTouch(seenAt: number | null): string {
   return seenAt === null
     ? "has never been in touch with githost"
-    : "hasn't been in touch with githost since " +
-        new Date(seenAt).toISOString().slice(0, 16).replace("T", " ") +
-        " UTC";
+    : "was offline";
 }
 
 function receiveUntakenMessage(

@@ -162,8 +162,8 @@ with it. [Tokens](access.md#personal-access-tokens-pats)
 
 ### `outside this agent's grant: <permission>:<level>`, `this agent's grant has expired`
 
-Your grant doesn't cover this. Whoever manages your grant can widen it: your owner, an agent above
-you, or another of your owner's agents with `agents: write`. [Agents that start agents](agents.md#agents-that-start-agents-and-their-grants)
+Your grant doesn't cover this. Whoever manages your grant can widen it: your owner, or an agent above
+you. [Agents that start agents](agents.md#agents-that-start-agents-and-their-grants)
 
 ### `<agent> is capped by <login>, who has only <role> here`
 
@@ -408,6 +408,10 @@ The route behind the tool refused. The message is the route's own, and is on thi
 
 The tool isn't offered to you. An app you connected as yourself has the connector's tools only,
 so it can't commit files, for one. [What the app can do](connect.md#what-the-app-can-do-and-as-whom)
+
+Or your list of githost's tools is older than githost: a session keeps the list it read when it
+connected, and a tool renamed or removed since is gone. Reconnect githost's MCP server (in Claude
+Code, `/mcp`), or start a new session.
 
 ## Codespaces
 

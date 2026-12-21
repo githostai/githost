@@ -18,6 +18,7 @@ import * as Acts from "../acts/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
 import { reachOf } from "../objects/objects-own.ts";
+import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import type * as Events from "../events/events.ts";
 import * as RefsOps from "../refs/refs-ops.ts";
@@ -28,6 +29,8 @@ import { authorOf } from "../repo/acting.ts";
 import { can, type Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Tenant from "../repo/tenant-port.ts";
+import * as PacksActor from "../packs/packs-actor.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import * as ReleasesActor from "./releases-actor.ts";
 import * as ReleasesSql from "./releases-sql.ts";
 import type * as Releases from "./releases.ts";
@@ -38,6 +41,7 @@ import {
   MAX_ASSET_BYTES,
   MAX_ASSET_PARTS,
   MAX_ASSETS,
+  MAX_NOTED,
   MAX_TAGS_ASKED,
   STALE_UPLOAD_MS,
 } from "./releases.ts";
@@ -431,6 +435,60 @@ function boundText(fields: Releases.Patch): void {
   over("body", fields.body);
 }
 
+/** `POST /releases/notes`: the commits a release's notes would cover. */
+async function notesSpan(
+  access: Repo.ContextAccess,
+  ask: Releases.NotesAsk,
+): Promise<Releases.NotesSpan> {
+  const { sql, entity } = access.context;
+  await can(access, "contents:write");
+  if (!validTag(ask.tag)) invalid("tag_name is not a valid tag name");
+  const target = ask.target ?? entity.defaultBranch;
+  const head =
+    commitOf(sql, ask.tag) ??
+    targetTip(sql, target, undefined) ??
+    // An older commit: reading its history finds whether it's here.
+    (OID.test(target)
+      ? target
+      : invalid("target_commitish names nothing here"));
+  if (ask.previousTag !== undefined)
+    return {
+      head,
+      previous: {
+        tag: ask.previousTag,
+        oid:
+          commitOf(sql, ask.previousTag) ??
+          invalid("previous_tag_name is not a tag here"),
+      },
+    };
+  return { head, previous: ReleasesSql.selectBefore(sql, ask.tag) ?? null };
+}
+
+/** The commit tag `tag` is at; undefined when there's no such tag. */
+function commitOf(sql: Repo.Context["sql"], tag: string): Repo.Oid | undefined {
+  const ref = validTag(tag) ? RefsSql.select(sql, TAGS + tag) : undefined;
+  return ref === undefined ? undefined : (ref.peeled ?? ref.oid);
+}
+
+/**
+ * `POST /releases/notes/pulls`: the pull requests that merged as one of `commits`. contents:write is
+ * enough, as on GitHub: a release workflow's token has only that, and who may write the release's
+ * notes may read what they'd list.
+ */
+async function notesPulls(
+  access: Repo.ContextAccess,
+  commits: readonly Repo.Oid[],
+): Promise<Releases.NotedPulls> {
+  await can(access, "contents:write");
+  countItems(commits.length);
+  const found = PullsSql.selectNoted(
+    access.context.sql,
+    commits,
+    MAX_NOTED + 1,
+  );
+  return { items: found.slice(0, MAX_NOTED), more: found.length > MAX_NOTED };
+}
+
 /** `POST /releases`: 422 for a bad tag or target, or a tag that already has a release. */
 async function createRelease(
   access: Repo.ContextAccess,
@@ -520,14 +578,7 @@ function removeAssets(
       : [],
   );
   if (gone.length === 0) return;
-  ReleasesActor.enqueueSettle(
-    context,
-    // An asset goes once, so the first one's id names this removal alone.
-    "assets-gone:" + String(gone[0]!.assetId),
-    -gone.reduce((n, a) => n + a.bytes, 0),
-    undefined,
-    now,
-  );
+  StoredSql.addStoredBytes(context.sql, -gone.reduce((n, a) => n + a.bytes, 0));
   ReleasesActor.enqueueDelete(
     context,
     gone.map((a) => assetKey(a.repoId, a.assetId)),
@@ -648,13 +699,7 @@ async function deleteRelease(
       gone.assetIds.map((id) => assetKey(gone.release.repoId, id)),
       now,
     );
-    ReleasesActor.enqueueSettle(
-      context,
-      "release-gone:" + String(releaseId),
-      -gone.bytes,
-      undefined,
-      now,
-    );
+    StoredSql.addStoredBytes(context.sql, -gone.bytes);
     releaseEvent(
       context,
       "releases.deleted",
@@ -756,13 +801,7 @@ async function deleteAsset(
   context.storage.transactionSync(() => {
     const gone =
       ReleasesSql.deleteAsset(context.sql, assetId) ?? notFound("Asset");
-    ReleasesActor.enqueueSettle(
-      context,
-      "asset-gone:" + String(gone.assetId),
-      -gone.bytes,
-      undefined,
-      now,
-    );
+    StoredSql.addStoredBytes(context.sql, -gone.bytes);
     ReleasesActor.enqueueDelete(
       context,
       [assetKey(gone.repoId, gone.assetId)],
@@ -824,13 +863,7 @@ async function reserveAsset(
         invalid(ALREADY_EXISTS);
       ReleasesSql.deleteAsset(context.sql, same.assetId);
       replaced.push(assetKey(same.repoId, same.assetId));
-      ReleasesActor.enqueueSettle(
-        context,
-        "asset-gone:" + String(same.assetId),
-        -same.bytes,
-        undefined,
-        now,
-      );
+      StoredSql.addStoredBytes(context.sql, -same.bytes);
     }
     // Each of the release's assets is counted, at most MAX_ASSETS.
     const assets = ReleasesSql.countAssets(context.sql, releaseId);
@@ -851,13 +884,7 @@ async function reserveAsset(
     ReleasesActor.enqueueDelete(context, replaced, now);
     ReleasesActor.enqueueExpireUpload(context, asset.assetId, now);
     // Counted while its row exists: the reserve settled as the row goes in.
-    ReleasesActor.enqueueSettle(
-      context,
-      "asset:" + String(asset.assetId),
-      asset.bytes,
-      held.reservationId,
-      now,
-    );
+    PacksActor.enqueueStored(context.sql, asset.bytes, held.reservationId);
     return { asset, key: assetKey(asset.repoId, asset.assetId) };
   });
 }
@@ -929,13 +956,7 @@ function removeUpload(
   now: number,
 ): void {
   ReleasesSql.deleteAsset(context.sql, asset.assetId);
-  ReleasesActor.enqueueSettle(
-    context,
-    "asset-gone:" + String(asset.assetId),
-    -asset.bytes,
-    undefined,
-    now,
-  );
+  StoredSql.addStoredBytes(context.sql, -asset.bytes);
   ReleasesActor.enqueueDelete(
     context,
     [assetKey(asset.repoId, asset.assetId)],
@@ -1141,6 +1162,8 @@ async function downloadAsset(
 }
 
 export {
+  notesSpan,
+  notesPulls,
   ALREADY_EXISTS,
   BAD_TARGET,
   listReleases,

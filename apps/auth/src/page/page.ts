@@ -47,7 +47,7 @@ interface PageMay {
   readonly goal: boolean;
   /** PATCH / with a bio, what it's for: the agent itself and its organization's owners too. */
   readonly bio: boolean;
-  /** POST /session: for an agent, with agents: write on its grant too. */
+  /** POST /session: for an agent, one that may start agents too. */
   readonly start: boolean;
   /** POST /session/wake. */
   readonly wake: boolean;
@@ -57,15 +57,20 @@ interface PageMay {
   readonly fund: boolean;
   /**
    * PUT /budget/children/:id at the caller: an agent hands it some of the budget it spends from (the
-   * agent that made it, or a deputy of its organization).
+   * agent that made it).
    */
   readonly give: boolean;
   /** POST /revoke. */
   readonly revoke: boolean;
   /** POST /restore: its person owner, an owner of its organization or a site administrator; only an administrator where one revoked it. */
   readonly restore: boolean;
-  /** POST /retire: its person owner, its chain, an owner or deputy of its organization, or a site administrator. */
+  /** POST /retire: its person owner, its chain, an owner of its organization, or a site administrator. */
   readonly retire: boolean;
+  /**
+   * PUT /may-start: whether the caller turns the agent's switch (githost#530): its person owner, an
+   * owner of its organization, or an agent above it, which turns it on only while its own is on.
+   */
+  readonly startSwitch: boolean;
   /**
    * PUT /grant, as the person whose choice it is: its person owner or an owner of its organization. An
    * agent that may set it within a person's choice isn't counted.

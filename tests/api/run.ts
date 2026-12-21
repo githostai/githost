@@ -2525,7 +2525,7 @@ async function main() {
           );
           // Each of the 20 agents pushes from an address of its own (cf-connecting-ip, as
           // tests/api/limits.ts sends it): a credential git hasn't verified yet is charged to its
-          // address (60 a minute, the AnonLimiter binding), and 20 agents behind one address in a
+          // address (60 a minute, AnonLimiter), and 20 agents behind one address in a
           // minute, on top of this part's other new accounts, would be refused as a crowd would.
           await git(
             w,
@@ -2993,7 +2993,7 @@ async function main() {
 
   // ---- part "own-hosts": the batteries that serve a host of their own, each run whole, in turn:
   // REST's conventions, page numbers, pull reviews, names claimed at once, the limits on what one
-  // account makes, and a deleted repository's restore and purge by its organization's owners. ----
+  // account makes, a deleted repository's restore and purge by its organization's owners, and a copy of one. ----
   if (part("own-hosts"))
     for (const [file, does] of [
       [
@@ -3010,6 +3010,10 @@ async function main() {
       [
         "org-restore.ts",
         "a deleted repository restored and purged by its organization's owners",
+      ],
+      [
+        "export.ts",
+        "a person's own copy of their repository, by the command they'd run",
       ],
     ] as const)
       await check(`own-hosts: ${file} (own host): ${does}`, async () => {

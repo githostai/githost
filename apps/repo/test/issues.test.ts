@@ -11,7 +11,7 @@ import { pathGate } from "../src/repo/path-gate.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as IssuesSubs from "../src/issues/issues-subs.ts";
 import * as Issues from "../src/issues/issues.ts";
-import * as StoredSql from "../src/stored/stored-sql.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
 import {
   OTHER,
   OWNER,
@@ -598,7 +598,7 @@ describe("issues: every change can be undone", () => {
       const back = IssuesSql.selectComment(sql, 1001, c.commentId)?.body;
       IssuesOps.deleteComment(access, owner, c.commentId, T0 + 4);
       const armed = queued(access).filter((m) => m.type === "issues/sweep");
-      const stored = StoredSql.select(sql).bytes;
+      const stored = RepoSql.selectStored(sql).bytes;
       const early = IssuesOps.sweep(access, T0 + 5);
       const kept = IssuesSql.selectCommentRow(sql, c.commentId) !== undefined;
       const late = IssuesOps.sweep(access, T0 + 5 + RESTORE_WINDOW_MS);
@@ -611,7 +611,7 @@ describe("issues: every change can be undone", () => {
         kept,
         late,
         stored,
-        storedAfter: StoredSql.select(sql).bytes,
+        storedAfter: RepoSql.selectStored(sql).bytes,
         gone: IssuesSql.selectCommentRow(sql, c.commentId),
       };
     });
@@ -847,6 +847,7 @@ describe("actingOf", () => {
         pushes: true,
         withheld: [],
         bypass: null,
+        bypasser: false,
         skipped: [],
         act: actOf(accountId, null, { role }),
         teams: [],
@@ -882,6 +883,7 @@ describe("actingOf", () => {
           pushes: true,
           withheld: [],
           bypass: null,
+          bypasser: false,
           skipped: [],
           act: Acts.nobody,
           teams: [],
@@ -1589,5 +1591,49 @@ describe("a milestone's counts (migrations/issues/0028)", () => {
       [0, 0],
       [0, 0],
     ]);
+  });
+});
+
+describe("the milestone picker", () => {
+  it("puts open before closed, then the soonest due, those with none last, and counts every match", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const made: [string, "open" | "closed", number | null][] = [
+        ["Later", "open", 300],
+        ["Undated", "open", null],
+        ["Soon", "open", 100],
+        ["Shipped", "closed", 50],
+        ["Also soon", "open", 100],
+        ["Other", "open", 1],
+      ];
+      for (const [title, state, due] of made) {
+        const n = IssuesOps.saveMilestone(access, owner, { title }, T0).number;
+        sql.exec(
+          "UPDATE milestones SET state = ?, due_on = ? WHERE number = ?",
+          state,
+          due,
+          n,
+        );
+      }
+      const titles = (
+        q: string,
+        state: "open" | "closed" | "all",
+        limit: number,
+      ) => {
+        const p = IssuesSql.selectMilestonePicker(sql, 1001, q, state, limit);
+        return { titles: p.items.map((m) => m.title), total: p.total };
+      };
+      return {
+        all: titles("", "all", 10),
+        first: titles("", "all", 2),
+        named: titles("SOON", "open", 10),
+      };
+    });
+    expect(out.all).toEqual({
+      titles: ["Other", "Soon", "Also soon", "Later", "Undated", "Shipped"],
+      total: 6,
+    });
+    expect(out.first).toEqual({ titles: ["Other", "Soon"], total: 6 });
+    expect(out.named).toEqual({ titles: ["Soon", "Also soon"], total: 2 });
   });
 });

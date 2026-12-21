@@ -17,7 +17,7 @@
 // that says why.
 
 import { b64url } from "@githost/lib/bytes";
-import { verifyProxyPath, type ImageProxyRing } from "./sign.ts";
+import { verifyProxyPath, type ImageProxyRing } from "@githost/lib/image-sign";
 import { targetRefusal } from "./target.ts";
 
 /** The image and at most two redirects. */

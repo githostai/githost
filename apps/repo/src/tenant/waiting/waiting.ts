@@ -20,8 +20,13 @@ interface WaitingFact {
   readonly person: boolean;
   /** When the last of it stops counting, in ms; null: no time does, as for a review. */
   readonly until: number | null;
-  /** The one of them that counts longest. */
+  /** The one of them that counts longest; one the agent asked in, before any it didn't say of. */
   readonly what: WaitingTarget;
+  /**
+   * The agent said it can't go on without the answer (a message sent with `asks`). Absent, its last word
+   * may as well have been a report: githost can't tell the two apart.
+   */
+  readonly asks?: true | undefined;
 }
 
 /** A word whose time ran out in the last hour, still unanswered. */
@@ -36,8 +41,37 @@ interface Waiting {
   readonly waiting: readonly WaitingFact[];
   /** The newest such word, for the agent to be told nobody answered it; null when there is none. */
   readonly lapsed: WaitingLapsed | null;
+  /**
+   * The other owners the agent last acted in, newest first, at most MAX_ELSEWHERE: what it waits on in
+   * their repositories is theirs to say, by the same read. Only its home names any.
+   */
+  readonly elsewhere: readonly number[];
 }
 
+/** How many other owners the goal check asks, so its calls stay fixed however widely an agent works. */
+const MAX_ELSEWHERE = 2;
+
+/**
+ * One of each kind: one it asked in first, then the one that counts longest, and people's alone only if
+ * every one of them is.
+ */
+function oneOfEach(facts: readonly WaitingFact[]): WaitingFact[] {
+  const byKind = new Map<WaitingOn, WaitingFact>();
+  for (const f of facts) {
+    const was = byKind.get(f.on);
+    const last =
+      was === undefined ||
+      (f.asks === was.asks
+        ? was.until !== null && f.until !== null && f.until > was.until
+        : f.asks === true)
+        ? f
+        : was;
+    byKind.set(f.on, { ...last, person: f.person && (was?.person ?? true) });
+  }
+  return [...byKind.values()];
+}
+
+export { MAX_ELSEWHERE, oneOfEach };
 export type {
   Waiting,
   WaitingFact as Fact,

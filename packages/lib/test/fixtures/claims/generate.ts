@@ -151,6 +151,7 @@ const job: Sub = {
   attempt: 1,
   perms: { contents: "read", issues: "write" },
 };
+const mod: Sub = { kind: "mod", repoId: 7, run: 3, attempt: 1 };
 const runner: Sub = {
   kind: "runner",
   runner: "0123456789abcdef",
@@ -284,6 +285,13 @@ const fixtures: Record<string, FixtureCase> = {
       ),
     ),
     expect: opened("repo", job),
+  },
+  "mod-from-repo": {
+    description:
+      "A run of a repository's mod, repo's service ring's to state: which run, and nothing it may do",
+    self: "api",
+    headers: bearer(await sign(repo, payload(repo, mod, { aud: ["api"] }))),
+    expect: opened("repo", mod),
   },
   "packs-from-repo": {
     description:
@@ -568,6 +576,27 @@ const fixtures: Record<string, FixtureCase> = {
       await sign(authService, payload(authService, job, { aud: ["api"] })),
     ),
     expect: refused("claims-issuer"),
+  },
+  "refused-issuer-mod-from-auth": {
+    description:
+      "A mod's run signed by auth's service key: only repo's states them",
+    self: "api",
+    headers: bearer(
+      await sign(authService, payload(authService, mod, { aud: ["api"] })),
+    ),
+    expect: refused("claims-issuer"),
+  },
+  "refused-mod-permissions": {
+    description:
+      "A mod's run that says what it may do: that is read from the repository, never carried",
+    self: "api",
+    headers: bearer(
+      await sign(
+        repo,
+        payload(repo, { ...mod, perms: { issues: "write" } }, { aud: ["api"] }),
+      ),
+    ),
+    expect: refused("claims-invalid"),
   },
   "refused-issuer-packs-from-api": {
     description:

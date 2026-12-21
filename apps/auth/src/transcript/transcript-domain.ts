@@ -4,13 +4,14 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as Transcript from "./transcript.ts";
+import * as TranscriptChanges from "./transcript-changes.ts";
 import * as TranscriptOps from "./transcript-ops.ts";
 
-const tooBig = (): HttpError =>
+const tooBig = (max: number): HttpError =>
   new HttpError({
     status: 413,
     type: "too-big",
-    message: "An append is at most " + String(Transcript.MAX_PIECE) + " bytes",
+    message: "At most " + String(max) + " bytes",
   });
 
 /** GET /transcripts/:session?from=. */
@@ -84,7 +85,7 @@ async function putTranscript(
  */
 async function readCapped(request: Request, max: number): Promise<ArrayBuffer> {
   const declared = request.headers.get("Content-Length");
-  if (declared !== null && Number(declared) > max) throw tooBig();
+  if (declared !== null && Number(declared) > max) throw tooBig(max);
   if (request.body === null) return new ArrayBuffer(0);
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -102,7 +103,7 @@ async function readCapped(request: Request, max: number): Promise<ArrayBuffer> {
     length += value.byteLength;
     if (length > max) {
       await reader.cancel();
-      throw tooBig();
+      throw tooBig(max);
     }
     chunks.push(value);
   }
@@ -134,7 +135,39 @@ async function postTranscript(
   );
 }
 
+/** PUT /transcripts/:session/changes: at most MAX_CHANGES_BYTES of JSON. */
+async function putChanges(
+  access: Account.ContextAccess,
+  session: string,
+  request: Request,
+): Promise<Response> {
+  const bytes = await readCapped(request, TranscriptChanges.MAX_CHANGES_BYTES);
+  let body: unknown;
+  try {
+    body = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "The body is JSON",
+    });
+  }
+  return AccountOps.json(
+    await TranscriptOps.putChanges(access, session, body, Date.now()),
+  );
+}
+
+/** GET /transcripts/:session/changes. */
+async function getChanges(
+  access: Account.ContextAccess,
+  session: string,
+): Promise<Response> {
+  return AccountOps.json(await TranscriptOps.readChanges(access, session));
+}
+
 export {
+  getChanges,
+  putChanges,
   deleteTranscript,
   getTranscript,
   getWhole,

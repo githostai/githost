@@ -65,7 +65,9 @@ const INDEX_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 3
 /// One listed pack.
 pub(crate) struct Pack {
     key: Arc<str>,
-    pub(crate) idx: gix_pack::index::File,
+    /// Its index, opened once: what else asks of it (readable.rs `Judge`) shares this one, never
+    /// opening the path again, where a retire may have moved it since.
+    pub(crate) idx: Arc<gix_pack::index::File>,
     /// Its file in the cache; None: read from R2.
     file: Option<PathBuf>,
     /// The pack's length, once a read has told it.
@@ -78,7 +80,7 @@ pub(crate) struct Pack {
 
 impl Pack {
     pub(crate) fn new(key: &str, idx: gix_pack::index::File, file: Option<PathBuf>) -> Self {
-        Pack { key: key.into(), idx, file, len: OnceLock::new(), last: Mutex::new((u64::MAX, 0)), offsets: OnceLock::new() }
+        Pack { key: key.into(), idx: Arc::new(idx), file, len: OnceLock::new(), last: Mutex::new((u64::MAX, 0)), offsets: OnceLock::new() }
     }
 
     /// The key it's listed under.
@@ -1399,6 +1401,72 @@ mod tests {
         let m = gix_pack::index::File::at(&at, gix::hash::Kind::Sha1).unwrap();
         made.sort();
         assert_eq!(m.iter().map(|e| e.oid.to_string()).collect::<Vec<_>>(), made);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A merge of a pack listed since the last scan leaves out an object a kept pack holds only where a
+    /// read by id is given that copy: one the scan found unreachable, in a pack listed before it, stays
+    /// in what's merged, which alone vouches for it. Left out, as any other duplicate is, an object
+    /// readable before the merge was refused after it (#469).
+    #[test]
+    fn a_merge_keeps_what_only_the_merged_pack_may_vouch_for() {
+        let root = scratch("repack-vouch");
+        let (src, pack, tip) = repository(&root, 30, &[]);
+        let file = |p: &Path| std::fs::read(p).unwrap();
+        let tree = line(&src, &["rev-parse", &format!("{tip}^{{tree}}")], b"");
+        let commit = |m: &str| line(&src, &["commit-tree", &tree, "-p", &tip, "-m", m], b"");
+        let packed = |ids: &[&str]| git(&src, &["pack-objects", "-q", "--stdout"], format!("{}\n", ids.join("\n")).as_bytes());
+        // Let go of and pushed again: the scan found the kept pack's copy unreachable.
+        let (again, new) = (commit("again"), commit("new"));
+        // The set the scan found: all of the first push, and nothing of `again`.
+        let mut reach: Vec<String> = String::from_utf8(git(&src, &["rev-list", "--objects", "--no-object-names", &tip], b"")).unwrap().lines().map(str::to_owned).collect();
+        reach.sort();
+        let reach: Vec<u8> = reach.iter().flat_map(|id| gix::ObjectId::from_hex(id.as_bytes()).unwrap().as_bytes().to_vec()).collect();
+        // What its scan computed of it: a set is read only with its hash.
+        let sha256 = crate::checked::hex(&<sha2::Sha256 as sha2::Digest>::digest(&reach));
+        let gone = root.join("gone.pack");
+        std::fs::write(&gone, packed(&[&again])).unwrap();
+        git(&src, &["index-pack", gone.to_str().unwrap()], b"");
+        let stored = HashMap::from([
+            ("r/old.pack".to_owned(), file(&pack)),
+            ("r/old.idx".to_owned(), file(&pack.with_extension("idx"))),
+            ("r/gone.pack".to_owned(), file(&gone)),
+            ("r/gone.idx".to_owned(), file(&gone.with_extension("idx"))),
+            ("r/a.pack".to_owned(), packed(&[&again, &tree])),
+            ("r/b.pack".to_owned(), packed(&[&new, &tree])),
+            ("r/set.reach".to_owned(), reach),
+        ]);
+        let (url, log, stored) = gateway(stored);
+        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let merge = |key: &str, readable: &str| {
+            let body = format!(r#"{{"packs": ["r/old.pack", "r/gone.pack", "r/a.pack", "r/b.pack"], "merge": ["r/a.pack", "r/b.pack"], "key": "{key}"{readable}}}"#);
+            let said = crate::repack(&cfg, "r", body.as_bytes()).unwrap();
+            let at = root.join("out.idx");
+            std::fs::write(&at, &lock(&stored)[&key.replace(".pack", ".idx")]).unwrap();
+            let held: Vec<String> = gix_pack::index::File::at(&at, gix::hash::Kind::Sha1).unwrap().iter().map(|e| e.oid.to_string()).collect();
+            (said, held)
+        };
+        let both = {
+            let mut both = vec![again.clone(), new.clone()];
+            both.sort();
+            both
+        };
+        // The tree is in the set, so its kept copy will do; the commit let go of isn't.
+        let (said, held) = merge("r/m.pack", &format!(r#", "readable": {{"reach": "r/set.reach", "reachSha256": "{sha256}", "fresh": []}}"#));
+        assert_eq!((said["duplicates"].as_u64(), held), (Some(1), both));
+        // A set that isn't what its scan stored vouches for nothing: the tree's copy stays too.
+        let other = format!(r#", "readable": {{"reach": "r/changed.reach", "reachSha256": "{}", "fresh": []}}"#, "0".repeat(64));
+        lock(&stored).insert("r/changed.reach".to_owned(), vec![0; 20]);
+        assert_eq!(merge("r/c.pack", &other).0["duplicates"].as_u64(), Some(2));
+        // Beside a kept pack that vouches for its copy, or with nothing said of what a read is given
+        // (a merge of what only the set vouches for), it's a duplicate as any other; and the set, which
+        // no object needs then, isn't asked for again.
+        let asked = lock(&log).iter().filter(|l| l.contains(".reach")).count();
+        for (key, readable) in [("r/n.pack", r#", "readable": {"reach": "r/other.reach", "fresh": ["r/gone.pack", "r/old.pack"]}"#), ("r/o.pack", "")] {
+            let (said, held) = merge(key, readable);
+            assert_eq!((said.get("duplicates"), held), (None, vec![new.clone()]), "{readable}");
+        }
+        assert_eq!(lock(&log).iter().filter(|l| l.contains(".reach")).count(), asked);
         std::fs::remove_dir_all(&root).ok();
     }
 

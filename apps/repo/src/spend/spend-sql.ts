@@ -4,9 +4,11 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Spend from "./spend.ts";
 import migration0002 from "../../migrations/costs/0002-tables.sql";
+import migration0003 from "../../migrations/costs/0003-indexes.sql";
 
 const costsMigrations: readonly Migration[] = [
   { aspect: "costs", version: 2, name: "tables", sql: migration0002 },
+  { aspect: "costs", version: 3, name: "indexes", sql: migration0003 },
 ];
 
 /** A kept row: an agent's spend on one thing here from one budget. */

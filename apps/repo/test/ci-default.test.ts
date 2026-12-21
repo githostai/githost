@@ -72,6 +72,7 @@ const ownerAnswer: CanAnswer = {
   pushes: true,
   withheld: [],
   bypass: null,
+  bypasser: false,
   skipped: [],
   act: actOf(OWNER, null, { role: "admin" }),
   teams: [],
@@ -885,7 +886,7 @@ describe("the default branch's events", () => {
       const context = instance.view(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       await CiSecretsOps.putSecret(
-        context,
+        { context, claims: undefined, iss: undefined },
         "token",
         await CiSecretsOps.sealedFor(context, "s3cr3t"),
         1,
@@ -1066,11 +1067,11 @@ describe("the default branch's events", () => {
       TRIAGE,
     );
     const w = await withFiles([file]);
-    await withAccess(w, async ({ context }) =>
+    await withAccess(w, async (access) =>
       CiSecretsOps.putSecret(
-        context,
+        access,
         "token",
-        await CiSecretsOps.sealedFor(context, "s3cr3t"),
+        await CiSecretsOps.sealedFor(access.context, "s3cr3t"),
         1,
       ),
     );

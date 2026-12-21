@@ -15,6 +15,7 @@ import * as PullsClient from "@githost/repo/pulls-client";
 import { HttpError } from "@githost/lib/http-error";
 import * as WikiClient from "@githost/repo/wiki-client";
 import type * as Wiki from "@githost/repo/wiki";
+import { nameOfFile } from "@githost/repo/wiki-links";
 import { MAX_WIKI_PAGES, searchWikis } from "@githost/repo/reads";
 import { wikiQuery } from "@githost/rest/search-query";
 import { repoAndLogins } from "@githost/directory/read";
@@ -103,6 +104,23 @@ function repoPage(ctx: ToolContext, r: RepoArg): string {
     "/" +
     encodeURIComponent(r.name)
   );
+}
+
+/** The page a wiki's own repository (`owner/name.wiki`) shows a file as; undefined for any other file. */
+function wikiPageOf(
+  ctx: ToolContext,
+  r: RepoArg,
+  path: string,
+): string | undefined {
+  const name = /\.wiki$/i.test(r.name) ? nameOfFile(path) : undefined;
+  return name === undefined
+    ? undefined
+    : repoPage(ctx, {
+        owner: r.owner,
+        name: r.name.slice(0, -".wiki".length),
+      }) +
+        "/wiki/" +
+        encodeURIComponent(name);
 }
 
 /** A code read's refusal or failure as the tool's error. */
@@ -354,7 +372,10 @@ const readFile: Tool = {
       CODE_PURPOSE,
     );
     if ("refused" in got || !got.ok) return codeError(got, "read_file");
-    const page = repoPage(ctx, r) + "/blob" + qs({ ref, path });
+    const file = repoPage(ctx, r) + "/blob" + qs({ ref, path });
+    // A wiki's page as it is now reads best as the page; one at a ref, or some lines, as the file read.
+    const page =
+      (ref === undefined ? wikiPageOf(ctx, r, path) : undefined) ?? file;
     const read =
       got.body === null ? new Uint8Array(0) : await bytesOf(got.body, MAX_FILE);
     const size = got.size ?? read?.byteLength ?? null;
@@ -434,7 +455,7 @@ const readFile: Tool = {
       ...(from > 0 ? { offset: from } : {}),
       truncated,
       ...(truncated ? { next_offset: end } : {}),
-      page: ranged ? page + "#L" + String(first) + "-L" + String(last) : page,
+      page: ranged ? file + "#L" + String(first) + "-L" + String(last) : page,
     });
   },
 };

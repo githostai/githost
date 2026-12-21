@@ -237,6 +237,11 @@ a.set-name:hover {
   flex-basis: 100%;
   margin: 0;
 }
+/* What the form refused has the line above its controls, beside what it's about. */
+.set-add > .flash {
+  flex-basis: 100%;
+  margin: 0;
+}
 /* The form is the sheet: no rows above it to be set off from. */
 .set-sheet.set-add {
   border-top-color: var(--border-surface);

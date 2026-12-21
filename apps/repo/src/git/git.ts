@@ -14,6 +14,7 @@ import type {
   ReceiveHead as EngineReceiveHead,
   TailRequest,
   TipInfo,
+  OutsideFound,
   TokensFound,
   UploadPackHead,
 } from "@githost/engine/contract";
@@ -159,6 +160,8 @@ type ReceiveStarted =
         readonly refused: readonly RefReport[];
         /** The refs whose pull request requirement can() let this push bypass (logged so). */
         readonly bypass: readonly string[];
+        /** The refs whose rule this pusher may go past (can's `bypasser`): their required checks don't hold it. */
+        readonly bypassers: readonly string[];
         /** A path-limited writer's scopes, which commit checks the engine's answer against. */
         readonly scopes: readonly PathScope[];
         /** The writer is an admin: past a rule that doesn't enforce admins, it may force-push. */
@@ -171,6 +174,20 @@ type ReceiveStarted =
         readonly hooks: PushHooks.Start;
       };
     };
+
+/**
+ * Commit's answer: the push's report, or `again`: a pack the engine checked it against was rewritten
+ * meanwhile, so nothing is applied, the receive stays open, and the engine is to check the same pack
+ * once more, with this in place of start's grant and sizing.
+ */
+type ReceiveCommitted =
+  | { readonly report: Report }
+  | { readonly again: ReceiveAgain };
+
+type ReceiveAgain = Pick<
+  EngineReceiveHead,
+  "grant" | "scope" | "objects" | "bytes"
+>;
 
 /**
  * What commit reads of the engine's answer (engine.ts ReceiveAnswer, narrowed by RepoService): a push
@@ -217,6 +234,9 @@ type ReceiveOutcome =
       readonly tokens: readonly TokensFound[];
       /** There were more tokens than `tokens` names. */
       readonly tokensMore: boolean;
+      /** Other services' keys that refused the push (outside.rs Found, never a key), and whether there were more. */
+      readonly outsideKeys: readonly OutsideFound[];
+      readonly outsideMore: boolean;
     };
 
 /** One pushed branch's changed paths as the commit step reads them; `changed` null: unknown. */
@@ -234,6 +254,8 @@ interface ReceiveCommit {
   readonly refused: readonly RefReport[];
   /** The refs whose pull request requirement can() let this push bypass. */
   readonly bypass: readonly string[];
+  /** Start's `bypassers`. */
+  readonly bypassers: readonly string[];
   readonly scopes: readonly PathScope[];
   /** The writer is an admin (start's `admin`). */
   readonly admin: boolean;
@@ -256,9 +278,16 @@ interface ReceiveCommit {
   readonly repoPath: string | null;
   /**
    * The pack was written to R2 at the receive's key before the engine saw it: it's
-   * there whatever the engine answered, so it's garbage unless this commit lists it.
+   * there whatever the engine answered, so it's garbage unless this commit lists it. So may one
+   * checked again be, by the check before.
    */
   readonly staged: boolean;
+  /**
+   * Which of the push's checks this is, from 1 (RECEIVE_CHECKS at most). Absent: the caller can't
+   * have it checked again, so this one decides. An import, a ref moved by the API, or a RepoService
+   * from before the field, which a deploy leaves calling for a few minutes.
+   */
+  readonly check?: number | undefined;
 }
 
 /**
@@ -306,7 +335,9 @@ export type {
   EngineCall,
   FetchPlan,
   FetchWait,
+  ReceiveAgain,
   ReceiveCommit,
+  ReceiveCommitted,
   ReceiveOutcome,
   PushChanged,
   ProposeOptions,

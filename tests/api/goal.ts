@@ -36,7 +36,7 @@ export async function run(t: Helpers): Promise<void> {
       body: {
         name: `${name}-${R}`,
         grant: {
-          permissions: { metadata: "read", agents: "write" },
+          permissions: { metadata: "read" },
           repositories: "all",
         },
       },

@@ -1,5 +1,5 @@
-// A request on its way out of a container, and the stand-ins in it (the wiki's
-// How-an-agent-uses-a-key-it-never-sees, "What happens on a request"): which keys it wants to use, and
+// A request on its way out of a container, and the stand-ins in it
+// (docs/contributing/secrets.md, "How an agent uses a key it never holds"): which keys it wants to use, and
 // what goes on in their place. Only questions of text: no call is made here, and nothing is known of
 // containers. Where a key may go is KeyPlace's, in lib.
 //

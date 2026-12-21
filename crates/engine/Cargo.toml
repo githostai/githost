@@ -23,6 +23,8 @@ regex = "1"
 url = "2"
 regex-syntax = "0.8"
 memchr = "2"
+# Many literals in one pass (outside.rs); in the tree already, for regex.
+aho-corasick = "1"
 libc = "0.2"
 memmap2 = "0.9"
 crc32fast = "1.5"

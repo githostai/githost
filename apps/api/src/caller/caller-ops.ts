@@ -15,7 +15,7 @@ import {
   createCache,
   forget,
   credentialHash,
-  getCached,
+  getCachedEntry,
   putCached,
   sealCacheKey,
   type Cache,
@@ -37,11 +37,10 @@ import {
   MAX_CREDENTIAL_LENGTH,
   ANON_PERIOD_S,
   VERIFY_PERIOD_S,
-  CREDENTIAL_PERIOD_S,
   chargeVerify,
-  chargeCredential,
 } from "@githost/lib/shed";
 import { VERIFY_AUD, type CallerOutcome } from "./caller.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** Seals per isolate; past it the least recently used goes. */
 const SEAL_CACHE_MAX = 10_000;
@@ -156,10 +155,22 @@ async function verify(
         String(sealKid(verified.seal)) +
         ")",
     });
-  putCached(sealCache, sealKey, { token: verified.seal, exp }, req.now);
+  const { grantScopes } = verified;
+  putCached(
+    sealCache,
+    sealKey,
+    { token: verified.seal, exp, grantScopes },
+    req.now,
+  );
   return {
     kind: "caller",
-    caller: { sealKey, seal: verified.seal, principal, rate: verified.rate },
+    caller: {
+      sealKey,
+      seal: verified.seal,
+      principal,
+      rate: verified.rate,
+      grantScopes,
+    },
   };
 }
 
@@ -228,8 +239,8 @@ const isGrantStale = (error: unknown): boolean =>
   error.type === "grant-stale";
 
 /**
- * Who presents `credential`: from the seal cache, charged to the credential's bucket; or, charged
- * to the address first, from auth. Each await is a limiter, auth or crypto: none touches state but
+ * Who presents `credential`: from the seal cache, charged by auth to its account; or, charged to
+ * the address first, from auth. Each await is a limiter, auth or crypto: none touches state but
  * the per-isolate caches, which hold only what any request could put there.
  */
 async function authenticate(
@@ -238,10 +249,9 @@ async function authenticate(
   req: CallerRequest,
 ): Promise<CallerOutcome> {
   const sealKey = await sealCacheKey(credential);
-  const cached = getCached(sealCache, sealKey, req.now);
-  if (cached !== undefined) {
-    if (!(await chargeCredential(env.CredentialLimiter, sealKey)))
-      return { kind: "limited", retryAfter: CREDENTIAL_PERIOD_S };
+  const entry = getCachedEntry(sealCache, sealKey, req.now);
+  if (entry !== undefined) {
+    const { token: cached, grantScopes } = entry;
     const principal = await principalOf(env, cached, req.now);
     if (principal !== undefined) {
       // auth refuses a credential that no longer stands (revoked, expired): it stops on its next request, however
@@ -262,13 +272,13 @@ async function authenticate(
         return { kind: "over", rate, principal };
       return {
         kind: "caller",
-        caller: { sealKey, seal: cached, principal, rate },
+        caller: { sealKey, seal: cached, principal, rate, grantScopes },
       };
     }
     // A cached seal that no longer opens (a key rotated away): verify afresh, as a miss.
     await forget(sealCache, credential);
   }
-  if (!(await chargeVerify(env.VerifyLimiter, req.ip)))
+  if (!(await chargeVerify(limitOn(env.LimitDomain, "VerifyLimiter"), req.ip)))
     return { kind: "limited", retryAfter: VERIFY_PERIOD_S, verify: true };
   return await verify(env, credential, sealKey, req);
 }

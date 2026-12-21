@@ -1,0 +1,1151 @@
+// Making, starting, stopping, changing and deleting codespaces of one's own, at their person's object:
+// what's asked first, what's kept, and what each one's queue hears of it.
+import type { SqlStorage } from "@cloudflare/workers-types";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
+import { gitIdentity } from "@githost/lib/git-identity";
+import { describe, expect, it } from "vitest";
+import {
+  codespaceStopPurpose,
+  type CodespaceStop,
+} from "@githost/lib/codespace-stop";
+import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
+import * as Codespace from "../../src/codespace/codespace.ts";
+import { ACCOUNT_ROUTES, SERVICE_ROUTES } from "../../src/routes.ts";
+import { moveOne } from "../../src/session/session-queue.ts";
+import { ACCOUNTS } from "../fixtures/fixture.ts";
+import { SESSION_FIXTURES } from "../fixtures/session.ts";
+import {
+  construct,
+  makeWorld,
+  principalSeal,
+  runnerSeal,
+  sentTo,
+  serviceSeal,
+  stubOf,
+} from "./replay.ts";
+
+const REPO = 31;
+const OID = "a".repeat(40);
+const DAY = 24 * 60 * 60_000;
+
+const PLAIN: Codespace.Make = {
+  displayName: "harbor",
+  count: 1,
+  repoId: null,
+  ref: null,
+  devcontainerPath: null,
+  setup: false,
+  size: "standard-1",
+  idleMinutes: 30,
+  retentionMinutes: 60,
+  standingBy: false,
+  key: null,
+};
+const ON_REPO: Codespace.Make = { ...PLAIN, repoId: REPO, setup: true };
+
+/** Set what a stand-in for one of repo's objects answers from here. */
+async function set(
+  stub: DurableObjectStub,
+  values: Readonly<Record<string, unknown>>,
+): Promise<void> {
+  await runInDurableObject(stub, async (_i, state) => {
+    for (const [key, value] of Object.entries(values))
+      if (value === undefined) await state.storage.delete(key);
+      else await state.storage.put(key, value);
+  });
+}
+const repo = () => env.RepoDomain.getByName("r" + String(REPO));
+const tenant = (id: number) => env.TenantDomain.getByName("t" + String(id));
+const queueOf = (id: string) => env.RunnerQueueDomain.getByName("r" + id);
+
+/** Each test's own, in its time and not a hook's: a busy machine takes longer than a hook is given. */
+async function world(): Promise<void> {
+  await makeWorld(SESSION_FIXTURES.start);
+  for (const other of ["stranger", "admin", "org"] as const) {
+    const made = await construct(other);
+    if (made.status !== 201 && made.status !== 409)
+      throw new Error(await made.text());
+  }
+  await set(repo(), {
+    repoView: {
+      repo: {
+        visibility: "private",
+        tenantId: ACCOUNTS.org,
+        defaultBranch: "main",
+      },
+    },
+    repoDown: false,
+    branches: { main: OID },
+  });
+}
+
+interface Answer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+async function send(
+  method: string,
+  path: string,
+  body: unknown,
+  bearer?: string,
+): Promise<Answer> {
+  const response = await stubOf("person").fetch("https://auth" + path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization:
+        "Bearer " + (bearer ?? (await principalSeal("person", "session"))),
+    },
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: text === "" ? null : JSON.parse(text),
+  };
+}
+
+async function make(body: Codespace.Make): Promise<readonly Codespace.Val[]> {
+  const made = await send("POST", "/codespaces", body);
+  if (made.status !== 201) throw new Error(JSON.stringify(made));
+  return made.body as readonly Codespace.Val[];
+}
+
+async function makeOne(body: Codespace.Make = PLAIN): Promise<Codespace.Val> {
+  const [one] = await make(body);
+  if (one === undefined) throw new Error("none made");
+  return one;
+}
+
+const sql = <R>(run: (sql: SqlStorage) => R): Promise<R> =>
+  runInDurableObject(stubOf("person"), (_i, state) => run(state.storage.sql));
+
+const read = (id: string): Promise<Codespace.Val | undefined> =>
+  sql((s) => CodespaceSql.selectById(s, id));
+
+/** The person's queue, run until nothing's due or `max` alarms. */
+async function settle(max = 12): Promise<void> {
+  for (let i = 0; i < max; i++) {
+    const due = await sql(
+      (s) =>
+        s
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM actor_queue WHERE scheduled <= ?",
+            Date.now(),
+          )
+          .one().n,
+    );
+    if (due === 0) return;
+    await runDurableObjectAlarm(stubOf("person"));
+  }
+}
+
+/** What one's queue heard, in order. */
+const heard = async (id: string): Promise<readonly string[]> =>
+  (await sentTo(env.RunnerQueueDomain, "r" + id)).map(
+    (s) => s.method + " " + s.path,
+  );
+
+const lastPut = async (id: string): Promise<unknown> =>
+  (await sentTo(env.RunnerQueueDomain, "r" + id)).findLast(
+    (s) => s.method === "PUT",
+  )?.body;
+
+const type = (answer: Answer): unknown =>
+  Reflect.get(Object(answer.body), "type");
+
+/** What the audit log has of one, oldest first. */
+const logged = (id: string) =>
+  sql((s) =>
+    s
+      .exec<{ entry: string }>("SELECT entry FROM audit_log ORDER BY seq")
+      .toArray()
+      .filter((row) => row.entry.includes(id))
+      .map((row): unknown => JSON.parse(row.entry)),
+  );
+
+/** One's machine said this of itself, as repo's queue brings it. */
+const machineSays = (
+  id: string,
+  said: Partial<Codespace.Told>,
+): Promise<void> =>
+  moveOne(env, {
+    kind: "runner/codespace",
+    ownerId: ACCOUNTS.person,
+    runner: id,
+    state: "Available",
+    why: null,
+    limited: false,
+    signedIn: null,
+    setup: null,
+    sandbox: null,
+    standing: { on: false, choice: 0 },
+    at: Date.now(),
+    ...said,
+  });
+
+/** As if their person's last press to start any was a day ago. */
+const longAgo = (): Promise<unknown> =>
+  sql((s) => s.exec("UPDATE Codespace SET wantedAt = wantedAt - ?", DAY));
+
+describe("making codespaces", () => {
+  it("keeps each, asks its queue for its machine, and logs it", async () => {
+    await world();
+    const made = await make({
+      ...ON_REPO,
+      count: 2,
+      standingBy: true,
+      size: "standard-2",
+    });
+    expect(made.map((c) => c.displayName)).toEqual(["harbor-1", "harbor-2"]);
+    await settle();
+    for (const c of made) {
+      expect(c).toMatchObject({
+        state: "Queued",
+        standingBy: true,
+        on: {
+          repoId: REPO,
+          ownerId: ACCOUNTS.org,
+          ref: "main",
+          setupCommit: OID,
+        },
+      });
+      expect(await heard(c.id)).toEqual(["PUT /codespace"]);
+      expect(await lastPut(c.id)).toEqual({
+        runnerId: c.id,
+        ownerId: ACCOUNTS.person,
+        name: c.name,
+        displayName: c.displayName,
+        capacity: 3,
+        size: "standard-2",
+        idleMinutes: 30,
+        start: true,
+        standing: { on: true, choice: 0 },
+      });
+      expect(await logged(c.id)).toMatchObject([
+        { what: "computer", before: null, after: { kind: "codespace" } },
+      ]);
+    }
+  });
+
+  it("makes no more when the same press is sent again, at once or later", async () => {
+    await world();
+    const body = { ...ON_REPO, count: 2, key: "press-1" };
+    const [one, two] = await Promise.all([make(body), make(body)]);
+    const later = await make(body);
+    const names = (list: readonly Codespace.Val[]) => list.map((c) => c.name);
+    expect(names(two)).toEqual(names(one));
+    expect(names(later)).toEqual(names(one));
+    expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(2);
+  });
+
+  it("makes none on an instance that hasn't opened them to people", async () => {
+    await world();
+    const set = (v: string) =>
+      runInDurableObject(stubOf("person"), (instance) => {
+        Reflect.set(
+          Reflect.get(instance, "env") as object,
+          "PEOPLES_CODESPACES",
+          v,
+        );
+      });
+    await set("");
+    try {
+      const refused = await send("POST", "/codespaces", ON_REPO);
+      expect(refused).toMatchObject({
+        status: 403,
+        body: { type: "codespaces-closed" },
+      });
+      expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(0);
+    } finally {
+      await set("open");
+    }
+  });
+
+  it("opens on a repository its person may use codespaces on, and on a branch that's there", async () => {
+    await world();
+    const refusal = async (body: Codespace.Make): Promise<unknown> =>
+      type(await send("POST", "/codespaces", body));
+    expect(await refusal({ ...ON_REPO, ref: "mian" })).toBe("no-branch");
+    await set(tenant(ACCOUNTS.org), { mayUse: false });
+    expect(await refusal(ON_REPO)).toBe("codespaces-off");
+    await set(tenant(ACCOUNTS.org), { mayUse: true, useDown: true });
+    expect(await refusal(ON_REPO)).toBe("unavailable");
+    await set(tenant(ACCOUNTS.org), { useDown: false });
+    await set(repo(), { repoDown: true });
+    expect(await refusal(ON_REPO)).toBe("unavailable");
+    await set(repo(), { repoDown: false, repoView: undefined });
+    expect(await refusal(ON_REPO)).toBe("no-repository");
+    expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(0);
+    // An empty repository has a default branch and no commit yet.
+    await set(repo(), {
+      repoView: { repo: { tenantId: ACCOUNTS.org, defaultBranch: "main" } },
+      branches: {},
+    });
+    expect((await makeOne(ON_REPO)).on).toMatchObject({
+      ref: "main",
+      setupCommit: null,
+    });
+  });
+
+  it("says whether its person may before they press, and never takes no answer for one", async () => {
+    await world();
+    const use = (bearer?: string): Promise<Answer> =>
+      send("GET", "/codespaces/use?repo=" + String(REPO), undefined, bearer);
+    expect((await use()).body).toEqual({ may: true });
+    await set(tenant(ACCOUNTS.org), { mayUse: false });
+    expect((await use()).body).toMatchObject({ may: false, why: "off" });
+    await set(tenant(ACCOUNTS.org), { mayUse: true, useDown: true });
+    expect((await use()).status).toBe(503);
+    await set(tenant(ACCOUNTS.org), { useDown: false });
+    await set(repo(), { repoView: undefined });
+    expect((await use()).body).toEqual({ may: false, why: "no-access" });
+    for (const seal of [
+      await principalSeal("stranger", "full"),
+      await principalSeal("agent", "session"),
+      await principalSeal("person", "fine-grained"),
+    ])
+      expect([401, 403, 404]).toContain((await use(seal)).status);
+    expect((await send("GET", "/codespaces/use", undefined)).status).toBe(422);
+  });
+
+  it("makes none past the month's machine time, or past how many a person keeps", async () => {
+    await world();
+    await set(tenant(ACCOUNTS.person), { used: 10_000_000 });
+    expect(await send("POST", "/codespaces", PLAIN)).toMatchObject({
+      status: 403,
+      body: { type: "machine-limit" },
+    });
+    await set(tenant(ACCOUNTS.person), { used: undefined });
+    await make({ ...PLAIN, count: 20 });
+    expect(
+      await send("POST", "/codespaces", { ...PLAIN, count: 11 }),
+    ).toMatchObject({ status: 422, body: { type: "too_many_codespaces" } });
+    await make({ ...PLAIN, count: 10 });
+    expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(30);
+  });
+
+  it("takes only what it can read", async () => {
+    await world();
+    for (const wrong of [
+      { ...PLAIN, count: 21 },
+      { ...PLAIN, count: 0 },
+      { ...PLAIN, displayName: " " },
+      { ...PLAIN, displayName: "a\nb" },
+      { ...PLAIN, displayName: "x".repeat(49) },
+      { ...PLAIN, idleMinutes: 4 },
+      { ...PLAIN, retentionMinutes: 43_201 },
+      { ...PLAIN, size: "basic" },
+      { ...PLAIN, setup: true },
+      { ...PLAIN, ref: "main" },
+    ])
+      expect(
+        (await send("POST", "/codespaces", wrong)).status,
+        JSON.stringify(wrong),
+      ).toBe(422);
+  });
+});
+
+describe("whose they are to act on", () => {
+  it("is their person's alone, by any route", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const before = await read(c.id);
+    const names = { names: [c.name] };
+    const seals: Readonly<Record<string, string>> = {
+      "someone else": await principalSeal("stranger", "full"),
+      "a site administrator": await principalSeal("admin", "session"),
+      "their own agent": await principalSeal("agent", "session"),
+      "a connector acting for them": await principalSeal(
+        "person",
+        "session",
+        true,
+      ),
+      "a limited token of theirs": await principalSeal(
+        "person",
+        "fine-grained",
+      ),
+      "auth's own claim for them": await serviceSeal("auth", "codespace", {
+        for: ACCOUNTS.person,
+      }),
+    };
+    for (const [who, seal] of Object.entries(seals))
+      for (const [method, path, body] of [
+        ["POST", "/codespaces", PLAIN],
+        ["PATCH", "/codespaces/" + c.name, { displayName: "mine" }],
+        ["POST", "/codespaces/start", names],
+        ["POST", "/codespaces/stop", names],
+        ["POST", "/codespaces/standing", { ...names, on: true }],
+        ["POST", "/codespaces/delete", names],
+        ["POST", "/codespaces/told", {}],
+      ] as const)
+        expect([401, 403, 404], who + ": " + method + " " + path).toContain(
+          (await send(method, path, body, seal)).status,
+        );
+    expect(await read(c.id)).toEqual(before);
+    expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(1);
+  });
+
+  it("answers for one that isn't theirs as for one that isn't there, beside those that are", async () => {
+    await world();
+    const c = await makeOne();
+    const none = "harbor-" + "0".repeat(16);
+    expect(
+      (await send("POST", "/codespaces/stop", { names: [none, c.name, "x"] }))
+        .body,
+    ).toEqual([
+      { name: none, done: false, why: "not-found" },
+      { name: c.name, done: true },
+      { name: "x", done: false, why: "not-found" },
+    ]);
+  });
+});
+
+describe("starting and stopping", () => {
+  it("asks its queue, and the page says so at once", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    await machineSays(c.id, { state: "Available" });
+    await send("POST", "/codespaces/stop", { names: [c.name] });
+    expect((await read(c.id))?.state).toBe("ShuttingDown");
+    await settle();
+    expect(await heard(c.id)).toEqual(["PUT /codespace", "POST /machine/down"]);
+    await machineSays(c.id, { state: "Shutdown" });
+    expect(await read(c.id)).toMatchObject({
+      state: "Shutdown",
+      stoppedBy: null,
+    });
+    await send("POST", "/codespaces/start", { names: [c.name] });
+    expect(await read(c.id)).toMatchObject({
+      state: "Queued",
+      expiresAt: null,
+    });
+    await settle();
+    expect((await heard(c.id)).at(-1)).toBe("PUT /codespace");
+    expect(await lastPut(c.id)).toMatchObject({ start: true });
+  });
+
+  it("is shut at once when it has no machine to stop", async () => {
+    await world();
+    const c = await makeOne();
+    await set(queueOf(c.id), { stopping: false });
+    await settle();
+    await send("POST", "/codespaces/stop", { names: [c.name] });
+    await settle();
+    expect((await read(c.id))?.state).toBe("Shutdown");
+    // One stopped before its queue was ever made has nothing to stop either.
+    const other = await makeOne();
+    await set(queueOf(other.id), { noQueue: true });
+    await send("POST", "/codespaces/stop", { names: [other.name] });
+    await settle();
+    expect((await read(other.id))?.state).toBe("Shutdown");
+    expect(await heard(other.id)).toEqual(["POST /machine/down"]);
+  });
+
+  it("starts none once the month's machine time is used up, and says why when it runs out on the way", async () => {
+    await world();
+    const c = await makeOne({ ...PLAIN, standingBy: true });
+    await set(queueOf(c.id), { overLimit: true });
+    await settle();
+    expect(await read(c.id)).toMatchObject({
+      state: "Failed",
+      stateWhy: "The month's limit is reached",
+      standingBy: true,
+    });
+    await set(tenant(ACCOUNTS.person), { used: 10_000_000 });
+    expect(
+      await send("POST", "/codespaces/start", { names: [c.name] }),
+    ).toMatchObject({ status: 403, body: { type: "machine-limit" } });
+    expect((await read(c.id))?.state).toBe("Failed");
+  });
+
+  it("is asked again until its queue answers, and holds up no other", async () => {
+    await world();
+    const [one, two] = await make({ ...PLAIN, count: 2 });
+    if (one === undefined || two === undefined) throw new Error("two made");
+    await set(queueOf(one.id), { queueDown: 1 });
+    await settle();
+    expect(await heard(two.id)).toEqual(["PUT /codespace"]);
+    expect(await sql((s) => CodespaceSql.selectAsk(s, one.id))).toMatchObject({
+      up: true,
+    });
+    await sql((s) => {
+      s.exec("UPDATE actor_queue SET scheduled = 1");
+    });
+    await settle();
+    expect(await heard(one.id)).toEqual(["PUT /codespace", "PUT /codespace"]);
+    expect(await sql((s) => CodespaceSql.selectAsk(s, one.id))).toBeUndefined();
+  });
+});
+
+describe("opening its machine", () => {
+  /** A page's call into codespace `name`'s machine, as `bearer`, with what else the request says. */
+  const enter = async (
+    name: string,
+    op: string,
+    bearer: string,
+    headers: Record<string, string> = {},
+  ): Promise<number> => {
+    const response = await stubOf("person").fetch(
+      "https://auth/codespaces/" + name + "/machine/" + op,
+      { headers: { Authorization: "Bearer " + bearer, ...headers } },
+    );
+    await response.body?.cancel();
+    return response.status;
+  };
+  const by = async (id: string): Promise<readonly unknown[]> =>
+    (await sentTo(env.RunnerQueueDomain, "r" + id))
+      .filter((s) => s.path.startsWith("/machine/"))
+      .map((s) => [s.method + " " + s.path, s.by]);
+
+  it("lets its person in, as them whatever the request says, and nobody else", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const mine = await principalSeal("person", "session");
+    expect(
+      await enter(c.name, "ls", mine, {
+        "x-githost-by": String(ACCOUNTS.stranger),
+      }),
+    ).toBe(204);
+    expect(await by(c.id)).toEqual([
+      ["GET /machine/ls", String(ACCOUNTS.person)],
+    ]);
+    const seals: Readonly<Record<string, string>> = {
+      "someone else": await principalSeal("stranger", "full"),
+      "a site administrator": await principalSeal("admin", "session"),
+      "their own agent": await principalSeal("agent", "session"),
+      "a connector acting for them": await principalSeal(
+        "person",
+        "session",
+        true,
+      ),
+      "a limited token of theirs": await principalSeal(
+        "person",
+        "fine-grained",
+      ),
+      "web's claim for someone else": await serviceSeal("web", "machine", {
+        on: await principalSeal("stranger", "session"),
+      }),
+      "auth's own claim for them": await serviceSeal("auth", "machine", {
+        for: ACCOUNTS.person,
+      }),
+    };
+    const none = Codespace.nameOf("harbor");
+    for (const [who, seal] of Object.entries(seals)) {
+      expect([401, 403, 404], who).toContain(
+        await enter(c.name, "ls", seal, {
+          "x-githost-by": String(ACCOUNTS.person),
+        }),
+      );
+      expect(await enter(c.name, "ls", seal), who).toBe(
+        await enter(none, "ls", seal),
+      );
+    }
+    // Nor what isn't a page's: a stop goes by POST /codespaces/stop, and a tunnel by its own token.
+    for (const op of ["down", "tunnel"])
+      expect(await enter(c.name, op, mine), op).toBe(404);
+    expect(await by(c.id)).toHaveLength(1);
+    // Once its person's access to its repository has ended, it doesn't open, until it's given back.
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = 5 WHERE id = ?", c.id);
+    });
+    expect(await enter(c.name, "ls", mine)).toBe(404);
+    expect(await by(c.id)).toHaveLength(1);
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = NULL WHERE id = ?", c.id);
+    });
+    expect(await enter(c.name, "ls", mine)).toBe(204);
+    expect(await by(c.id)).toHaveLength(2);
+    // Deleted, it's nobody's.
+    await send("POST", "/codespaces/delete", { names: [c.name] });
+    expect(await enter(c.name, "ls", mine)).toBe(404);
+    expect(await by(c.id)).toHaveLength(2);
+  });
+
+  it("takes what its person writes there, with what a page sends beside it", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const response = await stubOf("person").fetch(
+      "https://auth/codespaces/" + c.name + "/machine/draft?path=a.md",
+      {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + (await principalSeal("person", "session")),
+          "if-match": '"v1"',
+          "x-githost-find": "names",
+        },
+        body: JSON.stringify({ text: "words" }),
+      },
+    );
+    await response.body?.cancel();
+    expect(response.status).toBe(204);
+    expect(await by(c.id)).toEqual([
+      ["PUT /machine/draft?path=a.md", String(ACCOUNTS.person)],
+    ]);
+  });
+
+  it("commits as its person, whatever a page says of the author", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const login = await sql(
+      (s) => s.exec<{ login: string }>("SELECT login FROM Account").one().login,
+    );
+    const response = await stubOf("person").fetch(
+      "https://auth/codespaces/" +
+        c.name +
+        "/machine/commit?message=m&author_name=someone&author_email=someone%40example.com",
+      {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + (await principalSeal("person", "session")),
+        },
+      },
+    );
+    await response.body?.cancel();
+    expect(response.status).toBe(204);
+    const identity = gitIdentity(login, ACCOUNTS.person, env.PUBLIC_ORIGIN);
+    const query = new URLSearchParams({
+      message: "m",
+      author_name: identity.name,
+      author_email: identity.email,
+    });
+    expect(await by(c.id)).toEqual([
+      ["PUT /machine/commit?" + query.toString(), String(ACCOUNTS.person)],
+    ]);
+  });
+
+  it("is let in on web's claim for its person", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const web = await serviceSeal("web", "machine", {
+      on: await principalSeal("person", "session"),
+    });
+    expect(await enter(c.name, "ls", web)).toBe(204);
+    expect(await by(c.id)).toEqual([
+      ["GET /machine/ls", String(ACCOUNTS.person)],
+    ]);
+  });
+});
+
+describe("an organization's owner stopping one", () => {
+  const claimFor = (stop: CodespaceStop, iss: "repo" | "auth" = "repo") =>
+    serviceSeal(iss, codespaceStopPurpose(stop), { for: ACCOUNTS.stranger });
+  const ownerStop = async (bearer: string): Promise<Answer> =>
+    await send("POST", "/codespaces/owner-stop", {}, bearer);
+  /** One on the organization's repository, up. */
+  async function up(): Promise<Codespace.Val> {
+    const c = await makeOne(ON_REPO);
+    await settle();
+    await machineSays(c.id, { state: "Available" });
+    return c;
+  }
+
+  it("saves and shuts the one its claim names, and says who in its person's log", async () => {
+    await world();
+    const c = await up();
+    const seal = await claimFor({ orgId: ACCOUNTS.org, codespaceId: c.id });
+    const { status, body } = await ownerStop(seal);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ state: "ShuttingDown" });
+    expect(await read(c.id)).toMatchObject({
+      ...(body as object),
+      stoppedBy: ACCOUNTS.stranger,
+    });
+    expect((await logged(c.id)).at(-1)).toMatchObject({
+      what: "codespace",
+      by: { id: ACCOUNTS.stranger },
+      who: { kind: "account", id: ACCOUNTS.person },
+      on: { kind: "computer", id: c.id },
+      after: { op: "stop", org: ACCOUNTS.org },
+    });
+    await settle();
+    expect((await heard(c.id)).at(-1)).toBe("POST /machine/down");
+    await machineSays(c.id, { state: "Shutdown" });
+    const entries = (await logged(c.id)).length;
+    expect((await ownerStop(seal)).body).toMatchObject({ state: "Shutdown" });
+    expect((await logged(c.id)).length).toBe(entries);
+  });
+
+  it("leaves one its person is stopping as theirs, and stops one they've asked for again since", async () => {
+    await world();
+    const c = await up();
+    const seal = await claimFor({ orgId: ACCOUNTS.org, codespaceId: c.id });
+    await send("POST", "/codespaces/stop", { names: [c.name] });
+    const stopping = await read(c.id);
+    const entries = (await logged(c.id)).length;
+    expect((await ownerStop(seal)).body).toMatchObject({
+      state: "ShuttingDown",
+    });
+    expect(await read(c.id)).toEqual(stopping);
+    expect((await logged(c.id)).length).toBe(entries);
+    await send("POST", "/codespaces/start", { names: [c.name] });
+    await ownerStop(seal);
+    expect((await read(c.id))?.stoppedBy).toBe(ACCOUNTS.stranger);
+    expect(await sql((s) => CodespaceSql.selectAsk(s, c.id)?.up)).toBe(false);
+  });
+
+  it("is the one route that takes a purpose by how it starts", () => {
+    expect(
+      [...ACCOUNT_ROUTES, ...SERVICE_ROUTES]
+        .filter((r) =>
+          r.accepts.some(
+            (a) => a.kind === "service" && a.purpose.endsWith("/"),
+          ),
+        )
+        .map((r) => r.path),
+    ).toEqual(["/codespaces/owner-stop"]);
+  });
+
+  it("is one answer for another organization's, another codespace and one on no repository of theirs", async () => {
+    await world();
+    const c = await up();
+    const plain = await makeOne();
+    const before = [await read(c.id), await read(plain.id)];
+    const answers = [];
+    for (const stop of [
+      { orgId: ACCOUNTS.stranger, codespaceId: c.id },
+      { orgId: ACCOUNTS.org, codespaceId: "r-none" },
+      { orgId: ACCOUNTS.org, codespaceId: plain.id },
+    ])
+      answers.push(await ownerStop(await claimFor(stop)));
+    expect(answers.map((a) => a.status)).toEqual([404, 404, 404]);
+    expect(new Set(answers.map((a) => JSON.stringify(a.body))).size).toBe(1);
+    // Signed by anyone but repo, or for nothing by name, it's no claim to stop one.
+    for (const seal of [
+      await claimFor({ orgId: ACCOUNTS.org, codespaceId: c.id }, "auth"),
+      await serviceSeal("repo", "codespace-stop", { for: ACCOUNTS.stranger }),
+      await serviceSeal("repo", "codespace-stop/", { for: ACCOUNTS.stranger }),
+      await principalSeal("person", "session"),
+    ])
+      expect((await ownerStop(seal)).status).toBe(403);
+    expect([await read(c.id), await read(plain.id)]).toEqual(before);
+  });
+
+  it("opens no other route of the person's Account", async () => {
+    await world();
+    const c = await up();
+    const before = await read(c.id);
+    const seal = await claimFor({ orgId: ACCOUNTS.org, codespaceId: c.id });
+    for (const route of ACCOUNT_ROUTES.filter(
+      (r) => r.path !== "/codespaces/owner-stop",
+    )) {
+      const open = route.accepts.some((a) => a.kind === "anonymous");
+      const path = route.path
+        .replace(":name", c.name)
+        .replace(/:[a-zA-Z_]+/g, c.id);
+      const response = await stubOf("person").fetch("https://auth" + path, {
+        method: route.method,
+        headers: { Authorization: "Bearer " + seal },
+        ...(route.method === "GET" ? {} : { body: "{}" }),
+      });
+      await response.body?.cancel();
+      if (!open)
+        expect([401, 403], route.method + " " + route.path).toContain(
+          response.status,
+        );
+    }
+    expect(await read(c.id)).toEqual(before);
+  });
+});
+
+describe("letting agents work there", () => {
+  it("is what its person last pressed, numbered by its queue", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const press = async (on: boolean): Promise<void> => {
+      await send("POST", "/codespaces/standing", { names: [c.name], on });
+      await settle();
+    };
+    await press(true);
+    expect(await lastPut(c.id)).toMatchObject({ press: true, start: false });
+    expect(await read(c.id)).toMatchObject({ standingBy: true, choice: 1 });
+    await press(false);
+    expect(await read(c.id)).toMatchObject({ standingBy: false, choice: 2 });
+    // Its machine's older word changes nothing, and a newer one does.
+    await machineSays(c.id, { standing: { on: true, choice: 1 } });
+    expect(await read(c.id)).toMatchObject({ standingBy: false, choice: 2 });
+    await machineSays(c.id, { standing: { on: true, choice: 3 } });
+    expect(await read(c.id)).toMatchObject({ standingBy: true, choice: 3 });
+  });
+});
+
+describe("what its machine says of it", () => {
+  it("is taken for the codespace's own person, on repo's word through auth alone", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    await machineSays(c.id, { state: "Available", signedIn: true });
+    expect(await read(c.id)).toMatchObject({
+      state: "Available",
+      signedIn: true,
+      everSignedIn: true,
+    });
+    expect((await read(c.id))?.sandboxRefused).toBeNull();
+    // Why its sandbox can't start, in its own words, until a newer word says it runs.
+    const at = Date.now();
+    await machineSays(c.id, { sandbox: "no namespaces", at });
+    expect((await read(c.id))?.sandboxRefused).toBe("no namespaces");
+    await machineSays(c.id, { at: at - 1 });
+    expect((await read(c.id))?.sandboxRefused).toBe("no namespaces");
+    await machineSays(c.id, { at: at + 1 });
+    expect((await read(c.id))?.sandboxRefused).toBeNull();
+    await machineSays(c.id, { state: "Shutdown", at: 5 });
+    expect((await read(c.id))?.state).toBe("Available");
+    // One deleted since is nobody's to keep, and isn't an error.
+    await machineSays("r-none", { state: "Shutdown" });
+  });
+});
+
+describe("changing one", () => {
+  it("changes what's given and asks before it would delete it", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    await longAgo();
+    await machineSays(c.id, { state: "Shutdown", at: Date.now() });
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET stateAt = ?", Date.now() - DAY / 48);
+    });
+    const path = "/codespaces/" + c.name;
+    expect(
+      (await send("PATCH", path, { displayName: "pier", size: "standard-3" }))
+        .body,
+    ).toMatchObject({
+      displayName: "pier",
+      size: "standard-3",
+      idleMinutes: 30,
+      retentionMinutes: 60,
+    });
+    expect(await send("PATCH", path, { retentionMinutes: 10 })).toMatchObject({
+      status: 409,
+      body: { type: "deletes-now" },
+    });
+    expect((await read(c.id))?.retentionMinutes).toBe(60);
+    const sure = { retentionMinutes: 10, evenIfDue: true };
+    expect((await send("PATCH", path, sure)).status).toBe(200);
+    await settle();
+    expect(await read(c.id)).toBeUndefined();
+  });
+});
+
+describe("renaming one", () => {
+  it("tells its queue the new name at once, asking nothing of it (program#474)", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const before = (await heard(c.id)).length;
+    const path = "/codespaces/" + c.name;
+    expect((await send("PATCH", path, { displayName: "pier" })).status).toBe(
+      200,
+    );
+    await settle();
+    expect((await heard(c.id)).slice(before)).toEqual(["PUT /codespace"]);
+    expect(await lastPut(c.id)).toMatchObject({
+      displayName: "pier",
+      start: false,
+    });
+    expect(await lastPut(c.id)).not.toHaveProperty("press");
+    // Only its size changed: that's its next start's, and nothing goes now.
+    await send("PATCH", path, { size: "standard-3" });
+    await settle();
+    expect((await heard(c.id)).slice(before)).toEqual(["PUT /codespace"]);
+  });
+});
+
+describe("deleting one", () => {
+  it("takes its record at once and closes its queue after, in its person's log", async () => {
+    await world();
+    const c = await makeOne(ON_REPO);
+    // Before its queue has even heard of it.
+    expect(
+      (await send("POST", "/codespaces/delete", { names: [c.name] })).body,
+    ).toEqual([{ name: c.name, done: true }]);
+    expect(await read(c.id)).toBeUndefined();
+    await settle();
+    expect(await heard(c.id)).toEqual(["POST /revoke"]);
+    expect(await logged(c.id)).toMatchObject([
+      { after: { kind: "codespace" } },
+      {
+        what: "computer",
+        by: { id: ACCOUNTS.person },
+        before: { kind: "codespace", removedAs: "owner" },
+        after: null,
+      },
+    ]);
+    expect(
+      (await send("POST", "/codespaces/start", { names: [c.name] })).body,
+    ).toEqual([{ name: c.name, done: false, why: "not-found" }]);
+  });
+
+  it("happens by itself once it's been asleep as long as it's kept, by nobody's name", async () => {
+    await world();
+    const [old, young] = await make({ ...PLAIN, count: 2 });
+    if (old === undefined || young === undefined) throw new Error("two made");
+    await settle();
+    await longAgo();
+    const now = Date.now();
+    await machineSays(young.id, { state: "Shutdown", at: now });
+    await machineSays(old.id, { state: "Shutdown", at: now });
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET expiresAt = 1 WHERE id = ?", old.id);
+      s.exec("UPDATE actor_queue SET scheduled = 1");
+    });
+    await settle();
+    expect(await read(old.id)).toBeUndefined();
+    expect((await read(young.id))?.expiresAt).toBe(now + 60 * 60_000);
+    expect((await logged(old.id)).at(-1)).toMatchObject({
+      by: null,
+      from: { act: null, why: "codespace-kept" },
+      after: null,
+    });
+    // The next is waited for.
+    const next = await sql((s) =>
+      s
+        .exec<{ scheduled: number }>(
+          "SELECT scheduled FROM actor_queue WHERE type = 'codespace/expire'",
+        )
+        .toArray(),
+    );
+    expect(next).toEqual([{ scheduled: now + 61 * 60_000 }]);
+  });
+
+  it("is said two days before, once, where it's kept for longer", async () => {
+    await world();
+    const [long, short] = [
+      await makeOne({ ...ON_REPO, retentionMinutes: 43_200 }),
+      await makeOne({ ...PLAIN, retentionMinutes: 60 }),
+    ];
+    await settle();
+    await longAgo();
+    const asleep = Date.now();
+    for (const c of [long, short]) {
+      await machineSays(c.id, { state: "Available", at: asleep });
+      await machineSays(c.id, { state: "Shutdown", at: asleep });
+    }
+    const notices = () =>
+      sql((s) =>
+        s
+          .exec<{ title: string; url: string }>("SELECT title, url FROM Notice")
+          .toArray(),
+      );
+    const warnAt = () =>
+      sql(
+        (s) =>
+          s
+            .exec<{ warnAt: number | null }>(
+              "SELECT warnAt FROM Codespace WHERE id = ?",
+              long.id,
+            )
+            .one().warnAt,
+      );
+    expect(await warnAt()).toBe(asleep + 27.5 * DAY);
+    await sql((s) => CodespaceSql.remove(s, short.id));
+    expect(await notices()).toEqual([]);
+    // Two days are left: its time has come to be told.
+    await sql((s) => {
+      s.exec(
+        "UPDATE Codespace SET stateAt = ?1 - 27.5 * 86400000, upAt = ?1 - 27.5 * 86400000, expiresAt = ?1 + 2 * 86400000",
+        Date.now(),
+      );
+      s.exec(
+        "UPDATE actor_queue SET scheduled = 1 WHERE type = 'codespace/expire'",
+      );
+    });
+    await settle();
+    expect(await notices()).toEqual([
+      {
+        title:
+          "Your codespace harbor will be deleted in about 2 days, with everything on its disk. It may have work that was never pushed. Open it to keep it, if your account has cloud machine time left this month.",
+        url: "/codespaces/" + long.name,
+      },
+    ]);
+    expect(await warnAt()).toBeNull();
+    // Woken, it's kept, and told of again only after another long sleep.
+    await machineSays(long.id, { state: "Available", at: Date.now() });
+    expect(await read(long.id)).toMatchObject({ expiresAt: null });
+  });
+
+  it("keeps one some days when its person's last press was to start it, however short it's kept", async () => {
+    await world();
+    const c = await makeOne({ ...PLAIN, retentionMinutes: 0 });
+    await settle();
+    await machineSays(c.id, { state: "Available" });
+    const press = (act: "start" | "stop") =>
+      send("POST", "/codespaces/" + act, { names: [c.name] });
+    await press("stop");
+    await press("start");
+    await settle();
+    // Its queue has both presses. It says it's still up, and only now goes down as the stop asked.
+    await machineSays(c.id, { state: "Available", at: Date.now() });
+    const down = Date.now();
+    await machineSays(c.id, { state: "Shutdown", at: down });
+    expect(await read(c.id)).toMatchObject({
+      state: "Shutdown",
+      expiresAt: down + Codespace.KEPT_LEAST_MS,
+    });
+    // Stopped now, before that start has brought it up, it's asked to stop, and kept as they set.
+    await press("stop");
+    expect((await read(c.id))?.state).toBe("ShuttingDown");
+    await settle();
+    expect((await heard(c.id)).at(-1)).toBe("POST /machine/down");
+    const shut = Date.now();
+    await machineSays(c.id, { state: "Shutdown", at: shut });
+    expect((await read(c.id))?.expiresAt).toBe(shut);
+    await settle();
+    // Not at once: something may have woken it that hasn't been heard of yet.
+    expect(await read(c.id)).toBeDefined();
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET expiresAt = 1");
+      s.exec("UPDATE actor_queue SET scheduled = 1");
+    });
+    await settle();
+    expect(await read(c.id)).toBeUndefined();
+  });
+
+  it("goes as it falls asleep of itself, where that's what its person set, and not at the month's limit", async () => {
+    await world();
+    const c = await makeOne({ ...PLAIN, retentionMinutes: 0 });
+    await settle();
+    await longAgo();
+    const at = Date.now();
+    await machineSays(c.id, { state: "Shutdown", at });
+    expect((await read(c.id))?.expiresAt).toBe(at);
+    await machineSays(c.id, { state: "Available", at: at + 1 });
+    await machineSays(c.id, { state: "Shutdown", at: at + 2, limited: true });
+    expect((await read(c.id))?.expiresAt).toBe(
+      at + 2 + Codespace.KEPT_LEAST_MS,
+    );
+  });
+});
+
+describe("why an agent's start waits in it", () => {
+  it("is told on auth's own claim for an agent, and to nobody else", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const ask = async (id: string, bearer: string) =>
+      send("GET", "/codespaces/held/" + id, undefined, bearer);
+    const held = await serviceSeal("auth", "codespace-held", {
+      for: ACCOUNTS.agent,
+    });
+    // Not let in yet: githost-runner is what frees it.
+    expect(await ask(c.id, held)).toEqual({
+      status: 200,
+      body: {
+        name: c.name,
+        displayName: "harbor",
+        held: "not-standing-by",
+        why: null,
+      },
+    });
+    await machineSays(c.id, {
+      standing: { on: true, choice: 1 },
+      signedIn: false,
+    });
+    expect((await ask(c.id, held)).body).toMatchObject({ held: "sign-in" });
+    await machineSays(c.id, { sandbox: "no namespaces", at: Date.now() });
+    expect((await ask(c.id, held)).body).toMatchObject({
+      held: "sandbox",
+      why: "no namespaces",
+    });
+    // A runner that isn't one of theirs is a 404, as a missing one is.
+    expect((await ask("r-nobody", held)).status).toBe(404);
+    // Only that claim: not the person's own seal, and not auth's for another purpose.
+    expect(
+      (await ask(c.id, await principalSeal("person", "session"))).status,
+    ).not.toBe(200);
+    expect(
+      (
+        await ask(
+          c.id,
+          await serviceSeal("auth", "codespace", { for: ACCOUNTS.agent }),
+        )
+      ).status,
+    ).not.toBe(200);
+  });
+});
+
+describe("what a codespace's machine makes ready", () => {
+  const asked = async (runner: string, owner: "person" | "stranger") =>
+    await send(
+      "POST",
+      "/codespaces/opened",
+      {},
+      await runnerSeal(runner, owner),
+    );
+  const anyName: unknown = expect.any(String);
+  const noreply: unknown = expect.stringMatching(/^\d+\+[\w-]+@noreply\./);
+  const git = { name: anyName, email: noreply };
+  const setup = { devcontainer: { postCreateCommand: "pnpm install" } };
+
+  it("is its repository's branch, and the setup its person said to run at the commit they saw", async () => {
+    await world();
+    await set(repo(), { setup });
+    const c = await makeOne(ON_REPO);
+    const on = { repoId: REPO, ref: "main" };
+    expect(await asked(c.id, "person")).toEqual({
+      status: 200,
+      body: { name: "harbor", git, on, refused: null, ...setup },
+    });
+    expect(
+      await runInDurableObject(repo(), (_i, state) =>
+        state.storage.get("setupAsked"),
+      ),
+    ).toBe("?commit=" + OID);
+    // Setup left out, or no repository at all.
+    const bare = await makeOne({ ...ON_REPO, setup: false });
+    expect((await asked(bare.id, "person")).body).toMatchObject({
+      on,
+      devcontainer: null,
+    });
+    expect((await asked((await makeOne()).id, "person")).body).toEqual({
+      name: "harbor",
+      git,
+      on: null,
+      refused: null,
+      devcontainer: null,
+    });
+  });
+
+  it("is refused, saying so, once they can't read the repository; and is nobody else's to ask", async () => {
+    const cantUse: unknown = expect.stringContaining("can't use codespaces");
+    await world();
+    const c = await makeOne(ON_REPO);
+    expect((await asked("rn-other", "person")).status).toBe(404);
+    expect((await asked(c.id, "stranger")).status).toBe(404);
+    expect((await send("POST", "/codespaces/opened", {})).status).toBe(403);
+    await set(repo(), { repoView: undefined });
+    expect((await asked(c.id, "person")).body).toMatchObject({
+      refused: cantUse,
+      devcontainer: null,
+    });
+  });
+
+  it("is kept as its machine last said, by githost's clock", async () => {
+    await world();
+    const c = await makeOne();
+    expect(c.setup).toBeNull();
+    await settle();
+    const at = Date.now() + 1_000;
+    const done = { state: "done" } as const;
+    await machineSays(c.id, { setup: done, at });
+    await machineSays(c.id, { setup: { state: "cloning" }, at: at - 1 });
+    expect((await read(c.id))?.setup).toEqual(done);
+    // Its machine died before its disk was saved, so it's being set up again.
+    await machineSays(c.id, { setup: { state: "cloning" }, at: at + 1 });
+    await machineSays(c.id, { at: at + 2 });
+    expect((await read(c.id))?.setup).toEqual({ state: "cloning" });
+  });
+});

@@ -1,6 +1,6 @@
 // Starting an agent from its page (program design picture start-agent.html): what it should do, where
 // it runs (githost's containers on its owner's Claude credential, a Codespaces secret, or a computer of the owner's),
-// and the most it may spend. A start is two calls in turn: the budget, the start. A refusal comes back beside what
+// and its budget. A start is two calls in turn: the budget, the start. A refusal comes back beside what
 // it's about, with everything typed kept.
 //
 // Bounds, in subrequests: claudeHere 1; startPost at most 8 (the role 2; the budget 2; where it
@@ -8,6 +8,7 @@
 
 import * as ClaudeClient from "@githost/auth/claude-client";
 import { HttpError } from "@githost/lib/http-error";
+import { amountWords, dollars } from "../amounts";
 import type { Services } from "../services/request";
 import { postedRunsOn } from "../runs-on";
 import {
@@ -18,16 +19,25 @@ import {
   type RolesHere,
 } from "../roles";
 import { parseGoal, type Goal } from "../sessions";
-import { choiceOf, ON_GITHOST, overflowWords, type ClaudeHere } from "../where";
+import {
+  choiceOf,
+  heldWords,
+  ON_GITHOST,
+  overflowWords,
+  type ClaudeHere,
+} from "../where";
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
 import { rolesIn } from "./roles";
+
+export { amountWords, dollars };
 
 /** null where auth doesn't show it to the viewer, so the form offers computers only. */
 export async function claudeHere(
   s: Services,
   accountId: number,
-  agentId: number | null = null,
+  /** `new`: one not made yet. */
+  agentId: number | "new" | null = null,
 ): Promise<ClaudeHere | null> {
   try {
     return await s.withSeal(async (on) => {
@@ -96,6 +106,8 @@ export interface StartFor {
   readonly agent: string;
   /** What it may still spend of a budget of its own, in dollars; null with none. */
   readonly left: number | null;
+  /** Its budget whole, as the form showed it, in dollars; null with none. */
+  readonly was: number | null;
 }
 
 export type StartOutcome =
@@ -105,6 +117,8 @@ export type StartOutcome =
       readonly where: string;
       /** How it went, for the session's page. */
       readonly said: string;
+      /** What it waits for on its computer, which the session's page says with the computer's name (heldWords). */
+      readonly waits: "offline" | "full" | null;
     }
   | {
       readonly started: false;
@@ -115,18 +129,8 @@ export type StartOutcome =
       readonly status: number;
     };
 
-/** Dollars as the form reads them: "20", "$12.50". NaN for anything else. */
-export function dollars(raw: string): number {
-  const t = raw.trim().replace(/^\$/, "");
-  return /^\d+(\.\d{1,2})?$/.test(t) ? Number(t) : Number.NaN;
-}
-
-/** Cents up: the most it may spend, as the form offers it. */
+/** Cents up: its budget, as the form offers it. */
 export const centsUp = (n: number): number => Math.ceil(n * 100 - 1e-6) / 100;
-
-/** The amount, as the button names it. */
-export const amountWords = (n: number): string =>
-  Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`;
 
 /** What a start came to: where it is, and when it begins. */
 export function startedWords(
@@ -139,10 +143,9 @@ export function startedWords(
       : `Started on githost, ${overflowWords(r.overflowed)}. ${agent} starts in a minute or so.`;
   if (r.overflowed !== null)
     return `Started on another of your computers, ${overflowWords(r.overflowed, true)}. ${agent} keeps its goal and role but not what it was saying, and starts in a few seconds.`;
-  if (r.waits === "offline")
-    return `Its computer is offline. ${agent} starts if it connects within 15 minutes.`;
-  if (r.waits === "full")
-    return `Its computer is full. ${agent} starts when it has room.`;
+  if (r.waits !== null)
+    return heldWords({ on: "computer", name: "its computer", waits: r.waits })
+      .line;
   return `Started. ${agent} starts when its computer takes it, in a few seconds.`;
 }
 
@@ -181,12 +184,12 @@ export async function startPost(
   const amount = dollars(values.amount);
   if (!Number.isFinite(amount) || amount <= 0)
     return refuse({
-      why: "The most it may spend is a number of dollars above zero, as 20 or 12.50.",
+      why: "A budget is a number of dollars above zero, as 20 or 12.50.",
       at: "amount",
     });
   if (to.left !== null && amount < centsUp(to.left) - 1e-6)
     return refuse({
-      why: `${to.agent} has ${amountWords(centsUp(to.left))} of its budget left, so the most it may spend can't be less here.`,
+      why: `${to.agent} has ${amountWords(centsUp(to.left))} of its budget left, so its budget can't be less here.`,
       at: "amount",
     });
   const goal: Goal | null | undefined = parseGoal(values.goal);
@@ -221,28 +224,38 @@ export async function startPost(
     const wrong = roleWrong(roles, values.role);
     if (wrong !== null) return refuse({ why: wrong, at: "role" });
   }
-  const didnt = (e: HttpError): StartOutcome =>
+  // The money goes first, so whatever refuses after it says that it went.
+  let added: number | null = null;
+  const didnt = (why: string): StartOutcome =>
     refuse({
-      why: `${to.agent} didn't start: ${e.message.replace(/\.$/, "")}.`,
+      why:
+        added === null
+          ? `${to.agent} didn't start: ${why}.`
+          : `${amountWords(added)} was added to ${to.agent}'s budget, but it didn't start: ${why}.`,
       at: "form",
     });
   try {
     // A start takes no budget, and an agent with none runs unlimited: the budget first.
     const more = to.left === null ? amount : amount - centsUp(to.left);
-    if (more > 0)
+    if (more > 0) {
+      const adding = Math.round(more * 100) / 100;
       await agentAct(s, to.agent, {
         kind: "fund",
-        dollars: Math.round(more * 100) / 100,
+        dollars: adding,
+        // From a form left open, or gone back to, since the budget changed (a start that failed keeps what
+        // it was given), the same dollars would be added twice: auth adds nothing, and this one is asked again.
+        was: to.was,
       });
+      added = adding;
+    }
     // Kept for its next starts, where the form offered a choice. Someone who may start it but not choose for
     // it has it for this one, which can name one place and no more.
     const kept =
       field("choose") !== "" && (await choosePlace(s, to.agent, choice));
     if (!kept && choice.place !== "githost" && choice.runner === null)
-      return refuse({
-        why: `Only ${to.agent}'s owner can leave open which place it runs. Choose one computer, or githost.`,
-        at: "form",
-      });
+      return didnt(
+        "only its owner can leave open which place it runs. Choose one computer, or githost",
+      );
     // Kept, the start goes by the choice. Otherwise it names the place the form showed: a computer, or
     // "githost", the agent's own container, or auth's refusal saying why (no credential, none here).
     const named = choice.place === "githost" ? ON_GITHOST : choice.runner;
@@ -266,9 +279,18 @@ export async function startPost(
       session: r.session,
       where,
       said: startedWords(to.agent, r),
+      waits: r.waits,
     };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    return didnt(e);
+    if (added === null && e.status === 409 && e.type === "changed")
+      return refuse(
+        {
+          why: `${to.agent}'s budget changed since you opened this, so nothing was added and it didn't start. Check its budget, then start it.`,
+          at: "form",
+        },
+        409,
+      );
+    return didnt(e.message.replace(/\.$/, ""));
   }
 }

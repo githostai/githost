@@ -155,6 +155,18 @@ interface RestoreLater {
   readonly leftOut: readonly string[];
   /** Agents given all of an owner's repositories, given back after their grants. A run begun before it has none. */
   readonly agentsAll?: readonly RestoreAllOf[] | undefined;
+  /**
+   * Each agent this run made, with when its access last ended as its backup line has it, set at its home
+   * last, once its grants and repositories are back, with the repositories that gave it keys. A run begun
+   * before it has none: its agents keep the restore as their end, and get their keys when given again.
+   */
+  readonly homes?: readonly RestoreHome[] | undefined;
+}
+
+/** An agent this run made, and its end as its backup line has it: ISO, null for never, absent when it can't say. */
+interface RestoreHome {
+  readonly login: string;
+  readonly endedAt?: string | null | undefined;
 }
 
 /** An agent holding all of a made owner's repositories, as the backup has it. */
@@ -258,6 +270,17 @@ function parseFailures(v: unknown): RestoreFailure[] | undefined {
 const isNames = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every(isName);
 
+/** An agent the restore made, with its end as its line has it: absent, null or an ISO time. */
+function isHome(v: unknown): v is RestoreHome {
+  if (!isRecord(v) || !isName(v["login"])) return false;
+  const endedAt = v["endedAt"];
+  return (
+    endedAt === undefined ||
+    endedAt === null ||
+    (typeof endedAt === "string" && !Number.isNaN(Date.parse(endedAt)))
+  );
+}
+
 const isAllOf = (v: unknown): v is RestoreAllOf =>
   isRecord(v) &&
   isName(v["owner"]) &&
@@ -314,7 +337,9 @@ function parseProgress(v: unknown): RestoreProgressBody | undefined {
       (later["agentsAll"] !== undefined &&
         !(
           Array.isArray(later["agentsAll"]) && later["agentsAll"].every(isAllOf)
-        ))
+        )) ||
+      (later["homes"] !== undefined &&
+        !(Array.isArray(later["homes"]) && later["homes"].every(isHome)))
     )
       return undefined;
     out.later = {
@@ -332,6 +357,17 @@ function parseProgress(v: unknown): RestoreProgressBody | undefined {
               role: h.role,
               giverRoot: h.giverRoot,
             })),
+          }
+        : {}),
+      ...(Array.isArray(later["homes"])
+        ? {
+            homes: later["homes"]
+              .filter(isHome)
+              .map((h) =>
+                h.endedAt === undefined
+                  ? { login: h.login }
+                  : { login: h.login, endedAt: h.endedAt },
+              ),
           }
         : {}),
     };
@@ -383,6 +419,7 @@ export type {
   RestoreFailure,
   RestoreLater,
   RestoreAllOf,
+  RestoreHome,
   RestoreProgressBody,
   RestoreRepoState,
   RestoreResume,

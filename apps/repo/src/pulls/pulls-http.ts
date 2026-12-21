@@ -25,6 +25,7 @@ import { MAX_MENTION_TEAMS } from "../tenant/reach/reach.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Issues from "../issues/issues.ts";
+import * as PushHooksCalls from "../pushhooks/pushhooks-calls-ops.ts";
 import { actingOf, readerOf } from "../repo/acting.ts";
 import {
   allows,
@@ -370,6 +371,7 @@ async function routePulls(
       const { patch, mentions, teams } = PullsParse.parsePullPatch(
         await readBody(request),
       );
+      PushHooksCalls.mustOnly(access, patch, ["state"]);
       const acting = await writerOrJob(access, "pulls:write");
       const teamMentions = await NotifyTeams.expand(
         access.context,

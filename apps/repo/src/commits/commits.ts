@@ -37,8 +37,19 @@ interface CommitRequest {
   readonly from?: string | undefined;
   readonly message: string;
   readonly edits: readonly CommitEdit[];
+  /**
+   * The caller shows the answer's `starts` to whoever is committing. Otherwise they're told in their
+   * Inbox, as for any other landing (pushhooks-landed.ts), and the answer has none.
+   */
+  readonly starts?: true | undefined;
   /** A caller with many calls of its own: fewer tries before a busy branch is a 409 (FEW_CALLS). */
   readonly few?: true | undefined;
+  /**
+   * The agent's run it's made in, where the caller knows it and its credential doesn't say (an agent
+   * on its person's own computer, by the MCP connection its run began over: githost#315). The commit's
+   * session is that run's page, under the agent's own login.
+   */
+  readonly session?: string | undefined;
 }
 
 /** A commit made: its id and tree, the tip it replaced, and each written file's blob. */
@@ -63,7 +74,7 @@ interface Committed {
       }
     | undefined;
   /**
-   * Where it put a register.ts in place whose hooks start named agents, a line for each start that
+   * Asked for with `starts`: where it put a register.ts in place whose hooks start named agents, a line for each start that
    * would be refused now, as a push's `remote:` lines say it (pushhooks-startable.ts): absent when none.
    */
   readonly starts?: readonly string[] | undefined;

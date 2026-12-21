@@ -30,6 +30,7 @@
 // yet answers 404 as a deleted one does. Only a 404 that lasts GIVE_UP_ATTEMPTS retries (about a day
 // at the cap) is taken as gone, loudly, so a deleted account's stream doesn't hold the delete saga, or
 // retry, forever.
+import type * as Reviews from "../tenant/reviews/reviews.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -98,6 +99,12 @@ const FANOUT_ROWS = 32;
  * the next step goes on from it.
  */
 const FANOUT_DESTS = 20;
+
+/**
+ * Log rows tellTenantNow reads at most, so the request that hides a repository reads a fixed few more
+ * rows. The fan-out runs when a write commits, so a hiding edit usually finds only its own.
+ */
+const TELL_ROWS = 8;
 
 /** The fan-out's queued message: one per repository while it waits (the queue coalesces it). */
 interface FanoutMessage {
@@ -395,6 +402,24 @@ function recordReview(context: Recording, number: number, now: number): void {
 }
 
 /**
+ * How issues here stand among their dependencies, sent outside an event of theirs: another issue
+ * closed or reopened. At most Reviews.MAX_BLOCKS, in one item, however many it moves.
+ */
+function recordBlocks(
+  context: Recording,
+  repoId: number,
+  issues: readonly Reviews.Blocks[],
+  now: number,
+): void {
+  if (issues.length === 0) return;
+  put(
+    context,
+    { to: "tenant", item: { type: "review/blocks", repoId, issues } },
+    now,
+  );
+}
+
+/**
  * In the caller's transaction: tell the payer's Tenant every label, milestone, issue and pull as they stand, from
  * the queue: for a restored repository, whose log says them but never sends them, and for a
  * transferred one, whose new owner has none of them. It tells only the
@@ -412,6 +437,22 @@ function retell(context: Recording): void {
   QueueSql.replace(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
   });
+}
+
+/**
+ * Whether a retell is still under way: a page of it queued, or something on the log its Tenant hasn't
+ * taken, which on a busy repository may be newer than the retell. False once all of it has been taken.
+ */
+function telling(context: Repo.Context): boolean {
+  const { sql } = context;
+  if (QueueSql.pending(sql, "replication/retell")) return true;
+  if (
+    ReplicationSql.selectFanoutDone(sql) <
+    EventsSql.lastSeq(sql) * SLOTS + SLOTS - 1
+  )
+    return true;
+  const tenant = destOf("tenant", context.entity.tenantId);
+  return ReplicationSql.selectBehindOf(sql, [tenant]).has(tenant);
 }
 
 /**
@@ -998,6 +1039,62 @@ async function fanoutNow(context: Repo.Context): Promise<void> {
   if ((await fanout(context)) === "more") ensureFanout(context);
 }
 
+/**
+ * The owner's Tenant's part of what the fan-out hasn't sent, sent now, in the request: an edit's or a
+ * delete's that hides the repository from some who could read it (repo-ops.ts editRepo). Every listing
+ * and search asks the Tenant who may see a repository, so until the Tenant has it, they could still
+ * find what was just hidden. One call: the items for the Tenant as it is now, up to a delivery's limits, in
+ * order. The cursor and what's held are left as they are, so the fan-out still sends everything, and the
+ * Tenant acks again what it already took (ingest-ops.ts deliver).
+ *
+ * Where it can't close the window, the fan-out does, by its own retries: a Tenant that's behind, or
+ * that fails this call, and a backlog past TELL_ROWS or a delivery's limits, where the hiding item
+ * is the one left out. The edit answers as it would anyway. A 503 would give its caller nothing to do: a retried edit
+ * finds the repository already hidden, and tells no one.
+ */
+async function tellTenantNow(context: Repo.Context): Promise<void> {
+  const { sql } = context;
+  const { tenantId, epoch } = context.entity;
+  const dest = destOf("tenant", tenantId);
+  if (ReplicationSql.selectBehind(sql, dest) !== undefined) return;
+  const repo = RepoSql.select(sql);
+  if (repo === undefined) return;
+  const done = ReplicationSql.selectFanoutDone(sql);
+  const items: ReplicationSql.HeldItem[] = [];
+  let bytes = 0;
+  // Read as the fan-out would, and rolled back (as `pending`): what it queues is the fan-out's to do.
+  const rolledBack = new Error("tellTenantNow: rolled back");
+  try {
+    context.storage.transactionSync(() => {
+      for (const row of EventsSql.logAfter(
+        sql,
+        Math.floor(done / SLOTS) - 1,
+        TELL_ROWS,
+      )) {
+        if (row.type === "repo.transferred") break;
+        for (const i of itemsOf(context, repo, row)) {
+          if (i.seq <= done || i.kind !== "tenant" || i.id !== tenantId)
+            continue;
+          const item = JSON.stringify(i.body);
+          if (
+            i.epoch !== epoch ||
+            items.length >= MAX_DELIVER_EVENTS ||
+            bytes + item.length > MAX_DELIVER_BYTES
+          )
+            throw rolledBack;
+          items.push({ seq: i.seq, epoch: i.epoch, item });
+          bytes += item.length;
+        }
+      }
+      throw rolledBack;
+    });
+  } catch (error) {
+    if (error !== rolledBack) throw error;
+  }
+  // Nothing more to do on a failure: the fan-out sends the same, and retries.
+  if (items.length > 0) await send(context, "tenant", tenantId, items, 0);
+}
+
 /** One item past the fan-out's cursor, as it would be sent: tests' view of the stream. */
 interface Pending {
   /** `tenant:<tenantId>` or `inbox:<accountId>`. */
@@ -1131,6 +1228,7 @@ export type {
 export {
   RETELL_PAGE,
   retell,
+  telling,
   startOver,
   retellQueued,
   FANOUT_ROWS,
@@ -1141,6 +1239,7 @@ export {
   fanout,
   fanoutNow,
   fanoutQueued,
+  tellTenantNow,
   forgetPending,
   holdUnsent,
   inboxOutbox,
@@ -1154,6 +1253,7 @@ export {
   recordWikiPages,
   recorded,
   retryQueued,
+  recordBlocks,
   savedWork,
   sendsOf,
 };

@@ -9,6 +9,9 @@
 // name taken by another. How each stands is asked of its owner's Tenant at every read, never kept, so
 // nothing has to arrive here for a change there to take the words down. Anything that can't be told is
 // a no.
+//
+// How each stood when it was said is kept too (whenSaid): one that names a repository that wasn't public
+// then is never shown here.
 import * as DirectoryRead from "@githost/directory/read";
 import type * as Repo from "../repo/repo.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -23,7 +26,10 @@ const MAX_TENANTS = 4;
 type SaidReader = "inside" | "outside";
 
 /** The other repositories that may be named to each kind of reader. */
-type SaidOpen = Readonly<Record<SaidReader, ReadonlySet<number>>>;
+type SaidOpen = Readonly<Record<SaidReader, ReadonlySet<number>>> & {
+  /** Those whose owner's Tenant couldn't answer: in neither set, though they may belong there. */
+  readonly untold: ReadonlySet<number>;
+};
 
 /**
  * What `text` names besides this repository (said-named.ts, 1 call at most). `first` is the repository
@@ -54,10 +60,12 @@ async function openAmong(
   ids: readonly number[],
 ): Promise<SaidOpen> {
   const asked = [...new Set(ids)].slice(0, DirectoryRead.MAX_LOOKUP);
+  const untold = new Set<number>();
   const none = { public: [], shown: [] };
   const open = (answers: readonly Directory.ShownAnswer[]): SaidOpen => ({
     inside: new Set(answers.flatMap((a) => a.public)),
     outside: new Set(answers.flatMap((a) => a.shown)),
+    untold,
   });
   if (asked.length === 0) return open([]);
   const { env } = context;
@@ -85,6 +93,7 @@ async function openAmong(
         );
       } catch (error) {
         console.error("said: which are shown, t" + String(tenantId), error);
+        for (const id of held) untold.add(id);
         return none;
       }
     }),
@@ -92,7 +101,28 @@ async function openAmong(
   return open(answers);
 }
 
+/**
+ * What's kept of a status said now, in a repository of this visibility: what it names, "hidden" for good
+ * when one of those isn't public, and who could read all of it, null where a Tenant couldn't say.
+ */
+function whenSaid(
+  names: SaidNamed.Named,
+  open: SaidOpen,
+  visibility: Repo.Visibility,
+): {
+  readonly names: SaidNamed.Named;
+  readonly visibility: Repo.Visibility | null;
+} {
+  if (names === "hidden") return { names, visibility };
+  if (names.some((id) => !open.inside.has(id) && !open.untold.has(id)))
+    return { names: "hidden", visibility };
+  return {
+    names,
+    visibility: names.some((id) => open.untold.has(id)) ? null : visibility,
+  };
+}
+
 type SaidNames = SaidNamed.Named;
 
-export type { SaidNames as Names, SaidReader as Reader };
-export { MAX_TENANTS, namesOf, openAmong };
+export type { SaidNames as Names, SaidOpen as Open, SaidReader as Reader };
+export { MAX_TENANTS, namesOf, openAmong, whenSaid };

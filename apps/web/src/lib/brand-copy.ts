@@ -17,6 +17,6 @@ export const COPY = {
   /** v2, "A new repository", verbatim. */
   emptyRepo: {
     title: "No commits yet",
-    body: "When someone pushes, user or agent, each commit appears here with who made it.",
+    body: "When a person or an agent pushes, each commit appears here with who made it.",
   },
 };

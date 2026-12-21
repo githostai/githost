@@ -1,0 +1,13 @@
+{
+  "now": 1800000000000,
+  "description": "A mod's run that says what it may do: that is read from the repository, never carried",
+  "self": "api",
+  "headers": {
+    "Authorization": "Bearer v2.eyJhdWQiOlsiYXBpIl0sImV4cCI6MTgwMDAwMDA2MDAwMCwiaXNzIjoicmVwbyIsImtpZCI6ImsxIiwicmlkIjoiZml4dHVyZS0xIiwic3ViIjp7ImF0dGVtcHQiOjEsImtpbmQiOiJtb2QiLCJwZXJtcyI6eyJpc3N1ZXMiOiJ3cml0ZSJ9LCJyZXBvSWQiOjcsInJ1biI6M30sInYiOjJ9.LA0sDc_wzc8wkmIAT5uXNtUstx39gzzHfp9XqMFGvKH_1USKV-e8eeGR0NqjYgZJpbJJi7n_i4SQZcd_uJQmCw"
+  },
+  "expect": {
+    "outcome": "refused",
+    "status": 401,
+    "type": "claims-invalid"
+  }
+}

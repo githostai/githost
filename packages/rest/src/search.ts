@@ -25,12 +25,21 @@ import {
 } from "@githost/directory/read";
 import { termsOf } from "@githost/directory/rank";
 import { issueId, nodeId } from "@githost/github-shapes/ids";
+import { ASSOCIATION } from "@githost/github-shapes/issues";
 import { repoMinimalShape } from "@githost/github-shapes/repos";
 import type { Account } from "@githost/github-shapes/users";
+import * as IssuesClient from "@githost/repo/issues-client";
 import * as ReadsClient from "@githost/repo/reads";
 import type { Deps } from "./deps.ts";
 import { answered as codeAnswered } from "./code.ts";
 import { cloneUrl } from "./names.ts";
+import {
+  LINKED_CALLS,
+  LINKED_LIMIT,
+  linkedIssues,
+  linksNamed,
+  oneRepoOf,
+} from "./search-linked.ts";
 import {
   issueQuery,
   readOrder,
@@ -60,8 +69,8 @@ export const BOUNDS = {
   searchCode: MAX_REPO_QUALIFIERS,
   searchCommits: MAX_REPO_QUALIFIERS,
   // The names, each repository's access and reviews, the people and repositories listed, and the
-  // kept page read and the next one kept.
-  searchIssues: 1 + 2 * MAX_ISSUE_REPOS + 2 + 2,
+  // kept page read and the next one kept, and what blocked-by: and blocking: name.
+  searchIssues: 1 + 2 * MAX_ISSUE_REPOS + 2 + 2 + LINKED_CALLS,
   // The search and its owners, and, with no words to rank, the kept page read and the next one kept.
   searchRepositories: 2 + 2,
   searchWikis: 1,
@@ -682,6 +691,9 @@ function windowOf(
 // another location for up to a minute; a page it can't find is refused, saying to start again,
 // which a client that follows Link as it's given never meets unless it waits out the ten minutes.
 
+/** A page asked for by its number past what one read holds: the pages after it are named only by the one before. */
+const BY_LINK = `Only the first ${String(MAX_PER_PAGE)} results of a search can be asked for by page number: follow the Link header's next page for the rest`;
+
 /** A page= that names where a page resumes: 15 digits, beyond any page counted (at most 1,000). */
 const KEPT = /^[1-9]\d{14}$/;
 /** How long a next page is kept. */
@@ -856,6 +868,8 @@ export function narrowOf(
     hasParent: q.hasParent,
     typed: q.typed,
     subIssues: q.subIssues,
+    blocked: q.blocked ? true : undefined,
+    blocking: q.blocking ? true : undefined,
     merged: q.merged,
     draft: q.draft,
     base: q.base ?? undefined,
@@ -881,7 +895,8 @@ export function narrowOf(
  * MAX_REPO_QUALIFIERS, each read to the page's end and merged; a signed-in caller naming one it
  * can't read is GitHub's 422, a stranger's 404. A qualifier it can't apply is refused. A login the
  * directory doesn't know matches nothing. Calls: the names (1, when the query names any), each
- * repository's access (1, with repo:) and reviews (1), their authors and repositories (2).
+ * repository's access (1, with repo:) and reviews (1), the issue blocked-by: or blocking: names (1
+ * each), their authors and repositories (2).
  */
 export async function searchIssues(
   deps: Deps,
@@ -958,14 +973,22 @@ export async function searchIssues(
     items: [],
     [NEXT]: null,
   };
+  // The issues blocked-by: and blocking: name are in repositories too, only not ones to search.
+  const links = linksNamed(q);
   const found =
-    logins.length > 0 || named.length > 0
-      ? await reposAndLogins(deps.directory, named, logins)
+    logins.length > 0 || named.length > 0 || links.length > 0
+      ? await reposAndLogins(
+          deps.directory,
+          [...named, ...links.map((l) => repoOf(l.repo))],
+          logins,
+        )
       : undefined;
-  // An old name and the new one are one repository.
-  const repoIds = [
-    ...new Set((found?.repos ?? []).map((r) => r?.id ?? cannot())),
+  const [searched, linked] = [
+    (found?.repos ?? []).slice(0, named.length),
+    (found?.repos ?? []).slice(named.length),
   ];
+  // An old name and the new one are one repository.
+  const repoIds = [...new Set(searched.map((r) => r?.id ?? cannot()))];
   if (repoIds.length > MAX_ISSUE_REPOS)
     return failed(
       "invalid",
@@ -974,16 +997,28 @@ export async function searchIssues(
         " repositories.",
     );
   // Each Repo decides whether the caller reads it: its refusal is the search's.
-  await Promise.all(
-    repoIds.map(async (repoId) => {
-      try {
-        await deps.repo.get({ repoId });
-      } catch (error) {
-        if (error instanceof HttpError && error.status === 404) return cannot();
-        throw error;
-      }
+  const reads = async <T>(call: Promise<T>): Promise<T> => {
+    try {
+      return await call;
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return cannot();
+      throw error;
+    }
+  };
+  const [among] = await Promise.all([
+    linkedIssues(q, async (issue, side) => {
+      const repoId = linked[links.indexOf(issue)]?.id ?? cannot();
+      const page = IssuesClient.listDependencies(
+        deps.collab,
+        repoId,
+        issue.number,
+        side,
+        { limit: LINKED_LIMIT },
+      );
+      return { repoId, found: await reads(page) };
     }),
-  );
+    ...repoIds.map((repoId) => reads(deps.repo.get({ repoId }))),
+  ]);
   const narrow = narrowOf(
     q,
     deps.viewer?.accountId,
@@ -992,7 +1027,9 @@ export async function searchIssues(
       found?.agents.get(login.toLowerCase())?.id ??
       null,
   );
-  if (narrow === undefined) return none;
+  if (narrow === undefined || among?.length === 0) return none;
+  // Issues all in one repository are found there, whether or not its owner's lists are the caller's.
+  const oneRepo = among === undefined ? undefined : oneRepoOf(among);
   // One read in its own order resumes where the page ended: each page reads its own rows, however
   // deep. Two repositories' reads merged here can't, so they keep to the first MAX_PER_PAGE.
   const resumable = ownOrder && repoIds.length <= 1;
@@ -1002,6 +1039,7 @@ export async function searchIssues(
         String(MAX_PER_PAGE) +
         " results of this search are available: narrow it with qualifiers",
     );
+  if (kept === null && page * per > MAX_PER_PAGE) return invalid(BY_LINK);
   const per1 = kept === null ? per : Math.min(per, MAX_RESULTS - kept.state.at);
   // A sort the read has no order for orders the window read, so the window is
   // every result there can be (MAX_PER_PAGE), not just this page's end: with per_page=1 and
@@ -1017,6 +1055,7 @@ export async function searchIssues(
       repoId,
       narrow: {
         ...narrow,
+        among,
         count: kept === null,
         order: reading ?? undefined,
       },
@@ -1024,7 +1063,9 @@ export async function searchIssues(
       limit: window,
     });
   const answers = await Promise.all(
-    repoIds.length === 0 ? [reviewsIn(null)] : repoIds.map(reviewsIn),
+    repoIds.length === 0
+      ? [reviewsIn(oneRepo ?? null)]
+      : repoIds.map(reviewsIn),
   );
   const dir = order === "asc" ? 1 : -1;
   const keyOf = (e: (typeof answers)[number]["reviews"][number]): number =>
@@ -1176,7 +1217,10 @@ function issueShape(
     created_at: iso(e.createdAt),
     updated_at: iso(e.updatedAt),
     closed_at: e.closedAt === null ? null : iso(e.closedAt),
-    author_association: "NONE",
+    // Left out where the index hasn't been told it: NONE would call its author a stranger.
+    ...(e.authorRelation === null
+      ? {}
+      : { author_association: ASSOCIATION[e.authorRelation] }),
     ...(pull
       ? {
           draft: e.pull?.draft ?? false,
@@ -1233,11 +1277,7 @@ export async function searchRepositories(
       "This page isn't one this search gave, or was given over ten minutes ago: start again from page 1",
     );
   if (resumable && token === null && page * per > MAX_PER_PAGE)
-    return invalid(
-      "Only the first " +
-        String(MAX_PER_PAGE) +
-        " results of this search by number are available: follow its Link header for the rest",
-    );
+    return invalid(BY_LINK);
   const kept =
     token === null ? null : await keptOf(deps, token, query, asked, order);
   if (kept !== null) {

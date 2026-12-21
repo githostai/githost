@@ -17,8 +17,8 @@
 // with it restores, grants, or changes an account.
 //
 // What's recorded: downstream, each call acts `for` that administrator: S(api, admin) to repo for the
-// export, and to auth S(api, instance-export) for the four Account reads (a purpose of its own, which
-// no other api call mints) or S(api, tree), so auth's and repo's records show the backup as that administrator's reads
+// export, and to auth S(api, instance-export) for the Account reads (a purpose of its own, which
+// no other api call mints), so auth's and repo's records show the backup as that administrator's reads
 // (docs/selfhost/backup.md, "Scheduled backups").
 //
 // githost/program#375's `instance_export: read` token, for an operator's backup run outside a
@@ -44,6 +44,7 @@ import type { CallerRequest } from "../caller/caller-ops.ts";
 import { bearerOf } from "../caller/caller.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** The engine's purpose for a scheduled backup's requests. */
 const INSTANCE_EXPORT = "instance-export";
@@ -200,7 +201,12 @@ async function readerOf(
     meter: null,
     now: Date.now(),
   };
-  if (!(await chargeCredential(env.CredentialLimiter, LIMIT_KEY)))
+  if (
+    !(await chargeCredential(
+      limitOn(env.LimitDomain, "CredentialLimiter"),
+      LIMIT_KEY,
+    ))
+  )
     throw new HttpError({
       status: 429,
       type: "rate-limited",

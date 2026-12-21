@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `pnpm backup`: export, restore and back up githost repositories (docs/selfhost/backup.md).
+// `pnpm backup`: the whole-site backup, which is on its way out (`pnpm data` has what stays).
 //
 //   GITHOST_URL=https://git.example.com GITHOST_TOKEN=<admin token> pnpm backup <command> …
 //
@@ -17,10 +17,6 @@
 // A restore reads only the instance's own bucket, beside it: a site administrator starts one
 // (POST /api/admin/restore), and the engine runs restore-run.ts in a Container (docs/selfhost/
 // backup.md, "Restoring"). A copy kept elsewhere goes back into the bucket first (upload).
-//   pitr <repo|account> <name> --at <ISO time> | --bookmark <b>
-//                                   point-in-time recovery of one Durable Object (Cloudflare keeps
-//                                   30 days); prints the bookmark that undoes it. The directory is
-//                                   D1: `wrangler d1 time-travel restore` recovers it.
 //
 // Every step is one bounded request (the charter's rule: no request's work grows with the data),
 // so a large repository is many small requests, never one large one. Node built-ins only.
@@ -74,6 +70,7 @@ import type {
   JoinWas,
   RestoreCounts,
   RestoreFailure,
+  RestoreHome,
   RestoreLater,
   RestoreProgressBody,
   RestoreRepoState,
@@ -195,11 +192,19 @@ interface Account {
   grant?: unknown;
   /** The ceiling a person chose for an agent (#105): {by: login, or null for one gone since; at: ISO; grant}, in the grant's names. */
   chosen?: unknown;
+  /** Whether an agent may make and start agents (githost#530). */
+  may_start?: boolean;
   /**
    * The stop that stood on an agent (#197): {by: login then, at: ISO, rank, why}, or null for none.
    * Absent: a backup from before stops were carried, which can't say.
    */
   stopped?: unknown;
+  /**
+   * When an agent's access last ended (#188): an ISO time, or null for never, which a restore keeps at
+   * its home so what it was given before stays over. Absent: the backup can't say, and the restore is
+   * taken as the end (fail closed).
+   */
+  endedAt?: unknown;
   /**
    * What someone set for a person or an organization (#197): the limits a site administrator did, and
    * an organization's issue types. Absent: an agent, or a backup from before they were carried.
@@ -279,6 +284,8 @@ export interface AccountsRestored {
   grants: AgentGrant[];
   /** Each made owner's agents' "all of" rows, given back once the agents' repositories are. */
   agentsAll: (AllOf & { owner: string })[];
+  /** Each agent made here, with its end as its line has it, set at its home last (restoreHomes). */
+  homes: RestoreHome[];
 }
 
 /**
@@ -1634,10 +1641,14 @@ export async function* pages<T>(
 // `chosen`); and, on an owner's line, `agentsAll`: its agents holding all of its repositories, given
 // back once the repositories are (PUT /api/admin/accounts/:owner/agents/:agent/all). Since 2026-12-19 an
 // agent's line also carries `stopped`, the stop that stood on it, which a restore makes it with; a line
-// without it is from before, and can't say (restoreAccounts). Only 3 is read:
-// an older backup has no `agentsAll`, and the roles it gave agents are kept another way, so it is
-// refused whole, before anything is made.
-const ACCOUNTS_FORMAT = 3;
+// without it is from before, and can't say (restoreAccounts). An agent's line also carries
+// `endedAt`, when its access last ended (githost#188); a line without it can't say, and the restore is
+// taken as the end, so nothing given before comes back.
+// 4: an agent's line carries `may_start`, whether it may make and start agents (githost#530), which
+// its restore makes it with; its grant never names `agents`, which this version refuses. Only 4 is
+// read: an older backup is refused whole, before anything is made. Restore it on the version that
+// made it, then upgrade, which turns each grant's `agents` into the switch.
+const ACCOUNTS_FORMAT = 4;
 
 /**
  * Export the instance's accounts (an administrator's token) into `file`, one JSON line each:
@@ -1897,7 +1908,7 @@ export async function restoreAccounts(
   };
   if (head.format !== ACCOUNTS_FORMAT)
     throw new Error(
-      `accounts format ${head.format}: this githost reads only ${ACCOUNTS_FORMAT}, which backups from this version write`,
+      `accounts format ${head.format}: this githost reads only ${ACCOUNTS_FORMAT}, which backups from this version write. Restore it on the version that made it, then upgrade`,
     );
   // The acceptance interface's agents and their holder aren't restored: `acceptance-agents` is a
   // reserved name no create takes, and the interface that makes them (POST /acceptance/agents) takes
@@ -1969,8 +1980,23 @@ export async function restoreAccounts(
     grant: a.grant !== undefined && a.grant !== null ? "pending" : null,
     // Made stopped, as it was: never here unstopped (#197).
     stopped: a.stopped ?? null,
+    // Whether it may start agents, as it was (githost#530).
+    may_start: a.may_start,
+    // Its access ended when it did there, not at this restore, so what it was given since is its own (#188).
+    ...(a.endedAt === undefined ? {} : { endedAt: a.endedAt }),
   });
-  for (const a of order)
+  for (const a of order) {
+    // A format-4 agent line always says whether it may start agents (githost#530): one that doesn't is
+    // damaged, and isn't made, rather than made wider or narrower than it was.
+    if (a.type === "Bot" && typeof a.may_start !== "boolean") {
+      failed.push({
+        login: a.login,
+        step: "may_start",
+        error:
+          "its line doesn't say whether it may start agents, so the backup is damaged here: not restored",
+      });
+      continue;
+    }
     await step(a, "create", async () => {
       const ok =
         a.type === "Organization"
@@ -2036,6 +2062,7 @@ export async function restoreAccounts(
           chosen: a.chosen ?? null,
         });
     });
+  }
   // A backup from before these were kept (#197): said once, for the whole of it.
   if (
     order.some(
@@ -2141,7 +2168,17 @@ export async function restoreAccounts(
     if (fresh.has(a.login))
       for (const held of a.agentsAll ?? [])
         agentsAll.push({ owner: a.login, ...held });
-  return { made, existing, leftOut, failed, grants, agentsAll };
+  // Each agent made here, with the end its line says: one that can't say keeps the restore as its end.
+  const homes: RestoreHome[] = all.flatMap((a) =>
+    a.type === "Bot" && fresh.has(a.login)
+      ? [
+          a.endedAt === null || typeof a.endedAt === "string"
+            ? { login: a.login, endedAt: a.endedAt }
+            : { login: a.login },
+        ]
+      : [],
+  );
+  return { made, existing, leftOut, failed, grants, agentsAll, homes };
 }
 
 /**
@@ -2176,6 +2213,82 @@ export async function regrantAgents(
         error: `${text.slice(0, 200)}: left with no access`,
       });
       break;
+    }
+  }
+  return failed;
+}
+
+/** The most repositories one call tells an agent's home (its PUT /reach/grants/:accountId/backup takes 100). */
+const KEY_REPOS_A_CALL = 100;
+
+/**
+ * The repositories, of those restored, whose keys.json gives each agent a key, by the agent's login: one
+ * file each, read from the backup.
+ */
+export async function keyReposOf(
+  from: Pick<BackupReader, "file">,
+  restored: readonly string[],
+): Promise<Map<string, string[]>> {
+  const of = new Map<string, string[]>();
+  for (const repo of restored) {
+    const text = await from.file(repo, "keys.json");
+    if (text === null) continue;
+    const saved = JSON.parse(text) as Partial<SavedKeys>;
+    const agents = new Set(
+      (saved.users ?? []).flatMap((u) => {
+        const agent: unknown =
+          typeof u === "object" && u !== null ? Reflect.get(u, "agent") : null;
+        return typeof agent === "string" ? [agent.toLowerCase()] : [];
+      }),
+    );
+    for (const agent of agents) of.set(agent, [...(of.get(agent) ?? []), repo]);
+  }
+  return of;
+}
+
+/**
+ * Set what each agent this restore made keeps at its home (#188), once its grants and repositories are
+ * back: its end as its backup has it, in place of the ones the restore's own steps made there (its empty
+ * first grant, a revocation, a grant given before its creator's), so what it was given before an end
+ * stays unusable and what it was given after works; and the repositories whose keys it was given, which
+ * its sessions ask for them. One that fails keeps the restore as its end and its keys unused, and is listed.
+ */
+export async function restoreHomes(
+  c: Client,
+  homes: readonly RestoreHome[],
+  keyRepos: ReadonlyMap<string, readonly string[]>,
+): Promise<AccountFailure[]> {
+  const failed: AccountFailure[] = [];
+  for (const h of homes) {
+    const repos = keyRepos.get(h.login.toLowerCase()) ?? [];
+    // A hundred a call, the most the home takes in one: every one, since a repository left out would
+    // let the agents above this one replace tokens they can't on the instance it came from.
+    for (let at = 0; at === 0 || at < repos.length; at += KEY_REPOS_A_CALL) {
+      const r = await c.req(
+        "PUT",
+        `/api/admin/accounts/${encodeURIComponent(h.login)}/home`,
+        {
+          body: {
+            ...(h.endedAt === undefined ? {} : { endedAt: h.endedAt }),
+            keyRepos: repos.slice(at, at + KEY_REPOS_A_CALL),
+          },
+          ok: [204, 404, 422],
+        },
+      );
+      const text = await r.text();
+      if (!r.ok) {
+        failed.push({
+          login: h.login,
+          step: "home",
+          // The first call sets its end, so a later page's failure leaves the keys working and only
+          // the rest of the repositories unrecorded.
+          error:
+            at === 0
+              ? `${text.slice(0, 200)}: its end is the restore's, so the keys given to it here aren't usable until they're given again`
+              : `${text.slice(0, 200)}: keys of ${String(repos.length - at)} repositories not recorded at its home, so its sessions don't find them and the agents above it may replace those tokens`,
+        });
+        break;
+      }
     }
   }
   return failed;
@@ -2735,12 +2848,12 @@ const interfaceOwn = (full: string): boolean =>
 
 /**
  * Give the retired agents a backup's rows name their names back. The accounts file carries only live
- * accounts, so an organization's agent retired before the backup is named in its repositories' people
- * tables and nowhere else: each is made again as a placeholder, already retired (the mechanism imports
- * use for authors from before githost), so what it did is its, not the ghost's. One a person owned
- * can't be, and shows the ghost.
+ * accounts, so an agent retired before the backup is named in its repositories' people tables, with the
+ * id it had, and nowhere else: each is made again under its owner as a placeholder, already retired (the
+ * mechanism imports use for authors from before githost), so what it did is its, not the ghost's, and so
+ * are the commits whose noreply address has that id. One whose owner isn't in the backup shows the ghost.
  */
-async function nameRetired(
+export async function nameRetired(
   c: Client,
   from: BackupReader,
   repos: readonly string[],
@@ -2752,38 +2865,38 @@ async function nameRetired(
     .slice(1)
     .map((l) => JSON.parse(l) as Account);
   const live = new Set(accounts.map((a) => a.login.toLowerCase()));
-  const orgs = new Set(
-    accounts
-      .filter((a) => a.type === "Organization")
-      .map((a) => a.login.toLowerCase()),
+  const owners = new Set(
+    accounts.filter((a) => a.type !== "Bot").map((a) => a.login.toLowerCase()),
   );
-  const missing = new Map<string, string>();
+  const missing = new Map<string, { login: string; ids: Set<number> }>();
+  const names = (login: string, id?: unknown): void => {
+    const key = login.toLowerCase();
+    if (live.has(key)) return;
+    const was = missing.get(key) ?? { login, ids: new Set<number>() };
+    if (typeof id === "number") was.ids.add(id);
+    missing.set(key, was);
+  };
   for (const full of repos) {
     const text = await from.file(full, "tables/people.jsonl");
     if (text === null) continue;
     const [h, ...rows] = text.split("\n").filter(Boolean);
-    const at = (JSON.parse(h!) as { columns: string[] }).columns.indexOf(
-      "login",
-    );
+    const { columns } = JSON.parse(h!) as { columns: string[] };
+    const [at, idAt] = [columns.indexOf("login"), columns.indexOf("id")];
     for (const r of rows) {
-      const login = (JSON.parse(r) as unknown[])[at];
-      if (typeof login === "string" && !live.has(login.toLowerCase()))
-        missing.set(login.toLowerCase(), login);
+      const row = JSON.parse(r) as unknown[];
+      const login = row[at];
+      if (typeof login === "string") names(login, row[idAt]);
     }
   }
   for (const p of projects)
-    for (const login of peopleOf(projectDir(from.root, p)))
-      if (!live.has(login.toLowerCase()))
-        missing.set(login.toLowerCase(), login);
+    for (const login of peopleOf(projectDir(from.root, p))) names(login);
   for (const owner of statusOwners(from.root))
-    for (const login of speakersOf(from.root, owner))
-      if (!live.has(login.toLowerCase()))
-        missing.set(login.toLowerCase(), login);
+    for (const login of speakersOf(from.root, owner)) names(login);
   let named = 0;
   let unnamed = 0;
-  for (const login of missing.values()) {
+  for (const { login, ids } of missing.values()) {
     const owner = login.slice(0, Math.max(0, login.indexOf("/")));
-    if (!orgs.has(owner.toLowerCase())) {
+    if (!owners.has(owner.toLowerCase())) {
       unnamed++;
       continue;
     }
@@ -2792,7 +2905,7 @@ async function nameRetired(
       "PUT",
       `/api/admin/accounts/${encodeURIComponent(login)}`,
       {
-        body: { placeholder: true },
+        body: { placeholder: true, formerIds: [...ids] },
         ok: [200, 201, 409, 422],
       },
     );
@@ -2928,6 +3041,7 @@ export async function restoreAll(
       })),
       leftOut: a.leftOut,
       agentsAll: a.agentsAll,
+      homes: a.homes,
     };
     later = kept;
     await say({
@@ -3165,6 +3279,15 @@ export async function restoreAll(
     await regrantAgents(c, (later?.grants ?? []) as AgentGrant[])
   )
     .concat(await restoreAgentsAll(c, later?.agentsAll ?? []))
+    // Last, what each agent's home keeps of it: its end as its backup has it, in place of any the steps
+    // before made, and the repositories that gave it keys (#188).
+    .concat(
+      await restoreHomes(
+        c,
+        later?.homes ?? [],
+        await keyReposOf(from, [...back]),
+      ),
+    )
     .map((f) => fail(`${f.login}: ${f.step}`, f.error));
   // Then each one the backup has as deleted is deleted again, with the time it had left: who may read it
   // and what names it are all back, so whoever undeletes it finds it as it was. Its restore's id is kept
@@ -3303,42 +3426,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (r.failed.length > 0) process.exit(1);
     } else if (cmd === "accounts" && a !== undefined)
       log(`exported ${await exportAccounts(need(), resolve(a))} accounts`);
-    else if (
-      cmd === "pitr" &&
-      a !== undefined &&
-      ["repo", "account"].includes(a) &&
-      b !== undefined
-    ) {
-      // pitr <repo|account> <name> --at <ISO time> | --bookmark <bookmark>
-      const rest = process.argv.slice(5);
-      const flag = (f: string) =>
-        rest.indexOf(f) >= 0 ? rest[rest.indexOf(f) + 1] : undefined;
-      const r = await need().json<{
-        object: string;
-        name: string;
-        undo: string;
-        missing_packs?: unknown[];
-        warning?: string;
-        note?: string;
-      }>("POST", "/api/admin/pitr", {
-        body: {
-          object: a,
-          name: b,
-          at: flag("--at"),
-          bookmark: flag("--bookmark"),
-        },
-      });
-      log(JSON.stringify(r, null, 2));
-      log(
-        `recovered ${r.object} ${r.name}. To undo: pnpm backup pitr ${a} ${b} --bookmark ${r.undo}`,
-      );
-      if (r.note !== undefined) log(r.note);
-      if (r.warning !== undefined) log(`WARNING: ${r.warning}`);
-      if (r.missing_packs !== undefined && r.missing_packs.length > 0)
-        log(
-          `WARNING: ${r.missing_packs.length} packs the recovered refs need are gone from R2; restore this repository from its export instead`,
-        );
-    } else if (cmd === "upload" && a !== undefined && b !== undefined) {
+    else if (cmd === "upload" && a !== undefined && b !== undefined) {
       // The commit the instance ran: backup.json's version, unless given.
       const u = await uploadCopy(
         resolve(a),
@@ -3383,7 +3471,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (r.differs.length > 0) process.exit(1);
     } else
       die(
-        "usage: backup export <owner/name> <dir> | backup <dir> | accounts <file> | verify <dir> | compare <backup dir> <copy dir> | upload <dir> <host> [sha] | download <host> <dir> [backups/<stamp>-<sha12>] | pitr <repo|account> <name> --at <time> | --bookmark <b>",
+        "usage: backup export <owner/name> <dir> | backup <dir> | accounts <file> | verify <dir> | compare <backup dir> <copy dir> | upload <dir> <host> [sha] | download <host> <dir> [backups/<stamp>-<sha12>]",
       );
   } catch (e) {
     die((e as Error).message);

@@ -56,8 +56,16 @@ mod tests {
         while let Some(d) = dirs.pop() {
             for e in std::fs::read_dir(d).unwrap() {
                 let p = e.unwrap().path();
-                let name = p.strip_prefix(&source).unwrap().display().to_string();
-                if name == "test" || name.ends_with(".DS_Store") {
+                // As FILES names them, with `/` on Windows too.
+                let name = p
+                    .strip_prefix(&source)
+                    .unwrap()
+                    .display()
+                    .to_string()
+                    .replace('\\', "/");
+                // Claude Code writes types for a plugin it loads, ignored by their own .gitignore: the
+                // walls walk's real one loads this folder before these tests run.
+                if name == "test" || name.ends_with(".DS_Store") || name == ".claude-plugin/types" {
                     continue;
                 } else if p.is_dir() {
                     dirs.push(p);

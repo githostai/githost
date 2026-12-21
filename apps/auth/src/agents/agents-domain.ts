@@ -1,5 +1,6 @@
 // The agents aspect's routes (backend-routing): at an agent's own object, its grant; at an
 // owner's, its agents.
+import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import type * as Agents from "./agents.ts";
@@ -22,6 +23,68 @@ async function putGrant(
     now,
   );
   return AccountOps.json(await AgentsOps.setGrant(access, body, now));
+}
+
+/** POST /grant/named {repos}: one owner's repositories named for an agent that's made, and given (githost#648). */
+async function postGrantNamed(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const repos = AccountOps.isRecord(body) ? body["repos"] : undefined;
+  if (
+    !Array.isArray(repos) ||
+    !repos.every(
+      (id): id is number =>
+        typeof id === "number" && Number.isSafeInteger(id) && id > 0,
+    )
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "repos: a list of repositories' ids",
+    });
+  return AccountOps.json(
+    await AgentsOps.nameRepositories(access, repos, Date.now()),
+  );
+}
+
+/** POST /grant/repositories {repoId}: one repository more in the list its grant keeps it to. */
+async function postGrantRepository(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const repoId = AccountOps.isRecord(body) ? body["repoId"] : undefined;
+  if (
+    typeof repoId !== "number" ||
+    !Number.isSafeInteger(repoId) ||
+    repoId <= 0
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "repoId: a repository's id",
+    });
+  return AccountOps.json(
+    await AgentsOps.addGrantRepository(access, repoId, Date.now()),
+  );
+}
+
+/** PUT /may-start {mayStart}: whether the agent may make and start agents (githost#530). */
+async function putMayStart(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const on = AccountOps.isRecord(body) ? body["mayStart"] : undefined;
+  if (typeof on !== "boolean")
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "mayStart: true or false",
+    });
+  return AccountOps.json(await AgentsOps.putMayStart(access, on, Date.now()));
 }
 
 /** POST /tokens/replace: at an agent, one new token in place of every one it had. */
@@ -145,6 +208,9 @@ export {
   postAcceptanceAgents,
   postAgents,
   postTokensReplace,
+  postGrantNamed,
+  postGrantRepository,
   putGrant,
+  putMayStart,
   putListed,
 };

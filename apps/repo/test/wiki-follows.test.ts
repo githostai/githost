@@ -318,6 +318,36 @@ describe("a wiki follows its repository", () => {
     expect(await status(OTHER, p.wikiId)).toBe(404);
   });
 
+  it("brought back, both are scanned again: nothing scanned them while they were deleted", async () => {
+    const p = await withWiki("private");
+    /** Whether a scan is due, or was started by the alarm already. */
+    const scans = (repoId: number) =>
+      sql(
+        repoId,
+        (s) =>
+          s
+            .exec<{ n: number }>(
+              "SELECT (SELECT COUNT(*) FROM pack_work WHERE name = 'reclaim' AND due_at IS NOT NULL) + (SELECT COUNT(*) FROM pack_jobs WHERE kind = 'scan') AS n",
+            )
+            .one().n > 0,
+      );
+    expect(await status(OWNER, p.repoId, "DELETE")).toBe(204);
+    expect(await status(OWNER, p.wikiId)).toBe(404);
+    await sql(p.repoId, (s) => {
+      s.exec("UPDATE repo_deletion SET marked = 1, drained = 1, uncounted = 1");
+    });
+    expect([await scans(p.repoId), await scans(p.wikiId)]).toEqual([
+      false,
+      false,
+    ]);
+    expect(await status(OWNER, p.repoId, "POST", "/restore")).toBe(200);
+    expect(await status(OWNER, p.wikiId)).toBe(200);
+    expect([await scans(p.repoId), await scans(p.wikiId)]).toEqual([
+      true,
+      true,
+    ]);
+  });
+
   it("gone for good: not found, whatever the wiki's row says", async () => {
     const p = await withWiki("public");
     await runInDurableObject(

@@ -1,7 +1,7 @@
 // Adding a computer with a code, as Settings → Runners makes the code and says yes to the computer that
 // answered it: auth's join client at the account the computer will belong to, on the viewer's seal. auth
-// takes these only from a person signed in themselves, never on a token, and for an organization only from
-// its owners (docs/contributing/runners.md, "Joining a computer").
+// takes these from a person signed in themselves (here) or on their own full-access token (the API, which is
+// never shown the words), never from a browser a token opened, and for an organization only from its owners (docs/contributing/runners.md, "Joining a computer").
 //
 // Bounds, in subrequests: each call 1 (auth). Adding one with other people named looks them up first, 2 at
 // most (the directory).
@@ -109,8 +109,11 @@ export const refuseJoin = (
     JoinClient.refuse(a, { accountId }, id),
   );
 
-/** Installing githost-runner, and taking it off again. */
+/** Installing githost-runner, and taking it off again: Homebrew on a Mac or Linux, install.ps1 in Windows' PowerShell,
+ * which lists it under Installed apps to uninstall there. */
 export const INSTALL = "brew install githostai/tap/githost-runner";
+export const INSTALL_WINDOWS =
+  "irm https://raw.githubusercontent.com/githostai/githost/main/scripts/release/install.ps1 | iex";
 export const UNINSTALL =
   "githost-runner leave && brew uninstall githost-runner";
 
@@ -118,10 +121,12 @@ export const UNINSTALL =
  * The command a person types on the computer: githost-runner installed, then joined with the code; `--host`
  * only where this githost isn't githost.ai.
  */
-export const joinCommand = (origin: string, code: string): string =>
-  origin === "https://githost.ai"
-    ? `${INSTALL} && githost-runner join ${code}`
-    : `${INSTALL} && githost-runner join --host ${origin} ${code}`;
+export const joinCommand = (
+  origin: string,
+  code: string,
+  windows = false,
+): string =>
+  `${windows ? `${INSTALL_WINDOWS}; ` : `${INSTALL} && `}githost-runner join ${origin === "https://githost.ai" ? "" : `--host ${origin} `}${code}`;
 
 /** A form's text field, "" for none or a file. */
 const text = (form: FormData, name: string): string => {

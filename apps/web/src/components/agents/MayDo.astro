@@ -59,13 +59,11 @@ const shown = (xs: readonly MaySentence[]) => xs.filter((m) => !m.roles || repos
   {starts !== null && form && (
     <li>
       <form id="starts" method="post" action={change.page} aria-labelledby="starts-h" data-awaits>
-        <input type="hidden" name="version" value={String(may?.version)} />
-        {change.running && <input type="hidden" name="running" value="1" />}
         <div class="set-body">
           <fieldset class="may-choices">
             <legend id="starts-h">Whether {short} starts agents</legend>
             <label class="may-choice"><input type="radio" name="starts" value="yes" checked={starts.may} /><span>It can make agents, and start and steer them</span></label>
-            <label class="may-choice"><input type="radio" name="starts" value="no" checked={!starts.may} /><span>It does the work itself{starts.may && hasBelow && <span class="set-row-d may-lost">The agents it made stay, and what's running keeps running. They can't make or start agents any more either, and letting {short} do it again doesn't let them.</span>}</span></label>
+            <label class="may-choice"><input type="radio" name="starts" value="no" checked={!starts.may} /><span>It does the work itself{starts.may && hasBelow && <span class="set-row-d may-lost">Turning this off stops {short} making or starting agents. The agents it already started keep what they have, and can still start their own.</span>}</span></label>
           </fieldset>
         </div>
         <div class="set-foot">

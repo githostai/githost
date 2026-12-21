@@ -14,6 +14,7 @@ import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { RUNNER_FIXTURES } from "../fixtures/runner.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
+import { STOP_FIXTURES } from "../fixtures/stop.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import { holder } from "./money.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
@@ -25,6 +26,7 @@ import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { env, runInDurableObject } from "cloudflare:test";
 import {
   makeWorld,
+  seedSignIn as seedSignInRows,
   matched,
   principalSeal,
   send,
@@ -61,6 +63,7 @@ const PORTED = new Set([
   "PUT /tokens/ending",
   "DELETE /tokens/ending/:id",
   "POST /tokens/ending",
+  "POST /tokens/made-with",
   "GET /tokens/:tokenId/agents",
   "POST /tokens/:tokenId/agents",
   "POST /tokens/replace",
@@ -98,6 +101,8 @@ const PORTED = new Set([
   "GET /service/signin/settings",
   "PUT /service/signin/settings",
   "PUT /service/signin/instance",
+  "GET /service/version",
+  "PUT /service/version",
   "POST /service/signin/invites",
   "DELETE /service/signin/invites/:email",
   "POST /service/signin/links",
@@ -124,6 +129,12 @@ const PORTED = new Set([
   "POST /session/undo",
   "GET /session",
   "GET /session/list",
+  "PUT /stop/tree",
+  "DELETE /stop/tree",
+  "GET /stop/tree",
+  "POST /stop/tree",
+  "POST /stop/tree/lift",
+  "POST /stop/told",
   "GET /session/reach",
   "GET /session/token",
   "POST /session/moved",
@@ -156,7 +167,6 @@ const PORTED = new Set([
   "POST /service/join",
   "GET /runners",
   "GET /runners/:id",
-  "PUT /runners/:id/capacity",
   "GET /runners/:id/allowed",
   "PUT /runners/:id/allowed/:accountId",
   "DELETE /runners/:id/allowed/:accountId",
@@ -189,10 +199,9 @@ async function seedSignIn(
   sql: string,
   ...values: (string | number)[]
 ): Promise<void> {
-  await env.signin
-    .prepare(sql + " RETURNING 1")
-    .bind(...values)
-    .all();
+  await seedSignInRows([
+    env.signin.prepare(sql + " RETURNING 1").bind(...values),
+  ]);
 }
 
 /** Mona's GitHub identity, linked to the world's person. */
@@ -414,6 +423,7 @@ const FIXTURES: readonly AnyFixture[] = [
   ...Object.values(RUNNER_FIXTURES),
   ...Object.values(SERVICE_FIXTURES),
   ...Object.values(SESSION_FIXTURES),
+  ...Object.values(STOP_FIXTURES),
 ];
 
 describe("the Account Domain's fixtures", () => {

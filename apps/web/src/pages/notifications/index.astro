@@ -116,7 +116,8 @@ const recent = recentAll.filter(inRepo);
 /**
  * What a person sees at all (program#393, journey 5): what's ready for them, then what's said where
  * they take part. Machinery (overlaps, watches' rings) is agents' bookkeeping and never shows here,
- * and nothing from an agent that has since retired does: what it asked can't be answered to it.
+ * and nothing from an agent that has since retired, or whose organization is deleted, does: what it
+ * asked can't be answered to it. A restored organization's come back as they were.
  * Both stay reachable under All, with what's only for your information, so nothing is out of reach.
  */
 /**
@@ -124,8 +125,8 @@ const recent = recentAll.filter(inRepo);
  * several) is theirs to act on, whatever tier the Inbox gives its reason: ready for them, first.
  */
 const isNotice = (t: Inbox.Thread): boolean => t.repository === null && t.reason === "account";
-/** Machinery, or from a retired agent: kept out of Unread and Participating, shown under All. */
-const aside = (t: Inbox.Thread): boolean => (t.tier === "machinery" && !isNotice(t)) || t.actor?.retired === true;
+/** Machinery, or from an agent that's retired or whose organization is deleted: kept out of Unread and Participating, shown under All. */
+const aside = (t: Inbox.Thread): boolean => (t.tier === "machinery" && !isNotice(t)) || t.actor?.retired === true || t.actor?.owner_deleted === true;
 const onPage = new Set(listed.items.map((t) => t.id));
 /** This page's threads, newest first; then, on the first page, what's ready from before them. */
 const shown = [...listed.items, ...readyRead.items.filter((t) => !onPage.has(t.id))].filter(
@@ -331,7 +332,7 @@ const self = here();
                     <p class="n-said-by"><Who name={w.author} kind="Bot" size={16} {...whose({ login: w.author })} /> {others === 0 ? "has" : `and ${String(others)} more of your agents have`} {waitingFull ? `${String(more + 1)} or more` : more + 1} pull requests {w.kind === "merge" ? "ready to merge" : "ready for your review"} in <a class="n-title" href={`${repoPath(w.repo)}/pulls`}>{handle(w.repo)}</a></p>
                     <p class="facts-line n-meta"><span class="n-where">The longest waiting, #{w.number}: {w.title}</span><span><Time at={w.since} /></span></p>
                   </div>
-                  <div class="n-actions"><Button href={`${repoPath(w.repo)}/pulls`} size="sm" class="n-ask" aria-label={`Open the pull requests in ${handle(w.repo)}`}>Open them</Button></div>
+                  <div class="n-actions"><Button href={`${repoPath(w.repo)}/pulls`} size="sm" class="n-ask" aria-label={`Open them: the pull requests in ${handle(w.repo)}`}>Open them</Button></div>
                 </li>
               ) : w !== undefined && (
                 <li class="nt-row nt-waiting">

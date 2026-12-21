@@ -103,6 +103,22 @@ function selectOpen(sql: SqlStorage): JobRow[] {
     .toArray();
 }
 
+/**
+ * The starts, wakes and renewals no runner has taken, which a runner held on its person holds (held/):
+ * through jobs_open, at most MAX_OPEN_JOBS.
+ */
+function selectQueuedStarts(
+  sql: SqlStorage,
+): { readonly id: string; readonly agentId: number }[] {
+  return sql
+    .exec<{ id: string; agentId: number }>(
+      "SELECT job_id AS id, agent_id AS agentId FROM " +
+        OPEN +
+        " AND state = 'queued' AND kind IN ('start', 'wake', 'resume', 'fresh')",
+    )
+    .toArray();
+}
+
 function countOpen(sql: SqlStorage): number {
   return sql
     .exec<{ readonly n: number }>("SELECT count(*) AS n FROM " + OPEN)
@@ -245,8 +261,12 @@ function selectNext(
   sql: SqlStorage,
   now: number,
   room: number,
+  /** Only a stop or a retire: the rest are held (codespace/standing-by.ts). */
+  endsOnly = false,
 ): JobRow | undefined {
+  // A workflow job is handed as it's queued, and never waits to be taken (jobs-ops.ts enqueueWorkflow).
   const takeable =
+    " AND kind != 'workflow'" +
     " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?))" +
     " AND NOT EXISTS (SELECT 1 FROM jobs AS earlier INDEXED BY jobs_open_agent" +
     " WHERE earlier.state != 'done' AND earlier.agent_id = jobs.agent_id AND earlier.seq < jobs.seq)" +
@@ -261,7 +281,7 @@ function selectNext(
       now,
     )
     .toArray()[0];
-  if (end !== undefined) return end;
+  if (end !== undefined || endsOnly) return end;
   // Then the oldest; with no room, the oldest that needs none (NEEDS_ROOM, as jobs_roomless).
   return sql
     .exec<JobRow>(
@@ -346,15 +366,19 @@ function selectLapsed(sql: SqlStorage, now: number): JobRow[] {
 /**
  * Every job the runner holds and hasn't answered, held until `until` from now, oldest first: what a
  * socket that connects anew is handed again. A lapsed lease too: one it took over HTTP before (LEASE_MS)
- * may still be running there, and a pushed job's lapse is a failure. Bounded by what one runner holds at
- * once (its capacity's opening jobs and the stops ahead of them).
+ * may still be running there, and a pushed job's lapse is a failure. A workflow job keeps its own hold,
+ * hours long, and isn't handed again once that's past (the watch fails it). Bounded by what one runner
+ * holds at once (its capacity's opening jobs and the stops ahead of them, and the workflow jobs it runs).
  */
-function renewHeld(sql: SqlStorage, until: number): JobRow[] {
+function renewHeld(sql: SqlStorage, now: number, until: number): JobRow[] {
   return sql
     .exec<JobRow>(
-      "UPDATE jobs INDEXED BY jobs_leased SET lease_until = ? WHERE state = 'leased' RETURNING " +
+      "UPDATE jobs INDEXED BY jobs_leased" +
+        " SET lease_until = CASE WHEN kind = 'workflow' THEN lease_until ELSE ? END" +
+        " WHERE state = 'leased' AND (kind != 'workflow' OR lease_until > ?) RETURNING " +
         COLUMNS,
       until,
+      now,
     )
     .toArray()
     .sort((a, b) => a.seq - b.seq);
@@ -433,12 +457,28 @@ function selectPrunedBefore(sql: SqlStorage): number | null {
   );
 }
 
+/**
+ * How many open jobs give the runner something to do: every one, but for those its codespace holds until it
+ * stands by and somebody has signed in. They'd keep it awake for as long as nobody did.
+ */
+function countToDo(sql: SqlStorage, now: number, held: boolean): number {
+  const open = countOpen(sql);
+  return held
+    ? open - (countQueued(sql, now) - countQueued(sql, now, true))
+    : open;
+}
+
 /** How many jobs the runner could take now (for the channel's ready frame). */
-function countQueued(sql: SqlStorage, now: number): number {
+function countQueued(
+  sql: SqlStorage,
+  now: number,
+  /** Only the jobs that end a session: the rest are held (codespace/standing-by.ts). */
+  endsOnly = false,
+): number {
   return sql
     .exec<{ readonly n: number }>(
       "SELECT count(*) AS n FROM " +
-        OPEN +
+        (endsOnly ? ENDING : OPEN) +
         " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?))",
       now,
     )
@@ -508,6 +548,7 @@ export {
   busy,
   countWaiting,
   countOpen,
+  countToDo,
   countOpenFor,
   countQueued,
   inFlight,
@@ -523,6 +564,7 @@ export {
   selectTakeable,
   selectWaiting,
   selectOpen,
+  selectQueuedStarts,
   selectOpening,
   selectUntaken,
   selectPrunedBefore,

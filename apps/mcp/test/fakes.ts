@@ -6,6 +6,7 @@
 import { env } from "cloudflare:workers";
 import type { Verified } from "@githost/auth/credential";
 import type { State as RateState } from "@githost/lib/ratelimit";
+import { limitsOf, type Limiter } from "@githost/lib/limits";
 import type {
   D1Like,
   Query,
@@ -38,7 +39,7 @@ import {
   listedAnswer,
   type ListedRow,
 } from "../../../packages/directory/test/fixtures/listed-fake.ts";
-import type { Bindings, Limiter } from "../src/cloudflare.ts";
+import type { Bindings } from "../src/cloudflare.ts";
 
 /** One call a fake received. */
 interface Sent {
@@ -332,8 +333,9 @@ const DIRECTORY = {
     { id: 103, login: "acme", type: "Organization" },
   ],
   agents: [
-    { id: 2 ** 40 + 1, owner_id: 101, name: "scout" },
-    { id: 2 ** 40 + 2, owner_id: 101, name: "lookout" },
+    { id: 2 ** 40 + 1, owner_id: 101, name: "scout", retired_at: null },
+    { id: 2 ** 40 + 2, owner_id: 101, name: "lookout", retired_at: null },
+    { id: 2 ** 40 + 3, owner_id: 101, name: "ranger", retired_at: 5 },
   ],
   repos: [
     { id: 501, owner_id: 101, name: "kiosk" },
@@ -426,6 +428,8 @@ function accountRow(
     retired_at: null,
     login_v: 0,
     former_ids: null,
+    deleted_at: null,
+    restorable_until: null,
   };
 }
 
@@ -439,11 +443,12 @@ function agentRow(
     owner: owner?.login ?? "",
     owner_type: owner?.type ?? "User",
     name: g.name,
-    retired_at: null,
+    retired_at: g.retired_at,
     revoked: 0,
     created_at: 1,
     placeholder: 0,
     former_ids: null,
+    owner_deleted_at: null,
   };
 }
 
@@ -510,7 +515,9 @@ function directoryRows(
       const name: unknown = pair[1];
       return DIRECTORY.agents.flatMap((g) => {
         const row = agentRow(g);
-        return row.owner === owner && g.name === name
+        return row.owner === owner &&
+          g.name === name &&
+          (row.retired_at === null || !sql.includes("g.retired_at IS NULL"))
           ? [
               {
                 ...row,
@@ -733,10 +740,8 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
       },
       RepoService: fakeStub("reads", "", sent, reads),
       directory: fakeDirectory(sent, options.repos),
-      AnonLimiter: anon,
-      CredentialLimiter: credentials,
-      // The fakes' one address limiter answers for both, as AnonLimiter alone did before.
-      VerifyLimiter: anon,
+      // The fakes' one address limiter answers for every address limit.
+      LimitDomain: limitsOf({ CredentialLimiter: credentials }, anon),
       SERVICE_KEYS: env.SERVICE_KEYS,
       PRINCIPAL_PUBLIC_KEYS: env.PRINCIPAL_PUBLIC_KEYS,
       SERVICE_PUBLIC_KEYS: env.SERVICE_PUBLIC_KEYS,

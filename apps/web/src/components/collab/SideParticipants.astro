@@ -1,7 +1,8 @@
 ---
 /**
  * A conversation's Side section of who took part: each person or agent once, whom an agent acts
- * for, and which of them opened it. The issue and pull request pages pass whoever wrote there.
+ * for, and which of them opened it. The issue and pull request pages pass whoever took part: wrote,
+ * reviewed, or acted (labeled, assigned, closed), as GitHub counts them.
  *
  * @example <SideParticipants people={[issue.user, ...comments.map((c) => c.user)]} author={issue.user.login} owners={owners} />
  */
@@ -9,7 +10,7 @@ import Who from "../Who.astro";
 import { kindOf, type User } from "../../lib/collab";
 import { isBuiltinLogin } from "@githost/directory/read";
 interface Props {
-  /** Everyone who wrote here, in order, repeats included: each is shown once. */
+  /** Everyone who took part here, in order, repeats included: each is shown once. */
   people: User[];
   /** Who opened it. */
   author: string;

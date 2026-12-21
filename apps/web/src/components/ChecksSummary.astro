@@ -32,6 +32,10 @@ interface Props {
   repo: string;
   checks: CheckRun[];
   statuses: CommitStatus[];
+  /** The box's title, where a page shows two commits' checks. Default "Checks". */
+  title?: string;
+  /** The box's anchor, when it isn't the page's first. Default "checks". */
+  id?: string;
   /** Heading level of the box title. Default 2. */
   level?: 2 | 3;
   /** The viewer can write here (actions:write): runs waiting for approval get an Approve button. */
@@ -58,7 +62,7 @@ interface Props {
    *  word with no pill, at the meta size, and no state beside the roll-up, which the card's edge says. */
   plain?: boolean;
 }
-const { repo, checks, statuses, level = 2, canApprove = false, row = false, required = [], link = true, chunk = [], more = null, rollup = null, fold = null, plain = false } = Astro.props;
+const { repo, checks, statuses, title = "Checks", id = "checks", level = 2, canApprove = false, row = false, required = [], link = true, chunk = [], more = null, rollup = null, fold = null, plain = false } = Astro.props;
 const requiredNames = new Set(required.map((x) => x.context));
 // Required checks githost must run (app_id 15368): a report of one is shown, and never counts.
 const runnerOnly = new Set(required.filter((x) => x.app_id === RUNNER_APP_ID).map((x) => x.context));
@@ -181,7 +185,7 @@ const safe = (u: string | null) => (u && (u.startsWith("/") || /^https?:\/\//.te
 )}
 {rows.length > 0 && !row && (
 
-  <Box title="Checks" level={level} flush class:list={["checks", plain && "checks-plain"]} id="checks">
+  <Box title={title} level={level} flush class:list={["checks", plain && "checks-plain"]} id={id}>
     <p class="checks-roll">{!plain && <StateLabel kind="run" state={overall} label={overall === "failure" ? "failing" : overall === CANCELED ? "canceled" : overall === "in_progress" ? (waiting ? "running" : "waiting") : overall === "success" ? "passing" : "neutral"} size="sm" />} <span>{roll}</span></p>
     <ul class="box-rows" data-more-list="checks">
       {[...shown.map((r) => ({ r, ch: false as false | "first" | "rest" })), ...chunkRows.map((r, i) => ({ r, ch: (i === 0 ? "first" : "rest") as false | "first" | "rest" }))].map(({ r, ch }) => {

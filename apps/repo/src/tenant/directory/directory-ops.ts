@@ -5,6 +5,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { pastCounting } from "@githost/lib/page-skip";
 import * as MadeOps from "../reach/made-ops.ts";
 import * as ReachOps from "../reach/reach-ops.ts";
+import * as TeamRanksOps from "../reach/team-ranks-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import * as ViewsOps from "../views/views-ops.ts";
@@ -22,8 +23,13 @@ import * as DirectoryNarrow from "./directory-narrow.ts";
 /** Most rows one listing scans to fill a page for a principal: a bounded read, never one that grows. */
 const MAX_SCAN = 2000;
 
-/** The reader's rank as SQL per `repos` row: every repository for `all`, public ones signed out. */
-function rankSql(reader: Directory.Reader): ReachSql.RankSql {
+/**
+ * The reader's rank as SQL per `repos` row: every repository for `all`, public ones signed out.
+ * `visits` is a read a visitor could make too (seesPublic). On its own merged lists an organization's
+ * agent has only the repositories it has a role on, as a list in its grant would leave it: a public one
+ * without a role isn't among them (githost#609).
+ */
+function rankSql(reader: Directory.Reader, visits: boolean): ReachSql.RankSql {
   switch (reader.kind) {
     case "all":
       return { sql: "1", args: [] };
@@ -31,7 +37,7 @@ function rankSql(reader: Directory.Reader): ReachSql.RankSql {
       return ReachSql.PUBLIC_RANK;
     case "account":
       return ReachSql.lowestRank(reader.accounts, {
-        public: true,
+        public: visits || reader.grant?.repos !== "roles",
         direct: true,
       });
   }
@@ -49,7 +55,11 @@ function grantedIds(
   const grant = reader.grant;
   if (grant !== null && grant.expiresAt !== null && grant.expiresAt <= now)
     return [];
-  const byGrant = grant === null || grant.repos === "all" ? null : grant.repos;
+  // An organization's own agent's list is its roles: each read ranks it.
+  const byGrant =
+    grant === null || grant.repos === "all" || grant.repos === "roles"
+      ? null
+      : grant.repos;
   const byToken = reader.tokenRepos;
   if (byGrant === null) return byToken;
   if (byToken === null) return byGrant;
@@ -243,7 +253,7 @@ async function listRepos(
   const granted = grantedIds(reader, now);
   // An owner's list is one a visitor opens; without an owner it's the reader's own.
   const open = q.ownerId !== null && seesPublic(reader, now);
-  const rank = rankSql(reader);
+  const rank = rankSql(reader, q.ownerId !== null);
   const repos: Directory.RepoEntry[] = [];
   let after =
     q.cursor === null
@@ -347,7 +357,7 @@ function rankedWhere(
   args: readonly (string | number)[],
   limit: number,
 ): DirectorySql.NamedRow[] {
-  const rank = rankSql(reader);
+  const rank = rankSql(reader, true);
   return context.sql
     .exec<DirectorySql.NamedRow>(
       "SELECT " +
@@ -414,6 +424,48 @@ function byName(
   };
 }
 
+/**
+ * How the reader stands on each of `ids` this Tenant holds: whether they read it, their credential
+ * covering it, and whether that's by a role, not only its being public. One a Tenant elsewhere holds is
+ * left out. A row each, and its two ranks.
+ */
+function standing(
+  context: Tenant.Context,
+  reader: Extract<Directory.Reader, { readonly kind: "account" }>,
+  ids: readonly number[],
+  now: number,
+): ReadonlyMap<number, { readonly reads: boolean; readonly role: boolean }> {
+  if (ids.length === 0) return new Map();
+  const granted = grantedIds(reader, now);
+  const reads = rankSql(reader, true);
+  const role = ReachSql.lowestRank(reader.accounts, {
+    public: false,
+    direct: true,
+  });
+  return new Map(
+    context.sql
+      .exec<{ repoId: number; reads: number; role: number }>(
+        "SELECT r.repo_id AS repoId, " +
+          reads.sql +
+          " AS reads, " +
+          role.sql +
+          " AS role FROM repos AS r WHERE r.repo_id IN (SELECT value FROM json_each(?)) AND r.owner_id = ?",
+        ...reads.args,
+        ...role.args,
+        JSON.stringify(ids),
+        context.entity.tenantId,
+      )
+      .toArray()
+      .map((r) => {
+        const covered = granted === null || granted.includes(r.repoId);
+        return [
+          r.repoId,
+          { reads: covered && r.reads > 0, role: covered && r.role > 0 },
+        ] as const;
+      }),
+  );
+}
+
 /** `?ids=`: 1 to MAX_LIST_REPOS of them. */
 function idsIn(params: URLSearchParams): readonly number[] {
   const ids = (params.get("ids") ?? "").split(",").map(Number);
@@ -453,6 +505,16 @@ const chainOf = (
   DirectorySql.selectChain(context.sql, accountId) ??
   MadeOps.of(context, accountId)?.chain;
 
+/** Whether one agent has, as agentsWithRole judges it. */
+function hasRole(context: Tenant.Context, repoId: number, id: number): boolean {
+  const chain = chainOf(context, id);
+  return (
+    (chain === undefined
+      ? MadeOps.rankOn(context, repoId, id, { public: false, direct: true })
+      : ReachOps.judgedRank(context, repoId, [id, ...chain])) > 0
+  );
+}
+
 /**
  * `GET /directory/repos/:repoId/agents`: which of `?ids=` have a role there, judged as their requests are
  * (reach-ops.ts judgedRank): no more than anyone in its chain has, so an agent whose person has lost the repository
@@ -463,17 +525,7 @@ function agentsWithRole(
   repoId: number,
   params: URLSearchParams,
 ): Directory.WithRoleAnswer {
-  const options = { public: false, direct: true } as const;
-  return {
-    agents: idsIn(params).filter((id) => {
-      const chain = chainOf(context, id);
-      return (
-        (chain === undefined
-          ? MadeOps.rankOn(context, repoId, id, options)
-          : ReachOps.judgedRank(context, repoId, [id, ...chain])) > 0
-      );
-    }),
-  };
+  return { agents: idsIn(params).filter((id) => hasRole(context, repoId, id)) };
 }
 
 /**
@@ -498,7 +550,7 @@ function search(
   const esc = (w: string): string => w.replace(/[\\%_]/g, (c) => "\\" + c);
   const words = DirectoryNarrow.searchWords(q);
   const phrase = esc(words.join(" "));
-  const rank = rankSql(reader);
+  const rank = rankSql(reader, false);
   const granted = grantedIds(reader, now);
   // The matches the reader may see: every page's and the count's. Each word matches somewhere,
   // in any order: one parameter however many words.
@@ -620,11 +672,14 @@ function unlist(
         Date.now(),
         () => DirectorySql.removeRepo(context.sql, repoId) !== undefined,
       );
-      if (removed)
+      if (removed) {
         context.entity = {
           ...context.entity,
           epoch: TenantSql.bumpEpoch(context.sql),
         };
+        // Its team grants went: the rows they gave go too, from the queue.
+        TeamRanksOps.queueIfDue(context, Date.now());
+      }
     },
     cause,
   );
@@ -656,7 +711,9 @@ export {
   accounts,
   byName,
   agentsWithRole,
+  hasRole,
   shownRepos,
+  standing,
   grantedIds as readerGrants,
   readerOn,
   listRepos,

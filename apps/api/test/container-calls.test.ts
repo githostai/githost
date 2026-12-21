@@ -229,4 +229,134 @@ describe("the engine's call for a container", () => {
     expect(w.verify.keys).toHaveLength(2);
     expect(w.sent.filter((s) => s.to === "runner-queue")).toEqual([]);
   });
+
+  it("is a person's own codespace's when it names one, and ends with the month's time alone", async () => {
+    const limitedAt = 600_000;
+    const w = fakeWorld({
+      account: (s) =>
+        s.path !== "/codespaces/machine"
+          ? undefined
+          : s.authorization === CLAIM
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-c", ownerId: OWNER },
+              }
+            : {
+                status: 401,
+                body: { type: "bad_credentials", message: "No" },
+              },
+      runnerQueue: (s) =>
+        s.method === "GET"
+          ? {
+              status: 200,
+              body: {
+                runner: {
+                  runnerId: "rn-c",
+                  name: "harbor",
+                  kind: "codespace",
+                  agentId: null,
+                  ownerId: OWNER,
+                  ownerType: "User",
+                  capacity: 3,
+                  seenAt: 5,
+                  leftAt: null,
+                  leftHow: null,
+                },
+                sessions: [],
+                openJobs: 0,
+                askedAt: 5,
+                online: false,
+                limitedAt,
+                workflowRepos: [],
+              },
+            }
+          : undefined,
+    });
+    const headers = {
+      "x-githost-owner": String(OWNER),
+      "x-githost-codespace": "rn-c",
+    };
+    const r = await call(w, "GET", "/api/runner", { auth: CLAIM, headers });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({
+      kind: "codespace",
+      ends: { limited_at: limitedAt },
+    });
+    expect(
+      w.sent
+        .filter((s) => s.to === "account")
+        .map((s) => [s.name, s.path, s.body]),
+    ).toEqual([["a9", "/codespaces/machine", { codespace: "rn-c" }]]);
+    // Its page says when its time runs out: no agent is told as if it were theirs.
+    const n = w.sent.length;
+    const limited = await call(w, "POST", "/api/runner/limited", {
+      auth: CLAIM,
+      headers,
+      body: { ends_at: limitedAt },
+    });
+    expect(limited.status).toBe(200);
+    expect(
+      w.sent.slice(n).filter((s) => s.path.startsWith("/session")),
+    ).toEqual([]);
+    const forged = await call(w, "GET", "/api/runner", {
+      auth: "Bearer v2.forged.signature",
+      headers,
+    });
+    expect(forged.status).toBe(401);
+    expect(w.verify.keys).toHaveLength(1);
+  });
+
+  it("gets its terminal's credential, or why there's none, and never takes not knowing for a no", async () => {
+    const headers = {
+      "x-githost-owner": String(OWNER),
+      "x-githost-codespace": "rn-c",
+    };
+    const asks = async (answer: { status: number; body: unknown }) => {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/codespaces/machine"
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-c", ownerId: OWNER },
+              }
+            : s.path === "/codespaces/credential" &&
+                s.authorization === "Bearer seal" &&
+                s.name === "a" + String(OWNER)
+              ? answer
+              : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/credential", {
+        auth: CLAIM,
+        headers,
+        body: {},
+      });
+      return { status: r.status, body: r.body };
+    };
+    expect(
+      await asks({
+        status: 200,
+        body: { token: "ghm_x", expiresAt: 3_600_999, login: "mona" },
+      }),
+    ).toEqual({
+      status: 200,
+      body: { token: "ghm_x", expires_at: 3600, login: "mona" },
+    });
+    for (const none of [
+      { token: null, why: "no-repository" },
+      { token: null, why: "no-access" },
+      { token: null, why: "not-allowed", by: null },
+    ])
+      expect(await asks({ status: 200, body: none })).toEqual({
+        status: 200,
+        body: none,
+      });
+    expect(
+      (await asks({ status: 404, body: { type: "not-found", message: "No" } }))
+        .status,
+    ).toBe(404);
+    expect(
+      (await asks({ status: 503, body: { type: "down", message: "Down" } }))
+        .status,
+    ).toBe(503);
+  });
 });

@@ -10,7 +10,6 @@ import * as Acts from "../acts/acts.ts";
 import { isBuiltinBot } from "@githost/directory/read";
 import { capPerms } from "@githost/lib/claims";
 import * as Queue from "@githost/lib/queue";
-import { HttpError } from "@githost/lib/http-error";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
 import { readWorkflows } from "./ci-checkout.ts";
@@ -22,7 +21,6 @@ import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
-import { canStill } from "../repo/can.ts";
 import { pathsAllowed } from "../repo/path-gate.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
@@ -41,6 +39,7 @@ import { messageOf, readOnly, retryDelay } from "./ci-retry.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as WatchesOnceArm from "../watches/watches-once-arm.ts";
 import * as CiSql from "./ci-sql.ts";
+import { writesHere } from "./ci-stop-ops.ts";
 import { overLimitWords } from "../repo/over-limit.ts";
 import { eventBody } from "../webhooks/webhooks-body.ts";
 import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
@@ -684,6 +683,12 @@ async function planOne(
   const { sql, ports } = context;
   const { repoId, tenantId } = context.entity;
   const admitted = await ports.tenant.admitCi(tenantId, { repoId });
+  // A deleted organization's repository starts nothing, and shows nothing it didn't start: nobody
+  // can see it, and a restore starts its schedules again from their next time.
+  if (!admitted.ok && admitted.reason === "org-deleted") {
+    CiDispatchSql.markEnded(sql, d, "refused", admitted.message);
+    return true;
+  }
   const author = admitted.ok ? forkAuthorOf(sql, d) : null;
   const forkWaits = author !== null && !(await writesHere(access, author));
   const asks = judgedBy(context, d.body);
@@ -884,23 +889,6 @@ function sinceOf(body: Dispatch.Body): {
     return { since: body.pr.baseSha, fork_point: true };
   const since = body.mergeGroup?.baseSha ?? body.before;
   return since === undefined ? {} : { since };
-}
-
-/**
- * Whether a fork pull's author may write this repository's contents (can.ts canStill), its agent
- * chain capping it as a seal's would: a refusal is a no.
- */
-async function writesHere(
-  access: Repo.ContextAccess,
-  author: Acts.Def,
-): Promise<boolean> {
-  try {
-    await canStill(access, author, "contents:write");
-    return true;
-  } catch (e) {
-    if (e instanceof HttpError && e.status < 500) return false;
-    throw e;
-  }
 }
 
 /** A branch's name from its ref; null for anything else (a tag, a pull's ref). */

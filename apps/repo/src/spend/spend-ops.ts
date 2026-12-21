@@ -11,12 +11,14 @@
 // - Never exported (export-tables.ts), and read only through the budget-read filter.
 import { MAX_CLAIMS_CHAIN } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
+import { countItems } from "@githost/lib/row-meter-part";
 import type * as Acts from "../acts/acts.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as Can from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
+import { MAX_ROWS } from "./spend-routes.ts";
 import * as SpendSql from "./spend-sql.ts";
 import type * as Spend from "./spend.ts";
 
@@ -184,8 +186,7 @@ async function tellSpent(
   });
 }
 
-/** The most rows GET /spend answers, and how many when none is asked. */
-const MAX_ROWS = 200;
+/** How many rows GET /spend and GET /spend/rules answer when none is asked (at most MAX_ROWS). */
 const DEFAULT_ROWS = 50;
 
 /** GET /spend's query, or null when it isn't one: `limit`, and one issue by `number`. */
@@ -239,6 +240,7 @@ function listSpend(access: Repo.ContextAccess, q: ListQuery): Spend.Rows {
       key === undefined ? [] : SpendSql.selectSubject(sql, key, q.limit + 1);
   }
   const kept = rows.slice(0, q.limit);
+  countItems(kept.length);
   // One read each, inside this object (no subrequest), at most once per issue.
   const titles = new Map<string, string | null>();
   return {
@@ -298,6 +300,7 @@ function parseRulesLimit(params: URLSearchParams): number | null {
 function listRules(access: Repo.ContextAccess, limit: number): Spend.RuleRows {
   const { sql } = access.context;
   const rows = SpendSql.selectTop(sql, "rules", limit + 1);
+  countItems(Math.min(rows.length, limit));
   const now = Date.now();
   return {
     rows: rows.slice(0, limit).map((kept) => {

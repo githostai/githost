@@ -15,6 +15,7 @@ import {
   postedRunsOn,
   runsOnWords,
   pickedWords,
+  ranWords,
 } from "../src/lib/runs-on.ts";
 
 const none = { model: null, effort: null };
@@ -200,4 +201,67 @@ void test("a picked role gives what its file names; what was chosen for the agen
   const mixed = withRole(chosen, { model: "claude-sonnet-5-5", effort: "low" });
   assert.equal(runsOnWords(mixed), "Fable 5.2, low effort");
   assert.equal(fromRoleWords(mixed), ", the effort from its role");
+});
+
+void test("what a session ran on: said once where it's what was set, and both where it isn't (#235)", () => {
+  const of = (
+    model: string | null,
+    effort: string | null,
+    ran: { model: string; effort: string | null } | null,
+    effortFrom: "chosen" | "default" = "chosen",
+  ) => ranWords({ model, effort, effortFrom, ran });
+  const opus = "claude-opus-5-5";
+  assert.deepEqual(of(opus, "high", { model: opus, effort: "high" }), {
+    line: "Opus 5.5, high effort",
+    differs: null,
+  });
+  // No turn has said yet: what it was set to, never as what ran.
+  assert.deepEqual(of(opus, "high", null), {
+    line: "set to Opus 5.5, high effort",
+    differs: null,
+  });
+  assert.equal(of(null, null, null), null);
+  assert.deepEqual(of(null, null, { model: opus, effort: "low" }), {
+    line: "Opus 5.5, low effort",
+    differs: null,
+  });
+  // As Claude Code 2.1.348 ran them (#235's probe).
+  assert.deepEqual(of(opus, "hihg", { model: opus, effort: "medium" }), {
+    line: "Opus 5.5, medium effort (set to Opus 5.5, hihg effort)",
+    differs: "Ran at medium effort, not hihg",
+  });
+  const haiku = "claude-haiku-4-5";
+  const dated = { model: "claude-haiku-4-5-20251001", effort: null };
+  assert.deepEqual(of(haiku, "high", dated), {
+    line: "Haiku 4.5, no effort setting (set to Haiku 4.5, high effort)",
+    differs: "Haiku 4.5 has no effort setting, so it didn't run at high",
+  });
+  // Nobody asked for an effort, so its having none is no news; nor is a date in the model's name.
+  assert.deepEqual(of(haiku, "medium", dated, "default"), {
+    line: "Haiku 4.5, no effort setting",
+    differs: null,
+  });
+  assert.equal(
+    of(opus, "high", { model: "claude-sonnet-5-5", effort: "high" })?.differs,
+    "Ran on Sonnet 5.5, not Opus 5.5",
+  );
+  assert.equal(
+    of(opus, "xhigh", { model: "claude-opus-4-6", effort: "high" })?.differs,
+    "Ran on Opus 4.6 at high effort, not Opus 5.5 at xhigh",
+  );
+  assert.equal(
+    of(opus, "high", dated)?.differs,
+    "Ran on Haiku 4.5, which has no effort setting, not Opus 5.5 at high effort",
+  );
+  // A name for whichever model Claude Code picks is answered by the one it picked.
+  for (const name of ["opus", "opus[1m]", "default", "claude-opus-5-5[1m]"])
+    assert.equal(
+      of(name, "high", { model: opus, effort: "high" })?.differs,
+      null,
+      name,
+    );
+  assert.equal(
+    of("sonnet", "high", { model: opus, effort: "high" })?.differs,
+    "Ran on Opus 5.5, not sonnet",
+  );
 });

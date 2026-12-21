@@ -8,4 +8,4 @@ docs:
 ---
 
 Anyone can read a public repository's code, history, issues, pull requests and releases without
-an account. A private repository reads exactly as one that doesn't exist.
+an account. To anyone who may not read it, a private repository looks like one that doesn't exist.

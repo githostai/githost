@@ -127,6 +127,15 @@ void describe("threads", () => {
     assert.equal("watch" in t, false);
     assert.equal("retired_mention" in t, false);
   });
+  void it("is ready for a review only while it's the reader's to give", () => {
+    const tier = (waits: true | undefined): string =>
+      threadShape(
+        { ...thread, reason: "review_requested", waits },
+        { origin: ORIGIN, repository, fullName: "octo/cat", people: lookup },
+      ).tier;
+    assert.equal(tier(undefined), "ready_for_you");
+    assert.equal(tier(true), "in_it");
+  });
   void it("says a program a person sent a message through, beside them: in the thread's actor and the line's from (githost#112)", () => {
     const message: ThreadFacts = {
       ...thread,
@@ -318,6 +327,24 @@ void describe("threads", () => {
     });
     assert.ok(!("repository_hidden" in named));
   });
+  void it("says an actor's organization is deleted, and only then", () => {
+    const from = {
+      ...thread,
+      actor: { accountId: 7, kind: "User", ownerId: null },
+    } as const;
+    const of = (deleted: boolean) =>
+      threadShape(from, {
+        origin: ORIGIN,
+        repository: null,
+        fullName: null,
+        people: lookup,
+        retired: () => false,
+        ownerDeleted: () => deleted,
+      }).actor;
+    assert.equal(of(true)?.owner_deleted, true);
+    assert.ok(!("owner_deleted" in (of(false) ?? {})));
+    assert.ok(!("retired" in (of(true) ?? {})));
+  });
   void it("names an agent actor with its owner", () => {
     const agents = new Map(people);
     agents.set(2 ** 40 + 1, {
@@ -475,6 +502,15 @@ void describe("the summary", () => {
         },
       ]),
       "register.ts's hook triage, when ines labeled #12",
+    );
+    // Several hooks at once, as when a register.ts lands: none is singled out.
+    const landed = "as #7 put register.ts in place";
+    assert.equal(
+      s("hook", [
+        { kind: "said", hook: "fix", on: landed, text: "t" },
+        { kind: "said", hook: "help", on: landed, text: "u" },
+      ]),
+      "register.ts's hooks, " + landed,
     );
   });
 });

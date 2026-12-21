@@ -23,6 +23,7 @@ import { requester } from "@githost/lib/requester";
 import { chargeVerify } from "@githost/lib/shed";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** The most bytes a join call's body may be. */
 const MAX_BODY = 4_096;
@@ -158,7 +159,7 @@ async function dispatch(
   const run = CALLS.get(parts.join("/"));
   if (run === undefined || call.request.method !== "POST") return undefined;
   const ip = call.request.headers.get("cf-connecting-ip");
-  if (!(await chargeVerify(call.env.VerifyLimiter, ip)))
+  if (!(await chargeVerify(limitOn(call.env.LimitDomain, "VerifyLimiter"), ip)))
     throw refuse(429, "too many tries from this address: wait a minute");
   return await run(call);
 }

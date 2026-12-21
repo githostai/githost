@@ -292,7 +292,7 @@ try {
       await must("POST", "/api/v3/user/agents", token, {
         name: "lead",
         display_name: "Lead",
-        grant: grant({ agents: "write" }),
+        grant: grant(),
       }),
       "login",
     ),
@@ -426,6 +426,31 @@ try {
     [field(ran, "effort"), field(ran, "ran")],
     ["hihg", { model: "claude-opus-5-5", effort: "medium" }],
   );
+  // As its person reads it: in sight where the two differ, and nothing of it on the session before.
+  const page = async (path: string): Promise<string> =>
+    await (
+      await fetch(`${BASE}/agents/${plain}${path}`, {
+        headers: { cookie: `githost_session=${signedIn}` },
+      })
+    ).text();
+  const differs = "Ran at medium effort, not hihg";
+  const its = await page(`/sessions/${String(field(ran, "id"))}`);
+  expect("its page says so", its.includes(differs), true);
+  expect(
+    "and what it was set to",
+    its.includes("Opus 5.5, medium effort (set to Opus 5.5, hihg effort)"),
+    true,
+  );
+  expect(
+    "the session before says nothing of it",
+    />Ran (?:at|on) /.test(await page(`/sessions/${String(before)}`)),
+    false,
+  );
+  expect(
+    "its Sessions tab says it once",
+    (await page("?tab=sessions")).split(differs).length - 1,
+    1,
+  );
   await tool(token, "renew_agent", { agent: plain, effort: null });
   s = await settled(token, plain, String(field(ran, "id")));
   expect("null chooses none again", ranOn(s), [
@@ -468,7 +493,7 @@ try {
     field(
       await must("POST", "/api/v3/user/agents", token, {
         name: "capped",
-        grant: { ...grant({ agents: "write" }), ...caps },
+        grant: { ...grant(), ...caps },
       }),
       "login",
     ),
@@ -477,7 +502,7 @@ try {
     "its grant, read back",
     field(await must("GET", `/api/v3/agents/${capped}/grant`, token), "grant"),
     {
-      ...grant({ agents: "write" }),
+      ...grant(),
       refs: null,
       paths: null,
       expires_at: null,

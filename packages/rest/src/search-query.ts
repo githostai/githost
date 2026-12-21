@@ -46,6 +46,12 @@ export const leftOut = (
     ? [...q.ignored, q.sort.typed]
     : q.ignored;
 
+/** An issue by its repository's `owner/name` and its number. */
+export interface IssueNamed {
+  readonly repo: string;
+  readonly number: number;
+}
+
 /** An issue search as repo answers it: words in titles, bodies and comments, and the qualifiers it maps onto filters. */
 export interface IssueQuery {
   /** The words, without qualifiers; null for none. */
@@ -82,6 +88,15 @@ export interface IssueQuery {
    * parent's, so the search reads that one alone) and its number; null for none.
    */
   readonly parent: { readonly repo: string; readonly number: number } | null;
+  /** is:blocked and is:blocking: open issues an open one blocks, and open ones that block one. */
+  readonly blocked: boolean;
+  readonly blocking: boolean;
+  /**
+   * blocked-by: and blocking: the issues this one blocks, and the issues that block it, wherever
+   * they are; null for none. `repo` is `owner/name`: #n alone is in the search's own repository.
+   */
+  readonly blockedBy: IssueNamed | null;
+  readonly blockingOf: IssueNamed | null;
   /** type: an issue type's name (type:issue and type:pr are `kind`); null for none. */
   readonly issueType: string | null;
   /** has:parent-issue (true) or no:parent-issue (false); undefined for either. */
@@ -135,13 +150,13 @@ const TOKEN = /"[^"]*"(?=\s|$)|[^\s:"]+:(?:"[^"]*"|[^\s"])+|\S+/g;
  * A query's tokens, without a parenthesis standing alone: gh sends `( what was typed ) repo:…`, and
  * every token has to match anyway, so the group adds nothing. As a word it would match nothing.
  */
-const tokensOf = (q: string): string[] =>
+export const tokensOf = (q: string): string[] =>
   (q.match(TOKEN) ?? []).filter((t) => t !== "(" && t !== ")");
 
 /**
  * `q` as repo's reviews read takes it: is:open, is:closed, is:merged, is:unmerged, is:issue,
  * is:pr and is:draft, state:open and state:closed, type:issue and type:pr (gh's spellings), type:
- * with any other name (an issue type's), parent-issue:owner/name#n (its repository is repo:'s), has: and no: parent-issue, type and sub-issues, author:, assignee:, review-requested:, mentions:, commenter: and involves:
+ * with any other name (an issue type's), parent-issue:owner/name#n (its repository is repo:'s), is:blocked and is:blocking, blocked-by: and blocking: (owner/name#n, or #n or n in the one repository searched), has: and no: parent-issue, type and sub-issues, author:, assignee:, review-requested:, mentions:, commenter: and involves:
  * (a login or @me; author:@me is `filter`), no:assignee, label: (a name, quoted when it has
  * spaces, or names joined by commas for any of them), -label: and no:label, milestone: (a title) and no:milestone, repo:, user: and org: (an
  * owner's login), draft:, base:, review: (none, approved or changes_requested), status: (pending,
@@ -151,11 +166,13 @@ const tokensOf = (q: string): string[] =>
  * date is its whole day, in UTC) narrow the read, and sort: (created, updated or comments, with -asc
  * or -desc) orders it; any other qualifier, one whose value doesn't
  * read, or a second value for one that takes one, is ignored (and said so). `base` is the page's own narrowing: Involving you starts from
- * involves:@me.
+ * involves:@me, and `within` the repository its search is already held to, if any.
  */
 export function issueQuery(
   q: string,
-  base: Pick<IssueQuery, "filter" | "kind" | "state">,
+  base: Pick<IssueQuery, "filter" | "kind" | "state"> & {
+    readonly within?: string | undefined;
+  },
 ): IssueQuery {
   let { state, kind, filter } = base;
   let author: string | null = null;
@@ -171,6 +188,10 @@ export function issueQuery(
   let milestone: string | null = null;
   let noMilestone = false;
   let parent: IssueQuery["parent"] = null;
+  let blocked = false;
+  let blocking = false;
+  let blockedBy: Linked | null = null;
+  let blockingOf: Linked | null = null;
   let issueType: string | null = null;
   let hasParent: boolean | undefined;
   let typed: boolean | undefined;
@@ -217,6 +238,20 @@ export function issueQuery(
     else if ((k === "is" || k === "type") && (v === "pr" || v === "pull"))
       kind = "pull";
     else if (k === "is" && v === "draft") draft = true;
+    // Only an issue has dependencies.
+    else if (k === "is" && v === "blocked") {
+      blocked = true;
+      kind = "issue";
+    } else if (k === "is" && v === "blocking") {
+      blocking = true;
+      kind = "issue";
+    } else if (k === "blocked-by" && LINKED.test(raw)) {
+      blockedBy = linkedOf(raw, t);
+      kind = "issue";
+    } else if (k === "blocking" && LINKED.test(raw)) {
+      blockingOf = linkedOf(raw, t);
+      kind = "issue";
+    }
     // in:title matches the words in titles alone; in:body and in:comments aren't served yet.
     else if (k === "in" && v === "title") inTitle = true;
     else if (k === "draft" && (v === "true" || v === "false"))
@@ -303,6 +338,14 @@ export function issueQuery(
   }
   // A sub-issue is in its parent's repository: parent-issue: names the one repo: reads.
   if (parent !== null && repo === null) repo = parent.repo;
+  const one = repo ?? base.within ?? null;
+  const issueNamed = (l: Linked | null): IssueNamed | null => {
+    if (l === null) return null;
+    const of = l.repo ?? one;
+    if (of !== null) return { repo: of, number: l.number };
+    ignored.push(l.typed);
+    return null;
+  };
   return {
     words: words.length > 0 ? words.join(" ") : null,
     state,
@@ -321,6 +364,10 @@ export function issueQuery(
     milestone,
     noMilestone,
     parent,
+    blocked,
+    blocking,
+    blockedBy: issueNamed(blockedBy),
+    blockingOf: issueNamed(blockingOf),
     issueType,
     hasParent,
     typed,
@@ -364,6 +411,8 @@ function narrows(k: string, v: string): readonly (readonly [string, string])[] {
           ["is:merged", v],
         ];
       if (v === "draft") return [["draft", "true"]];
+      if (k === "is" && (v === "blocked" || v === "blocking"))
+        return [["kind", "issue"]];
       // Any other type: is an issue type's name, an issue's alone.
       return k === "type"
         ? [
@@ -371,6 +420,12 @@ function narrows(k: string, v: string): readonly (readonly [string, string])[] {
             ["issue-type", v],
           ]
         : [];
+    case "blocked-by":
+    case "blocking":
+      return [
+        ["kind", "issue"],
+        [k, v],
+      ];
     case "base":
     case "review":
     case "status":
@@ -423,6 +478,21 @@ function sortOf(t: string, v: string): IssueSort | undefined {
 
 /** parent-issue:'s value: `owner/name#n`. */
 const PARENT = /^([\w.-]+\/[\w.-]+)#([1-9]\d{0,15})$/;
+
+/** blocked-by:'s and blocking:'s value: `owner/name#n`, or `#n` or `n` in the repository searched. */
+const LINKED = /^(?:([\w.-]+\/[\w.-]+)#|#)?([1-9]\d{0,15})$/;
+
+/** What blocked-by: or blocking: names, before the search's repository is known. */
+interface Linked {
+  readonly repo: string | undefined;
+  readonly number: number;
+  readonly typed: string;
+}
+
+function linkedOf(raw: string, typed: string): Linked {
+  const [, repo, n = ""] = LINKED.exec(raw) ?? [];
+  return { repo, number: Number(n), typed };
+}
 
 /** The qualifiers whose value is a login. */
 const PEOPLE_KEYS: ReadonlySet<string> = new Set([

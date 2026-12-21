@@ -2,6 +2,7 @@
 // flow and sends the browser to the provider; the callback signs a known person in, sends someone
 // new to /join or refuses them, and links an identity for someone signed in; a join makes the
 // account and signs in, and finishes one that stopped; sign-out ends the session.
+import * as AuditSql from "@githost/lib/audit-sql";
 import {
   SELF,
   createScheduledController,
@@ -24,13 +25,18 @@ import { sha256b64url } from "../../src/signin/seal.ts";
 import { fixtureCode } from "../fake-github.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
-import { makeWorld, rawToken, send } from "./replay.ts";
+import { makeWorld, rawToken, seedSignIn, send } from "./replay.ts";
 
 const ORIGIN = "http://127.0.0.1:8787";
 const CLAIM_CODE = "fixture-claim-code-0123456789-abcdef";
 
-/** A browser's cookie jar: what auth set, by name. */
+/** The next browser's address: each its own, as people's are, so none spends another's sign-in limit. */
+let browsers = 0;
+const nextAddress = (): string => `198.51.100.${(browsers++ % 250) + 1}`;
+
+/** A browser's cookie jar: what auth set, by name, and the address it browses from. */
 class Jar {
+  readonly address = nextAddress();
   readonly cookies = new Map<string, string>();
   /** Each cookie's Path, as last set: where the browser would send it. */
   readonly paths = new Map<string, string>();
@@ -65,6 +71,7 @@ async function browse(
     redirect: "manual",
     headers: {
       Cookie: jar.header(),
+      "CF-Connecting-IP": jar.address,
       ...(fields === null
         ? {}
         : {
@@ -129,10 +136,7 @@ async function seed(
   sql: string,
   ...values: (string | number)[]
 ): Promise<void> {
-  await env.signin
-    .prepare(sql + " RETURNING 1")
-    .bind(...values)
-    .all();
+  await seedSignIn([env.signin.prepare(sql + " RETURNING 1").bind(...values)]);
 }
 
 /** Each test's own new person, since the directory keeps its logins across tests. */
@@ -476,6 +480,23 @@ describe("claiming the first administrator", () => {
       .first<{ account_id: number }>();
     const accountId = row?.account_id ?? 0;
     expect(await isAdmin(accountId)).toBe(true);
+    // Their log says the instance was claimed, and that nobody signed in as an administrator gave it.
+    const recorded = await runInDurableObject(
+      env.AccountDomain.getByName(Account.objectName({ accountId })),
+      (_instance, state) =>
+        AuditSql.selectAfter(state.storage.sql, 0, 100)
+          .map((r) => r.entry)
+          .filter((e) => e.what === "site-admin"),
+    );
+    expect(recorded).toMatchObject([
+      {
+        by: null,
+        admin: false,
+        from: { act: null, why: "instance-claimed" },
+        before: null,
+        after: { siteAdmin: true },
+      },
+    ]);
     const listed = await env.signin
       .prepare("SELECT account_id FROM admins WHERE account_id = ?")
       .bind(accountId)
@@ -848,6 +869,7 @@ describe("a start at another address of the instance", () => {
       headers: {
         Origin: elsewhere,
         "Content-Type": "application/x-www-form-urlencoded",
+        "CF-Connecting-IP": nextAddress(),
       },
       body: "next=%2F",
     });

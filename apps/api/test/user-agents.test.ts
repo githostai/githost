@@ -84,6 +84,8 @@ describe("GET /api/v3/user/agents?sort= (the listing rows)", () => {
         spend: null,
         status: null,
         status_withheld: true,
+        status_elsewhere: false,
+        spend_withheld: true,
         ready_for_you: false,
         changed_at: null,
       },

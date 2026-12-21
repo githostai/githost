@@ -6,12 +6,14 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0004 from "../../migrations/transcript/0004-tables.sql";
 import migration0005 from "../../migrations/transcript/0005-tail-on-row.sql";
+import migration0006 from "../../migrations/transcript/0006-changes.sql";
 import * as Transcript from "./transcript.ts";
 
 /** The transcript aspect's migrations, spread into the Domain's list. Append only. */
 const transcriptMigrations: readonly Migration[] = [
   { aspect: "transcript", version: 4, name: "tables", sql: migration0004 },
   { aspect: "transcript", version: 5, name: "tail-on-row", sql: migration0005 },
+  { aspect: "transcript", version: 6, name: "changes", sql: migration0006 },
 ];
 
 const COLUMNS =
@@ -93,7 +95,7 @@ function appendPart(
         COLUMNS +
         ", tail, tailAt) VALUES (?, ?, ?, 0, ?, ?, NULL, 0, NULL, ?, ?) " +
         "ON CONFLICT (accountId, session) DO UPDATE SET " +
-        "bytes = bytes + excluded.bytes, parts = parts + excluded.parts, finalAt = excluded.finalAt, " +
+        "bytes = bytes + excluded.bytes, parts = parts + excluded.parts, finalAt = coalesce(finalAt, excluded.finalAt), " +
         "tail = CASE WHEN excluded.tailAt IS NULL THEN tail ELSE excluded.tail END, " +
         "tailAt = coalesce(excluded.tailAt, tailAt) " +
         "RETURNING " +
@@ -270,7 +272,8 @@ function markDeleted(
         "INSERT INTO Transcript (accountId, session, bytes, keptFrom, parts, finalAt, keepDays, " +
           "runFrom, mergeDue, deletedAt, deletedBy) VALUES (?, ?, 0, 0, 0, NULL, NULL, 0, 0, ?, ?) " +
           "ON CONFLICT (accountId, session) DO UPDATE SET deletedAt = excluded.deletedAt, " +
-          "deletedBy = excluded.deletedBy, mergeDue = 0, tail = NULL, tailAt = NULL " +
+          "deletedBy = excluded.deletedBy, mergeDue = 0, tail = NULL, tailAt = NULL, " +
+          "changes = NULL, changesAt = NULL " +
           "WHERE deletedAt IS NULL RETURNING session",
         ref.accountId,
         ref.session,
@@ -280,6 +283,45 @@ function markDeleted(
       .toArray().length > 0;
   if (marked) dropWhole(sql, ref, after);
   return marked;
+}
+
+/**
+ * What its agent had changed and not pushed, replaced whole: its row, made where nothing was sent yet.
+ * Never on one deleted for good.
+ */
+function putChanges(
+  sql: SqlStorage,
+  ref: Transcript.Ref,
+  changes: string,
+  now: number,
+): void {
+  sql
+    .exec(
+      "INSERT INTO Transcript (accountId, session, bytes, keptFrom, parts, finalAt, keepDays, " +
+        "runFrom, mergeDue, changes, changesAt) VALUES (?, ?, 0, 0, 0, NULL, NULL, 0, 0, ?, ?) " +
+        "ON CONFLICT (accountId, session) DO UPDATE SET changes = excluded.changes, " +
+        "changesAt = excluded.changesAt WHERE deletedAt IS NULL RETURNING session",
+      ref.accountId,
+      ref.session,
+      changes,
+      now,
+    )
+    .toArray();
+}
+
+/** What was last put, and when; undefined where nothing was. */
+function selectChanges(
+  sql: SqlStorage,
+  ref: Transcript.Ref,
+): { readonly changes: string; readonly at: number } | undefined {
+  return sql
+    .exec<{ changes: string; at: number }>(
+      "SELECT changes, changesAt AS at FROM Transcript " +
+        "WHERE accountId = ? AND session = ? AND changes IS NOT NULL",
+      ref.accountId,
+      ref.session,
+    )
+    .toArray()[0];
 }
 
 /** When it was deleted for good, and by whom; undefined where it wasn't. */
@@ -823,6 +865,8 @@ export {
   deleteGone,
   deleteRetention,
   dropTranscript,
+  putChanges,
+  selectChanges,
   markGone,
   nextExpiry,
   nextGone,

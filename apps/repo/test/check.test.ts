@@ -10,12 +10,15 @@ import { describe, expect, it } from "vitest";
 import type { JobRequest, PackJobReport } from "@githost/engine/contract";
 import * as CheckOps from "../src/packs/check-ops.ts";
 import * as JobsOps from "../src/packs/jobs-ops.ts";
+import * as PacksActor from "../src/packs/packs-actor.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { listPack } from "./fixtures/packs.ts";
+import { moveRef } from "./fixtures/ref-moves.ts";
 import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { itemsOf, rowsIn, type RowsUsed } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 function stub(repoId: number): DurableObjectStub<RepoDomain> {
@@ -262,5 +265,74 @@ describe("the connectivity check (POST /packs/check, GET /packs/check/:id)", () 
     const r = await check(9303, "POST");
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ id: null, empty: true });
+  });
+
+  it("stays within its rows a step, and a check whose roots are stored reads the same beside 1 branch and 5,000", async () => {
+    const rows = PacksActor.policies["packs/check"].rows;
+    if (rows?.each === undefined) throw new Error("no rows for each root");
+    const { each } = rows;
+    const stored: RowsUsed[] = [];
+    for (const [repoId, refs] of [
+      [9311, 1],
+      [9312, 5_000],
+    ] as const) {
+      const started: JobRequest[] = [];
+      await repository(repoId, 3, started);
+      await inRepo(repoId, async (c) => {
+        // Recorded here and not by the route, and each step's next one taken off the queue, so no
+        // alarm runs the check beside the step measured.
+        c.sql.exec("DELETE FROM actor_queue");
+        const measure = async (what: string): Promise<RowsUsed[]> => {
+          const jobId = crypto.randomUUID();
+          PacksSql.insertJob(c.sql, {
+            jobId,
+            kind: "check",
+            inputs: [],
+            outputKey: null,
+            startedAt: Date.now(),
+            deadline: Date.now() + 3_600_000,
+            reach: null,
+          });
+          const steps: RowsUsed[] = [];
+          for (const before = started.length; started.length === before;) {
+            expect(steps.length, what).toBeLessThan(10);
+            let items = 0;
+            const used = await rowsIn(
+              c.sql,
+              async () => {
+                items = await itemsOf(() =>
+                  CheckOps.start(c, { type: "packs/check", jobId }),
+                );
+              },
+              true,
+            );
+            expect(used.read, what).toBeLessThanOrEqual(
+              rows.read + each.read * items,
+            );
+            expect(used.written, what).toBeLessThanOrEqual(
+              rows.written + each.written * items,
+            );
+            steps.push(used);
+            c.sql.exec("DELETE FROM actor_queue");
+          }
+          PacksSql.endJob(c.sql, jobId, "refused", "measured");
+          return steps;
+        };
+        c.storage.transactionSync(() => {
+          for (let i = 2; i <= refs; i++)
+            moveRef(c.sql, "refs/heads/b" + String(i), oid(i));
+        });
+        await measure("the first");
+        const [again, ...more] = await measure("one with its roots stored");
+        expect(more).toEqual([]);
+        if (again !== undefined) stored.push(again);
+        c.storage.transactionSync(() => {
+          for (let i = 2; i <= refs; i++)
+            moveRef(c.sql, "refs/heads/b" + String(i), oid(100_000 + i));
+        });
+        await measure("one after every branch moved");
+      });
+    }
+    expect(stored[1]).toEqual(stored[0]);
   });
 });

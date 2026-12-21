@@ -520,7 +520,7 @@ async function main(): Promise<void> {
   symlinkSync(githostd, ranAs);
   // On `at` (its home), through `port`: the computer's network, which can be cut, unless another's.
   const startGithostd = (at = home, port = net.port): ChildProcess => {
-    const proc = spawn(ranAs, ["run", "--home", at], {
+    const proc = spawn(ranAs, ["--home", at], {
       env: {
         ...process.env,
         PATH: `${stand}:${process.env.PATH ?? ""}`,
@@ -725,6 +725,23 @@ async function main(): Promise<void> {
         p.sessions.some((x) => x.url.endsWith(want)),
         `the push's provenance doesn't name the session (${want}): ${JSON.stringify(p.sessions)}`,
       );
+    },
+  );
+
+  await check(
+    "what it hasn't pushed: githost names the file, and not what it says",
+    async () => {
+      const said = await until("what it hasn't pushed", 30, async () => {
+        const r = await call<{ seen_at: string | null }>(
+          "GET",
+          `${sessionsPath}/${session}/changes`,
+          person.token,
+        );
+        return r.status === 200 && r.json.seen_at !== null ? r.text : undefined;
+      });
+      console.log(`  ${said}`);
+      must(said.includes('"scratch.txt"'), "scratch.txt isn't in it");
+      must(!said.includes("not committed"), "it says what the file holds");
     },
   );
 
@@ -1796,11 +1813,12 @@ async function main(): Promise<void> {
         (await runnerView()).online ? true : undefined,
       );
       // An upgrade that says it's 9.9.9 and runs as the same program: it's taken up once, by the same
-      // process, and the page then says which is installed and which runs.
+      // process. The one that goes says 9.9.9 is installed, and the page shows it until the one that
+      // comes reports for itself: that waits, long enough to be looked at.
       const lying = join(tmp, "bin", "lying");
       writeFileSync(
         lying,
-        `#!/bin/sh\n[ "$1" = --version ] && { echo 'githost-runner 9.9.9'; exit 0; }\nexec '${githostd}' "$@"\n`,
+        `#!/bin/sh\n[ "$1" = --version ] && { echo 'githost-runner 9.9.9'; exit 0; }\nsleep 10\nexec '${githostd}' "$@"\n`,
         { mode: 0o755 },
       );
       const swap = (to: string): void => {
@@ -2319,17 +2337,27 @@ async function main(): Promise<void> {
       let shown = "";
       let asked = 0;
       let words = "";
+      let stopped = false;
       c.stdout.on("data", (d: Buffer) => {
         shown += d.toString().replaceAll("\r", "");
         const questions = shown.split("[y/N]").length - 1;
-        // Yes to the first question, whose agents may run here; no to running in the background.
-        // The second answer ends the input too: a Mac's `cat | script` lasts as long as it does.
+        // Yes to its one question, whose agents may run here.
         if (questions > asked) {
           if (asked === 0) c.stdin.write("y\n");
-          else setTimeout(() => c.stdin.end("\n"), 300);
           asked = questions;
         }
-        words ||= /three words:\n\n\s+(\S+ \S+ \S+)\n/.exec(shown)?.[1] ?? "";
+        // Joined, it goes on running in the terminal, as a person's would, until Ctrl-C. Then the
+        // input ends too: a Mac's `cat | script` lasts as long as it does.
+        if (!stopped && shown.includes("Standing by for your agents.")) {
+          stopped = true;
+          setTimeout(() => {
+            c.stdin.write("\x03");
+            setTimeout(() => c.stdin.end(), 300);
+          }, 1000);
+        }
+        // The words come with the question; the page can add it once githost has the yes.
+        if (shown.includes("Waiting for the page"))
+          words ||= /three words:\n\n\s+(\S+ \S+ \S+)\n/.exec(shown)?.[1] ?? "";
       });
       c.stderr.on("data", (d: Buffer) => (shown += d.toString()));
       const ended = new Promise<number | null>((done) => c.on("close", done));
@@ -2337,8 +2365,8 @@ async function main(): Promise<void> {
         words !== "" ? true : undefined,
       );
       must(
-        shown.includes("Let ") &&
-          shown.includes(" start agents on this computer"),
+        shown.includes("Let agents from ") &&
+          shown.includes(" work on this computer"),
         `the question: ${shown}`,
       );
       must(await page.add(words), `the page didn't add it: ${words}`);
@@ -2347,6 +2375,7 @@ async function main(): Promise<void> {
       clearTimeout(late);
       must(code === 0, `join ended ${String(code)}: ${shown}`);
       must(shown.includes("This computer is on "), `joined: ${shown}`);
+      must(shown.includes("githost-runner stopped."), `stopped: ${shown}`);
       const token = readFileSync(join(second, "runner-token"), "utf8");
       must(!shown.includes(token), "the credential was shown");
       const listed = await ok<{ runners: Runner[] }>(

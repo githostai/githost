@@ -5,6 +5,7 @@
 // sender's retention never prunes an event the Tenant hasn't acked.
 
 import type * as Audit from "@githost/lib/audit";
+import type { Cause } from "@githost/lib/causes";
 import type { Excerpt } from "../../events/excerpt.ts";
 import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import type * as Directory from "../directory/directory.ts";
@@ -90,6 +91,21 @@ interface AccountCapsEvent extends StreamEventBase {
   readonly repositories: number;
 }
 
+/**
+ * An organization an owner deleted (githost/githost#362), or restored (`deletion` null), at its own
+ * Tenant: while it holds, the Tenant answers nobody but githost's own objects, admits no CI, and
+ * search forgets its repositories. Another Tenant ignores it.
+ */
+interface AccountDeletionEvent extends StreamEventBase {
+  readonly type: "account/deletion";
+  readonly accountId: number;
+  readonly deletion: {
+    readonly at: number;
+    readonly by: number;
+    readonly until: number;
+  } | null;
+}
+
 /** An agent's credentials revoked. Applied as a no-op (a restore gives back what it held), never refused. */
 interface AccountRevokedEvent extends StreamEventBase {
   readonly type: "account/revoked";
@@ -125,6 +141,12 @@ interface AccountGrantEvent extends StreamEventBase {
   readonly grant: Reach.AgentGrant | null | "unreadable";
   /** The agent's stop, while one stands (auth's src/stop/). One off its shape makes the grant unreadable. */
   readonly stopped: Reach.AgentStop | null;
+  /**
+   * On the first grant of an agent a restore made: when its access last ended on the instance it was
+   * backed up from, null if never. Its home keeps that end as it is and infers none from the restore's
+   * empty grant. Absent on every other grant, and on a restore whose backup couldn't say.
+   */
+  readonly restoredEnd?: number | null | undefined;
 }
 
 /**
@@ -230,6 +252,26 @@ interface AccountRunEvent extends StreamEventBase {
   readonly state: Listing.RunState;
   readonly since: number | null;
   readonly session: string | null;
+  /** Since when its running session has been between turns, as Listing.Run's `resting`; null otherwise. */
+  readonly resting: number | null;
+  /** Why its run isn't working, as Listing.Run's `cause`; null for nothing, or nothing named. */
+  readonly cause: Cause | null;
+  /** With `none`: its newest ended session, as Listing.Run's `last`; null otherwise. */
+  readonly last: string | null;
+  /** Whom its live session's rest says it can't go on without (`send`'s asks), by account id; null for nobody. */
+  readonly asks: number | null;
+  /** Since when it has asked; null with `asks`. */
+  readonly asksAt: number | null;
+  /** What it asked on (message, mention, review…), and where: a repository and `issue/12` or `pull/7`. Null with `asks`. */
+  readonly asksOn: string | null;
+  readonly asksRepo: number | null;
+  readonly asksThing: string | null;
+  /**
+   * The machine a start held on its person waits on (asksOn "codespace" or "computer", asksThing its
+   * reason): its name, for the link, and the name it shows. Null otherwise.
+   */
+  readonly asksMachine: string | null;
+  readonly asksMachineName: string | null;
   /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */
@@ -324,6 +366,7 @@ type AccountEvent =
   | AccountRenamedEvent
   | AccountProfileEvent
   | AccountDeletedEvent
+  | AccountDeletionEvent
   | AccountPlanEvent
   | AccountCapsEvent
   | AccountRevokedEvent
@@ -397,10 +440,10 @@ interface RepoFactsEvent extends StreamEventBase {
   /** The last push to any ref; null before the first. */
   readonly pushedAt: number | null;
   /**
-   * The bytes its pushes have stored and not settled, counted from 0 (usage-ops heard). Absent from
+   * What it stores that its payer pays for, and when that last changed (usage-ops told). Absent from
    * an event recorded before Repo sent it.
    */
-  readonly pushedBytes?: number;
+  readonly stored?: Usage.Stored;
   /** The latest push to a ref that isn't a review ref; null before the first. */
   readonly lastPush: Directory.LastPush | null;
   /** How many refs, leaving out review refs (refs/reviews/*). */
@@ -479,8 +522,8 @@ interface FeedEvent extends StreamEventBase {
   readonly payload: Readonly<Record<string, unknown>>;
   /** Accounts the event names directly (mentioned, assigned, requested), for notify. */
   readonly involved: readonly number[];
-  /** What the event is about; null from a Repo that didn't send it. */
-  readonly subject: FeedSubject | null;
+  /** What the event is about: every repo event has one. */
+  readonly subject: FeedSubject;
   /** An issue's or a pull request's title at the event; null otherwise. */
   readonly title: string | null;
 }
@@ -536,6 +579,16 @@ interface ReviewPeopleEvent extends StreamEventBase {
 /** The most mentioned, and the most commenters, one review/people says. */
 const MAX_PEOPLE = 50;
 
+/**
+ * How a repository's issues stand among their dependencies, where another issue's change moved them:
+ * those a closed or reopened issue blocks or is blocked by. At most Reviews.MAX_BLOCKS an event.
+ */
+interface ReviewBlocksEvent extends StreamEventBase {
+  readonly type: "review/blocks";
+  readonly repoId: number;
+  readonly issues: readonly Reviews.Blocks[];
+}
+
 interface ReviewRemovedEvent extends StreamEventBase {
   readonly type: "review/removed";
   readonly repoId: number;
@@ -558,6 +611,7 @@ type RepoEvent =
   | FeedRewordedEvent
   | ReviewUpsertEvent
   | ReviewPeopleEvent
+  | ReviewBlocksEvent
   | ReviewRemovedEvent
   | WikiPageEvent
   | WikiPageRemovedEvent;
@@ -622,6 +676,7 @@ export type {
   AccountRenamedEvent,
   AccountProfileEvent,
   AccountDeletedEvent,
+  AccountDeletionEvent,
   AccountPlanEvent,
   AccountRevokedEvent,
   AccountRetiredEvent,

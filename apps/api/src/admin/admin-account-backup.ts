@@ -98,13 +98,12 @@ const accountAccess = (call: AdminCall, caller: AdminWho["caller"]) => ({
 
 /**
  * The account's object for a backup's read: the administrator's own seal, or, for the scheduled
- * backup, S(api, `purpose`) acting for the administrator it reads as: `instance-export` for GET /, /rate,
- * /caps, /grant and /plan/usage, `tree` for an agent's GET /tree.
+ * backup, S(api, instance-export) acting for the administrator it reads as, for GET /, /rate, /caps,
+ * /grant, /plan/usage and an agent's /tree.
  */
 async function accountReads(
   call: AdminCall,
   who: AdminWho,
-  purpose: "instance-export" | "tree" = "instance-export",
 ): Promise<{
   readonly AccountDomain: AdminCall["env"]["AccountDomain"];
   readonly token: string;
@@ -118,7 +117,7 @@ async function accountReads(
       call.env.SERVICE_KEYS,
       {
         callee: "auth",
-        purpose,
+        purpose: "instance-export",
         acting: { kind: "for", id: caller.principal.id },
         rid: req.rid,
       },
@@ -242,11 +241,15 @@ async function getAdminAccount(
       ...(await settingsOf(call, who, access, accountId)),
     });
   const [tree, grant, rate] = await Promise.all([
-    getTree(await accountReads(call, who, "tree"), ref),
+    getTree(access, ref),
     getGrant(access, ref),
     getRate(access, ref),
   ]);
+  const ended = await endOf(call, who, tree.ownerId, accountId);
   const chosen = grant.chosen;
+  // Without who and why, a restore would bring it back able to act: the backup fails instead.
+  if (tree.stopped === undefined || tree.stopped?.reason === "unavailable")
+    throw new Error("backup: auth didn't say who stopped agent " + a.login);
   const stop =
     tree.stopped?.reason === "creator_left" ? tree.stopped.stop : tree.stopped;
   const ids = [
@@ -300,6 +303,8 @@ async function getAdminAccount(
     rateLimit: rate.caps,
     creator: tree.creatorId === null ? null : loginOf(tree.creatorId),
     grant: grant.grant === null ? null : named(grant.grant),
+    // Whether it may make and start agents (githost#530), which its restore makes it with.
+    may_start: grant.mayStart,
     // The ceiling a person chose for it (#105), which its restore sets again as it was: who chose
     // it, when, and the grant. A chooser gone since is null, never the ceiling dropped: dropping it
     // would let a restore widen what a person narrowed.
@@ -323,8 +328,48 @@ async function getAdminAccount(
             rank: stop.rank,
             why: stop.why,
           },
+    // When its access last ended, as its home has it (null: never), which its restore keeps there so
+    // that what it was given before stays over. Left out when the home holds no grant for it: then the
+    // restore can't say, and takes the restore itself as the end.
+    ...(ended === undefined
+      ? {}
+      : {
+          endedAt: ended === null ? null : new Date(ended).toISOString(),
+        }),
     identities: [],
   });
+}
+
+/** When an agent's access last ended at its home (null: never); undefined where the home holds no grant. */
+async function endOf(
+  call: AdminCall,
+  { caller, req }: AdminWho,
+  homeId: number,
+  accountId: number,
+): Promise<number | null | undefined> {
+  try {
+    const { endedAt } = await TenantClient.agentEnd(
+      {
+        TenantDomain: call.env.TenantDomain,
+        token: await serviceClaim(
+          call.env.SERVICE_KEYS,
+          {
+            callee: "repo",
+            purpose: "admin",
+            acting: { kind: "for", id: caller.principal.id },
+            rid: req.rid,
+          },
+          req.now,
+        ),
+      },
+      { tenantId: homeId },
+      accountId,
+    );
+    return endedAt;
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return undefined;
+    throw error;
+  }
 }
 
 /** @route GET /api/admin/accounts/:login/plan */

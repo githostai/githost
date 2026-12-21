@@ -104,6 +104,12 @@ interface HeldPort {
   take(agent: number): Promise<void>;
 }
 
+/** The Inbox of a person this agent answers to: one subrequest. */
+interface AskerPort {
+  /** `POST /answered` at the person's own Inbox: they wrote to the agent, having seen what it said. */
+  answered(personId: number, body: Inbox.AnsweredBody): Promise<void>;
+}
+
 /** The repositories whose comments mentioned the agent: one subrequest each. */
 interface InboxRepoPort {
   /** `POST /mentions/heard` at one repository: the agent heard these comments that mentioned it. */
@@ -125,6 +131,7 @@ interface InboxPorts {
   readonly tenant: InboxTenantPort;
   readonly heir: HeirPort;
   readonly held: HeldPort;
+  readonly asker: AskerPort;
   readonly repo: InboxRepoPort;
 }
 
@@ -156,6 +163,11 @@ interface InboxKept {
    * later (wake-ops.ts GONE_STEPS_MS), in memory only: reset when it listens anew, or is told gone.
    */
   goneChecks?: number | undefined;
+  /**
+   * Whether each session a credential has named here ended (wake-sql.ts ended_sessions), in memory
+   * once looked up: a session's later takes and acknowledgments read no row for it.
+   */
+  ended?: Map<string, boolean> | undefined;
   /** What a session was handed and hasn't acknowledged, in memory (slots/handed.ts). */
   handed?: readonly Handed.Line[] | undefined;
   /** Reassigned on every init, so a test's fakes reach a cached context. */

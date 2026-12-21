@@ -433,7 +433,7 @@ async function main(): Promise<void> {
     writeFileSync(join(stand, program), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   /** githostd, as the computer starts it: in a group of its own, its output to the log. */
   const startRunner = (): ChildProcess => {
-    const c = spawn(githostd, ["run", "--home", home], {
+    const c = spawn(githostd, ["--home", home], {
       env: {
         ...process.env,
         PATH: `${stand}:${process.env.PATH ?? ""}`,

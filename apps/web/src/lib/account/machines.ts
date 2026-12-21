@@ -41,11 +41,15 @@ export async function listMachines(
   return list.machines;
 }
 
-/** The viewer's answer for a computer's transcripts, or null when it isn't one of theirs (auth's 404). */
+/**
+ * The viewer's answer for a computer's transcripts, and with a yes whether earlier conversations go
+ * too; null when it isn't one of theirs (auth's 404).
+ */
 export async function answerMachine(
   s: Services,
   id: string,
   answer: "githost" | "machine",
+  earlier: boolean,
 ): Promise<Machine.Val | null> {
   try {
     return await s.withSeal(async (on) => {
@@ -57,7 +61,7 @@ export async function answerMachine(
         },
         viewerRef(s),
         id,
-        { answer },
+        { answer, earlier },
       );
     });
   } catch (e) {
@@ -76,12 +80,14 @@ export async function chooseForAgent(
   login: string,
   machineId: string,
   answer: "githost" | "machine" | null,
+  earlier: boolean,
 ): Promise<Machine.Choice | null> {
   const agent = await agentNamed(s, login);
   try {
     return await onAccount(s, "auth machine choice", (a) =>
       MachineClient.setChoice(a, { accountId: agent.id }, machineId, {
         answer,
+        earlier,
       }),
     );
   } catch (e) {

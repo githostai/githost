@@ -25,6 +25,7 @@ import Sidebar from "../../../../components/collab/Sidebar.astro";
 import IssueSpent from "../../../../components/spend/IssueSpent.astro";
 import SideProjects from "../../../../components/collab/SideProjects.astro";
 import { savedProjects } from "../../../../lib/projects/repo-projects";
+import SideLock from "../../../../components/collab/SideLock.astro";
 import Locked from "../../../../components/collab/Locked.astro";
 import SideLinked from "../../../../components/collab/SideLinked.astro";
 import SideSubscribe from "../../../../components/collab/SideSubscribe.astro";
@@ -211,7 +212,7 @@ const open = issue.state === "open";
       </Fragment>
       {/* On a phone or a tablet the sidebar comes after the whole conversation: whose it is in one
           line here, with the rest (labels, what it cost, who's here) a tap away. */}
-      <p slot="facts" class="facts-line issue-facts small"><span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map((u) => sentenceName(u, naming)))}</> : "No one assigned"}</span>{open && issue.blocked && <a href="#side-parent"><Blocked /></a>}<a href="#side-assignees">Details</a></p>
+      <p slot="facts" class="facts-line issue-facts small">{!(open && isMine) && <span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map((u) => u.login === meName ? "you" : sentenceName(u, naming)))}</> : "No one assigned"}</span>}{open && issue.blocked && <a href="#side-parent"><Blocked /></a>}<a href="#side-assignees">Details</a></p>
       <Fragment slot="next">
         {open && (isMine ? (
           <NextBand tone="author" icon="person" mine>
@@ -246,7 +247,7 @@ const open = issue.state === "open";
             ) : it.k === "event" ? <EventRow repo={name} e={it.e} milestones={msNames} chunk={chunk} /> : null)(x.it, x.chunk))}
           </ol>
         </section>
-        <Locked locked={issue.locked} />
+        <Locked locked={issue.locked} reason={issue.active_lock_reason} />
         {/* Locked to the viewer: the line above says why, and there's nothing to compose. */}
         {!(issue.locked && !can.can_comment.ok) && <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} />}
       </div>
@@ -257,7 +258,8 @@ const open = issue.state === "open";
         <SideLinked slot="end" repo={name} pulls={pulls} />
         {s.viewerId !== null && <IssueSpent slot="end" server:defer repoId={found.repoId} issue={{ number: issue.number }} />}
         <SideSubscribe slot="end" subscription={data.page.viewer.subscription} noun="issue" action={here} />
-        <SideParticipants slot="end" people={[issue.user, ...comments.map((c) => c.user)]} author={issue.user.login} owners={owners} />
+        {can.can_label.ok && <SideLock slot="end" locked={issue.locked} noun="issue" action={here} />}
+        <SideParticipants slot="end" people={[issue.user, ...comments.map((c) => c.user), ...events.flatMap((e) => (e.actor === null ? [] : [e.actor]))]} author={issue.user.login} owners={owners} />
       </Sidebar>
     </div>
   </div>

@@ -3,24 +3,42 @@
 // only where the host has billing, and only to the account's person or its org's owners: auth
 // refuses everyone else.
 
+import type { BillingView } from "./api.ts";
+
 /** The form actions BillingBox posts: `billing-checkout` (with `plan`) and `billing-portal`. */
 export const BILLING_ACTIONS = ["billing-checkout", "billing-portal"] as const;
+
+/** The action MachineTime's form posts, with `limit` in dollars, empty for none. */
+export const MACHINE_LIMIT_ACTION = "machine-limit";
 
 export const isBillingAction = (
   a: string,
 ): a is (typeof BILLING_ACTIONS)[number] =>
   (BILLING_ACTIONS as readonly string[]).includes(a);
 
+/**
+ * Back from paying, before Stripe's word has arrived: nothing is offered, so nobody buys a second
+ * subscription while the first is on its way.
+ */
+export const isConfirming = (url: URL, b: BillingView | null): boolean =>
+  b !== null &&
+  b.hasCustomer &&
+  !isPaying(b) &&
+  url.searchParams.get("checkout") === "done";
+
 /** What `?checkout=done|canceled` (Stripe's return) says, as the page's flash. */
 export function checkoutNote(
   url: URL,
+  b: BillingView | null,
 ): { kind: "ok" | "info"; text: string } | null {
   const c = url.searchParams.get("checkout");
-  if (c === "done")
+  if (isConfirming(url, b))
     return {
       kind: "ok",
-      text: "Thank you. Your plan changes as soon as Stripe confirms the payment, usually within a few seconds; reload to see it.",
+      text: "Thank you. Your plan changes as soon as Stripe confirms the payment, usually within a few seconds. This page shows it then; if it hasn't after a minute, reload it.",
     };
+  if (c === "done" && b !== null && isPaying(b))
+    return { kind: "ok", text: "Thank you. Your new plan is in force." };
   if (c === "canceled")
     return {
       kind: "info",
@@ -56,10 +74,54 @@ export interface PlanJson {
     included_bytes: number | null;
     refused_at_bytes: number | null;
   };
-  repositories: { included: number | null };
+  repositories: { count: number; included: number | null };
   agents: { count: number; included: number | null };
   warnings: PlanWarning[];
 }
 
 /** Subscription statuses that keep the paid plan (auth's rule, apps/auth/src/billing/billing.ts). */
-export const ENTITLED = new Set(["active", "trialing", "past_due"]);
+const ENTITLED = new Set(["active", "trialing", "past_due"]);
+
+/** Whether the account is paying for its plan now. */
+export const isPaying = (b: BillingView): boolean =>
+  b.subscription !== null && ENTITLED.has(b.subscription.status);
+
+/**
+ * The plans it can buy: none while it pays for one (it changes that in Stripe's portal), and never
+ * the plan it's already on, as when an administrator set it.
+ */
+export const offersOf = (b: BillingView): BillingView["plans"] =>
+  isPaying(b) ? [] : b.plans.filter((p) => p.purchasable && p.name !== b.plan);
+
+/** Whether Stripe is still trying to take the last payment, which failed. */
+export const isFailing = (b: BillingView): boolean =>
+  b.subscription !== null && b.subscription.status === "past_due";
+
+/**
+ * Whether it has another plan to go to: one to buy, or its subscription to change in Stripe. Not
+ * while Stripe has a payment to confirm, when the page offers nothing.
+ */
+export const mayChangePlan = (url: URL, b: BillingView): boolean =>
+  !isConfirming(url, b) && (isPaying(b) || offersOf(b).length > 0);
+
+/**
+ * Whether the paid plan was lost to a failed payment: Stripe leaves the subscription unpaid or
+ * cancels it, as its owner has set. A payment that goes through clears `paymentFailedAt`.
+ */
+export const isLapsed = (b: BillingView): boolean =>
+  b.subscription !== null &&
+  !isPaying(b) &&
+  (b.subscription.status === "unpaid" || b.paymentFailedAt !== null);
+
+/** How any other subscription that no longer holds came to that, from Stripe's status for it. */
+export function endedWords(status: string): string {
+  switch (status) {
+    case "incomplete":
+    case "incomplete_expired":
+      return "The first payment didn't go through";
+    case "paused":
+      return "The subscription is paused";
+    default:
+      return "The subscription has ended";
+  }
+}

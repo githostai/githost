@@ -11,6 +11,7 @@
 //   R2 and reads back itself); the answer's headers say what they are
 //   (`x-githost-oid`, `x-githost-size`, `x-githost-ref`), and a refusal or failure is JSON without
 //   them.
+import { REACH_CHANGED_TYPE } from "@githost/engine/contract";
 import {
   getAuthClaims,
   importIssuerKeys,
@@ -162,6 +163,15 @@ function engineFailure(
         error,
       },
     };
+  if (
+    status === 503 &&
+    Reflect.get(Object(value), "type") === REACH_CHANGED_TYPE
+  )
+    throw new HttpError({
+      status: 503,
+      type: REACH_CHANGED_TYPE,
+      message: error,
+    });
   const id = namedAbsent(error, params);
   if (id !== undefined)
     return { ok: false, status: 404, value: { message: absent(id) } };

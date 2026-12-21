@@ -20,6 +20,7 @@ import { CREDENTIAL_FIXTURES } from "@githost/auth/fixtures/credential";
 import { SESSION_FIXTURES } from "@githost/auth/fixtures/session";
 import type * as Credential from "@githost/auth/credential";
 import type { PitrAnswer } from "@githost/lib/pitr";
+import { limitsOf, type Limiter } from "@githost/lib/limits";
 import type * as Pitr from "@githost/repo/pitr";
 import type * as Rate from "@githost/lib/ratelimit";
 import type { State as RateState } from "@githost/lib/ratelimit";
@@ -98,7 +99,7 @@ import {
   TEST_SERVICE_PUBLIC_KEYS,
   testServiceKeys,
 } from "../../../packages/lib/test/fixtures/keys.ts";
-import type { Bindings, Limiter } from "../src/cloudflare.ts";
+import type { Bindings } from "../src/cloudflare.ts";
 
 /** One call a fake received. */
 interface Sent {
@@ -326,12 +327,17 @@ interface FakeAccount {
   readonly token: string;
   readonly principal: Principal;
   readonly kind: Verified["kind"];
+  /** An agent's: what its grant gives it, as auth says beside its seal. */
+  readonly grantScopes?: Verified["grantScopes"];
 }
 
 type AccountName =
   | "admin"
+  | "adminToken"
   | "person"
   | "agent"
+  | "granted"
+  | "grantedToken"
   | "connector"
   | "narrow"
   | "wide"
@@ -343,8 +349,41 @@ type AccountName =
 function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
   return {
     admin: { token: newToken("p", 101), principal: ADMIN, kind: "p" },
+    // The same administrator on a full token of theirs, rather than signed in.
+    adminToken: {
+      token: newToken("p", 101) + "t",
+      principal: {
+        ...ADMIN,
+        credential: { kind: "token", id: "t-full", expiresAt: null },
+      },
+      kind: "p",
+    },
     person: { token: newToken("p", 102), principal: PERSON, kind: "p" },
     agent: { token: newToken("a", AGENT.id), principal: AGENT, kind: "a" },
+    // The same agent under a grant, on a full token and on a fine-grained one.
+    granted: {
+      token: newToken("a", AGENT.id) + "g",
+      principal: AGENT,
+      kind: "a",
+      grantScopes: { contents: "write", issues: "read" },
+    },
+    grantedToken: {
+      token: newToken("a", AGENT.id) + "t",
+      principal: {
+        ...AGENT,
+        token: {
+          id: "t-granted",
+          scopes: { contents: "read", issues: "write", actions: "write" },
+          repos: [501],
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+      },
+      kind: "p",
+      grantScopes: { contents: "write", issues: "read" },
+    },
     connector: {
       token: newToken("u", 101),
       principal: { ...ADMIN, kind: "connector" },
@@ -433,6 +472,20 @@ async function jobSeal(): Promise<string> {
       attempt: 1,
       perms: { issues: "write", contents: "write" },
     },
+    aud: ["api", "repo"],
+    exp: Date.now() + 60_000,
+    rid: "test-" + String(++sealsSigned),
+  });
+}
+
+/** The seal of a mod's run in repository 501, as repo mints it for the hooks Worker. */
+async function modSeal(): Promise<string> {
+  const key = await importSigningKey(testServiceKeys("repo"), {
+    iss: "repo",
+    ring: "service",
+  });
+  return await signClaims(key, {
+    sub: { kind: "mod", repoId: 501, run: 4, attempt: 1 },
     aud: ["api", "repo"],
     exp: Date.now() + 60_000,
     rid: "test-" + String(++sealsSigned),
@@ -614,6 +667,7 @@ async function fakeVerify(
     expiresAt: null,
     rate: rateState(null, resourceOf(s.body)),
     viewer: null,
+    grantScopes: account.grantScopes,
   };
   return { status: 200, body: verified };
 }
@@ -839,7 +893,11 @@ async function fakeIdentityRestore(s: Sent): Promise<Answer> {
   const opened = await claimsOr(s, "auth", { iss: ["api"], purpose: "admin" });
   if (isAnswer(opened)) return opened;
   const acting = opened.claims.kind === "service" ? opened.claims.acting : null;
-  if (acting?.kind !== "for" || !SITE_ADMINS.has(acting.id))
+  if (
+    acting?.kind !== "on" ||
+    acting.claims.kind !== "user" ||
+    !SITE_ADMINS.has(acting.claims.id)
+  )
     return { status: 403, body: { message: "Must be a site administrator" } };
   if (s.path === "/service/signin/accounts/nobody/identities")
     return {
@@ -989,6 +1047,7 @@ const SIGN_IN_INFO = {
   providers: [{ id: "github", name: "GitHub" }],
   claimOpen: false,
   machines: false,
+  codespaces: false,
   plans: null,
   billing: false,
 } satisfies Service.SignInInfo;
@@ -1154,6 +1213,18 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
       status: 200,
       body: { caps: rateCaps(field(s.body, "caps")), state: rateState(null) },
     };
+  // An organization deleted, or restored: who may is auth's, tested there.
+  if ((s.method === "PUT" || s.method === "DELETE") && s.path === "/deletion")
+    return {
+      status: 200,
+      body: {
+        deletion:
+          s.method === "PUT"
+            ? { at: 1, byId: 102, byLogin: "hubot", until: 2 }
+            : null,
+        mayRestore: s.method === "PUT",
+      },
+    };
   if (s.method === "GET" && s.path === "/caps")
     return { status: 200, body: capsView({}) };
   if (s.method === "PUT" && s.path === "/caps") {
@@ -1216,6 +1287,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
             makesRepos: false,
           },
         },
+        mayStart: true,
       } satisfies Agents.GrantAnswer,
     };
   if (s.method === "GET" && s.path === "/plan/usage")
@@ -1230,7 +1302,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
         periodEnd: Date.UTC(2027, 0, 1),
         ciMinutes: { used: 12, included: 3000, refusedAt: null },
         storage: { bytes: 1024, included: null, refusedAt: null },
-        repositories: { included: null },
+        repositories: { count: 4, included: null },
         agents: { count: 1, included: 10 },
         warnings: [],
         engineMinutes: null,
@@ -1278,6 +1350,7 @@ function capsView(
       agents: entry("agents"),
       tokens: entry("tokens"),
       runners: entry("runners"),
+      codespaces: entry("codespaces"),
       repositories: entry("repositories"),
       requests: entry("requests"),
     },
@@ -1327,8 +1400,10 @@ function fakeAccount(s: Sent): Answer {
       body: {
         agent: agentKey("owner", 0, String(field(s.body, "name"))),
         chain: [101],
-        token,
-      } satisfies Agents.Created,
+        ...(field(s.body, "firstToken") === false ? {} : { token }),
+        notGiven: [],
+        takesPart: [],
+      } satisfies Agents.CreatedWithoutToken & Partial<Agents.Created>,
     };
   // The owner's agents, a page by name: scout, made by its owner (an agent asks by creator).
   if (s.method === "GET" && s.path.startsWith("/agents?"))
@@ -1342,6 +1417,7 @@ function fakeAccount(s: Sent): Answer {
             createdAt: Date.UTC(2026, 11, 1),
             creatorId: 101,
             creatorLeft: false,
+            asks: null,
             session: { state: "none", since: null, session: null },
             usage: null,
             budget: null,
@@ -1350,7 +1426,7 @@ function fakeAccount(s: Sent): Answer {
             changedAt: 0,
             readyForYou: false,
             spendWithheld: false,
-            budgetSpentAt: null,
+            unavailable: false,
             path: "",
             depth: 0,
             created: 0,
@@ -1449,6 +1525,9 @@ function fakeAccount(s: Sent): Answer {
       } satisfies Agents.Rebuilt,
     };
   }
+  // An account nobody used, removed.
+  if (s.method === "DELETE" && s.path === "/")
+    return { status: 200, body: { removed: true } };
   if (s.method === "POST" && s.path === "/revoke")
     return {
       status: 200,
@@ -1790,7 +1869,10 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       ago: number,
       kind: string,
       payload: Record<string, unknown>,
-      subject: { kind: string; id: string } | null = null,
+      subject: { kind: string; id: string } = {
+        kind: "ref",
+        id: String(payload["ref"]),
+      },
       title: string | null = null,
     ) => ({
       tenantId: 1,
@@ -1824,7 +1906,13 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
             new: null,
           }),
           event(3, 3, "pulls.opened", {}, { kind: "pull", id: "5" }, "Pins"),
-          event(2, 4, "pulls.thread_resolved", { pull: 5 }),
+          event(
+            2,
+            4,
+            "pulls.thread_resolved",
+            { pull: 5 },
+            { kind: "review-comment", id: "9" },
+          ),
           event(1, 100, "issues.opened", {}, { kind: "issue", id: "1" }, "Old"),
         ],
         cursor: "older",
@@ -2568,7 +2656,14 @@ async function fakeTenant(
             created: 0,
             revokedAt: null,
             retiredAt: null,
-            run: { state: "none", since: null, session: null },
+            run: {
+              state: "none",
+              since: null,
+              session: null,
+              resting: null,
+              cause: null,
+              last: null,
+            },
             goal: null,
             held: null,
             stop: null,
@@ -2586,10 +2681,13 @@ async function fakeTenant(
             saidAt: 0,
             readyForYou: false,
             statusWithheld: true,
-            budgetSpentAt: null,
+            statusElsewhere: false,
+            spendWithheld: true,
+            unavailable: false,
             goalWithheld: false,
             mayCall: false,
             creatorLeft: false,
+            asks: null,
           },
         ],
         next: null,
@@ -2719,6 +2817,22 @@ async function fakeTenant(
         })),
         open: null,
       } satisfies Status.Newest,
+    };
+  // What an organization's agents are doing (repo-agents-ops.ts).
+  if (s.method === "GET" && s.path === "/statuses/shown")
+    return {
+      status: 200,
+      body: {
+        statuses: [
+          {
+            id: 4,
+            at: Date.UTC(2026, 11, 3),
+            agentId: 2 ** 40 + 1025,
+            text: "On the carriers",
+            issue: { repoId: 501, repo: "pin", number: 7 },
+          },
+        ],
+      } satisfies Status.Shown,
     };
   // What agents said they were on (statuses-ops.ts): mona/scout's one status.
   if (s.path.startsWith("/statuses")) {
@@ -3017,6 +3131,7 @@ async function fakeTenant(
     return {
       status: 200,
       body: {
+        deleted: [],
         sources: [
           { sourceId: 1, sig: null, epoch: 0, role: "member" },
           { sourceId: 3, sig: null, epoch: 0, role: null },
@@ -3202,13 +3317,20 @@ const PLACES_STATE: Places.State = {
 export const SETTINGS = {
   base: null,
   issueTypes: null,
-  limits: { jobs: 40, sessions: null, machineMicros: null },
+  limits: {
+    jobs: 40,
+    sessions: null,
+    machineMicros: null,
+    ownMachineMicros: null,
+  },
 };
 /** What a payer's cloud machines cost, as its Tenant answers it. */
 const MACHINES_STATE: MachineTime.State = {
   period: "2026-12",
   endsAt: Date.UTC(2027, 0, 1),
-  limitMicros: 50_000_000,
+  limitMicros: 20_000_000,
+  siteLimitMicros: 50_000_000,
+  ownLimitMicros: 20_000_000,
   usedMicros: 12_340_000,
   running: 2,
   rates: {
@@ -3217,6 +3339,16 @@ const MACHINES_STATE: MachineTime.State = {
     "standard-3": 300_000,
     "standard-4": 400_000,
   },
+};
+/** scout's, a codespace's, and one of an agent the directory doesn't name. */
+const MACHINES_MOST: MachineTime.Most = {
+  ...MACHINES_STATE,
+  most: [
+    { agentId: AGENT.id, micros: 9_000_000 },
+    { codespace: "harbor-3-x7", micros: 3_000_000 },
+    { agentId: AGENT.id + 999, micros: 340_000 },
+  ],
+  more: false,
 };
 const RECLAIM_STATE: ReclaimState = {
   packs: [
@@ -3234,6 +3366,7 @@ const RECLAIM_STATE: ReclaimState = {
   bytes_total: 1000,
   live_total: 900,
   scanned_at: "2026-12-15T00:00:00.000Z",
+  reach_sha256: null,
   due_at: null,
   job: null,
   collect: null,
@@ -3251,7 +3384,9 @@ async function fakeRepo(
   const pitr = fakeRepoPitr(s);
   if (pitr !== undefined) return pitr;
   if (s.method === "GET" && s.path === "/")
-    return hidden ? NOT_FOUND : { status: 200, body: REPO_VIEW };
+    return hidden
+      ? { status: 404, body: { type: "not-found", message: "Not Found" } }
+      : { status: 200, body: REPO_VIEW };
   // The repository edited (the row as edited) or deleted, as the Repo answers them.
   if (s.method === "PATCH" && s.path === "/")
     return { status: 200, body: editedRepo(s.body) };
@@ -3399,6 +3534,10 @@ async function fakeRepo(
         created: true,
       } satisfies Wiki.Made,
     };
+  if (s.path === "/retell")
+    return s.method === "POST"
+      ? { status: 202, body: { telling: true } }
+      : { status: 200, body: { telling: false } };
   // An administrator's expiry: what repo's route answers, the cutoff echoed.
   if (s.method === "POST" && s.path === "/refs/kept/expire") {
     const before = field(s.body, "before");
@@ -5047,6 +5186,8 @@ function accountRow(
     retired_at: null,
     login_v: 0,
     former_ids: null,
+    deleted_at: null,
+    restorable_until: null,
   };
 }
 
@@ -5065,6 +5206,7 @@ function agentRow(
     created_at: 1,
     placeholder: 0,
     former_ids: null,
+    owner_deleted_at: null,
   };
 }
 
@@ -5210,7 +5352,11 @@ function directoryRows(
   )
     return FAKE_PROJECT_ROWS.filter((p) => params.includes(p.id));
   // Every Project on the instance, for its backup (instanceProjects).
-  if (sql.includes("WHERE p.id > ? ORDER BY p.id LIMIT ?"))
+  if (
+    sql.includes(
+      "WHERE p.id > ? AND a.deleted_at IS NULL ORDER BY p.id LIMIT ?",
+    )
+  )
     return FAKE_PROJECT_ROWS.filter((p) => p.id > Number(params[0])).map(
       (p) => ({ id: p.id, owner: p.login, number: p.number }),
     );
@@ -5220,7 +5366,11 @@ function directoryRows(
   }
   // The accounts export (exportAccounts): accounts and live owned agents ("owner/name") by login
   // after the first param, up to the second. Before the agents' lookup by id, which it also matches.
-  if (sql.includes("FROM accounts WHERE login_lc > ?1 AND (id != 1 OR")) {
+  if (
+    sql.includes(
+      "FROM accounts WHERE login_lc > ?1 AND deleted_at IS NULL AND (id != 1 OR",
+    )
+  ) {
     const [after, n] = params;
     const agents = DIRECTORY.agents.map((g) => {
       const owner = DIRECTORY.accounts.find((a) => a.id === g.owner_id);
@@ -5270,6 +5420,19 @@ function directoryRows(
         deleted_at: r.deleted_at ?? null,
       }));
   }
+  // A deleted organization by its login: one, `gone`, which the other lookups don't name.
+  if (sql.includes("type = 'Organization' AND deleted_at IS NOT NULL"))
+    return params[0] === "gone"
+      ? [
+          {
+            id: 501,
+            login: "acceptance",
+            deleted_at: 1,
+            deleted_by: 102,
+            restorable_until: 2,
+          },
+        ]
+      : [];
   // Organizations with no owner who can act (org-owners.ts): one, while another hasn't told its owners.
   if (sql.includes("EXISTS (SELECT 1 FROM org_owners x"))
     return [{ id: 501, login: "acceptance" }];
@@ -5752,25 +5915,35 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
               options.tenant?.(s) ??
               (s.path === "/settings/backup"
                 ? { status: 200, body: SETTINGS }
-                : s.path === "/places"
-                  ? { status: 200, body: PLACES_STATE }
-                  : s.path === "/usage/machines"
-                    ? { status: 200, body: MACHINES_STATE }
-                    : s.path === "/reach/roles"
-                      ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
-                      : s.path.startsWith("/reach/mentioned?")
-                        ? await fakeTenantMentioned(
-                            s,
-                            options.reach ?? REACH_DEFAULT,
-                          )
-                        : ((options.orgReads === true
-                            ? await fakeOrgReach(s, shown)
-                            : undefined) ??
-                          (await fakeTenant(
-                            s,
-                            grantFailures,
-                            options.granted,
-                          )))),
+                : /^\/reach\/grants\/\d+\/backup$/.test(s.path)
+                  ? { status: 200, body: { endedAt: null } }
+                  : /^\/reach\/grants\/\d+\/backup$/.test(s.path)
+                    ? { status: 200, body: { endedAt: null } }
+                    : s.path === "/places"
+                      ? { status: 200, body: PLACES_STATE }
+                      : s.path === "/usage/machines"
+                        ? { status: 200, body: MACHINES_STATE }
+                        : s.path === "/usage/machines/most" ||
+                            s.path === "/usage/machines/own"
+                          ? { status: 200, body: MACHINES_MOST }
+                          : s.path === "/reach/roles"
+                            ? await fakeTenantRoles(
+                                s,
+                                options.reach ?? REACH_DEFAULT,
+                              )
+                            : s.path.startsWith("/reach/mentioned?")
+                              ? await fakeTenantMentioned(
+                                  s,
+                                  options.reach ?? REACH_DEFAULT,
+                                )
+                              : ((options.orgReads === true
+                                  ? await fakeOrgReach(s, shown)
+                                  : undefined) ??
+                                (await fakeTenant(
+                                  s,
+                                  grantFailures,
+                                  options.granted,
+                                )))),
           ),
       },
       RepoDomain: {
@@ -5785,10 +5958,16 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
           ),
       },
       directory: fakeDirectory(sent, options.repos ?? [], options.siteAdmins),
-      AnonLimiter: anon,
-      CredentialLimiter: credentials,
-      VerifyLimiter: verify,
-      NowLimiter: now,
+      LimitDomain: limitsOf(
+        {
+          AnonLimiter: anon,
+          CredentialLimiter: credentials,
+          VerifyLimiter: verify,
+          NowLimiter: now,
+        },
+        anon,
+      ),
+      IMAGE_PROXY_KEYS: "",
       SERVICE_KEYS: env.SERVICE_KEYS,
       ACCEPTANCE_TOKEN: options.acceptanceToken ?? env.ACCEPTANCE_TOKEN,
       PRINCIPAL_PUBLIC_KEYS: env.PRINCIPAL_PUBLIC_KEYS,
@@ -5873,6 +6052,7 @@ export {
   jobKeySeal,
   keyUseSeal,
   mirrorKeySeal,
+  modSeal,
   newToken,
   update,
 };

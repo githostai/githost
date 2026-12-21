@@ -161,6 +161,16 @@ impl Phase {
         }
     }
 
+    /// The devcontainer.json command this step runs, as the person knows it.
+    pub fn command(self) -> &'static str {
+        match self {
+            Phase::Created => "onCreateCommand",
+            Phase::Updated => "updateContentCommand",
+            Phase::PostCreated => "postCreateCommand",
+            Phase::Started => "postStartCommand",
+        }
+    }
+
     pub fn of_name(name: &str) -> Option<Phase> {
         [
             Phase::Created,
@@ -224,7 +234,7 @@ impl Log {
 }
 
 /// A folder made, by sudo when the user can't (/workspaces is root's on our image).
-fn ensure_dir(dir: &Path) -> Res<()> {
+pub(crate) fn ensure_dir(dir: &Path) -> Res<()> {
     if std::fs::create_dir_all(dir).is_ok() {
         return Ok(());
     }
@@ -1026,7 +1036,7 @@ pub fn install(f: &Feature, place: &Place, env: &[(String, String)], log: &Log) 
     ));
     let mut all: Vec<(String, String)> = env.to_vec();
     all.extend(install_env(f, place));
-    let root = unsafe { libc::geteuid() } == 0;
+    let root = crate::sys::is_root();
     let mut c = if root {
         Command::new("/bin/bash")
     } else {
@@ -1088,14 +1098,18 @@ pub fn features(
 
 /// The lines a creation log begins with: what's applied, and what of it isn't honored.
 pub fn header(dc: &Devcontainer, log: &Log) {
+    let at = if dc.commit.is_empty() {
+        "as it is in the folder".to_string()
+    } else {
+        format!("at {}", short(&dc.commit))
+    };
     log.line(&format!(
-        "Applying {} at {}",
+        "Applying {} {at}",
         if dc.path.is_empty() {
             "devcontainer.json"
         } else {
             &dc.path
-        },
-        short(&dc.commit)
+        }
     ));
     for n in &dc.notes {
         log.line(n);
@@ -1122,8 +1136,8 @@ pub fn create(
     let (feature_env, done) = match done {
         Some((phase, fe)) => {
             log.line(&format!(
-                "The setup stopped after its {} step: it goes on from there.",
-                phase.name()
+                "Everything up to {} is already done, so the setup goes on after it.",
+                phase.command()
             ));
             (fe, Some(phase))
         }
@@ -1524,6 +1538,7 @@ mod tests {
         assert!(!shell_script(&rec, &p, &[]).contains("export"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn runs_the_lifecycle_and_logs_it() {
         let dir = std::env::temp_dir().join(format!("dc-{}", crate::util::uuid()));
@@ -1557,7 +1572,7 @@ mod tests {
         let log = Log::open(&[dir.join("creation.log")]);
         let mut phases = Vec::new();
         // Install as the user here: a test can't sudo.
-        let r = if unsafe { libc::geteuid() } == 0 {
+        let r = if crate::sys::is_root() {
             None
         } else {
             Some(())

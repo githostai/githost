@@ -58,12 +58,20 @@ function parseAskBody(body: unknown): Machine.AskBody {
   return { machine: parseRef(body["machine"]) };
 }
 
+/** `earlier`, where a body may say it: absent is false. */
+function earlierOf(body: Record<string, unknown>): boolean {
+  const { earlier } = body;
+  if (earlier !== undefined && typeof earlier !== "boolean")
+    throw invalid("`earlier` is true or false");
+  return earlier === true;
+}
+
 function parseAnswerBody(body: unknown): Machine.AnswerBody {
-  if (!isObj(body)) throw invalid("The body is {answer}");
+  if (!isObj(body)) throw invalid("The body is {answer, earlier}");
   const { answer } = body;
   if (answer !== "githost" && answer !== "machine")
     throw invalid("`answer` is `githost` or `machine`");
-  return { answer };
+  return { answer, earlier: earlierOf(body) };
 }
 
 /** Only the person themselves reads or answers for their machines; to anyone else there are none. */
@@ -85,7 +93,8 @@ function askMachine(
   now: number,
 ): Machine.Asked {
   const { context } = access;
-  if (context.entity.type !== "User") return { answer: "unasked" };
+  if (context.entity.type !== "User")
+    return { answer: "unasked", earlier: false };
   const accountId = context.entity.accountId;
   const { kept } = context.storage.transactionSync(() => {
     const ensured = MachineSql.ensureMachine(
@@ -103,7 +112,7 @@ function askMachine(
       queueAsk(context, ensured.evicted, false, now);
     return ensured;
   });
-  return { answer: kept.answer };
+  return { answer: kept.answer, earlier: kept.earlier };
 }
 
 /** In the caller's transaction: the person is asked about `machine` in their Inbox, or no longer. */
@@ -151,8 +160,8 @@ function askedOf(access: Account.ContextAccess, agent: Account.BotDef): number {
 }
 
 /**
- * That person's answer for the machine's transcripts: their choice for this agent alone where they
- * gave one, else asked of their own object now (1 call, which keeps the machine as unasked the
+ * That person's answer for the machine's transcripts, and whether what was said before a yes goes
+ * too: their choice for this agent alone where they gave one, else asked of their own object now (1 call, which keeps the machine as unasked the
  * first time); kept beside the agent's sessions there. For an organization's agent they're asked
  * only while they're a member of it (its Tenant says, 1): someone who left answers for nothing
  * there, their choice included, and nothing more goes up from their machine.
@@ -162,13 +171,13 @@ async function askPerson(
   agent: Account.BotDef,
   askedId: number,
   machine: Machine.Ref,
-): Promise<Machine.Answer> {
+): Promise<Machine.Asked> {
   const { context } = access;
   const answers =
     askedId === agent.ownerId ||
     (await AccountOps.orgStandingOf(access, agent.ownerId, askedId)).member;
-  const answer = !answers
-    ? "unasked"
+  const heard: Machine.Asked = !answers
+    ? { answer: "unasked", earlier: false }
     : (MachineSql.selectChoice(
         context.sql,
         agent.accountId,
@@ -180,9 +189,9 @@ async function askPerson(
     agent.accountId,
     machine.id,
     askedId,
-    answer,
+    heard.answer,
   );
-  return answer;
+  return heard;
 }
 
 async function askAt(
@@ -190,7 +199,7 @@ async function askAt(
   agent: Account.BotDef,
   askedId: number,
   machine: Machine.Ref,
-): Promise<Machine.Answer> {
+): Promise<Machine.Asked> {
   const { env } = access.context;
   const token = await signService({
     keys: env.SERVICE_KEYS,
@@ -199,12 +208,11 @@ async function askAt(
     acting: { for: agent.accountId },
     rid: access.rid,
   });
-  const { answer } = await MachineClient.askMachine(
+  return await MachineClient.askMachine(
     { AccountDomain: env.AccountDomain, token },
     { accountId: askedId },
     { machine },
   );
-  return answer;
 }
 
 /** GET /machines: the person's machines, those waiting for their answer first. */
@@ -228,7 +236,14 @@ function answerMachine(
   return context.storage.transactionSync(() => {
     const before = MachineSql.selectMachine(context.sql, accountId, machineId);
     if (before === undefined) throw notFound();
-    MachineSql.setAnswer(context.sql, accountId, machineId, body.answer, now);
+    MachineSql.setAnswer(
+      context.sql,
+      accountId,
+      machineId,
+      body.answer,
+      body.earlier,
+      now,
+    );
     if (before.answer === "unasked") queueAsk(context, before, false, now);
     const kept = MachineSql.selectMachine(context.sql, accountId, machineId);
     if (kept === undefined) throw notFound();
@@ -305,10 +320,12 @@ async function setChoice(
   const before = shown();
   const answer =
     body.answer ??
-    (await askAt(access, agent, askedId, {
-      id: machineId,
-      name: before.name,
-    }));
+    (
+      await askAt(access, agent, askedId, {
+        id: machineId,
+        name: before.name,
+      })
+    ).answer;
   context.storage.transactionSync(() => {
     MachineSql.setChoice(
       context.sql,
@@ -316,6 +333,7 @@ async function setChoice(
       machineId,
       askedId,
       body.answer,
+      body.earlier,
       now,
     );
     MachineSql.setMachineAnswer(
@@ -331,11 +349,11 @@ async function setChoice(
 
 function parseChoiceBody(body: unknown): Machine.ChoiceBody {
   if (!isObj(body) || !("answer" in body))
-    throw invalid("The body is {answer}");
+    throw invalid("The body is {answer, earlier}");
   const { answer } = body;
   if (answer !== "githost" && answer !== "machine" && answer !== null)
     throw invalid("`answer` is `githost`, `machine`, or null");
-  return { answer };
+  return { answer, earlier: earlierOf(body) };
 }
 
 export {

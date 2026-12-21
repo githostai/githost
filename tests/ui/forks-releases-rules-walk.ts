@@ -5,12 +5,8 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import {
-  chromium,
-  type Browser,
-  type BrowserContext,
-  type Page,
-} from "playwright-core";
+import { type Browser, type BrowserContext, type Page } from "playwright-core";
+import { chrome } from "./chrome.ts";
 import { servePort } from "../port.ts";
 import {
   claimFirstAdminSession,
@@ -137,7 +133,7 @@ try {
 
   const people = { mara: mara.session, ole: ole.session };
 
-  browser = await chromium.launch({ channel: "chrome" });
+  browser = await chrome();
   const context = async (
     who: keyof typeof people,
     width: number,
@@ -374,6 +370,41 @@ try {
     "/mara/harbor/releases/new",
     async (p) => {
       await draftForm(p, "v1.1.0", "Harbor 1.1");
+      await p.getByRole("button", { name: "Generate release notes" }).click();
+      await p.waitForFunction(() =>
+        document
+          .querySelector<HTMLTextAreaElement>("#rel-body")
+          ?.value.includes("Full Changelog"),
+      );
+      const written = await p.inputValue("#rel-body");
+      check(
+        "generated notes go under what she typed, and compare with the last release",
+        written.startsWith("Berths A1 and A2") &&
+          written.includes("/mara/harbor/compare/v1.0.0...v1.1.0"),
+        written,
+      );
+      await p.fill("#rel-tag", "v1.1.1");
+      await p.getByRole("button", { name: "Generate release notes" }).click();
+      await p.waitForFunction(() =>
+        document
+          .querySelector<HTMLTextAreaElement>("#rel-body")
+          ?.value.includes("v1.1.1"),
+      );
+      const again = await p.inputValue("#rel-body");
+      check(
+        "asked again for another tag, the new notes take the old ones' place",
+        again.split("Full Changelog").length === 2 &&
+          !again.includes("...v1.1.0") &&
+          (await p.inputValue("#rel-name")) === "Harbor 1.1",
+        again,
+      );
+      check(
+        "it says when nothing merged",
+        (await p.locator("[data-rel-wrote]").innerText()).startsWith(
+          "No pull requests merged since v1.0.0",
+        ),
+      );
+      await p.fill("#rel-tag", "v1.1.0");
       await submit(p, p.getByRole("button", { name: "Save draft" }));
       check("saving a draft says Done", p.url().includes("done="), p.url());
     },
@@ -389,6 +420,78 @@ try {
       !tags.some((t) => t.name === "v1.1.0"),
     tags.map((t) => t.name),
   );
+  // Three changes merged by pull request since v1.0.0: what the notes list, as most releases' do.
+  const merged = [
+    [
+      "tugs",
+      "Tugs can be booked by the hour",
+      "booking/tugs.csv",
+      "tug,power_kw\nMolly,1200\n",
+    ],
+    [
+      "cranes",
+      "Cranes show their lifting limit",
+      "booking/cranes.csv",
+      "crane,limit_t\nC1,40\n",
+    ],
+    [
+      "fees",
+      "Berth fees are listed per metre",
+      "booking/fees.csv",
+      "berth,eur_per_m\nA1,3\nA2,2\n",
+    ],
+  ] as const;
+  for (const [branch, title, path, text] of merged) {
+    const head = await api<{ object: { sha: string } }>(
+      "GET",
+      "/api/v3/repos/mara/harbor/git/ref/heads/main",
+      mara.token,
+    );
+    await api("POST", "/api/v3/repos/mara/harbor/git/refs", mara.token, {
+      ref: `refs/heads/${branch}`,
+      sha: head.object.sha,
+    });
+    await api("PUT", `/api/v3/repos/mara/harbor/contents/${path}`, mara.token, {
+      message: title,
+      content: Buffer.from(text).toString("base64"),
+      branch,
+    });
+    const pull = await api<{ number: number }>(
+      "POST",
+      "/api/v3/repos/mara/harbor/pulls",
+      mara.token,
+      { title, head: branch, base: "main" },
+    );
+    await api(
+      "PUT",
+      `/api/v3/repos/mara/harbor/pulls/${String(pull.number)}/merge`,
+      mara.token,
+      {},
+    );
+  }
+  await look("release-notes-written", "/mara/harbor/releases/new", {
+    act: async (p) => {
+      await p.fill("#rel-tag", "v1.2.0");
+      await p.fill("#rel-body", "Harbor 1.2 is the booking season's release.");
+      await p.getByRole("button", { name: "Generate release notes" }).click();
+      await p.waitForFunction(() =>
+        document
+          .querySelector<HTMLTextAreaElement>("#rel-body")
+          ?.value.includes("Full Changelog"),
+      );
+      const notes = await p.inputValue("#rel-body");
+      check(
+        "what she typed stays first, and the notes list each pull request merged since v1.0.0, newest first, by who opened it",
+        notes.startsWith("Harbor 1.2 is the booking season's release.\n") &&
+          notes.includes("## What's Changed") &&
+          notes.indexOf("Berth fees") < notes.indexOf("Tugs can be booked") &&
+          merged.every(([, title]) =>
+            notes.includes(`* ${title} by @mara in `),
+          ),
+        notes,
+      );
+    },
+  });
   await look("release-published", "/mara/harbor/releases/tag/v1.0.0");
   await look("release-list", "/mara/harbor/releases", {
     act: async (p) => {

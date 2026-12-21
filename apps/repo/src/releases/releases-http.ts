@@ -12,7 +12,7 @@ import { json, openedOf, readBody } from "../issues/issues-http.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
-import { MAKE_LATEST } from "./releases.ts";
+import { MAKE_LATEST, MAX_NOTED_COMMITS } from "./releases.ts";
 import type * as Releases from "./releases.ts";
 import * as ReleasesOps from "./releases-ops.ts";
 import { RELEASES_ROUTES } from "./releases-routes.ts";
@@ -31,6 +31,28 @@ function parseCreate(body: unknown): Releases.Create {
     prerelease: Parse.optBool(b["prerelease"], "prerelease"),
     makeLatest: Parse.optOneOf(MAKE_LATEST, b["makeLatest"], "makeLatest"),
   };
+}
+
+function parseNotesAsk(body: unknown): Releases.NotesAsk {
+  const b = Parse.record(body);
+  return {
+    tag: Parse.str(b["tag"], "tag"),
+    target: Parse.optStr(b["target"], "target"),
+    previousTag: Parse.optStr(b["previousTag"], "previousTag"),
+  };
+}
+
+function parseCommits(body: unknown): readonly string[] {
+  const { commits } = Parse.record(body);
+  if (
+    !Array.isArray(commits) ||
+    commits.length > MAX_NOTED_COMMITS ||
+    !commits.every((c): c is string => typeof c === "string")
+  )
+    return Parse.contract(
+      "commits must be a list of at most " + String(MAX_NOTED_COMMITS),
+    );
+  return commits;
 }
 
 function parseIds(v: unknown, name: string): readonly number[] | undefined {
@@ -145,6 +167,20 @@ async function routeReleases(
           now,
         ),
         201,
+      );
+    case "POST /releases/notes":
+      return json(
+        await ReleasesOps.notesSpan(
+          access,
+          parseNotesAsk(await readBody(request)),
+        ),
+      );
+    case "POST /releases/notes/pulls":
+      return json(
+        await ReleasesOps.notesPulls(
+          access,
+          parseCommits(await readBody(request)),
+        ),
       );
     case "GET /releases/latest":
       return json(await ReleasesOps.getRelease(access, { kind: "latest" }));

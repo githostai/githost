@@ -27,8 +27,10 @@ const work = resolve(given);
 const port = Number(process.env.PORT ?? 8787);
 const base = `http://127.0.0.1:${String(port)}`;
 const claim = randomBytes(16).toString("hex");
-// ines is nobody until a walk makes her account and signs her in (scripts/walk-revoke.ts).
-const idp = await claimIdp(base, ["mara", "ines"], "Harbor SSO");
+// ines is nobody until a walk makes her account and signs her in (scripts/walk-revoke.ts). mara-work is
+// mara's second sign-in at the same provider, linked to no account until a walk links it
+// (scripts/walk-signin.ts).
+const idp = await claimIdp(base, ["mara", "ines", "mara-work"], "Harbor SSO");
 const state = resolve(env("GITHOST_STATE_DIR") ?? join(work, "state"));
 const again =
   process.env.SEED_AGAIN !== "1" &&

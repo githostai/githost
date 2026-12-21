@@ -1,27 +1,28 @@
 // An insights chart's drawing (components/projects/InsightsChart.astro): its series in the fixed
-// categorical order, folded into "Other" past the palette, its scale's clean ticks, and each X
-// value's total. The method is the dataviz skill's: color follows the group (its place in the
+// categorical order, with Other (folded by the Project, past the palette) last, its scale's clean
+// ticks, and each X value's total. The method is the dataviz skill's: color follows the group (its place in the
 // field's order, never its rank), one axis, a legend for two or more series.
 
 import type { FieldType, FieldVal, Insights } from "@githost/repo/projects";
 
-/** The categorical slots (--viz-1 … --viz-8 in the component); a ninth group and on fold into Other. */
-export const SLOTS = 8;
-
 export interface Series {
   readonly key: string;
   readonly name: string;
-  /** Its slot, 1 to SLOTS; 0 for Other. */
+  /** Its slot, 1 to the Project's CHART_SLOTS; 0 for Other and "No <field>". */
   readonly slot: number;
-  /** One value per X value, in order. */
-  readonly values: readonly number[];
+  /** One value per X value, in order: null where there's nothing to measure, drawn as no mark. */
+  readonly values: readonly (number | null)[];
 }
 
 export interface ChartModel {
   readonly x: readonly { readonly key: string; readonly name: string }[];
   readonly series: readonly Series[];
-  /** Each X value's sum over the series. */
-  readonly totals: readonly number[];
+  /** Each X value measured over all its items (the table's "in all"). */
+  readonly totals: readonly (number | null)[];
+  /** Each X value's stack: the drawn values added, as a stacked layout piles them. */
+  readonly stacks: readonly number[];
+  /** Whether values add up (a count or sum), so a stack's height is a number worth writing. */
+  readonly additive: boolean;
   /** The scale's top and its ticks, from 0. */
   readonly top: number;
   readonly ticks: readonly number[];
@@ -68,51 +69,52 @@ export function numberText(n: number): string {
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n);
 }
 
-export function chartModel(read: Insights): ChartModel {
-  const { chart, x, groups, values } = read;
+/** A drawn value: nothing to measure draws nothing, so it adds nothing to a stack or a scale. */
+export const drawn = (v: number | null | undefined): number =>
+  v === null || v === undefined ? 0 : v;
+
+/** What a chart's drawing reads of the Project's answer. */
+export type ChartRead = Pick<
+  Insights,
+  "chart" | "x" | "groups" | "values" | "totals" | "other"
+>;
+
+export function chartModel(read: ChartRead): ChartModel {
+  const { chart, x, groups, values, other } = read;
   // "No <field>" is neutral, as Other is, and takes no slot: the strong colors go to real values.
-  const indexed = groups.map((g, i) => ({ g, i }));
-  const set = indexed.filter(({ g }) => g.key !== "none");
-  const fold = set.length > SLOTS;
-  const kept = fold ? set.slice(0, SLOTS - 1) : set;
-  const folded = fold ? set.slice(SLOTS - 1) : [];
-  const series: Series[] = indexed.flatMap(({ g, i }) => {
-    const slot = g.key === "none" ? 0 : kept.findIndex((k) => k.i === i) + 1;
-    return slot === 0 && g.key !== "none"
-      ? []
-      : [
-          {
-            key: g.key,
-            name: g.name,
-            slot,
-            values: x.map((_, xi) => values[xi]?.[i] ?? 0),
-          },
-        ];
-  });
-  if (fold)
+  let slot = 0;
+  const series: Series[] = groups.map((g, i) => ({
+    key: g.key,
+    name: g.name,
+    slot: g.key === "none" ? 0 : ++slot,
+    values: x.map((_, xi) => values[xi]?.[i] ?? null),
+  }));
+  if (other !== null)
     series.push({
       key: "other",
-      name: `Other (${String(folded.length + read.more.groups)})`,
+      name: `Other (${String(other.groups)})`,
       slot: 0,
-      values: x.map((_, xi) =>
-        folded.reduce((a, { i }) => a + (values[xi]?.[i] ?? 0), 0),
-      ),
+      values: other.values,
     });
-  const totals = x.map((_, xi) =>
-    series.reduce((a, s) => a + (s.values[xi] ?? 0), 0),
+  const stacks = x.map((_, xi) =>
+    series.reduce((a, s) => a + drawn(s.values[xi]), 0),
   );
   const stacked =
     chart.layout === "stacked_column" || chart.layout === "stacked_bar";
   const line = chart.layout === "line";
   const max = stacked
-    ? Math.max(0, ...totals)
-    : Math.max(0, ...series.flatMap((s) => s.values));
-  const whole = series.every((s) => s.values.every((v) => Number.isInteger(v)));
+    ? Math.max(0, ...stacks)
+    : Math.max(0, ...series.flatMap((s) => s.values.map(drawn)));
+  const whole = series.every((s) =>
+    s.values.every((v) => v === null || Number.isInteger(v)),
+  );
   const { top, ticks } = ticksOf(max, whole);
   return {
     x: x.map((h) => ({ key: h.key, name: h.name })),
     series,
-    totals,
+    totals: read.totals,
+    stacks,
+    additive: chart.sumField === null || chart.measure === "sum",
     top,
     ticks,
     stacked,

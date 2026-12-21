@@ -1,6 +1,8 @@
 // A wiki's pages found by what's in them (program#442): the repository search's Wiki kind, read from
 // the wiki's own index (apps/repo wiki-index-ops.ts), where a word matches in any of its forms.
 import type * as Wiki from "@githost/repo/wiki";
+import type * as Reads from "@githost/repo/reads";
+import { wikiPath } from "./wiki.ts";
 
 /** A piece of a passage, and whether the search matched it. */
 export type Piece = readonly [text: string, hit: boolean];
@@ -11,12 +13,17 @@ export interface WikiHit {
   /** The folder its file is in; undefined at the top. */
   readonly folder: string | undefined;
   readonly passages: readonly (readonly Piece[])[];
+  /** Across wikis: the repository whose wiki it is (`owner/name`), and the page's address. */
+  readonly repo?: string | undefined;
+  readonly href?: string | undefined;
 }
 
 export interface WikiResults {
   readonly total_count: number;
   readonly incomplete_results: boolean;
   readonly unindexed?: readonly string[];
+  /** Across wikis: some the reader may read weren't searched. */
+  readonly missed?: boolean | undefined;
   readonly items: readonly WikiHit[];
 }
 
@@ -39,6 +46,9 @@ const LONGEST = 240;
 const LISTED = 3;
 /** What a line of Markdown opens with, before its words. */
 const MARKER = /^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)*/;
+
+/** A whole row of a table: its cells, between the first bar and the last. */
+const ROW = /^(\s*\|\s*)(.*?)\s*\|\s*$/;
 
 type Span = readonly [from: number, to: number];
 
@@ -96,12 +106,20 @@ export function passage(
   written: string,
   matches: readonly { readonly indices: readonly [number, number] }[],
 ): Piece[] {
-  const { line, matches: spans } = asWords(
+  const read = asWords(
     written,
     matches.map((m) => m.indices).toSorted((a, b) => a[0] - b[0]),
   );
+  const spans = read.matches;
+  const [, bar, cells] = ROW.exec(read.line) ?? [];
+  // A dot for each bar between cells takes the bar's place, so every match is still where it was.
+  const line =
+    bar === undefined || cells === undefined
+      ? read.line
+      : bar + cells.replace(/(?<!\\)\|/g, "·");
+  const opening = bar?.length ?? MARKER.exec(line)?.[0].length ?? 0;
   const first = spans[0]?.[0] ?? 0;
-  let from = Math.min(MARKER.exec(line)?.[0].length ?? 0, first);
+  let from = Math.min(opening, first);
   let to = line.trimEnd().length;
   if (to - from > LONGEST) {
     if (first - from > LONGEST / 3) {
@@ -116,8 +134,7 @@ export function passage(
   }
   const out: Piece[] = [];
   const opens = line.slice(0, from);
-  if (opens.length > (MARKER.exec(line)?.[0].length ?? 0))
-    out.push(["… ", false]);
+  if (opens.length > opening) out.push(["… ", false]);
   let at = from;
   for (const [s, e] of spans) {
     const start = Math.max(s, at);
@@ -132,34 +149,124 @@ export function passage(
   return out;
 }
 
+/** A page's lines as passages: each read as words, "… " where the line goes on. */
+function passages(
+  lines: readonly {
+    readonly text: string;
+    readonly ranges: readonly Wiki.Range[];
+    readonly before: boolean;
+    readonly after: boolean;
+  }[],
+): (readonly Piece[])[] {
+  return lines.slice(0, LISTED).map((l) => {
+    const words = passage(
+      l.text,
+      l.ranges.map((indices) => ({ indices })),
+    );
+    return [
+      ...(l.before && words[0]?.[0].startsWith("… ") !== true
+        ? [["… ", false] as const]
+        : []),
+      ...words,
+      ...(l.after && words.at(-1)?.[0].endsWith(" …") !== true
+        ? [[" …", false] as const]
+        : []),
+    ];
+  });
+}
+
+/** The folder of a file's path; undefined at the top. */
+const folderOf = (path: string): string | undefined => {
+  const at = path.lastIndexOf("/");
+  return at === -1 ? undefined : path.slice(0, at);
+};
+
 /** The wiki's index's answer as the pages it found: the wiki's, while it's read the first time, among those not ready. */
 export function pagesFound(found: Wiki.Found, wiki: string): WikiResults {
   return {
     total_count: found.total,
     incomplete_results: found.state === "behind" || found.truncated,
     ...(found.state === "new" ? { unindexed: [wiki] } : {}),
-    items: found.pages.map((p) => {
-      const at = p.path.lastIndexOf("/");
+    items: found.pages.map((p) => ({
+      name: p.name,
+      title: p.title,
+      folder: folderOf(p.path),
+      passages: passages(p.lines),
+    })),
+  };
+}
+
+/** The search across wikis as the rows the page lists, each with its repository and address. */
+export function wikisFound(answer: Reads.WikisAnswer): WikiResults {
+  return {
+    total_count: answer.pages.length,
+    incomplete_results: false,
+    missed:
+      (answer.omitted ?? 0) > 0 ||
+      answer.incomplete === true ||
+      (answer.withheld ?? []).length > 0,
+    items: answer.pages.map((p) => {
+      const repo = `${p.ownerLogin}/${p.repoName}`;
       return {
         name: p.name,
         title: p.title,
-        folder: at === -1 ? undefined : p.path.slice(0, at),
-        passages: p.lines.slice(0, LISTED).map((l) => {
-          const words = passage(
-            l.text,
-            l.ranges.map((indices) => ({ indices })),
-          );
-          return [
-            ...(l.before && words[0]?.[0].startsWith("… ") !== true
-              ? [["… ", false] as const]
-              : []),
-            ...words,
-            ...(l.after && words.at(-1)?.[0].endsWith(" …") !== true
-              ? [[" …", false] as const]
-              : []),
-          ];
-        }),
+        folder: folderOf(p.path),
+        passages: passages(p.lines),
+        repo,
+        href: wikiPath(repo, p.name),
       };
     }),
   };
+}
+
+/** A `repo:owner/name` in a search across wikis: that wiki's own search, with the rest of the words. */
+export function wikiNamed(
+  q: string,
+): { readonly repo: string; readonly q: string } | null {
+  const m = /(?:^|\s)repo:([\w.-]+\/[\w.-]+)(?=\s|$)/i.exec(q);
+  if (m === null) return null;
+  const repo = (m[1] ?? "").replace(/\.wiki$/i, "");
+  return {
+    repo,
+    q: (q.slice(0, m.index) + " " + q.slice(m.index + m[0].length))
+      .replace(/\s+/g, " ")
+      .trim(),
+  };
+}
+
+/** What each kind of qualifier narrows, said as why a search across wikis leaves it out. */
+const WHY: readonly (readonly [RegExp, string])[] = [
+  [/^-?label$/, "wiki pages have no labels"],
+  [
+    /^(is|state|draft|merged|review|status|base|milestone|assignee|author|involves|mentions|commenter|review-requested|parent-issue|has|no|type|comments|closed)$/,
+    "wiki pages aren't issues or pull requests",
+  ],
+  [/^(created|updated|pushed)$/, "wiki pages aren't searched by date"],
+  [
+    /^(language|size|topic|archived|stars|forks|fork|template|visibility)$/,
+    "wiki pages aren't repositories",
+  ],
+  [/^sort$/, "the best matches come first"],
+  [/^repo$/, "a search names one wiki, as repo:owner/name"],
+  [/^(in|user|org)$/, "a search narrows by each of those once"],
+];
+
+/** Why a search across wikis leaves out `token`, a qualifier it was given. */
+export function whyLeftOut(token: string): string {
+  const key = (/^(-?[a-z-]+):/i.exec(token)?.[1] ?? "").toLowerCase();
+  return (
+    WHY.find(([of]) => of.test(key))?.[1] ?? "wiki search has no such qualifier"
+  );
+}
+
+/** `ignored`'s qualifiers gathered by reason, in order: each reason once, with the tokens it leaves out. */
+export function leftOutWhy(
+  ignored: readonly string[],
+): readonly { readonly tokens: readonly string[]; readonly why: string }[] {
+  const by = new Map<string, string[]>();
+  for (const t of ignored) {
+    const why = whyLeftOut(t);
+    by.set(why, [...(by.get(why) ?? []), t]);
+  }
+  return [...by].map(([why, tokens]) => ({ tokens, why }));
 }

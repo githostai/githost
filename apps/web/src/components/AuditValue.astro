@@ -1,0 +1,16 @@
+---
+/**
+ * One side of a change in an audit log entry: its words, or a moment, written with Time in the
+ * reader's own zone (lib/account/audit.ts AuditValue).
+ *
+ * @example <AuditValue v={c.after} />
+ */
+import Time from "./Time.astro";
+import type { AuditValue } from "../lib/account/audit";
+
+interface Props {
+  v: AuditValue;
+}
+const { v } = Astro.props;
+---
+{typeof v === "string" ? v : <Time at={v.at} format="moment" />}

@@ -7,9 +7,10 @@ import type {
   DurableObjectStub,
 } from "@cloudflare/workers-types";
 import { runInDurableObject } from "cloudflare:test";
+import { store, tally, type Meter } from "@githost/lib/row-meter-part";
 
 /** What `act` cost in rows, read and written, on any Domain in the isolate. */
-interface RowsUsed {
+export interface RowsUsed {
   readonly read: number;
   readonly written: number;
 }
@@ -78,6 +79,27 @@ export async function rowsIn(
     read: cursors.reduce((s, c) => s + c.rowsRead, 0),
     written: cursors.reduce((s, c) => s + c.rowsWritten, 0),
   };
+}
+
+/** The batch items `act` counted (countItems), as the row meter would hold its rows to. */
+export async function itemsOf(act: () => Promise<unknown>): Promise<number> {
+  const meter: Meter = {
+    cursors: [],
+    direct: tally(),
+    calls: new Map(),
+    parts: new Map(),
+    className: "",
+    plans: new Map(),
+    fed: undefined,
+    pending: undefined,
+    hidden: [],
+    first: false,
+    migrated: false,
+    items: 0,
+    queued: [],
+  };
+  await store.run({ meter, part: undefined }, act);
+  return meter.items;
 }
 
 /** The rows `path` (as its table spells it) declares under `method` in `routes`. */

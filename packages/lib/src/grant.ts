@@ -31,6 +31,16 @@ interface GrantLimits {
   readonly effort?: string | null | undefined;
 }
 
+/**
+ * What a new agent may do in the repositories named for it, where nobody said (githost#648): the ordinary
+ * work there, and never administration, which somebody has to choose.
+ */
+const ORDINARY_WORK: Readonly<Record<string, "read" | "write">> = {
+  contents: "write",
+  issues: "write",
+  pull_requests: "write",
+};
+
 /** Most models one grant names. */
 const MAX_GRANT_MODELS = 64;
 
@@ -60,7 +70,7 @@ function meetModels(
 
 /**
  * The lower of two most efforts: null for any. A level that isn't one of EFFORTS (one dropped since, or
- * stored before it was checked) counts as lower than every one, so a bad value narrows, never widens.
+ * one a restore or a damaged row carries) counts as lower than every one, so a bad value narrows, never widens.
  */
 function meetEffort(
   a: string | null | undefined,
@@ -194,30 +204,23 @@ function excessOf(current: GrantLimits, next: GrantLimits): string[] {
 }
 
 /**
- * What `grant` allows beyond what a person's token that gives it, or manages its agent, may give:
- * - a token that manages an organization's agents gives `agents: "write"`, which it holds as that
- *   organization (`agentsOrg`), not as a permission;
- * - its end is its own, and the agent goes on after it. What ends with the token is what it could be
- *   used for, and the tokens it gave (auth's credential-ops.ts, endGivenBy).
+ * What `grant` allows beyond what a person's token that gives it, or manages its agent, may give. Its
+ * end is its own, and the agent goes on after it. What ends with the token is what it could be used
+ * for, and the tokens it gave (auth's credential-ops.ts, endGivenBy).
  */
 function excessOfToken(
-  token: Omit<GrantLimits, "makesRepos"> & {
-    readonly agentsOrg: number | null;
-  },
+  token: Omit<GrantLimits, "makesRepos">,
   grant: GrantLimits,
 ): string[] {
-  const scopes: Readonly<Record<string, "read" | "write">> =
-    token.agentsOrg === null
-      ? token.scopes
-      : { ...token.scopes, agents: "write" };
   return excessOf(
-    { ...token, scopes, expiresAt: null, makesRepos: tokenMakesRepos(token) },
+    { ...token, expiresAt: null, makesRepos: tokenMakesRepos(token) },
     grant,
   );
 }
 
 export type { GrantLimits as Limits };
 export {
+  ORDINARY_WORK,
   MAX_GRANT_MODELS,
   effortWithin,
   choiceBeyond,

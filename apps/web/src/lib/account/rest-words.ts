@@ -20,6 +20,8 @@ export interface RestWhat {
   readonly repoId: number | null;
   /** `issue/12`, `pull/142`, `run/41` or `commit/<sha>`; null for none. */
   readonly thing: string | null;
+  /** The agent said it can't go on without this answer (`send`'s asks); absent: it didn't say. */
+  readonly asks?: true | undefined;
 }
 
 /** What the page reads of a rest. A rest kept before `what` was has none. */
@@ -55,6 +57,8 @@ export type RestShown =
       readonly kind: "waiting";
       readonly clauses: readonly RestClause[];
       readonly since: number;
+      /** Whose answer it said it can't go on without, by login; null where it hasn't said so. */
+      readonly asking: string | null;
     }
   | { readonly kind: "idle" | "stalled"; readonly since: number };
 
@@ -85,6 +89,7 @@ export function restWords(
 ): RestShown | null {
   if (rest.as !== "waiting") return { kind: rest.as, since: rest.at };
   const what = rest.what ?? [];
+  const asked = what.find((w) => w.asks === true && w.account !== null);
   const clauses = ORDER.filter((k) => rest.on.includes(k)).map((k) => {
     const w = what.find((x) => x.on === k);
     const person = w?.account == null ? undefined : who(w.account);
@@ -96,7 +101,15 @@ export function restWords(
   });
   return clauses.length === 0
     ? null
-    : { kind: "waiting", clauses, since: rest.at };
+    : {
+        kind: "waiting",
+        clauses,
+        since: rest.at,
+        asking:
+          asked === undefined || asked.account === null
+            ? null
+            : (who(asked.account)?.login ?? null),
+      };
 }
 
 interface Thing {

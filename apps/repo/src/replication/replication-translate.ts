@@ -15,7 +15,7 @@ import type * as Repo from "../repo/repo.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import { SEARCH_TEXT } from "../tenant/ingest/ingest.ts";
 import { MAX_VERDICTS } from "../tenant/reviews/reviews.ts";
-import type * as Reviews from "../tenant/reviews/reviews.ts";
+import * as Reviews from "../tenant/reviews/reviews.ts";
 import { MAX_FEED_PAYLOAD, type Outgoing } from "./replication.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 
@@ -46,7 +46,7 @@ function facts(sql: SqlStorage, repo: Repo.Val): Outgoing {
     parentId: repo.parentId,
     updatedAt: repo.updatedAt,
     pushedAt: repo.pushedAt,
-    pushedBytes: RepoSql.selectPushedBytes(sql),
+    stored: RepoSql.selectStored(sql),
     lastPush:
       refs.lastPushRef === null
         ? null
@@ -224,6 +224,7 @@ function review(
           : "closed",
     title: row.title,
     authorId: row.authorId,
+    authorRelation: Reviews.relationOf(row.authorRelation),
     involved: [...new Set([...assignees, ...requested])],
     assignees,
     requested,
@@ -231,6 +232,7 @@ function review(
       (l) => l.labelId,
     ),
     parent: row.parent,
+    ...IssuesSql.blocksOf(row),
     typeId: row.typeId,
     milestone: row.milestone,
     createdAt: row.createdAt,

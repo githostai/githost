@@ -16,17 +16,17 @@ const accessOf = async (context: Repo.Context): Promise<KeysClient.Access> => ({
   }),
 });
 
-/** Whose the repository is now: every use given before its last transfer ends. */
+/** Whose the repository is now, and whose it was (`from`): every use given before its last transfer ends. */
 async function tellMoved(
   context: Repo.Context,
+  from: number,
   cause: Audit.Cause | null,
 ): Promise<void> {
   const { repoId, tenantId, generation } = context.entity;
   await KeysClient.moved(
     await accessOf(context),
     { repoId },
-    { tenantId, generation },
-    cause,
+    { tenantId, generation, from, cause },
   );
 }
 
@@ -38,9 +38,16 @@ async function tellPurged(
   context: Repo.Context,
   cause: Audit.Cause | null,
 ): Promise<boolean> {
-  const { repoId } = context.entity;
+  const { repoId, tenantId } = context.entity;
   try {
-    await KeysClient.forget(await accessOf(context), { repoId }, cause);
+    await KeysClient.forget(
+      await accessOf(context),
+      { repoId },
+      {
+        tenantId,
+        cause,
+      },
+    );
     return true;
   } catch (error) {
     if (error instanceof HttpError && error.type === "audit-not-sent")

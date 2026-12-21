@@ -3,6 +3,7 @@
 // recent jobs, and Remove (`?confirm=remove`). The runner from auth and its RunnerQueue
 // (lib/account/runners.ts).
 import Flash from "../../../components/Flash.astro";
+import BackLink from "../../../components/BackLink.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import RunnerView from "../../../components/runners/RunnerView.astro";
 import SettingsLayout from "../../../layouts/SettingsLayout.astro";
@@ -33,15 +34,10 @@ try {
 const note = flash(Astro.url);
 ---
 <SettingsLayout title={`${runner.name} · Runners`} current="runners">
-  <nav aria-label="Runners" class="small rv-back"><a href={runnersPath()}>← Runners</a></nav>
+  <BackLink href={runnersPath()} to="Runners" />
   <PageHeader title={runner.name} />
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <RunnerView r={runner} here={here} list={runnersPath()} confirm={Astro.url.searchParams.get("confirm")} />
+    <RunnerView r={runner} here={here} list={runnersPath()} confirm={Astro.url.searchParams.get("confirm")} viewer={me?.name ?? null} />
   </div>
 </SettingsLayout>
-<style>
-  .rv-back { margin-bottom: var(--space-inline); }
-  .rv-back a { color: var(--fg-muted); text-decoration: none; }
-  .rv-back a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
-</style>

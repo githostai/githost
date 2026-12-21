@@ -4,10 +4,11 @@
 //   node scripts/trial/load.ts --host trial.example.com --dir ~/.config/githost/trial [--agents 20] [--minutes 10]
 // Each agent is an acceptance agent with write on one fresh private repository, acceptance/load-<tag>.
 // In a loop it: pushes to its own branch; every third round fetches and pushes to `hot`, which every
-// agent races for (a non-fast-forward refusal there is expected and counted apart); fetches; opens an
-// issue and comments on it; lists issues; and asks MCP to initialize. A summary prints each minute
-// and at the end, and goes to $TMPDIR/load-<tag>.json. Tokens stay in memory and in git config
-// includes in the work folder (mode 600), which is deleted at the end; nothing prints one.
+// agent races for (a non-fast-forward refusal there is expected and counted apart) and makes a fresh
+// clone; fetches; opens an issue and comments on it; lists issues; and asks MCP to initialize. A
+// summary prints each minute and at the end, and goes to $TMPDIR/load-<tag>.json. Tokens stay in
+// memory and in git config includes in the work folder (mode 600), which is deleted at the end;
+// nothing prints one.
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -203,6 +204,11 @@ async function agent(i: number): Promise<void> {
         },
         nonFastForward,
       );
+      const fresh = join(work, `${i}-clone`);
+      await time("clone", () =>
+        git("clone", "-q", `${base}/acceptance/${repo}.git`, fresh),
+      );
+      rmSync(fresh, { recursive: true, force: true });
     }
     await time("fetch", () => git("fetch", "-q", "origin"));
     await time("api: open issue", async () => {

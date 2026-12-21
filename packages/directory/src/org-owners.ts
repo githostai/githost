@@ -118,6 +118,37 @@ export async function ownedAlone(
   };
 }
 
+/** A page of the organizations someone owns. */
+export interface OwnedPage {
+  /** Their ids, ascending. */
+  readonly ids: readonly number[];
+  /** There are more past the last. */
+  readonly more: boolean;
+}
+
+/**
+ * The organizations `accountId` owns, with ids past `after` (0: from the first), ascending, at most
+ * `limit` (≤ MAX_LOOKUP): by org_owners' key. On the primary, since a revoke walks it. One subrequest.
+ */
+export async function ownedOrgs(
+  r: Reads,
+  accountId: number,
+  after: number,
+  limit: number,
+): Promise<OwnedPage> {
+  const n = Math.min(limit, MAX_LOOKUP);
+  const [rows] = await primary(r, [
+    statement<{ id: number }[]>({
+      sql: "SELECT org_id AS id FROM org_owners WHERE account_id = ? AND org_id > ? ORDER BY org_id LIMIT ?",
+      params: [accountId, after, n + 1],
+    }),
+  ] as const);
+  return {
+    ids: rows.slice(0, n).map((x) => x.id),
+    more: rows.length > n,
+  };
+}
+
 /**
  * The organizations with no owner who can act, newest first, with ids before `before` (null: from
  * the newest), at most `limit` (≤ MAX_LOOKUP). One subrequest.

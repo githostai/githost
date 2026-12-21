@@ -1,5 +1,5 @@
 // Point-in-time recovery of one Durable Object, the routes each recoverable Domain serves to api's
-// S(api, admin) (docs/selfhost/backup.md, "On a bad day"). Cloudflare keeps
+// S(api, admin) (docs/selfhost/data.md, "On a bad day"). Cloudflare keeps
 // 30 days of every SQLite-backed object's history. Recovery is two calls on the object:
 // - `POST /pitr {at} | {bookmark}` → 200 {bookmark, undo}: the next session starts at that moment
 //   (a time in ms, or a bookmark such as an earlier recovery's `undo`); nothing changes yet. A
@@ -115,9 +115,15 @@ async function postPitr(
   return Response.json(await setPitr(ctx, request));
 }
 
-/** `POST /pitr/restart`: end this session, so the next request opens the recovered one. */
+/**
+ * `POST /pitr/restart`: end this session, so the next request opens the recovered one. The runtime
+ * logs an abort as an exception, whatever its reason, so the reason says to an operator reading the
+ * logs that this one is the recovery's own step and worked.
+ */
 function postPitrRestart(ctx: DurableObjectState): never {
-  ctx.abort("point-in-time recovery");
+  ctx.abort(
+    "expected: point-in-time recovery restarts the object so it opens at the moment asked for",
+  );
   throw new Error("the object didn't end its session");
 }
 

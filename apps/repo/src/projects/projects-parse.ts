@@ -125,10 +125,12 @@ function template(v: unknown): Projects.ProjectTemplate {
       const kind = w["kind"];
       if (typeof kind !== "string" || !KINDS.has(kind))
         return contract("a template workflow's kind isn't a workflow");
+      const builtIn = Projects.WORKFLOWS.find((x) => x.kind === kind);
       return {
-        kind:
-          Projects.WORKFLOWS.find((x) => x.kind === kind)?.kind ??
-          "item_closed",
+        number: id(w["number"], "template workflow number"),
+        kind: builtIn?.kind ?? "item_closed",
+        name: str(w["name"], "template workflow name"),
+        filter: strOrNull(w["filter"], "filter"),
         enabled: boolOrNull(w["enabled"], "enabled") ?? false,
         optionId: strOrNull(w["optionId"], "optionId"),
       };
@@ -273,6 +275,7 @@ function parseItemsQuery(url: URL): Projects.ItemsQuery {
     after: url.searchParams.get("after") ?? undefined,
     texts: url.searchParams.get("texts") === "1",
     whole: url.searchParams.get("whole") === "1",
+    query: url.searchParams.get("query") ?? "",
   };
 }
 
@@ -356,6 +359,12 @@ function parseValuesSet(b: Json): Projects.ValuesSet {
       value: value(v["value"]),
       was: value(v["was"]),
       reopen: reopenOf(v["reopen"]) ?? null,
+      after:
+        v["after"] === undefined
+          ? undefined
+          : v["after"] === null
+            ? null
+            : id(v["after"], "after"),
     };
   });
   if (new Set(parsed.map((x) => x.itemId)).size !== parsed.length)
@@ -462,6 +471,7 @@ function parseFactsTold(b: Json): Projects.FactsTold {
   return {
     repoId: id(b["repoId"], "repoId"),
     repo: str(b["repo"], "repo"),
+    ownerId: id(b["ownerId"], "ownerId"),
     issue,
     extras: extrasOf(b["extras"]),
   };
@@ -495,6 +505,8 @@ function parseWorkflowPatch(b: Json): Projects.WorkflowPatch {
   return {
     enabled: boolOrNull(b["enabled"], "enabled"),
     optionId: strOrNull(b["optionId"], "optionId"),
+    filter: strOrNull(b["filter"], "filter"),
+    name: strOrNull(b["name"], "name"),
   };
 }
 
@@ -506,10 +518,26 @@ function parseItemConvert(b: Json): Projects.ItemConvert {
   };
 }
 
+/** A draft's assignees: people as the front named them, at most MAX_DRAFT_ASSIGNEES. */
+function draftAssignees(v: unknown): Projects.ProjectPerson[] {
+  const all = list(v, "assignees");
+  if (all.length > Projects.MAX_DRAFT_ASSIGNEES)
+    return contract(
+      "a draft has at most " +
+        String(Projects.MAX_DRAFT_ASSIGNEES) +
+        " assignees",
+    );
+  return all.map(person);
+}
+
 function parseDraftAdd(b: Json): Projects.DraftAdd {
   return {
     title: str(b["title"], "title"),
     body: strOrNull(b["body"], "body") ?? "",
+    assignees:
+      b["assignees"] === undefined || b["assignees"] === null
+        ? []
+        : draftAssignees(b["assignees"]),
   };
 }
 
@@ -576,6 +604,10 @@ function parseItemPatch(b: Json): Projects.ItemPatch {
         : {
             title: strOrNull(draft["title"], "draft title"),
             body: strOrNull(draft["body"], "draft body"),
+            assignees:
+              draft["assignees"] === undefined || draft["assignees"] === null
+                ? null
+                : draftAssignees(draft["assignees"]),
           },
     named: namedOf(b["named"]),
     position: positionOf(b["position"]),
@@ -719,7 +751,8 @@ function fieldSums(v: unknown): Projects.FieldSums {
   if (!isObject(v)) return contract("fieldSums must be an object");
   return {
     fields: ids(v["fields"] ?? [], "fieldSums.fields"),
-    count: boolOrNull(v["count"], "fieldSums.count") ?? false,
+    // Absent, the headings keep their counts, as a new view's do.
+    count: boolOrNull(v["count"], "fieldSums.count") ?? true,
   };
 }
 
@@ -1051,9 +1084,25 @@ function spanOf(
   return { from, to };
 }
 
+const measureOf = (v: unknown): Projects.ChartMeasure =>
+  Projects.CHART_MEASURES.find((m) => m === v) ??
+  contract("measure must be " + Projects.CHART_MEASURES.join(", "));
+
 const rangeOf = (v: unknown): Projects.BurnupRange =>
   Projects.BURNUP_RANGES.find((r) => r === v) ??
   contract("range must be " + Projects.BURNUP_RANGES.join(", "));
+
+/** The reader's time zone, one this runtime knows; null when none is named. */
+function zoneOf(v: string | null): string | null {
+  if (v === null) return null;
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: v,
+    }).resolvedOptions().timeZone;
+  } catch {
+    return contract("zone must be a time zone's name");
+  }
+}
 
 /** What a chart draws, every part: by `kind`, a field across X or Time. The rest but these may be null. */
 function chartDrawnOf(b: Json): Projects.ChartDrawn {
@@ -1066,6 +1115,8 @@ function chartDrawnOf(b: Json): Projects.ChartDrawn {
       xField: id(b["xField"], "xField"),
       groupField: idOrNull(b["groupField"], "groupField"),
       sumField,
+      // Absent, the field is summed, as before there was a choice.
+      measure: b["measure"] === undefined ? "sum" : measureOf(b["measure"]),
       filter,
     };
   if (b["kind"] !== "time") return contract("kind must be field or time");
@@ -1107,7 +1158,7 @@ function parseChartPatch(b: Json): Projects.ChartPatch {
 
 /**
  * GET /insights's query: `chart` (a saved chart's number; absent, the first), and unsaved changes:
- * `layout`, `xField`, `groupField`, `sumField` and `filter` (empty: none).
+ * `layout`, `xField`, `groupField`, `sumField`, `measure` and `filter` (empty: none).
  */
 function parseInsightsQuery(url: URL): Projects.InsightsQuery {
   const p = url.searchParams;
@@ -1123,19 +1174,23 @@ function parseInsightsQuery(url: URL): Projects.InsightsQuery {
   const layout = p.get("layout");
   const chart = p.get("chart");
   const filter = p.get("filter");
+  const measure = p.get("measure");
   return {
     chart: chart === null || chart === "0" ? null : id(Number(chart), "chart"),
     layout: layout === null ? null : chartLayoutOf(layout),
     xField: num("xField"),
     groupField: clearable("groupField"),
     sumField: clearable("sumField"),
+    measure: measure === null ? null : measureOf(measure),
     filter: filter === null ? null : (filterOf(filter) ?? ""),
+    zone: zoneOf(p.get("zone")),
   };
 }
 
 /**
  * GET /insights/burnup: `chart` (a saved chart's number; absent, the Project's Burn up), and unsaved
- * changes: `range` (with a custom one's `from` and `to`), `sumField` and `filter` (empty: none).
+ * changes: `range` (with a custom one's `from` and `to`), `sumField` and `filter` (empty: none); and
+ * `zone`, the reader's, whose days it draws.
  */
 function parseBurnupQuery(url: URL): Projects.BurnupQuery {
   const p = url.searchParams;
@@ -1160,6 +1215,7 @@ function parseBurnupQuery(url: URL): Projects.BurnupQuery {
         ? null
         : { field: sum === "" ? null : id(Number(sum), "sumField") },
     filter: filter === null ? null : (filterOf(filter) ?? ""),
+    zone: zoneOf(p.get("zone")),
   };
 }
 

@@ -3,25 +3,27 @@
 // section 3, "Machine time githost pays for has its own monthly limit"). Money is whole micro-dollars.
 import type { AgentSize } from "@githost/lib/agent-size";
 
+/** Who runs on a machine: an agent, or a person in a codespace of their own, by its name. */
+type MachineUser =
+  | { readonly agentId: number }
+  | { readonly codespace: string };
+
 /** A machine as its place is asked for: whose it is, and the size it starts at. */
-interface Machine {
-  readonly agentId: number;
-  readonly size: AgentSize;
-}
+type Machine = MachineUser & { readonly size: AgentSize };
 
 /** A stretch a machine ran, charged with its minutes and once by their key. Times are ms. */
-interface MachineStretch extends Machine {
+type MachineStretch = Machine & {
   readonly runnerId: string;
   readonly from: number;
   readonly to: number;
   /** The machine is gone: nothing more of it counts. */
   readonly end: boolean;
-}
+};
 
 /** What an hour of each size costs, micro-dollars. */
 type MachineRates = Readonly<Record<AgentSize, number>>;
 
-/** The limit an administrator sets; null for none. */
+/** A limit, the site's or the account's own; null for none. */
 interface MachineLimitSet {
   readonly limitMicros: number | null;
 }
@@ -31,7 +33,12 @@ interface MachineTimeState {
   readonly period: string;
   /** When the next month starts, ms. */
   readonly endsAt: number;
+  /** What holds: the lower of the two below, or null when neither is set. */
   readonly limitMicros: number | null;
+  /** The one whoever runs this githost set. */
+  readonly siteLimitMicros: number | null;
+  /** The one the account's person, or its organization's owners, set. */
+  readonly ownLimitMicros: number | null;
   /** This month's, what's running now included. */
   readonly usedMicros: number;
   /** How many machines are running. */
@@ -39,10 +46,22 @@ interface MachineTimeState {
   readonly rates: MachineRates;
 }
 
+/** What one agent, or one codespace of a person's own, used this month. */
+type MachineUsed = MachineUser & { readonly micros: number };
+
+/** The month, with who used the most, most first. */
+interface MachineTimeMost extends MachineTimeState {
+  readonly most: readonly MachineUsed[];
+  /** More used some than `most` lists. */
+  readonly more: boolean;
+}
+
 export type {
   Machine,
   MachineLimitSet as LimitSet,
   MachineRates as Rates,
+  MachineTimeMost as Most,
   MachineStretch as Stretch,
   MachineTimeState as State,
+  MachineUsed as Used,
 };

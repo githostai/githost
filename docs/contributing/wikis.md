@@ -73,16 +73,14 @@ first added one that the old grant doesn't cover.
 ## Search
 
 Each wiki indexes its own pages (`wiki-index-ops.ts`): a row a page, and full text over them that matches a word in any
-of its forms. It's derived from git, so a backup leaves it out.
+of its forms. It's derived from git, so an export leaves it out.
 
 - **It's brought up to date in steps.** A change to the default branch asks for one a few seconds on, so a burst asks
   once. A step compares the branch's files with the rows, forgets pages that changed or went, then reads a bounded
   number of those missing. There's no list to keep, and a step that fails leaves the next one the same work.
 - **Old words go first,** before anything new is read, so a failure never leaves stale text to be found.
-- **A search takes a step itself when the index is behind.** So a page saved a moment ago is found, and a restored wiki
-  needs no backfill. A wiki with more left to read says so, and never that nothing matched.
-- **Its tables are an aspect of their own,** `wiki-index`. The `wiki` aspect only adds columns to `repo`, and giving it
-  a table breaks restores, which rebuild an aspect like that together with the tables it changes.
+- **A search takes a step itself when the index is behind.** So a page saved a moment ago is found. A wiki with more left to read says so, and never that nothing matched.
+- **Its tables are an aspect of their own,** `wiki-index`. The `wiki` aspect only adds columns to `repo`.
 - **Count the rows it writes with `total_changes()`.** A cursor's `rowsWritten` leaves out the full-text index's tables.
 - **Rank and mark in one scan.** Looking up each match's marked text by id afterwards gave every row the first match's
   text in `workerd`, and the right answer in Node's SQLite.

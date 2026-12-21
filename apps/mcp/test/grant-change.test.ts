@@ -1,5 +1,5 @@
 // set_grant's `change`: what it adds to and takes from the grant an agent has now (program#386:
-// a deputy that can't restate a grant shouldn't have to).
+// an agent above it that can't restate a grant shouldn't have to).
 import { describe, expect, it } from "vitest";
 import type * as Agents from "@githost/auth/agents";
 import {

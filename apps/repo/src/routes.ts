@@ -23,7 +23,10 @@ import { PROJECT_ITEMS_ROUTES } from "./project-items/project-items-routes.ts";
 import { SPEND_ROUTES } from "./spend/spend-routes.ts";
 import { SAID_ROUTES } from "./said/said-routes.ts";
 import { PROVENANCE_ROUTES } from "./provenance/provenance-routes.ts";
-import { PUSH_HOOKS_ROUTES } from "./pushhooks/pushhooks-routes.ts";
+import {
+  PUSH_HOOKS_CONSUMERS,
+  PUSH_HOOKS_ROUTES,
+} from "./pushhooks/pushhooks-routes.ts";
 import { STARTS_ROUTES } from "./starts/starts-routes.ts";
 import { FORKS_ROUTES, FORKS_SERVICE_ROUTES } from "./forks/forks-routes.ts";
 import { WIKI_ROUTES } from "./wiki/wiki-routes.ts";
@@ -169,10 +172,11 @@ const ALARM_BUDGETS = {
   InboxDomain: 10 * (1 + FOUND_RETRIES),
   /**
    * A page of its audit log's copies to the owner's Tenant (projects-audit.ts) 1, auto-archive's
-   * counts 1, and a restore given up (projects-restore.ts) 1, and the found() retry of the alarm's
-   * one Reads (it has no queue: the whole alarm is one unit).
+   * accounts for the people its filter names 1 and its counts 1, and a restore given up
+   * (projects-restore.ts) 1, and the found() retry of the alarm's one Reads (it has no queue: the
+   * whole alarm is one unit).
    */
-  ProjectDomain: 3 + FOUND_RETRIES,
+  ProjectDomain: 4 + FOUND_RETRIES,
 } as const satisfies Readonly<Record<string, number>>;
 
 /** The Beacon entrypoint's own invocation, on a miss: the directory's name lookup and RepoDomain's read. */
@@ -182,6 +186,7 @@ const BEACON_SUBREQUESTS = 2;
 const CONSUMERS: readonly Consumer[] = [
   ...PACKS_CONSUMERS,
   ...WEBHOOKS_CONSUMERS,
+  ...PUSH_HOOKS_CONSUMERS,
   ...DEAD_CONSUMERS,
 ];
 
@@ -237,6 +242,10 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
     other: { read: 40, written: 10 },
   },
   ProjectDomain: {
+    // Its first request since it woke reads the fields, their options and kept iterations, and the
+    // views whole, once (projects-sql.ts keptFields, Kept): 26 to 40 measured in the rows' worlds, and
+    // bounded by MAX_FIELDS, MAX_OPTIONS, MAX_ITERATIONS_SAVED and MAX_VIEWS (rows.json, GET /).
+    wake: { read: 40, written: 0 },
     request: { read: 10, written: 1 },
     // Auto-archive's pass, besides, for each item it archives (MAX_ARCHIVE_PASS at most): the item's
     // row and indexes, and its changes in the burn-up's tree (#483). 500 items of three changes each
@@ -260,12 +269,24 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
   },
 };
 
+/**
+ * The repository's routes that move a root, which a removal's hold has wait (packs/swap-hold.ts): those
+ * that write, in the request, a table whose triggers log roots (migrations, *-roots-log.sql). Those that
+ * only queue such a write aren't marked, since the queue waits too: every kept tip's expiry, auto-merge,
+ * and what a fork tells its base. Nor are a removal's own, refused while one is under way. One missed
+ * costs a swap refused and tried again, never a wrong one.
+ */
+const ROOT_MOVERS: readonly Route[] = (OBJECT_ROUTES.RepoDomain ?? []).filter(
+  (r) => r.movesRoots === true,
+);
+
 export {
   ALARM_BUDGETS,
   BEACON_SUBREQUESTS,
   CONSUMERS,
   OBJECT_ROUTES,
   OBJECT_ROWS,
+  ROOT_MOVERS,
   SERVICE_ROUTES,
   SUBREQUEST_CEILING,
   maxSubrequests,

@@ -1,0 +1,45 @@
+# One agent in two real Claude Code windows, typed into at a terminal as a person would (githost#315):
+# the agent is live in the window last typed in, a message reaches that window, and a commit names its
+# run (plugins/githost/test/two-windows.ts). It needs a terminal, which the sandboxes our agents work
+# in don't have, so it runs here.
+#
+# It runs when main gains a change to the plugin. To try a branch before merging:
+#   gh workflow run two-windows.yml --ref <branch on GitHub>
+#
+# It uses no secret: githost is the plugin's stand-in, and the model is made up.
+name: two-windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - plugins/githost/**
+      - .github/workflows/two-windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: two-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  two-windows:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      # The version the agents' image has (crates/githostd/Dockerfile).
+      - name: Claude Code
+        run: |
+          v=$(sed -n 's/^ARG CLAUDE_CODE=\([0-9][0-9.]*\)$/\1/p' crates/githostd/Dockerfile)
+          test -n "$v" || { echo "no ARG CLAUDE_CODE=<version> in crates/githostd/Dockerfile" >&2; exit 1; }
+          npm install -g "@anthropic-ai/claude-code@$v"
+          claude --version
+      - name: Two windows
+        run: node plugins/githost/test/two-windows.ts

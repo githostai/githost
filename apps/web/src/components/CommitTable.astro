@@ -83,7 +83,7 @@ for (const c of commits) { const d = dayOf(c); if (days.at(-1)?.day !== d) days.
   /* On a phone the subject wraps to two lines rather than losing its end, and the id sits top right. */
   @media (max-width: 33.99rem) {
     .ct-row { align-items: flex-start; gap: var(--space-parts); }
-    .ct-subj { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.4; min-height: 0; padding-block: 2px; overflow-wrap: anywhere; } /* spacing: a target or a chip around one line, without a taller line */
+    .ct-subj { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.4; min-height: 0; padding-block: var(--tap); margin-block: calc(-1 * var(--tap)); overflow-wrap: anywhere; } /* its 24px target: components/target.css */
   }
   .ct-side { display: flex; align-items: baseline; gap: var(--space-inline); flex: none; }
   .ct-landed { font-size: var(--text-xs); color: var(--fg-muted); white-space: nowrap; }

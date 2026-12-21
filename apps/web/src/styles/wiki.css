@@ -30,7 +30,12 @@
 .wk-fold > summary { position: relative; display: block; cursor: pointer; }
 /* githost's own disclosure chevron (base.css), moved to the row's end so names stay on one edge. */
 .wk-fold > summary::before { position: absolute; right: var(--space-2); top: 50%; translate: 0 -50%; margin: 0; z-index: 1; pointer-events: none; }
-.wk-fold > summary > a { padding-right: var(--space-7); } /* spacing: room for the control set over it */
+.wk-foldrow { position: relative; }
+.wk-foldrow > a { padding-right: var(--space-7); } /* spacing: room for the control set over it */
+/* Beside a page's link, its fold is a control of its own, set over the row's end: the row's height,
+   and wide enough to press (24px at least: WCAG's target size). */
+.wk-foldrow > .wk-fold > summary { position: absolute; top: 0; right: 0; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-control); } /* spacing: the row's own height (docs.css's link) */
+.wk-foldrow > .wk-fold > summary:hover { background: var(--bg-hover); }
 .wk-fold > ul { margin: 0 0 var(--space-inline) var(--space-parts) !important; border-left: 1px solid var(--border-muted); }
 .wk-fold > ul a { padding-left: var(--space-3) /* spacing: a control's own padding */; }
 .wk-sidefoot { list-style: none; margin: var(--gap-rows) 0 0; padding: var(--space-parts) 0 0; border-top: 1px solid var(--border-muted); font-size: var(--text-sm); }

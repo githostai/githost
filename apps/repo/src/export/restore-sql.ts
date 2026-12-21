@@ -926,9 +926,13 @@ function adjust(
       return get("state") === "uploading" ? undefined : out;
     case "images":
       // A gone image's bytes were deleted; its row only held a place under the uploader's cap.
-      return get("state") === "uploading" || (get("gone_at") ?? null) !== null
-        ? undefined
-        : out;
+      if (get("state") === "uploading" || (get("gone_at") ?? null) !== null)
+        return undefined;
+      // Counted with the restore's other bytes, for whoever restores: an export that says someone
+      // uploaded an image can't charge them for it. `charged` is what an older export has.
+      set("payer_id", null);
+      set("charged", "owner");
+      return out;
     case "ci_checks":
       if (get("kind") === "job" && unfinished()) {
         set("status", "completed");

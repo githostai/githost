@@ -10,6 +10,7 @@
 //! the nonce alone (a person's shell in the folder is theirs). Each gets SIGTERM, then SIGKILL after
 //! a grace period.
 
+use crate::util::Real;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -37,9 +38,7 @@ struct Proc {
 pub fn sweep(nonce: &str, folder: &Path, keep: &[i32], grace: Duration) -> Vec<Swept> {
     let me = std::process::id() as i32;
     let marker = format!("GITHOST_SESSION={nonce}");
-    let folder = folder
-        .canonicalize()
-        .unwrap_or_else(|_| folder.to_path_buf());
+    let folder = folder.real().unwrap_or_else(|_| folder.to_path_buf());
     let mut found: Vec<Swept> = Vec::new();
     for p in processes() {
         if p.pid == me || p.pid <= 1 || keep.contains(&p.pid) {
@@ -76,7 +75,9 @@ pub fn sweep(nonce: &str, folder: &Path, keep: &[i32], grace: Duration) -> Vec<S
         });
     }
     for s in &mut found {
-        if unsafe { libc::kill(s.pid, libc::SIGTERM) } != 0 {
+        if alive(s.pid) {
+            crate::sys::terminate(i64::from(s.pid));
+        } else {
             s.how = "gone";
         }
     }
@@ -86,13 +87,19 @@ pub fn sweep(nonce: &str, folder: &Path, keep: &[i32], grace: Duration) -> Vec<S
     }
     for s in &mut found {
         if s.how == "term" && alive(s.pid) {
-            unsafe { libc::kill(s.pid, libc::SIGKILL) };
+            crate::sys::kill(i64::from(s.pid));
             s.how = "kill";
         }
     }
     found
 }
 
+#[cfg(windows)]
+fn alive(pid: i32) -> bool {
+    crate::sys::alive(i64::from(pid))
+}
+
+#[cfg(unix)]
 fn alive(pid: i32) -> bool {
     // A zombie we're the parent of counts as gone; reap it if it's ours.
     unsafe {
@@ -228,6 +235,14 @@ fn procargs(pid: i32) -> (Vec<String>, Vec<String>) {
     (args, env)
 }
 
+/// On Windows, nothing yet: another process's folder, arguments and environment are in its own
+/// memory, not anywhere the system lists them. What a session started is ended with it by Claude
+/// Code's own `claude stop` where it can be (githost#542 says what the walk on Windows found).
+#[cfg(windows)]
+fn processes() -> Vec<Proc> {
+    Vec::new()
+}
+
 #[cfg(target_os = "linux")]
 fn processes() -> Vec<Proc> {
     use std::os::unix::fs::MetadataExt;
@@ -275,12 +290,16 @@ fn processes() -> Vec<Proc> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use crate::util::Real;
+    #[cfg(unix)]
     fn folder(tag: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("githostd-sweep-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        d.canonicalize().unwrap()
+        d.real().unwrap()
     }
 
+    #[cfg(unix)]
     #[test]
     fn stops_what_works_in_the_folder_and_leaves_the_rest() {
         let f = folder("a");

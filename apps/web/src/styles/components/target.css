@@ -1,0 +1,17 @@
+/* ---- Targets. A link on its own in a row (a table's cell, a line of facts), not in a sentence, is at
+   least 24px tall to a finger (WCAG 2.2, 2.5.8 Target Size): the padding reaches into the room around
+   its line, and an equal negative margin gives it back, so nothing moves. Links in running text are
+   exempt by the criterion and left alone; a button has its own size. `.tap` gives the same to
+   anything else that stands alone, such as a chip. axe's target-size, in the UI gate, holds it. */
+:root {
+  --tap: 3px; /* spacing: an 18px line's link made 24px tall */
+}
+:is(.tap, .item-title, .facts-line a, td a, th a):not(.btn, .icon-btn) {
+  padding-block: var(--tap);
+  margin-block: calc(-1 * var(--tap));
+}
+/* A line of facts that wraps keeps its lines 24px apart, so a link on one stays clear of a link on
+   the next. */
+.facts-line {
+  row-gap: max(0px, calc(24px - 1lh)); /* spacing: the target size less the line's own height */
+}

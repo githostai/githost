@@ -1,5 +1,5 @@
 // What an owner's home keeps that someone set, as a backup carries it (githost/githost#197): an
-// organization's issue types, and the limits a site administrator set. Small and bounded, so it's one
+// organization's issue types, and the limits set for it. Small and bounded, so it's one
 // answer, on the account's line in accounts.jsonl.
 import type * as IssueTypes from "../issue-types/issue-types.ts";
 import type * as Reach from "../reach/reach.ts";
@@ -17,8 +17,10 @@ interface SavedLimits {
   readonly jobs: number | null;
   /** Agents' sessions at once. */
   readonly sessions: number | null;
-  /** The most its cloud machines may cost a month, in micro-dollars. */
+  /** The most a site administrator lets its cloud machines cost a month, in micro-dollars. */
   readonly machineMicros: number | null;
+  /** The most the account lets them itself. */
+  readonly ownMachineMicros: number | null;
 }
 
 /** `GET /settings/backup`, and what `POST /settings/backup` takes. */

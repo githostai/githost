@@ -5,6 +5,7 @@ import type * as Places from "../tenant/places/places.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
+import type { Cause } from "@githost/lib/causes";
 import type * as Inbound from "@githost/lib/inbound";
 import type {
   DurableObjectState,
@@ -14,17 +15,28 @@ import type {
 import type { Env } from "../cloudflare.ts";
 import type { OpenedClaims } from "@githost/lib/claims";
 import type * as RunnerQueue from "./runner-queue.ts";
+import type * as HeldSql from "./held/held-sql.ts";
+
+/** Whose a machine githost runs is: an agent's, or a person's own codespace, by its name. */
+type RunnerQueueMachineUser =
+  | { readonly agentId: number }
+  | {
+      readonly codespace: string;
+      /** Idle this long, it sleeps. */
+      readonly idleMinutes: number;
+    };
 
 /** The runner whose container is wanted, and whose it is. */
-interface RunnerQueueBoot {
+type RunnerQueueBoot = RunnerQueueMachineUser & {
   readonly runnerId: string;
   readonly ownerId: number;
-  readonly agentId: number;
   /** A boot's: the size the container starts at next; absent, the engine keeps what it has. */
   readonly size?: AgentSize | undefined;
   /** A boot's: the image the container starts with next; absent, the engine keeps what it has. */
   readonly image?: AgentImage | undefined;
-}
+  /** A codespace's boot: its person pressed start and waits for it, so a stop they asked for before is off. */
+  readonly pressed?: true | undefined;
+};
 
 /**
  * How asking went: it's up or starting; not now, so ask again; or never, so don't. An `error` is
@@ -33,25 +45,29 @@ interface RunnerQueueBoot {
 type RunnerQueueBooted =
   /** `error`: how the container before this one failed, when it did: it may again. */
   | { readonly kind: "up"; readonly error: string | null }
-  | { readonly kind: "retry"; readonly error: string }
-  | { readonly kind: "refused"; readonly error: string };
+  | {
+      readonly kind: "retry" | "refused";
+      readonly error: string;
+      /** Why, as a key of lib's causes table, where the engine named one. */
+      readonly cause?: Cause | undefined;
+    };
 
 /**
  * What the queue reaches outside itself, each one subrequest. The Worker wires them from env
  * (runner-queue-ports.ts); a test sets fakes before the first call.
  */
 interface RunnerQueuePorts {
-  /** Have this `container` runner's container up. It answers, and never throws. */
+  /** Have this runner's container up. It answers, and never throws. */
   boot(runner: RunnerQueueBoot): Promise<RunnerQueueBooted>;
   /** End its container for good and delete its saved folder; whether the engine took it. Never throws. */
   forget(runner: RunnerQueueBoot): Promise<boolean>;
   /**
-   * A person in this `container` runner's agent's machine (program#394): `request` carried to its
-   * ContainerDomain's `/machine/<op>` under repo's seal for the agent, its answer as it comes (a shell's
-   * is a WebSocket). auth decided who may before it asked. One call.
+   * A person in this runner's machine (program#394): `request` carried to its ContainerDomain's
+   * `/machine/<op>` under repo's seal for whose it is (`user`: the agent, or the codespace's person), its
+   * answer as it comes (a shell's is a WebSocket). auth decided who may before it asked. One call.
    */
   machine(
-    runner: { readonly runnerId: string; readonly agentId: number },
+    runner: { readonly runnerId: string; readonly user: number },
     op: string,
     request: Request,
   ): Promise<Response>;
@@ -60,9 +76,17 @@ interface RunnerQueuePorts {
   /** One send of a disk message to githost-session-moved. */
   sendDisk(message: Inbound.RunnerDiskMessage): Promise<void>;
   /** One send of its machine's transition to githost-session-moved. */
-  sendMachine(message: Inbound.RunnerMachineMessage): Promise<void>;
+  sendMachine(
+    message: Inbound.RunnerMachineMessage | Inbound.RunnerCodespaceMessage,
+  ): Promise<void>;
   /** One send of a computer's socket opening or closing to githost-session-moved. */
   sendLink(message: Inbound.RunnerLinkMessage): Promise<void>;
+  /** One send of what a computer says of itself to githost-session-moved. */
+  sendSaid(message: Inbound.RunnerSaidMessage): Promise<void>;
+  /** One sendBatch to githost-session-moved of a lost computer's being back, to the agents it stopped (≤ 100). */
+  sendBacks(messages: readonly Inbound.RunnerBackMessage[]): Promise<void>;
+  /** Held starts' asks, or their clears, to their agents' Accounts (held/): one sendBatch. */
+  sendHelds(messages: readonly Inbound.RunnerHeldMessage[]): Promise<void>;
   /** One send of a remove job's answer to githost-session-moved. */
   sendRemoved(message: Inbound.RunnerRemovedMessage): Promise<void>;
   /** Which of `ids` are owners of the organization `orgId` (its Tenant's members/which). */
@@ -111,6 +135,17 @@ interface RunnerQueueHeard {
   readonly storedFolders: ReadonlyMap<string, number>;
 }
 
+/**
+ * The last reconcile that moved nothing (sessions-ops.ts reconcile): the sessions the report said, the
+ * answer, and the database's count of changed rows then (SQLite's total_changes, which reading costs
+ * nothing). While neither has changed, the same report gets the same answer and reads nothing.
+ */
+interface RunnerQueueReconciled {
+  readonly said: string;
+  readonly changes: number;
+  readonly answer: RunnerQueue.ReportAnswer;
+}
+
 interface RunnerQueueContext {
   readonly env: Env;
   readonly state: DurableObjectState;
@@ -120,11 +155,25 @@ interface RunnerQueueContext {
   entity: RunnerQueue.Val;
   /** Its reports since this object started; undefined before the first. */
   heard: RunnerQueueHeard | undefined;
+  /** The last reconcile that moved nothing, since this object started. */
+  reconciled: RunnerQueueReconciled | undefined;
   /** When this object started, ms: a runner not heard since may yet be in touch. */
   readonly startedAt: number;
   /** The actor queue's running message's abort (lib/queue.ts). */
   activeStream: AbortController | undefined;
   readonly ports: RunnerQueuePorts;
+  /** Starts held on the runner's person, as this object knows them (held/). */
+  readonly held: RunnerQueueHeld;
+}
+
+/** What the held aspect keeps in memory between requests, so a runner whose hold didn't change reads nothing. */
+interface RunnerQueueHeld {
+  /** What holds its starts, as held_state has it; undefined until first read. Only held/ writes it. */
+  reason: HeldSql.Reason | null | undefined;
+  /** A start was held or released since the send was last queued. */
+  untold: boolean;
+  /** When the runner last called its queue itself, ms: it's in touch then, whatever its socket. */
+  runnerAt: number;
 }
 
 interface RunnerQueueContextAccess {
@@ -136,7 +185,10 @@ export type {
   RunnerQueueBoot as Boot,
   RunnerQueueBooted as Booted,
   RunnerQueueContext as Context,
+  RunnerQueueHeld as Held,
   RunnerQueueContextAccess as ContextAccess,
   RunnerQueueHeard as Heard,
+  RunnerQueueReconciled as Reconciled,
+  RunnerQueueMachineUser as MachineUser,
   RunnerQueuePorts as Ports,
 };

@@ -3,8 +3,7 @@
 // in styles/tokens.css ("Spacing", the owner's decision via design-director, 2026-12-12), or 0, or
 // auto, or carries its reason. A raw length or a step of the raw scale (--space-1…8) is flagged.
 // Radii too ("Curvature", the same day): --radius-control, --radius-container, --radius-full (a
-// person, a state pill, a disc) or 0; the older names (--radius-sm/md/lg/card) are flagged until
-// each use is mapped. The same `spacing:` reason exempts a radius (an identity mark's drawn shape).
+// person, a state pill, a disc) or 0; any other radius is flagged. The same `spacing:` reason exempts a radius (an identity mark's drawn shape).
 //
 //   node tests/ui/spacing.ts            report: every flagged declaration, by file
 //   node tests/ui/spacing.ts --strict   the same, and exit 1 if anything is flagged
@@ -32,6 +31,8 @@ const LEVELS = [
   // Where the content starts: the page's edge, and a head lined up with the sheet under it.
   "--page-pad",
   "--head-inset",
+  // A lone link's padding to its 24px target, taken back by a margin (components/target.css).
+  "--tap",
 ];
 const RADII = ["--radius-control", "--radius-container", "--radius-full"];
 const PROP =

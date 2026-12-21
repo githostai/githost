@@ -9,6 +9,7 @@ import {
   SAID_SHOWN,
   saidFirst,
   stillHere,
+  listMoved,
 } from "../src/lib/repo/at-work-words.ts";
 import { agentsNamed, statusParts } from "../src/lib/status-refs.ts";
 
@@ -90,4 +91,24 @@ void test("an agent the words mention is a link only where there's one to open",
     ["/agents/harbor/Receipts", "/mara", "/agents/harbor/receipts"],
   );
   assert.equal(parts.map((p) => p.text).join(""), text);
+});
+
+void test("an open page reads itself again only when the list has other statuses", () => {
+  const rows = [
+    { agent: "mara/a", at: Date.UTC(2026, 11, 3) },
+    { agent: "mara/b", at: 20 },
+  ];
+  const one = (login: string, at: number) => ({
+    agent: { id: 1, login },
+    at: new Date(at).toISOString(),
+    text: "On it",
+  });
+  const same = [one("mara/b", 20), one("mara/a", Date.UTC(2026, 11, 3))];
+  assert.equal(listMoved(rows, same), false);
+  assert.equal(listMoved(rows, same.slice(1)), true);
+  assert.equal(listMoved(rows, [same[0], one("mara/a", 5)]), true);
+  assert.equal(listMoved(rows, [same[0], one("mara/c", 5)]), true);
+  assert.equal(listMoved([], []), false);
+  for (const odd of [null, {}, [null, 3], [{}, {}]])
+    assert.equal(listMoved(rows, odd), true);
 });

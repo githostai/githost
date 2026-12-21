@@ -85,6 +85,21 @@ async function expireKept(
   ).json<Refs.KeptExpired>();
 }
 
+/**
+ * `POST /retell`: the owner's lists and search told all of the repository's issues again, from its
+ * queue; `GET /retell`: whether they're still being told. `access` carries api's `retell` seal, made
+ * once auth has said the caller is a site administrator.
+ */
+async function retell(
+  access: CollabAccess,
+  repoId: number,
+  method: "GET" | "POST",
+): Promise<{ readonly telling: boolean }> {
+  return (await callRepo(access, repoId, method, "/retell")).json<{
+    readonly telling: boolean;
+  }>();
+}
+
 /** `GET /refs/branches?page=&per_page=&protected=`: a page of GitHub's branch list, and whether another follows. */
 async function listBranches(
   access: CollabAccess,
@@ -383,6 +398,7 @@ export {
   branchTip,
   deleteRef,
   expireKept,
+  retell,
   listDeleted,
   listKept,
   listKeptRemovals,

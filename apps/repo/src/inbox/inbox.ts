@@ -174,8 +174,18 @@ interface Wrote {
   readonly passages: readonly string[];
 }
 
+/** The issue whose closing left nothing open blocking the subject (githost#640). */
+interface Unblocked {
+  readonly number: number;
+  readonly title: string;
+  /** How it stopped blocking: it closed, or its link was taken off. */
+  readonly how: "closed" | "unlinked";
+}
+
 type Change =
   | ({ readonly kind: "referenced" } & Referenced)
+  /** Nothing blocks it now: the last open issue blocking it closed, or was unlinked. */
+  | ({ readonly kind: "unblocked" } & Unblocked)
   | { readonly kind: "assigned"; readonly on: boolean }
   | { readonly kind: "review_requested"; readonly on: boolean }
   /** Workflow runs here wait for approval. */
@@ -291,6 +301,11 @@ interface Delivery {
   readonly admin: boolean;
   /** How the comment that mentions the recipient asked to be heard; absent or null: no choice. */
   readonly reach?: ReachChoice | null | undefined;
+  /**
+   * A message's: whose the recipient is, as the directory says (its root). Before its agent has
+   * ever called, and so before this Inbox knows its chain, its own person still asks (addressedBy).
+   */
+  readonly home?: number | undefined;
   readonly at: number;
 }
 
@@ -353,6 +368,17 @@ interface Thread {
   readonly change: NetChange | null;
   /** A message's whole text. */
   readonly text: string | null;
+  /**
+   * In a delivery only: it was handed to a session of the agent's that had ended, which took it in, and
+   * is offered again (githost#279). `endedAt`: when that session ended. Whoever takes it may check
+   * whether anything was done about it.
+   */
+  readonly handedToEnded?: { readonly endedAt: number } | undefined;
+  /**
+   * A review was asked of them, and it isn't their move: the pull request waits on its author, or they
+   * gave it, or it was withdrawn or closed. Absent on every other thread.
+   */
+  readonly waits?: true | undefined;
 }
 
 interface ThreadsQuery {
@@ -453,6 +479,11 @@ interface Withheld {
 /** `POST /deliveries/take`: what was ready, handed to the taker; null when nothing is. */
 interface TakeAnswer extends Withheld {
   readonly delivery: Taken | null;
+  /**
+   * The taker's window isn't the agent's live one any more (githost#315): the agent went on in
+   * another, and nothing was handed over. Absent otherwise.
+   */
+  readonly moved?: true | undefined;
 }
 
 type ChannelFrame =
@@ -462,6 +493,10 @@ type ChannelFrame =
 interface AsleepBody {
   readonly sessionId: string;
   readonly at: number;
+  /** The agent was stopped and is started again: what came meanwhile is judged as new. */
+  readonly again?: true | undefined;
+  /** The session ended: nothing it says from now on takes or acknowledges a message here (githost#279). */
+  readonly ended?: true | undefined;
 }
 
 /** Which watch: a repository's watches are named by their watcher, so the id is the repository's. */
@@ -723,6 +758,8 @@ interface MessageBody {
   readonly text: string;
   /** The repository it's about, if any. */
   readonly repoId: number | null;
+  /** The sender can't go on without an answer, by its own word (githost/githost#653). Absent: it didn't say. */
+  readonly asks?: true | undefined;
 }
 
 interface MessageAnswer {
@@ -775,6 +812,12 @@ interface ForwardedMessage {
   readonly meantFor: number;
   /** Its id, when it was already delivered to `meantFor`: heard once, however often it's sent. */
   readonly id: string | null;
+}
+
+/** `POST /answered`: this Inbox's owner wrote to `from`, an agent that answers to them, at `at`. */
+interface AnsweredBody {
+  readonly from: number;
+  readonly at: number;
 }
 
 /** `PUT /retired`. */
@@ -867,6 +910,7 @@ export type {
   Wrote,
   WroteWhat,
   Referenced,
+  Unblocked,
   Quiet,
   Subscription,
   MarkBody,
@@ -878,6 +922,7 @@ export type {
   MessageState,
   Sender,
   ForwardedDeliveries,
+  AnsweredBody,
   ForwardedMessage,
   RetiredBody,
   InboxDomainAccess as DomainAccess,

@@ -10,6 +10,7 @@
 // minimum wait) as a scheduled merge-queue/tick. (Armed on some
 // paths only, a build started from a check or a base move could stall unseen.)
 import { HttpError } from "@githost/lib/http-error";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as Queue from "@githost/lib/queue";
 import * as CiDispatchOps from "../ci/ci-dispatch-ops.ts";
 import * as CiSql from "../ci/ci-sql.ts";
@@ -1283,8 +1284,10 @@ function ruleChanged(
   base: string,
   now: number,
 ): void {
-  for (const e of MergeQueueSql.selectBase(access.context.sql, base))
-    settle(access, e.number, now);
+  const entries = MergeQueueSql.selectBase(access.context.sql, base);
+  // protection/changed declares its rows by the entries settled (protection-actor.ts).
+  countItems(entries.length);
+  for (const e of entries) settle(access, e.number, now);
   schedule(access, base, now);
 }
 

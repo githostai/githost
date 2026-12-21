@@ -251,11 +251,15 @@ function noteTurn(
     const newest = last?.id === ref.id ? last.at : null;
     // Written, it's what's stored; else remembered while it's the newest heard. A call isn't: one after a
     // turn's end can be told before it, and must not make it late.
+    const written = SessionSql.setActivity(context.sql, ref, turn, now, newest);
     if (
-      SessionSql.setActivity(context.sql, ref, turn, now, newest) ||
+      written !== "not" ||
       (!turn.call && (newest === null || turn.at > newest))
     )
       heard.set(context.storage, { id: ref.id, at: turn.at });
+    // A turn's end or start: its home hears, as SessionOps.activityMoved says when.
+    if (written === "moved")
+      SessionOps.activityMoved(context, ref, turn.state, now);
     if (turn.answered) SessionOps.turnRan(context, ref, turn.at, now);
   });
 }

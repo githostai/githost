@@ -61,22 +61,28 @@ async function mayOf(
     restore,
     retire,
     grant,
+    startSwitch,
   ] = await Promise.all([
-    allows(() => SessionOps.requireMayRun(access, "set the goal of", now)),
-    allows(() => SessionOps.requireMayDescribe(access, now)),
+    allows(() => SessionOps.requireMayRun(access)),
+    allows(() => SessionOps.requireMayDescribe(access)),
     allows(async () => {
-      const by = await StopOps.standingOf(access, "start", now);
+      const by = await StopOps.standingOf(access);
       if (by.rank === "agent")
         await AgentsOps.requireStartsAgents(access, by, now);
     }),
-    allows(() => SessionOps.requireMayRun(access, "wake", now)),
-    allows(() => StopOps.standingOf(access, "stop", now)),
+    allows(() => SessionOps.requireMayRun(access)),
+    allows(() => StopOps.standingOf(access)),
     allows(() => BudgetOps.requireFunder(access)),
-    allows(() => BudgetOps.requireAgentFunder(access, now)),
+    allows(() => {
+      BudgetOps.requireAgentFunder(access);
+      return Promise.resolve();
+    }),
     allows(() => TreeOps.requireRevoker(access)),
     allows(() => TreeOps.requireRestorer(access)),
-    allows(() => TreeOps.requireRetirer(access, now)),
+    allows(() => TreeOps.requireRetirer(access)),
     allows(() => AgentsOps.requireGrantChooser(access)),
+    // Whether the caller turns it at all: off is what every setter may (requireMayStartSetter).
+    allows(() => AgentsOps.requireMayStartSetter(access, false, now)),
   ]);
   return {
     goal,
@@ -90,6 +96,7 @@ async function mayOf(
     restore,
     retire,
     grant,
+    startSwitch,
   };
 }
 

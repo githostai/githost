@@ -27,6 +27,7 @@ import { addOpened, linkedOpen, MAX_ADDED_TO } from "../../../../lib/projects/re
 import { addOpenedTo } from "../../../../lib/projects/project-write";
 import { backAsked, backPairs, placeName, viewBack } from "../../../../lib/projects/view-back";
 import { repoPage } from "../../../../lib/repo/page";
+import { choosePath, chooses, readTemplates } from "../../../../lib/repo/issue-templates";
 import * as IssuesClient from "@githost/repo/issues-client";
 
 const name = repoParam(Astro.params);
@@ -71,6 +72,47 @@ if (from !== undefined && fromAt !== undefined) values = { ...values, title: (fr
 // past a post's own calls, leaves it out).
 const place = from !== undefined && fromAt !== undefined ? await placeName(s, from.back) : undefined;
 
+// Create more (GitHub's): ticked, an issue opened comes back to this form, its title and text empty
+// and still ticked, saying which it opened. What the sidebar chose stays chosen, so a batch shares its
+// labels, people, type, milestone and Projects; started from a Project, it's the same place in it.
+const more = (fromAt !== undefined ? fromAt.get("more") : posted?.get("more")) === "1";
+if (more && fromAt !== undefined) {
+  const some = (k: string): string[] => fromAt.getAll(k).filter((v) => v !== "").slice(0, 100);
+  const [milestone = "", ...titled] = (fromAt.get("milestone") ?? "").split(" ");
+  milestoneTitle = titled.join(" ");
+  const projects = [...new Set([...values.projects, ...some("project").map(Number)])].filter((id) => Number.isSafeInteger(id) && id > 0);
+  values = { ...values, labels: some("label").join(", "), assignees: some("assignee"), milestone, type: fromAt.get("type") ?? "", projects };
+}
+const openedNo = fromAt?.get("opened") ?? "";
+const opened = /^[1-9]\d{0,9}$/.test(openedNo) ? Number(openedNo) : undefined;
+
+// The repository's issue templates (.github/ISSUE_TEMPLATE/), on a first draw only (1 read): a draw
+// nothing else started (not a post, a Project, Create more, a template or a filled-in link) goes to
+// the chooser when there's one to offer; `?template=` starts from that one; a lone
+// ISSUE_TEMPLATE.md starts the text. `?blank=1` is the chooser's blank issue, unless config.yml
+// turns those off. GitHub's link fields (`title`, `body`, `labels`, `assignees`) fill the form too.
+const asks = posted === undefined && from === undefined && !more ? Astro.url.searchParams : undefined;
+const LINK_FIELDS = ["template", "title", "body", "labels", "assignees"] as const;
+const linked = asks !== undefined && LINK_FIELDS.some((k) => asks.has(k));
+const plain = asks !== undefined && !linked;
+const templates = asks !== undefined ? await readTemplates(s, found.repoId) : null;
+if (plain && chooses(templates) && (asks.get("blank") !== "1" || !templates.blank)) return Astro.redirect(choosePath(name), 303);
+const templateFile = asks?.get("template") ?? "";
+const template = templateFile === "" ? undefined : templates?.templates.find((x) => x.file === templateFile);
+const unknownTemplate = templateFile !== "" && template === undefined && templates !== null;
+if (asks !== undefined) {
+  const listed = (k: "labels" | "assignees"): string[] => (asks.get(k) ?? "").split(",").map((x) => x.trim()).filter((x) => x !== "").slice(0, 100);
+  const single = plain && templates !== null && templates.templates.length === 0 ? templates.single : null;
+  values = {
+    ...values,
+    title: (asks.get("title") ?? template?.title ?? "").slice(0, 1024),
+    body: asks.get("body") ?? template?.body ?? single?.body ?? "",
+    labels: (asks.has("labels") ? listed("labels") : [...(template?.labels ?? [])]).join(", "),
+    assignees: asks.has("assignees") ? listed("assignees") : [...(template?.assignees ?? [])],
+    type: template?.type ?? "",
+  };
+}
+
 if (posted !== undefined) {
   const form = posted;
   const text = (k: string) => {
@@ -104,6 +146,16 @@ if (posted !== undefined) {
       const back = toFrom && from !== undefined ? await addOpenedTo(s, from.back, { repoId: found.repoId, owner: full.split("/")[0] ?? "", repo: full.split("/")[1] ?? "", number }) : undefined;
       if (refused.length > 0)
         return Astro.redirect(`${issuePath(name, number)}?${new URLSearchParams({ failed: `Opened issue #${number}, but it wasn't added to ${refused.length === values.projects.length ? (refused.length === 1 ? "the project" : "the projects") : `${refused.length} of the ${values.projects.length} projects`}: ${[...new Set(refused)].join(" ")}` })}`, 303);
+      if (more) {
+        // `done` lets go of the title and text this page kept as they were typed (lib/box-keep.ts).
+        const again = new URLSearchParams([...(from === undefined ? [] : backPairs(from.back)), ["more", "1"], ["opened", String(number)], ["done", "1"]]);
+        for (const l of labels) again.append("label", l);
+        for (const a of values.assignees) again.append("assignee", a);
+        for (const id of values.projects) again.append("project", String(id));
+        if (values.milestone !== "") again.set("milestone", `${values.milestone} ${milestoneTitle}`.trim());
+        if (values.type !== "") again.set("type", values.type);
+        return Astro.redirect(`${Astro.url.pathname}?${again.toString()}`, 303);
+      }
       if (back !== undefined) return Astro.redirect(back, 303);
       // The new issue is the answer: only who its text named and didn't tell is worth a line above it.
       const told = withLeftOut("", repo.name, values.body).trim();
@@ -139,6 +191,8 @@ const people = { items: data[2].items, total: data[2].more || data[2].items.leng
 const searchOf = (k: "labels" | "milestones" | "assignees", shown: number, total: Tally, noun: readonly [string, string]) =>
   q[k] !== "" || !total.exact || total.n > shown ? { name: `${k}_q`, value: q[k], shown, total, noun } : undefined;
 const types = data[3];
+// A template's type that isn't one of the organization's is left unchosen, as an unknown label would be.
+if (values.type !== "" && !types.some((t) => t.name === values.type)) values = { ...values, type: "" };
 // The Project it was started from is offered too, linked or not.
 const projects = from === undefined || data[4].some((p) => p.id === from.project.id) ? data[4] : [from.project, ...data[4]];
 const owner = name.split("/")[0] ?? name;
@@ -153,11 +207,14 @@ const keptMilestone = values.milestone !== "" && !milestones.items.some((m) => S
 ---
 <Layout title={`New issue · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <PageHeader title="New issue" description="Describe the problem or the request. Users and agents read the same page." />
-    {error && <Flash variant="danger" title="Not opened." focus>{error}</Flash>}
+    <PageHeader title="New issue" description="Describe the problem or the request. People and agents read the same page." />
     {from !== undefined && (
       <p class="from-project">In <strong>{name}</strong>, for the project <a href={from.back.path}>{from.project.title}</a>{place === undefined ? "" : <>, in <strong>{place}</strong></>} · <a href={`${from.back.path}/new?${new URLSearchParams([...(values.title === "" ? [] : [["title", values.title] as [string, string]]), ...backPairs(from.back).filter(([k]) => k !== "back"), ["choose", "1"]]).toString()}`}>Change repository</a></p>
     )}
+    {template !== undefined && <p class="from-template">From the template <strong>{template.name}</strong> · <a href={choosePath(name)}>Choose another</a></p>}
+    {unknownTemplate && <Flash variant="quiet" icon="info">This repository has no issue template called <code>{templateFile}</code>, so this is a blank issue. <a href={choosePath(name)}>Choose one</a></Flash>}
+    {error && <Flash variant="danger" title="Not opened." focus>{error}</Flash>}
+    {error === null && opened !== undefined && <Flash variant="success" focus>Opened <a href={issuePath(name, opened)}>issue #{opened}</a>{from !== undefined ? <> in {from.project.title}</> : ""}. Write the next one.</Flash>}
       <form method="post" class:list={[{ cols: can.can_label.ok }, "new-issue"]}>
         {from !== undefined && backPairs(from.back).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
         <div class="stack">
@@ -174,7 +231,8 @@ const keptMilestone = values.milestone !== "" && !milestones.items.some((m) => S
           {!can.can_label.ok && <p class="hint">{can.can_label.why}</p>}
           <div class="btn-group">
             <Button type="submit" variant="primary">Open issue</Button>
-            <Button href={from !== undefined ? from.back.path : repoIssuesPath(name)} data-keep-cancel="">Cancel</Button>
+            <Button href={from !== undefined ? from.back.path : repoIssuesPath(name)} data-keep-cancel="">{opened !== undefined ? "Done" : "Cancel"}</Button>
+            <label class="more"><input type="checkbox" name="more" value="1" checked={more} /> Create more</label>
           </div>
         </div>
         {/* What the issue page's sidebar holds, chosen before it's opened (components/collab/SideChoice). */}
@@ -211,7 +269,9 @@ const keptMilestone = values.milestone !== "" && !milestones.items.some((m) => S
   /* Without the sidebar the form keeps a reading width. */
   .new-issue:not(.cols) { max-width: 48rem; }
   /* Started from a Project: where it opens and where it goes, and the way to another repository. */
-  .from-project { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .from-project, .from-template { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  /* Create more, after the buttons in their row. */
+  .more { display: inline-flex; align-items: center; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
   /* The island's hint, under the title; empty (and taking no room) when there's nothing like it. */
   .field :global(.similar-h) { margin: var(--space-pair) 0 0; } /* global: an island's markup, which carries no scope (SimilarIssues) */
   .field :global(.similar-list) { list-style: none; margin: var(--space-pair) 0 0; padding: 0; display: grid; gap: var(--space-pair); } /* global: an island's markup, which carries no scope (SimilarIssues) */

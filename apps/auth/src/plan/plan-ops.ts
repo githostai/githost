@@ -417,7 +417,10 @@ async function usageView(access: Account.ContextAccess): Promise<Plan.Usage> {
       included: limits.storage,
       refusedAt: refused(limits.storage),
     },
-    repositories: { included: limits.repositories },
+    repositories: {
+      count: answer.usage.repoCount,
+      included: limits.repositories,
+    },
     agents: {
       count: AgentsSql.selectLiveCount(sql),
       included: limits.agents,

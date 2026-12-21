@@ -5,7 +5,7 @@
 // are routes.test.ts's; what the Repo decides is apps/repo/test/webhooks.test.ts's.
 import { describe, expect, it } from "vitest";
 import { fakeWorld } from "./fakes.ts";
-import { call } from "./http.ts";
+import { askedOfRepo, call } from "./http.ts";
 
 const PIN = "/api/v3/repos/acceptance/pin";
 
@@ -50,7 +50,7 @@ describe("REST v3 webhooks", () => {
     expect(field(made.body, "deliveries_url")).toMatch(
       /\/hooks\/1\/deliveries$/,
     );
-    const [sent] = w.sent.filter((s) => s.to === "repo");
+    const [sent] = askedOfRepo(w);
     expect(sent?.method + " " + sent?.path).toBe("POST /webhooks");
     expect(sent?.authorization).not.toBeNull();
     expect(sent?.body).toEqual({
@@ -87,9 +87,9 @@ describe("REST v3 webhooks", () => {
       expect([r.status, field(r.body, "message")]).toEqual([422, message]);
     }
     // Each refusal asked the Repo for the hooks (hooks:admin, as the write is) and wrote nothing.
-    expect(
-      w.sent.filter((s) => s.to === "repo").map((s) => s.method + " " + s.path),
-    ).toEqual(refused.map(() => "GET /webhooks"));
+    expect(askedOfRepo(w).map((s) => s.method + " " + s.path)).toEqual(
+      refused.map(() => "GET /webhooks"),
+    );
   });
 
   it("answers a caller the Repo refuses with its refusal, whatever the body, as GitHub does (401 or 404 before 422)", async () => {
@@ -155,7 +155,7 @@ describe("REST v3 webhooks", () => {
     expect((await call(w, "DELETE", PIN + "/hooks/1", { auth })).status).toBe(
       204,
     );
-    const repo = w.sent.filter((s) => s.to === "repo");
+    const repo = askedOfRepo(w);
     expect(repo.map((s) => s.method + " " + s.path)).toEqual([
       "GET /webhooks",
       "PATCH /webhooks/1",
@@ -185,7 +185,7 @@ describe("REST v3 webhooks", () => {
       expect(
         (await call(w, "GET", PIN + "/hooks/" + id, { auth })).status,
       ).toBe(404);
-    expect(w.sent.filter((s) => s.to === "repo")).toEqual([]);
+    expect(askedOfRepo(w)).toEqual([]);
     expect((await call(w, "GET", PIN + "/hooks/2", { auth })).status).toBe(404);
     // Signed out: no 401, the Repo's answer.
     expect((await call(w, "GET", PIN + "/hooks/2")).status).toBe(404);

@@ -10,22 +10,24 @@
  * @example <ListState label="Issue state" items={[{ label: "Open", href: "?state=open", count: 12, current: true }]} />
  */
 import type { IconName } from "./icons";
+import { exactly, type Tally } from "../lib/paging";
 import Counter from "./Counter.astro";
 import Icon from "./Icon.astro";
 interface Props {
   /** The landmark's name ("Issue state"). */
   label: string;
-  items: { label: string; href: string; icon?: IconName; count?: number | null; current?: boolean }[];
+  items: { label: string; href: string; icon?: IconName; count?: number | Tally | null; current?: boolean }[];
   class?: string;
 }
-const { label, items, class: cls } = Astro.props;
+const { label, items: given, class: cls } = Astro.props;
+const items = given.map((t) => ({ ...t, count: typeof t.count === "number" ? exactly(t.count) : (t.count ?? null) }));
 ---
 <nav class:list={["lstate", cls]} aria-label={label}>
   <ul>
     {items.map((t) => (
       <li>
         <a href={t.href} aria-current={t.current ? "page" : undefined}>
-          {t.icon && <Icon name={t.icon} />}<span class="lstate-label" data-text={t.label}>{t.label}</span>{t.count != null && t.count > 0 && <Counter n={t.count} />}
+          {t.icon && <Icon name={t.icon} />}<span class="lstate-label" data-text={t.label}>{t.label}</span>{t.count !== null && t.count.n > 0 && <Counter n={t.count} />}
         </a>
       </li>
     ))}

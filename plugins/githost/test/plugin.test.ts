@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { after, describe, mock, test } from "node:test";
 import {
   Courier,
+  typedHere,
+  withRun,
   type Budget,
   HELPER_STOPPED,
   HIDDEN,
@@ -24,6 +26,7 @@ import {
   cdGitRefusal,
   refusalOf,
   Purse,
+  errorOf,
   Refused,
   SPENT,
   type Store,
@@ -45,6 +48,7 @@ import {
   port,
   register,
   render,
+  renderLine,
   renderMessage,
   keeper,
   asSet,
@@ -52,6 +56,8 @@ import {
   journaler,
   type Uncounted,
   reporter,
+  settler,
+  runnersWho,
   resend,
   spentIn,
   Nudge,
@@ -215,7 +221,18 @@ void describe("the message", () => {
     tier: "in_it",
     said: [],
     at: undefined,
+    endedFirst: undefined,
   };
+
+  void test("says when a line went first to a session that ended, so the agent checks what was done (githost#279)", () => {
+    const now = Date.parse("2026-12-21T08:00:00Z");
+    const text = renderLine({ ...line, endedFirst: now - 5 * 60_000 }, now);
+    assert.match(
+      text,
+      /\n {2}\(This went first to a session of yours that ended 5 minutes ago \(.*\), which took it in\. Check whether anything was done about it before you act\.\)$/,
+    );
+    assert.doesNotMatch(renderLine(line, now), /session of yours that ended/);
+  });
 
   /** githost's line for a message (notify-core's Inbox): the sender, the text whole. */
   const said = (
@@ -261,7 +278,7 @@ void describe("the message", () => {
     );
   });
 
-  void test("a person's message through a program names the person, then the program (githost#112)", () => {
+  void test("a person's message, sent with any of their tokens, is from your person: the token's name is the person's own label, nothing to act on (githost#112, #287)", () => {
     const line = said("c9r", "user", "Keep the sandbox.");
     const d = parseDelivery({
       delivery: {
@@ -278,7 +295,7 @@ void describe("the message", () => {
     assert.ok(program?.message !== undefined && own?.message !== undefined);
     assert.equal(
       renderMessage(program.message).split("\n")[0],
-      "- Message from c9r via agent-programs (a program, for your person):",
+      "- Message from c9r (your person):",
     );
     assert.equal(
       renderMessage(own.message).split("\n")[0],
@@ -779,7 +796,7 @@ void describe("delivery, against githost's wire", () => {
       for (let i = 0; i < 5; i++) await c.tick();
       assert.equal(await c.beside(), undefined, how);
       assert.deepEqual(asked, ["session"], how);
-      assert.deepEqual(logs, [`githost plugin: ${PERSON_SAID}`], how);
+      assert.deepEqual(logs, [PERSON_SAID], how);
       assert.equal(session.submitted, 0, how);
       assert.deepEqual(s.taken, [], how);
       assert.deepEqual(s.acks, [], how);
@@ -957,6 +974,23 @@ void describe("delivery, against githost's wire", () => {
     ...extra,
   });
 
+  void test("a delivery offered again while it's on its way in goes in once, under its own id", async () => {
+    const s = await stub();
+    const session = new Session();
+    const { c, acked } = offering(s, session, "d-in", [
+      inIt(1, [comment(1, "acme/ana", "I'd keep the old route.")]),
+    ]);
+    await c.tick();
+    const p = await c.beside();
+    assert.ok(p !== undefined);
+    // githost offers it again before the session has it in its transcript.
+    await c.tick();
+    await p.commit();
+    assert.deepEqual(acked, ["d-in"]);
+    assert.equal(c.inbox.size, 0, "nothing left over to repeat");
+    assert.equal(await c.beside(), undefined, "no second copy, with no id");
+  });
+
   void test("in it waits, unacknowledged, and goes in beside the next turn's prompt as one summary", async () => {
     const s = await stub();
     const session = new Session();
@@ -1106,6 +1140,93 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(await c.beside(), undefined);
   });
 
+  void test("a window the agent left says so once, takes nothing more, and takes again once it's back (githost#315)", async () => {
+    const s = await stub();
+    const session = new Session();
+    const asked: (number | undefined)[] = [];
+    const logged: string[] = [];
+    const acked: string[] = [];
+    let answer: unknown = {
+      delivery: {
+        id: "d-here",
+        lines: [inIt(1, [comment(1, "acme/ana", "one")])],
+        more: 0,
+      },
+    };
+    const c = new Courier({
+      ...port(host(s, session)),
+      take: (_wait, live) => {
+        asked.push(live);
+        return Promise.resolve(answer);
+      },
+      beside: (live) => {
+        asked.push(live);
+        return Promise.resolve({ delivery: null, moved: true });
+      },
+      ack: (a) => (acked.push(a), Promise.resolve()),
+      log: (t) => void logged.push(t),
+    });
+    c.name = "builder-7";
+    c.back(7);
+    await c.tick();
+    assert.deepEqual(asked, [7], "the take names this window's generation");
+    // What it took waits in this window; then githost says the agent went on in another.
+    answer = { delivery: null, moved: true };
+    await c.tick();
+    assert.equal(c.moved, true);
+    assert.deepEqual(logged, [
+      "githost: builder-7 is in another window now. Type here to bring it back.",
+    ]);
+    assert.equal(
+      await c.beside(),
+      undefined,
+      "what waited is let go, unacknowledged",
+    );
+    assert.deepEqual(acked, []);
+    await c.tick();
+    await c.tick();
+    await c.due();
+    assert.equal(asked.length, 2, "nothing more is taken");
+    assert.equal(session.submitted, 0);
+    // Its person typed here: the agent is back, at a later generation, and takes again.
+    c.back(9);
+    answer = { delivery: null };
+    await c.tick();
+    assert.deepEqual(asked.at(-1), 9);
+    answer = { delivery: null, moved: true };
+    await c.tick();
+    assert.equal(logged.length, 2, "said again for a second move, once");
+  });
+
+  void test("a branch change names the run of the window it came from, and only one this window began (githost#315)", () => {
+    const input = { repo: "o/r", message: "m", edits: [] };
+    const run = "0123456789abcdef0123";
+    assert.deepEqual(withRun(input, run), { ...input, session: run });
+    // A model's own guess is replaced by the run the plugin knows.
+    assert.deepEqual(
+      withRun({ ...input, session: "fedcba9876543210fedc" }, run),
+      {
+        ...input,
+        session: run,
+      },
+    );
+    // githostd's session (null) and a run not begun yet (undefined) pass the input as it came.
+    assert.equal(withRun(input, null), input);
+    assert.equal(withRun(input, undefined), input);
+  });
+
+  void test("only what its person typed brings an agent back to a window (githost#315)", () => {
+    assert.equal(typedHere({ origin: { kind: "composer" } }), true);
+    assert.equal(typedHere({ origin: { kind: "bridge" } }), true);
+    assert.equal(typedHere({ origin: { kind: "sdk" } }), false);
+    assert.equal(
+      typedHere({ origin: { kind: "composer" }, isMeta: true }),
+      false,
+    );
+    assert.equal(typedHere({ origin: { kind: "task-notification" } }), false);
+    assert.equal(typedHere({}), false);
+  });
+
   void test("a thread offered again keeps what was said in both, each once", async () => {
     const s = await stub();
     const session = new Session();
@@ -1247,7 +1368,7 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(acks, 5);
     assert.equal(c.unacked.size, 0);
     assert.deepEqual(logs, [
-      "githost plugin: githost refused an acknowledgment: Error: 403 fine-grained tokens can't",
+      "githost refused an acknowledgment: Error: 403 fine-grained tokens can't",
     ]);
   });
 
@@ -1263,7 +1384,7 @@ void describe("delivery, against githost's wire", () => {
     const c = new Courier(port(h));
     for (let i = 0; i < 40; i++) await c.tick();
     assert.equal(logs.length, 1);
-    assert.match(logs[0] ?? "", /githost unreachable/);
+    assert.match(logs[0] ?? "", /githost can't be reached/);
     down = false;
     s.settle(issue(1), "a");
     for (let i = 0; i < 70 && session.submitted === 0; i++) await c.tick();
@@ -1433,6 +1554,39 @@ void describe("the goal", () => {
       const again = new Courier(port(host(s, session)));
       assert.equal(await again.begin(), true);
       assert.equal(session.submitted, 2);
+    } finally {
+      await s.close();
+    }
+  });
+
+  void test("the stand-in refuses a session it never had, as githost does: a stranger's leftover isn't taken as counted (#541)", async () => {
+    const s = await startStub();
+    try {
+      s.setSession(sessionAt(started));
+      const store = memoryStore();
+      // Left by a plugin from before kept turns named their githost, by a session on another one.
+      const theirs = {
+        at: new Date().toISOString(),
+        turns: [
+          {
+            turn: "x",
+            state: "idle",
+            at: new Date().toISOString(),
+            usage: [{ model: "m", input_tokens: 1, output_tokens: 1 }],
+          },
+        ],
+      };
+      await store.set("unsent/59b420389289d9d980e1", theirs);
+      const me = {
+        writer: "w",
+        who: undefined,
+        log: () => undefined,
+        runOf: async () => undefined,
+      };
+      const h = host(s, new Session());
+      assert.equal(await resend(store, reporter(h), me, () => new Date()), 0);
+      assert.equal(s.usage.length, 0);
+      assert.deepEqual(store.held.get("unsent/59b420389289d9d980e1"), theirs);
     } finally {
       await s.close();
     }
@@ -1853,7 +2007,7 @@ void describe("metering", () => {
       () => "s1",
       () => at,
       undefined,
-      keeper({ store }, () => at),
+      keeper({ store }, undefined, () => at),
     );
     first.add(used("claude-opus-5-5", 1), undefined);
     await first.completed();
@@ -1876,7 +2030,12 @@ void describe("metering", () => {
     const sent = await resend(
       store,
       githost.report,
-      { writer: next.writer, runOf: async () => undefined },
+      {
+        writer: next.writer,
+        who: undefined,
+        log: () => undefined,
+        runOf: async () => undefined,
+      },
       () => at,
     );
     assert.equal(sent, 1);
@@ -1886,7 +2045,12 @@ void describe("metering", () => {
     await resend(
       store,
       githost.report,
-      { writer: next.writer, runOf: async () => undefined },
+      {
+        writer: next.writer,
+        who: undefined,
+        log: () => undefined,
+        runOf: async () => undefined,
+      },
       () => at,
     );
     assert.equal(githost.input("s1"), 15);
@@ -1901,7 +2065,7 @@ void describe("metering", () => {
       () => undefined,
       () => at,
       undefined,
-      keeper({ store }, () => at),
+      keeper({ store }, undefined, () => at),
       undefined,
       () => "conversation-1",
     );
@@ -1920,12 +2084,19 @@ void describe("metering", () => {
       ],
     );
     // A later session here that doesn't know that conversation's run leaves them.
-    const later = { writer: "later-writer", runOf: async () => undefined };
+    const later = {
+      writer: "later-writer",
+      who: undefined,
+      log: () => undefined,
+      runOf: async () => undefined,
+    };
     assert.equal(await resend(store, githost.report, later, () => at), 0);
     assert.deepEqual([...store.held.keys()], [key]);
     // One that does (the conversation resumed, its run begun): they're counted there, once.
     const resumed = {
       writer: "resumed-wri",
+      who: undefined,
+      log: () => undefined,
       runOf: async (c: string) => (c === "conversation-1" ? "s7" : undefined),
     };
     assert.equal(await resend(store, githost.report, resumed, () => at), 1);
@@ -1949,7 +2120,7 @@ void describe("metering", () => {
       () => "s1",
       () => at,
       undefined,
-      keeper({ store }, () => at),
+      keeper({ store }, undefined, () => at),
     );
     await m.started();
     m.add(used("claude-opus-5-5", 3), undefined);
@@ -1968,7 +2139,12 @@ void describe("metering", () => {
     // One older than a week is dropped unsent.
     await store.set("uncounted/old", { at: "2026-12-01T00:00:00Z", turns: [] });
     down = false;
-    const me = { writer: "next-writer", runOf: async () => undefined };
+    const me = {
+      writer: "next-writer",
+      who: undefined,
+      log: () => undefined,
+      runOf: async () => undefined,
+    };
     assert.equal(await resend(store, report, me, () => at), 1);
     assert.equal(counted.length, 1);
     assert.deepEqual(counted[0]?.usage, [used("claude-opus-5-5", 3)]);
@@ -1981,6 +2157,51 @@ void describe("metering", () => {
     await store.set(`uncounted/${me.writer}`, store.held.get("unsent/s2"));
     down = true;
     assert.equal(await resend(store, report, me, () => at), 0);
+  });
+
+  void test("only githost's own no is a refusal: an outage, a rate limit and a cut connection come back as errors too, and are asked again", () => {
+    const refusal = (status: number, error: string, type?: string): string =>
+      `begin_session: ${status} ${error}\n${JSON.stringify({ status, error, type })}`;
+    for (const text of [
+      'Error POSTing to endpoint: {"jsonrpc":"2.0","id":null,"error":{"code":-32029,"message":"Too many requests"}}',
+      "Error POSTing to endpoint: unavailable",
+      "Error POSTing to endpoint: <html><body>502 Bad Gateway</body></html>",
+      "ECONNRESET: The socket connection was closed unexpectedly",
+      "Internal error",
+      "",
+      refusal(503, "agents are unavailable"),
+      refusal(429, "too many"),
+    ])
+      assert.ok(
+        !(errorOf("begin_session", text, undefined) instanceof Refused),
+        text,
+      );
+
+    const no = errorOf(
+      "begin_session",
+      refusal(403, "not yours", "forbidden"),
+      undefined,
+    );
+    assert.ok(no instanceof Refused);
+    assert.equal(no.status, 403);
+    assert.equal(no.type, "forbidden");
+    // Read from the structured content where a Claude Code passes it on.
+    const held = errorOf("x", "gone", {
+      status: 410,
+      error: "gone",
+      type: "too-late",
+    });
+    assert.ok(held instanceof Refused);
+    assert.equal(held.status, 410);
+    // Arguments githost can't read, and a tool this connection hasn't got, are no however often asked.
+    for (const text of [
+      'bad arguments\n{"error":"native_id is missing"}',
+      "unknown tool: begin_session",
+    ])
+      assert.ok(
+        errorOf("begin_session", text, undefined) instanceof Refused,
+        text,
+      );
   });
 
   void test("turns githost will never take (410 too late, 404 a pruned session) are settled, and the log says what was lost", async () => {
@@ -1996,8 +2217,13 @@ void describe("metering", () => {
       mcp: {
         connect: async () => ({ isConnected: true }),
         call: async () => ({
-          content: [{ type: "text", text: "too late" }],
-          structuredContent: { status, error: "refused", type },
+          // As Claude Code hands a plugin a refusal: its text, with no structured content.
+          content: [
+            {
+              type: "text",
+              text: `report_usage: ${status} refused\n${JSON.stringify({ status, error: "refused", type })}`,
+            },
+          ],
           isError: true,
         }),
       },
@@ -2013,7 +2239,7 @@ void describe("metering", () => {
       at: "2026-12-01T10:00:00Z",
       usage: [used("claude-opus-5-5")],
     };
-    assert.equal(await reporter($)("s1", [turn]), undefined);
+    assert.equal(await settler($)("s1", [turn]), undefined);
     assert.equal(logs.length, 1);
     assert.match(
       logs[0] ?? "",
@@ -2021,14 +2247,93 @@ void describe("metering", () => {
     );
     status = 404;
     type = "no-session";
-    assert.equal(await reporter($)("s1", [turn]), undefined);
+    assert.equal(await settler($)("s1", [turn]), undefined);
     assert.equal(logs.length, 2);
     // A refusal that can pass later still waits: another 404, or another agent's session.
     type = "not-found";
-    await assert.rejects(reporter($)("s1", [turn]), Refused);
+    await assert.rejects(settler($)("s1", [turn]), Refused);
     status = 403;
     type = "forbidden";
-    await assert.rejects(reporter($)("s1", [turn]), Refused);
+    await assert.rejects(settler($)("s1", [turn]), Refused);
+  });
+
+  void test("the store is shared by every agent and githost here: only this agent's sets are sent, and only its own are dropped as never taken", async () => {
+    const store = memoryStore();
+    const at = new Date("2026-12-20T10:00:00Z");
+    const turn = (id: string, session: string): KeptTurn => ({
+      turn: id,
+      state: "idle",
+      at: at.toISOString(),
+      usage: [used("m")],
+      session,
+      conversation: null,
+    });
+    const set = (who: string | null, session: string) => ({
+      at: at.toISOString(),
+      who,
+      turns: [turn(`${session}.1`, session)],
+    });
+    // Another agent's, or another githost's; this agent's own, for a session githost has pruned; and
+    // one kept before whose it was was known.
+    await store.set(
+      "uncounted/theirs",
+      set("https://other.example 9", "s-theirs"),
+    );
+    await store.set("uncounted/mine", set("https://g.example 7", "s-pruned"));
+    await store.set("uncounted/unknown", set(null, "s-unknown"));
+    const asked: string[] = [];
+    // githost here answers every one of them as a session it doesn't keep.
+    const report = async (session: string) => {
+      asked.push(session);
+      throw new Refused("report_usage: 404 No such session", 404, "no-session");
+    };
+    const logs: string[] = [];
+    const me = {
+      writer: "me",
+      who: "https://g.example 7",
+      log: (text: string) => void logs.push(text),
+      runOf: async () => undefined,
+    };
+    await resend(store, report, me, () => at);
+    assert.deepEqual(asked.sort(), ["s-pruned", "s-unknown"]);
+    assert.deepEqual([...store.held.keys()].sort(), [
+      "uncounted/theirs",
+      "uncounted/unknown",
+    ]);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0] ?? "", /session s-pruned .* dropped uncounted/);
+    // A session that doesn't know whose it is sends none that say whose they are.
+    asked.length = 0;
+    await resend(store, report, { ...me, who: undefined }, () => at);
+    assert.deepEqual(asked, ["s-unknown"]);
+  });
+
+  void test("what a process keeps says whose it is, once that's known", async () => {
+    const store = memoryStore();
+    let who: string | undefined;
+    const m = new Meter(
+      async () => {
+        throw new Error("githost is away");
+      },
+      () => "s1",
+      undefined,
+      undefined,
+      keeper({ store }, () => who),
+    );
+    const kept = () =>
+      store.held.get(`uncounted/${m.writer}`) as { who: string | null };
+    m.add(used("claude-opus-5-5"), undefined);
+    await m.completed();
+    assert.equal(kept().who, null);
+    who = "https://g.example 7";
+    m.add(used("claude-opus-5-5"), undefined);
+    await m.completed();
+    assert.equal(kept().who, "https://g.example 7");
+    assert.equal(
+      runnersWho("nonce", "https://g.example", "ada/scribe"),
+      "runner https://g.example ada/scribe",
+    );
+    assert.equal(runnersWho("", "https://g.example", "ada/scribe"), undefined);
   });
 
   void test("a set its process writes again while it's being sent is left as that wrote it", async () => {
@@ -2057,7 +2362,12 @@ void describe("metering", () => {
     await resend(
       store,
       report,
-      { writer: "me", runOf: async () => undefined },
+      {
+        writer: "me",
+        who: undefined,
+        log: () => undefined,
+        runOf: async () => undefined,
+      },
       () => at,
     );
     assert.deepEqual(store.held.get("uncounted/w"), newer);
@@ -3111,9 +3421,10 @@ void describe("asking again about the status", () => {
     await w.turn(10 * 60_000);
     w.n.goalSet();
     assert.equal(await w.turn(ASK_EVERY_MS), true);
+    // It says why it asks: the goal changed, not work done.
     assert.match(
       w.said[0] ?? "",
-      /^githost: Still on this\? "Moving the carriers/,
+      /^githost: your goal changed\. Still on this\? "Moving the carriers/,
     );
     assert.equal(await w.turn(ASK_EVERY_MS), false);
     // A new goal, and a status said after it: nothing to ask.
@@ -3160,6 +3471,14 @@ void describe("asking again about the status", () => {
       0,
     );
     assert.equal(renderAsk({ status: null, worked: [] }).includes("\n"), false);
+    // A new goal with no status yet: nothing has been done, so it doesn't say there was work.
+    const fresh = renderAsk({ status: null, worked: [] }, "goal");
+    assert.match(
+      fresh,
+      /^githost: your goal changed, and you haven't said what you're on/,
+    );
+    assert.doesNotMatch(fresh, /done work/);
+    assert.match(fresh, /the `status` tool/);
   });
 
   void test("on by default; off; or half the sessions, by the session id's last digit", () => {

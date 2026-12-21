@@ -140,6 +140,7 @@ function owner(): CanAnswer {
     pushes: true,
     withheld: [],
     bypass: null,
+    bypasser: false,
     skipped: [],
     act: actOf(OWNER, null, { login: "octo", role: "admin" }),
     teams: [],

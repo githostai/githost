@@ -1,6 +1,10 @@
 //! Ended work: an agent's unpushed commits, branches and worktree reach githost on one
 //! `ended/<agent>/<time>` branch, and nothing the agent planted in its clone runs.
 
+// These drive githostd with stand-ins for Claude Code and its tools written as shell scripts, and
+// signal it as Unix does: on Windows, tests/walls.rs runs it with the real Claude Code instead.
+#![cfg(unix)]
+
 mod support;
 use githostd::ended::{self, Ctx, Limits};
 use std::path::{Path, PathBuf};
@@ -28,6 +32,8 @@ fn ctx<'a>(fake: &'a Fake, token: &'a str, branch: &'a str) -> Ctx<'a> {
         now: 1_765_000_000,
         limits: Limits::default(),
         until: Instant::now() + Duration::from_secs(60),
+        bundle: true,
+        taken: Box::leak(Box::default()),
     }
 }
 
@@ -165,13 +171,28 @@ fn a_refused_push_keeps_just_the_unpushed_work_as_a_bundle_in_the_folder() {
         Some(std::fs::metadata(&file).unwrap().len()),
         k.bundle_bytes
     );
-    assert!(
-        k.notes.iter().any(|n| n.contains("413"))
-            && k.notes
-                .iter()
-                .any(|n| n.contains("git fetch .githost-kept/")),
-        "{k:?}"
+    assert!(k.notes.iter().any(|n| n.contains("413")), "{k:?}");
+    // The note's command, pasted as it's written and run in the clone, takes the work back.
+    let said = k
+        .notes
+        .iter()
+        .find_map(|n| {
+            let (_, rest) = n.split_once('`')?;
+            let (cmd, after) = rest.split_once('`')?;
+            after.contains("in this clone").then(|| cmd.to_string())
+        })
+        .unwrap_or_else(|| panic!("no command in the notes: {k:?}"));
+    assert_eq!(
+        said,
+        format!("git fetch ../.githost-kept/20261216T232453Z-work.bundle refs/heads/{branch}")
     );
+    let pasted = std::process::Command::new("sh")
+        .current_dir(&repo)
+        .args(["-c", &format!("{said} -q")])
+        .output()
+        .unwrap();
+    assert!(pasted.status.success(), "{pasted:?}");
+    assert_eq!(git(&repo, &["log", "-1", "--format=%P", "FETCH_HEAD"]), tip);
     // Not on githost; nothing half-written beside the bundle.
     let bare = fake.bare("r413");
     assert_eq!(git(&bare, &["branch", "--list", "ended/*"]), "");

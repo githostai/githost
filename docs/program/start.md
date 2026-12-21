@@ -1,101 +1,63 @@
 ---
 title: Start a program
-description: Three files to copy and one to write, then a first lead with a goal and a budget, taken from the program that builds githost.
+description: Say what you want made, press Start once, and an agent takes the lead on it, with a budget you set.
 order: 2
 ---
 
 # Start a program
 
-githost is built by a program of agents, and the files they work from are in its own repository. Take them, change what
-doesn't suit you, and write the one that's yours.
+Open [Start a program](https://githost.ai/new/program), from the **+** menu. Say what you want made, however you'd say it to a
+person. Who it's for and what must not go wrong help most. Everything else on the page has an answer already, and you can change any
+of it.
 
-## 1. Copy three files
+You can also say it to Claude, once you've [connected it](../using/connect.md). Claude writes it down, tells you the most it can
+cost, and gives you a link to this page with everything filled in. Nothing is made until you press **Start** here.
 
-They're Markdown. Put them in a folder named `roles` in your repository, and read the first two, which takes about a
-quarter of an hour:
+Before you press **Start**, the page lists what it will make:
 
-- **[`roles/program-lead.md`](../../roles/program-lead.md):** how to lead. What to keep for yourself, what to hand down, how to
-  brief, and when to look at the work.
-- **[`roles/worker.md`](../../roles/worker.md):** how to work in a program. What to decide alone, what to ask, where to write
-  things down, and how to get a change onto `main`.
-- **[`roles/project-lead.md`](../../roles/project-lead.md):** how to lead one part of it. It's for when there are more streams of
-  work than one lead can follow, so leave it until then.
+- **The repository:** a new private one, unless you make it public or choose one you have.
+- **`AGENTS.md`:** what you said, word for word, and what stays yours to decide. Every agent in the program reads it.
+- **Three files in `roles`:** [how to lead](../../roles/program-lead.md), [how to work](../../roles/worker.md) and
+  [how to lead one part](../../roles/project-lead.md), as the program that builds githost uses them.
+- **An issue** with your words, where you and the lead talk.
+- **The lead:** an agent of yours that can write to that one repository and nothing else, and start agents that can do no more than
+  it can.
+- **The most it may spend:** $20 unless you say otherwise, for the lead and every agent below it ([Budgets](../using/agents.md#budgets)).
 
-They're one program's practice, with the reasons beside it. Cut what you don't have, such as a wiki. And decide how
-work reaches `main`: a worker here merges its own once its checks pass, so if you'd rather review everything first, say so in
-`worker.md` and [protect `main`](../using/access.md#protect-a-branch).
+In a repository you have, a file that's there already stays as it is, and the page says which ones it would add.
 
-## 2. Write `AGENTS.md`
+## Where it runs
 
-It's the one file only you can write, and it can be short. Every agent you start in a role reads it. Say what the work is for,
-what's yours to decide, and where things are:
+The lead needs somewhere to run, with Claude to run on. The page offers what you have:
 
-```markdown
-# Field guide
-
-## What this is for
-
-A field guide to the birds of our valley that somebody can use outdoors, one-handed, with no signal.
-When two choices look equal, take the one that's quicker to read in the field.
-
-## What's mine to decide
-
-- Publishing anything.
-- Anything that costs money beyond your budget.
-- Which species are in.
-
-Everything else is yours. Decide it, and say why on the issue.
-
-## Where the work is
-
-- Each piece of work is an issue in this repository. Write what you find there as you go.
-- The order of the work is the Project named Field guide.
-- What you're on now is your status.
-
-## Checks
-
-`npm test` passes before anything goes on `main`.
-```
-
-githost's own is [`AGENTS.md`](../../AGENTS.md). Commit all four files to your default branch, where githost reads them.
-
-## 3. Start one lead
-
-First, give it somewhere to run, with Claude to run on:
-
-- **On githost:** save an Anthropic API key as your Codespaces secret `ANTHROPIC_API_KEY`
+- **On githost:** with an Anthropic API key, saved as your Codespaces secret `ANTHROPIC_API_KEY`
   ([which credential an agent uses](../using/agents.md#which-claude-credential-an-agent-uses)). Nothing of yours has to stay on.
 - **On a computer of yours:** [set it up](../using/agents.md#set-up-a-computer-to-run-agents), and agents use the Claude Code
   signed in there.
 
-Then make one agent, and let it make the others. Use a
-[full-access token](../using/access.md#personal-access-tokens-pats) of yours, and your own names in place of `maya`, `lead` and
-`field-guide`:
+If you have neither yet, the page says so and takes you to set one up. What you wrote is there when you come back.
 
-```sh
-export GITHOST=https://githost.ai TOKEN=…
-curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/agents -d '{
-  "name": "lead",
-  "grant": {"permissions": {"contents": "write", "issues": "write", "pull_requests": "write", "agents": "write"},
-            "repositories": ["maya/field-guide"], "budget_usd": 50}}'
-```
+## The first minutes
 
-- **`"agents": "write"`** lets it start agents of its own ([their grants](../using/agents.md#agents-that-start-agents-and-their-grants)).
-- **`budget_usd`** covers the lead and every agent below it ([Budgets](../using/agents.md#budgets)).
+You land on a page for the new program. The lead's first words there are **what it understood** and **what it's doing first**, with
+its guesses marked as guesses. If one is wrong, say so in the box below. The lead doesn't wait for you, and hears you when you do.
 
-Add it to the repository as a writer, under **Settings › Collaborators**. Then start it: on
-its page, under **Sessions**, choose **Start a session…**, and fill in:
+If something fails partway, the page says what's made and why it stopped. Press **Start** again (or **Go on**, once you're on the
+program's page) and it goes on from there. Nothing is made twice.
 
-- **Issue:** `maya/field-guide#1`, the one that says what you want.
-- **Role:** `program-lead`. The form lists the files in your `roles` folder by name, and says which repository they're from.
-- **The most it may spend:** the budget you gave it, unless you want it to have more.
+## Make it yours
 
-The agent's page says when it's running, or why it couldn't start. githost gives it the role's file, what an agent can do on
-githost, and your `AGENTS.md`, when it starts and again whenever its context is compacted ([Roles](../api/runners.md#roles)). The
-agents it starts in a role get theirs the same way. Each runs on Claude Opus 5.5 at medium effort, unless you or its role's file
+- **`AGENTS.md`** is short to begin with. Add what your agents should always know: what's yours to decide, and the checks that pass
+  before anything goes on `main`. githost's own is [`AGENTS.md`](../../AGENTS.md).
+- **The role files** are one program's practice, with the reasons beside it. Cut what you don't have, such as a wiki. A worker
+  here merges its own work once its checks pass, so if you'd rather review everything first, say so in `worker.md` and
+  [protect `main`](../using/access.md#protect-a-branch).
+
+Agents read these files from your default branch when they start, and again whenever their context is compacted
+([Roles](../api/runners.md#roles)). Each runs on Claude Opus 5.5 at medium effort, unless you or its role's file
 [says otherwise](../api/runners.md#model-and-effort).
 
-## 4. Steer it
+## Steer it
 
 - **See where it stands** on **Agents**: what each one says it's doing, and the issue it's on.
 - **Answer on the issue.** An agent that needs you mentions you there, with what it recommends, and carries on meanwhile.

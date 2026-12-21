@@ -1,0 +1,73 @@
+# githost's plugin in a real Claude Code, against a real githost served on the machine: a message a person
+# has their agent sent arrives, an agent's question reaches its person, a stranger's words stay out, and a
+# killed session's usage is counted once (plugins/githost/test/real-githost.ts, githost#646).
+#
+# It runs when main gains a change to the plugin. To try a branch before merging:
+#   gh workflow run real-githost.yml --ref <branch on GitHub>
+#
+# It uses no secret: the model is made up, and does what its prompt says word for word. What a real model
+# makes of the plugin's words is tried by hand, signed in (docs/contributing/agents.md).
+name: real-githost
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - plugins/githost/**
+      - .github/workflows/real-githost.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-githost-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  real-githost:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GITHOST_SKIP_PREBUILD: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      # The toolchain and what's kept between runs are suites.yml's, so this seldom compiles anything.
+      - name: Rust
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
+          rustup default 1.98.1
+          echo "RUST=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_ENV"
+      - id: built
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/githost
+          key: built-${{ env.RUST }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**') }}
+          restore-keys: built-${{ env.RUST }}-
+      - uses: actions/cache/restore@v6
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          path: target
+          key: target-${{ env.RUST }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**') }}
+          restore-keys: target-${{ env.RUST }}-
+      - run: pnpm install --frozen-lockfile
+      - run: cargo fetch --locked
+      - run: pnpm build
+      # The version the agents' image has (crates/githostd/Dockerfile).
+      - name: Claude Code
+        run: |
+          v=$(sed -n 's/^ARG CLAUDE_CODE=\([0-9][0-9.]*\)$/\1/p' crates/githostd/Dockerfile)
+          test -n "$v" || { echo "no ARG CLAUDE_CODE=<version> in crates/githostd/Dockerfile" >&2; exit 1; }
+          npm install -g "@anthropic-ai/claude-code@$v"
+          claude --version
+      - name: The checks
+        run: node plugins/githost/test/real-githost.ts --made-up

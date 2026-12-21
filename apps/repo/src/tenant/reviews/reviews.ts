@@ -1,6 +1,7 @@
 // The reviews aspect's contract: the Tenant's index of pull requests and issues, for review pages,
 // built from the Repo streams' `review/upsert` and `review/removed`.
 
+import * as Issues from "../../issues/issues.ts";
 import type * as Reach from "../reach/reach.ts";
 
 /** A pull request as the Repo held it at its last event: what a review list shows of it. */
@@ -76,6 +77,8 @@ interface ReviewEntry {
   readonly state: "open" | "closed" | "merged";
   readonly title: string;
   readonly authorId: number;
+  /** How its author stood to the repository when they wrote it; null where its Repo hasn't said. */
+  readonly authorRelation: Issues.AuthorRelation | null;
   /** Accounts asked to review, or assigned: `assignees` and `requested`, each once. */
   readonly involved: readonly number[];
   /** Its assignees, every one (the Repo caps them). */
@@ -86,6 +89,12 @@ interface ReviewEntry {
   readonly labelIds: readonly number[];
   /** Its parent's number, in its repository (sub-issues); null for none. */
   readonly parent: number | null;
+  /**
+   * An open issue's standing among its dependencies: whether an open issue blocks it, and whether it
+   * blocks one. Null where its Repo hasn't said.
+   */
+  readonly blocked: boolean | null;
+  readonly blocking: boolean | null;
   /** Its organization's issue type, by id (the Tenant's issue_types); null for none. */
   readonly typeId: number | null;
   /** Its milestone's number, a deleted one's too: repo/milestone names it and says which; null for none. */
@@ -137,6 +146,8 @@ interface ReviewListed extends Omit<
   | "labelIds"
   | "queue"
   | "parent"
+  | "blocked"
+  | "blocking"
   | "typeId"
   | "milestone"
 > {
@@ -176,6 +187,22 @@ const MAX_LABELS = 100;
 
 /** The most label: qualifiers one search narrows by, and the most names in one (label:a,b). */
 const MAX_NARROW_LABELS = 10;
+
+/** An issue by its repository and number. */
+type ReviewKey = readonly [repoId: number, number: number];
+
+/** The most issues a search is held to (`among`): one issue's dependencies one way. */
+const MAX_AMONG = Issues.MAX_DEPENDENCIES;
+
+/** How an issue stands among its dependencies, as it's sent when another's change moves it. */
+interface ReviewBlocks {
+  readonly number: number;
+  readonly blocked: boolean;
+  readonly blocking: boolean;
+}
+
+/** The most issues one review/blocks says: an issue's dependencies, both ways. */
+const MAX_BLOCKS = 2 * Issues.MAX_DEPENDENCIES;
 
 /** An inclusive range of whole numbers; null leaves a side open. */
 interface ReviewRange {
@@ -227,6 +254,15 @@ interface ReviewNarrow {
   readonly typed?: boolean | undefined;
   /** has:sub-issues (true) or no:sub-issues (false): the parent of one or more, or of none. */
   readonly subIssues?: boolean | undefined;
+  /** is:blocked: open issues that an open issue blocks. */
+  readonly blocked?: boolean | undefined;
+  /** is:blocking: open issues that block an open one. */
+  readonly blocking?: boolean | undefined;
+  /**
+   * blocked-by: and blocking: these issues alone, those the named issue's own repository says it
+   * blocks or is blocked by. At most MAX_AMONG.
+   */
+  readonly among?: readonly ReviewKey[] | undefined;
   /** is:merged (true) or is:unmerged (false): pull requests, merged or closed without it. */
   readonly merged?: boolean | undefined;
   /** draft: or is:draft: pull requests that are (or aren't) drafts. */
@@ -349,8 +385,26 @@ export type {
   ReviewListedLabel as ListedLabel,
   ReviewQueue as Queue,
   ReviewListedQueue as ListedQueue,
+  ReviewKey as Key,
+  ReviewBlocks as Blocks,
 };
+const RELATIONS: readonly Issues.AuthorRelation[] = [
+  "owner",
+  "member",
+  "collaborator",
+  "contributor",
+  "first-time",
+  "none",
+];
+
+/** How an author stood, read back from an event or a row; null where it isn't said. */
+const relationOf = (v: unknown): Issues.AuthorRelation | null =>
+  RELATIONS.find((r) => r === v) ?? null;
+
 export {
+  relationOf,
+  MAX_AMONG,
+  MAX_BLOCKS,
   MAX_COUNT,
   MAX_FAILING_REQUIRED,
   MAX_FAILING_URL,

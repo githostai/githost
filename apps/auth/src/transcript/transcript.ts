@@ -169,14 +169,20 @@ function emptyOf(ref: TranscriptRef): TranscriptVal {
   };
 }
 
-/** May `length` bytes go at `start`? `have` when start isn't where it ends. */
+/**
+ * May `length` bytes go at `start`? `have` when start isn't where it ends. One closed by its last
+ * piece takes more only where it `reopens`: a person's machine sending what it kept there, once
+ * they chose to send that too (githost/githost#479).
+ */
 function check(
   t: TranscriptVal,
   start: number,
   length: number,
+  reopens = false,
 ): Session.TranscriptCheck {
   if (t.deletedAt !== null) return { refused: "deleted" };
-  if (t.finalAt !== null || t.keepDays === 0) return { refused: "closed" };
+  if ((t.finalAt !== null && !reopens) || t.keepDays === 0)
+    return { refused: "closed" };
   if (start !== t.bytes) return { have: t.bytes };
   if (length > MAX_PIECE || (length > 0 && t.parts >= MAX_PARTS))
     return { refused: "too-big" };

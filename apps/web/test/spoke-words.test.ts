@@ -1,10 +1,14 @@
 // What /agents says beside an agent's words (lib/account/spoke-words.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { causeOfMany } from "../src/lib/account/cause-words.ts";
+import { causeOfMany } from "@githost/auth/cause-words";
 import {
   actOf,
+  asksYou,
+  heldAsk,
+  byDay,
   mentionOf,
+  spokeAt,
   type Spoke,
   unheardYet,
   whenRead,
@@ -16,10 +20,13 @@ const spoke = (id: number, login: string, at: number, text: string): Spoke => ({
   login,
   said: { text, at, issue: null },
   withheld: false,
+  elsewhere: false,
   madeAt: 0,
   creator: null,
   working: false,
+  waiting: false,
   asleep: false,
+  asks: null,
   retired: false,
   trouble: null,
   goal: null,
@@ -98,6 +105,7 @@ void test("the viewer's words stay until the agent heard them and spoke again, a
         nextAt === null
           ? null
           : { text: "Understood.", cut: false, at: nextAt },
+      asked: null,
     },
   });
   assert.equal(wordsStay(spoke(1, "harbor/maps", 1, "On it."), 0), false);
@@ -121,8 +129,36 @@ void test("the box says when the agent reads it, by what it's doing", () => {
     "It reads this after the step it's on.",
   );
   assert.equal(
+    whenRead({ ...a, waiting: true }, "mara"),
+    "It's waiting for a place to run in. It reads this once it starts.",
+  );
+  assert.equal(
     whenRead({ ...a, asleep: true }, "mara"),
-    "It's asleep. This wakes it.",
+    "It's done for now. This brings it back.",
+  );
+  // Asleep because it asked someone (githost#653): never "done".
+  assert.equal(
+    whenRead(
+      {
+        ...a,
+        asleep: true,
+        asks: {
+          id: 101,
+          since: 0,
+          on: "message",
+          repoId: null,
+          thing: null,
+          machine: null,
+        },
+      },
+      "mara",
+    ),
+    "It's waiting for an answer. This brings it back.",
+  );
+  // Retired before it read them, it never will: nothing starts it again, whatever else holds.
+  assert.equal(
+    whenRead({ ...a, retired: true, asleep: true }, "mara"),
+    "It was retired before it read this.",
   );
   assert.match(
     whenRead(
@@ -135,7 +171,13 @@ void test("the box says when the agent reads it, by what it's doing", () => {
     whenRead(
       {
         ...a,
-        trouble: { kind: "chosen", by: "ines", why: null, since: null },
+        trouble: {
+          kind: "chosen",
+          by: "ines",
+          why: null,
+          since: null,
+          top: null,
+        },
       },
       "mara",
     ),
@@ -144,7 +186,16 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   // To whoever stopped it, it was them.
   assert.match(
     whenRead(
-      { ...a, trouble: { kind: "chosen", by: "Ines", why: null, since: null } },
+      {
+        ...a,
+        trouble: {
+          kind: "chosen",
+          by: "Ines",
+          why: null,
+          since: null,
+          top: null,
+        },
+      },
       "ines",
     ),
     /^Stopped by you\. /,
@@ -158,5 +209,118 @@ void test("the box says when the agent reads it, by what it's doing", () => {
       "mara",
     ),
     /when it goes on/,
+  );
+});
+
+void test("rows without a day come last, together, under none, and never split the days", () => {
+  const named = (id: number, at: number) =>
+    spoke(id, `harbor/a${String(id)}`, at, "Done.");
+  const retired: Spoke = {
+    ...named(2, 0),
+    said: null,
+    madeAt: null,
+    retired: true,
+  };
+  const hidden: Spoke = {
+    ...named(4, 0),
+    said: null,
+    withheld: true,
+    madeAt: 5,
+  };
+  const made: Spoke = { ...named(6, 0), said: null, madeAt: 12 };
+  const rows = [
+    named(1, 25),
+    retired,
+    named(3, 21),
+    hidden,
+    named(5, 15),
+    made,
+  ];
+  assert.equal(spokeAt(retired), null);
+  assert.equal(spokeAt(hidden), null);
+  assert.deepEqual(
+    byDay(rows, (at) => `${String(Math.floor(at / 10))}0s`).map((d) => [
+      d.name,
+      d.rows.map((r) => r.id),
+    ]),
+    [
+      ["20s", [1, 3]],
+      ["10s", [5, 6]],
+      [null, [2, 4]],
+    ],
+  );
+  assert.deepEqual(byDay([], String), []);
+});
+
+void test("asksYou: waiting for the viewer, only with something to answer (githost#653)", () => {
+  const a = spoke(1, "harbor/maps", 1, "On it.");
+  const asks = (on: string | null, asked: boolean): Spoke => ({
+    ...a,
+    asks: {
+      id: 7,
+      since: 5,
+      on,
+      repoId: on === "mention" ? 3 : null,
+      thing: on === "mention" ? "issue/12" : null,
+      machine: null,
+    },
+    withMe: {
+      readers: null,
+      last: null,
+      next: null,
+      asked: asked ? { text: "May I?", cut: false, at: 5 } : null,
+    },
+  });
+  // What it asked in a message, to the viewer.
+  assert.equal(asksYou(asks("message", true), 7), true);
+  // Asked by message, but nothing of it to show: not yet.
+  assert.equal(asksYou(asks("message", false), 7), false);
+  assert.equal(asksYou(asks(null, false), 7), false);
+  // In a comment: the comment is what to answer.
+  assert.equal(asksYou(asks("mention", false), 7), true);
+  // Someone else's, or nobody's.
+  assert.equal(asksYou(asks("message", true), 8), false);
+  assert.equal(asksYou(asks("message", true), null), false);
+  assert.equal(asksYou(a, 7), false);
+});
+
+void test("heldAsk: a start held on the viewer's codespace or computer, in heldWords' heads (githost/program#474)", () => {
+  const held = (on: string, thing: string): Spoke["asks"] => ({
+    id: 7,
+    since: 5,
+    on,
+    repoId: null,
+    thing,
+    machine: { name: "fuzzy-garden-7x9", displayName: "garden" },
+  });
+  assert.deepEqual(heldAsk(held("codespace", "sign-in")), {
+    head: "Waiting for you to sign in to Claude in garden",
+    href: "/codespaces/fuzzy-garden-7x9",
+    place: "garden",
+  });
+  assert.equal(
+    heldAsk(held("codespace", "runner"))?.head,
+    "Waiting for you to run githost-runner in garden",
+  );
+  assert.equal(
+    heldAsk(held("codespace", "sandbox"))?.head,
+    "Waiting: Claude Code's sandbox can't start in garden",
+  );
+  assert.deepEqual(heldAsk(held("computer", "offline")), {
+    head: "Waiting for you to start garden",
+    href: "/settings/runners",
+    place: "garden",
+  });
+  // Words it said aren't a held start.
+  assert.equal(
+    heldAsk({
+      id: 7,
+      since: 5,
+      on: "message",
+      repoId: null,
+      thing: null,
+      machine: null,
+    }),
+    null,
   );
 });

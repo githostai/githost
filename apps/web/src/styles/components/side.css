@@ -17,7 +17,8 @@
 /* A name and its state, apart (reviewers and their verdicts). */
 .side-pair { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-pair); align-items: baseline; }
 .side-labels { display: flex; flex-wrap: wrap; gap: var(--space-pair); margin: 0; }
-.side-edit > summary { position: absolute; top: calc(var(--space-4) - 0.3rem); right: calc(var(--card-pad) - var(--space-2)); display: inline-flex; align-items: center; justify-content: center; min-height: 1.75rem; padding: 0 var(--space-inline); border-radius: var(--radius-control); color: var(--fg-muted); font-size: var(--text-meta); font-weight: var(--fw-medium); cursor: pointer; list-style: none; }
+/* 1.5rem tall: the 24px target (WCAG 2.5.8), centered on the head's line and clear of the first row's own targets below it. */
+.side-edit > summary { position: absolute; top: calc(var(--space-4) - 0.175rem); right: calc(var(--card-pad) - var(--space-2)); display: inline-flex; align-items: center; justify-content: center; min-height: 1.5rem; padding: 0 var(--space-inline); border-radius: var(--radius-control); color: var(--fg-muted); font-size: var(--text-meta); font-weight: var(--fw-medium); cursor: pointer; list-style: none; }
 .side-edit > summary::-webkit-details-marker { display: none; }
 .side-edit > summary:hover, .side-edit[open] > summary { color: var(--fg-default); background: var(--bg-hover); }
 .side-edit form { padding-top: var(--space-inline); }

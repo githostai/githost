@@ -132,13 +132,15 @@ function authorOf(answer: CanAnswer): Repo.Actor {
  * and labeling issues and pull requests, comments, checks and statuses. A route opts in by calling
  * this; every other refuses a job (actingOf), so a job approves nothing, decides nothing, reacts to
  * nothing and watches nothing. A job acts as JOB_ID: its comments are any job's of this
- * repository to edit, as GitHub's are.
+ * repository to edit, as GitHub's are. A mod's run acts here too, as MODS_ID, on the fewer routes whose
+ * rows name mods (route-guard.ts).
  */
 function actingWithJob(
   access: Repo.ContextAccess,
   answer: CanAnswer,
 ): Issues.Acting {
-  if (answer.subject.kind !== "job") return actingOf(access, answer);
+  if (answer.subject.kind !== "job" && answer.subject.kind !== "mods")
+    return actingOf(access, answer);
   return {
     [judged]: true,
     actor: authorOf(answer),

@@ -82,6 +82,18 @@ void describe("getUser", () => {
     assert.equal("narrowed_truncated" in a, false);
     within(counts, BOUNDS.getUser, 4);
   });
+  void it("says only that a stopped agent is unavailable where auth says no more", async () => {
+    const { deps } = world(mona, {
+      nearTree: {
+        ...AGENTS_FIXTURES.treeNear.answer,
+        stopped: { reason: "unavailable" },
+      },
+    });
+    const a = await getUser(deps, "mona/helper");
+    assert.deepEqual("stopped" in a ? a.stopped : undefined, {
+      reason: "unavailable",
+    });
+  });
   void it("names a near tree's repositories, agents and limiters in the one batch", async () => {
     const near = AGENTS_FIXTURES.treeNear.answer;
     const at = Date.UTC(2026, 0, 3);
@@ -103,7 +115,7 @@ void describe("getUser", () => {
         grant: {
           grant: {
             scopes: { contents: "write" },
-            repos: [WEB, 1998],
+            repos: [WEB, SECRET, 1998],
             refs: ["refs/heads/main"],
             paths: null,
             expiresAt: at,
@@ -139,10 +151,10 @@ void describe("getUser", () => {
       reason: "creator_left",
       org: "octo-org",
     });
-    // A repository the directory no longer names is `#id`.
+    // One its reader can't open is `#id`, as one the directory no longer names is.
     assert.deepEqual("grant" in a ? a.grant : undefined, {
       permissions: { contents: "write" },
-      repositories: ["hubber/web", "#1998"],
+      repositories: ["hubber/web", "#" + String(SECRET), "#1998"],
       refs: ["refs/heads/main"],
       paths: null,
       expires_at: when,
@@ -160,7 +172,7 @@ void describe("getUser", () => {
       "narrowed_truncated" in a ? a.narrowed_truncated : undefined,
       true,
     );
-    within(counts, BOUNDS.getUser, 4);
+    within(counts, BOUNDS.getUser, 5);
   });
   void it("is 404 for a login the directory doesn't have, after one query", async () => {
     const { deps, counts } = world();
@@ -188,6 +200,7 @@ void describe("getUser", () => {
         ...AGENTS_FIXTURES.treeNear.answer,
         stopped: {
           reason: "stopped",
+          stops: [],
           at,
           by: "mona",
           rank: "person",

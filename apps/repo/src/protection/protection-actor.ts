@@ -2,6 +2,7 @@
 // a rule that has just been written or removed (protection-ops.ts changedStep).
 import type * as Queue from "@githost/lib/queue";
 import type * as Repo from "../repo/repo.ts";
+import { MAX_ENTRIES } from "../merge-queue/merge-queue-sql.ts";
 import * as ProtectionOps from "./protection-ops.ts";
 
 /** Where a protection/changed step starts: after `pulls` (null once they're done), then after `bases`. */
@@ -39,7 +40,19 @@ const protectionPolicies: Queue.Policies<ProtectionMessage> = {
     kind: "may-be-dropped",
     why: "Pages the pulls and merge queues a rule covers into merge/compute and the queue's settle, so no step grows with them. Local SQL only. A lost page leaves those pulls' code owners and auto-merge on the old rule until their next push or base move; can(), pushes and the merge gate read the rule live and never wait on it.",
     cost: 0,
-    rows: { read: 20, written: 5 },
+    // A step is a page of open pulls (PULLS_PAGE, each covered one a merge/compute: 101 R / 102 W at
+    // 60 open pulls and 120), or a page of merge queues (BASES_PAGE), each about 20 R / 11 W and
+    // each entry settled about 10 R / 1 W more, the same beside 3 queued and 100
+    // (protection.test.ts). A queue holds at most MAX_ENTRIES.
+    rows: {
+      read: 120,
+      written: 110,
+      each: {
+        read: 12,
+        written: 2,
+        most: ProtectionOps.BASES_PAGE * MAX_ENTRIES,
+      },
+    },
   },
 };
 

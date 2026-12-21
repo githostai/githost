@@ -1,6 +1,8 @@
 // Runners over REST (docs/api/runners.md): a person's under `/api/v3/user/runners`, an organization's
-// under `/api/v3/orgs/:org/runners`. A computer is added with a code from Settings → Runners, never on
-// a token (runner/runner-join.ts).
+// under `/api/v3/orgs/:org/runners`. A computer is added with a code: from Settings → Runners, or here, on
+// the person's own full-access token (`…/runners/joins`, auth's join-ops.ts says who may). On a token
+// githost never shows the computer's three words: the yes brings them from the computer's terminal, and a
+// wrong one ends the code.
 //
 // auth's runner aspect decides who may (runner-ops.ts: a person's runners are their own, an org's
 // its owners' to change and its members' to read; an agent holds none) and checks the body; the
@@ -10,9 +12,11 @@
 //
 // Subrequests, past the caller's (CALLER_CALLS): an org's id from the directory (1); then list 2
 // (auth's list, the creators' names), register 2 (auth, the queue's construct), show 3 (auth's
-// runner and the queue's view together, the names), update 3 (auth, the queue, the name), remove 2;
+// runner and the queue's view together, the names), remove 2;
 // who may start agents on a computer 2 (auth's list, the names), and a change to it 3 (the account's
-// id from the directory, auth's change, the names).
+// id from the directory, auth's change, the names); a join's code, look, yes or refusal 1 (auth's).
+import * as JoinClient from "@githost/auth/join-client";
+import type * as AuthJoin from "@githost/auth/join";
 import * as RunnerClient from "@githost/auth/runner-client";
 import type * as AuthRunner from "@githost/auth/runner";
 import {
@@ -234,36 +238,6 @@ async function show(
   });
 }
 
-async function update(
-  call: RestCall,
-  owner: Owner,
-  id: string,
-): Promise<Response> {
-  const runnerId = runnerIdOf(id);
-  const o = await resolve(call, owner, true);
-  const capacity = (await bodyOf(call.request))["capacity"];
-  if (typeof capacity !== "number")
-    throw new HttpError({
-      status: 422,
-      type: "invalid",
-      message: "capacity must be a whole number from 1 to 64",
-    });
-  const r = await RunnerClient.setRunnerCapacity(
-    accountAccess(call, o.seal),
-    { accountId: o.accountId },
-    runnerId,
-    { capacity },
-  );
-  // The queue leases no more at once than this: lowering it bites.
-  await RunnerQueueClient.setCapacity(
-    queueAccess(call, o.seal),
-    { runnerId },
-    { capacity },
-  );
-  const login = await loginsOf(call, [r.createdBy]);
-  return json(runnerOut(r, o.login, login(r.createdBy)));
-}
-
 async function remove(
   call: RestCall,
   owner: Owner,
@@ -363,11 +337,9 @@ async function allowedRoute(
 /**
  * @route GET /api/v3/user/runners
  * @route GET /api/v3/user/runners/:runner_id
- * @route PATCH /api/v3/user/runners/:runner_id
  * @route DELETE /api/v3/user/runners/:runner_id
  * @route GET /api/v3/orgs/:org/runners
  * @route GET /api/v3/orgs/:org/runners/:runner_id
- * @route PATCH /api/v3/orgs/:org/runners/:runner_id
  * @route DELETE /api/v3/orgs/:org/runners/:runner_id
  */
 async function runnersRoute(
@@ -380,7 +352,6 @@ async function runnersRoute(
     if (m === "GET") return await list(call, owner);
   } else {
     if (m === "GET") return await show(call, owner, id);
-    if (m === "PATCH") return await update(call, owner, id);
     if (m === "DELETE") return await remove(call, owner, id);
   }
   throw new HttpError({
@@ -390,5 +361,116 @@ async function runnersRoute(
   });
 }
 
+/** A join as REST answers it: never its words, which a yes on a token brings from the computer. */
+function joinOut(j: AuthJoin.View) {
+  return {
+    id: j.id,
+    state: j.state,
+    expires_at: iso(j.expiresAt),
+    computer:
+      j.computer === null
+        ? null
+        : {
+            name: j.computer.name,
+            system: j.computer.system,
+            ip: j.computer.ip,
+            place: j.computer.place,
+            answered_at: iso(j.computer.answeredAt),
+          },
+    runner_id: j.runnerId,
+  };
+}
+
+/** A join id as auth mints them (`<account id>-<32 hex>`), else 404 before any call. */
+function joinIdOf(id: string): string {
+  if (!/^[1-9][0-9]*-[0-9a-f]{32}$/.test(id)) throw notFound();
+  return id;
+}
+
+/**
+ * `…/runners/joins`: a code for one computer (POST), how a join stands (GET `/:join_id`), the yes with
+ * the computer's three words (POST `/:join_id/add`), or not this computer (POST `/:join_id/refuse`).
+ */
+async function joinsRoute(
+  call: RestCall,
+  owner: Owner,
+  rest: readonly string[],
+): Promise<Response> {
+  const m = call.request.method;
+  const [id, verb] = rest;
+  if (id === undefined && m === "POST") {
+    const o = await resolve(call, owner, true);
+    const made = await JoinClient.make(accountAccess(call, o.seal), {
+      accountId: o.accountId,
+    });
+    return json(
+      { id: made.id, code: made.code, expires_at: iso(made.expiresAt) },
+      201,
+    );
+  }
+  if (id !== undefined && verb === undefined && m === "GET") {
+    const joinId = joinIdOf(id);
+    const o = await resolve(call, owner, false);
+    return json(
+      joinOut(
+        await JoinClient.look(
+          accountAccess(call, o.seal),
+          { accountId: o.accountId },
+          joinId,
+        ),
+      ),
+    );
+  }
+  if (id !== undefined && verb === "add" && m === "POST") {
+    const joinId = joinIdOf(id);
+    const o = await resolve(call, owner, true);
+    const { words } = await bodyOf(call.request);
+    const said = Array.isArray(words)
+      ? words.every((w) => typeof w === "string")
+        ? words.join(" ")
+        : ""
+      : typeof words === "string"
+        ? words
+        : "";
+    if (said === "")
+      throw new HttpError({
+        status: 422,
+        type: "invalid",
+        message:
+          "words: the three words the computer's terminal shows, as one string or a list",
+      });
+    return json(
+      joinOut(
+        await JoinClient.add(
+          accountAccess(call, o.seal),
+          { accountId: o.accountId },
+          joinId,
+          { words: said, others: [] },
+        ),
+      ),
+    );
+  }
+  if (id !== undefined && verb === "refuse" && m === "POST") {
+    const joinId = joinIdOf(id);
+    const o = await resolve(call, owner, true);
+    await JoinClient.refuse(
+      accountAccess(call, o.seal),
+      { accountId: o.accountId },
+      joinId,
+    );
+    return new Response(null, { status: 204 });
+  }
+  if (
+    rest.length <= 2 &&
+    (verb === undefined || verb === "add" || verb === "refuse")
+  )
+    throw new HttpError({
+      status: 405,
+      type: "method",
+      message: "Method Not Allowed",
+    });
+  throw notFound();
+}
+
 export type { Owner };
-export { allowedRoute, bodyOf, iso, resolve, runnersRoute };
+export { allowedRoute, bodyOf, iso, joinsRoute, resolve, runnersRoute };

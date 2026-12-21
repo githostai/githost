@@ -27,9 +27,12 @@ const here = (i: NavItem) => (i.name === current ? "page" : undefined);
         {g.items.map((i) => i.kids.length === 0 ? (
           <li>{i.href === "" ? <span class="wk-label">{i.label}</span> : <a href={i.href} aria-current={here(i)}>{i.label}</a>}</li>
         ) : (
-          <li>
+          <li class:list={[{ "wk-foldrow": i.href !== "" }]}>
+            {/* A page with pages under it: its link, and beside it the control that folds them, never
+                one inside the other (two controls in one can't each be reached or named). */}
+            {i.href !== "" && <a href={i.href} aria-current={here(i)}>{i.label}</a>}
             <details class="wk-fold" open={holds(i, current)}>
-              <summary>{i.href === "" ? <span class="wk-label">{i.label}</span> : <a href={i.href} aria-current={here(i)}>{i.label}</a>}</summary>
+              <summary>{i.href === "" ? <span class="wk-label">{i.label}</span> : <span class="sr-only">Pages under {i.label}</span>}</summary>
               <ul>
                 {i.kids.map((k) => (
                   <li>{k.href === "" ? <span class="wk-label">{k.label}</span> : <a href={k.href} aria-current={here(k)}>{k.label}</a>}</li>

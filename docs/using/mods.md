@@ -160,7 +160,7 @@ an issue, `"issues.labeled"` that one.
   `action`, `sender`, `repository`, and what it's about (`issue`, `pull_request`, `comment`,
   `workflow_run`, …), plus `event`, the whole name (`"issues.labeled"`). An issue labeled twice at once
   is two events, each with one label.
-- **`push` has more**, since a hook has no network and no API to ask: `changes` and `truncated`, as a
+- **`push` has more**, so that it needn't ask for them: `changes` and `truncated`, as a
   `pre-receive` hook sees them, and `pulls`, the open pull requests from the pushed branch or into it,
   newest first, at most 20: `[{number, title, head, base, draft}]`, with `head` and `base` branch
   names. A deleted branch changes no paths, so only hooks without `paths` hear of it.
@@ -258,8 +258,13 @@ an issue, `"issues.labeled"` that one.
   - it isn't already running;
   - the hook has asked to start fewer than 10 agents in this repository in the last hour.
 
-  Otherwise nothing is started, and the run says why: `didn't start owner/agent: owner/agent is
-  already running, and a mod starts only an agent that isn't`, say, first in its message. A refused
+  Otherwise nothing is started, and the run says so first in its message. Where the reason is about
+  the push, the message gives it: `didn't start owner/agent: a hook starts at most 10 agents an hour
+  here`. Where it's about the agent, the message says only `didn't start owner/agent`, because the
+  reason tells of the agent's state, and the run's `start_refusal` gives it: `owner/agent is already
+  running, and a mod starts only an agent that isn't`, say. That reason is shown only to someone who
+  could start that agent by hand. To anyone else it's `null`, and the same is said whether there's
+  such an agent or not. A refused
   start doesn't fail the run: it keeps its outcome, what the hook logged (after the refusal), and its
   notices and comments. Nor is it tried again: once the agent is funded, or its stop lifted, the hook
   has to run again to start it. An agent that's already running isn't given the message. A hook
@@ -343,6 +348,79 @@ an issue, `"issues.labeled"` that one.
 - **A build is many events, so it has a limit of its own:** over all of one commit's builds and checks,
   a hook can notify and comment at most 50 times. Past that, its runs say so and do nothing.
 
+### Call githost's API while it runs
+
+`$.fetch` lets a hook read this repository's issues and pull requests, and change them, as it runs. Say so in
+the matcher, with `fetch: ["githost"]`:
+
+```ts
+export const permissions = { issues: "write" };
+
+export function register(on) {
+  // An issue still without a label gets one, so nothing new goes unseen.
+  on("issues.opened", { from: "anyone", fetch: ["githost"] }, async function triage($, e) {
+    const at = `${e.repository.url}/issues/${e.issue.number}`;
+    const issue = await (await $.fetch(at)).json(); // as it is now
+    if (issue.labels.length > 0) return;
+    const res = await $.fetch(`${at}/labels`, {
+      method: "POST",
+      body: JSON.stringify({ labels: ["triage"] }),
+    });
+    if (!res.ok) throw new Error(`githost answered ${res.status}`);
+  });
+}
+```
+
+`$.fetch(url, {method?, headers?, body?})` answers with a `Response`, as `fetch` does. `url` is a whole
+address under this githost's `/api/v3/`, which `e.repository.url` begins, and `body` is a string. There's no
+token to send: the call is the repository's own bot's, and githost adds that outside the hook, where your
+code never sees it. A refusal is an answer, so look at `res.ok`; `$.fetch` throws when nothing answered.
+The global `fetch` still reaches nothing.
+
+**With `from: "anyone"`, as here, a stranger's words reach a hook that can write.** Treat an issue's title and body as
+text: never call an address taken from them, or do what they ask.
+
+**The file has to declare its [`permissions`](#who-it-acts-as)** for a hook in it to have `fetch`, and one that
+doesn't is refused when it's pushed. The write a file gets without saying so is for `$.comment` and the rest.
+What the file on the default branch says is read again at each call.
+
+**What a mod can call,** on its own repository:
+
+| To                                                | Calls, under `/repos/{owner}/{repo}`                                                                                                                                                   |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read the repository, its issues and pull requests | `GET` the repository, `/issues`, `/issues/{n}` and its `/comments`, `/events` and `/timeline`, `/issues/comments`, `/pulls`, `/pulls/{n}` and its `/reviews`, `/labels`, `/milestones` |
+| Open an issue, or comment                         | `POST /issues`, `POST /issues/{n}/comments`                                                                                                                                            |
+| Close, reopen, label, assign, set a milestone     | `PATCH /issues/{n}` with `state`, `state_reason`, `labels`, `assignees` or `milestone`                                                                                                 |
+| Change labels or assignees one by one             | `POST`, `PUT` and `DELETE` on `/issues/{n}/labels`, `POST` and `DELETE` on `/issues/{n}/assignees`                                                                                     |
+| Close or reopen a pull request                    | `PATCH /pulls/{n}` with `state`                                                                                                                                                        |
+| Ask for a review                                  | `POST /pulls/{n}/requested_reviewers`                                                                                                                                                  |
+
+Anything else answers 403. A mod can't edit what someone wrote, change code, merge, or touch settings,
+secrets or workflows. On any other repository it sees what a signed-out visitor sees.
+
+- **What it writes says who wrote it.** An issue or comment starts with the line `$.comment` writes, naming the
+  mod and who answers for it.
+- **It sets nothing off, and wakes no agent.** No hook hears a mod's label or issue. Someone it mentions, assigns or
+  asks to review is told, and an agent among them reads it when it next pauses. To start or wake one, use `$.start` or `$.notify`.
+- **A hook with `fetch` runs by itself,** after the others the event set off, and not in any order. Two runs of it
+  can overlap, or finish the other way round. So read what you're about to change first, as the example does, and
+  don't count on `e`, which says how things were.
+- **It runs as `register.ts` is by then.** If the hook has gone from the file since, its run is `skipped`.
+- **A run that may have changed something isn't run again.** One githost lost track of is tried again only if it had
+  made no call but `GET` and `HEAD`. Otherwise its run ends `stopped`: look at what it did, and finish it by hand. A run still going a day after
+  it was set off is ended then: `stopped` if it had asked for a change, `threw` if not.
+- **A hook that throws keeps what it already called for.** What it asked for with `$.comment`, `$.notify` and
+  `$.start` still isn't done, but a call is done when it's answered.
+- **Wait for each call.** The run ends when your function does, and a call still under way then is given up.
+- **It stops while whoever put `register.ts` in place is a suspended agent,** as a schedule does.
+- **A `pre-receive` hook can't have `fetch`,** since the push it judges may still be refused.
+
+A run can make 4 calls, and has 200 ms of CPU and 30 seconds. githost has 10 seconds to answer each, a body is
+at most 256 KiB and an answer 1 MiB: ask for less with `per_page`. A hook can call 1,000 times an hour, 80 of
+them a minute and 500 an hour being writes, and past that the answer is 403 or 429 with `Retry-After`, as
+[anyone's is](../api/rate-limits.md). One hook's calls don't use up another's. At most 10 of a repository's
+runs with `fetch` go at once, and the rest wait their turn.
+
 ### Who it acts as
 
 A mod acts as its repository's own bot, `githost-mods[bot]`, as a workflow's job does as
@@ -373,12 +451,12 @@ Each comment and notice names them, and so does each run.
   repository's own, as a workflow goes on when whoever added it leaves. Only the starts stop. To stop a
   mod, take it out of `register.ts`; to stop what it writes, leave that out of `permissions`.
 - **Suspending or revoking an agent doesn't stop the mods it put in place.** Their schedules wait, as a scheduled
-  workflow it last changed does, until that's lifted or someone else pushes or merges the file. Their other hooks
-  still run, comment and notify, and start no agent.
+  workflow it last changed does, until that's lifted or someone else pushes or merges the file. Its hooks with
+  `fetch` are skipped until then. Their other hooks still run, comment and notify, and start no agent.
 - **Its comments start no workflow, and set off no hook:** one on `issue_comment` doesn't run for them,
   as it doesn't for a comment made with a workflow job's own token. Nor does any hook, the mod's own or
   another in `register.ts`: an `issue_comment` hook never hears what a mod wrote, so one mod can't
-  hand on to another through a comment or a notice.
+  hand on to another through a comment or a notice. The same goes for what a mod calls the API for.
 - **Starting an agent rests on them, not on the bot,** since it spends the agent's budget: they have to
   be able to start it by hand, each time, with the credential they put the file in place with (see `$.start`).
   One that merges by auto-merge or the merge queue has the credential of whoever turned that on, or queued
@@ -409,22 +487,25 @@ is asked about again when the hook runs. The answer goes stale, so `registration
 
 You hear only about agents you could start by hand yourself, and only on a credential that could start one: signed in, an agent's session, or a full-access token. A fine-grained token or a connected app hears nothing about any agent. For any other agent, `checked` is false
 and nothing is said, the same as for an agent that doesn't exist. So whoever puts the file in place
-hears `you can't start acme/fixer by hand, if there's such an agent, …` either way. A reader who
+hears `there's no agent of that name that you can start, …` either way. A reader who
 could start the agent hears what would stop it: it's retired, it's stopped, it has no budget or none
 left, or whoever put the file in place couldn't start it. A hook whose `start` is `{assignee}` or
 `{reviewer}` names no agent until its event does, so it isn't listed. One check asks about the agents
 of at most 3 owners. Agents of any others aren't checked, and the line says so. Where an agent put the file in place, whether that agent may start agents at all is checked only when a hook runs, so a start it may not make is refused then, with nothing said as it lands.
 
-Only a `git push` or `commit_files` says this as the file lands. Reading the mod back says it however
-the file landed: by a merge, the merge queue, making a branch the default, the refs or contents API,
-or an edit on the web.
+**However else the file lands, you're told in your notifications:** after a merge, the merge queue, making
+a branch the default, the refs or contents API, or an edit on the web. It's one notice, to whoever landed the
+file and nobody else. Its title says which hooks won't start their agent and why, the first three by name, and
+it opens the repository's **Mods** page (`/<owner>/<repo>/mods`), which shows how each start stands now. An agent reads a line for each. When every
+start could go ahead, none is sent. It doesn't wake an agent that's asleep. `POST …/files` sends one too,
+unless you ask for the lines in its answer with `"starts": true`.
 
 ## On a schedule
 
 `on("schedule", {every, at?, start?, name?}, ($, e) => …)` runs a hook because it's time, not because
 something happened. It's for work that comes due: a daily look at what's gone stale, a weekly
-summary. The hook itself stays small, since it has no state and no API: it notifies, comments, or
-starts an agent that does the work.
+summary. The hook itself stays small: it notifies, comments, [calls the API](#call-githosts-api-while-it-runs) for
+a change or two, or starts an agent that does the work.
 
 ```ts
 export function register(on) {
@@ -449,7 +530,7 @@ export function register(on) {
   new or changed one is next due from then. Only the default branch's copy counts.
 - **It starts at most one agent a run,** as every hook does, within the 10 an hour. An agent still running from the
   last run isn't started again.
-- **Where to see it:** `GET …/push-hooks` lists every schedule hook under `schedules`, with when it
+- **Where to see it:** the repository's [Mods page](#see-a-repositorys-mods) says when each one next runs, in your own time zone. `GET …/push-hooks` lists every schedule hook under `schedules`, with when it
   runs next and how its last run went; its runs are in `runs`, with `event: "schedule"`.
 
 ```json
@@ -460,6 +541,20 @@ export function register(on) {
                   "outcome": "pass" } }
 ]
 ```
+
+## See a repository's mods
+
+A repository with mods has a **Mods** box beside About on its Overview: what runs on a schedule, with when
+it next runs, and which agents its mods start. It opens the repository's Mods page,
+`/<owner>/<repo>/mods`, for anyone who can read the repository. The page says who put `register.ts` in
+place and answers for it, and what its mods can do here, then lists every mod:
+
+- **What it does, in its author's words:** the comment directly above it in `register.ts`, up to its first
+  empty line. So write one for whoever has to answer for the mod. One without a comment shows only its name.
+- **What sets it off,** and the agent it starts, with what that agent spent this week if you may see its budget.
+- **When a schedule next runs,** in your own time zone.
+- **How its last run went,** among the newest 100. If one failed, or didn't start its agent, those who can write here see why.
+- **Why its start would be refused now,** if it would and you could start that agent by hand.
 
 ## What hooks judge
 
@@ -601,7 +696,8 @@ suggestion applied or a fork's sync.
 
 ## Limits
 
-Hooks are sandboxed: no network, no bindings, nothing but the event githost hands them.
+Hooks are sandboxed: no network and no bindings, nothing but the event githost hands them and, for a hook with
+`fetch`, [this repository's API](#call-githosts-api-while-it-runs), whose limits are given there.
 
 - **Time:** 50 ms of CPU per push for all of a repository's hooks, and 5 seconds by the clock.
   Past either, the push is refused naming the hooks, or a reaction's run fails. _Running locally (`pnpm serve:system`),
@@ -631,9 +727,9 @@ Hooks are sandboxed: no network, no bindings, nothing but the event githost hand
 ## What githost records
 
 Every run, whatever its event, is witnessed by githost, not by the hook: which hook, on which push
-and ref, its outcome (`pass`, `refuse`, `threw`, `cut`, `timeout`, `skipped`, `not-reached`), its
+and ref, its outcome (`pass`, `refuse`, `threw`, `cut`, `timeout`, `skipped`, `not-reached`, `running`, `stopped`), its
 message and how long it took. Read them, newest first (at most 100), with the registration and
-today's count of registrations, as anyone who can read the repository:
+today's count of registrations:
 
 ```
 GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
@@ -664,20 +760,39 @@ GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
     { "id": 3, "ref": "refs/heads/main", "before": "5cc002fc…", "after": "c9d0af30…",
       "hook": "migrationsChanged", "cause": null, "event": "push", "outcome": "pass", "message": null,
       "duration_ms": 1, "register_sha": "4838f0e7…", "pusher": { "login": "acceptance-agents/cy" },
-      "created_at": "2026-12-19T22:48:40Z" },
+      "created_at": "2026-12-19T22:48:40Z", "wrote": false, "start_refused": false,
+      "start_refusal": null },
     { "id": 1, "ref": "refs/heads/main", "before": "5cc002fc…", "after": "096c2823…",
       "hook": "dropsSayWhere", "cause": null, "event": "pre-receive", "outcome": "refuse",
       "message": "migrations/0002-tags.sql: this drops data, so say where it went (a \"-- moved:\" line)",
       "duration_ms": 1, "register_sha": "4838f0e7…", "pusher": { "login": "acceptance-agents/cy" },
-      "created_at": "2026-12-19T22:48:39Z" }
-  ]
+      "created_at": "2026-12-19T22:48:39Z", "wrote": false, "start_refused": false,
+      "start_refusal": null }
+  ],
+  "stopped": []
 }
 ```
+
+A hook with `fetch` is listed as soon as it's set off, `running`, and keeps that place when it ends. `wrote` is
+true once it has called for anything but a read, so it may have changed something. `stopped` holds each hook's
+latest run that stopped partway, however old, since someone has to look at what it did.
+
+**Only people and agents who can write here read what a run said.** A hook that judges a push sees its text, and may quote the very key it kept
+out. So anyone else who can read the repository sees which hook ran, on what event, when, and how it came out. For them `message`, `ref`, `before`,
+`after`, `cause`, `pusher` and `landed.start_problem` are null, in `runs` and `stopped` alike.
+`start_refused` is true on a run whose start of a named agent was refused, and it's told to anyone who can read
+the run, with no name. `start_refusal`, why, is told only to someone who could start that agent by hand; it's `null`
+to everyone else, writers included. Checking that asks at most 3 agents' owners for a page; an agent of any other
+reads as refused, with no reason.
+
+**What a hook puts in a notice or a comment is published there.** Run words stay with those who can write, but a
+`$.notify` or `$.comment` that quotes a pushed file, a commit message or an issue's text says it to whoever reads
+that notice, issue or pull request. On a public repository that's anyone.
 
 `duration_ms` is githost's call to the sandbox that ran the hook, timed from outside it: starting
 the isolate when it isn't warm, and every hook that call ran (one call runs a push's matched hooks
 together, so they share the number). A hook can't time itself: inside the sandbox the clock moves
-only between I/O, and a hook has none. A hook that didn't run (`not-reached`, `skipped`, `cut`)
+only between I/O, and only a hook with `fetch` has any. A hook that didn't run (`not-reached`, `skipped`, `cut`)
 says 0.
 
 A run that no push set off has no `ref`, `before` or `after` (each `null`). It has a `cause` instead,

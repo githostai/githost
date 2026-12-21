@@ -28,7 +28,7 @@ const AGENT = ACCOUNTS.agent;
 const REPO = 978;
 /** A lead's: it may start agents. */
 const GRANT: Agents.Grant = {
-  scopes: { contents: "read", agents: "write" },
+  scopes: { contents: "read" },
   repos: "all",
   refs: null,
   paths: null,
@@ -291,7 +291,8 @@ describe("an assignment's start", () => {
           type: "Bot",
           name: "lead",
           ownerId: ACCOUNTS.person,
-          grant: { ...GRANT, scopes: { contents: "read" } },
+          mayStart: false,
+          grant: GRANT,
           creatorId: ACCOUNTS.person,
           chain: [ACCOUNTS.person],
         },
@@ -319,10 +320,20 @@ describe("an assignment's start", () => {
         ACCOUNTS.person,
       );
     });
-    // Its grant doesn't let it start agents by hand, so assigning doesn't either.
+    // Its switch is off, so it can't start agents by hand, and assigning doesn't either.
     await ModStartQueue.assignStartOne(env, byLead("a978.20"));
     expect(await jobs()).toEqual([]);
-    // It may, and what it may start them on goes with the start.
+    // Turned on, it may, and what it may start them on goes with the start.
+    expect(
+      await send(
+        "PUT",
+        "/may-start",
+        await principalSeal("person", "session"),
+        {
+          mayStart: true,
+        },
+      ),
+    ).toBe(200);
     const { version } = await Money.inAccount(LEAD, (context) => {
       const held = AgentsSql.selectGrant(context.sql, LEAD);
       if (held === undefined) throw new Error("no grant");

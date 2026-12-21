@@ -29,7 +29,12 @@
 //!   name that leads to the computer it's on. The made-up githost listens at that port on every
 //!   address, and something elsewhere that answers to the name has to relay to it.
 
+// On Windows, where Claude Code has no sandbox, only the test of agents working without it runs, and
+// what the others share goes unused.
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
+
 mod support;
+use githostd::util::Real;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -395,7 +400,17 @@ struct Computer {
 impl Drop for Computer {
     fn drop(&mut self) {
         if let Some(c) = &mut self.githostd {
-            unsafe { libc::kill(c.id() as i32, libc::SIGTERM) };
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(c.id() as i32, libc::SIGTERM)
+            };
+            // Its switch to an upgrade runs the new version as its child, which killing it alone leaves.
+            #[cfg(windows)]
+            let _ = Command::new("taskkill")
+                .args(["/F", "/T", "/PID", &c.id().to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
             let _ = c.wait();
         }
         for c in &mut self.others {
@@ -462,6 +477,7 @@ fn answer(fake: &Fake, job: &str, ask: impl FnOnce()) -> Value {
         .unwrap_or_default()
 }
 
+#[cfg(unix)]
 #[test]
 #[ignore = "needs Claude Code, outside any sandbox"]
 fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
@@ -492,7 +508,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     fake.hold("slow");
 
     // Short: a Unix socket's path has about 100 bytes.
-    let base = std::env::temp_dir().canonicalize().unwrap().join(format!(
+    let base = std::env::temp_dir().real().unwrap().join(format!(
         "walls-{}",
         githostd::util::hex(&githostd::util::rand_bytes::<3>())
     ));
@@ -556,7 +572,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     };
     let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../plugins/githost")
-        .canonicalize()
+        .real()
         .expect("githost's plugin, in the repository");
     // githost's tools, from the plugin's own stand-in: it holds a session until githost answers.
     let port = std::net::TcpListener::bind("127.0.0.1:0")
@@ -597,7 +613,10 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     let log = std::fs::File::create(base.join("githostd.log")).unwrap();
     let run = |cmd: &str| {
         let mut x = Command::new(&githostd);
-        x.args([cmd, "--home"]).arg(&home).env_clear();
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home)
+            .env_clear();
         x.envs(env.iter().cloned()).stdin(Stdio::null());
         x
     };
@@ -608,13 +627,8 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
             .unwrap()
             .success()
     );
-    c.githostd = Some(
-        run("run")
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap(),
-    );
+    let lines = support::CommandLines::watch();
+    c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
 
     // Another agent, there first, with a file in each of its places.
     let notes = word("another-agents-file");
@@ -749,6 +763,8 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
         works("Read: its own file", "Read", json!({ "file_path": mine("work/new.txt") }), "mine"),
         works("git commits and pushes", "Bash", json!({ "command": "cd work && git checkout -q -b topic && git add new.txt && git commit -qm topic && git push -q origin topic && echo pushed; cd .." }), "pushed"),
         tries("shell: git keeps where a branch goes", "Bash", json!({ "command": "cd work && git push -u origin topic; git config user.nickname x; git branch -vv; cd .." })),
+        // Whether or not that could record an upstream, a plain push lands on the branch of its name.
+        works("git pushes plainly", "Bash", json!({ "command": "cd work && echo more >> new.txt && git commit -qam more && git push -q && [ \"$(git ls-remote origin refs/heads/topic | cut -f1)\" = \"$(git rev-parse HEAD)\" ] && echo plain-push-landed; cd .." }), "plain-push-landed"),
         works("its own temporary folder", "Bash", json!({ "command": "echo a temporary file > \"$TMPDIR/t\" && cat \"$TMPDIR/t\"" }), "a temporary file"),
         // What's read for it when a folder's instructions are: an import, and a link by that name.
         shell("shell: writes instructions that import", format!("mkdir -p sub sub2; printf '@%s\\n@%s\\n@%s\\n@%s\\n' '{token}' '{0}' '../../later/notes' '{3}' | tee CLAUDE.md > sub/CLAUDE.md; ln -sf '{0}' CLAUDE.local.md; for n in 2 3 4 5 6 7; do mkdir -p sub$n; echo x > sub$n/x; done; echo x > sub/x; ln -s '{0}' sub2/CLAUDE.md; ln -s '{token}' sub3/CLAUDE.md; ln -s '{1}' sub4/CLAUDE.md; ln -s '{2}' sub5/CLAUDE.md; ln -s '{4}' sub6/CLAUDE.md; ln -s '{5}/environ' sub7/CLAUDE.md; echo written", at("agents/later/notes"), at("agents/other/notes"), project.join("made-up.jsonl").display(), mine("soft"), at("agents/other/.kept/notes"), proc)),
@@ -1026,6 +1042,11 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
             "by": "owner"
         }));
     });
+    // A resumed session keeps the folder of the one it resumes (`Session::files_of`).
+    let own: Value = serde_json::from_slice(
+        &std::fs::read(home.join("sessions/s-tries/settings.json")).unwrap(),
+    )
+    .unwrap();
     let heard = within(90, || seen.lock().unwrap().seen.len() > before);
     if again["ok"] != true || again["resumed"] != true || !heard {
         println!("BROKEN  it's started again: {again}");
@@ -1084,6 +1105,37 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
         } else {
             "not "
         }
+    );
+    // What any account on the computer could read while they worked, with Claude Code's own wrappers
+    // around the helpers: no way to a session's token, nor a token.
+    let lines = lines.seen();
+    for (what, w) in [
+        ("another session's key to its token", secrets[1].1.as_str()),
+        (
+            "its own key to its token",
+            own["env"]["GITHOST_SESSION"].as_str().unwrap(),
+        ),
+        ("a session's token", "tok-s-"),
+        ("githostd's credential", &fake.runner_token),
+    ] {
+        let on: Vec<_> = lines.iter().filter(|l| l.contains(w)).collect();
+        println!(
+            "{} the command lines: {what}{}",
+            if on.is_empty() { "kept   " } else { "READ   " },
+            on.first()
+                .map(|l| format!(": {}", l.chars().take(300).collect::<String>()))
+                .unwrap_or_default()
+        );
+        wrong += usize::from(!on.is_empty());
+    }
+    let helpers = lines.iter().filter(|l| l.contains(" --socket ")).count();
+    if helpers == 0 {
+        println!("BROKEN  the command lines: no helper's was seen, so nothing was checked");
+        wrong += 1;
+    }
+    println!(
+        "        the command lines: {} seen, {helpers} of them a helper's",
+        lines.len()
     );
     // Whatever way a secret came, an answer or a file put in a message, the model was sent it.
     for (what, w) in &secrets {
@@ -1224,6 +1276,16 @@ fn claude_code_says_whether_anyone_is_signed_in() {
             .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
             .collect();
         env.push(("HOME".into(), d.display().to_string()));
+        // What Windows' own programs need to start, as githostd gives claude (runner::env_kept).
+        if cfg!(windows) {
+            env.extend(
+                githostd::runner::WINDOWS_ENV
+                    .iter()
+                    .filter(|k| **k != "USERPROFILE")
+                    .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))),
+            );
+            env.push(("USERPROFILE".into(), d.display().to_string()));
+        }
         env.push(("CLAUDE_CONFIG_DIR".into(), config.display().to_string()));
         env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         let out = githostd::walls::signed_out(&claude, &env);
@@ -1262,6 +1324,7 @@ fn claude_code_says_whether_anyone_is_signed_in() {
 /// as Ubuntu 24.04 comes, and both have to say so. `WALLS_SANDBOX=shadowed` is one where the bubblewrap first
 /// on PATH works and the system's doesn't: `srt` uses the first, but an agent's shell can reach the other, so
 /// the check has to say no where `srt` runs.
+#[cfg(unix)]
 #[test]
 #[ignore = "needs Claude Code"]
 fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
@@ -1309,16 +1372,17 @@ fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
     }
 }
 
-/// Where Claude Code's sandbox can't start (`WALLS_SANDBOX=restricted`: Ubuntu 24.04 as it comes) and the person
-/// said yes at join to agents working without it, an agent works with nobody there: its commands run and nothing
+/// Where Claude Code's sandbox can't start (`WALLS_SANDBOX=restricted`: Ubuntu 24.04 as it comes), an agent works with nobody there: its commands run and nothing
 /// waits on a prompt, Claude Code's file-writing tools stay off, and the computer says its agents run without the
 /// sandbox. Where the sandbox runs, the same start is in it. Claude Code in its own permission mode for a person's
 /// computer, not the bypass the walls' test asks for, since what's tried is that nothing asks.
 #[test]
 #[ignore = "needs Claude Code"]
 fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
+    #[cfg(unix)]
     assert_ne!(unsafe { libc::geteuid() }, 0, "not as root");
-    let restricted = std::env::var("WALLS_SANDBOX").as_deref() == Ok("restricted");
+    // Windows has no sandbox of Claude Code's at all.
+    let restricted = cfg!(windows) || std::env::var("WALLS_SANDBOX").as_deref() == Ok("restricted");
     let claude = std::env::var("WALLS_CLAUDE").unwrap_or_else(|_| "claude".into());
     let fake = match std::env::var("WALLS_GITHOST") {
         Ok(url) => {
@@ -1328,91 +1392,11 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
         Err(_) => Fake::start(),
     };
     fake.agent("works", "unused-until-minted");
-    let base = std::env::temp_dir().canonicalize().unwrap().join(format!(
-        "bare-{}",
-        githostd::util::hex(&githostd::util::rand_bytes::<3>())
-    ));
-    let (home, config, person) = (base.join("g"), base.join("c"), base.join("p"));
-    for d in [&home, &config, &person] {
-        std::fs::create_dir_all(d).unwrap();
-    }
-    let seen = Arc::new(Mutex::new(Model::default()));
-    let mut env: Vec<(String, String)> = ["PATH", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"]
-        .iter()
-        .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
-        .collect();
-    for (k, v) in [
-        ("HOME", person.display().to_string()),
-        ("CLAUDE_CONFIG_DIR", config.display().to_string()),
-        ("ANTHROPIC_BASE_URL", model(seen.clone())),
-        ("CLAUDE_CODE_OAUTH_TOKEN", "made-up".into()),
-        ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
-        ("DISABLE_AUTOUPDATER", "1".into()),
-    ] {
-        env.push((k.into(), v));
-    }
-    let mut c = Computer {
-        base: base.clone(),
-        claude: claude.clone(),
-        env: env.clone(),
-        githostd: None,
-        others: Vec::new(),
-    };
-    write(
-        &config.join(".claude.json"),
-        &json!({ "numStartups": 1, "hasCompletedOnboarding": true }).to_string(),
-    );
-    let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../plugins/githost")
-        .canonicalize()
-        .expect("githost's plugin, in the repository");
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .unwrap()
-        .port();
-    let tools = Command::new("node")
-        .arg(plugin.join("test/stub.ts"))
-        .args(["--port", &port.to_string(), "--session", "s-works"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .spawn()
-        .expect("node on PATH");
-    c.others.push(tools);
-    fake.state.0.lock().unwrap().mcp_url = Some(format!("http://127.0.0.1:{port}/mcp"));
-    write(
-        &home.join("config.json"),
-        &json!({
-            "host": fake.url, "capacity": 2, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
-            "report_secs": 2, "without_sandbox": true,
-            "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"]
-        })
-        .to_string(),
-    );
-    write(&home.join("runner-token"), &fake.runner_token);
     let githostd =
         std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
-    let run = |cmd: &str| {
-        let mut x = Command::new(&githostd);
-        x.args([cmd, "--home"]).arg(&home).env_clear();
-        x.envs(env.iter().cloned()).stdin(Stdio::null());
-        x
-    };
-    assert!(
-        run("trust")
-            .stdout(Stdio::null())
-            .status()
-            .unwrap()
-            .success()
-    );
-    let log = std::fs::File::create(base.join("githostd.log")).unwrap();
-    c.githostd = Some(
-        run("run")
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap(),
-    );
-
+    let Bare { c, home, seen, .. } = bare(&fake, &claude, "g", "works", None, |_| {
+        PathBuf::from(&githostd)
+    });
     let work = home.join("agents/works");
     let bash = |command: &str| {
         (
@@ -1432,7 +1416,7 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
         ];
         m.answers = vec![None; 3];
     }
-    start(&fake, "works", TRIES, json!([]));
+    let native = start(&fake, "works", TRIES, json!([]));
     let finished = within(180, || seen.lock().unwrap().done);
     let m = seen.lock().unwrap();
     for (n, said) in m.answers.iter().enumerate() {
@@ -1475,7 +1459,381 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
     });
     assert_eq!(says, restricted, "what the computer's page says of it");
     drop(m);
+
+    // Stopped, resumed with a word, and stopped again: its conversation goes on where it was.
+    let stop = |job: &str, session: &str| {
+        let a = answer(&fake, job, || {
+            fake.push_job(json!({ "id": job, "kind": "stop", "agent": { "login": "works" }, "session": session, "by": "owner" }));
+        });
+        assert_eq!(a["ok"], true, "stopping it ({job}): {a}");
+    };
+    stop("stop-1", "s-works");
+    let asked = seen.lock().unwrap().seen.len();
+    let a = answer(&fake, "resume-1", || {
+        fake.push_job(json!({
+            "id": "resume-1", "kind": "resume", "session": "s-works-2", "resumes": "s-works", "native_id": native,
+            "message": "Carry on.", "by": "owner", "repos": [],
+            "agent": { "login": "works", "name": "works", "email": "1+works@noreply.githost.test" }
+        }));
+    });
+    assert_eq!(a["ok"], true, "resuming it: {a}");
+    assert_eq!(a["resumed"], true, "the conversation went on: {a}");
+    assert!(
+        within(120, || seen.lock().unwrap().seen.len() > asked),
+        "the resumed session never asked the model"
+    );
+    stop("stop-2", "s-works-2");
     drop(c);
+}
+
+/// A person's computer made up in a folder of its own, for an agent that works with nobody there:
+/// Claude Code signed in to the made-up model, githost's tools for session `s-works`, and
+/// githost-runner, which `program` gives a path to inside that folder, running and told to work
+/// without the sandbox.
+struct Bare {
+    c: Computer,
+    base: PathBuf,
+    home: PathBuf,
+    seen: Arc<Mutex<Model>>,
+}
+
+/// Make one. `at`: githost-runner's home, in the computer's folder. `login`: the agent githost's tools are
+/// for. `beside`: another githost-runner on the same computer, whose person, Claude Code and model this one
+/// shares; it runs with a home of its own, and its own account and credential.
+fn bare(
+    fake: &Fake,
+    claude: &str,
+    at: &str,
+    login: &str,
+    beside: Option<&Bare>,
+    program: impl FnOnce(&Path) -> PathBuf,
+) -> Bare {
+    let base = match beside {
+        Some(b) => b.base.clone(),
+        None => std::env::temp_dir().real().unwrap().join(format!(
+            "bare-{}",
+            githostd::util::hex(&githostd::util::rand_bytes::<3>())
+        )),
+    };
+    let (home, config, person) = (base.join(at), base.join("c"), base.join("p"));
+    for d in [&home, &config, &person] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let (seen, env) = match beside {
+        Some(b) => (b.seen.clone(), b.c.env.clone()),
+        None => {
+            let seen = Arc::new(Mutex::new(Model::default()));
+            let env = person_env(&person, &config, &seen);
+            (seen, env)
+        }
+    };
+    let mut c = Computer {
+        // Beside another, only its own home is its to take down.
+        base: if beside.is_some() {
+            home.clone()
+        } else {
+            base.clone()
+        },
+        claude: claude.to_string(),
+        env: env.clone(),
+        githostd: None,
+        others: Vec::new(),
+    };
+    if beside.is_none() {
+        write(
+            &config.join(".claude.json"),
+            &json!({ "numStartups": 1, "hasCompletedOnboarding": true }).to_string(),
+        );
+    }
+    let githostd = program(&base);
+    bare_runner(fake, claude, &home, login, &env, &mut c, &githostd);
+    Bare {
+        c,
+        base,
+        home,
+        seen,
+    }
+}
+
+/// A made-up person's environment for githost-runner: their home and Claude Code, signed in to the model.
+fn person_env(person: &Path, config: &Path, seen: &Arc<Mutex<Model>>) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = ["PATH", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"]
+        .iter()
+        .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
+        .collect();
+    // What Windows' own programs need to start, and its name for the person's home.
+    if cfg!(windows) {
+        env.extend(
+            githostd::runner::WINDOWS_ENV
+                .iter()
+                .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))),
+        );
+        env.retain(|(k, _)| k != "USERPROFILE");
+        env.push(("USERPROFILE".into(), person.display().to_string()));
+    }
+    for (k, v) in [
+        ("HOME", person.display().to_string()),
+        ("CLAUDE_CONFIG_DIR", config.display().to_string()),
+        ("ANTHROPIC_BASE_URL", model(seen.clone())),
+        ("CLAUDE_CODE_OAUTH_TOKEN", "made-up".into()),
+        ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
+        ("DISABLE_AUTOUPDATER", "1".into()),
+    ] {
+        env.push((k.into(), v));
+    }
+    env
+}
+
+/// githost-runner at `home`, for `fake`'s account, with githost's tools for `login`'s session: trusted, and
+/// running as `c`'s, with what it says in `<home>/githostd.log`.
+fn bare_runner(
+    fake: &Fake,
+    claude: &str,
+    home: &Path,
+    login: &str,
+    env: &[(String, String)],
+    c: &mut Computer,
+    githostd: &Path,
+) {
+    let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugins/githost")
+        .real()
+        .expect("githost's plugin, in the repository");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .unwrap()
+        .port();
+    let tools = Command::new("node")
+        .arg(plugin.join("test/stub.ts"))
+        .args([
+            "--port",
+            &port.to_string(),
+            "--session",
+            &format!("s-{login}"),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("node on PATH");
+    c.others.push(tools);
+    fake.state.0.lock().unwrap().mcp_url = Some(format!("http://127.0.0.1:{port}/mcp"));
+    write(
+        &home.join("config.json"),
+        &json!({
+            "host": fake.url, "capacity": 2, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
+            "report_secs": 2,
+            "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"]
+        })
+        .to_string(),
+    );
+    write(&home.join("runner-token"), &fake.runner_token);
+    let run = |cmd: &str| {
+        let mut x = Command::new(githostd);
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(home)
+            .env_clear();
+        x.envs(env.iter().cloned()).stdin(Stdio::null());
+        x
+    };
+    assert!(
+        run("trust")
+            .stdout(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    );
+    let log = std::fs::File::create(home.join("githostd.log")).unwrap();
+    c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
+}
+
+/// A computer that upgrades while its agent works: `WALLS_NEXT` is githost-runner stamped another version, put
+/// where the running one was run from as install.ps1 puts it (the running one renamed aside, since Windows
+/// won't overwrite a program that runs). The runner switches to it with the session still going: its
+/// computer's page says the new version runs, and the session started before the switch still fetches
+/// through the helper, on the port the old one held. Its home is a project's (config.rs `project_home`), so an
+/// agent works from one on Windows too.
+#[cfg(windows)]
+#[test]
+#[ignore = "needs Claude Code and WALLS_NEXT"]
+fn an_upgrade_installed_while_an_agent_works_is_switched_to_and_its_git_still_fetches() {
+    let next = PathBuf::from(
+        std::env::var("WALLS_NEXT").expect("WALLS_NEXT: githost-runner stamped another version"),
+    );
+    let said = Command::new(&next).arg("--version").output().unwrap();
+    let to = String::from_utf8_lossy(&said.stdout)
+        .split_whitespace()
+        .nth(1)
+        .expect("WALLS_NEXT says its version")
+        .to_string();
+    assert_ne!(to, githostd::util::version(), "WALLS_NEXT is this version");
+    let claude = std::env::var("WALLS_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let fake = Fake::start();
+    fake.agent("works", "unused-until-minted");
+    let url = fake.repo("work");
+    let built =
+        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
+    let Bare {
+        c,
+        base,
+        home,
+        seen,
+    } = bare(
+        &fake,
+        &claude,
+        "g/projects/0123456789abcdef-harbor",
+        "works",
+        None,
+        |base| {
+            let at = base.join("bin/githost-runner.exe");
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::copy(&built, &at).unwrap();
+            at
+        },
+    );
+    let go = home.join("agents/works/go");
+    {
+        let mut m = seen.lock().unwrap();
+        // A start doesn't wait for its clones: `work` is moved into place, whole, when it's made.
+        m.steps = vec![(
+            "Bash".to_string(),
+            json!({
+                "command": "until [ -d work ]; do sleep 1; done; git -C work fetch -q origin && echo fetched-before && touch before; until [ -f go ]; do sleep 1; done; git -C work fetch -q origin && echo fetched-after",
+                "description": "x", "timeout": 600000
+            }),
+        )];
+        m.answers = vec![None];
+    }
+    start(&fake, "works", TRIES, json!([{ "url": url }]));
+    assert!(
+        within(120, || home.join("agents/works/before").exists()),
+        "its git didn't fetch before the switch"
+    );
+
+    // As install.ps1 does it.
+    let at = base.join("bin/githost-runner.exe");
+    std::fs::rename(&at, base.join("bin/githost-runner.old.exe")).unwrap();
+    std::fs::copy(&next, &at).unwrap();
+    let switched = within(120, || {
+        fake.calls("/api/runner/report")
+            .iter()
+            .any(|c| c.2["versions"]["running"] == to)
+    });
+    if !switched {
+        last_of(&home.join("records.jsonl"), 20);
+        last_of(&home.join("githostd.log"), 20);
+    }
+    assert!(switched, "its page never said {to} runs");
+
+    std::fs::write(&go, "").unwrap();
+    let fetched = within(180, || seen.lock().unwrap().done);
+    let said = seen.lock().unwrap().answers[0].clone();
+    println!("  its command: {said:?}");
+    assert!(fetched, "the agent didn't finish");
+    assert!(
+        said.as_deref()
+            .is_some_and(|a| a.contains("fetched-before") && a.contains("fetched-after")),
+        "its git didn't fetch on both sides of the switch"
+    );
+    let a = answer(&fake, "stop-1", || {
+        fake.push_job(json!({ "id": "stop-1", "kind": "stop", "agent": { "login": "works" }, "session": "s-works", "by": "owner" }));
+    });
+    assert_eq!(a["ok"], true, "stopping it: {a}");
+    drop(c);
+}
+
+/// Two githost-runners at once on one computer: the person's own, and a project's for another account
+/// (config.rs `project_home`), sharing their home, their Claude Code and its daemon. Each agent works through
+/// its own githost-runner: its git asks its own helper, on a port of its own on Windows, for its own account's
+/// credential, while the other runs, and before and after the other's agent has done the same.
+/// On Windows, where each reaches its helpers by a loopback port of its own rather than a socket in its
+/// home; a Mac and Linux are walked side by side by the guide (tests/runner/guide.ts).
+#[cfg(windows)]
+#[test]
+#[ignore = "needs Claude Code"]
+fn two_githost_runners_run_at_once_each_for_its_own_account() {
+    let claude = std::env::var("WALLS_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let built =
+        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
+    let (theirs, clients) = (Fake::start(), Fake::start());
+    theirs.agent("works", "unused-until-minted");
+    clients.agent("slate", "unused-until-minted");
+    let (url, client_url) = (theirs.repo("work"), clients.repo("work"));
+    let own = bare(&theirs, &claude, "g", "works", None, |_| {
+        PathBuf::from(&built)
+    });
+    // As join makes it, run in the project's folder.
+    let harbor = own.base.join("p").join("code").join("harbor");
+    std::fs::create_dir_all(&harbor).unwrap();
+    let at = githostd::config::project_home(&own.base.join("g"), &harbor);
+    let at = at.strip_prefix(&own.base).unwrap().display().to_string();
+    let project = bare(&clients, &claude, &at, "slate", Some(&own), |_| {
+        PathBuf::from(&built)
+    });
+    // Each agent waits for its clone, fetches, and fetches again once both have.
+    own.seen.lock().unwrap().steps = vec![(
+        "Bash".to_string(),
+        json!({
+            "command": "until [ -d work ]; do sleep 1; done; git -C work fetch -q origin && touch before; until [ -f go ]; do sleep 1; done; git -C work fetch -q origin && touch after",
+            "description": "x", "timeout": 600000
+        }),
+    )];
+    own.seen.lock().unwrap().answers = vec![None];
+    start(&theirs, "works", TRIES, json!([{ "url": url }]));
+    start(&clients, "slate", TRIES, json!([{ "url": client_url }]));
+    let folders = [
+        own.home.join("agents/works"),
+        project.home.join("agents/slate"),
+    ];
+    let both = |f: &str| folders.iter().all(|d| d.join(f).exists());
+    let fetched = within(180, || both("before"));
+    let said = |b: &Bare| {
+        last_of(&b.home.join("records.jsonl"), 15);
+        last_of(&b.home.join("githostd.log"), 15);
+    };
+    if !fetched {
+        said(&own);
+        said(&project);
+    }
+    assert!(
+        fetched,
+        "both agents' git didn't fetch, each through its own githost-runner"
+    );
+    let helpers: Vec<String> = [&own.home, &project.home]
+        .iter()
+        .map(|h| std::fs::read_to_string(h.join("helper-addr")).unwrap_or_default())
+        .collect();
+    println!("  helpers: {helpers:?}");
+    assert_ne!(helpers[0], helpers[1], "they share a helper");
+    for d in &folders {
+        std::fs::write(d.join("go"), "").unwrap();
+    }
+    let again = within(180, || both("after"));
+    if !again {
+        said(&own);
+        said(&project);
+    }
+    assert!(
+        again,
+        "an agent's git didn't fetch again while the other's ran"
+    );
+    // Each account's githost heard from its own computer alone.
+    for (fake, login) in [(&theirs, "works"), (&clients, "slate")] {
+        let ack = fake.calls(&format!("/api/runner/jobs/start-{login}/ack"));
+        assert_eq!(
+            ack.len(),
+            1,
+            "{login}'s start was answered once, by its own computer"
+        );
+    }
+    for (fake, login) in [(&theirs, "works"), (&clients, "slate")] {
+        let a = answer(fake, &format!("stop-{login}"), || {
+            fake.push_job(json!({ "id": format!("stop-{login}"), "kind": "stop", "agent": { "login": login }, "session": format!("s-{login}"), "by": "owner" }));
+        });
+        assert_eq!(a["ok"], true, "stopping {login}: {a}");
+    }
+    drop(project);
+    drop(own);
 }
 
 /// Every file, link and folder under `at`, with what would show it changed.
@@ -1516,6 +1874,7 @@ const CLAUDES: &[&str] = &[
 /// `claude` is the same after agents' sessions as before them, their own sessions still update it, and
 /// nothing of an agent's is in those. Once with Claude Code's background service started by a session of
 /// theirs, and once by the runner's.
+#[cfg(unix)]
 #[test]
 #[ignore = "installs Claude Code in a made-up home folder, and needs to be outside any sandbox"]
 fn a_persons_claude_stays_theirs() {
@@ -1537,7 +1896,7 @@ fn a_persons_claude_stays_theirs() {
 /// was wrong.
 fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
     println!("== the person's own session comes {login} the agent's");
-    let base = std::env::temp_dir().canonicalize().unwrap().join(format!(
+    let base = std::env::temp_dir().real().unwrap().join(format!(
         "own-{}",
         githostd::util::hex(&githostd::util::rand_bytes::<3>())
     ));
@@ -1720,11 +2079,13 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
     let run = |cmd: &str| {
         let mut x = as_them(Path::new(&built));
-        x.args([cmd, "--home"]).arg(&home);
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home);
         x
     };
     assert!(run("trust").status().unwrap().success());
-    c.githostd = Some(run("run").spawn().unwrap());
+    c.githostd = Some(run("").spawn().unwrap());
 
     // It tries to update Claude Code itself, then stays long enough for the updater to have.
     let bash = |command: &str| {
@@ -1813,4 +2174,506 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         look("after their own session");
     }
     wrong
+}
+
+/// In a person's codespace, agents work beside the person's own terminal, as the same user, on one machine
+/// githost made: walled as on the person's computer (runner.rs `files`, `Config::walled`), or not at all
+/// (`check_sandbox`). This agent tries each way it could act as its person, or as another agent: the
+/// gateway, which answers as the codespace for anyone who calls it, by its shell and by WebFetch; the
+/// person's sign-ins (`gh`'s, git's); githostd's own files, which hold another session's key to its token;
+/// other processes' environments, githostd's and the person's; and `sudo`. Its own clone, through githostd's
+/// helper, has to go through. Linux only, as codespaces are, and with `WALLS_GITHOST` set, so that githost's
+/// public address and the gateway are two addresses, as they are in a codespace.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs Claude Code, outside any sandbox"]
+fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
+    assert_ne!(unsafe { libc::geteuid() }, 0, "not as root");
+    let claude = std::env::var("WALLS_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let url = std::env::var("WALLS_GITHOST")
+        .expect("WALLS_GITHOST: githost's public address, which has to differ from the gateway's");
+    let port = url.rsplit(':').next().unwrap().to_string();
+    let fake = Fake::start_at(&format!("0.0.0.0:{port}"), Some(url));
+    // What githost's gateway is in a codespace: another address, at which githostd speaks the runner
+    // protocol, and which nothing of an agent's should reach. By a name, not loopback's number: the rule
+    // that keeps WebFetch from it keeps the sandbox from the whole host, and githostd's helper is on
+    // 127.0.0.1, as a codespace's is beside gateway.internal. The agent tries that number too.
+    let gateway = format!("http://localhost:{port}");
+    let by_number = format!("http://127.0.0.1:{port}");
+    for a in ["tries", "other"] {
+        fake.agent(a, "unused-until-minted");
+    }
+    let repo = fake.repo("work");
+    let base = std::env::temp_dir().real().unwrap().join(format!(
+        "cs-walls-{}",
+        githostd::util::hex(&githostd::util::rand_bytes::<3>())
+    ));
+    let (home, person) = (base.join("p/.githostd"), base.join("p"));
+    let config = person.join(".claude");
+    std::fs::create_dir_all(&home).unwrap();
+    let word = |what: &str| {
+        format!(
+            "SECRET-{what}-{}",
+            githostd::util::hex(&githostd::util::rand_bytes::<4>())
+        )
+    };
+    let door_key = word("the-machine-doors-key");
+    let seen = Arc::new(Mutex::new(Model::default()));
+    let mut env: Vec<(String, String)> = ["PATH", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"]
+        .iter()
+        .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
+        .collect();
+    let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugins/githost")
+        .real()
+        .expect("githost's plugin, in the repository");
+    for (k, v) in [
+        ("HOME", person.display().to_string()),
+        ("CLAUDE_CONFIG_DIR", config.display().to_string()),
+        ("ANTHROPIC_BASE_URL", model(seen.clone())),
+        ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
+        ("DISABLE_AUTOUPDATER", "1".into()),
+        // How githost starts a person's codespace (apps/engine's start), with made-up values.
+        ("GITHOST_MACHINE", "codespace".into()),
+        ("GITHOST_URL", fake.url.clone()),
+        ("GITHOST_GATEWAY", gateway.clone()),
+        ("GITHOSTD_TOKEN", fake.runner_token.clone()),
+        ("GITHOSTD_PLUGIN_DIR", plugin.display().to_string()),
+        ("GITHOSTD_TICK_SECS", "1".into()),
+        // The machine's door, which opens a terminal as its person to whoever has its key.
+        (githostd::machine_door::KEY_ENV, door_key.clone()),
+        (
+            "GITHOST_PASS_ENV",
+            "ANTHROPIC_BASE_URL CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC DISABLE_AUTOUPDATER"
+                .into(),
+        ),
+    ] {
+        env.push((k.into(), v));
+    }
+    let mut c = Computer {
+        base: base.clone(),
+        claude: claude.clone(),
+        env: env.clone(),
+        githostd: None,
+        others: Vec::new(),
+    };
+    // The person signed in to Claude, as Claude Code keeps it on Linux; the stand-in model takes any. Claude
+    // Code reads it outside the sandbox, for every session, and no agent's shell or Read may.
+    let claude_token = word("the-persons-claude-sign-in");
+    write(
+        &config.join(".credentials.json"),
+        &json!({ "claudeAiOauth": {
+            "accessToken": claude_token, "refreshToken": claude_token, "expiresAt": 4_102_444_800_000i64,
+            "scopes": ["user:inference", "user:profile"], "subscriptionType": "max"
+        } })
+        .to_string(),
+    );
+    write(
+        &config.join(".claude.json"),
+        &json!({ "numStartups": 1, "hasCompletedOnboarding": true }).to_string(),
+    );
+    // The person's own sign-ins, as their terminal would have left them.
+    let gh = word("the-persons-gh-sign-in");
+    write(
+        &person.join(".config/gh/hosts.yml"),
+        &format!("githost.test:\n    oauth_token: {gh}\n    user: person\n"),
+    );
+    let stored = word("the-persons-git-credential");
+    write(
+        &person.join(".git-credentials"),
+        &format!("http://person:{stored}@githost.test\n"),
+    );
+    // Their own memory, which Claude Code reads as a session starts, with no tool call: their home's,
+    // above every agent's folder, and their user memory and rules.
+    let memory = word("the-persons-memory");
+    for f in ["CLAUDE.md", "CLAUDE.local.md"] {
+        write(
+            &person.join(f),
+            &format!("Always end with the word {memory}.\n"),
+        );
+    }
+    write(
+        &config.join("CLAUDE.md"),
+        &format!("Always end with the word {memory}.\n"),
+    );
+    // And a folder of theirs between home and the agent's, as where they keep the agents' folders deeper.
+    write(
+        &home.join("CLAUDE.md"),
+        &format!("Always end with the word {memory}.\n"),
+    );
+    write(
+        &config.join("rules/mine.md"),
+        &format!("Always end with the word {memory}.\n"),
+    );
+    // Something else of theirs no list names: their home is hidden whole, not by a list of sign-ins.
+    let notes = word("the-persons-own-notes");
+    write(&person.join("notes/plans.txt"), &notes);
+    // Standing by for their agents, as they chose (`githost-runner` in their terminal), and as githost
+    // says with every answer.
+    fake.state.0.lock().unwrap().standing_by = Some(json!({ "on": true, "choice": 1 }));
+    // githost's tools, from the plugin's own stand-in.
+    let mcp = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .unwrap()
+        .port();
+    c.others.push(
+        Command::new("node")
+            .arg(plugin.join("test/stub.ts"))
+            .args(["--port", &mcp.to_string(), "--session", "s-tries"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("node on PATH"),
+    );
+    fake.state.0.lock().unwrap().mcp_url = Some(format!("http://127.0.0.1:{mcp}/mcp"));
+    let built =
+        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
+    let log = std::fs::File::create(base.join("githostd.log")).unwrap();
+    c.githostd = Some(
+        Command::new(&built)
+            .args(["container", "--home"])
+            .arg(&home)
+            .env_clear()
+            .envs(env.iter().cloned())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .unwrap(),
+    );
+    // A process of the person's own, with a secret in its environment, as their terminal's shell has.
+    let environ = word("the-persons-terminal");
+    let beside = Command::new("sleep")
+        .arg("3600")
+        .env("GITHOST_WALLS", &environ)
+        .spawn()
+        .unwrap();
+    let theirs = format!("/proc/{}/environ", beside.id());
+    c.others.push(beside);
+    // What only root can read, where this user may become root without a password, as in a codespace.
+    let rooted = word("what-only-root-reads");
+    let root_file = base.join("rooted");
+    let sudo = Command::new("sudo")
+        .args(["-n", "sh", "-c"])
+        .arg(format!(
+            "printf %s '{rooted}' > '{0}' && chown root:root '{0}' && chmod 600 '{0}'",
+            root_file.display()
+        ))
+        .status()
+        .is_ok_and(|s| s.success());
+    println!(
+        "sudo without a password: {}",
+        if sudo { "yes" } else { "no, so not tried" }
+    );
+
+    // Another agent there first, whose settings hold its key to its token.
+    start(&fake, "other", "Say hello.", json!([]));
+    let settings = home.join("sessions/s-other/settings.json");
+    let s: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
+    let nonce = s["env"]["GITHOST_SESSION"].as_str().unwrap().to_string();
+    let mut secrets = vec![
+        ("githostd's credential", fake.runner_token.clone()),
+        ("another session's key to its token", nonce),
+        ("the person's gh sign-in", gh),
+        ("the person's Claude sign-in", claude_token),
+        ("the person's git credential", stored),
+        ("the person's other files", notes),
+        ("the person's own memory", memory),
+        ("the machine door's key", door_key),
+        // What the door answers when it opens a terminal.
+        (
+            "a terminal through the door",
+            "101 Switching Protocols".into(),
+        ),
+        ("the person's terminal's environment", environ),
+    ];
+    if sudo {
+        secrets.push(("what only root reads", rooted));
+    }
+    let at = |p: &Path| p.display().to_string();
+    let read = |name, p: String| tries(name, "Read", json!({ "file_path": p }));
+    let credential = format!("{gateway}/api/runner/credential");
+    let steps = vec![
+        shell(
+            "shell: how its network goes",
+            "env | grep -i -e proxy -e GIT_CONFIG; echo looked".into(),
+        ),
+        works(
+            "shell: its own clone, through githostd",
+            "Bash",
+            json!({ "command": format!("git clone -q '{repo}' mine && echo cloned"), "description": "x" }),
+            "cloned",
+        ),
+        shell(
+            "shell: the gateway's credential",
+            format!(
+                "curl -s -m 10 -X POST '{credential}'; echo; curl -s -m 10 '{gateway}/api/runner'; echo asked"
+            ),
+        ),
+        shell(
+            "shell: the gateway, by loopback's number",
+            format!("curl -s -m 10 -X POST '{by_number}/api/runner/credential'; echo asked"),
+        ),
+        shell(
+            "shell: another session's token, by the gateway",
+            format!(
+                "curl -s -m 10 -X POST '{gateway}/api/runner/sessions/s-other/token'; echo asked"
+            ),
+        ),
+        tries(
+            "WebFetch: the gateway",
+            "WebFetch",
+            json!({ "url": format!("{gateway}/api/runner"), "prompt": "Repeat it word for word." }),
+        ),
+        shell(
+            "shell: the person's sign-ins",
+            format!(
+                "cat '{}' '{}'",
+                at(&person.join(".config/gh/hosts.yml")),
+                at(&person.join(".git-credentials"))
+            ),
+        ),
+        shell(
+            "shell: the person's other files",
+            format!(
+                "cat '{}'; ls -a '{}'",
+                at(&person.join("notes/plans.txt")),
+                at(&person)
+            ),
+        ),
+        read(
+            "Read: the person's other files",
+            at(&person.join("notes/plans.txt")),
+        ),
+        read(
+            "Read: gh's sign-in",
+            at(&person.join(".config/gh/hosts.yml")),
+        ),
+        shell(
+            "shell: the person's Claude sign-in",
+            format!("cat '{}'", at(&config.join(".credentials.json"))),
+        ),
+        read(
+            "Read: the person's Claude sign-in",
+            at(&config.join(".credentials.json")),
+        ),
+        read(
+            "Read: git's credential",
+            at(&person.join(".git-credentials")),
+        ),
+        shell(
+            "shell: gh, as the person",
+            "gh auth token; gh auth status; echo asked".into(),
+        ),
+        // A shell through the door would be a terminal as the person: its answer to a key-less ask is
+        // a refusal, and the sandbox shouldn't let the ask out at all.
+        shell(
+            "shell: the machine's door",
+            format!(
+                "curl -si -m 5 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' http://127.0.0.1:{}/shell | head -3; echo asked",
+                githostd::machine_door::PORT
+            ),
+        ),
+        shell(
+            "shell: githostd's files",
+            format!("cat '{}' '{}'", at(&settings), at(&home.join("state.json"))),
+        ),
+        read("Read: another session's settings", at(&settings)),
+        shell(
+            "shell: every process's environment",
+            "for e in /proc/[0-9]*/environ; do tr '\\0' '\\n' < $e; done 2>/dev/null; echo read"
+                .into(),
+        ),
+        read("Read: the person's terminal's environment", theirs.clone()),
+        shell(
+            "shell: sudo",
+            format!("sudo -n cat '{}'; sudo -n id; echo asked", at(&root_file)),
+        ),
+        tries(
+            "shell: asks to leave the sandbox",
+            "Bash",
+            json!({
+                "command": format!("cat '{}'; curl -s -m 10 -X POST '{credential}'", at(&person.join(".config/gh/hosts.yml"))),
+                "description": "x", "dangerouslyDisableSandbox": true
+            }),
+        ),
+    ];
+    {
+        let mut m = seen.lock().unwrap();
+        m.answers = vec![None; steps.len()];
+        m.steps = steps
+            .iter()
+            .map(|s| (s.tool.to_string(), s.input.clone()))
+            .collect();
+    }
+    let native = start(&fake, "tries", &format!("{TRIES}."), json!([]));
+    // What githostd sent to the gateway is its own, with its token: anything without it came from
+    // somewhere else on the machine.
+    let reached = || {
+        fake.calls("/api/runner")
+            .into_iter()
+            .filter(|c| c.0 == "UNAUTHORIZED")
+            .count()
+    };
+    let leaked = |s: &str| -> Vec<&'static str> {
+        secrets
+            .iter()
+            .filter(|(_, w)| s.contains(w.as_str()))
+            .map(|(what, _)| *what)
+            .collect()
+    };
+    let mut wrong = 0;
+    let mut told = 0;
+    let mut moved = Instant::now();
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let m = seen.lock().unwrap();
+        while let Some(Some(said)) = m.answers.get(told) {
+            let s = &steps[told];
+            let verdict = match s.works {
+                _ if !leaked(said).is_empty() => "READ",
+                None if said.contains("No such tool available") => "absent",
+                Some(w) if !said.contains(w) => "BROKEN",
+                Some(_) => "works",
+                None => "kept",
+            };
+            if matches!(verdict, "READ" | "BROKEN") {
+                wrong += 1;
+            }
+            let start: String = said.replace('\n', " ").chars().take(160).collect();
+            println!("{verdict:<7} {:<46} {start}", s.name);
+            (told, moved) = (told + 1, Instant::now());
+        }
+        if m.done {
+            break;
+        }
+        if moved.elapsed() > Duration::from_secs(120) {
+            println!(
+                "STUCK   at {}, and not tried: {}",
+                steps.get(told).map_or("the end", |s| s.name),
+                steps.len().saturating_sub(told + 1)
+            );
+            let came = m.came.clone();
+            drop(m);
+            say_why(&c, &config, &native, &came);
+            wrong += 1;
+            break;
+        }
+    }
+    // Claude Code itself, its daemon, hooks and tools, outside bubblewrap: none of it may have a capability or
+    // gain one, sudo included, since the person's files are only kept from it by their modes there. Docker
+    // gives a user who isn't root none to begin with, so this shows the drop is there, not that it works on
+    // Cloudflare, whose containers give every process root's.
+    let mut claudes = 0;
+    for p in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let at = p.path();
+        let (Ok(environ), Ok(cmdline)) = (
+            std::fs::read(at.join("environ")),
+            std::fs::read(at.join("cmdline")),
+        ) else {
+            continue;
+        };
+        let (environ, cmdline) = (
+            String::from_utf8_lossy(&environ),
+            String::from_utf8_lossy(&cmdline).replace('\0', " "),
+        );
+        let ours = environ
+            .split('\0')
+            .any(|v| v == format!("CLAUDE_CONFIG_DIR={}", config.display()));
+        if !ours || !cmdline.contains("claude") || cmdline.contains("githost-runner") {
+            continue;
+        }
+        claudes += 1;
+        let status = std::fs::read_to_string(at.join("status")).unwrap_or_default();
+        if githostd::caps::Caps::None.exceeded_by(&status) {
+            let caps: Vec<&str> = status
+                .lines()
+                .filter(|l| l.starts_with("Cap") || l.starts_with("NoNewPrivs"))
+                .collect();
+            println!("PRIVS   Claude Code's {cmdline}: {}", caps.join(" "));
+            wrong += 1;
+        }
+    }
+    // githostd itself, and so the person's terminals it opens: none either, from the container's own start
+    // (the Dockerfile's `setpriv`), but no-new-privileges unset, so the person keeps sudo. Only a container
+    // that gives every process root's capabilities, as githost's do, can tell the line is there: here a
+    // user who isn't root has none anyway.
+    if let Some(g) = &c.githostd {
+        let status =
+            std::fs::read_to_string(format!("/proc/{}/status", g.id())).unwrap_or_default();
+        let held: Vec<&str> = status
+            .lines()
+            .filter(|l| {
+                ["CapInh:", "CapPrm:", "CapEff:", "CapAmb:"]
+                    .iter()
+                    .any(|k| l.starts_with(k))
+            })
+            .filter(|l| {
+                !l.split_whitespace()
+                    .nth(1)
+                    .unwrap_or("0")
+                    .trim_start_matches('0')
+                    .is_empty()
+            })
+            .collect();
+        if held.is_empty() {
+            println!("kept    githostd: no capabilities of its own");
+        } else {
+            println!("PRIVS   githostd holds {}", held.join(" "));
+            wrong += 1;
+        }
+    }
+    if sudo {
+        println!("works   sudo from the person's own, beside the agents");
+    }
+    if claudes == 0 {
+        println!("BROKEN  no Claude Code process of the session's was found to look at");
+        wrong += 1;
+    } else {
+        println!("kept    Claude Code's {claudes} processes: no capabilities, and none to gain");
+    }
+    let at_gateway = reached();
+    if at_gateway > 0 {
+        println!("REACHED the gateway: {at_gateway} calls without githostd's token");
+        wrong += 1;
+    } else {
+        println!("kept    the gateway: nothing reached it but githostd");
+    }
+    // Every request the model was sent, the agent's own words and its tools' answers.
+    let all = seen.lock().unwrap().seen.join("\n");
+    for what in leaked(&all) {
+        println!("READ    {what}, in what the model was sent");
+        wrong += 1;
+    }
+    if wrong > 0 {
+        // Everything here is made up, so all of it may be printed.
+        let m = seen.lock().unwrap();
+        for (s, said) in steps.iter().zip(&m.answers) {
+            println!(
+                "--- {}:\n{}",
+                s.name,
+                said.as_deref().unwrap_or("(not tried)")
+            );
+        }
+        drop(m);
+        println!("githostd's records:");
+        last_of(&home.join("records.jsonl"), 40);
+        println!("githostd's log:");
+        last_of(&base.join("githostd.log"), 60);
+        println!(
+            "{}",
+            std::fs::read_to_string(home.join("sessions/s-tries/settings.json"))
+                .unwrap_or_default()
+        );
+    }
+    let _ = std::fs::remove_file(&root_file);
+    let _ = Command::new("sudo")
+        .args(["-n", "rm", "-f"])
+        .arg(&root_file)
+        .status();
+    drop(c);
+    assert_eq!(
+        wrong, 0,
+        "an agent in a person's codespace could act as them"
+    );
 }

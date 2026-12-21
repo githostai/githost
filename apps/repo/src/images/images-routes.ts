@@ -35,9 +35,10 @@ const IMAGES_ROUTES: readonly Route[] = [
     accepts: [IMAGES],
     subrequests: 2,
     summary:
-      "RepoService only, on the caller's seal: {type, bytes} → 201 {image, key}, the image `uploading` and `key` its R2 key (issues:write or pulls:write). 422 bytes outside 1 byte to 10 MiB or a type that isn't PNG, JPEG, GIF or WebP; 429 past 100 of the caller's in a day here. Someone with write access counts to the owner's storage plan (its refusal past it); anyone else to the repository's 256 MiB allowance for outside images (403 over-limit past it), never the plan.",
-    // The uploader's recent uploads (at most 100 index entries, read twice), the allowance's row
-    // (read twice, written once), the insert with its index entry, and the messages it queues.
+      "RepoService only, on the caller's seal: {type, bytes} → 201 {image, key}, the image `uploading` and `key` its R2 key (issues:write or pulls:write). 422 bytes outside 1 byte to 10 MiB or a type that isn't PNG, JPEG, GIF or WebP; 429 past 100 of the caller's in a day here." +
+      " The image counts against the repository owner's storage, or, in a public repository, for someone without triage access, against that of whoever pays for them: 403 over-limit past it.",
+    // The uploader's recent uploads (at most 100 index entries, read twice), the insert with its
+    // index entry, the payer's count, and the messages it queues.
     rows: { read: 206, written: 8 },
   },
   {

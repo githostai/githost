@@ -7,7 +7,7 @@
 import type * as Agents from "@githost/auth/agents";
 import { MAX_AMOUNT } from "@githost/auth/budget";
 import { MAX_GRANT_REPOS } from "@githost/lib/claims";
-import { tokenMakesRepos } from "@githost/lib/grant";
+import { ORDINARY_WORK, tokenMakesRepos } from "@githost/lib/grant";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Reads from "@githost/repo/reads";
 
@@ -237,9 +237,22 @@ function parseGrant(v: unknown, now: number): GrantBody | null {
 }
 
 /**
+ * parseGrant for an agent being made: one that names repositories and says nothing of permissions may do
+ * the ordinary work there (githost#648). Setting an agent's grant says them itself.
+ */
+function parseNewGrant(v: unknown, now: number): GrantBody | null {
+  const ordinary =
+    typeof v === "object" &&
+    v !== null &&
+    Array.isArray(Reflect.get(v, "repositories")) &&
+    Reflect.get(v, "permissions") === undefined;
+  return parseGrant(ordinary ? { ...v, permissions: ORDINARY_WORK } : v, now);
+}
+
+/**
  * Make something with a parsed grant as auth takes it: `make`, given the grant with its repositories
  * as ids (1 call when it names any). auth knows repositories by id alone, so where its refusal names
- * one ("repos: 502"), the name the caller gave goes back in its place.
+ * one ("repos: 502", or an `errors` entry for it), the name the caller gave goes back in its place.
  */
 async function withGrant<T>(
   body: GrantBody | null,
@@ -273,18 +286,42 @@ async function withGrant<T>(
     });
   } catch (error) {
     if (!(error instanceof HttpError) || error.status !== 422) throw error;
+    const named = (id: string): string | undefined =>
+      names[ids.indexOf(Number(id))];
+    const unnumbered = (said: string, id: string): string => {
+      const name = named(id);
+      return name === undefined ? said : "repository " + name;
+    };
     throw new HttpError({
       status: error.status,
       type: error.type,
       message: error.message
         .replace(/\brepos: (\d+)\b/g, (said, id: string) => {
-          const name = names[ids.indexOf(Number(id))];
+          const name = named(id);
           return name === undefined ? said : "repositories: " + name;
         })
-        .replace(/\bmakesRepos: true\b/g, "make_repositories: true"),
+        .replace(/\bmakesRepos: true\b/g, "make_repositories: true")
+        .replace(/\brepository (\d+)\b/g, unnumbered),
+      errors: error.errors?.map((e) =>
+        e.resource === "Repository"
+          ? {
+              ...e,
+              field: named(e.field) ?? e.field,
+              message: e.message?.replace(/\brepository (\d+)\b/g, unnumbered),
+            }
+          : e,
+      ),
     });
   }
 }
 
-export { idsOf, parseChange, parseGrant, parseLimits, requireKnown, withGrant };
+export {
+  idsOf,
+  parseChange,
+  parseGrant,
+  parseLimits,
+  parseNewGrant,
+  requireKnown,
+  withGrant,
+};
 export type { ChangeBody, GrantBody, LimitsBody, Readable };
