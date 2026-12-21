@@ -115,6 +115,25 @@ export class AccountDomain {
             },
             met: null,
             mayCall: true,
+            // It wrote to ada, saying it can't go on without her answer (githost#653).
+            rest: {
+              as: "waiting",
+              on: ["message"],
+              at: Date.now() - 300_000,
+              wakeAt: null,
+              lookAt: null,
+              personOnly: true,
+              version: 2,
+              what: [
+                {
+                  on: "message",
+                  account: 101,
+                  repoId: null,
+                  thing: null,
+                  asks: true,
+                },
+              ],
+            },
           }),
         );
       const sent = (await request.json()) as {
@@ -133,6 +152,42 @@ export class AccountDomain {
             mayCall: false,
           }),
         );
+    }
+    // A funding made from a budget it no longer has, as auth refuses it.
+    if (request.method === "POST" && path === "/budget/fund") {
+      const { was, key, amount } = (await request.json()) as {
+        was?: number | null;
+        key?: string;
+        amount: number;
+      };
+      const state = {
+        budget: 10_000_000,
+        spent: 0,
+        allotted: 0,
+        exhaustedAt: null,
+        unpriced: [],
+      };
+      // A key this page's test has sent before: the same funding again, or another under its name.
+      if (key === "sent-before")
+        return amount === 5_000_000
+          ? json(JSON.stringify({ state, resumed: false, replayed: true }))
+          : new Response(
+              JSON.stringify({ type: "key-reused", message: "Reused" }),
+              {
+                status: 422,
+                headers: { "content-type": "application/json" },
+              },
+            );
+      if (was === null)
+        return new Response(
+          JSON.stringify({
+            type: "changed",
+            message:
+              "Its budget changed since you saw it (it's $5.00 now): nothing was added. Set it again from that",
+          }),
+          { status: 409, headers: { "content-type": "application/json" } },
+        );
+      return json(JSON.stringify({ state, resumed: false }));
     }
     if (request.method === "PUT" && path === "/goal")
       return new Response(JSON.stringify({ message: "Not yours to set" }), {
@@ -202,6 +257,30 @@ export class AccountDomain {
           covers: grant,
           chosen: null,
           mayStart: true,
+        }),
+      );
+    }
+    // ledger-bot's: given one repository to change code in, where nobody has given it a role (githost#653).
+    if (
+      request.method === "GET" &&
+      path === "/grant" &&
+      this.name === `a${2 ** 40 + 5}`
+    ) {
+      const grant = {
+        scopes: { contents: "write", metadata: "read" },
+        repos: [7],
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+      };
+      return json(
+        JSON.stringify({
+          grant,
+          version: 1,
+          covers: grant,
+          chosen: null,
+          mayStart: false,
         }),
       );
     }
@@ -533,6 +612,37 @@ async function runnerRoutes(
         kept: true,
         holder: { agentId: 2 ** 40 + 1, until: Date.now() + 5 * 60_000 },
       }),
+    );
+  // A start pressed whose hold another request has taken by the time the first thing it made is written down.
+  if (method === "PUT" && /^\/proposals\/[0-9a-f]{32}\/plan$/.test(path)) {
+    const sent: unknown = await request.json();
+    const plan: unknown =
+      typeof sent === "object" && sent !== null && "plan" in sent
+        ? sent.plan
+        : null;
+    return json(
+      JSON.stringify({
+        hold: "held",
+        proposal: {
+          ...(typeof plan === "object" ? plan : {}),
+          id: path.split("/")[2],
+          client: null,
+          version: 1,
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 86_400_000,
+          plan,
+          pressedAt: Date.now(),
+          made: {},
+          doneAt: null,
+          state: "starting",
+        },
+      }),
+    );
+  }
+  if (method === "POST" && /^\/proposals\/[0-9a-f]{32}\/made$/.test(path))
+    return json(
+      JSON.stringify({ type: "not-held", message: "Another request has it" }),
+      409,
     );
   // Runners asks whether this instance runs containers, and the start form whether the agent could run in
   // one: it does, and no Claude credential is kept.

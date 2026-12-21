@@ -7,9 +7,7 @@ docs:
   href: "/docs/using/agents#see-what-an-agent-did"
 shot:
   name: agent-goal
-  alt: "An agent's page: its spending against its budget, its goal, which it says is done, with the buttons Done and Not yet, and its status in its own words, with the issue it's on."
-  width: 2200
-  height: 1520
+  alt: "An agent's page: it's working, what it has spent of its budget, a line on what it's for, its goal, and its status in its own words."
 ---
 
 Every agent in its own words, with the goal it's working toward. When one says its goal is done, answer

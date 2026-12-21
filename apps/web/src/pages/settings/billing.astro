@@ -12,8 +12,8 @@ import BillingBox from "../../components/BillingBox.astro";
 import MachineTime from "../../components/MachineTime.astro";
 import Flash from "../../components/Flash.astro";
 import { HttpError } from "@githost/lib/http-error";
-import { billingOf, billingRedirect, machineTimeOf, planOf, switches } from "../../lib/account/billing";
-import { checkoutNote, isBillingAction, isConfirming, isFailing, isLapsed, mayChangePlan } from "../../lib/billing";
+import { billingOf, billingRedirect, machineTimeOf, planOf, setMachineLimit, switches } from "../../lib/account/billing";
+import { MACHINE_LIMIT_ACTION, checkoutNote, isBillingAction, isConfirming, isFailing, isLapsed, mayChangePlan } from "../../lib/billing";
 import { settingsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
 
@@ -26,10 +26,12 @@ const machinesOn = on.machines && !agent;
 if (!on.plans && !machinesOn) return Astro.rewrite("/404");
 const here = settingsPath("billing");
 const billingOn = on.billing && !agent;
-if (Astro.request.method === "POST" && billingOn) {
+if (Astro.request.method === "POST" && (billingOn || machinesOn)) {
   const form = await Astro.request.formData();
   const action = String(form.get("action") ?? "");
-  if (isBillingAction(action)) {
+  if (machinesOn && action === MACHINE_LIMIT_ACTION)
+    return Astro.redirect(`${here}?${new URLSearchParams(await setMachineLimit(services, viewer, form))}`, 303);
+  if (billingOn && isBillingAction(action)) {
     try {
       return Astro.redirect(await billingRedirect(services, viewer, action, form, here), 303);
     } catch (e) {
@@ -60,7 +62,7 @@ const title = on.plans ? "Billing" : "Usage";
     {billing && billingFirst && <BillingBox billing={billing} action={here} />}
     {plan && <PlanUsage plan={plan} upgrade={billing !== null && mayChangePlan(Astro.url, billing)} />}
     {billing && !billingFirst && <BillingBox billing={billing} action={here} confirming={confirming} />}
-    {machines && <MachineTime time={machines} />}
+    {machines && <MachineTime time={machines} action={here} />}
     {/* Journey 7, "know what it cost": the plan above is githost's; what agents cost is spent elsewhere, and a
         reader who came here asking should be told where, in a line, rather than find nothing. */}
     <section class="set-sec" aria-labelledby="spend-h">

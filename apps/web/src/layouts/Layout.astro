@@ -142,8 +142,23 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
       landing?.focus();
       // A page loaded with a fragment (a searched menu's #filter-labels) scrolls to it once it's
       // loaded, and that takes the focus away in both engines: give it back afterwards.
+      // Where the fragment names what was made (a posted comment) and the outcome is out of view
+      // above it, focus goes to the made thing instead, described by the outcome: focus nobody can
+      // see would send the next Tab back to the top of the page.
       if (landing !== null && location.hash !== "") {
-        addEventListener("load", () => setTimeout(() => landing.focus({ preventScroll: true })), { once: true });
+        addEventListener("load", () => setTimeout(() => {
+          const made = document.querySelector<HTMLElement>(":target");
+          const at = landing.getBoundingClientRect();
+          if (made === null || made.contains(landing) || (at.bottom > 0 && at.top < innerHeight)) {
+            landing.focus({ preventScroll: true });
+            return;
+          }
+          if (landing.id === "") landing.id = "outcome";
+          made.setAttribute("aria-describedby", landing.id);
+          made.dataset.landed = "";
+          if (made.tabIndex < 0) made.tabIndex = -1;
+          made.focus({ preventScroll: true });
+        }), { once: true });
       }
 
       // 2. The drawer, a <dialog> opened by an invoker command, in engines without those (Safari
@@ -251,11 +266,12 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
         const center = () =>
           cur === null ? nav.scrollLeft : landOnTab(nav, cur, { edge: 2.5 * rem, clear: 5.5 * rem });
-        // Center again once the face has loaded (tab widths change with it), and as the window narrows
-        // or widens, unless the reader has scrolled the strip themselves.
+        // Center again whenever a tab's width changes (the typeface arrives, a count comes in), and as the window narrows or widens, unless the reader
+        // has scrolled the strip themselves.
         let placed = center();
         const again = () => { if (nav.scrollLeft === placed) placed = center(); mark(); };
-        document.fonts?.ready.then(again);
+        const widths = new ResizeObserver(again);
+        for (const li of nav.querySelectorAll("li")) widths.observe(li);
         mark();
         nav.addEventListener("scroll", mark, { passive: true });
         addEventListener("resize", again);

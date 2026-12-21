@@ -15,8 +15,8 @@ import { HttpError } from "@githost/lib/http-error";
 import { orgSettingsPath } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { readOrg } from "../../../../lib/account/orgs";
-import { billingOf, billingRedirect, machineTimeOf, planOf, switches } from "../../../../lib/account/billing";
-import { checkoutNote, isBillingAction, isConfirming, isFailing, isLapsed, mayChangePlan } from "../../../../lib/billing";
+import { billingOf, billingRedirect, machineTimeOf, planOf, setMachineLimit, switches } from "../../../../lib/account/billing";
+import { MACHINE_LIMIT_ACTION, checkoutNote, isBillingAction, isConfirming, isFailing, isLapsed, mayChangePlan } from "../../../../lib/billing";
 
 const { services } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!);
@@ -28,6 +28,8 @@ const here = `${orgSettingsPath(o.login)}/billing`;
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const action = String(form.get("action") ?? "");
+  if (on.machines && action === MACHINE_LIMIT_ACTION)
+    return Astro.redirect(`${here}?${new URLSearchParams(await setMachineLimit(services, o.id, form))}`, 303);
   try {
     if (isBillingAction(action) && on.billing) return Astro.redirect(await billingRedirect(services, o.id, action, form, here), 303);
   } catch (e) {
@@ -50,13 +52,13 @@ const title = on.plans ? "Billing and plans" : "Usage";
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={title} current="billing">
   <PageHeader title={title}>
-    <Fragment slot="description">{on.plans && "CI minutes, storage and cloud machines. This plan doesn't pay for agents' Claude usage. "}Each agent spends from its own budget, shown on its page, and what went on an issue is on the issue.</Fragment>
+    <Fragment slot="description">{on.plans ? "CI minutes, storage and cloud machines. This plan doesn't pay for agents' Claude usage. Each agent spends from its own budget, shown on its page, and what went on an issue is on the issue." : "What this organization's agents and codespaces used this month."}</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
     {billing && billingFirst && <BillingBox billing={billing} action={here} level={2} org />}
     {plan && <PlanUsage plan={plan} level={2} id="plan" upgrade={billing !== null && mayChangePlan(Astro.url, billing)} />}
     {billing && !billingFirst && <BillingBox billing={billing} action={here} level={2} org confirming={confirming} />}
-    {machines && <MachineTime time={machines} org />}
+    {machines && <MachineTime time={machines} action={here} org />}
   </div>
 </SettingsLayout>

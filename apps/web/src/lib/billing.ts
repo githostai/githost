@@ -8,6 +8,9 @@ import type { BillingView } from "./api.ts";
 /** The form actions BillingBox posts: `billing-checkout` (with `plan`) and `billing-portal`. */
 export const BILLING_ACTIONS = ["billing-checkout", "billing-portal"] as const;
 
+/** The action MachineTime's form posts, with `limit` in dollars, empty for none. */
+export const MACHINE_LIMIT_ACTION = "machine-limit";
+
 export const isBillingAction = (
   a: string,
 ): a is (typeof BILLING_ACTIONS)[number] =>

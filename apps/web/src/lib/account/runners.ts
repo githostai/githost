@@ -117,7 +117,8 @@ function runnerOf(
     online: v.online,
     seenAt: null,
     diskFree: null,
-    conditions: [],
+    conditions: [...v.conditions],
+    claudeSignedIn: v.claudeSignedIn,
     runnerVersion: null,
     runnerInstalledVersion: null,
     claudeCodeVersion: null,
@@ -140,7 +141,11 @@ export interface RemovedRunner {
   readonly id: string;
   readonly name: string;
   readonly removedAt: number;
-  readonly by: "owner" | "self";
+  /**
+   * Who removed it: its owner, itself, the end of the token it was added with, or its adder no longer
+   * being able to add one (they left the organization, aren't its owner, or their account ended).
+   */
+  readonly by: "owner" | "self" | "token" | "adder";
 }
 
 /**
@@ -173,8 +178,7 @@ export async function runnersAndRemoved(
               id: r.id,
               name: r.name,
               removedAt: r.revokedAt,
-              by:
-                r.revokedBy === "self" ? ("self" as const) : ("owner" as const),
+              by: r.revokedBy ?? ("owner" as const),
             },
           ],
     ),
@@ -252,6 +256,7 @@ export async function loadRunner(
     seenAt: view.runner.seenAt,
     diskFree: view.runner.diskFree,
     conditions: [...view.runner.conditions],
+    claudeSignedIn: view.runner.claudeSignedIn,
     runnerVersion: view.runner.runnerVersion,
     runnerInstalledVersion: view.runner.runnerInstalledVersion,
     claudeCodeVersion: view.runner.claudeCodeVersion,
