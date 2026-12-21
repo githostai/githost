@@ -8,10 +8,14 @@ const of = (
   runner: string | null = null,
 ): Place.Choice => ({ place, runner });
 
+/** r1 and r2 are computers; harbor-3 is a codespace of theirs. */
+const holds = (choices: readonly Place.Choice[]) =>
+  Place.holds(choices, (id) => id === "harbor-3");
+
 void describe("what holds for an agent", () => {
   void it("is nothing while nobody chose, and its own choice with none above it", () => {
-    assert.equal(Place.holds([]), null);
-    assert.deepEqual(Place.holds([of("githost")]), of("githost"));
+    assert.equal(holds([]), null);
+    assert.deepEqual(holds([of("githost")]), of("githost"));
   });
 
   void it("is never more than what holds above it", () => {
@@ -25,6 +29,23 @@ void describe("what holds for an agent", () => {
       [[of("githost"), of("computer")], of("computer")],
       [[of("computer"), of("githost")], of("githost")],
       [[of("computer", "r2"), of("computer", "r1")], of("computer", "r1")],
+      // In their codespaces: any of them or one, never a computer or githost, whichever side says so.
+      [[of("computer"), of("codespaces")], of("codespaces")],
+      [[of("codespaces"), of("computer")], of("codespaces")],
+      [[of("computer-or-githost"), of("codespaces")], of("codespaces")],
+      [[of("codespaces"), of("computer-or-githost")], of("codespaces")],
+      [[of("githost"), of("codespaces")], of("codespaces")],
+      [[of("codespaces"), of("githost")], of("githost")],
+      [[of("computer", "r1"), of("codespaces")], of("codespaces")],
+      [[of("codespaces"), of("computer", "r1")], of("computer", "r1")],
+      [
+        [of("computer", "harbor-3"), of("codespaces")],
+        of("computer", "harbor-3"),
+      ],
+      [
+        [of("codespaces"), of("computer", "harbor-3")],
+        of("computer", "harbor-3"),
+      ],
       // Two above: the topmost counts for both.
       [
         [of("githost"), of("computer-or-githost"), of("computer")],
@@ -32,7 +53,7 @@ void describe("what holds for an agent", () => {
       ],
     ];
     for (const [choices, held] of cases)
-      assert.deepEqual(Place.holds(choices), held, JSON.stringify(choices));
+      assert.deepEqual(holds(choices), held, JSON.stringify(choices));
   });
 });
 
@@ -58,6 +79,7 @@ void describe("where the next start goes", () => {
       of("githost"),
       of("computer-or-githost"),
       of("computer", "r1"),
+      of("codespaces"),
     ];
     for (const choice of choices)
       for (const ran of ["githost", "computer", null] as const)
@@ -70,7 +92,12 @@ void describe("where the next start goes", () => {
   void it("is githost unasked only where it ran there, or there's no computer and nobody chose one", () => {
     for (const ran of ["githost", "computer", null] as const)
       for (const computers of [true, false])
-        for (const holds of [null, of("computer"), of("computer", "r1")]) {
+        for (const holds of [
+          null,
+          of("computer"),
+          of("computer", "r1"),
+          of("codespaces"),
+        ]) {
           const to = next(holds, ran, computers);
           const there = to !== Place.NO_COMPUTER && Place.onGithost(to.place);
           const allowed = holds === null && (ran === "githost" || !computers);

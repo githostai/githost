@@ -17,6 +17,7 @@ import * as AccountSql from "../account/account-sql.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as Credential from "../credential/credential.ts";
 import type * as Runner from "../runner/runner.ts";
+import * as RunnerSql from "../runner/runner-sql.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as Codespace from "./codespace.ts";
 
@@ -219,7 +220,15 @@ function held(access: Account.ContextAccess, id: string): Codespace.Held {
     throw gone();
   const codespace = CodespaceSql.selectById(context.sql, id);
   if (codespace === undefined) throw gone();
-  return Codespace.heldOf(codespace);
+  // The start that asks is placed there too, so it's one past what the codespace runs.
+  const load = RunnerSql.selectCodespaceLoads(
+    context.sql,
+    context.entity.accountId,
+  ).find((l) => l.runner.id === id);
+  return Codespace.heldOf(
+    codespace,
+    load !== undefined && load.live > load.runner.capacity,
+  );
 }
 
 export {
