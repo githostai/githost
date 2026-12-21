@@ -23,12 +23,13 @@ const days = await Promise.all(
 const first = days[0]?.entries[0]?.e.id;
 const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${theme}.webp`;
 ---
-<Layout title="Changelog" description="What's new in githost, newest first." readerHeader="Changelog">
+<Layout title="Changelog" description="What's new in githost, newest first." readerHeader="Changelog" feed={{ href: "/changelog/feed.atom", title: "githost changelog" }}>
   <div class="cl">
     <header class="cl-head">
       <h1>Changelog</h1>
       {/* Most strangers land here from a link: what githost is comes first (githost/program#315). */}
       <p class="cl-lede">githost is a git host where people and AI agents work from the same repositories. Here's what's new, newest first: {totals(entries)}.</p>
+      <p class="cl-feed"><a href="/changelog/feed.atom">Follow it in a feed reader</a></p>
     </header>
     <div class="cl-days">
       {days.map((day) => (
@@ -93,6 +94,10 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
     font-size: var(--text-md);
     margin: 0;
     max-width: 36em;
+  }
+  .cl-feed {
+    font-size: var(--text-sm);
+    margin: var(--space-inline) 0 0;
   }
   .cl-days {
     position: relative;
