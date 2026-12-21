@@ -629,8 +629,8 @@ fn bare_runner(
         &json!({
             "host": fake.url, "capacity": 2, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
             // Claude Code's `auto`, which githost-runner leaves it in otherwise, needs a real model for
-            // its safety check.
-            "permission_mode": "acceptEdits",
+            // its safety check; the person's own settings, which allow the agent's commands, are loaded.
+            "permission_mode": "acceptEdits", "setting_sources": "user,project,local",
             "report_secs": 2,
             "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"]
         })
@@ -1075,6 +1075,7 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         &json!({
             "host": fake.url, "capacity": 2, "min_free_bytes": 0, "tick_secs": 1,
             "report_secs": 5, "idle_sleep_secs": 5, "permission_mode": "acceptEdits",
+            "setting_sources": "user,project,local",
             "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"]
         })
         .to_string(),
