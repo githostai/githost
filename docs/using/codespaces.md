@@ -22,7 +22,9 @@ or the default branch when you're on a tag or a commit. You can also go to **You
 
 The form asks for:
 
-- **Repository and branch.** The repository is cloned and that branch checked out.
+- **Repository and branch.** The repository is cloned and that branch checked out. A terminal you open before it's
+  there waits for it, and opens in its folder. Press Enter for a shell without waiting: it moves there once the
+  repository is cloned, unless you've gone to another folder.
 - **Run the repository's setup.** If the repository has a [`devcontainer.json`](devcontainer.md), its
   commands run once, when the codespace is made. For a repository you don't belong to, or a fork, this is off
   until you tick it.
