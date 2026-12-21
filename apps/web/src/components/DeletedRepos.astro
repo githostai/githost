@@ -57,7 +57,7 @@ const { owner, rows, here, confirming, titled = false } = Astro.props;
             </div>
             {confirming?.id === r.id && confirming.action === "purge" && (
               <Confirm id="purge" title={`Delete ${owner}/${r.name} for good?`} action={here} value="purge" confirm={`Delete ${owner}/${r.name} for good`} cancel={here}>
-                Nothing brings it back: its branches, tags, pull requests, issues and runs go now, not in 90 days. Its storage stops counting, and its name is free for anyone within moments. Clones elsewhere keep their copies.
+                Nobody can read or restore it after this: its branches, tags, pull requests, issues and runs are deleted now, not in 90 days. Backups keep it for up to 30 more days. Its storage stops counting, and its name is free for anyone within moments. Clones elsewhere keep their copies.
                 <Fragment slot="fields">
                   <input type="hidden" name="id" value={String(r.id)} />
                   <input type="hidden" name="name" value={r.name} />

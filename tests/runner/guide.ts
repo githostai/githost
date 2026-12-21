@@ -373,6 +373,7 @@ const REASONS: readonly { why: string; of: RegExp }[] = [
     of: /^Applications(\/Claude Code URL Handler\.app(\/|$)|$)/,
   },
   { why: "their own session, at work", of: /^project\/beat$/ },
+  { why: "their own hook, in their agents' sessions", of: /^project\/hooked$/ },
   {
     why: "Homebrew trusts the tap the guide installs from, as it does any tap",
     of: /^(\.homebrew\/trust\.json|\.config\/homebrew(\/trust\.json(\.lock)?)?)$/,
@@ -1010,14 +1011,14 @@ async function walk(
       p.said === plugins.said,
       p.said,
     );
-    // Their hook never ran for an agent.
+    // Their settings are their agents' too.
     const ran = readFileSync(hooked, "utf8")
       .split("\n")
       .filter((l) => l.startsWith(runners));
     check(
-      `${when}: their hook ran in no agent's session`,
-      ran.length === 0,
-      ran.join("\n"),
+      `${when}: their hook ran in their agents' sessions`,
+      ran.length > 0,
+      "it ran in none",
     );
     compare(when, before, picture());
     compareState(when, stateBefore, state());

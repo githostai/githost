@@ -3,22 +3,14 @@
 # and two githost-runners at once. No other suite can: Claude Code's sandbox doesn't start inside the
 # ones our tests run in, and it differs between the systems.
 #
-# It runs when main gains a change to these files. If you change how githostd starts a session, or the
-# plugin's hooks, start it on your own branch before you merge:
+# Started by hand only, because each run takes three of the few machines everyone's tests share. Before you
+# merge a change to how githostd starts a session, or to the plugin's hooks, start it on your branch:
 #   gh workflow run claude.yml --ref <branch on GitHub>
-# It doesn't run on every push to every branch, because each run takes two of the few machines everyone's
-# tests share, one of them a Mac.
 #
 # It uses no secret. The credentials, githost and the model are all made up (tests/claude.rs).
 name: claude
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - crates/githostd/**
-      - plugins/githost/**
-      - .github/workflows/claude.yml
   workflow_dispatch:
 
 permissions:
