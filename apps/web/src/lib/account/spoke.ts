@@ -130,7 +130,7 @@ export function spokeOf(a: Row): Spoke {
             issue: issueOf(a.status.issue),
           },
     withheld: a.status_withheld,
-    madeAt: ms(a.created_at) ?? 0,
+    madeAt: ms(a.created_at),
     creator: a.creator?.login ?? null,
     working:
       trouble === null &&
