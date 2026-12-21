@@ -1657,20 +1657,32 @@ async function item(ctx: ProjectContext, itemId: number): Promise<WithItem> {
   return withItem(ctx, itemId, readable);
 }
 
-/** An issue's or pull request's facts, from its Repo's answer and the directory's logins. */
+/**
+ * An issue's or pull request's facts, from its Repo's answer and the directory's logins: with
+ * `ownerId`, the repository's owner is named in the same read, so a transfer reaches the copy.
+ */
 async function factsOf(
   ctx: ProjectContext,
   add: Projects.ItemAdd,
   issue: Issues.Val,
   extras: Projects.ContentExtras,
+  ownerId?: number,
 ): Promise<Projects.ContentFacts> {
   const ids = [
+    ...(ownerId === undefined ? [] : [ownerId]),
     ...issue.assignees,
     ...(issue.author.accountId > 0 ? [issue.author.accountId] : []),
     ...extras.reviewers.map((r) => r.accountId),
   ];
   const people = ids.length === 0 ? [] : await ctx.ports.people(ids);
-  return factsNamed(add, issue, extras, new Map(people.map((p) => [p.id, p])));
+  const named = new Map(people.map((p) => [p.id, p]));
+  const owner = ownerId === undefined ? undefined : named.get(ownerId)?.login;
+  return factsNamed(
+    owner === undefined ? add : { ...add, owner },
+    issue,
+    extras,
+    named,
+  );
 }
 
 /** The facts an item copies, its people named from `named` (factsOf's, or a batch's one read). */
@@ -1929,6 +1941,7 @@ async function contentChanged(
     },
     told.issue,
     told.extras,
+    told.ownerId,
   );
   // As it is after the read: deleted meanwhile, it's gone.
   const now = find() ?? notFound();
@@ -2407,6 +2420,7 @@ async function offered(
     { repoId: told.repoId, owner, repo: told.repo, number },
     told.issue,
     told.extras,
+    told.ownerId,
   );
   // As it is after the read: added by another call, or the workflows changed, meanwhile.
   const raced = ProjectsSql.itemOfContent(ctx.sql, told.repoId, number);
