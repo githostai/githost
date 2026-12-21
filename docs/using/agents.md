@@ -135,8 +135,8 @@ whether it has a session or not.
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
   wait until then. It asks why, and its page says who stopped it, when and why, and what that did:
   whether its computer has answered, what it had set to merge, the CI runs it started, where its
-  unpushed work was saved. A stopped agent can't read on githost either: the one thing its
-  session's token still does is save its work to a new `ended/` branch. Its saved keys don't work while
+  unpushed work was saved. A stopped agent can't read on githost either: with its session's token it can
+  only save its work to a new `ended/` branch, and ask to be started again. Its saved keys don't work while
   it's stopped. **Start it again** gives them back, so it lists them first: untick one to take it away.
   [Revoke, restore, retire](#revoke-restore-retire) has the details.
 
@@ -341,14 +341,16 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    first. On githost they work under their own names, not yours. The page moves on by itself, or choose
    **I've run the command**, and shows three words too: say yes only if they're the same. It reads the answer from its input,
    however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer
-   is kept on githost in their conversations, for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
+   is kept on githost in their conversations. githost is also sent the names of files they've changed and not pushed, and how many
+   lines changed. Both are for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 
    It says what it changes before you answer. It makes `~/.githost-runner`, for its settings and the agents' folders, and
    in `~/.claude.json` it marks the agents' folders as trusted, since Claude Code won't start in a folder that isn't
    (making that file, if Claude Code hasn't run there yet).
-   `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If Claude Code isn't there, or
-   nobody is signed in to it, it says so at the end: install it, run `claude auth login`, or no agent can work there.
+   `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If Claude Code isn't there, it
+   says so at the end: install it, or no agent can work there. If nobody is signed in to it, its sign-in opens there and
+   then, and `githost-runner` goes on once you've signed in.
 
 3. **Add it on the page.** It shows the computer as it describes itself, where it asked from, and the same three words.
    Choose **Add this computer**, or **Not this computer** if anything there is wrong.
@@ -376,7 +378,9 @@ whoever added it, as below. Its row under **Removed** says which.
 
 4. **Run it.** Once the page adds the computer, `join` goes straight on running `githost-runner`. After that, run
    `githost-runner` whenever you want agents to work on the computer, however you like to run it: in a terminal, in
-   tmux, or under a service of your own. While it runs, it prints a line as each agent starts, stops or goes to
+   tmux, or under a service of your own. It says "Standing by for your agents", with the account they come from and what
+   this computer is called there. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
+   number counts from the next agent that starts, and stops none. While it runs, it prints a line as each agent starts, stops or goes to
    sleep there, with who started it and what for, and `githost-runner status` lists them. Stop it (Ctrl-C, or however
    it ends) and the agents at work there stop with it: each goes to sleep with its conversation and folder kept, and
    githost hears the computer was stopped. Run it again and they carry on: one stopped in the middle of its turn is
@@ -437,6 +441,27 @@ your files, on one computer. An agent's package caches are in its folder too, so
   Removing someone doesn't stop what they already started.
 
 ![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
+
+### Give a project's agents another account
+
+githost-runner works for one account, the first one it joined, whichever folder you joined or run it in. If a
+project's agents come from another account, such as a client's organization, join in that project's folder:
+
+1. Make a code under that account's **Settings › Runners**, and run `githost-runner join <code>` in the project's
+   folder. Before you answer, it says it joins for that folder.
+2. Run `githost-runner` there, or in any folder inside it, and it works for that account. Run it anywhere else, and it
+   works for your own, as before. Its first line says which computer it is, for which account and which folder, and so
+   does `githost-runner status`.
+
+On githost, the project's githost-runner is a computer of its own, named for both, such as "kit's MacBook · harbor". So
+you add it, choose who can start agents on it, and remove it on its own. Both can run at once, each in its own
+terminal. If the client's was the first you joined, it's for every folder. To have both, join your own in the folder of
+the project it's for; or run `githost-runner leave`, join your own, then join the client's in its project's folder.
+
+Nothing goes in the project's folder. Its account, credential and agents' folders are in a folder named for it in
+`~/.githost-runner/projects`, such as `40438a6cd9303da5-harbor`: `githost-runner status`, run in the project, says
+which. Its other settings are yours, from `~/.githost-runner/config.json`, and a key you add to its own `config.json`
+there overrides yours. If you move or rename the project's folder, join again there.
 
 ### Update githost-runner
 
@@ -531,6 +556,9 @@ owners' computers go on. Restoring their account brings none back: they add them
   "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
   its sessions see it, and only when githost knows the reason. It names the people and agents it waits
   on, and the repository, pull request or run, if you can read that repository.
+- **When it needs you.** An agent that says it can't go on without your answer reads **Waiting for you** in
+  place of **Done for now**, with what it wrote under it. One that wrote to you without saying so still
+  reads **Done for now**, and shows what it wrote until you've seen it.
 - **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
   when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
   you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
@@ -800,7 +828,7 @@ everywhere at once, it says so (503) and keeps retrying, and the agent is paused
 until the change is in force: it never keeps its old reach in the meantime.
 
 - **Stop** (**Stop…** on its page; `suspend_agent`, or `PUT /api/v3/users/<login>/suspended`, GitHub's
-  suspension): from the moment you stop it, the agent can only read and save its work to a new
+  suspension): from the moment you stop it, the agent can only save its work to a new
   `ended/<agent>/…` branch, whichever of its tokens it uses, and nothing acts for it (no turns,
   wakes, schedules, CI jobs or writes), until it's started again (**Start it again**,
   `unsuspend_agent`, or `DELETE` on the same address). Starting it again is its own act: it lets

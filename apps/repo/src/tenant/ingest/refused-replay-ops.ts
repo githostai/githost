@@ -34,6 +34,7 @@ const AUTOMATIC: ReadonlySet<Ingest.StreamEvent["type"]> = new Set<
   "feed/event",
   "feed/reworded",
   "review/upsert",
+  "review/blocks",
   "review/removed",
 ]);
 

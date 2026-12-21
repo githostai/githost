@@ -1918,20 +1918,8 @@ class PullRequestNode extends Conversation {
         ? null
         : new RepositoryNode(this.ctx, undefined, factsOf({ dir: fork, view }));
     }
-    return new RepositoryNode(this.ctx, undefined, {
-      id: fork.id,
-      owner: { id: fork.ownerId, login: fork.owner, type: fork.ownerType },
-      name: fork.name,
-      visibility: null,
-      description: null,
-      defaultBranch: null,
-      createdAt: iso(fork.createdAt),
-      updatedAt: null,
-      pushedAt: null,
-      permission: null,
-      settings: null,
-      parentId: null,
-    });
+    // Its names too are for its readers: the page's forks in one read.
+    return await this.ctx.itemRepository(fork.id);
   }
   async headRepositoryOwner(): Promise<ActorNode | null> {
     const p = await this.pull();

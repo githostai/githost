@@ -537,7 +537,7 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
       )
       .toArray();
     countState(sql, update.number, update.state);
-    stateAway(sql, update.number, update.state, update.updatedAt);
+    stateTold(sql, update.number, update.state, update.updatedAt);
   }
   if (update.commentsDelta !== undefined) {
     columns.push("comments = comments + ?");
@@ -1210,6 +1210,43 @@ function setDependencyAwayOpen(
   return true;
 }
 
+/**
+ * An issue's standing among its dependencies, as search keeps it: blocked while it and an issue that
+ * blocks it are open, as the lists mark it, and blocking while it and one it blocks are.
+ */
+function blocksOf(
+  row: Pick<IssueRow, "state" | "blockedByOpen" | "blockingOpen">,
+): { readonly blocked: boolean; readonly blocking: boolean } {
+  const open = row.state === "open";
+  return {
+    blocked: open && row.blockedByOpen > 0,
+    blocking: open && row.blockingOpen > 0,
+  };
+}
+
+/** How the issues here that `number` blocks or is blocked by stand: at most MAX_DEPENDENCIES each way. */
+function selectBlocksAround(
+  sql: SqlStorage,
+  number: number,
+): {
+  readonly number: number;
+  readonly blocked: boolean;
+  readonly blocking: boolean;
+}[] {
+  const side = (own: string, other: string): string =>
+    `SELECT i.number, i.state, i.blocked_by_open AS blockedByOpen, i.blocking_open AS blockingOpen ` +
+    `FROM issue_dependencies d CROSS JOIN issues i ON i.number = d.${other} WHERE d.${own} = ?1`;
+  return sql
+    .exec<
+      Pick<IssueRow, "number" | "state" | "blockedByOpen" | "blockingOpen">
+    >(
+      `${side("blocking", "blocked")} UNION ALL ${side("blocked", "blocking")}`,
+      number,
+    )
+    .toArray()
+    .map((row) => ({ number: row.number, ...blocksOf(row) }));
+}
+
 /** Whether `number` keeps any end with an issue elsewhere: one seek, for a close or reopen to tell them. */
 function hasDependenciesAway(sql: SqlStorage, number: number): boolean {
   return (
@@ -1239,10 +1276,11 @@ function selectOtherOwnersAway(
 }
 
 /**
- * Before issue `number` becomes `state`: when it has ends with issues elsewhere and the state changes,
- * issues/dep-state enqueued, which tells each of them (issues-deps-away.ts). One seek otherwise.
+ * Before issue `number` becomes `state`: when it has dependencies and the state changes,
+ * issues/dep-state enqueued, which tells the ends elsewhere and the owner's search
+ * (issues-deps-away.ts). A seek in each index otherwise.
  */
-function stateAway(
+function stateTold(
   sql: SqlStorage,
   number: number,
   state: Issues.State,
@@ -1250,8 +1288,10 @@ function stateAway(
 ): void {
   const changes = sql
     .exec(
-      "SELECT 1 FROM issues i WHERE i.number = ?1 AND i.state <> ?2 AND EXISTS " +
-        "(SELECT 1 FROM issue_dependencies_elsewhere e WHERE e.number = ?1)",
+      "SELECT 1 FROM issues i WHERE i.number = ?1 AND i.state <> ?2 AND (EXISTS " +
+        "(SELECT 1 FROM issue_dependencies_elsewhere e WHERE e.number = ?1) OR EXISTS " +
+        "(SELECT 1 FROM issue_dependencies d WHERE d.blocked = ?1) OR EXISTS " +
+        "(SELECT 1 FROM issue_dependencies d WHERE d.blocking = ?1))",
       number,
       state,
     )
@@ -4137,6 +4177,8 @@ export {
   blocksThrough,
   insertDependency,
   deleteDependency,
+  blocksOf,
+  selectBlocksAround,
   selectBlockedNumbers,
   selectDependencies,
   selectDependencyIssues,
