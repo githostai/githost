@@ -43,6 +43,10 @@ export async function suspensionShape(r: Reads, view: StopWalk.View) {
   const { counts } = view;
   return {
     suspended: { by: view.by, at: iso(view.at), reason: view.why },
+    unsuspended:
+      view.started === null
+        ? null
+        : { by: view.started.by, at: iso(view.started.at) },
     going: view.going === "stop" ? "suspending" : "unsuspending",
     done: view.done,
     counts: {

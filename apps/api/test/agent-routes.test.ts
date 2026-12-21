@@ -292,7 +292,10 @@ describe("REST v3 suspended", () => {
       auth,
     });
     expect(off.status, JSON.stringify(off.body)).toBe(202);
-    expect(off.body).toMatchObject({ going: "unsuspending" });
+    expect(off.body).toMatchObject({
+      going: "unsuspending",
+      unsuspended: { by: "mona", at: "2023-11-14T22:13:21Z" },
+    });
   });
 
   it("refuses a malformed everyone_below or state before asking auth", async () => {

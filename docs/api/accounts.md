@@ -411,8 +411,9 @@ A person suspends all of their own with `PUT /api/v3/user/suspended_agents`. The
 suspended before the answer; the rest follow by themselves, a few at a time. → `202`, and
 `GET` on the same path says how it's going:
 
-- `suspended` (`by`, `at`, `reason`), `going` (`suspending` or `unsuspending`), and `done`: everyone
-  has answered and no session is still ending. Once it's done, none of them is working and none starts.
+- `suspended` (`by`, `at`, `reason`), `unsuspended` (`by`, `at`; `null` while they're suspended), `going`
+  (`suspending` or `unsuspending`), and `done`: everyone has answered and no session is still ending. Once a suspension is
+  done, none of them is working and none starts.
 - `counts`: `agents` found so far, and of those `waiting` (not reached yet), `suspending`, `suspended`,
   `unsuspended`, `were_working`, `outside`, `own`, `not_resumed` and `spared`.
 - `agents`, 50 a page, past `?after=` a page's `next`: those there's something to say about, or everyone

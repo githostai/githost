@@ -295,6 +295,10 @@ function viewOf(
     at: walk.mark.at,
     by: walk.mark.by.login,
     why: walk.mark.why,
+    started:
+      walk.going === "start"
+        ? { by: walk.asked.login, at: walk.askedAt }
+        : null,
     done: counts.waiting === 0 && counts.stopping === 0,
     counts,
     agents: shown,
