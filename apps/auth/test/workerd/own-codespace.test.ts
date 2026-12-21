@@ -826,7 +826,9 @@ describe("what the owner of its repository is told of it", () => {
       CodespaceSql.setUnpushed(sql, id, null);
     });
     await lookAgain();
-    expect(await heard(ACCOUNTS.org)).toEqual([]);
+    expect(await heard(ACCOUNTS.org)).toEqual([
+      ["PUT", path, expect.objectContaining({ git: null })],
+    ]);
 
     await inPerson(({ sql }) => {
       CodespaceSql.remove(sql, id);
