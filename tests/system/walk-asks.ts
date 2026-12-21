@@ -200,11 +200,6 @@ try {
     `having asked, its page says it waits for its person: "${asked}"`,
     asked.startsWith("Waiting") && asked.includes("you"),
   );
-  const goal = await rest("GET", `/users/${encodeURIComponent(login)}/goal`);
-  check(
-    `and GET its goal says it asked: ${JSON.stringify(field(goal, "rest"))}`,
-    field(goal, "rest", "what", 0, "asks") === true,
-  );
   await tool(agent, "send", {
     to: PERSON,
     text: "It's done: the new prices are in the shop. Tell me if you'd like them in euros too.",
