@@ -296,6 +296,32 @@ async function runnerSessionAgent(
   ).json<RunnerQueue.SessionAgentAnswer>();
 }
 
+/**
+ * `GET /sessions/:sessionId/state` (repo's service: an Inbox asking whether a session it holds asleep
+ * runs again, githost#229). Undefined where the queue has no such session.
+ */
+async function runnerSessionState(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+  sessionId: string,
+): Promise<string | undefined> {
+  try {
+    return (
+      await (
+        await callRunnerQueue(
+          access,
+          ref,
+          "GET",
+          "/sessions/" + seg(sessionId) + "/state",
+        )
+      ).json<{ readonly state: string }>()
+    ).state;
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return undefined;
+    throw error;
+  }
+}
+
 /** `POST /report` (the runner). 413 past the report caps. */
 async function reportRunner(
   access: RunnerQueue.DomainAccess,
@@ -395,6 +421,7 @@ export {
   reportRunner as report,
   revokeRunnerQueue as revoke,
   runnerSessionAgent as agent,
+  runnerSessionState as sessionState,
   setRunnerSessionState as state,
   stopRunnerSessions as stopSessions,
   takeRunnerJob as take,
