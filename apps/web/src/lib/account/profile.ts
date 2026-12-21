@@ -84,7 +84,6 @@ import type { Spoke } from "./spoke-words";
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
-import { startingAgents } from "./grant-change";
 import { mayDo, mayDoRepos, type MayDo } from "./may-do";
 
 const accountAccess = async (s: Services, on: string | null) => ({
@@ -1542,7 +1541,8 @@ async function profileOf(
     started: made.map((m): StartedAgent => ({
       login: `${agent.owner}/${m.login}`,
       name: m.login,
-      state: m.run.state,
+      // Between turns, it's at rest as an asleep one is (githost#470).
+      state: m.run.resting === null ? m.run.state : "asleep",
       spent: m.spend === null ? null : m.spend.spent / 1_000_000,
       budget:
         m.spend === null || m.spend.budget === null
@@ -1845,33 +1845,18 @@ export async function giveBudget(
 }
 
 /**
- * Say whether agent `login` may make and start agents, on the version of its grant the viewer read
- * (3 calls: the directory, its grant, the save). Everything else in the grant goes back as it is. False
- * where somebody changed it since, and nothing was saved.
+ * Say whether agent `login` may make and start agents (githost#530), for it alone (2 calls: the
+ * directory, the switch). auth decides who may, and its refusal throws.
  */
 export async function setStartsAgents(
   s: Services,
   login: string,
   may: boolean,
-  version: number,
-): Promise<boolean> {
+): Promise<void> {
   const agent = await agentNamed(s, login);
-  const ref = { accountId: agent.id };
-  const read = await onAccount(s, "auth agent grant", (a) =>
-    AgentsClient.getGrant(a, ref),
+  await onAccount(s, "auth set may start", (a) =>
+    AgentsClient.setMayStart(a, { accountId: agent.id }, may),
   );
-  if (read.version !== version) return false;
-  const grant = startingAgents(read, may, agent.ownerType === "Organization");
-  if (grant === undefined) return true;
-  try {
-    await onAccount(s, "auth set agent grant", (a) =>
-      AgentsClient.setGrant(a, ref, { grant, version }),
-    );
-    return true;
-  } catch (e) {
-    if (e instanceof HttpError && e.type === "grant-changed") return false;
-    throw e;
-  }
 }
 
 /**

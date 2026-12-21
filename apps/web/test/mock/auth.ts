@@ -171,9 +171,11 @@ export class AccountDomain {
       request.method === "PUT" &&
       path === "/machine-choices/laptop-0001"
     ) {
-      const answer = record(await request.json())["answer"];
+      const body = record(await request.json());
+      const answer = body["answer"];
       builderChoice =
         answer === "githost" || answer === "machine" ? answer : null;
+      builderEarlier = answer === "githost" && body["earlier"] === true;
       return json(JSON.stringify(builderOnLaptop()));
     }
     // builder-1's grant, as ada reads it: its pushes are limited, and it may start agents on Sonnet 5.5
@@ -184,7 +186,7 @@ export class AccountDomain {
       this.name === `a${2 ** 40 + 1}`
     ) {
       const grant = {
-        scopes: { contents: "write", metadata: "read", agents: "write" },
+        scopes: { contents: "write", metadata: "read" },
         repos: "all",
         refs: ["refs/heads/agent/*"],
         paths: null,
@@ -194,7 +196,13 @@ export class AccountDomain {
         effort: "high",
       };
       return json(
-        JSON.stringify({ grant, version: 3, covers: grant, chosen: null }),
+        JSON.stringify({
+          grant,
+          version: 3,
+          covers: grant,
+          chosen: null,
+          mayStart: true,
+        }),
       );
     }
     // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.
@@ -287,6 +295,7 @@ export class AccountDomain {
             restore: true,
             retire: true,
             grant: true,
+            startSwitch: true,
           },
         }),
       );
@@ -445,11 +454,13 @@ function planRoutes(
 
 /** ada's choice for builder-1 alone on her laptop; null follows the laptop's answer. */
 let builderChoice: "githost" | "machine" | null = null;
+let builderEarlier = false;
 const builderOnLaptop = () => ({
   machineId: "laptop-0001",
   name: "Ada's laptop",
   transcripts: builderChoice ?? "githost",
   choice: builderChoice,
+  earlier: builderEarlier,
 });
 
 /** A JSON value as an object's fields; anything else, none. */
@@ -470,6 +481,7 @@ async function runnerRoutes(
     machineId: "laptop-0001",
     name: "Ada's laptop",
     answer: "unasked",
+    earlier: false,
     askedAt: 1,
     answeredAt: null,
   };

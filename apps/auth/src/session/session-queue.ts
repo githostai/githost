@@ -9,7 +9,8 @@
 // message; a took or a gone is 1 (POST /session/heard).
 //
 // githost-session-moved: a runner moved a session; the agent's Account applies it if its seq is
-// newer (POST /session/moved, which tells the agent's Inbox of a move to asleep). 1 call a message.
+// newer (POST /session/moved, which tells the agent's Inbox of a move to asleep). A computer whose
+// going stopped the agent is back (POST /session/back). 1 call a message.
 //
 // Each message is acked or retried on its own. A message no consumer accepts, or a refusal that
 // will answer the same next time (a 4xx: the agent is gone, the runner refused), is acked and
@@ -141,6 +142,8 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
     await SessionClient.runnerMachine(access, ref, message);
   else if (message.kind === "runner/removed")
     await SessionClient.runnerRemoved(access, ref, message);
+  else if (message.kind === "runner/back")
+    await SessionClient.runnerBack(access, ref, message);
   else await SessionClient.sessionMoved(access, ref, message);
 }
 
@@ -150,14 +153,16 @@ type RunnerMessage =
   | Inbound.RunnerDiskMessage
   | Inbound.RunnerMachineMessage
   | Inbound.RunnerLinkMessage
-  | Inbound.RunnerRemovedMessage;
+  | Inbound.RunnerRemovedMessage
+  | Inbound.RunnerBackMessage;
 
 const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isSessionMovedMessage(v) ||
   Inbound.isRunnerDiskMessage(v) ||
   Inbound.isRunnerMachineMessage(v) ||
   Inbound.isRunnerLinkMessage(v) ||
-  Inbound.isRunnerRemovedMessage(v);
+  Inbound.isRunnerRemovedMessage(v) ||
+  Inbound.isRunnerBackMessage(v);
 
 const RETRY_DELAYS = [2, 10, 30];
 

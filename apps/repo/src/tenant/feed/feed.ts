@@ -144,6 +144,12 @@ interface AgentStats {
   readonly now: Status.AgentNow | null;
 }
 
+/**
+ * The most agents one read of /feed/agents counts: a page of the web's and MCP's (50). A longer page,
+ * as REST's of 100, asks in pieces of this many.
+ */
+const MAX_AGENTS = 50;
+
 /** The most of an agent's repositories /feed/agents counts: an agent with more reads as this many. */
 const REPOS_COUNTED = 30;
 
@@ -184,4 +190,4 @@ export type {
  */
 const EVENTS_PAGE_DEEP = 400;
 
-export { EVENTS_PAGE_DEEP, MAX_PULL_SCAN, NO_SIG, REPOS_COUNTED };
+export { EVENTS_PAGE_DEEP, MAX_AGENTS, MAX_PULL_SCAN, NO_SIG, REPOS_COUNTED };

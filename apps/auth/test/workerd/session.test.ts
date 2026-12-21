@@ -2971,6 +2971,7 @@ describe("goal and role", () => {
           type: "Bot",
           name: "maker",
           ownerId: ACCOUNTS.person,
+          mayStart: true,
           grant: {
             scopes: { contents: "read" },
             repos: "all",
@@ -4085,6 +4086,57 @@ describe("removing a folder from an agent's home", () => {
           .map((m) => JSON.stringify(m.body))
           .filter((b) => b.includes("Removed program/.git")),
       ).toEqual([expect.stringContaining(words)]);
+  });
+});
+
+describe("a computer that went offline with the agent on it, back", () => {
+  it("turns its maker's line to back online, linking to the computer's page, whoever owns the computer (githost#229)", async () => {
+    await world();
+    const back = async (ownerId: number, agentId = AGENT) =>
+      await call(
+        AGENT,
+        await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+        "POST",
+        "/session/back",
+        {
+          kind: "runner/back",
+          agentId,
+          runner: "r1",
+          ownerId,
+          name: "studio",
+          leftAt: 10,
+          at: 20,
+        },
+      );
+    const told = async () =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter((m) => m.path === "/deliver")
+        .map((m) => m.body)
+        .filter((b) => JSON.stringify(b).includes("is back online"));
+    // An organization's computer: its maker hears though they aren't asked as its owner.
+    expect((await back(ACCOUNTS.org)).status).toBe(204);
+    expect(await told()).toMatchObject([
+      {
+        event: "runner-back:r1:20",
+        settled: true,
+        reason: "account",
+        subject: {
+          type: "AccountNotice",
+          id: "runner-lost:r1:10",
+          title: "studio is back online",
+          url: expect.stringMatching(
+            /^\/orgs\/[^/]+\/settings\/runners\/r1$/,
+          ) as unknown,
+        },
+      },
+    ]);
+    // Their own computer: its page is theirs.
+    expect((await back(ACCOUNTS.person)).status).toBe(204);
+    expect((await told()).at(-1)).toMatchObject({
+      subject: { url: "/settings/runners/r1" },
+    });
+    // Another agent's word isn't this one's.
+    expect((await back(ACCOUNTS.person, ACCOUNTS.person)).status).toBe(422);
   });
 });
 
@@ -6622,6 +6674,100 @@ describe("the owner's list", () => {
     return (await runsTold()).at(-1);
   };
 
+  it("is told a running agent is between turns once that has lasted, and at once that it's in a turn again", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+    let n = 0;
+    const report = async (state: "working" | "idle"): Promise<void> => {
+      n += 1;
+      const answer = await call(
+        AGENT,
+        await seal("agent"),
+        "POST",
+        "/session/usage",
+        {
+          session: id,
+          turns: [{ turn: "t" + String(n), state, at: Date.now(), usage: [] }],
+        },
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    };
+    /** When the session's rest began, as the session keeps it. */
+    const restSince = async (): Promise<number> =>
+      (
+        await inAccount(AGENT, (c) =>
+          SessionSql.select(c.sql, { accountId: AGENT, id }),
+        )
+      )?.doing?.activitySince ?? 0;
+    /** When each rest check waiting falls due. */
+    const checks = (): Promise<number[]> =>
+      inAccount(AGENT, (c) =>
+        c.sql
+          .exec<{ scheduled: number }>(
+            "SELECT scheduled FROM actor_queue WHERE type = 'session/resting' ORDER BY scheduled",
+          )
+          .toArray()
+          .map((r) => r.scheduled),
+      );
+    /** The check, run as if at `at`. */
+    const check = (at: number): Promise<void> =>
+      inAccount(AGENT, (c) => {
+        SessionOps.tellResting(c, { session: id }, at);
+      });
+    const told = async (): Promise<number> => {
+      await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
+      return (await runsTold()).length;
+    };
+    const R = Session.RESTING_TOLD_MS;
+
+    // In a turn: nothing to check.
+    await report("working");
+    expect(await checks()).toEqual([]);
+    // Its turn ends: one check waits for most of a minute later, and nobody is told yet.
+    await report("idle");
+    const first = await restSince();
+    expect(await checks()).toEqual([first + R]);
+    const before = await told();
+    // Run early, it tells nothing and waits on for when the rest will have lasted.
+    await check(first + 1_000);
+    expect(await told()).toBe(before);
+    expect(await checks()).toEqual([first + R]);
+    // Still between turns when it falls due: its home is told, since the turn's end, once.
+    await check(first + R);
+    expect(await lastRun()).toMatchObject({
+      state: "running",
+      session: id,
+      resting: first,
+    });
+    await check(first + R);
+    expect(await told()).toBe(before + 1);
+    // The next turn starts: its home is told at once.
+    await report("working");
+    expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+    expect(await told()).toBe(before + 2);
+    // Short turns, one after another: still one check waiting, and run in a turn it tells nothing.
+    await report("idle");
+    await report("working");
+    await report("idle");
+    await report("working");
+    expect(await checks()).toHaveLength(1);
+    await check(Date.now() + R);
+    expect(await told()).toBe(before + 2);
+    // A turn's end told, then its session goes to sleep: the home hears asleep, and between turns no more.
+    await report("idle");
+    const third = await restSince();
+    await check(third + R);
+    expect(await lastRun()).toMatchObject({ resting: third });
+    await move(moveOf(id, 2, "asleep"));
+    expect(await lastRun()).toMatchObject({ state: "asleep", resting: null });
+    // Woken, its old turn's end isn't this session's rest.
+    await move(moveOf(id, 3, "running"));
+    await check(Date.now() + R);
+    expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+  });
+
   it("says what stopped the agent that nobody chose, and what would put it right, as that changes", async () => {
     await world();
     const id = await started();
@@ -7649,7 +7795,7 @@ describe("each route's calls, within its row", () => {
       expect(calls, key).toEqual(expected);
       // Not made here: the directory's (D1), an agent with no budget of its own asking its chain
       // again for the budget above (at most 7, counted in spend.test.ts), and an agent recasting
-      // reading its own grant (1, #236): a deputy agent's worst is its check (2), that, and the guide's.
+      // reading its own grant (1, #236): its check, that, and the guide's.
       // Nor one that runs on githost when its computer is off or full, asking that computer's queue and
       // its owner for the container (2, place.test.ts).
       const d1 =

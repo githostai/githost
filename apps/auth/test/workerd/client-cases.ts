@@ -629,6 +629,10 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
     f: AgentsF.adopt,
     call: (sent) => CALLS["PUT /creator"](AgentsF.adopt, sent),
   },
+  mayStartOff: {
+    f: AgentsF.mayStartOff,
+    call: (sent) => CALLS["PUT /may-start"](AgentsF.mayStartOff, sent),
+  },
   memberLeft: {
     f: AgentsF.memberLeft,
     call: (sent) => CALLS["POST /agents/member-left"](AgentsF.memberLeft, sent),
@@ -904,6 +908,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
   removed: {
     f: SessionF.removed,
     call: (sent) => CALLS["POST /session/removed"](SessionF.removed, sent),
+  },
+  back: {
+    f: SessionF.back,
+    call: (sent) => CALLS["POST /session/back"](SessionF.back, sent),
   },
   removeStranger: {
     f: SessionF.removeStranger,

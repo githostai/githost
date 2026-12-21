@@ -14,7 +14,8 @@
 // - An agent: made at its owner's Account (a person or an organization here, 422 otherwise) by POST
 //   /agents/restore with S(api, admin): `restore {creator, grant}` rebuilds it no wider than it was, its
 //   creator by login and its grant to come empty until PUT /api/admin/accounts/:name/grant sets it, and
-//   `restore.stopped`, a stop that stood on it, made with it as it was (#197). Its
+//   `restore.stopped`, a stop that stood on it, made with it as it was (#197), and `restore.may_start`,
+//   whether it may start agents (githost#530). Its
 //   first token is answered once, unless `token: false` or the caller is the instance's restore
 //   (instance-restore.ts), which never gets one.
 // - With `placeholder: true`, a retired agent of an organization that a backup's history names and its
@@ -89,7 +90,9 @@ async function readBody(
 }
 
 /**
- * A restore's `{creator, grant, stopped}` (main's restoreTree): only null or absent grant says none.
+ * A restore's `{creator, grant, stopped, may_start}` (main's restoreTree): only null or absent grant says none.
+ * `may_start` is whether it may start agents (githost#530), true or false as the backup kept it: 400
+ * otherwise, so a damaged line never restores it wider. With no restore at all, on.
  * `stopped` is the stop that stood on it, as GET /api/admin/accounts/:name exports it (its time an
  * ISO string); auth checks the rest of its shape (422).
  */
@@ -97,6 +100,7 @@ function rebuildOf(v: unknown): {
   readonly creator: string | null;
   readonly grant: "pending" | "empty" | null;
   readonly stopped: Agents.RestoredStop | null;
+  readonly mayStart: boolean;
 } {
   const r = isRecord(v) ? v : {};
   const creator = r["creator"];
@@ -110,7 +114,16 @@ function rebuildOf(v: unknown): {
           ? null
           : "pending",
     stopped: stoppedOf(r["stopped"]),
+    // No restore at all is an administrator making an agent, not a backup's line: on, as its owner's.
+    mayStart: isRecord(v) ? mayStartOf(r["may_start"]) : true,
   };
+}
+
+/** A restore's `may_start` (githost#530): true or false, 400 otherwise. */
+function mayStartOf(v: unknown): boolean {
+  return typeof v === "boolean"
+    ? v
+    : fail(400, "restore.may_start must be true or false");
 }
 
 /** An exported stop: {by, at: ISO, rank, why}, or none. 400 when it isn't one. */
@@ -260,6 +273,7 @@ async function restoreAccount(
     token: v["token"] !== false && !isRestoreCaller(caller),
     // Made stopped, in the transaction that makes it, so it's never here unstopped (#197).
     stopped: rebuild.stopped,
+    mayStart: rebuild.mayStart,
     createdAt: createdAt ?? null,
     formerIds,
   };

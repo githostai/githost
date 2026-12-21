@@ -173,24 +173,21 @@ if (Astro.request.method === "POST") {
     const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#tr-h`, 303);
     if (machine === "" || (choice !== "follow" && choice !== "githost" && choice !== "machine")) return backTo({ failed: "Choose where its transcripts go." });
     const short = name.slice(name.indexOf("/") + 1);
-    const m = await chooseForAgent(s, name, machine, choice === "follow" ? null : choice);
+    const earlier = choice === "githost" && field("earlier") === "1";
+    const m = await chooseForAgent(s, name, machine, choice === "follow" ? null : choice, earlier);
     if (m === null) return backTo({ failed: `Only the person whose computer it is chooses where ${short}'s transcripts from it go.` });
-    return backTo({ done: choice === "follow" ? `${short}'s transcripts from ${m.name}, now follow what you choose for that computer.` : choice === "githost" ? `${short}'s transcripts from ${m.name}, now go to githost, whatever you choose for that computer.` : `${short}'s transcripts from ${m.name}, now stay on that computer, whatever you choose for it. What was sent already stays on githost until it's deleted.` });
+    return backTo({ done: choice === "follow" ? `${short}'s transcripts from ${m.name}, now follow what you choose for that computer.` : choice === "githost" ? `What ${short} says on ${m.name} from now on goes to githost${earlier ? ", with its earlier conversations still there" : ""}, whatever you choose for that computer.` : `${short}'s transcripts from ${m.name}, now stay on that computer, whatever you choose for it. What was sent already stays on githost until it's deleted.` });
   }
-  // Whether it makes and starts agents (components/agents/MayDo.astro), on the version its reader saw.
+  // Whether it makes and starts agents (components/agents/MayDo.astro): its own switch (githost#530).
   if (action === "starts") {
-    // Paused only means something to an agent that's running: the form says whether it was when the page was drawn.
-    const running = field("running") === "1";
     const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#may-h`, 303);
     const choice = field("starts");
-    const version = Number(field("version"));
-    if ((choice !== "yes" && choice !== "no") || !Number.isSafeInteger(version)) return backTo({ starts: "1", failed: "Choose whether it starts agents." });
-    const saidStarts = choice === "yes" ? "It can make agents now, and start and steer them." : "It can't make or start agents now.";
+    if (choice !== "yes" && choice !== "no") return backTo({ starts: "1", failed: "Choose whether it starts agents." });
+    const saidStarts = choice === "yes" ? "It can make agents now, and start and steer them." : "It can't make or start agents now. The agents it already started keep what they have.";
     try {
-      if (!(await setStartsAgents(s, name, choice === "yes", version))) return backTo({ failed: "What it may do changed since you opened this, so nothing was saved. It says what it is now." });
+      await setStartsAgents(s, name, choice === "yes");
       return backTo({ done: saidStarts });
     } catch (e) {
-      if (e instanceof HttpError && e.type === "grant-undelivered") return backTo({ done: !running ? saidStarts : `${saidStarts} ${name.slice(name.indexOf("/") + 1)} is paused for a moment while githost passes the change on to where it runs. It goes on by itself once that's done: there's nothing for you to do.` });
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ failed: `That didn't work: ${e.message}.` });
     }

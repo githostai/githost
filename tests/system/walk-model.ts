@@ -292,7 +292,7 @@ try {
       await must("POST", "/api/v3/user/agents", token, {
         name: "lead",
         display_name: "Lead",
-        grant: grant({ agents: "write" }),
+        grant: grant(),
       }),
       "login",
     ),
@@ -468,7 +468,7 @@ try {
     field(
       await must("POST", "/api/v3/user/agents", token, {
         name: "capped",
-        grant: { ...grant({ agents: "write" }), ...caps },
+        grant: { ...grant(), ...caps },
       }),
       "login",
     ),
@@ -477,7 +477,7 @@ try {
     "its grant, read back",
     field(await must("GET", `/api/v3/agents/${capped}/grant`, token), "grant"),
     {
-      ...grant({ agents: "write" }),
+      ...grant(),
       refs: null,
       paths: null,
       expires_at: null,

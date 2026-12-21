@@ -125,16 +125,6 @@ void describe("what a grant allows beyond another", () => {
   });
 });
 
-void describe("what a person's token may give", () => {
-  const leads = { ...held, scopes: { agents: "write" } } as const;
-  void it("includes agents: write only when it manages an organization's agents", () => {
-    assert.deepEqual(excessOfToken({ ...held, agentsOrg: null }, leads), [
-      "agents: write (yours: none)",
-    ]);
-    assert.deepEqual(excessOfToken({ ...held, agentsOrg: 5 }, leads), []);
-  });
-});
-
 void describe("the models and effort a grant lets its holder start agents on", () => {
   const limited: Limits = {
     ...held,

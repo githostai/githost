@@ -86,6 +86,13 @@ The same page has GitHub's other workflows, each off until an admin turns it on.
 to the status you choose. **Auto-add sub-issues to project** adds an issue's new sub-issues to the Project, as
 the person who turned it on. Sub-issues it had before then aren't added.
 
+A workflow that sets a status can be narrowed with **For items matching**, a view's filter such as `is:pr`;
+it then moves only the cards that match. **Duplicate**, beside a workflow's switch, makes another of the same kind, listed under it and off
+to start, with its own name, filter and status: an **Item closed** for `is:pr` that sets Shipped, beside the plain one
+that sets Done. When several of a kind are on, each that matches runs, the ones with no filter first, so the
+narrower one's status is the one that stays. A duplicate can be renamed or deleted. GitHub's own can only be
+turned off. A Project has at most 50 workflows.
+
 To have new work arrive by itself, open **Workflows** and, under **Auto-add to project**, choose **Add
 from a repository**. Pick the repository, write a filter such as `is:issue label:bug`, and turn it on.
 Its issues and pull requests that match are added as they open or change. Ones already there are added
@@ -122,6 +129,10 @@ every item that has it, whatever else it has.
 To change one later, open **Settings** in the Project's **⋯** menu and choose **Edit** beside the field. There you
 rename it, add, color, order and delete its options, set its iterations and the breaks between them, or delete it.
 Before deleting, it says how many items would lose a value.
+
+In a table grouped by an iteration, **Move items to…** on a group's heading moves its items to another
+iteration in one go, such as what's left of a sprint to the next one. **Undo** in the message after puts
+them back. It moves up to 50 at a time, and offers the rest again.
 
 You can add them with [`gh`](../api/gh.md) too:
 
@@ -168,7 +179,7 @@ has the rest:
 | **Group by**         | Split the items into a section for each value, such as one for each person                         |
 | **Sort by**          | Order them by a field, instead of by hand, and **Then by** a second field for those that are equal |
 | **Slice by**         | List a field's values beside the view, and click one to see only its items                         |
-| **Field sum**        | Total a number field for each column or group                                                      |
+| **Field sum**        | Total a number field for each column or group, and show or hide each one's count (**Count**)       |
 | **Export view data** | Download the view as a CSV file, with its filter, sort and columns as they are                     |
 
 The arrow on a group's heading, in a table or on a board's lane, folds it to the heading, which keeps its
@@ -212,8 +223,11 @@ busy Project's chart may start later than you asked; it says so, and whether it 
 For a chart of your own, choose what goes along the bottom. With a field, such as Status or a person, it
 shows the items as they are now: choose how they're grouped, and a column, bar or line chart. With **Time**,
 it shows them day by day as **Burn up** does, over the range you choose. Either counts items or adds up a
-number field, such as an estimate, and takes a filter like a view's. Over time, each item counts for the
-number it has now, on every day. **Save changes** keeps the chart under its name for everyone, with its range
+number field, such as an estimate, and takes a filter like a view's. With a field along the bottom,
+**Measure** can also take the number field's average, minimum or maximum instead of its sum; an item
+without a number is left out of those, and where none has one, the chart draws nothing rather than a 0.
+Past eight groups, the rest are drawn together as Other, measured over their items. Over time, each item counts for the number it has now, on every
+day. **Save changes** keeps the chart under its name for everyone, with its range
 and filter, **Save to new chart** keeps it beside the one you started from, and **New chart** adds another. **Show the data as a table** gives the numbers behind it. Anyone can read a public Project's
 Insights, without signing in.
 
