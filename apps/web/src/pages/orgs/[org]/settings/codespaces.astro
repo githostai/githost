@@ -99,7 +99,7 @@ function unpushed({ git }: OrgCodespace): string | null {
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="Codespaces" current="codespaces">
   <PageHeader title="Codespaces">
-    <Fragment slot="description">A codespace is a computer of a person's own on githost, for them and their agents. You decide who may open {o.login}'s private code in one.</Fragment>
+    <Fragment slot="description">A codespace is a cloud machine of a person's own, running Claude Code signed in as them, where their agents work. You decide who may open {o.login}'s private code in one.</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}

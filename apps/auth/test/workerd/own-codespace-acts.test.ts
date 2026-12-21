@@ -1124,7 +1124,7 @@ describe("deleting one", () => {
     expect(await notices()).toEqual([
       {
         title:
-          "Your codespace harbor will be deleted in about 2 days, with everything on its disk. It may have work that was never pushed. Open it to keep it, if your account has cloud machine time left this month.",
+          "Your codespace harbor-1 will be deleted in about 2 days, with everything on its disk. It may have work that was never pushed. Open it to keep it, if your account has cloud machine time left this month.",
         url: "/codespaces/" + long.name,
       },
     ]);
@@ -1202,7 +1202,7 @@ describe("why an agent's start waits in it", () => {
       status: 200,
       body: {
         name: c.name,
-        displayName: "harbor",
+        displayName: "harbor-1",
         held: "not-standing-by",
       },
     });
@@ -1255,7 +1255,7 @@ describe("what a codespace's machine makes ready", () => {
     const on = { repoId: REPO, ref: "main" };
     expect(await asked(c.id, "person")).toEqual({
       status: 200,
-      body: { name: "harbor", git, on, refused: null, ...setup },
+      body: { name: "harbor-1", git, on, refused: null, ...setup },
     });
     expect(
       await runInDurableObject(repo(), (_i, state) =>
@@ -1269,7 +1269,7 @@ describe("what a codespace's machine makes ready", () => {
       devcontainer: null,
     });
     expect((await asked((await makeOne()).id, "person")).body).toEqual({
-      name: "harbor",
+      name: "harbor-3",
       git,
       on: null,
       refused: null,
