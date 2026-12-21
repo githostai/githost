@@ -171,6 +171,7 @@ describe("agents", () => {
           expiresAt: Date.parse("2030-01-01T00:00:00Z"),
           makesRepos: false,
         },
+        mayStart: true,
       });
     }
   });
@@ -275,6 +276,7 @@ describe("managing an organization's agents", () => {
         expiresAt: null,
         makesRepos: false,
       },
+      mayStart: true,
     });
     // What it may start agents on goes as given, for auth to check the names.
     expect(
