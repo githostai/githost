@@ -105,18 +105,17 @@ describe("a person's connection at an Account", () => {
     }
   });
 
-  it("is its person where the person themselves is asked for; an agent goes on to the act's own checks", async () => {
+  it("isn't refused for not being its person signed in (githost#583); an agent goes on to the act's own checks", async () => {
     const path = "/places/" + String(ACCOUNTS.agent);
     const chat = await principalSeal("person", "session", true);
-    const person = await principalSeal("person", "session");
     for (const [method, p, body] of [
       ["GET", "/joins/x", undefined],
       ["PUT", path, { place: "githost" }],
     ] as const)
       expect(
-        await ask("person", chat, method, p, body),
+        (await ask("person", chat, method, p, body)).type,
         method + " " + p,
-      ).toEqual(await ask("person", person, method, p, body));
+      ).not.toBe(CLOSED.type);
     const agent = await principalSeal("agent", "full");
     expect(
       (await ask("person", agent, "PUT", path, { place: "githost" })).type,

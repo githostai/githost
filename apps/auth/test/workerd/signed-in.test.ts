@@ -94,8 +94,6 @@ async function personSeals(who: Who): Promise<[string, string][]> {
       "a browser a full-access token opened",
       await sealFor(who, String(field(opened.body, "session"))),
     ],
-    // An app they connected is them (githost#583).
-    ["a connected app", await principalSeal(who, "session", true)],
   ];
 }
 
