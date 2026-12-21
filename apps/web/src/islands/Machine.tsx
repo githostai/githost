@@ -1326,7 +1326,9 @@ function Ports({
               <li key={x.port}>
                 <Ico name="globe" />
                 <span className="mc-port mono">{x.port}</span>
-                <span className="mc-prog">{x.program ?? "a program"}</span>
+                <span className="mc-prog">
+                  {x.program ?? "another user's program"}
+                </span>
                 <span className="mc-when">
                   {x.since === null ? "" : `started ${relative(x.since, at)}`}
                 </span>

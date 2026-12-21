@@ -103,7 +103,8 @@ APP`,
     try {
       const page = await signedIn(browser);
 
-      // The machine's page lists what listens there, and opens it.
+      // The machine's page lists what listens there, and opens it. On Linux the walk's machine shares the runner's
+      // network (scripts/agent-container-host.ts), so the runner's own listeners are listed too, as another user's.
       await page.goto(`${base}/agents/${w.agent}/codespace`);
       const row = page.locator(".mc-ports li", { hasText: "5173" });
       const listed = await row.waitFor({ timeout: 60_000 }).then(

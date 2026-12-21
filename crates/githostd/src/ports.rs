@@ -23,7 +23,7 @@ use std::sync::Mutex;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Listening {
     pub port: u16,
-    /// The program's name, as `ps` says it; None for another user's.
+    /// The program, as a person would name it (`name_of`); None for another user's.
     pub program: Option<String>,
     /// When the program started, in milliseconds since the epoch; None for another user's.
     pub since: Option<u64>,
@@ -126,6 +126,55 @@ fn stat(pid: u32) -> Option<Stat> {
     stat_of(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
+/// Runtimes that run a script, which is what a person knows the program by.
+const RUNTIMES: &[&str] = &[
+    "node", "nodejs", "bun", "deno", "python", "python3", "ruby", "php", "perl",
+];
+
+/// A process's name as a person would say it, from its command line: the program it ran, and for a runtime
+/// the script it runs (`node vite`, `python3 http.server`). The kernel's own name (`comm`) is the fallback:
+/// Node renames its main thread `MainThread`, which names nothing anyone started. Code given inline (`-c`,
+/// `-e`) isn't a name, so it's the runtime alone.
+fn name_of(args: &[&[u8]], comm: &str) -> String {
+    let base = |a: &[u8]| -> String {
+        let a = String::from_utf8_lossy(a);
+        a.rsplit('/').next().unwrap_or_default().to_string()
+    };
+    let Some(first) = args.first().filter(|a| !a.is_empty()) else {
+        return comm.to_string();
+    };
+    let program = base(first);
+    let runtime = RUNTIMES.contains(&program.as_str())
+        || program
+            .strip_prefix("python3.")
+            .is_some_and(|v| v.bytes().all(|b| b.is_ascii_digit()));
+    if !runtime {
+        return program;
+    }
+    let mut rest = args.iter().skip(1);
+    while let Some(arg) = rest.next() {
+        let script = match *arg {
+            b"-c" | b"-e" | b"--eval" | b"-p" | b"--print" => return program,
+            b"-m" => rest.next().map(|m| String::from_utf8_lossy(m).into_owned()),
+            b"run" | b"x" | b"exec" => continue,
+            a if a.starts_with(b"-") => continue,
+            a => Some(base(a)),
+        };
+        return match script {
+            Some(s) if !s.is_empty() && s.len() <= 64 && !s.contains(char::is_whitespace) => {
+                format!("{program} {s}")
+            }
+            _ => program,
+        };
+    }
+    program
+}
+
+/// What a process ran, its arguments split, or nothing for a process that's gone or isn't ours.
+fn command_line(pid: u32) -> Vec<u8> {
+    std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default()
+}
+
 /// Whether `pid` runs `script`, or something that does started it.
 fn under(pid: u32, script: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
@@ -135,7 +184,7 @@ fn under(pid: u32, script: &Path) -> bool {
         if at <= 1 {
             return false;
         }
-        let line = std::fs::read(format!("/proc/{at}/cmdline")).unwrap_or_default();
+        let line = command_line(at);
         if line
             .split(|b| *b == 0)
             .any(|arg| arg == script.as_os_str().as_bytes())
@@ -204,13 +253,15 @@ fn holders(sockets: &BTreeMap<u16, Vec<u64>>) -> BTreeMap<u16, Holder> {
                 Holder::Githost
             } else {
                 let s = pids.first().and_then(|p| stat(*p));
+                let line = pids.first().map(|p| command_line(*p)).unwrap_or_default();
+                let args: Vec<&[u8]> = line.split(|b| *b == 0).filter(|a| !a.is_empty()).collect();
                 Holder::Someone(Listening {
                     port: *port,
                     since: s
                         .as_ref()
                         .zip(clock)
                         .map(|(s, (ticks, booted))| booted * 1000 + s.started * 1000 / ticks),
-                    program: s.map(|s| s.name),
+                    program: s.map(|s| name_of(&args, &s.name)),
                 })
             };
             (*port, holder)
@@ -280,6 +331,52 @@ mod tests {
             ("a) b (c", 12, 9876)
         );
         assert!(stat_of("77").is_none());
+    }
+
+    #[test]
+    fn a_program_is_named_as_a_person_started_it() {
+        let named = |line: &[&str], comm: &str| {
+            let args: Vec<&[u8]> = line.iter().map(|a| a.as_bytes()).collect();
+            name_of(&args, comm)
+        };
+        assert_eq!(
+            named(
+                &[
+                    "/usr/bin/node",
+                    "/home/agent/app/node_modules/.bin/vite",
+                    "--port",
+                    "5173"
+                ],
+                "MainThread"
+            ),
+            "node vite"
+        );
+        assert_eq!(
+            named(&["python3", "-m", "http.server", "8000"], "python3"),
+            "python3 http.server"
+        );
+        assert_eq!(
+            named(&["/usr/bin/python3.12", "-u", "app.py"], "python3.12"),
+            "python3.12 app.py"
+        );
+        assert_eq!(
+            named(&["python3", "-u", "-c", "import socket\ns=1"], "python3"),
+            "python3"
+        );
+        assert_eq!(
+            named(&["node", "-e", "require('http')"], "MainThread"),
+            "node"
+        );
+        assert_eq!(
+            named(&["deno", "run", "-A", "main.ts"], "deno"),
+            "deno main.ts"
+        );
+        assert_eq!(
+            named(&["/usr/sbin/nginx", "-g", "daemon off;"], "nginx"),
+            "nginx"
+        );
+        assert_eq!(named(&[], "postgres"), "postgres");
+        assert_eq!(named(&["node", "a b.js"], "node"), "node");
     }
 
     #[cfg(target_os = "linux")]
