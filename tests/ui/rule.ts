@@ -401,7 +401,18 @@ export function baselineRule({
       if (own.length === 0) continue;
       const fs = own.flatMap(fragments);
       const first = fs[0];
-      const box = n.getBoundingClientRect();
+      // The box its words sit in: a link's 24px target (components/target.css) pads it into the
+      // lines around it, which would put a wrapped line's items into this one's row.
+      const whole = n.getBoundingClientRect();
+      const cs = getComputedStyle(n);
+      const padTop = parseFloat(cs.paddingTop);
+      const padBottom = parseFloat(cs.paddingBottom);
+      const box = new DOMRect(
+        whole.x,
+        whole.y + padTop,
+        whole.width,
+        Math.max(0, whole.height - padTop - padBottom),
+      );
       const lh = lineHeight(n);
       if (
         first === undefined ||
@@ -1524,7 +1535,24 @@ export function trailRule({ tolerance = 1.5 } = {}): Inset[] {
     }
     for (const b of h.querySelectorAll(LEADS)) {
       if (!shows(b)) continue;
-      const q = b.getBoundingClientRect();
+      // A glyph in a box of its own drawing (a tinted tile, a ringed badge) leads from the box,
+      // which is what a reader sees, not from the glyph centered inside it.
+      let drawn: Element = b;
+      for (
+        let a = b.parentElement;
+        a !== null && a !== h;
+        a = a.parentElement
+      ) {
+        const s = getComputedStyle(a);
+        if (
+          s.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+          parseFloat(s.borderLeftWidth) > 0
+        ) {
+          drawn = a;
+          break;
+        }
+      }
+      const q = drawn.getBoundingClientRect();
       if (left === undefined || q.left < left) left = q.left;
     }
     return left;
