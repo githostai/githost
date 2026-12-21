@@ -498,8 +498,8 @@ interface ReviewPeopleEvent extends StreamEventBase {
 const MAX_PEOPLE = 50;
 
 /**
- * How a repository's issues stand among their dependencies, where another issue's change moved them:
- * those a closed or reopened issue blocks or is blocked by. At most Reviews.MAX_BLOCKS an event.
+ * What happened, by GitHub's names, for the organization's webhooks (org-hooks): never the content, which the
+ * repository gives when a delivery is built. A person's Tenant drops it.
  */
 interface RepoHooksEvent extends StreamEventBase {
   readonly type: "repo/hooks";
@@ -513,6 +513,10 @@ interface RepoHooksEvent extends StreamEventBase {
   }[];
 }
 
+/**
+ * How a repository's issues stand among their dependencies, where another issue's change moved them:
+ * those a closed or reopened issue blocks or is blocked by. At most Reviews.MAX_BLOCKS an event.
+ */
 interface ReviewBlocksEvent extends StreamEventBase {
   readonly type: "review/blocks";
   readonly repoId: number;
