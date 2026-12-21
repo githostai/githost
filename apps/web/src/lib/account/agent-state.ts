@@ -3,6 +3,7 @@
 // header says it in a line; the "On" card says why it isn't working and offers the one next act.
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
+import type * as Started from "@githost/auth/started";
 import type { AgentSession, AsleepWhy, Budget, Compact } from "../sessions";
 
 /** Its state as a StateLabel's state and word, since when, and why it isn't working. */
@@ -21,6 +22,8 @@ export interface AgentState {
   readonly by: string | null;
   /** Why it isn't working, in a person's words (a sentence); null when it's working or was stopped. */
   readonly why: string | null;
+  /** When the one thing it waits for began, said right after `why`; absent where nobody saw it begin. */
+  readonly began?: number | undefined;
   /** When githost starts it again by itself (its Claude usage is back); absent when it won't. */
   readonly until?: number | null;
   /** The session it's about, for a link; null for none. */
@@ -42,6 +45,30 @@ const KEPT_FAILING: ReadonlySet<string> = new Set([
   "harness-failed",
   "machine-stopped",
 ]);
+
+const STARTED_WORDS: Readonly<
+  Record<Started.Kind, { readonly one: string; readonly many: string }>
+> = {
+  command: { one: "a command it started", many: "commands it started" },
+  helper: { one: "a helper it started", many: "helpers it started" },
+  watch: { one: "something it's watching", many: "things it's watching" },
+};
+
+/** What it waits for between turns: how many and of which kind where its plugin said, never a task's words. */
+function waitsWords(
+  started: Started.Started | null,
+  wakeAt: number | null,
+): string {
+  if (started === null)
+    return wakeAt === null
+      ? "It's waiting for something it started"
+      : "It set a time to look again";
+  const words =
+    started.kind === undefined
+      ? { one: "something it started", many: "things it started" }
+      : STARTED_WORDS[started.kind];
+  return `It's waiting for ${started.count === 1 ? words.one : `${String(started.count)} ${words.many}`}`;
+}
 
 export interface AgentStateFacts {
   readonly compact: Compact;
@@ -264,7 +291,11 @@ export function agentState(f: AgentStateFacts): AgentState {
         at: restingAt,
         live: true,
         by: null,
-        why: "It's waiting for something it started",
+        why: waitsWords(started.started, started.wakeAt),
+        ...(started.started?.since === undefined ||
+        started.started.kind === "watch"
+          ? {}
+          : { began: started.started.since }),
         until: started.wakeAt,
         session: compact.session,
         next: "none",

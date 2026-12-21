@@ -32,7 +32,9 @@ import machineAsk0001 from "../../migrations/session-machine-ask/0001-ask.sql";
 import stopCause0001 from "../../migrations/session-stop-cause/0001-stop-cause.sql";
 import told0001 from "../../migrations/session-told/0001-told.sql";
 import waits0001 from "../../migrations/session-waits/0001-waits.sql";
+import type * as Started from "./started.ts";
 import activityWaits0001 from "../../migrations/session-activity-waits/0001-waits.sql";
+import activityStarted0002 from "../../migrations/session-activity-waits/0002-started.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import * as Session from "./session.ts";
@@ -77,6 +79,12 @@ const sessionMigrations: readonly Migration[] = [
     name: "waits",
     sql: activityWaits0001,
   },
+  {
+    aspect: "session-activity-waits",
+    version: 2,
+    name: "started",
+    sql: activityStarted0002,
+  },
 ];
 
 /**
@@ -114,7 +122,7 @@ const COLUMNS =
   "accountId, id, runner, runnerOwnerId, harness, state, since, startedAt, startedBy, goal, " +
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
-  "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, metered, " +
+  "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
   "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
@@ -295,6 +303,7 @@ function setActivity(
     readonly call: boolean;
     /** At an idle turn's end, what it still has going of its own; a working one has none. */
     readonly waits?: Session.Waits | undefined;
+    readonly started?: Started.Started | undefined;
     readonly wakeAt?: number | undefined;
   },
   now: number,
@@ -303,10 +312,10 @@ function setActivity(
   const written = sql
     .exec<{ moved: number }>(
       "UPDATE Session SET activitySince = CASE WHEN activity IS ?1 THEN activitySince ELSE ?2 END, " +
-        "activity = ?1, activityAt = ?3, activityWaits = ?9, activityWakeAt = ?10 " +
+        "activity = ?1, activityAt = ?3, activityWaits = ?9, activityWakeAt = ?10, activityStarted = ?11 " +
         "WHERE accountId = ?4 AND id = ?5 AND (activityAt IS NULL OR activityAt <= ?3) " +
         "AND NOT coalesce(?7 > ?3 AND ?7 >= activityAt AND ?7 < activityAt + ?6, 0) " +
-        "AND (activity IS NOT ?1 OR activityWaits IS NOT ?9 OR activityWakeAt IS NOT ?10 OR activityAt <= ?3 - ?6) " +
+        "AND (activity IS NOT ?1 OR activityWaits IS NOT ?9 OR activityWakeAt IS NOT ?10 OR activityStarted IS NOT ?11 OR activityAt <= ?3 - ?6) " +
         "AND NOT (?8 AND activity IS NOT NULL AND activitySince >= since) " +
         "RETURNING activitySince = ?2 AS moved",
       said.state,
@@ -319,6 +328,9 @@ function setActivity(
       said.call ? 1 : 0,
       said.state === "idle" ? (said.waits ?? null) : null,
       said.state === "idle" ? (said.wakeAt ?? null) : null,
+      said.state === "idle" && said.started !== undefined
+        ? JSON.stringify(said.started)
+        : null,
     )
     .toArray();
   const row = written[0];
@@ -465,7 +477,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,

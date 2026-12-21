@@ -1164,7 +1164,7 @@ function queueListed(context: Account.Context): void {
 function activityOf(doing: Session.Doing, session: Session.Val): Session.Doing {
   if (session.state === "running" || session.state === "starting") return doing;
   // What it started goes with it once it isn't up: it isn't waiting on anything of its own.
-  const ended = { ...doing, waits: null, wakeAt: null };
+  const ended = { ...doing, waits: null, started: null, wakeAt: null };
   if (doing.activity !== "working") return ended;
   return {
     ...ended,

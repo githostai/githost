@@ -163,6 +163,7 @@ function usageOf(u: Session.Detail["usage"]): Usage | null {
     activitySince: u.activitySince,
     reportedAt: u.activityAt,
     waits: u.waits,
+    started: u.started,
     wakeAt: u.wakeAt,
     models: u.models.map((m) => ({
       model: m.model,

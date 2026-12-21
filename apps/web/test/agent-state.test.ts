@@ -13,7 +13,7 @@ import {
   UNHEARD,
   notHeard,
 } from "../src/lib/account/agent-state.ts";
-import type { AgentSession, AsleepWhy } from "../src/lib/sessions.ts";
+import type { AgentSession, AsleepWhy, Usage } from "../src/lib/sessions.ts";
 
 const RESET = Date.UTC(2026, 11, 18, 12);
 
@@ -270,10 +270,7 @@ const up = (
   activity: "working" | "idle" | null,
   activitySince: number,
   state: AgentSession["state"] = "running",
-  waits: { waits: "started" | null; wakeAt: number | null } = {
-    waits: null,
-    wakeAt: null,
-  },
+  waits: Partial<Pick<Usage, "waits" | "started" | "wakeAt">> = {},
 ): AgentSession =>
   Object.assign(session(null), {
     state,
@@ -282,6 +279,9 @@ const up = (
       activity,
       activitySince,
       reportedAt: activitySince,
+      waits: null,
+      started: null,
+      wakeAt: null,
       ...waits,
       models: [],
     },
@@ -326,6 +326,38 @@ void test("its turn over with something it started still going, it's waiting, no
     ).label,
     "Working",
   );
+});
+
+void test("what it waits for is said by kind and count, and since when for one (githost#470)", () => {
+  const said = (started: Usage["started"], wakeAt: number | null = null) => {
+    const s = stateOf(
+      up("idle", 160, "running", { waits: "started", started, wakeAt }),
+      "running",
+    );
+    return [s.why, s.began];
+  };
+  assert.deepEqual(said({ count: 1, kind: "command", since: 120 }), [
+    "It's waiting for a command it started",
+    120,
+  ]);
+  assert.deepEqual(said({ count: 1, kind: "helper" }), [
+    "It's waiting for a helper it started",
+    undefined,
+  ]);
+  assert.deepEqual(said({ count: 1, kind: "watch" }), [
+    "It's waiting for something it's watching",
+    undefined,
+  ]);
+  assert.deepEqual(said({ count: 2, kind: "command" }), [
+    "It's waiting for 2 commands it started",
+    undefined,
+  ]);
+  assert.deepEqual(said({ count: 3 }), [
+    "It's waiting for 3 things it started",
+    undefined,
+  ]);
+  // Nothing running, only a time it set.
+  assert.deepEqual(said(null, 900), ["It set a time to look again", undefined]);
 });
 
 void test("in a turn, or with nothing said of one, it's working", () => {
