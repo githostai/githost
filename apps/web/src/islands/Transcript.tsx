@@ -253,7 +253,7 @@ function Message({
   r,
   agent,
 }: {
-  r: Extract<Row, { kind: "brief" | "told" | "goal" | "said" }>;
+  r: Extract<Row, { kind: "brief" | "told" | "goal" | "githost" | "said" }>;
   agent: string;
 }) {
   if (r.kind === "said")
@@ -311,6 +311,19 @@ function Message({
             <Svg name="milestone" size={14} />
           </span>
           <span className="tx-by">Its goal changed</span>
+          <When at={r.at} />
+        </div>
+        <Words text={r.text} html={r.html} fold />
+      </li>
+    );
+  if (r.kind === "githost")
+    return (
+      <li id={`L${r.n}`} className="tx-entry tx-from tx-githost">
+        <div className="tx-head">
+          <span className="tx-disc">
+            <Svg name="info" size={14} />
+          </span>
+          <span className="tx-by">githost said</span>
           <When at={r.at} />
         </div>
         <Words text={r.text} html={r.html} fold />
