@@ -33,7 +33,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
-import { rowsOf } from "./rows-of.ts";
+import { declared, ownRowsOf, rowsOf } from "./rows-of.ts";
 import { INBOX_ROUTES } from "../src/inbox/inbox-routes.ts";
 import { isObject } from "../src/tenant/tenant-parse.ts";
 import { deliveryOf } from "../src/inbox/inbox-json.ts";
@@ -267,6 +267,16 @@ const ports: Ctx.Ports = {
       return InboxClient.forwardMessage(
         await forwardAccess("i" + String(accountId)),
         { accountId },
+        body,
+      );
+    },
+  },
+  asker: {
+    async answered(personId, body) {
+      fake.calls.push("answered");
+      await InboxClient.answered(
+        await forwardAccess("i" + String(personId)),
+        { accountId: personId },
         body,
       );
     },
@@ -1468,6 +1478,75 @@ describe("the Inbox's edge", () => {
       as("person"),
     );
     expect((await unread())?.unread).toBe(false);
+  });
+
+  it("reads what an agent asked once its person writes to it, and leaves what they weren't shown (githost#632)", async () => {
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'bot', 'bot')",
+      )
+      .bind(A.agent, A.person)
+      .run();
+    /** What's left unread, and each step's rows, with `shown` questions of the agent's and `other` lines shown. */
+    const answer = async (shown: number, other: number) => {
+      const inbox = await fresh("person");
+      const agent = await fresh("agent");
+      const say = (id: string, accountId: number) =>
+        deliver(
+          inbox,
+          delivery(0, {
+            event: "message:" + id,
+            repo: null,
+            subject: { type: "Message", id, title: id, url: "/x" },
+            reason: "message",
+            actor: { accountId, kind: "Bot", ownerId: A.person },
+            state: { v: 1, now: { message: id }, was: { message: "" } },
+            at: now(),
+          }),
+        );
+      for (let i = 0; i < other; i++) await say("other" + String(i), 987_654);
+      for (let i = 0; i < shown; i++) await say("shown" + String(i), A.agent);
+      await settle(inbox);
+      for (;;) {
+        const taken = (await ok(
+          inbox,
+          "POST",
+          "/deliveries/take",
+          as("person"),
+        )) as Inbox.TakeAnswer;
+        if (taken.delivery === null) break;
+        await ok(
+          inbox,
+          "POST",
+          "/deliveries/" + taken.delivery.deliveryId + "/ack",
+          as("person"),
+        );
+      }
+      await say("unseen", A.agent);
+      await settle(inbox);
+      // The agent's Inbox hears whom it answers to on its own call.
+      await ok(agent, "GET", "/threads", as("agent"));
+      const sent = await rowsOf(stubOf(agent), () =>
+        ok(agent, "POST", "/messages", as("person"), {
+          text: "The first one.",
+          repoId: null,
+        }),
+      );
+      const heard = await ownRowsOf(stubOf(inbox), () => settle(agent));
+      const left = (await threadsOf(inbox, "person", "?per_page=100")).threads;
+      return { left: left.map((l) => l.subject.title), sent, heard };
+    };
+    // Another agent's stays, and so does what this one said that no session was handed.
+    const few = await answer(2, 1);
+    expect(few.left.toSorted()).toEqual(["other0", "unseen"]);
+    // Past what one answer looks through, it costs the same however many are left unread.
+    const some = await answer(60, 0);
+    const many = await answer(60, 150);
+    expect(many.heard).toEqual(some.heard);
+    const most = declared(INBOX_ROUTES, "POST", "/answered");
+    expect(many.heard.read).toBeLessThanOrEqual(most.read);
+    expect(many.heard.written).toBeLessThanOrEqual(most.written);
   });
 
   it("keeps a message in the timeline of each agent at either end, at its home, once the home answers", async () => {
@@ -8620,6 +8699,14 @@ describe("what each of the Inbox's uses costs", () => {
     {
       key: "POST /held",
       run: (n) => ok(n, "POST", "/held", repoSvc("forward")),
+    },
+    {
+      key: "POST /answered",
+      run: (n) =>
+        ok(n, "POST", "/answered", repoSvc("forward"), {
+          from: A.stranger,
+          at: now(),
+        }),
     },
     {
       key: "GET /messages/:messageId",
