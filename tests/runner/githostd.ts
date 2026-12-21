@@ -741,6 +741,22 @@ async function main(): Promise<void> {
         stranger.status !== 200,
         "somebody signed out listed the computer's folder",
       );
+      // Signed in, an administrator even, but not the computer's person: turned away, by auth or by the queue.
+      const other = await fetch(
+        new URL(`/-/machine/ls?${query.toString()}`, BASE),
+        {
+          headers: { cookie: `githost_session=${adminSession}` },
+          redirect: "manual",
+        },
+      );
+      const otherSaid = await other.text();
+      must(
+        other.status === 403 || other.status === 404,
+        `another person signed in → ${other.status}: ${otherSaid.slice(0, 200)}`,
+      );
+      console.log(
+        `  another person signed in: ${other.status} ${otherSaid.slice(0, 120)}`,
+      );
       // A terminal: a live connection, piped through the dial-back.
       const url = `${BASE.replace("http", "ws")}/-/machine/shell?${new URLSearchParams({ agent: agent.login, cols: "80", rows: "24" }).toString()}`;
       const withHeaders: Record<string, unknown> = {

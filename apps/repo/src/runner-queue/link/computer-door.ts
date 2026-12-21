@@ -161,7 +161,14 @@ function answerOn(ws: WebSocket): Promise<Response> {
         return;
       }
       if (typeof data !== "string") return;
-      const said: unknown = JSON.parse(data);
+      let said: unknown;
+      try {
+        said = JSON.parse(data);
+      } catch {
+        fail("The computer's answer wasn't understood");
+        ws.close(1003, "not JSON");
+        return;
+      }
       if (writer !== undefined) {
         if (Reflect.get(Object(said), "end") === true) {
           still();

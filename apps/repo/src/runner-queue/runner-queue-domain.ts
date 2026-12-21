@@ -831,6 +831,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
     )
       return notFound();
     // A person's own computer: its machine door through its runner's own connection, for that person alone.
+    // auth's seal acts for the agent whose page asked, not the person: what holds here is the person, auth's
+    // `x-githost-by`, being the one the computer is theirs (ComputerDoor.open). The door reaches the computer
+    // as githost-runner's user, which is theirs whichever of their agents is opened, so the agent isn't
+    // checked against this computer's sessions.
     if (row.kind !== "container") {
       if (!MachineDoor.isMachineOp(op)) return notFound();
       return await ComputerDoor.open(
