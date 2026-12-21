@@ -186,12 +186,19 @@ void describe("the Dev Tunnels management API", () => {
       auth,
       undefined,
     );
-    assert.deepEqual(
-      Reflect.get(Object(ports.body), "value").map(
-        (p: { portNumber: number }) => p.portNumber,
-      ),
-      [8000],
-    );
+    assert.deepEqual(ports.body, {
+      value: [
+        {
+          tunnelId: OWN_CODESPACE,
+          clusterId: "githost",
+          portNumber: 8000,
+          protocol: "auto",
+          labels: ["UserForwardedPort"],
+          description: "python3",
+          accessControl: { entries: [] },
+        },
+      ],
+    });
     assert.equal(
       (
         await tunnelCall(
