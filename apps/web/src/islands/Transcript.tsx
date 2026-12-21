@@ -33,6 +33,7 @@ import {
   HOLD_BYTES,
   holds,
   placeActs,
+  sentOut,
   type Row,
 } from "../lib/transcript";
 import { folds, heardPieces, heardRuns, isLong, isPerson } from "../lib/heard";
@@ -709,8 +710,15 @@ export default function Transcript(p: Props) {
         stopAt(offset);
         return pg;
       }
-      if (pg.rows.length > 0 || pg.answers.length > 0)
-        setRows((prev) => [...answered(prev, pg.answers), ...pg.rows]);
+      if (
+        pg.rows.length > 0 ||
+        pg.answers.length > 0 ||
+        pg.sentLater.length > 0
+      )
+        setRows((prev) => [
+          ...sentOut(answered(prev, pg.answers), pg.sentLater),
+          ...pg.rows,
+        ]);
       line.current = pg.line;
       bytes.current = pg.end;
       next.current = pg.next;

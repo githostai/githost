@@ -30,11 +30,13 @@ interface Props {
 }
 const { r, here, confirm, viewer } = Astro.props;
 const on = r.online;
+/** What it is, in a person's words. */
+const KIND: Record<string, string> = { local: "Computer", container: "Machine on githost" };
 const JOB: Record<string, string> = { start: "Start", wake: "Wake", fresh: "Renew", stop: "Stop", retire: "Retire" };
 const JOB_STATE: Record<string, string> = { queued: "waiting", leased: "taken", done: "done", failed: "failed" };
 /** How many of its newest jobs the runner's queue answers: at that many, there may be older ones. */
 const JOBS_SHOWN = 20;
-const registrant = r.createdBy ?? "Whoever registered it";
+const registrant = r.createdBy ?? "Whoever added it";
 /** Newest first, as the jobs are. */
 const live = r.sessions.filter((s) => s.state !== "ended").toSorted((a, b) => (b.since ?? 0) - (a.since ?? 0));
 /** Biggest first: what to clear when the disk fills. */
@@ -55,14 +57,14 @@ const outdated = versionNotices(r);
     <div><dt>Status</dt><dd><StateLabel kind="runner" state={on ? "online" : "offline"} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
     {on && <div><dt>Running</dt><dd>{r.sessions.filter((s) => s.state === "running").length} of {r.capacity}</dd></div>}
     {r.diskFree !== null && <div><dt>Free disk</dt><dd>{bytesWords(r.diskFree)}</dd></div>}
-    <div><dt>Kind</dt><dd>{r.kind}</dd></div>
+    <div><dt>Kind</dt><dd>{KIND[r.kind] ?? r.kind}</dd></div>
     {versions.map((v) => <div><dt>{v.term}</dt><dd>{v.value}</dd></div>)}
-    {r.createdAt !== null && <div><dt>Registered</dt><dd><Time at={r.createdAt} />{r.createdBy !== null && r.createdBy !== "" && <> by {whoDid(r.createdBy, viewer)}</>}</dd></div>}
+    {r.createdAt !== null && <div><dt>Added</dt><dd><Time at={r.createdAt} />{r.createdBy !== null && r.createdBy !== "" && <> by {whoDid(r.createdBy, viewer)}</>}</dd></div>}
   </dl>
   {r.keyFound !== null && (
     <div class="flash flash-danger rv-key">
       <p><strong>The key for {r.name} was {r.keyFound.where}, and it still works.</strong> Whoever holds it can act as that computer.{r.keyFound.kept ? ' It may still be there for others to read.' : ' githost kept it out of there, but whoever put it in had it.'} <span class="rv-small">Found <Time at={r.keyFound.at} />.</span></p>
-      <p><strong>To end it,</strong> run <code>githost-runner leave</code> on that computer. It saves your agents' unpushed work first. If you can't get to the computer, <a href={`${here}?confirm=remove#danger`}>remove it here</a>: agents running there stop being reachable, and work they hadn't pushed stays on that computer. Then register it again if you still want it.</p>
+      <p><strong>To end it,</strong> run <code>githost-runner leave</code> on that computer. It saves your agents' unpushed work first. If you can't get to the computer, <a href={`${here}?confirm=remove#danger`}>remove it here</a>: agents running there stop being reachable, and work they hadn't pushed stays on that computer. Then add it again if you still want it.</p>
       <p><strong>Afterward, look through your agents,</strong> and at what they've done since this computer was added. A session started with the key can go on for up to an hour, and an agent made with it stays until you remove it.</p>
     </div>
   )}
@@ -95,7 +97,7 @@ const outdated = versionNotices(r);
 
   <section id="allowed" class="set-sec" aria-labelledby="rv-allow-h">
     <h2 id="rv-allow-h">Who can start agents on it</h2>
-    <p class="set-sub">{r.mayAllow ? "You can, and so can" : `${registrant} can, and so can`} anyone added here.{!r.mayAllow && ` Only ${r.createdBy ?? "whoever registered it"} can add someone: it's their computer.`} An agent already running on this computer can start helpers beside itself. Whoever you add reads, in their agents' conversations, whatever those agents read here.</p>
+    <p class="set-sub">{r.mayAllow ? "You can, and so can" : `${registrant} can, and so can`} anyone added here.{!r.mayAllow && ` Only ${r.createdBy ?? "whoever added it"} can add someone: it's their computer.`} An agent already running on this computer can start helpers beside itself. Whoever you add reads, in their agents' conversations, whatever those agents read here.</p>
     <div class="set-sheet">
       {r.allowed.length === 0 ? (
         <p class="set-empty">Nobody else has been added.</p>
@@ -130,7 +132,7 @@ const outdated = versionNotices(r);
             <input id="rv-allow" name="login" type="text" class="mono" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="rv-allow-hint" />
           </div>
           <Button type="submit" name="action" value="allow">Add</Button>
-          <p class="hint" id="rv-allow-hint">A person's login, or an agent's as <code>owner/name</code>. Agents here can use what's on this computer, such as your files and keys. An agent does what the agents above it ask, so adding one means trusting all of them.</p>
+          <p class="hint" id="rv-allow-hint">A person's login, or an agent's as <code>owner/name</code>. An agent does what the agents above it ask, so adding one lets them in as well.</p>
         </form>
       )}
     </div>
@@ -197,7 +199,7 @@ const outdated = versionNotices(r);
           <div class="set-row">
             <div class="set-row-main">
               <p class="set-row-h">Remove this computer</p>
-              <p class="set-row-d">Its credential stops at once, so it takes no more jobs, and the sessions on it end. Their history stays recorded.</p>
+              {confirm !== "remove" && <p class="set-row-d">Its credential stops at once, so it takes no more jobs, and the sessions on it end. Their history stays recorded.</p>}
             </div>
             {confirm !== "remove" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove computer…</Button></div>}
           </div>
