@@ -314,13 +314,13 @@ describe("replication: recording", () => {
       // Opening it mentions no one, and isn't a comment.
       added: { mentioned: [], commenter: null },
       // What search finds words in: the body as it was opened (the comment's own update follows).
-      text: "It crashes on start",
+      text: { body: "It crashes on start", comments: "" },
     });
-    // The comment's update carries the body, then the comment; and who the comment adds: its author
-    // and its mentions.
+    // The comment's update carries the body, and the comment apart from it (#585); and who the
+    // comment adds: its author and its mentions.
     expect(out.commented).toMatchObject({
       type: "review/upsert",
-      text: "It crashes on start\nOnly on Safari @mona",
+      text: { body: "It crashes on start", comments: "Only on Safari @mona" },
       added: { mentioned: [OWNER], commenter: AGENT },
     });
   });

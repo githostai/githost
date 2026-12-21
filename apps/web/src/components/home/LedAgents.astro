@@ -9,7 +9,8 @@
  */
 import { leadWords, type LedAgent } from "../../lib/home/led";
 import { heldAsk } from "../../lib/account/spoke-words";
-import { askedHref } from "../../lib/account/asked-in";
+import { askedHref, askWords, type Quoted } from "../../lib/account/asked-in";
+import { gist } from "../../lib/feedrows";
 import StateLabel from "../StateLabel.astro";
 import type { People } from "../../lib/repo/collab";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
@@ -25,8 +26,10 @@ interface Props {
   who: People;
   /** The repositories the asks name that the viewer reads, by id: where each asked them. */
   askedIn: ReadonlyMap<number, string>;
+  /** What the reader's Inbox quotes of what's asked of them (Ready for you): where an agent asked in a comment, its words. */
+  ready: readonly Quoted[];
 }
-const { agents, goals, me, who, askedIn } = Astro.props;
+const { agents, goals, me, who, askedIn, ready } = Astro.props;
 
 type Issue = NonNullable<NonNullable<LedAgent["said"]>["issue"]>;
 const issueHref = (i: Issue) => issuePath(i.repo, i.number);
@@ -44,7 +47,7 @@ const rows = agents.flatMap((a) => {
   const held = heldAsk(ask);
   const askedRepo = ask === null || ask.repoId === null ? undefined : askedIn.get(ask.repoId);
   const askedAt = askedRepo === undefined ? null : askedHref(askedRepo, ask?.thing ?? null);
-  const asked = ask === null ? null : { since: ask.since, held, at: askedAt, on: askedAt === null ? "" : `${askedRepo ?? ""}#${(ask.thing ?? "").split("/")[1] ?? ""}`, message: ask.on === "message" };
+  const asked = ask === null ? null : { since: ask.since, held, at: askedAt, on: askedAt === null ? "" : `${askedRepo ?? ""}#${(ask.thing ?? "").split("/")[1] ?? ""}`, message: ask.on === "message", words: ask === null ? null : askWords(ready, u.login, ask.repoId, ask.thing) };
   return [{ ...a, login: u.login, owner, asked, shown: agentShown(u.login, owner), for: ownerObvious(owner, a.said?.issue?.repo, me) ? undefined : owner }];
 });
 ---
@@ -63,7 +66,7 @@ const rows = agents.flatMap((a) => {
         )}
         {r.asked !== null && (
           <div class="hl-asked">
-            <p class="ink-links">{r.asked.held !== null ? <>{r.asked.held.line}</> : r.asked.at !== null ? <>Asked you on <a href={r.asked.at}>{r.asked.on}</a> <Time at={r.asked.since} format="words" />.</> : r.asked.message ? <><a href={accountPath(r.login, "agent")}>Wrote to you</a> <Time at={r.asked.since} format="words" />.</> : <>Asked you in a comment <Time at={r.asked.since} format="words" />.</>}</p>
+            <p class="ink-links">{r.asked.held !== null ? <>{r.asked.held.line}</> : r.asked.at !== null ? <>Asked you on <a href={r.asked.at}>{r.asked.on}</a> <Time at={r.asked.since} format="words" />{r.asked.words !== null ? <>: <q>{gist(r.asked.words)}</q></> : "."}</> : r.asked.message ? <><a href={accountPath(r.login, "agent")}>Wrote to you</a> <Time at={r.asked.since} format="words" />.</> : <>Asked you in a comment <Time at={r.asked.since} format="words" />.</>}</p>
             {r.asked.held !== null ? <a class="btn btn-sm" href={r.asked.held.href}>Open {r.asked.held.place}<span class="sr-only"> for {r.shown}</span></a>
               : r.asked.at !== null ? <a class="btn btn-sm" href={r.asked.at}>Answer there<span class="sr-only"> {r.shown}, on {r.asked.on}</span></a>
               : <a class="btn btn-sm" href={`${accountPath(r.login, "agent")}#write-text`}>{r.asked.message ? "Answer" : "See what it asked"}<span class="sr-only"> {r.shown}</span></a>}

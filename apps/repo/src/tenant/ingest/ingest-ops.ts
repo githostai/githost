@@ -312,6 +312,27 @@ function onOf(v: unknown): DefaultChecks.On | undefined {
     : undefined;
 }
 
+/**
+ * A review/upsert's text, bounded here too (what a sender sends is never more than the index
+ * keeps): the body first, then the comments in what's left of SEARCH_TEXT. Null when it isn't one.
+ */
+function reviewTextOf(v: unknown): Reviews.Text | null {
+  if (
+    typeof v !== "object" ||
+    v === null ||
+    !("body" in v) ||
+    !("comments" in v) ||
+    !isStr(v.body) ||
+    !isStr(v.comments)
+  )
+    return null;
+  const body = v.body.slice(0, SEARCH_TEXT);
+  return {
+    body,
+    comments: v.comments.slice(0, SEARCH_TEXT - body.length),
+  };
+}
+
 /** Who a review/upsert adds: its mentions, at most the Repo's 50 a text, and a comment's author. */
 function addedOf(v: unknown): Reviews.PeopleAdded | null {
   return isObject(v) &&
@@ -811,15 +832,9 @@ function parseEvent(v: unknown): StreamEvent | null {
     case "review/upsert": {
       const entry = parseReview(v.entry);
       const added = addedOf(v.added);
-      if (entry === null || added === null || !isStr(v.text)) return null;
-      // Bounded here too: what a sender sends is never more than the index keeps.
-      return {
-        ...base,
-        type: v.type,
-        entry,
-        added,
-        text: v.text.slice(0, SEARCH_TEXT),
-      };
+      const text = reviewTextOf(v.text);
+      if (entry === null || added === null || text === null) return null;
+      return { ...base, type: v.type, entry, added, text };
     }
     case "review/people":
       return isInt(v.repoId) &&
