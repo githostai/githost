@@ -209,7 +209,7 @@ const FIELD: Readonly<Record<string, string>> = {
   mayStart: "May start agents",
   makesRepos: "Can make repositories",
   repositories: "Repositories",
-  full: "Full access",
+  full: "Access",
   allotted: "Budget",
   shutOut: "Shut out",
   givenBy: "Given by",
@@ -349,12 +349,20 @@ function valueWords(
     if (k === "commit" && typeof v === "string") return v.slice(0, 7);
     if (k === "pull") return typeof v === "number" ? `#${String(v)}` : "none";
   }
+  // A personal token's reach, in the Tokens page's words: everything its person can do, or what's listed.
+  if (what === "token" && k === "full" && typeof v === "boolean")
+    return v ? "full access" : "fine-grained";
   if (k === "rule") return ruleWords(v);
   if ((k === "pattern" || k === "refs") && typeof v === "string")
     return branch(v);
   if (k === "refs" && Array.isArray(v) && v.every((x) => typeof x === "string"))
     return v.length === 0 ? "none" : v.map(branch).join(", ");
-  if (k === "scopes" && typeof v === "object" && v !== null)
+  // A grant's scopes, and a fine-grained token's permissions: "write issues; read contents".
+  if (
+    (k === "scopes" || k === "permissions") &&
+    typeof v === "object" &&
+    v !== null
+  )
     return scopeWords(v);
   if (k === "repos") return Array.isArray(v) ? reposWords(v) : "every one";
   if (k === "grant" && v === null) return "none of its own";
@@ -821,7 +829,9 @@ export function rowOf(
       e.by?.kind !== "user" || e.through === null
         ? null
         : e.through.kind === "token"
-          ? "with a token"
+          ? e.what === "token"
+            ? "with another token"
+            : "with a token"
           : e.through.kind === "connector"
             ? "through a connected app"
             : null,

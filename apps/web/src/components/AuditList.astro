@@ -19,8 +19,8 @@ const { rows } = Astro.props;
   {rows.map((r) => (
     <li id={`entry-${r.seq}`} class="al-entry">
       <p class="al-line">
-        <span class="al-sentence">{r.sentence}{r.through !== null && ` ${r.through}`}{r.admin && ", as a site administrator"}{r.whyWords !== null && <>, <a href={`?why=${encodeURIComponent(r.why ?? "")}`}>{r.whyWords}</a></>}</span>
-        <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what">{r.whatWords}</a> · <Time at={r.at} />{r.restored && " · from a backup"}{r.place !== null && <> · <a href={r.place.href} aria-label={`${r.place.label}, where this can be changed`}>{r.place.label}</a></>}</span>
+        <span class="al-sentence">{r.sentence}{r.through !== null && ` ${r.through}`}{r.admin && r.what !== "site-admin" && ", as a site administrator"}{r.whyWords !== null && <>, <a href={`?why=${encodeURIComponent(r.why ?? "")}`}>{r.whyWords}</a></>}</span>
+        <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what" title={`Show only ${r.whatWords} entries`} aria-label={`${r.whatWords}: show only these entries`}>{r.whatWords}</a> · <Time at={r.at} />{r.restored && " · from a backup"}{r.place !== null && <> · <a href={r.place.href} aria-label={`${r.place.label}, where this can be changed`}>{r.place.label}</a></>}</span>
       </p>
       {r.changes.length > 0 && (
         <table class="al-changes">

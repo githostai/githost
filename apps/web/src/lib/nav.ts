@@ -500,7 +500,7 @@ export function userSettingsNav(
     {
       key: "security-log",
       label: "Security log",
-      icon: "law",
+      icon: "history",
       href: settingsPath("security-log"),
       enabled: viewer.human !== false,
     },
@@ -751,7 +751,7 @@ export function orgSettingsNav(
     {
       key: "audit-log",
       label: "Audit log",
-      icon: "law",
+      icon: "history",
       href: at("/audit-log"),
       enabled: true,
       group: "Archives",

@@ -5474,7 +5474,15 @@ export class TenantDomain {
       request.headers.get("authorization") !== null &&
       this.name === "t101"
     )
-      return json(ownAuditPage(Date.now()));
+      return json(
+        ownAuditPage(
+          Date.now(),
+          url.searchParams.has("before")
+            ? Number(url.searchParams.get("before"))
+            : null,
+          Number(url.searchParams.get("limit") ?? "50"),
+        ),
+      );
     // A stranger lists an owner's public repositories and the acceptance org's public members (ada's), and nothing else.
     if (request.headers.get("authorization") === null) {
       if (this.name === "t1" && url.pathname === "/reach/public-members")
@@ -6094,7 +6102,11 @@ export class RunnerQueueDomain {
 }
 
 /** A page of ada's own log as her Tenant answers it, newest first: one of each kind that's hers alone. */
-function ownAuditPage(now: number): Audit.Page {
+function ownAuditPage(
+  now: number,
+  before: number | null,
+  limit: number,
+): Audit.Page {
   const me = { kind: "account", id: 101 } as const;
   const google = { identity: "d1", provider: "google", issuer: "" };
   const signedIn = { kind: "signed-in", id: null, session: null } as const;
@@ -6119,7 +6131,7 @@ function ownAuditPage(now: number): Audit.Page {
     entry: {
       v: 1,
       act: "own" + String(seq),
-      at: now - (12 - seq) * H,
+      at: now - (62 - seq) * H,
       by: { kind: "user", id: 101, owner: null, chain: [] },
       admin: false,
       through: signedIn,
@@ -6136,10 +6148,113 @@ function ownAuditPage(now: number): Audit.Page {
     where: null,
   };
   const byHopper = { kind: "user", id: 103, owner: null, chain: [] } as const;
-  return {
-    entries: [
+  // Two weeks before that, a few dozen more, a day or so apart: tokens and apps that came and went,
+  // ada/scout giving and taking a colleague's access to her repository, and hopper, an administrator,
+  // making her a way back in. Enough for a second page.
+  const byScout = {
+    kind: "agent",
+    id: SCOUT,
+    owner: 101,
+    chain: [101],
+  } as const;
+  const scoutSession = { kind: "session", id: null, session: "s1" } as const;
+  const notes = { kind: "repository", id: 7 } as const;
+  const hopperAccess = { kind: "account", id: 103 } as const;
+  const app = {
+    app: "c2",
+    client: "https://tools.example/oauth",
+    scope: "read",
+  };
+  const token = (n: number) => ({
+    token: `t${String(n)}`,
+    full: false,
+    permissions: { contents: "read" },
+  });
+  const OLDER: ((seq: number) => Audit.Listed)[] = [
+    (seq) =>
+      entry(seq, {
+        what: "token",
+        who: me,
+        on: me,
+        before: null,
+        after: token(seq),
+      }),
+    (seq) =>
+      entry(seq, {
+        what: "token",
+        who: me,
+        on: me,
+        before: token(seq + 1),
+        after: null,
+      }),
+    (seq) =>
+      entry(seq, { what: "app", who: me, on: me, before: null, after: app }),
+    (seq) =>
       entry(
-        11,
+        seq,
+        {
+          what: "role",
+          who: hopperAccess,
+          on: notes,
+          before: null,
+          after: { role: "read", refs: null, paths: null },
+          by: byScout,
+          through: scoutSession,
+        },
+        { repository: "notes" },
+      ),
+    (seq) =>
+      entry(seq, { what: "app", who: me, on: me, before: app, after: null }),
+    (seq) =>
+      entry(seq, {
+        what: "sign-in",
+        who: me,
+        on: me,
+        before: null,
+        after: { link: "made", expiresAt: now },
+        by: byHopper,
+        admin: true,
+      }),
+    (seq) =>
+      entry(
+        seq,
+        {
+          what: "role",
+          who: hopperAccess,
+          on: notes,
+          before: { role: "read", refs: null, paths: null },
+          after: null,
+          by: byScout,
+          through: scoutSession,
+        },
+        { repository: "notes" },
+      ),
+    (seq) =>
+      entry(seq, {
+        what: "secret",
+        who: null,
+        on: me,
+        before: secret,
+        after: null,
+      }),
+  ];
+  const older = Array.from({ length: 50 }, (_, i) => {
+    const seq = 52 - i;
+    const l = OLDER[i % OLDER.length]?.(seq);
+    if (l === undefined) throw new Error("no such entry");
+    return { ...l, entry: { ...l.entry, at: now - 24 * H - i * 7 * H } };
+  });
+  const all = [...newest(), ...older].sort((a, b) => b.seq - a.seq);
+  const listed = all.filter((l) => before === null || l.seq < before);
+  const page = listed.slice(0, limit);
+  return {
+    entries: page,
+    next: listed.length > limit ? (page.at(-1)?.seq ?? null) : null,
+  };
+  function newest(): Audit.Listed[] {
+    return [
+      entry(
+        61,
         {
           what: "mods",
           who: null,
@@ -6157,7 +6272,7 @@ function ownAuditPage(now: number): Audit.Page {
         { repository: "notes" },
       ),
       entry(
-        10,
+        60,
         {
           what: "secret-use",
           who: { kind: "repository", id: 7 },
@@ -6167,14 +6282,14 @@ function ownAuditPage(now: number): Audit.Page {
         },
         { repository: "notes" },
       ),
-      entry(9, {
+      entry(59, {
         what: "secret",
         who: null,
         on: me,
         before: null,
         after: secret,
       }),
-      entry(8, {
+      entry(58, {
         what: "token",
         who: me,
         on: me,
@@ -6182,7 +6297,7 @@ function ownAuditPage(now: number): Audit.Page {
         after: { token: "t1", full: true, permissions: null },
         through: { kind: "token", id: "t0", session: null },
       }),
-      entry(7, {
+      entry(57, {
         what: "app",
         who: me,
         on: me,
@@ -6193,7 +6308,7 @@ function ownAuditPage(now: number): Audit.Page {
           scope: "write",
         },
       }),
-      entry(6, {
+      entry(56, {
         what: "site-admin",
         who: me,
         on: me,
@@ -6202,7 +6317,7 @@ function ownAuditPage(now: number): Audit.Page {
         by: byHopper,
         admin: true,
       }),
-      entry(5, {
+      entry(55, {
         what: "sign-in",
         who: me,
         on: me,
@@ -6212,7 +6327,7 @@ function ownAuditPage(now: number): Audit.Page {
         admin: true,
       }),
       entry(
-        4,
+        54,
         {
           what: "sign-in-method",
           who: me,
@@ -6223,22 +6338,23 @@ function ownAuditPage(now: number): Audit.Page {
         { signIn: "ada@example.com" },
       ),
       entry(
-        3,
+        1,
         {
           what: "sign-in-method",
           who: me,
           on: me,
           before: null,
           after: { ...google, identity: "d2", provider: "github" },
+          // As recording began, before everything else here.
+          at: now - 16 * 24 * H,
           by: null,
           through: null,
           from: { act: null, why: "already-there" },
         },
         { signIn: "ada@example.com" },
       ),
-    ],
-    next: null,
-  };
+    ];
+  }
 }
 
 /** A page of the org's audit log as its Tenant answers it, newest first. */

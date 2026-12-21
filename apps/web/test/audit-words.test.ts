@@ -524,3 +524,45 @@ void test("an account's own entries say it was made, suspended, restored or remo
     "mona deleted geo",
   );
 });
+
+void test("a fine-grained token's permissions are words, and one made with a token says another", () => {
+  const me = { kind: "account", id: 101 } as const;
+  const row = rowOf(
+    "geo",
+    listed({
+      what: "token",
+      who: me,
+      on: me,
+      through: { kind: "token", id: "t0", session: null },
+      after: {
+        token: "t1",
+        full: false,
+        permissions: { contents: "read", issues: "write" },
+      },
+    }),
+    false,
+    "mona",
+  );
+  strictEqual(row.sentence, "You made a personal token");
+  strictEqual(row.through, "with another token");
+  deepStrictEqual(
+    row.changes.find((c) => c.name === "Permissions")?.after,
+    "write issues; read contents",
+  );
+});
+
+void test("a token's access is said as the Tokens page says it", () => {
+  const me = { kind: "account", id: 101 } as const;
+  const access = (full: boolean) =>
+    rowOf(
+      "geo",
+      listed({
+        what: "token",
+        who: me,
+        on: me,
+        after: { token: "t1", full, permissions: null },
+      }),
+    ).changes.find((c) => c.name === "Access")?.after;
+  strictEqual(access(true), "full access");
+  strictEqual(access(false), "fine-grained");
+});
