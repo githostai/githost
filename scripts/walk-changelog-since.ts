@@ -75,6 +75,7 @@ export default async function walk(w: Walk): Promise<void> {
   });
   await cut("changelog-new", "/changelog", {
     el: ".cl-day:first-child .cl-entry:nth-child(-n+2) :is(.cl-title, .cl-body, .cl-docs)",
+    window: 780,
     ready: earlier,
   });
 }
