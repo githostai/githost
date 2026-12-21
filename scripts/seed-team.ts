@@ -1234,12 +1234,20 @@ for (const pr of PRS) {
     })) as J & { head: { sha: string } };
     prNumbers.set(pr.key, Number(r.number));
     if (pr.checks !== undefined) {
+      // How long each took: a check with no times reads "0 s", as if nothing ran.
+      const ago = (seconds: number) =>
+        new Date(Date.now() - seconds * 1000).toISOString();
       await call("POST", `/api/v3/repos/${HOST}/check-runs`, author.token, {
         name: "gate",
         head_sha: r.head.sha,
         ...(pr.checks === "pending"
-          ? { status: "in_progress" }
-          : { status: "completed", conclusion: pr.checks }),
+          ? { status: "in_progress", started_at: ago(96) }
+          : {
+              status: "completed",
+              conclusion: pr.checks,
+              started_at: ago(318),
+              completed_at: ago(64),
+            }),
         output:
           pr.checks === "failure"
             ? {
@@ -1260,6 +1268,8 @@ for (const pr of PRS) {
           head_sha: r.head.sha,
           status: "completed",
           conclusion: "success",
+          started_at: ago(158),
+          completed_at: ago(41),
           output: {
             title: "Pages unchanged but the ones this touches",
             summary: "1440 dark and light, 390",
