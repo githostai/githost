@@ -1199,6 +1199,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "One of this person's own codespaces: its settings, repository, state, sign-in and what git last said of its clone. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
   },
   {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/:id/look",
+    accepts: [service(["auth"], "codespace-look")],
+    subrequests: 2,
+    rows: { read: 12, written: 4 },
+    summary:
+      "Whether this person may still use codespaces on one's repository, asked again and kept (`accessEndedAt`), since something it rests on changed (the githost-member-left consumer): the repository, as them (1), then its owner's rule, GET /codespaces/use (1). 204; 404 for one that's gone; a failure when it can't be asked, and nothing kept changes.",
+  },
+  {
     aspect: "place",
     method: "GET",
     path: "/places/:agentId",
@@ -2612,7 +2622,7 @@ const CONSUMERS: readonly Consumer[] = [
     maxBatchSize: 10,
     subrequestsPerMessage: 1,
     summary:
-      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents.",
+      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents. Or somebody's access to a repository may have changed: their Account asks the rule again for one codespace.",
   },
   {
     queue: "githost-mod-start",

@@ -257,6 +257,40 @@ pub struct Door {
 }
 
 impl Door {
+    /// A new terminal for each person with a shell here, running `line` as its person would type it, so
+    /// a window already open on another sees it in the list and can go to it. How many were opened.
+    #[cfg(unix)]
+    pub fn open_running(&self, line: &str) -> Result<usize, String> {
+        use crate::terminals::{Setup, Which};
+        let people = self.terminals.people();
+        if people.is_empty() {
+            return Ok(0);
+        }
+        let mut env = self.machine.env(None)?;
+        for (name, value) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
+            if !env.iter().any(|(k, _)| k == name) {
+                env.push((name.into(), value.into()));
+            }
+        }
+        let folder = self.machine.folder(None)?;
+        let program = login_shell(&env);
+        for by in &people {
+            let line = line.to_string();
+            self.terminals.open(by, &Which::New, None, |_| Setup {
+                shell: &program,
+                run: None,
+                folder: &folder,
+                env: &env,
+                // The window that joins it gives its own size.
+                cols: 80,
+                rows: 24,
+                greeting: None,
+                first: Some(Box::new(move || Some(line))),
+            })?;
+        }
+        Ok(people.len())
+    }
+
     /// A door with `key`, None when the key is empty (the door then doesn't open).
     pub fn new(key: &str, machine: impl Machine + 'static) -> Option<Arc<Door>> {
         if key.is_empty() {
@@ -2357,11 +2391,8 @@ fn shell(
 mod tests {
     use super::*;
 
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("githostd-door-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d.canonicalize().unwrap()
+    fn tmp(name: &str) -> crate::util::TestDir {
+        crate::util::TestDir::new(&format!("door-{name}"))
     }
 
     struct Here(PathBuf);
@@ -2478,7 +2509,7 @@ mod tests {
         let d = tmp("machine");
         let (_, agents) = door_on(&d);
         assert_eq!(get(agents, "/machine").0, 404);
-        let door = Door::new("k3y", Busy(d.clone())).unwrap();
+        let door = Door::new("k3y", Busy(d.to_path_buf())).unwrap();
         let port = serve(door.clone(), 0).unwrap();
         let before = door.last_activity();
         let (status, _, body) = get(port, "/machine");
@@ -2936,7 +2967,7 @@ mod tests {
         let d = tmp("draft");
         std::fs::create_dir(d.join("work")).unwrap();
         std::fs::write(d.join("work/a.txt"), "one").unwrap();
-        let door = Door::new("k3y", Keeping(d.clone())).unwrap();
+        let door = Door::new("k3y", Keeping(d.to_path_buf())).unwrap();
         let port = serve(door.clone(), 0).unwrap();
         let call = |method: &str, target: &str, by: &str, extra: &str, body: &str| {
             let (s, _, b) = ask(
@@ -3428,6 +3459,24 @@ mod tests {
         assert_eq!(a.told.iter().filter(|v| !v["ports"].is_null()).count(), 2);
         let mut b = Win::open(port, "8", "");
         b.until("the ports", said(2));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_program_githost_starts_opens_beside_each_persons_shell() {
+        if skipped() {
+            return;
+        }
+        let d = tmp("beside");
+        let (door, port) = door_on(&d);
+        // Nobody has a shell here: nobody to open one for.
+        assert_eq!(door.open_running("true"), Ok(0));
+        let mut a = Win::open(port, "7", "");
+        a.listed(1);
+        assert_eq!(door.open_running("true"), Ok(1));
+        // A terminal of its own, in that person's list, and their own shell is left as it was.
+        a.listed(2);
+        assert_eq!(a.last("terminals")[1]["agent"], false);
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -295,6 +295,23 @@ const moved = (): HttpError =>
     message: "the agent went on in another window",
   });
 
+/**
+ * A take, channel or acknowledgment from a session that ended (githost#279): refused as a moved window
+ * is, so a plugin that knows "moved" stops; nothing is handed over or heard.
+ */
+const endedSession = (): HttpError =>
+  new HttpError({
+    status: 409,
+    type: "moved",
+    message:
+      "this session has ended: what it was handed waits for the agent's next session",
+  });
+
+/** The session an agent's credential names; null for anyone else's, or an agent's with none. */
+function sessionOf(principal: ClaimsPrincipal | undefined): string | null {
+  return principal?.kind === "agent" ? principal.session : null;
+}
+
 /** An offset cursor (a page's position), 0 when absent. */
 function offsetCursor(url: URL): number {
   const v = url.searchParams.get("cursor");
@@ -743,7 +760,7 @@ class InboxDomain extends DurableObject<Env> {
         HeldOps.take(context, context.ports.now());
         return noContent();
       case "channel":
-        return this.channel(context, request, scope);
+        return this.channel(context, request, scope, sessionOf(principal));
       case "slots": {
         const now = context.ports.now();
         if (key === "GET /ready")
@@ -764,9 +781,19 @@ class InboxDomain extends DurableObject<Env> {
             delivery: SlotsOps.waiting(context, now, scope),
             ...withheldBy(scope),
           });
+        const session = sessionOf(principal);
         if (key === "POST /deliveries/take") {
           const turn = url.searchParams.get("turn") === "1";
-          // A window the agent has moved from takes nothing, and isn't listening (githost#315).
+          // A window the agent has moved from takes nothing, and isn't listening (githost#315); nor does a
+          // session that ended (githost#279).
+          if (WakeOps.hasEnded(context, session)) {
+            console.log(
+              "inbox: a take from an ended session is answered moved",
+              context.entity.accountId,
+              session,
+            );
+            return json({ delivery: null, moved: true, ...withheldBy(scope) });
+          }
           if (!this.liveWindow(context, liveParam(url)))
             return json({ delivery: null, moved: true, ...withheldBy(scope) });
           // A take is a listen, ended at once: what it leaves unacked is judged after the gap, as a
@@ -778,17 +805,35 @@ class InboxDomain extends DurableObject<Env> {
               if (this.ctx.getWebSockets().length === 0)
                 WakeOps.stopListening(context, now);
             });
-          return json(await SlotsOps.take(context, now, scope, turn));
+          const taken = await SlotsOps.take(context, now, scope, turn);
+          if (taken.delivery !== null)
+            console.log(
+              "inbox: delivery taken",
+              context.entity.accountId,
+              session,
+              taken.delivery.deliveryId,
+            );
+          return json(taken);
         }
         const deliveryId = params.deliveryId ?? "";
-        // A narrowed token acks only what it could have taken: its repositories' threads.
-        SlotsOps.ack(
-          context,
+        // A session that ended acknowledges nothing: what it took in after its end waits for the next.
+        if (WakeOps.hasEnded(context, session)) {
+          console.log(
+            "inbox: an acknowledgment from an ended session is refused",
+            context.entity.accountId,
+            session,
+            deliveryId,
+          );
+          throw endedSession();
+        }
+        console.log(
+          "inbox: delivery acknowledged",
+          context.entity.accountId,
+          session,
           deliveryId,
-          now,
-          scope,
-          principal?.kind === "agent" ? principal.session : null,
         );
+        // A narrowed token acks only what it could have taken: its repositories' threads.
+        SlotsOps.ack(context, deliveryId, now, scope, session);
         return noContent();
       }
       case "wake": {
@@ -798,10 +843,25 @@ class InboxDomain extends DurableObject<Env> {
           await SlotsOps.offer(context, at);
           return noContent();
         }
-        const { again } = asleepOf(await readObject(request));
+        const body = asleepOf(await readObject(request));
         const now = context.ports.now();
-        context.storage.transactionSync(() =>
-          WakeOps.asleep(context, now, again === true),
+        const back = context.storage.transactionSync(() => {
+          let put = 0;
+          // An end: its credential takes nothing more here, and what it took in after it goes back.
+          if (body.ended === true) {
+            WakeOps.ended(context, body.sessionId, body.at);
+            put = SlotsOps.putBackEnded(context, body.sessionId, body.at, now);
+          }
+          WakeOps.asleep(context, now, body.again === true);
+          return put;
+        });
+        console.log(
+          body.ended === true
+            ? "inbox: session ended"
+            : "inbox: session asleep",
+          context.entity.accountId,
+          body.sessionId,
+          back > 0 ? "put back " + String(back) : "",
         );
         // The session's sockets belonged to it: closed, and the plugin reconnects if it lives.
         for (const ws of this.ctx.getWebSockets())
@@ -1146,6 +1206,7 @@ class InboxDomain extends DurableObject<Env> {
     context: Ctx.Context,
     request: Request,
     scope: Inbox.Scope | null,
+    session: string | null,
   ): Promise<Response> {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       throw new HttpError({
@@ -1155,6 +1216,7 @@ class InboxDomain extends DurableObject<Env> {
       });
     const now = context.ports.now();
     const live = liveParam(new URL(request.url));
+    if (WakeOps.hasEnded(context, session)) throw endedSession();
     if (!this.liveWindow(context, live)) throw moved();
     const pair = new WebSocketPair();
     const client = pair[0];

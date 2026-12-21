@@ -725,6 +725,8 @@ const CALLS = {
     }),
   "GET /codespaces/:name": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.get(account(f, sent), refOf(f), arg(f, 0)),
+  "POST /codespaces/:id/look": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.look(account(f, sent), refOf(f), arg(f, 0)),
   "GET /places/:agentId": (f: AnyFixture, sent: Sent[]) =>
     PlaceClient.get(account(f, sent), refOf(f), Number(arg(f, 0))),
   "PUT /places/:agentId": (
