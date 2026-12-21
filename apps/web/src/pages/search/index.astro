@@ -2,7 +2,7 @@
 // Search across githost: repositories you can read, on repo's merged reads (lib/search/read.ts:
 // names and descriptions holding the query's words, narrowed by in:, org:, user: and pushed:,
 // exact names first, then pushed newest first, by cursor), and the issues and pull
-// requests that involve you, on repo's merged reviews (words in titles, bodies and comments, and the pull request list's qualifiers). Code,
+// requests that involve you (or, under repo:, user: or org:, every one the viewer reads), on repo's merged reviews (words in titles, bodies and comments, and the pull request list's qualifiers). Code,
 // commits and issue text are searched per repository (/:owner/:repo/search): a query that looks like
 // code, or GitHub's ?type=code, says so and links to your repositories with the query carried
 // over. `?repo=` (the header's scope chip) goes straight to that repository's search. Wikis: the pages
@@ -15,7 +15,7 @@ import type { SearchIssue, SearchPage, SearchRepo } from "../../lib/api";
 import { profilePath, repoHandle, repoSearchPath, searchPath } from "../../lib/format";
 import { load, loadFound } from "../../lib/page";
 import { leftOutWhy, wikiNamed, type WikiResults } from "../../lib/wiki-search";
-import { SEARCH_LISTED, issueQuery, leftOut, ownerNamed, recentRepos, repoQuery, searchIssues, searchRepos, searchWikis, wikiQuery, WIKI_PAGES, WIKIS_LISTED, type Counted } from "../../lib/search/read";
+import { SEARCH_LISTED, involvingYou, issueQuery, leftOut, ownerNamed, recentRepos, repoQuery, searchIssues, searchRepos, searchWikis, wikiQuery, WIKI_PAGES, WIKIS_LISTED, type Counted } from "../../lib/search/read";
 
 const KINDS: SearchKind[] = [
   { key: "repositories", label: "Repositories", icon: "repo", noun: ["repository", "repositories"], hint: "Exact names come first. Narrow with `in:name`, `org:`, `user:`, `topic:` and `pushed:`, or put the latest pushes first with `sort:updated`.", placeholder: "" },
@@ -85,10 +85,10 @@ const asWikis = wikiQuery(q);
 let owner: string | null = null;
 let issues: SearchPage<SearchIssue> | null = null;
 let unknown: readonly string[] = [];
-// Involving you with nothing typed: what's open and yours, latest first.
-// That's involves:@me, as GitHub's: the reviews' own "involved" is only the reviews requested of you.
-const typed = issueQuery(q, { filter: "all", kind: null, state: q === "" ? "open" : "all" });
-const asIssues = { ...typed, involves: typed.involves ?? "@me" };
+// Involving you, unless the query names a repository or an owner (involvingYou). With nothing
+// typed, what's open and yours, latest first. That's involves:@me, as GitHub's: the reviews' own
+// "involved" is only the reviews requested of you.
+const asIssues = involvingYou(issueQuery(q, { filter: "all", kind: null, state: q === "" ? "open" : "all" }));
 if (moved === null && q.length > MAX_QUERY) {
   error = `A search can be at most ${MAX_QUERY} characters.`;
 } else if (type === "issues") {
@@ -123,7 +123,7 @@ const scopeLinks = [...(type === "issues" ? [] : [{ label: "involving you", href
 const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : type === "wikis" ? asWikis.ignored : moved === null && !codeLike ? asRepos.ignored : [];
 ---
 <Layout title={q ? `${q} · Search` : "Search"} barTitle="Search">
-  <PageHeader title="Search" description="Repositories you can read, their wikis' pages, and the issues and pull requests that involve you. Code and commits are searched on each repository's page." />
+  <PageHeader title="Search" description="Repositories you can read, their wikis' pages, and the issues and pull requests that involve you, or every one you can read under a repo:, user: or org:. Code and commits are searched on each repository's page." />
   <SearchView
     kinds={KINDS}
     type={type}

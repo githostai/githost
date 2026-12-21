@@ -3244,6 +3244,26 @@ export class RepoDomain {
             source: null,
           },
         },
+        // builder deleted its own comment on #5: who may restore it gets a link to its history (githost#416).
+        ...(it.number === 5
+          ? [
+              {
+                kind: "event",
+                event: {
+                  eventId: 95,
+                  issue: it.number,
+                  actor: { accountId: BUILDER, ownerId: null },
+                  at: now - 2.4 * H,
+                  data: {
+                    event: "comment_deleted",
+                    comment: 77,
+                    commentAuthor: BUILDER,
+                  },
+                  source: null,
+                },
+              },
+            ]
+          : []),
         // Mentions from other repositories: ada/notes, which the reader reads, and one they can't
         // (no such id in the readable read), which the page leaves out (cross-repo-titles).
         ...[
