@@ -1125,6 +1125,21 @@ tr.ch-del {
   .mc-slash {
     display: none;
   }
+  /* What it's doing gets a row of its own under the name, and wraps there: cut off mid-word, it read as broken. */
+  .mc-strip {
+    flex-wrap: wrap;
+  }
+  .mc-strip > .fl:not(:has(.fl-w:empty)) {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .mc-strip .fl-w {
+    white-space: normal;
+  }
+  .mc-strip .fl-why {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
   .mc-title {
     position: absolute;
     width: 1px;
