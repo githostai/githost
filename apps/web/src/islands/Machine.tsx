@@ -38,8 +38,10 @@ interface Props {
   login: string;
   /** Its name alone, as the page says it. */
   short: string;
-  /** Its page. */
+  /** Its page, or where a person came from to make their codespace. */
   back: string;
+  /** What `back` is, as "Back to …" says it, where it isn't the agent or the list of codespaces. */
+  backTo?: string | undefined;
   /** Its mark, drawn for day and night (lib/critters). */
   mark: { day: string; night: string };
   /** A commit goes out from here as this person: their own codespace, never an agent's machine. */
@@ -185,7 +187,7 @@ export default function Machine(props: Props): ReactNode {
   if (state.kind === "open") return <Open {...props} {...state.opened} />;
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
   const own = whose.agent === undefined;
-  const backTo = own ? "your codespaces" : short;
+  const backTo = props.backTo ?? (own ? "your codespaces" : short);
   const mark = (
     <span
       className="mark critter square mc-bigmark"
@@ -543,6 +545,7 @@ function Open({
   whose,
   short,
   back,
+  backTo,
   login,
   mark,
   folder,
@@ -571,7 +574,11 @@ function Open({
   return (
     <div className="mc" ref={root} data-doing={following.doing}>
       <div className="mc-strip">
-        <a className="mc-back" href={back} aria-label={`Back to ${short}`}>
+        <a
+          className="mc-back"
+          href={back}
+          aria-label={`Back to ${backTo ?? (whose.agent === undefined ? "your codespaces" : short)}`}
+        >
           <span
             className="mark critter square"
             style={{ "--size": "28px" } as React.CSSProperties}
