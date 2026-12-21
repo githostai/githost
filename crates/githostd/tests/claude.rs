@@ -263,6 +263,19 @@ impl Drop for Computer {
     }
 }
 
+/// Prints the last `n` lines of a file, each cut to a length that can be read.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn last_of(p: &Path, n: usize) {
+    let Ok(b) = std::fs::read(p) else {
+        return println!("  no {}", p.display());
+    };
+    let s = String::from_utf8_lossy(&b);
+    let lines: Vec<&str> = s.lines().collect();
+    for l in &lines[lines.len().saturating_sub(n)..] {
+        println!("  {}", l.chars().take(500).collect::<String>());
+    }
+}
+
 fn write(p: &Path, s: &str) {
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(p, s).unwrap();
