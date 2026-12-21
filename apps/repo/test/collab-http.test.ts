@@ -592,6 +592,60 @@ describe("issues over HTTP", () => {
 });
 
 describe("deleting an issue (githost#551)", () => {
+  it("takes it out of its owner's search and lists, and a restore puts it back with its text", async () => {
+    const base = fakes(new Map());
+    const sent: Record<string, unknown>[] = [];
+    const f: Fakes = {
+      ...base,
+      ports: {
+        ...base.ports,
+        tenant: {
+          ...base.ports.tenant,
+          deliver: (tenantId, batch) => {
+            sent.push(...batch.events.map((e) => ({ ...e })));
+            return base.ports.tenant.deliver(tenantId, batch);
+          },
+        },
+      },
+    };
+    const { stub, repoId } = await repo("public", f);
+    await call(stub, OWNER, "POST", "/issues", {
+      title: "A secret in the title",
+      body: "And a token in the body.",
+    });
+    await call(stub, OWNER, "POST", "/issues/1/comments", {
+      body: "Quoting the token.",
+    });
+    await drained(stub);
+
+    sent.length = 0;
+    await call(stub, OWNER, "DELETE", "/issues/1");
+    await drained(stub);
+    expect(sent).toContainEqual(
+      expect.objectContaining({ type: "review/removed", repoId, number: 1 }),
+    );
+    expect(sent.map((e) => e["type"])).not.toContain("review/upsert");
+    // Nothing the delete sends carries what was deleted.
+    expect(JSON.stringify(sent)).not.toMatch(/secret|token/);
+
+    sent.length = 0;
+    await call(stub, OWNER, "POST", "/issues/1/restore");
+    await drained(stub);
+    expect(sent).toContainEqual(
+      expect.objectContaining({
+        type: "review/upsert",
+        entry: expect.objectContaining({
+          number: 1,
+          title: "A secret in the title",
+        }) as unknown,
+        text: {
+          body: "And a token in the body.",
+          comments: "Quoting the token.",
+        },
+      }),
+    );
+  });
+
   it("hides it from an admin's delete, restores it as it was, and purges it for good, its number kept", async () => {
     const f = fakes(new Map([[MEMBER, "write"]]));
     const { stub } = await repo("public", f);
@@ -963,6 +1017,50 @@ describe("team mentions over HTTP", () => {
       "expandTeams " +
         Array.from({ length: 10 }, (_, i) => "t" + String(i)).join(","),
     ]);
+  });
+
+  it("lets a proposal's author apply suggestions only while they may push it again", async () => {
+    const roles = new Map<number, Reach.RoleAnswer["role"]>([
+      [MEMBER, "write"],
+    ]);
+    const f = fakes(roles);
+    let blocked = false;
+    const { stub, repoId } = await repo("public", {
+      ...f,
+      ports: {
+        ...f.ports,
+        tenant: {
+          ...f.ports.tenant,
+          role: async (t, q) => ({
+            ...(await f.ports.tenant.role(t, q)),
+            blocked,
+          }),
+        },
+      },
+    });
+    const opened = await call(stub, MEMBER, "POST", "/pulls", {
+      title: "Wrap the header",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    expect(opened.status).toBe(201);
+    // As a push to refs/for leaves it: a topic, and no branch.
+    await runInDurableObject(stub, (_i: RepoDomain, state) => {
+      state.storage.sql.exec("UPDATE pulls SET topic = 'wrap'");
+    });
+    const apply = async (): Promise<number> =>
+      (
+        await call(stub, MEMBER, "POST", "/pulls/1/suggestions", {
+          comments: [999],
+        })
+      ).status;
+    // Allowed, and there's no such comment.
+    expect(await apply()).toBe(404);
+    blocked = true;
+    expect(await apply()).toBe(403);
+    blocked = false;
+    roles.set(MEMBER, "read");
+    expect(await apply()).toBe(403);
   });
 
   it("tells a team from an edit that adds it, a pull request, a review's parts and a line comment, never from a draft", async () => {

@@ -368,6 +368,7 @@ export const settingsPath = (
     | "sign-in"
     | "tokens"
     | "connections"
+    | "blocked_users"
     | "security-log"
     | "agents"
     | "runners"

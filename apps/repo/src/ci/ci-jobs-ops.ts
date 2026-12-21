@@ -261,12 +261,11 @@ function recordRequested(
   recordRun(context, "runs.requested", run, run.triggeringActor, now, asks);
 }
 
-/** Whom a run that waits for approval tells of it, or of its approval, and what it's shown as. */
+/** Whom a run that waits for approval tells of it, or of its approval, and what it's asked on. */
 interface ApprovalAsk {
   readonly approvers: readonly Repo.AccountId[];
   /** The pull request whose run it is, where it's approved; null for a run of no pull request. */
   readonly pull: number | null;
-  readonly title: string;
 }
 
 /** An event of run `run` as it stands, by `actor`, in its caller's transaction. */
@@ -302,7 +301,6 @@ function recordRun(
                 ...(type === "runs.requested" ? { mine: true } : {}),
               })),
               pull: asks.pull,
-              title: asks.title,
               workflow: run.workflowPath,
             }),
       },

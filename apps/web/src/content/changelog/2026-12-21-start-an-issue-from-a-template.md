@@ -1,7 +1,8 @@
 ---
 title: "Start an issue from a template"
 date: "2026-12-21"
-order: 8
+order: 11
+added: "2026-12-21T17:28:15Z"
 docs:
   label: "Issue templates"
   href: "/docs/using/issues#issue-templates"

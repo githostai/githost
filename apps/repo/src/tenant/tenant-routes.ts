@@ -259,8 +259,8 @@ const TENANT_ROUTES: readonly Route[] = [
     // their teams, for branch protection and code owners, reads a row each, two while a deleted team's
     // rows are going, to teamsOf's 100: 16 read on one team, 55 on 40.
     // An agent's first request here fills its rows' path where they were given before it was known:
-    // once for a row, its index with it.
-    rows: { read: 230, written: 2 },
+    // once for a row, its index with it. Whether any of them is blocked (githost#363): a key each, at most 9.
+    rows: { read: 240, written: 2 },
   },
   {
     aspect: "reach",
@@ -475,8 +475,9 @@ const TENANT_ROUTES: readonly Route[] = [
     // owners' and logins' marks, and its home's outbox. Making a member an owner writes more: the row's
     // update with its triggers (its count, its audit entry, the owners told, the public counts, the
     // codespaces due) 13, the owners' and logins' marks 8, the epoch 1; measured 29 in the system suite
-    // (access-removed, 2026-12-21).
-    rows: { read: 45, written: 30 },
+    // (access-removed, 2026-12-21). Someone blocked made an owner is unblocked too, a row and its audit
+    // entry (githost#363): 40 and 28 here, where a member made an owner is 35 and 17.
+    rows: { read: 50, written: 42 },
   },
   {
     aspect: "reach",
@@ -500,8 +501,9 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/reach/owners/:accountId",
     accepts: [service(["api", "web"], "admin")],
     subrequests: 2 + TOLD_AT_ONCE,
-    // The owners read twice, 100 at most each (OwnersSql.selectOwnerIds); measured at 246 and 29 with 150.
-    rows: { read: 250, written: 30 },
+    // The owners read twice, 100 at most each (OwnersSql.selectOwnerIds); measured at 247 and 27 with 150,
+    // and 251 and 34 when they name someone blocked, whose block goes with its audit entry (githost#363).
+    rows: { read: 270, written: 42 },
     summary:
       "A site administrator (whom api or web has asked auth about) names an owner of an organization nobody can run, at once and with no invitation: the directory says no owner can act and this person can (1), and their home hears it (1). Refuses has-owner, where any owner can act, owners-changed, when they did meanwhile, and not-a-user.",
   },
@@ -1302,6 +1304,54 @@ const TENANT_ROUTES: readonly Route[] = [
       "The issue type deleted (an owner of the organization): an issue that carried it carries none. 204.",
     // The row and its index: no issue is touched (each repository reads the types again, issues-types.ts).
     rows: { read: 10, written: 6 },
+  },
+  // blocks (GitHub's /user/blocks and /orgs/{org}/blocks, githost#363): the account itself, or the org's owners
+  {
+    aspect: "blocks",
+    method: "GET",
+    path: "/blocks",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "Whom this account or organization blocks, newest first, at most 1,000 (the account itself, or an owner of the organization): [{accountId, blockedAt, byId}].",
+    // The list (MAX_BLOCKS), and who's asking.
+    rows: { read: 1_010, written: 0 },
+  },
+  {
+    aspect: "blocks",
+    method: "GET",
+    path: "/blocks/:accountId",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "Whether it blocks them (the account itself, or an owner of the organization): the block, or 404.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "blocks",
+    method: "PUT",
+    path: "/blocks/:accountId",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "Block them (the account itself, or an owner of the organization; never an organization, which the front refuses). 422 `has-standing` for a member or someone with a direct role here, which is taken away first; 422 for this account itself or past 1,000. Their pending invitations here are withdrawn in the same act, each repository asking hears it at once, and it's audited. Again, nothing changes. 204.",
+    // Their standing (a member row, any direct grant), the count, the row and its audit entry, their invitations
+    // (at most one to the org and one per repository, each removed and its home told: 10 read, 9 written), and the
+    // askers told (reach-askers' bound).
+    rows: {
+      read: 1_100 + 10 * MAX_INVITATIONS,
+      written: 60 + 9 * MAX_INVITATIONS,
+    },
+  },
+  {
+    aspect: "blocks",
+    method: "DELETE",
+    path: "/blocks/:accountId",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "Unblock them (the account itself, or an owner of the organization): audited, and each repository asking hears it at once. Not blocked, nothing changes. 204.",
+    rows: { read: 40, written: 40 },
   },
   // org-codespaces: who may use codespaces on a repository here
   {

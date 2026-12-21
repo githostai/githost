@@ -160,6 +160,8 @@ const PAGES: readonly (readonly [
   ["/orgs/acceptance/agents", "Acceptance"],
   ["/orgs/acceptance/settings/agents", "Agents"],
   ["/settings/watching", "Watching"],
+  ["/settings/blocked_users", "Blocked users"],
+  ["/orgs/acceptance/settings/blocked_users", "Blocked users"],
   ["/settings/notifications", "Notifications"],
   ["/settings/billing", "Billing"],
   ["/settings/billing?checkout=done", "Billing"],
@@ -628,13 +630,12 @@ void describe("server rendering", () => {
     assert.doesNotMatch(await home(), /Couldn't read/);
   });
 
-  void test("an admin deletes an issue from its sidebar, and a deleted issue's page says who and offers its restore (githost#551)", async () => {
+  void test("a deleted issue's page says who deleted it and offers an admin its restore, and no page offers to delete one yet (githost#551)", async () => {
     const as = { cookie: `githost_session=${SESSION}` };
     const issue = await (
       await fetch(`${base}/acceptance/atlas/issues/5`, { headers: as })
     ).text();
-    assert.match(issue, /value="delete-issue"/);
-    assert.match(issue, /Delete issue/);
+    assert.doesNotMatch(issue, /delete-issue/);
     const gone = await fetch(`${base}/acceptance/atlas/issues/77`, {
       headers: as,
     });
@@ -5812,6 +5813,92 @@ void describe("server rendering", () => {
     assert.match(
       revoked.headers.get("location") ?? "",
       /done=The\+token\+is\+revoked/,
+    );
+  });
+
+  void test("Blocked users, a person's and an organization's: whom it blocks, blocking by login, and why one is refused (githost#363)", async () => {
+    const cookie = `githost_session=${SESSION}`;
+    const post = (path: string, form: Record<string, string>) =>
+      fetch(`${base}${path}`, {
+        method: "POST",
+        body: new URLSearchParams(form),
+        headers: {
+          cookie,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+    const get = async (path: string) =>
+      (await fetch(`${base}${path}`, { headers: { cookie } })).text();
+    const went = (r: Response): string => {
+      assert.equal(r.status, 303);
+      return decodeURIComponent(
+        (r.headers.get("location") ?? "").replaceAll("+", " "),
+      );
+    };
+    for (const here of [
+      "/settings/blocked_users",
+      "/orgs/acceptance/settings/blocked_users",
+    ]) {
+      const page = await get(here);
+      // In the side navigation, and the list: hopper, with Unblock.
+      assert.match(page, new RegExp(`href="${here}" aria-current="page"`));
+      assert.match(page, /href="\/hopper"/);
+      assert.match(page, /Unblock<span class="sr-only"> hopper</);
+      // What a block does, said before anyone blocks.
+      assert.match(page, /can still read whatever they could read before/);
+      assert.match(
+        page,
+        /Roles their agents hold stay, but do nothing while the block lasts/,
+      );
+      assert.match(
+        went(
+          await post(here, { action: "unblock", id: "103", login: "hopper" }),
+        ),
+        /done=Unblocked hopper\./,
+      );
+      assert.match(
+        went(await post(here, { action: "block", login: "@ada/builder-1" })),
+        /done=Blocked ada\/builder-1\./,
+      );
+      // An organization isn't blocked; nobody by that name says so; the typed login comes back with why.
+      const org = went(
+        await post(here, { action: "block", login: "acceptance" }),
+      );
+      assert.match(
+        org,
+        /failed=acceptance is an organization: block the people in it\./,
+      );
+      assert.match(org, /login=acceptance/);
+      assert.match(
+        went(await post(here, { action: "block", login: "nobody-here" })),
+        /failed=There's nobody called nobody-here\./,
+      );
+      // Someone with a standing there: the Tenant's reason, and the form keeps what was typed.
+      const answer = await post(here, { action: "block", login: "grace" });
+      const location = answer.headers.get("location") ?? "";
+      assert.match(
+        went(answer),
+        /failed=They're a member of this organization: remove them first, then block them\./,
+      );
+      // The page after, as the browser opens it: with the outcome's stamp the answer set.
+      const flashed =
+        /githost_flash=[^;]*/.exec(
+          answer.headers.get("set-cookie") ?? "",
+        )?.[0] ?? "";
+      const back = await (
+        await fetch(`${base}${location.slice(location.indexOf(here))}`, {
+          headers: { cookie: `${cookie}; ${flashed}` },
+        })
+      ).text();
+      assert.match(back, /Not done\./);
+      assert.match(back, /<input id="bl-login"[^>]*value="grace"/);
+    }
+    // An organization's page says whose repositories, and asks to remove a member first.
+    assert.match(
+      await get("/orgs/acceptance/settings/blocked_users"),
+      /You can(?:'|&#39;)t block a member of acceptance, or someone with a role on one of its repositories/,
     );
   });
 

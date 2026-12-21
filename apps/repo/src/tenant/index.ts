@@ -6,6 +6,7 @@ export * from "./tenant-client.ts";
 export * as Directory from "./directory/directory.ts";
 export * as Feed from "./feed/feed.ts";
 export * as Listing from "./listing/listing.ts";
+export * as Blocks from "./blocks/blocks.ts";
 export * as IssueTypes from "./issue-types/issue-types.ts";
 export * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
 export * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
