@@ -130,8 +130,9 @@ whether it has a session or not.
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
   wait until then. It asks why, and its page says who stopped it, when and why, and what that did:
   whether its computer has answered, what it had set to merge, the CI runs it started, where its
-  unpushed work was saved. A stopped agent can't read on githost either: it can
-  only save its work to a new `ended/` branch, and ask to be started again.
+  unpushed work was saved. A stopped agent can't read on githost either: with its session's token it can
+  only save its work to a new `ended/` branch, and ask to be started again. Its saved keys don't work while
+  it's stopped. **Start it again** gives them back, so it lists them first: untick one to take it away.
   [Revoke, restore, retire](#revoke-restore-retire) has the details.
 
 **If some of its work couldn't be pushed when its session ended,** whoever answers for the agent gets a

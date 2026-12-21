@@ -459,7 +459,8 @@ async function save(
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (e.status === 404 && was !== undefined) return astro.rewrite("/404");
     // A held-back secret's new host, or no longer holding it back, takes the value again.
-    if (e.type === "value-needed") {
+    // And a Claude key Anthropic refuses is the value's to put right.
+    if (e.type === "value-needed" || e.type === "key-refused") {
       problems.value = sentence(e.message);
       return again(e.status);
     }
