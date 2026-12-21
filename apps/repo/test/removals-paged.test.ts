@@ -468,7 +468,7 @@ describe("the best role someone's teams give them", () => {
     ],
     ["the team deleted", (id: number) => ["DELETE", "", id]],
   ] as const)(
-    "ends with the team that gave it from the next request, and another team's stands once the queue has run: %s",
+    "ends with the team that gave it from the next request, and another team's stands all along: %s",
     async (_, act) => {
       const most = await team("most", "admin");
       await team("less", "read");
@@ -479,15 +479,14 @@ describe("the best role someone's teams give them", () => {
         String(method),
         `/reach/teams/${String(most)}${String(rest)}`,
       );
-      // Never what the team gave; what the other gives may wait for the queue.
-      expect([null, "read"]).toContain((await answered(MEMBER, R1)).role);
+      expect(await answered(MEMBER, R1)).toMatchObject({ role: "read" });
       await drain();
       expect(await answered(MEMBER, R1)).toMatchObject({ role: "read" });
       expect(await wrong()).toBe(0);
     },
   );
 
-  it("drops with its grant from the next request, and rises to another team's once the queue has run", async () => {
+  it("drops with its grant to another team's from the next request", async () => {
     const most = await team("most", "admin");
     await team("other", "write");
     await ok(
@@ -496,7 +495,7 @@ describe("the best role someone's teams give them", () => {
       `/reach/teams/${String(most)}/grants/${String(R1)}`,
       { role: "read" },
     );
-    expect(await answered(MEMBER, R1)).toMatchObject({ role: "read" });
+    expect(await answered(MEMBER, R1)).toMatchObject({ role: "write" });
     await drain();
     expect(await answered(MEMBER, R1)).toMatchObject({ role: "write" });
     expect(await wrong()).toBe(0);
@@ -552,10 +551,23 @@ describe("the best role someone's teams give them", () => {
   it("is read in as many rows on 40 teams as on one, and counts as a repository they hold", async () => {
     const asked = (): Promise<{ readonly read: number }> =>
       ownRowsOf(stub(), () => answered(MEMBER, R1));
+    const ranked = (): Promise<{ readonly read: number }> =>
+      ownRowsOf(stub(), () =>
+        runInDurableObject(
+          stub(),
+          (_: TenantDomain, state: DurableObjectState) =>
+            ReachSql.rankOn(state.storage.sql, R1, MEMBER, {
+              public: false,
+              direct: true,
+            }),
+        ),
+      );
     await team("one", "read");
     await drain();
     await answered(MEMBER, R1);
     const few = await asked();
+    const rank = await ranked();
+    expect(rank.read).toBeGreaterThan(0);
     const more = Array.from({ length: 39 }, (_, i) => 5_000 + i);
     await put(
       `INSERT INTO teams (team_id, slug, name) VALUES ${more.map((id) => `(${String(id)}, 't${String(id)}', 'T')`).join(", ")}`,
@@ -574,7 +586,9 @@ describe("the best role someone's teams give them", () => {
     );
     await drain();
     expect(await answered(MEMBER, R1)).toMatchObject({ role: "write" });
-    expect((await asked()).read).toBe(few.read);
+    expect((await ranked()).read).toBe(rank.read);
+    // The answer also lists their teams, for branch protection and code owners: a row each, to 100.
+    expect((await asked()).read).toBe(few.read + more.length);
     expect(
       await runInDurableObject(
         stub(),
@@ -611,7 +625,7 @@ describe("the best role someone's teams give them", () => {
     expect(await answered(MEMBER, R1)).toMatchObject({ role: "maintain" });
   });
 
-  it("is never more than the teams give, whatever changes and however far the queue is", async () => {
+  it("is exactly what the teams give, whatever changes and however far the queue is", async () => {
     // A fixed sequence, so a failure is the same one again.
     let seed = 629;
     const pick = (n: number): number => {
@@ -638,8 +652,8 @@ describe("the best role someone's teams give them", () => {
           ).teamId,
       ),
     );
-    /** How many (person, repository) pairs rank above what their teams give, by the rule itself. */
-    const above = (): Promise<number> =>
+    /** How many (person, repository) pairs rank other than their teams give, by the rule itself. */
+    const off = (): Promise<number> =>
       runInDurableObject(
         stub(),
         (_: TenantDomain, state: DurableObjectState) => {
@@ -660,7 +674,7 @@ describe("the best role someone's teams give them", () => {
                 public: false,
                 direct: true,
               });
-              if (held > live) n++;
+              if (held !== live) n++;
             }
           return n;
         },
@@ -675,7 +689,7 @@ describe("the best role someone's teams give them", () => {
       else if (what === 3)
         await ok(seal, "PUT", grant, { role: RANKS[pick(5)] });
       else await ok(seal, "DELETE", grant);
-      expect(await above(), `after change ${String(i)}`).toBe(0);
+      expect(await off(), `after change ${String(i)}`).toBe(0);
       if (pick(6) === 0) {
         await drain();
         expect(await wrong(), `caught up after change ${String(i)}`).toBe(0);

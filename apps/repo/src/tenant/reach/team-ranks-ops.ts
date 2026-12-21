@@ -1,8 +1,9 @@
 // Keeping team_ranks caught up (githost/githost#629): reach/team-ranks walks each change a page a
 // step. What a step writes reads the places and grants as they stand when it runs, never as they were
 // when the change was noted, so changes in any order come to the same rows. Until a step reaches a
-// row, the row gives at most what its team does now (ReachSql's `member` term): an addition shows a
-// step late, and a removal narrows from its act.
+// row that a removal or a lower grant overtook, a read works that one out from the places themselves
+// (ReachSql's `member` term), so a removal is exact from its act. An addition past the rows raised in
+// its act (ReachSql.raiseRanks) shows a step late.
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Tenant from "../tenant.ts";

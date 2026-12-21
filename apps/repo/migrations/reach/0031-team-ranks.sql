@@ -1,8 +1,8 @@
 -- The best role a person's teams give them on each repository, and a team that gives it
 -- (githost/githost#629): a rank through teams reads this one row, whatever the teams, where it read
--- each of the person's places. A row is read only while its team's place and grant still stand, at
--- most the grant's role now (ReachSql's `member` term), so a removal narrows from its act; the queue
--- (reach/team-ranks) rewrites the rows a change reaches. Agents hold nothing through teams, so they
+-- each of the person's places. A row is taken while its team's place and grant still stand and give
+-- that much, and worked out from the places otherwise (ReachSql's `member` term), so a removal is exact
+-- from its act; the queue (reach/team-ranks) rewrites the rows a change reaches. Agents hold nothing through teams, so they
 -- have none. Ranks count as ReachSql.rankOf does: 1 read … 5 admin.
 CREATE TABLE team_ranks (
   account_id INTEGER NOT NULL,

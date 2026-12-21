@@ -127,7 +127,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "reach/team-ranks": {
     kind: "must-not-be-lost",
-    why: "Queued in the act that changes a team's place or grant, one page of one change a message: lost, someone added to a team, or a team granted a repository, wouldn't hold what it gives until another change there queues it again (a removal narrows from its act whatever this does). The page and the next message are one transaction, so a step that throws runs again.",
+    why: "Queued in the act that changes a team's place or grant, one page of one change a message: lost, someone added to a team, or a team granted a repository, wouldn't hold what it gives until another change there queues it again (a removal is exact from its act whatever this does, read from the person's places until then). The page and the next message are one transaction, so a step that throws runs again.",
     cost: 0,
     // STEP_WORK (50): that many rows raised, or as many written again as read about 500 rows. Measured 352
     // read and 53 written for people on 5 teams, 625 and 80 on 120 (reach-rows.test.ts). One row

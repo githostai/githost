@@ -288,9 +288,12 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{role, epoch} for ?repoId=&accountId=&chain= (≤8 ids): the lowest role over the principal and each link, with an agent's grant and its version (one read at its home Tenant, &homeId=, when that isn't this one). 400 chain-too-long; 403 no-grant for an agent whose home holds none.",
+    // The role reads the same however many teams the person is on (removals-paged.test.ts). Listing
+    // their teams, for branch protection and code owners, reads a row each, two while a deleted team's
+    // rows are going, to teamsOf's 100: 16 read on one team, 55 on 40.
     // An agent's first request here fills its rows' path where they were given before it was known:
     // once for a row, its index with it.
-    rows: { read: 50, written: 2 },
+    rows: { read: 230, written: 2 },
   },
   {
     aspect: "reach",

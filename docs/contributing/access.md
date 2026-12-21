@@ -77,9 +77,8 @@ A team's member count (`teams.members`, kept by triggers on `team_members`) stil
 
 `team_ranks` (reach 0031) holds the best role a person's teams give them on each repository, and a team that gives it. So a role through teams reads one row, however many teams they're on. Reading every place instead cost 608 rows for someone on 300 teams, on each request ([githost#629](https://githost.ai/githost/githost/issues/629)).
 
-- **A stored row never gives more than its team does.** It's read only while the person's place and the team's grant stand, and at most as the grant's role now. So a removal, a lower role or a deleted team narrows from the act, whatever the queue has done.
-- **What another team gives may wait for the queue.** Someone who leaves the team that gave them most can hold nothing there for a moment, until `reach/team-ranks` writes the row again from their other teams. Late always means less, never more.
-- **An addition gives at once, to 50 rows:** a person put on a team granted up to 50 repositories, or a grant to a team of up to 50 people, holds from the next request. The queue does the rest.
+- **A stored row is taken only while its team still gives that much:** the person's place and the team's grant stand, and the grant's role is no lower. Otherwise the read works the role out from the person's places, as every read once did, until `reach/team-ranks` writes the row again. So a removal, a lower role or a deleted team takes exactly what that team gave, from the act, and never what another team gives. A repository keeps a role for a minute, so a moment of "none" that wasn't true would have lasted one.
+- **An addition gives at once, to 50 rows:** a person put on a team granted up to 50 repositories, or a grant to a team of up to 50 people, holds from the next request. The queue does the rest, so only an addition past that can show late.
 - **Triggers note each change** of a place or a grant in `team_ranks_due`, in its act, so no writer of those tables can forget to. The queue writes each row from the places and grants as they stand when it runs, so the order of changes doesn't matter.
 - **Agents have no rows,** since a team gives them nothing.
 
@@ -143,7 +142,7 @@ Every Durable Object pays for each row it reads and writes, and writes cost most
 
 | Use                                                         | R       | W     |
 | ----------------------------------------------------------- | ------- | ----- |
-| A request's role (`GET /reach/role`)                        | ≤ 50    | ≤ 2   |
+| A request's role (`GET /reach/role`)                        | ≤ 230   | ≤ 2   |
 | Give an account a role on a repository                      | ≤ 66    | ≤ 40  |
 | Take it away, marking every agent below                     | ≤ 57    | ≤ 39  |
 | Give or take "all of <owner>'s repositories"                | ≤ 40    | ≤ 16  |
@@ -153,5 +152,7 @@ Every Durable Object pays for each row it reads and writes, and writes cost most
 | One step of deleting what a deleted team left (50 rows)     | ≤ 700   | ≤ 400 |
 | Put someone on a team, or grant a team a repository         | ≤ 85    | ≤ 180 |
 | One step of catching up with what teams give                | ≤ 700   | ≤ 200 |
+
+**A role reads about 15 rows, and one more for each team the person is on,** to 100, because the answer lists their teams for branch protection and code owners. For an agent there are none.
 
 **Checking writes nothing,** except once for a row given before its agent's makers were known, which takes the path the request names. **Depth costs a bounded amount:** the person is one account, and the agents between aren't read. Where a figure is above what the act was meant to cost, `tests/system/rows-over.json` says so and why.

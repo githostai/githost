@@ -230,18 +230,26 @@ const TERMS: Readonly<Record<Fact, ReachTerm>> = {
       " FROM members m" +
       " JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Organization'" +
       " WHERE m.account_id = ?), 0), " +
-      // Their teams' best, stored (team_ranks, githost#629): one row, read only while the place and
-      // the grant it names stand, and at most the grant's role now, so it never gives more than the
-      // teams do; a change the queue hasn't reached shows less (TeamRanksOps).
-      "COALESCE((SELECT MIN(tr.rank, " +
+      // Their teams' best, stored (team_ranks, githost#629): one row, taken while the place and the
+      // grant it names stand and still give that much. One that a removal or a lower grant has
+      // overtaken is worked out from their places instead, until the queue writes it again
+      // (TeamRanksOps), so a removal takes what its team gave and nothing another team gives. SQLite
+      // runs that branch only for such a row.
+      "COALESCE((SELECT CASE WHEN EXISTS (SELECT 1 FROM team_grants g" +
+      " JOIN team_members tm ON tm.team_id = g.team_id AND tm.account_id = tr.account_id" +
+      " WHERE g.repo_id = tr.repo_id AND g.team_id = tr.team_id AND " +
       roleRank("g.role") +
-      ") FROM team_ranks tr" +
-      " JOIN team_grants g ON g.repo_id = tr.repo_id AND g.team_id = tr.team_id" +
-      " JOIN team_members tm ON tm.team_id = tr.team_id AND tm.account_id = tr.account_id" +
-      " JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Organization'" +
-      " WHERE tr.account_id = ? AND tr.repo_id = r.repo_id AND " +
+      " >= tr.rank AND " +
       placeStands("tm") +
-      "), 0))",
+      ") THEN tr.rank ELSE (SELECT MAX(" +
+      roleRank("g.role") +
+      ") FROM team_members tm" +
+      " JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = tr.repo_id" +
+      " WHERE tm.account_id = tr.account_id AND " +
+      placeStands("tm") +
+      ") END FROM team_ranks tr" +
+      " JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Organization'" +
+      " WHERE tr.account_id = ? AND tr.repo_id = r.repo_id), 0))",
     binds: 2,
   },
   direct: {
@@ -1183,7 +1191,7 @@ const RANKS_AT_ONCE = 50;
  * What a place (`accountId`) or a grant (`repoId`) just given adds to team_ranks, its first
  * RANKS_AT_ONCE rows written in its act, so a team of that size gives what it gives at once: the
  * team's grants by repository for a place, its people by id for a grant. A row is only raised, never
- * lowered: a grant that drops is the queue's, and reads narrow it meanwhile. The rest follows from
+ * lowered: a grant that drops is the queue's, and reads work it out meanwhile. The rest follows from
  * reach/team-ranks, which walks the same change from the start.
  */
 function raiseRanks(

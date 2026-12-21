@@ -260,6 +260,7 @@ function grantedRepos(
     .exec<{ readonly n: number }>(
       "SELECT COUNT(*) AS n FROM (SELECT repo_id FROM access WHERE account_id = ? " +
         // Through teams: the stored rows (team_ranks), each while the place and grant it names stand.
+        // A count for Home, so a repository another team also gives may be missed until the queue has run.
         "UNION SELECT tr.repo_id FROM team_ranks AS tr " +
         "JOIN team_members AS m ON m.team_id = tr.team_id AND m.account_id = tr.account_id " +
         "JOIN team_grants AS g ON g.repo_id = tr.repo_id AND g.team_id = tr.team_id " +

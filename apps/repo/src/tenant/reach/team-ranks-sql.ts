@@ -1,8 +1,8 @@
 // team_ranks (reach 0031, githost/githost#629): the best role each person's teams give them on each
 // repository, and a team that gives it, so a rank through teams reads one row however many teams the
-// person is on. ReachSql's `member` term reads a row only while its team's place and grant stand, at
-// most the grant's role now, so it never gives more than the teams do; a change the queue hasn't
-// reached yet can only show less. Triggers note each change of a place or a grant in team_ranks_due,
+// person is on. ReachSql's `member` term takes a row while its team's place and grant stand and give that much,
+// and works the role out from the places otherwise, so it never gives more than the teams do. Only an
+// addition the queue hasn't reached yet can show less. Triggers note each change of a place or a grant in team_ranks_due,
 // in its act; reach/team-ranks (TeamRanksOps.step) walks one a page at a time.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { AGENT_IDS } from "@githost/directory/read";
