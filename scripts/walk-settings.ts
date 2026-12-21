@@ -165,6 +165,7 @@ export default async function walk(w: Walk): Promise<void> {
   for (const [path, name] of [
     ["/settings/sign-in", "sign-in"],
     ["/settings/connections", "connections"],
+    ["/settings/security-log", "security-log"],
     ["/settings/repositories", "repositories"],
     ["/settings/watching", "watching"],
     ["/settings/notifications", "notifications"],
