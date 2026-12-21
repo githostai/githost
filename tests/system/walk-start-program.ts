@@ -1,0 +1,485 @@
+// A walk, not a test: a person starts a program from one page (githost/program#191), on a local githost whose agents run in
+// Docker on a stand-in for Claude, so no model is asked and nobody is billed.
+//
+//   GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-start-program.ts
+//
+// It goes through what a person meets: nowhere to run yet, the key added, the press, the page a minute later before and
+// after the lead writes, a repository they have already with files of its own, a press that stops partway (its default
+// branch takes no direct commits) and the press after it, and the same form sent twice at once. After each it reads what was really made, through
+// the API. It prints what each press cost: web's own subrequests, and every Worker's and object's invocations below it.
+//
+// WALK_SHOTS=<dir>: pictures of each page at 390 and 1440, light and dark, by the browser at PROGRAM_BROWSER (a DevTools
+// endpoint). WALK_KEEP=1: go on serving afterwards, until it's stopped. SYSTEM_LOG=1 shows the serve's log.
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { chromium } from "playwright-core";
+import { sealValue } from "../../apps/repo/src/ci/secret-seal.ts";
+import { COUNT_QUERY } from "../../scripts/workers.ts";
+import { servePort } from "../port.ts";
+import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
+
+const ROOT = join(import.meta.dirname, "../..");
+const PERSON = "ines";
+const SHOTS = process.env.WALK_SHOTS;
+const tmp = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "walk-start-"));
+const say = (s: string): void => console.log(s);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// The fake harness as a container runs it: walk-cold-start.ts says why it's wrapped so.
+const claude = join(tmp, "claude");
+const fake = readFileSync(
+  join(ROOT, "crates/githostd/tests/fake-claude.ts"),
+  "utf8",
+);
+writeFileSync(
+  claude,
+  `#!/bin/sh
+f=/tmp/fake-claude
+[ -e $f ] || { cat > $f.$$ <<'FAKE_CLAUDE' && mv $f.$$ $f; }
+import { existsSync as scripted, writeFileSync as writeScript } from "node:fs";
+if (process.argv.includes("--bg") && !scripted(".fake-claude.json"))
+  writeScript(".fake-claude.json", ${JSON.stringify(JSON.stringify({ takesDeliveries: true, sh: ["true"] }))});
+${stripTypeScriptTypes(fake.replace(/^#!.*\n/, ""))}
+FAKE_CLAUDE
+exec node $f "$@"
+`,
+  { mode: 0o755 },
+);
+
+const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
+const idp = await claimIdp(BASE, [PERSON]);
+const code = randomBytes(24).toString("base64url");
+const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
+  cwd: ROOT,
+  env: {
+    ...process.env,
+    ...idp.env,
+    PORT: new URL(BASE).port,
+    ACCEPTANCE_TOKEN: randomBytes(12).toString("hex"),
+    ADMIN_CLAIM: code,
+    GITHOST_AGENT_CONTAINERS: "1",
+    GITHOST_AGENT_CLAUDE: claude,
+    GITHOST_AGENT_ENV: "CLAUDE_CONFIG_DIR=/home/agent/.claude", // paths-ok
+    GITHOST_COUNT_SUBREQUESTS: "1",
+  },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+createInterface({ input: serve.stderr }).on("line", (l) => {
+  if (process.env.SYSTEM_LOG === "1" || /start program|\[agent-cont/.test(l))
+    console.error(l);
+});
+const ready = await new Promise<boolean>((resolve) => {
+  createInterface({ input: serve.stdout }).on("line", (l) => {
+    if (l.includes("ready")) resolve(true);
+  });
+  serve.on("exit", () => resolve(false));
+});
+if (!ready)
+  throw new Error("serve exited before ready (SYSTEM_LOG=1 shows why)");
+
+const get = (v: unknown, ...path: (string | number)[]): unknown =>
+  path.reduce<unknown>((x, k) => Reflect.get(Object(x), k), v);
+
+async function rest(
+  method: string,
+  path: string,
+  token: string,
+  body?: unknown,
+): Promise<{ readonly status: number; readonly body: unknown }> {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await res.text();
+  return {
+    status: res.status,
+    body: text === "" ? null : JSON.parse(text),
+  };
+}
+
+/** What the trace holds, by invocation: how many, of which Worker, since `from`. */
+async function invocations(from: number): Promise<string> {
+  const res = await fetch(BASE + COUNT_QUERY, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      sql: "SELECT name FROM sqlite_master WHERE type = 'table'",
+    }),
+  });
+  return `${String(res.status)} ${(await res.text()).slice(0, 600)} (since ${String(from)})`;
+}
+
+let session = "";
+interface Page {
+  readonly status: number;
+  readonly to: string | null;
+  readonly html: string;
+  readonly spent: string | null;
+}
+async function page(
+  path: string,
+  form?: Record<string, string>,
+): Promise<Page> {
+  const res = await fetch(BASE + path, {
+    method: form === undefined ? "GET" : "POST",
+    redirect: "manual",
+    headers: {
+      cookie: `githost_session=${session}`,
+      ...(form === undefined
+        ? {}
+        : {
+            origin: BASE,
+            "content-type": "application/x-www-form-urlencoded",
+          }),
+    },
+    ...(form === undefined ? {} : { body: new URLSearchParams(form) }),
+  });
+  return {
+    status: res.status,
+    to: res.headers.get("location"),
+    html: await res.text(),
+    spent: res.headers.get("x-githost-web-subrequests"),
+  };
+}
+
+const unescape = (s: string): string =>
+  s
+    .replace(/&#34;|&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+
+/** The start form as a browser would send it: what the page holds, with `typed` over it. */
+function filled(
+  html: string,
+  typed: Record<string, string>,
+): Record<string, string> {
+  const form = /<form[^>]*data-start-program[\s\S]*?<\/form>/.exec(html)?.[0];
+  if (form === undefined) throw new Error("no start form on the page");
+  const out: Record<string, string> = {};
+  for (const [tag] of form.matchAll(/<input[^>]*>/g)) {
+    const at = (k: string) => new RegExp(`\\b${k}="([^"]*)"`).exec(tag)?.[1];
+    const name = at("name");
+    if (name === undefined) continue;
+    if (at("type") === "radio" && !/\bchecked\b/.test(tag)) continue;
+    out[name] = unescape(at("value") ?? "");
+  }
+  const words = /<textarea[^>]*name="words"[^>]*>([\s\S]*?)<\/textarea>/.exec(
+    form,
+  );
+  if (words !== null) out["words"] = unescape(words[1]!);
+  const owner = /<option value="([^"]*)" selected/.exec(form)?.[1];
+  if (owner !== undefined) out["owner"] = owner;
+  return { ...out, action: "start", ...typed };
+}
+const said = (html: string): string =>
+  unescape(
+    [
+      ...html.matchAll(
+        /class="(?:sp-why|flash-body)"[^>]*>([\s\S]*?)<\/(?:span|p|div)>/g,
+      ),
+    ]
+      .map((m) =>
+        m[1]!
+          .replace(/<[^>]*>/g, " ")
+          .replace(/\s+/g, " ")
+          .trim(),
+      )
+      .join(" | "),
+  );
+
+const shoot = async (name: string, path: string): Promise<void> => {
+  const endpoint = process.env.PROGRAM_BROWSER;
+  if (SHOTS === undefined || endpoint === undefined) return;
+  mkdirSync(SHOTS, { recursive: true });
+  const browser = await chromium.connectOverCDP(endpoint);
+  try {
+    for (const width of [390, 1440])
+      for (const colorScheme of ["light", "dark"] as const) {
+        const context = await browser.newContext({
+          viewport: { width, height: 1000 },
+          colorScheme,
+        });
+        await context.addCookies([
+          { name: "githost_session", value: session, url: BASE },
+        ]);
+        const p = await context.newPage();
+        await p.goto(BASE + path, { waitUntil: "load" });
+        const height = await p.evaluate<number>(
+          "document.documentElement.scrollHeight",
+        );
+        const wide = await p.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        if (wide > 0)
+          say(`  ${name} at ${String(width)}: ${String(wide)} px too wide`);
+        await p.setViewportSize({ width, height: Math.min(height, 4000) });
+        // A screencast's frame, which doesn't hold the display awake as a screenshot does.
+        const cdp = await context.newCDPSession(p);
+        const frame = new Promise<string>((resolve) => {
+          cdp.on("Page.screencastFrame", (f) => {
+            resolve(f.data);
+          });
+        });
+        await cdp.send("Page.startScreencast", { format: "png" });
+        await p.evaluate('document.body.style.transform = "translateZ(0)"');
+        const data = await Promise.race([
+          frame,
+          sleep(15_000).then(() => null),
+        ]);
+        if (data === null) say(`  ${name}: no picture at ${String(width)}`);
+        else
+          writeFileSync(
+            join(SHOTS, `${name}-${String(width)}-${colorScheme}.png`),
+            Buffer.from(data, "base64"),
+          );
+        await context.close();
+      }
+  } finally {
+    await browser.close();
+  }
+};
+
+let failed = false;
+try {
+  const claimed = await claimFirstAdminSession(BASE, code, PERSON);
+  const { token } = claimed;
+  session = claimed.session;
+  const WORDS =
+    "I want a site where people can look up old street names in Lisbon.\n\n@AGENTS.md isn't a file to bring in, and names since 1900 are enough.";
+
+  // ---- nowhere to run yet ----
+  const first = await page("/new/program");
+  strictEqual(first.status, 200);
+  say(`GET /new/program: ${String(first.spent)} subrequests`);
+  ok(first.html.includes("needs a Claude API key"), "says it needs a key");
+  await shoot("1-no-key", "/new/program");
+  const unnamed = await page(
+    "/new/program",
+    filled(first.html, { words: WORDS }),
+  );
+  strictEqual(unnamed.status, 422);
+  say(`no name: ${said(unnamed.html)}`);
+  const keyless = await page(
+    "/new/program",
+    filled(unnamed.html, { words: WORDS, name: "lisbon-streets" }),
+  );
+  strictEqual(keyless.status, 422);
+  say(`no key: ${said(keyless.html)}`);
+  strictEqual(
+    (await rest("GET", `/api/v3/repos/${PERSON}/lisbon-streets`, token)).status,
+    404,
+    "nothing made with nowhere to run",
+  );
+
+  // ---- the key ----
+  const secrets = "/api/v3/user/codespaces/secrets";
+  const key = (await rest("GET", `${secrets}/public-key`, token)).body;
+  const put = await rest("PUT", `${secrets}/ANTHROPIC_API_KEY`, token, {
+    encrypted_value: sealValue(
+      "sk-ant-stand-in-" + "w".repeat(40),
+      String(get(key, "key")),
+    ),
+    key_id: get(key, "key_id"),
+    agents: "all",
+  });
+  ok(put.status < 300, `the key: ${String(put.status)}`);
+
+  // ---- the press, twice at once ----
+  const blank = await page("/new/program");
+  ok(!blank.html.includes("needs a Claude API key"), "the key is seen");
+  await shoot("2-form", "/new/program");
+  const send = filled(blank.html, { words: WORDS, name: "lisbon-streets" });
+  const at = Date.now();
+  const both = await Promise.all([
+    page("/new/program", send),
+    page("/new/program", send),
+  ]);
+  for (const p of both)
+    say(
+      `press: ${String(p.status)} ${p.to ?? said(p.html)}, ${String(p.spent)} subrequests`,
+    );
+  say(`both answered in ${String(Date.now() - at)} ms`);
+  const started = both.find((p) => p.status === 303)?.to;
+  ok(started !== undefined && started !== null, "one of them started it");
+  const repo = `/api/v3/repos/${PERSON}/lisbon-streets`;
+  const made = (await rest("GET", repo, token)).body;
+  strictEqual(get(made, "private"), true);
+  const tree = (await rest("GET", `${repo}/git/trees/main?recursive=1`, token))
+    .body;
+  deepStrictEqual(
+    (get(tree, "tree") as { path: string; type: string }[])
+      .filter((t) => t.type === "blob")
+      .map((t) => t.path)
+      .sort(),
+    [
+      "AGENTS.md",
+      "roles/program-lead.md",
+      "roles/project-lead.md",
+      "roles/worker.md",
+    ],
+  );
+  const issues = (await rest("GET", `${repo}/issues?state=all`, token))
+    .body as unknown[];
+  strictEqual(issues.length, 1, "one issue");
+  strictEqual(get(issues[0], "body"), WORDS, "their words, unchanged");
+  const agents = (await rest("GET", "/api/v3/user/agents", token)).body;
+  say(`agents: ${JSON.stringify(agents).slice(0, 900)}`);
+  say(`count: ${await invocations(at)}`);
+
+  await shoot("3-starting", started);
+  // ---- the lead's first words, as it would write them ----
+  const minted = await rest(
+    "POST",
+    `/api/v3/admin/users/${encodeURIComponent(`${PERSON}/lead`)}/authorizations`,
+    token,
+    { scopes: ["repo"], note: "walk" },
+  );
+  if (minted.status !== 201)
+    say(
+      `the lead's token: ${String(minted.status)} ${JSON.stringify(minted.body)}`,
+    );
+  else {
+    const wrote = await rest(
+      "POST",
+      `${repo}/issues/1/comments`,
+      String(get(minted.body, "token")),
+      {
+        body: "### What I understood\n\nYou type a name a street used to have, and see where it is on today's map.\n\n- My guess: names since 1900 come first. You said they're enough.\n- My guess: in Portuguese and English. You wrote in English, about Lisbon.\n\n### What I'm doing first\n\nFinding which old names are already published, and putting ten of them on a page you can open.",
+      },
+    );
+    strictEqual(wrote.status, 201, JSON.stringify(wrote.body));
+    const now = await page(started);
+    say(`GET started: ${String(now.status)}, ${String(now.spent)} subrequests`);
+    ok(now.html.includes("What I understood"));
+    await shoot("4-understood", started);
+    const told = await page(started, {
+      body: "Go back to the earthquake, 1755.",
+    });
+    strictEqual(told.status, 303, said(told.html));
+    say(`told: ${String(told.spent)} subrequests`);
+    await shoot("5-told", started);
+  }
+
+  // ---- a repository they have, with an AGENTS.md of its own, whose main takes no direct commits ----
+  const theirs = `/api/v3/repos/${PERSON}/field-guide`;
+  strictEqual(
+    (await rest("POST", "/api/v3/user/repos", token, { name: "field-guide" }))
+      .status,
+    201,
+  );
+  const own = "# Field guide\n\nMine.\n";
+  strictEqual(
+    (
+      await rest("PUT", `${theirs}/contents/AGENTS.md`, token, {
+        message: "Mine",
+        content: Buffer.from(own).toString("base64"),
+      })
+    ).status,
+    201,
+  );
+  const guarded = await rest(
+    "PUT",
+    `${theirs}/branches/main/protection`,
+    token,
+    {
+      required_pull_request_reviews: { required_approving_review_count: 1 },
+      enforce_admins: true,
+      required_status_checks: null,
+      restrictions: null,
+    },
+  );
+  say(`protect main: ${String(guarded.status)}`);
+  const haveUrl = `/new/program?repo=${PERSON}/field-guide`;
+  const have = await page(haveUrl);
+  ok(have.html.includes("there already"), "says what stays");
+  await shoot("6-have", haveUrl);
+  const typed = {
+    words: "A field guide to the birds of our valley.",
+    lead: "guide-lead",
+  };
+  const stopped = await page("/new/program", filled(have.html, typed));
+  say(
+    `protected: ${String(stopped.status)} ${stopped.to ?? said(stopped.html)}, ${String(stopped.spent)} subrequests`,
+  );
+  await rest("DELETE", `${theirs}/branches/main/protection`, token);
+  if (stopped.status === 422) {
+    const id = /name="id" value="([0-9a-f]{32})"/.exec(stopped.html)?.[1] ?? "";
+    await shoot("7-stopped", `/new/program?proposal=${id}`);
+    const again = await page("/new/program", filled(stopped.html, {}));
+    say(
+      `pressed again: ${String(again.status)} ${again.to ?? said(again.html)}, ${String(again.spent)} subrequests`,
+    );
+    strictEqual(again.status, 303);
+  }
+  const kept = (await rest("GET", `${theirs}/contents/AGENTS.md`, token)).body;
+  strictEqual(
+    Buffer.from(String(get(kept, "content")), "base64").toString("utf8"),
+    own,
+    "their AGENTS.md is as it was",
+  );
+  strictEqual(
+    ((await rest("GET", `${theirs}/issues?state=all`, token)).body as unknown[])
+      .length,
+    1,
+    "one issue there",
+  );
+
+  // ---- a name that's taken, and a lead that is ----
+  const clash = await page("/new/program");
+  for (const [what, over] of [
+    [
+      "taken name",
+      { words: WORDS, name: "lisbon-streets", lead: "other-lead" },
+    ],
+    ["taken lead", { words: WORDS, name: "elsewhere", lead: "guide-lead" }],
+  ] as const) {
+    const no = await page("/new/program", filled(clash.html, over));
+    strictEqual(no.status, 422, what);
+    say(`${what}: ${said(no.html)}`);
+  }
+  strictEqual(
+    (await rest("GET", `/api/v3/repos/${PERSON}/elsewhere`, token)).status,
+    404,
+    "nothing made for a lead's name that's taken",
+  );
+
+  // ---- the lead, running ----
+  for (let i = 0; i < 60; i++) {
+    const p = await page(started);
+    if (!p.html.includes("is starting")) break;
+    await sleep(2000);
+  }
+  await shoot("8-later", started);
+  say("done");
+  if (process.env.WALK_KEEP === "1") {
+    say(`serving ${BASE}`);
+    await new Promise((r) => serve.on("exit", r));
+  }
+} catch (e) {
+  failed = true;
+  console.error(e);
+} finally {
+  serve.kill("SIGTERM");
+  await new Promise((r) => setTimeout(r, 3000));
+  await idp.close();
+  rmSync(tmp, { recursive: true, force: true });
+}
+process.exit(failed ? 1 : 0);
