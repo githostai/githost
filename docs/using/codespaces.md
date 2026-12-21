@@ -11,7 +11,8 @@ You make it, and only you can open it: not an organization's owners, not the sit
 an agent through githost.
 
 In its terminals, `git` and `gh` are you on githost, for its repository, and your Codespaces secrets are set.
-Claude Code you start there is your own. An agent githost starts there works as itself, with its own `git` and
+A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
+open it again. Claude Code you start there is your own. An agent githost starts there works as itself, with its own `git` and
 `gh`, as on its own machine.
 
 ## Making one

@@ -2,6 +2,17 @@
 // shows: shared by the page (pages/agents/[...name]/codespace.astro) and its island (islands/Machine.tsx),
 // so nothing here touches the server. lib/machine.ts says what each call answers.
 
+/**
+ * Why githost closed a WebSocket into the machine for good, in the words it closed it with; undefined for any
+ * other close, which is joined again: a connection that dropped, a deploy, one to be asked for afresh. 4401: the
+ * sign-in or token that opened it ended. 4403: it's no longer theirs to open (auth's session/shell-relay.ts).
+ */
+export const shutFor = (close: {
+  readonly code: number;
+  readonly reason: string;
+}): string | undefined =>
+  close.code === 4401 || close.code === 4403 ? close.reason : undefined;
+
 /** One entry of a folder, as `ls` answers it. `mtime` is milliseconds since the epoch. */
 export interface MachineEntry {
   readonly name: string;

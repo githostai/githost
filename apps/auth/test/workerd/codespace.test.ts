@@ -404,6 +404,7 @@ describe("an agent's codespace (program#394)", () => {
             accountId: AGENT,
             codespace: undefined,
             by: ACCOUNTS.person,
+            openedWith: "t-personal",
           },
           Date.now(),
         )

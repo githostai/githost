@@ -16,6 +16,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { shutFor } from "../lib/machine-view";
 import { copyOf, linkOf } from "../lib/terminal-copy";
 
 /** One of the person's terminals on the machine, or the agent's session they've stepped into. */
@@ -180,6 +181,8 @@ export default function TerminalView({
     "opening",
   );
   const [why, setWhy] = useState<string | undefined>(undefined);
+  /** Why githost closed it, in githost's words, where it did. */
+  const [shut, setShut] = useState<string | undefined>(undefined);
   const [typing, setTyping] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
   /** The address of the link under the pointer, as a browser shows a page's. */
@@ -333,8 +336,14 @@ export default function TerminalView({
           on.current.onEnded(told.why);
         }
       };
-      ws.onclose = () => {
+      ws.onclose = (e) => {
         if (ended || sock.current !== ws) return;
+        const closed = shutFor(e);
+        if (closed !== undefined) {
+          setShut(closed);
+          setState("ended");
+          return;
+        }
         setState("lost");
         again = window.setTimeout(
           connect,
@@ -428,7 +437,7 @@ export default function TerminalView({
               ? `Opening a terminal on ${place}…`
               : state === "lost"
                 ? "The connection dropped. It's still running there, and this joins it again by itself."
-                : endedWords(why)}
+                : (shut ?? endedWords(why))}
           </p>
         )}
         {link !== null && (

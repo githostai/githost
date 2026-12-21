@@ -11,6 +11,7 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import * as TokenRunnersOps from "./token-runners-ops.ts";
 import * as CredentialOps from "./credential-ops.ts";
 import * as EndingOps from "./ending-ops.ts";
+import * as OpenedWithOps from "./opened-with-ops.ts";
 import * as LeakedOps from "./leaked-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as EndingSql from "./ending-sql.ts";
@@ -608,6 +609,18 @@ async function postTokensEnding(
   return new Response(null, { status: 204 });
 }
 
+/** POST /tokens/stands: whether what opened a way into an agent's machine still stands, asked by its Account. */
+async function postTokensStands(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  requireForThis(access);
+  const by = OpenedWithOps.parse(await AccountOps.readJson(request));
+  return AccountOps.json({
+    token: OpenedWithOps.idOf(access.context, by, Date.now()) ?? null,
+  } satisfies Credential.Standing);
+}
+
 /**
  * POST /tokens/made-with `{agents: [[id, …above]]}`: another owner's list asking, of agents this account's
  * tokens gave one to, whether such a token was revoked since (`S(auth, tree)`). In the same order.
@@ -763,6 +776,7 @@ export {
   postTokens,
   postTokensEnding,
   postTokensMadeWith,
+  postTokensStands,
   postTokensFull,
   postTokensMadeBy,
   postVerify,

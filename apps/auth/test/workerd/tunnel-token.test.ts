@@ -17,7 +17,13 @@ describe("tunnel tokens", () => {
   it("open for their purpose and agent, naming the person they were minted for", async () => {
     const { token, exp } = await mintTunnelToken(
       env.SERVICE_KEYS,
-      { purpose: "ports", accountId: AGENT, codespace: undefined, by: PERSON },
+      {
+        purpose: "ports",
+        accountId: AGENT,
+        codespace: undefined,
+        by: PERSON,
+        openedWith: "t1",
+      },
       NOW,
     );
     expect(exp).toBe(NOW + TUNNEL_TOKEN_MS);
@@ -34,6 +40,7 @@ describe("tunnel tokens", () => {
       accountId: AGENT,
       codespace: undefined,
       by: PERSON,
+      openedWith: "t1",
       exp,
     });
   });
@@ -46,6 +53,7 @@ describe("tunnel tokens", () => {
         accountId: AGENT,
         codespace: undefined,
         by: PERSON,
+        openedWith: "t1",
       },
       NOW,
     );
@@ -67,7 +75,13 @@ describe("tunnel tokens", () => {
   it("open a person's own codespace's for that codespace alone, and never as an agent's", async () => {
     const own = await mintTunnelToken(
       env.SERVICE_KEYS,
-      { purpose: "connect", accountId: PERSON, codespace: "cs1", by: PERSON },
+      {
+        purpose: "connect",
+        accountId: PERSON,
+        codespace: "cs1",
+        by: PERSON,
+        openedWith: "t1",
+      },
       NOW,
     );
     const agents = await mintTunnelToken(
@@ -77,6 +91,7 @@ describe("tunnel tokens", () => {
         accountId: PERSON,
         codespace: undefined,
         by: PERSON,
+        openedWith: "t1",
       },
       NOW,
     );
@@ -100,7 +115,13 @@ describe("tunnel tokens", () => {
   it("don't open altered, re-signed or malformed", async () => {
     const { token } = await mintTunnelToken(
       env.SERVICE_KEYS,
-      { purpose: "ports", accountId: AGENT, codespace: undefined, by: PERSON },
+      {
+        purpose: "ports",
+        accountId: AGENT,
+        codespace: undefined,
+        by: PERSON,
+        openedWith: "t1",
+      },
       NOW,
     );
     const [, payload, signature] = token.split(".");
@@ -120,6 +141,7 @@ describe("tunnel tokens", () => {
         accountId: AGENT,
         codespace: undefined,
         by: PERSON + 1,
+        openedWith: "t1",
       },
       NOW,
     );
