@@ -1335,7 +1335,7 @@ void describe("server rendering", () => {
     const use = `7.2.${String(2 ** 40 + 1)}`;
     assert.match(
       html,
-      new RegExp(`type="checkbox" name="keep" value="${use}"[^>]* checked`),
+      new RegExp(`type="checkbox" name="stays" value="${use}"[^>]* checked`),
     );
     assert.match(html, /<label for="stay-0"[^>]*>TILE_CDN_TOKEN<\/label>/);
     assert.match(html, /value="again"[^>]*>Start builder-1</);
@@ -1356,7 +1356,7 @@ void describe("server rendering", () => {
     const kept = await post("/again", {
       action: "again",
       shown: use,
-      keep: use,
+      stays: use,
     });
     assert.doesNotMatch(said(kept), /taken away/);
     assert.doesNotMatch(
