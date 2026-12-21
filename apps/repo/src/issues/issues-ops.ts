@@ -218,20 +218,13 @@ function emit(
   );
 }
 
-/** What a history's thing is, as an event names it: `issue/12/body` an issue, `comment/40` its comment, … */
-function thingSubject(thingId: string): Events.Subject {
-  const [kind, id] = thingId.split("/");
-  const subjectKind: Events.Subject["kind"] =
-    kind === "comment"
-      ? "issue-comment"
-      : kind === "label" || kind === "milestone" || kind === "review-comment"
-        ? kind
-        : kind === "review" || kind === "pending" || kind === "thread"
-          ? "review"
-          : kind === "pull"
-            ? "pull"
-            : "issue";
-  return { kind: subjectKind, id: id ?? "" };
+/**
+ * A history's deleted revision, as an event names it: on the repository, with the thing in its
+ * payload. On the issue itself it would tell the issue's subscribers, whose reads grow with them,
+ * of something that changed nothing they can see.
+ */
+function thingSubject(access: Repo.ContextAccess): Events.Subject {
+  return { kind: "repo", id: String(access.context.entity.repoId) };
 }
 
 function issueSubject(number: number): Events.Subject {
@@ -1935,7 +1928,7 @@ function deleteRevision(
       access,
       acting,
       "issues.revision_deleted",
-      thingSubject(revision.thingId),
+      thingSubject(access),
       { thing: revision.thingId, version: revision.version },
       now,
     );

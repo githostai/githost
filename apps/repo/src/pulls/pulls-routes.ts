@@ -453,8 +453,9 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Delete `{thingId, version}` from the thing's history, as GitHub's \"Delete revision from history\": for text that shouldn't stay readable there. Who may is who may read the history. 204; 404 for a thing or version they can't reach.",
-    // Rows: the thing's row to judge who may (1 to 2), the version (1), the stored bytes (1 R / 1 W).
-    rows: { read: 10, written: 4 },
+    // Rows: 24 R / 4 W beside a few issues and beside 120 with as many comments (collab-http.test.ts): who
+    // may, the version, the stored bytes and the event that records it, on the repository. And a quarter more.
+    rows: { read: 30, written: 8 },
   },
 ];
 

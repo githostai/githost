@@ -2676,7 +2676,7 @@ function deleteRevision(
       access,
       acting,
       "pulls.revision_deleted",
-      IssuesOps.thingSubject(revision.thingId),
+      IssuesOps.thingSubject(access),
       { thing: revision.thingId, version: revision.version },
       now,
     );

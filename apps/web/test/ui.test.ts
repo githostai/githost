@@ -621,7 +621,6 @@ void describe("server rendering", () => {
     assert.doesNotMatch(await home(), /Couldn't read/);
   });
 
-<<<<<<< HEAD
   void test("a description's history shows what an edit replaced, and a version can be deleted from it (githost#416)", async () => {
     const as = { cookie: `githost_session=${SESSION}` };
     const issue = await (
@@ -662,7 +661,6 @@ void describe("server rendering", () => {
     ).text();
     assert.match(after, /Version 1 is deleted from the history\./);
     assert.doesNotMatch(after, /Rows with quotes break\./);
-=======
   void test("/issues lists your issues across repositories, by whose they are (githost#359)", async () => {
     const get = async (path: string) =>
       (
@@ -683,7 +681,6 @@ void describe("server rendering", () => {
       assigned,
       /href="\/search\?q=is%3Aissue\+is%3Aopen\+assignee%3A%40me&amp;type=issues"/,
     );
->>>>>>> origin/main
   });
 
   void test("an agent's page says it couldn't read what the agent is on, never that it has nothing to say (githost#135)", async () => {
