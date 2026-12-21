@@ -100,6 +100,8 @@ function runner(): Runner.View {
     createdBy: 101,
     createdAt: Date.UTC(2026, 10, 2),
     lastUsedAt: Date.UTC(2026, 11, 9, 11, 0),
+    // Nobody is signed in to Claude Code there, as githost-runner last said: the list leads to its page.
+    conditions: ["Couldn't find a Claude Code sign-in on this computer"],
   };
 }
 
