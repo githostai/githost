@@ -1281,6 +1281,82 @@ describe("restore", () => {
     ]);
   });
 
+  it("charges nobody an export names for its images: they count with the repository, whichever version made the backup", async () => {
+    const src = await repository("private");
+    await sql(src.repoId, (s) => {
+      s.exec(
+        "INSERT INTO images (image_id, repo_id, type, bytes, state, uploader_id, created_at, updated_at, payer_id) " +
+          "VALUES ('i', ?, 'image/png', 9, 'uploaded', ?, 1, 1, ?)",
+        src.repoId,
+        OWNER_ID,
+        OWNER_ID,
+      );
+      s.exec(
+        "INSERT INTO images_payers (payer_id, bytes) VALUES (?, 9)",
+        OWNER_ID,
+      );
+    });
+    const made = await body<Manifest>(await call(src.name, "POST", ""), 201);
+    expect(made.tables.map((t) => t.name)).not.toContain("images_payers");
+    type Page = { columns: string[]; rows: unknown[][] };
+    const page = await body<Page>(
+      await call(src.name, "GET", `/${made.id}/tables/images`),
+    );
+    const people = await body<Page>(
+      await call(src.name, "GET", `/${made.id}/tables/people`),
+    );
+    const at = page.columns.indexOf("payer_id");
+    const restored = async (m: Manifest, images: Page): Promise<unknown> => {
+      const dst = await repository("private");
+      await payer(dst.repoId);
+      const { id } = await body<{ id: string }>(
+        await restore(dst.name, "POST", "", { manifest: m }),
+        201,
+      );
+      for (const [table, p] of [
+        ["people", people],
+        ["images", images],
+      ] as const)
+        await body(
+          await restore(dst.name, "POST", `/${id}/tables/${table}`, {
+            columns: p.columns,
+            rows: p.rows,
+          }),
+        );
+      await body(await restore(dst.name, "POST", `/${id}/commit`));
+      return sql(dst.repoId, (s) => ({
+        images: s
+          .exec("SELECT image_id, uploader_id, payer_id FROM images")
+          .toArray(),
+        payers: s.exec("SELECT payer_id FROM images_payers").toArray(),
+        told: s
+          .exec("SELECT payload FROM actor_queue WHERE type = 'images/count'")
+          .toArray(),
+      }));
+    };
+    const counted = {
+      images: [{ image_id: "i", uploader_id: OWNER_ID, payer_id: null }],
+      payers: [],
+      told: [],
+    };
+    expect(await restored(made, page)).toEqual(counted);
+    // As a githost from before images/4 wrote it, of someone without write access.
+    expect(
+      await restored(
+        {
+          ...made,
+          migrations: made.migrations.filter((k) => k !== "images/4"),
+        },
+        {
+          columns: page.columns.map((c, i) => (i === at ? "charged" : c)),
+          rows: page.rows.map((row) =>
+            row.map((v, i) => (i === at ? "allowance" : v)),
+          ),
+        },
+      ),
+    ).toEqual(counted);
+  });
+
   it("restores an export into an empty repository, its ids this instance's", async () => {
     const src = await repository("private");
     const srcKey = "r" + String(src.repoId);

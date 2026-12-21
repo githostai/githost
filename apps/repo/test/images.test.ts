@@ -10,14 +10,18 @@ import type {
   DurableObjectStub,
 } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
+import { reads } from "@githost/directory/d1";
 import type { Principal, Sub } from "@githost/lib/claims";
+import migration0001 from "../migrations/images/0001-tables.sql";
+import migration0002 from "../migrations/images/0002-gone.sql";
+import migration0003 from "../migrations/images/0003-allowance.sql";
+import migration0004 from "../migrations/images/0004-payers.sql";
+import { HttpError } from "@githost/lib/http-error";
+import * as ImagesActor from "../src/images/images-actor.ts";
 import * as ImagesSql from "../src/images/images-sql.ts";
 import type * as Images from "../src/images/images.ts";
-import {
-  MAX_IMAGE_BYTES,
-  MAX_UPLOADS_A_DAY,
-  OUTSIDE_IMAGES_BYTES,
-} from "../src/images/images.ts";
+import { MAX_IMAGE_BYTES, MAX_UPLOADS_A_DAY } from "../src/images/images.ts";
+
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -36,6 +40,14 @@ const OWNER = 11;
 const STRANGER = 22;
 const TRIAGER = 33;
 const OTHER = 44;
+/** A payer whose Tenant is gone. */
+const GONE = 2;
+/** Someone whose storage plan is full. */
+const FULL = 55;
+/** An organization whose storage plan is full. */
+const FULL_ORG = 77;
+/** STRANGER's agent: agents' ids start at 2^30. */
+const AGENT = 2 ** 30 + 66;
 
 /** A 1×1 PNG's first bytes, and more. */
 const PNG = new Uint8Array([
@@ -80,9 +92,44 @@ function fakes(
             teams: [],
           };
         },
-        reserve: async (_t, r) => {
-          calls.push("reserve " + r.use + " " + String(r.bytes));
-          return { ok: true, reservationId: "res-1" };
+        reserve: async (t, r) => {
+          calls.push(
+            "reserve " + r.use + " " + String(r.bytes) + " of " + String(t),
+          );
+          return t === FULL
+            ? { ok: false, reason: "over-limit", message: "u55 is full" }
+            : t === FULL_ORG
+              ? {
+                  ok: false,
+                  reason: "over-limit",
+                  message: "acme is full (largest: acme/secret 1 GB)",
+                  limit: {
+                    code: "storage_limit",
+                    account: "acme",
+                    plan: "Free",
+                    used: 2,
+                    included: 1,
+                    refusedAt: 1,
+                    page: "",
+                  },
+                }
+              : { ok: true, reservationId: "res-1" };
+        },
+        countImages: async (t, b) => {
+          if (t === GONE)
+            throw new HttpError({
+              status: 404,
+              type: "not-found",
+              message: "Not Found",
+            });
+          calls.push(
+            "count " +
+              String(b.bytes) +
+              " of " +
+              String(t) +
+              " " +
+              (b.reservationId ?? "-"),
+          );
         },
         chargeCi: () => Promise.resolve(),
         places: () => Promise.reject(new Error("no places here")),
@@ -173,8 +220,21 @@ const user = (id: number): Principal => ({
   session: null,
 });
 
+const agent = (id: number, owner: number): Principal => ({
+  ...user(id),
+  kind: "agent",
+  owner,
+  chain: [owner],
+  grantVersion: 0,
+  credential: { kind: "token", id: "t-agent", expiresAt: null },
+});
+
 const sealOf = (id: number): Promise<string> =>
-  testSeal({ iss: "auth", key: TEST_KEYS.authPrivate, sub: user(id) });
+  testSeal({
+    iss: "auth",
+    key: TEST_KEYS.authPrivate,
+    sub: id === AGENT ? agent(id, STRANGER) : user(id),
+  });
 
 const repoClaim = (sub: Sub): Promise<string> =>
   testSeal({ iss: "repo", key: TEST_KEYS.repoPrivate, sub });
@@ -193,6 +253,7 @@ async function repo(
   repoId: number,
   f: Fakes,
   visibility: "public" | "private" = "public",
+  ownerId = OWNER,
 ): Promise<Stub> {
   const stub = env.RepoDomain.getByName("r" + String(repoId)) as Stub;
   await runInDurableObject(stub, (instance: RepoDomain) => {
@@ -212,8 +273,8 @@ async function repo(
     },
     body: JSON.stringify({
       repoId,
-      ownerId: OWNER,
-      tenantId: OWNER,
+      ownerId,
+      tenantId: ownerId,
       name: "web",
       visibility,
     }),
@@ -310,7 +371,9 @@ describe("images", () => {
       uploader: { accountId: OWNER, ownerId: null },
     });
     expect(image.imageId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(f.calls).toContain("reserve image " + String(PNG.length));
+    expect(f.calls).toContain(
+      "reserve image " + String(PNG.length) + " of " + String(OWNER),
+    );
 
     const stored = await env.packs.get(
       "images/" + String(repoId) + "/" + image.imageId,
@@ -324,10 +387,16 @@ describe("images", () => {
     expect(got.headers.get("ETag")).not.toBeNull();
     expect(new Uint8Array(await got.arrayBuffer())).toEqual(PNG);
 
-    // The reserve's settle, queued in its transaction, reaches the Tenant.
+    // Its settle, queued in the reserve's transaction, reaches the owner's Tenant.
     await runDurableObjectAlarm(stub);
     expect(f.calls).toContain(
-      "settle image:" + image.imageId + " " + String(PNG.length) + " res-1",
+      "settle image:" +
+        String(repoId) +
+        ":" +
+        image.imageId +
+        " " +
+        String(PNG.length) +
+        " res-1",
     );
   });
 
@@ -438,11 +507,7 @@ describe("images", () => {
     expect(
       await env.packs.get("images/" + String(repoId) + "/" + first.imageId),
     ).toBeNull();
-    // A stranger's images counted to the allowance: their room is made again, with no settle.
-    expect(f.calls.filter((c) => c.startsWith("settle image-gone:"))).toEqual(
-      [],
-    );
-    expect(await sqlOf(stub, (sql) => ImagesSql.selectAllowance(sql))).toBe(0);
+    expect(f.calls).toContain("count 0 of 22 -");
   });
 
   it("caps each uploader's images in a repository a day", async () => {
@@ -458,7 +523,7 @@ describe("images", () => {
           type: "image/png",
           bytes: 1,
           uploader: { accountId: STRANGER, ownerId: null },
-          charged: "allowance",
+          payerId: STRANGER,
           now: now - 1000,
         });
     });
@@ -484,7 +549,7 @@ describe("images", () => {
           type: "image/png",
           bytes: 1,
           uploader: { accountId: STRANGER, ownerId: null },
-          charged: "allowance",
+          payerId: STRANGER,
           now: now - 1000,
         });
     });
@@ -594,52 +659,232 @@ describe("images", () => {
     await notIds.text();
   });
 
-  it("counts an outsider's images to the repository's allowance, never to the owner's plan", async () => {
+  it("counts an outsider's image in a public repository against whoever pays for them, never the owner", async () => {
     const f = fakes(new Map([[TRIAGER, "triage"]]));
     const repoId = nextRepo++;
     const stub = await repo(repoId, f);
-    const allowance = (): Promise<number> =>
-      sqlOf(stub, (sql) => ImagesSql.selectAllowance(sql));
-    const outside = await (
+    const payers = (): Promise<unknown[]> =>
+      sqlOf(stub, (sql) =>
+        sql
+          .exec("SELECT payer_id AS id, bytes FROM images_payers ORDER BY 1")
+          .toArray(),
+      );
+    const n = PNG.length;
+    const first = await (
       await upload(STRANGER, repoId, PNG)
     ).json<Images.Val>();
-    expect(outside.charged).toBe("allowance");
-    expect(f.calls.filter((c) => c.startsWith("reserve"))).toEqual([]);
-    expect(await allowance()).toBe(PNG.length);
-    // The owner's upload is the owner's to pay for, as before.
-    const own = await (await upload(OWNER, repoId, PNG)).json<Images.Val>();
-    expect(own.charged).toBe("owner");
-    expect(f.calls).toContain("reserve image " + String(PNG.length));
-    expect(await allowance()).toBe(PNG.length);
-
-    // Full, an outsider is refused, and the owner isn't.
-    await sqlOf(stub, (sql) => {
-      ImagesSql.addAllowance(sql, OUTSIDE_IMAGES_BYTES - PNG.length * 2 + 1);
+    expect(first.payerId).toBe(STRANGER);
+    // Their agent's is theirs too.
+    const agents = await (await upload(AGENT, repoId, PNG)).json<Images.Val>();
+    expect(agents).toMatchObject({
+      payerId: STRANGER,
+      uploader: { accountId: AGENT, ownerId: STRANGER },
     });
-    const refused = await upload(OTHER, repoId, PNG);
-    expect(refused.status).toBe(403);
-    expect(await refused.text()).toContain("without write access");
-    const owned = await upload(OWNER, repoId, PNG);
-    expect(owned.status).toBe(201);
-    await owned.text();
-
-    // Deleting an outside image makes its room again, with no settle at the owner's plan.
-    expect(await remove(stub, TRIAGER, outside.imageId)).toBe(204);
-    expect(await allowance()).toBe(OUTSIDE_IMAGES_BYTES - PNG.length * 2 + 1);
-    const again = await upload(OTHER, repoId, PNG);
-    expect(again.status).toBe(201);
-    await again.text();
+    await (await upload(OWNER, repoId, PNG)).text();
+    expect(f.calls.filter((c) => c.startsWith("reserve"))).toEqual([
+      "reserve image " + String(n) + " of " + String(STRANGER),
+      "reserve image " + String(n) + " of " + String(STRANGER),
+      "reserve image " + String(n) + " of " + String(OWNER),
+    ]);
+    // The owner's own counts with the repository.
+    expect(await payers()).toEqual([{ id: STRANGER, bytes: 2 * n }]);
     for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
-    expect(
-      f.calls.filter((c) =>
-        c.startsWith("settle image-gone:" + outside.imageId),
-      ),
-    ).toEqual([]);
-    // The owner's own image uncounted from the plan when it goes.
-    expect(await remove(stub, OWNER, own.imageId)).toBe(204);
+    expect(f.calls).toContain("count " + String(2 * n) + " of 22 res-1");
+
+    // One whose own plan is full is refused by it, and nothing is kept.
+    const refused = await upload(FULL, repoId, PNG);
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain("u55 is full");
+    expect(await payers()).toHaveLength(1);
+
+    // Whoever deletes it, the uploader's payer gets the room back; with none left, it's forgotten.
+    f.calls.length = 0;
+    expect(await remove(stub, TRIAGER, first.imageId)).toBe(204);
+    for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
+    expect(f.calls).toContain("count " + String(n) + " of 22 -");
+    expect(await remove(stub, TRIAGER, agents.imageId)).toBe(204);
+    for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
+    expect(f.calls).toContain("count 0 of 22 -");
+    expect(await payers()).toEqual([]);
+    expect(f.calls.filter((c) => c.startsWith("settle"))).toEqual([]);
+  });
+
+  it("counts the image of anyone the owner let in against the owner: with triage, or in a private repository", async () => {
+    const f = fakes(
+      new Map([
+        [TRIAGER, "read"],
+        [OTHER, "triage"],
+      ]),
+    );
+    const open = nextRepo++;
+    await repo(open, f);
+    const shut = nextRepo++;
+    const stub = await repo(shut, f, "private");
+    for (const [who, where] of [
+      [OTHER, open],
+      [TRIAGER, shut],
+    ] as const) {
+      const up = await upload(who, where, PNG);
+      expect(up.status).toBe(201);
+      expect((await up.json<Images.Val>()).payerId).toBeUndefined();
+    }
+    const line = "reserve image " + String(PNG.length) + " of " + String(OWNER);
+    expect(f.calls.filter((c) => c.startsWith("reserve"))).toEqual([
+      line,
+      line,
+    ]);
+    for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
+    expect(f.calls.some((c) => c.startsWith("settle image:"))).toBe(true);
+    expect(f.calls.filter((c) => c.startsWith("count"))).toEqual([]);
+  });
+
+  it("says whose storage is full to someone who can't make room there, and nothing else of the owner's", async () => {
+    const f = fakes(
+      new Map([
+        [OTHER, "read"],
+        [TRIAGER, "admin"],
+      ]),
+    );
+    const repoId = nextRepo++;
+    await repo(repoId, f, "private", FULL_ORG);
+    const member = await upload(OTHER, repoId, PNG);
+    expect(member.status).toBe(403);
+    const said = await member.text();
+    expect(said).toContain("the storage of acme, which is full");
+    expect(said).not.toContain("acme/secret");
+    const admin = await upload(TRIAGER, repoId, PNG);
+    expect(admin.status).toBe(403);
+    expect(await admin.text()).toContain("acme/secret");
+  });
+
+  it("tells every payer a purged repository holds none of theirs, two a step, and one that's gone stops nothing", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    const steps = await runInDurableObject(
+      stub,
+      async (instance: RepoDomain, state: DurableObjectState) => {
+        for (const payer of [1, 2, 3])
+          ImagesSql.addPayerBytes(state.storage.sql, payer, 10);
+        const context = instance.view(reads(env.directory));
+        if (context === undefined) throw new Error("no context");
+        const out: boolean[] = [];
+        for (let i = 0; i < 3; i++)
+          out.push(await ImagesActor.uncountStep(context));
+        return out;
+      },
+    );
+    expect(steps).toEqual([false, false, true]);
+    expect(f.calls.filter((c) => c.startsWith("count"))).toEqual([
+      "count 0 of 1 -",
+      "count 0 of 3 -",
+    ]);
+  });
+
+  it("carries what an older repository counted: the owner's as it was, a public one's outsiders' to their payer", async () => {
+    const carried = async (visibility: "public" | "private") =>
+      sqlOf(await repo(nextRepo++, fakes(), visibility), (sql) => {
+        sql.exec("DROP TABLE images; DROP TABLE images_payers;");
+        sql.exec(migration0001 + migration0002 + migration0003);
+        const put = (
+          id: string,
+          uploader: number,
+          owner: number | null,
+          charged: string,
+          gone: number | null,
+        ): void => {
+          sql.exec(
+            "INSERT INTO images (image_id, repo_id, type, bytes, state, uploader_id, uploader_owner_id, created_at, updated_at, charged, gone_at) " +
+              "VALUES (?, 1, 'image/png', 10, 'uploaded', ?, ?, 0, 0, ?, ?)",
+            id,
+            uploader,
+            owner,
+            charged,
+            gone,
+          );
+        };
+        put("a", OWNER, null, "owner", null);
+        put("b", STRANGER, null, "allowance", null);
+        put("c", AGENT, STRANGER, "allowance", null);
+        put("d", OTHER, null, "allowance", 5);
+        const settle = (id: string): string =>
+          JSON.stringify({ type: "images/settle", id, bytes: 10, failures: 0 });
+        sql.exec("DELETE FROM actor_queue");
+        sql.exec(
+          "INSERT INTO actor_queue (type, payload, messageId, priority, scheduled) VALUES ('images/settle', ?, 1, 1, 0), ('queue/group', ?, 2, 1, 0)",
+          settle("x"),
+          '{"steps":[{"message":' +
+            settle("y") +
+            ',"messageId":2,"priority":1}]}',
+        );
+        sql.exec(migration0004);
+        return {
+          images: sql
+            .exec("SELECT image_id AS id, payer_id AS payer FROM images")
+            .toArray(),
+          payers: sql.exec("SELECT * FROM images_payers").toArray(),
+          queue: sql
+            .exec("SELECT type, payload FROM actor_queue ORDER BY type")
+            .toArray(),
+        };
+      });
+    expect(await carried("private")).toEqual({
+      images: ["a", "b", "c", "d"].map((id) => ({ id, payer: null })),
+      payers: [],
+      queue: expect.arrayContaining([
+        {
+          type: "packs/settle",
+          payload:
+            '{"type":"packs/settle","id":"images-4:1","bytes":20,"failures":0}',
+        },
+      ]) as unknown,
+    });
+    expect(await carried("public")).toEqual({
+      images: [
+        { id: "a", payer: null },
+        { id: "b", payer: STRANGER },
+        { id: "c", payer: STRANGER },
+        { id: "d", payer: OTHER },
+      ],
+      payers: [{ payer_id: STRANGER, bytes: 20 }],
+      queue: [
+        {
+          type: "images/count",
+          payload: '{"type":"images/count","payerId":22,"failures":0}',
+        },
+        {
+          type: "packs/settle",
+          payload: '{"type":"packs/settle","id":"x","bytes":10,"failures":0}',
+        },
+        {
+          type: "queue/group",
+          payload:
+            '{"steps":[{"message":{"type":"packs/settle","id":"y","bytes":10,"failures":0},"messageId":2,"priority":1}]}',
+        },
+      ],
+    });
+  });
+
+  it("uncounts an image with no payer of its own from the repository's", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    const { imageId } = await (
+      await upload(OWNER, repoId, PNG)
+    ).json<Images.Val>();
+    await sqlOf(stub, (sql) => {
+      sql.exec("UPDATE images SET payer_id = NULL");
+    });
+    expect(await remove(stub, OWNER, imageId)).toBe(204);
     for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
     expect(f.calls).toContain(
-      "settle image-gone:" + own.imageId + " -" + String(PNG.length) + " -",
+      "settle image-gone:" +
+        String(repoId) +
+        ":" +
+        imageId +
+        " -" +
+        String(PNG.length) +
+        " -",
     );
   });
 

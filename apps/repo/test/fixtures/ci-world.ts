@@ -237,6 +237,7 @@ async function world(): Promise<World> {
           w.reserves.push(body);
           return Promise.resolve(w.reserve);
         },
+        countImages: () => Promise.resolve(),
         chargeCi: (_t, body) => {
           w.charges.push(body);
           return Promise.resolve();

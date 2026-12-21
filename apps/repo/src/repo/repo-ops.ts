@@ -21,6 +21,7 @@ import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
+import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
@@ -252,7 +253,8 @@ const ACCEPTANCE_ORG_ID = 1;
  * then fails, the directory holds the new name and a repeated rename settles it. A new
  * default branch's register.ts is registered as a push of it would be. At most 4 subrequests: can(),
  * the directory, and for a new default branch the engine and the hooks leaf. An edit that hides it
- * from some who could read it (a narrower visibility, or its wiki off) tells the owner's Tenant
+ * from some who could read it (a narrower visibility, its wiki off, or its statuses for its people
+ * again) tells the owner's Tenant
  * before it answers, one call more (replication-ops.ts tellTenantNow): every listing and search asks
  * the Tenant who may see a repository.
  */
@@ -368,10 +370,12 @@ async function editRepo(
       DefaultChecksOps.tipMoved(context, now);
     return after;
   });
-  // Hidden from some who could read it: its visibility narrowed, or its wiki off.
+  // Hidden from some who could read it: its visibility narrowed, its wiki off, or its statuses no longer
+  // shown to everyone (other repositories' pages ask the Tenant that: said-names-ops.ts).
   if (
     REACH[edited.visibility] < REACH[before.visibility] ||
-    (before.settings.hasWiki && !edited.settings.hasWiki)
+    (before.settings.hasWiki && !edited.settings.hasWiki) ||
+    (before.settings.publicStatuses && !edited.settings.publicStatuses)
   )
     await ReplicationOps.tellTenantNow(context);
   return edited;
@@ -534,6 +538,8 @@ async function restoreRepo(
     RepoSql.setState(context.sql, "live", now);
     RepoSql.deleteDeletion(context.sql);
     RepoSql.insertRestore(context.sql, held.reservationId, now);
+    // Nothing scans a deleted repository, so its last scan is from before the deletion.
+    ReclaimOps.markReclaim(context.sql, now);
     const seq = RecordEvent.event(
       context,
       {

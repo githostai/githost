@@ -297,7 +297,7 @@ pub(crate) fn scan(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value>
     let db = odb(cfg, repo)?;
     let Reach { all: reach, kept, missing } = reach_split(&db, &r.roots, r.split.visible)?;
     // Before the counts: a scan whose set can't be stored fails, and is started again.
-    crate::readable::store(cfg, repo, &r.reach, &reach)?;
+    let sha256 = crate::readable::store(cfg, repo, &r.reach, &reach)?;
     let packs = listed(cfg, repo, &r.packs, &r.split.hidden)?;
     let out: Vec<serde_json::Value> = (0..packs.len())
         .map(|i| {
@@ -313,7 +313,7 @@ pub(crate) fn scan(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value>
     eprintln!("scan {repo}: {} packs, {} reachable objects ({} only kept), {missing} roots missing, in {:?}", packs.len(), reach.len(), kept.len(), t.elapsed());
     // `split`: read by a Repo from before it was always so, for a deploy's few minutes. Every scan
     // keeps apart what only kept roots reach.
-    Ok(serde_json::json!({"packs": out, "reachable": reach.len(), "missing": missing, "split": true, "reach": r.reach}))
+    Ok(serde_json::json!({"packs": out, "reachable": reach.len(), "missing": missing, "split": true, "reach": r.reach, "reachSha256": sha256}))
 }
 
 /// A rewrite's job, kept beside its output key (`rewrites/` in the repository's data): what the
@@ -1125,6 +1125,25 @@ pub(crate) mod tests {
         assert_eq!(read(&b, serde_json::json!({"fresh": [k("old")], "ids": [b]})).0, 200, "before any scan, the packs it counts");
         assert_eq!(read(&b, serde_json::json!({"ids": [b]})).0, 404, "before any scan, nothing else");
         assert_eq!(read(&b, serde_json::json!({"reach": set, "ids": []})).0, 200, "only the ids named are checked");
+        // The scan says the hash of what it stored, and a set that isn't that (here the gateway's own
+        // answer, once this engine's copy is gone) is judged by neither way: what a fresh pack holds
+        // is read, and so is what the Repo DO vouched for itself (no ids).
+        let sha256 = s["reachSha256"].clone();
+        assert_eq!(sha256, serde_json::json!(crate::checked::hex(&<sha2::Sha256 as sha2::Digest>::digest(&put))), "{s}");
+        std::fs::remove_dir_all(cfg.data.join(repo).join("reach")).unwrap();
+        let changed = |oid: &str, fresh: &[String], ids: &[&str]| {
+            let readable = serde_json::json!({"reach": set, "reachSha256": sha256, "fresh": fresh, "ids": ids});
+            let body = serde_json::json!({"repo": repo, "packs": [k("old")], "oid": oid, "readable": readable});
+            match crate::code::handle(&cfg, "commit", &serde_json::to_vec(&body).unwrap(), None) {
+                crate::api::Out::ReachChanged(_) => 503,
+                crate::api::Out::Json(status, _) => status,
+                _ => 0,
+            }
+        };
+        assert_eq!((changed(&a, &[], &[&a]), changed(&b, &[], &[&b])), (503, 503), "held or not, it isn't said");
+        assert_eq!(changed(&b, &[k("old")], &[&b]), 200, "held by a fresh pack");
+        assert_eq!(changed(&a, &[], &[]), 200, "a ref's own tip");
+        scan(&cfg, repo, &serde_json::to_vec(&body).unwrap()).unwrap();
         let elsewhere = read(&a, serde_json::json!({"reach": "q/1-s.reach", "ids": [a]}));
         assert_eq!(elsewhere.0, 500, "another repository's set: {}", elsewhere.1);
         for bad in [k("old"), "q/1-s.reach".to_owned(), "r/1-s.removed".to_owned()] {

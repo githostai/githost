@@ -308,6 +308,8 @@ export interface PathsOutside {
  */
 export interface Readable {
   reach: string | null;
+  /** The SHA-256 (hex) the set's scan computed: the engine answers nothing from a set that differs. */
+  reachSha256?: string | undefined;
   fresh: string[];
   ids: string[];
 }
@@ -1866,6 +1868,11 @@ export interface ScanResult {
   missing: number;
   /** The key its reachable set was stored under: the job's `reach`. */
   reach: string;
+  /**
+   * The SHA-256 (hex) of that set, computed from the ids before they're stored; absent from an engine
+   * before it.
+   */
+  reachSha256?: string;
 }
 /** `objects: 0`: nothing of the pack is live, nothing stored. */
 export interface RewriteResult extends RepackResult {
@@ -2265,6 +2272,20 @@ export interface StoredPackJobReport {
 /** Where job `jobId` of repository `repo` keeps a report too large to send whole. */
 export const reportKey = (repo: string, jobId: string): string =>
   `tmp/reports/${repo}/${jobId}.json`;
+
+/**
+ * The engine read a reachable set and found it isn't what its scan stored (its SHA-256): sent on
+ * githost-pack-jobs by whichever EngineDomain or reader served the read. repo has a new one made.
+ */
+export interface ReachChanged {
+  repo: string;
+  reach_changed: string;
+}
+
+/** The engine's answer header naming such a set (readable.rs). */
+export const REACH_CHANGED = "x-githost-reach-changed";
+/** The `type` of its refusal, a 503: the read can be tried again once there's a new set. */
+export const REACH_CHANGED_TYPE = "reach-changed";
 
 // --- EngineEgress (WorkerEntrypoint, props {repo}: the Container's only way out) ---
 
