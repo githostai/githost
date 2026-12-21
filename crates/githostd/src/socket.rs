@@ -187,9 +187,17 @@ impl Reach {
 pub(crate) type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 
 /// Where a `door` frame's request is dialed back to: beside the channel, `/api/runner/door/<id>`.
-fn door_url(channel: &str, id: &str) -> String {
+/// Where to dial back for `id`, or nothing for an id that could name some other path.
+fn door_url(channel: &str, id: &str) -> Option<String> {
+    if id.is_empty()
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return None;
+    }
     let base = channel.strip_suffix("/channel").unwrap_or(channel);
-    format!("{base}/door/{id}")
+    Some(format!("{base}/door/{id}"))
 }
 
 /// A TCP connection to the host `uri` names, with every later read and write bounded.
@@ -352,6 +360,7 @@ fn serve(
                     Ok(Frame {
                         kind,
                         job: Some(job),
+                        ..
                     }) if kind == "job" => {
                         if jobs.send(job).is_err() {
                             return Ok(());
@@ -367,9 +376,10 @@ fn serve(
                         id: Some(id),
                         head: Some(head),
                         ..
-                    }) if kind == "door" => {
-                        crate::door_bridge::answer(door_url(url, &id), token.to_string(), head);
-                    }
+                    }) if kind == "door" => match door_url(url, &id) {
+                        Some(to) => crate::door_bridge::answer(to, token.to_string(), head),
+                        None => eprintln!("githost-runner: a door frame with an id it can't dial"),
+                    },
                     Ok(_) => {}
                     Err(e) => return Err(format!("a frame githost-runner can't read: {e}")),
                 }

@@ -48,6 +48,17 @@ const MAX_BODY: usize = 64 << 20;
 const CHUNK: usize = 64 << 10;
 /// How long one side is listened to before the other is.
 const TICK: Duration = Duration::from_millis(20);
+/// Longest the door may go without sending anything on a call that answers.
+const DOOR_QUIET: Duration = Duration::from_secs(180);
+
+fn quiet_door(e: &std::io::Error) -> String {
+    if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) {
+        format!("the door sent nothing for {} s", DOOR_QUIET.as_secs())
+    } else {
+        e.to_string()
+    }
+}
+
 /// A live connection nothing passes on is pinged, so nothing between takes it for gone.
 const PING_EVERY: Duration = Duration::from_secs(30);
 
@@ -78,6 +89,9 @@ fn bridge(url: &str, token: &str, asked: &Asked) -> Result<(), String> {
     if !asked.path.starts_with('/') || asked.path.contains(['\r', '\n', ' ']) {
         return Err("a path the door doesn't take".into());
     }
+    if asked.method.is_empty() || !asked.method.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Err("a method the door doesn't take".into());
+    }
     let mut back = crate::socket::connect(url, token)?;
     set_tick(&back, Some(TICK))?;
     let key = crate::machine_door::own_key();
@@ -97,7 +111,7 @@ fn set_tick(ws: &Socket, tick: Option<Duration>) -> Result<(), String> {
     tcp.set_read_timeout(tick).map_err(|e| e.to_string())
 }
 
-const fn waiting(e: &tungstenite::Error) -> bool {
+fn waiting(e: &tungstenite::Error) -> bool {
     matches!(e, tungstenite::Error::Io(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut))
 }
 
@@ -164,6 +178,10 @@ fn answered(back: &mut Socket, asked: &Asked, key: &str) -> Result<(), String> {
         "Content-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     ));
+    // A door that stops answering doesn't hold this thread for ever: a large tar still sends something
+    // well within this between reads.
+    door.set_read_timeout(Some(DOOR_QUIET))
+        .map_err(|e| e.to_string())?;
     door.write_all(head.as_bytes())
         .and_then(|()| door.write_all(&body))
         .map_err(|e| e.to_string())?;
@@ -172,7 +190,7 @@ fn answered(back: &mut Socket, asked: &Asked, key: &str) -> Result<(), String> {
     let mut got = Vec::new();
     let mut buf = vec![0u8; CHUNK];
     let end = loop {
-        let n = door.read(&mut buf).map_err(|e| e.to_string())?;
+        let n = door.read(&mut buf).map_err(|e| quiet_door(&e))?;
         if n == 0 {
             return Err("the door closed before it answered".into());
         }
@@ -205,7 +223,7 @@ fn answered(back: &mut Socket, asked: &Asked, key: &str) -> Result<(), String> {
         send(back, Message::binary(rest))?;
     }
     loop {
-        let n = door.read(&mut buf).map_err(|e| e.to_string())?;
+        let n = door.read(&mut buf).map_err(|e| quiet_door(&e))?;
         if n == 0 {
             break;
         }
@@ -248,7 +266,7 @@ fn live(back: &mut Socket, asked: &Asked, key: &str) -> Result<(), String> {
         Ok((ws, _)) => ws,
         Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r))) => {
             let status = r.status().as_u16();
-            let reason = r
+            let reason: String = r
                 .body()
                 .as_deref()
                 .map(|b| String::from_utf8_lossy(b).chars().take(100).collect())
