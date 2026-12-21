@@ -264,7 +264,8 @@ async function main(): Promise<void> {
     console.log(
       (ids.length === 0
         ? "No forgotten disk to remove now."
-        : "Nothing was removed. Run again with --delete to remove them.") + later,
+        : "Nothing was removed. Run again with --delete to remove them.") +
+        later,
     );
     return;
   }
