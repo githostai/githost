@@ -277,7 +277,7 @@ void describe("didntStartWords", () => {
   void it("says a held start that gave up didn't start, and what to do, for its owner and anyone else", () => {
     assert.equal(
       didntStartWords("studio", true).line,
-      "studio wasn't on within 15 minutes, so it didn't start. Start it again once you've turned studio on.",
+      "It didn't start: studio wasn't on within 15 minutes. Start it again once you've turned studio on.",
     );
     assert.match(
       didntStartWords("studio", false).line,

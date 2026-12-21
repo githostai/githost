@@ -223,7 +223,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         </p>
       )}
       {neverStarted && neverTaken(detail) ? (
-        <Flash variant="danger" title="It didn't start." live={false}>{didntStartWords(runner ?? "Its computer", on !== undefined && on.owner === me?.name).line}</Flash>
+        <Flash variant="danger" live={false}>{didntStartWords(runner ?? "Its computer", on !== undefined && on.owner === me?.name).line}</Flash>
       ) : neverStarted && detail !== null && <Flash variant="danger" title={`${runner ?? `Its ${s.place ?? "machine"}`} said:`} live={false}>{detail}</Flash>}
     </header>
     {inHeader && state === "exhausted" && budget !== null && <SpentPanel budget={budget} fund={head.canFund && budget.budget !== null ? `${sessionsPath(name, { fund: "1" })}#fund` : null} />}

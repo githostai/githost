@@ -98,7 +98,7 @@ export interface HeldWords {
 export function didntStartWords(name: string, mine: boolean): HeldWords {
   return {
     head: "Didn't start",
-    line: `${name} wasn't on within 15 minutes, so it didn't start. Start it again once ${mine ? `you've turned ${name} on` : `${name} is back`}.`,
+    line: `It didn't start: ${name} wasn't on within 15 minutes. Start it again once ${mine ? `you've turned ${name} on` : `${name} is back`}.`,
   };
 }
 
