@@ -70,6 +70,11 @@ async function until(
   return false;
 }
 
+/** githost-runner going on at a terminal: what it has said so far, and Ctrl-C, which ends it. */
+type Running = { said: () => string; stop: () => Promise<string> };
+/** The last one started, for what explains a failure. */
+let last: Running | undefined;
+
 // ---- the guide's own words
 
 const guide = readFileSync(join(root, "docs/using/agents.md"), "utf8");
@@ -954,9 +959,6 @@ async function walk(
   );
 }
 
-/** githost-runner going on at a terminal: what it has said so far, and Ctrl-C, which ends it. */
-type Running = { said: () => string; stop: () => Promise<string> };
-let last: Running | undefined;
 function keeps(
   name: string,
   command: string,

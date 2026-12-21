@@ -1341,7 +1341,7 @@ fn refuses_to_start_on_a_full_disk_or_past_capacity() {
 fn where_the_sandbox_cant_run_agents_run_without_it_until_it_runs_again() {
     const SAYS: &str = "Agents here run without Claude Code's sandbox";
     let fake = Fake::start();
-    let r = start_runner(&fake, json!({}), json!({ "bwrap": "refuses" }));
+    let r = start_runner(&fake, json!({ "capacity": 3 }), json!({ "bwrap": "refuses" }));
     // A report after the first `from` that says it, or doesn't.
     let says = |from: usize, yes: bool| {
         for _ in 0..300 {

@@ -6910,9 +6910,6 @@ impl Runner {
             self.machine_is("ShuttingDown");
             let _ = self.report();
         }
-        if let Some(ch) = &channel {
-            ch.close();
-        }
         for j in jobs {
             let _ = j.join();
         }
@@ -6921,6 +6918,11 @@ impl Runner {
             self.stop_removed();
         } else if !idle && self.cfg.container.is_none() && self.switch_to().is_none() {
             self.put_to_sleep();
+        }
+        // Closed with `shutdown` only once githost has heard each agent is asleep: a call after the
+        // close would count as the computer being there again (runner.ts isOnline).
+        if let Some(ch) = &channel {
+            ch.close();
         }
         let _ = ticker.join();
         if let Some(saver) = saver {
