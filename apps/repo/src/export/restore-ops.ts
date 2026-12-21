@@ -550,14 +550,15 @@ async function commit(
       // a read by id reads every pack it brought whole, what nothing reaches in them included. So a
       // scan is due at once.
       ReclaimOps.markReclaim(sql, now);
+      // Its bytes are in the total now, so the room held for them goes back, live or held.
+      if (p.reservation !== null)
+        PacksActor.enqueueSettleOf(sql, p.reservation);
       // Deleted in the backup: it tells nobody of itself, which its undelete does, and stays shut until
       // markDeleted.
       if (m.deleted !== null) {
         RestoreSql.hold(sql, id, now + KEEP_MS);
         return open;
       }
-      if (p.reservation !== null)
-        PacksActor.enqueueSettleOf(sql, p.reservation);
       RecordEvent.event(
         context,
         {
@@ -646,8 +647,6 @@ async function markDeleted(
       if (p?.phase === "done" && marked()) return;
       if (p?.phase !== "held")
         return invalid(409, "this restore ended before it was marked deleted");
-      if (p.reservation !== null)
-        PacksActor.enqueueSettleOf(sql, p.reservation);
       RestoreSql.finish(sql, id);
       ReplicationOps.recordDeleted(context, now);
       enterWindow(
@@ -785,8 +784,6 @@ function endHeld(context: Repo.Context, id: string, asked: boolean): void {
       // Read again in the act's own transaction: marked or ended meanwhile, it's not this one's.
       const p = RestoreSql.progress(sql, id);
       if (p?.phase !== "held" || (!asked && p.until > now)) return;
-      if (p.reservation !== null)
-        PacksActor.enqueueSettleOf(sql, p.reservation);
       RestoreSql.finish(sql, id);
       ReplicationOps.recordDeleted(context, now);
       enterWindow(

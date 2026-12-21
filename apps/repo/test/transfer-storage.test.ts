@@ -265,8 +265,13 @@ const counted = (tenantId: number, repoId: number): Promise<Counted> =>
     };
   });
 
-const transfer = (repoId: number, from: number, to: number): Promise<unknown> =>
-  call(repoId, from, "POST", "/transfer", {
+const transfer = (
+  repoId: number,
+  from: number,
+  to: number,
+  by = from,
+): Promise<unknown> =>
+  call(repoId, by, "POST", "/transfer", {
     from,
     to,
     toTenant: to,
@@ -317,6 +322,28 @@ describe("whose storage a repository counts against", () => {
       here: 1_020,
     });
     await summed(repoId);
+  });
+
+  it("counts for its owner alone when it's moved away and back before either was told", async () => {
+    const from = await account();
+    const to = await account(from);
+    const repoId = await repository(from);
+    await push(repoId, 1_000);
+    await drain(repoId, from, to);
+    // Neither move's settling has run when the second is made, so the first's is late.
+    await transfer(repoId, from, to);
+    await transfer(repoId, to, from, from);
+    await drain(repoId, from, to);
+    expect(await counted(from, repoId)).toEqual({
+      storage: 1_000,
+      repos: 1,
+      here: 1_000,
+    });
+    expect(await counted(to, repoId)).toEqual({
+      storage: 0,
+      repos: 0,
+      here: 0,
+    });
   });
 
   it("counts each of an owner's repositories, whose own ids are the same", async () => {

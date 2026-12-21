@@ -139,7 +139,6 @@ function removeImage(
     });
   } else ImagesSql.deleteImage(context.sql, image.imageId);
   if (image.payerId === undefined)
-    // Named with the repository: two restored from one export hold the same ids.
     StoredSql.addStoredBytes(context.sql, -image.bytes);
   else {
     ImagesSql.addPayerBytes(context.sql, image.payerId, -image.bytes);

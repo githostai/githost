@@ -420,7 +420,8 @@ async function receiveRepoTransfer(
         repoId,
         id: `transfer-out:${String(repoId)}:${String(message.generation)}`,
         repos: -1,
-        gone: true,
+        // Back with that payer since, and it's told the total: it counts it still.
+        ...(job.fromTenant === context.entity.tenantId ? {} : { gone: true }),
       });
       mark("uncounted");
     }
@@ -447,7 +448,11 @@ async function receiveRepoTransfer(
       await context.ports.tenant.settle(job.toTenant, {
         repoId,
         reservationId: job.reservationId,
-        stored: StoredSql.selectTold(context.sql),
+        // Moved on since: a payer that isn't its own now counts none of it.
+        stored:
+          job.toTenant === context.entity.tenantId
+            ? StoredSql.selectTold(context.sql)
+            : undefined,
         repos: 1,
       });
       mark("settled");
