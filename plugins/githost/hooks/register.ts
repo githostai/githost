@@ -1821,7 +1821,7 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
 /** Whose or what a pending thing is, as `turn_rest` takes it; undefined where githost didn't say. */
 function whatOf(w: Obj): Obj | undefined {
   const of = Object.fromEntries(
-    ["account", "repo_id", "thing"].flatMap((k) =>
+    ["account", "repo_id", "thing", "asks"].flatMap((k) =>
       w[k] === undefined ? [] : [[k, w[k]]],
     ),
   );
@@ -3035,17 +3035,41 @@ export class Refused extends Error {
 const isGone = (e: Refused): boolean =>
   e.status === 410 || (e.status === 404 && e.type === "no-session");
 
+/**
+ * What an error result means: githost's no (Refused), or that it couldn't say now, which may pass. Claude
+ * Code hands a plugin both alike, an outage, a rate limit and a cut connection included, with only the
+ * text to go by: it leaves out an error's structured content. githost's own no ends in a line of JSON
+ * that says what and why (apps/mcp toolResult), or is that this connection has no such tool.
+ */
+export function errorOf(
+  tool: string,
+  text: string,
+  structured: unknown,
+): Error {
+  const said = `${tool}: ${text}`;
+  let no: unknown = structured;
+  if (!isObj(no))
+    try {
+      no = JSON.parse(text.slice(text.lastIndexOf("\n") + 1));
+    } catch {
+      no = undefined;
+    }
+  if (!isObj(no) || typeof no.error !== "string")
+    return /unknown tool/i.test(text) ? new Refused(said) : new Error(said);
+  const status = typeof no.status === "number" ? no.status : undefined;
+  if (status !== undefined && (status === 429 || status >= 500))
+    return new Error(said);
+  return new Refused(
+    said,
+    status,
+    typeof no.type === "string" ? no.type : undefined,
+  );
+}
+
 async function call($: Host, tool: string, args: Obj): Promise<unknown> {
   const r = await $.mcp.call(SERVER, tool, args);
   const text = r.content.find((c) => c.type === "text")?.text ?? "";
-  if (r.isError) {
-    const sc = isObj(r.structuredContent) ? r.structuredContent : {};
-    throw new Refused(
-      `${tool}: ${text}`,
-      typeof sc.status === "number" ? sc.status : undefined,
-      typeof sc.type === "string" ? sc.type : undefined,
-    );
-  }
+  if (r.isError) throw errorOf(tool, text, r.structuredContent);
   // githost's tools answer with structured content, and the same JSON as
   // text, after a lead line when there is one.
   if (isObj(r.structuredContent)) return r.structuredContent;

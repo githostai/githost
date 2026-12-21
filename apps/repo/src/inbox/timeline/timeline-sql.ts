@@ -76,6 +76,7 @@ function recordedOf(v: unknown): Timeline.Recorded | undefined {
     session,
     via,
     steering,
+    asks,
   } = v;
   if (
     typeof id !== "string" ||
@@ -105,6 +106,7 @@ function recordedOf(v: unknown): Timeline.Recorded | undefined {
     session,
     via: via === "" ? null : via,
     steering,
+    ...(asks === true ? { asks } : {}),
   };
 }
 

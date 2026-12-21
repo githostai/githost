@@ -452,7 +452,7 @@ const COLLECT_GRACE_MS = 15 * 60_000;
 
 /**
  * A pack a rewrite replaced stays in R2 this long: a rewrite is the one step that drops objects, and
- * judged wrong, this copy is the only one of what it dropped (docs/selfhost/backup.md, On a bad day,
+ * judged wrong, this copy is the only one of what it dropped (docs/selfhost/data.md, On a bad day,
  * says how to list it again). A repack's inputs need no such keep: a merge drops no object.
  */
 const REWRITTEN_KEEP_MS = 7 * 24 * 3_600_000;
@@ -2037,9 +2037,8 @@ function settleRootsPage(sql: SqlStorage, limit: number): number {
 /**
  * Whether a root moved since the last sync: an id logged since that is a root of `queries` now and
  * isn't live in pack_roots (what the running job was given). Reads the changes, a probe per query each.
- * With no base, the job was started before the log was there (a deploy between its start and its
- * swap), and what moved before that was never logged: it counts as moved. So does a list seeded with
- * other queries than `text` has now: a deploy may have made roots of rows no trigger logged.
+ * With no base, or one seeded with other queries than `text` has now, it counts as moved: a deploy
+ * may have made roots of rows no trigger logged.
  */
 function selectRootsChanged(
   sql: SqlStorage,
