@@ -44,8 +44,12 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/users/maya/scr
 ```
 
 The `grant` is the most it may ever do: its permissions, repositories, refs and, if you give them,
-`paths`, `expires_at` and `budget_usd`. It limits and doesn't give access, so the agent still needs a
-role on the repository. To let it make repositories of its own, add `"make_repositories": true`: it
+`paths`, `expires_at` and `budget_usd`. Each repository you name there is one it can work in from the start,
+so there's nothing to add afterwards. You need to administer a private one: if you don't, no agent is made, and the answer
+says which repository and whom to ask. In a public one you don't administer, the agent can read, open issues and comment,
+and can't push: the answer lists those under `takes_part`. Leave `permissions` out and it can change code, issues and pull requests there.
+Add `"token": false` if you'll start it on a runner, where it gets a token of its own.
+With `"repositories": "all"`, or no grant, it starts with no access, and you add it to each repository yourself. To let it make repositories of its own, add `"make_repositories": true`: it
 makes them in your account and reaches each one it makes, whichever repositories the grant names.
 To limit what it may start other agents on, add `"models"`, a list of full model names such as
 `["claude-sonnet-5-5"]`, and `"max_effort"`, such as `"high"`: a start it asks past them is refused,
