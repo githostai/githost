@@ -1,15 +1,22 @@
 ---
 // An organization's settings, General (GitHub's /organizations/<org>/settings/profile), for its
-// owners: anyone else gets a 404, as GitHub hides it. What it is, in a line. The rest of its
-// settings are pages beside it (lib/nav.ts orgSettingsNav); its people and teams are its People
-// and Teams tabs, as on GitHub. Subrequests: the org, and saving its description.
+// owners: anyone else gets a 404, as GitHub hides it. What it is, in a line, and, last, deleting it
+// (githost/githost#362), which an owner signed in themselves does after a confirmation that says
+// what stops, what can be restored and what stays. The rest of its settings are pages beside it
+// (lib/nav.ts orgSettingsNav); its people and teams are its People and Teams tabs, as on GitHub.
+// Subrequests: the org, then saving its description; or, confirming a delete, what it stops (2),
+// stopping its working agents first (1) and the delete (1).
 import Button from "../../../components/Button.astro";
+import Confirm from "../../../components/Confirm.astro";
 import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import SettingsLayout from "../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
-import { orgPeoplePath, orgSettingsPath, teamPath } from "../../../lib/format";
+import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
+import { longDate, orgPeoplePath, orgSettingsPath, plural, teamPath, yourOrgsPath } from "../../../lib/format";
+import { usd } from "../../../lib/money";
 import { flash } from "../../../lib/page";
+import { deleteOrg, deletionFacts, stopOrgAgents } from "../../../lib/account/org-deletion";
 import { readOrg, saveOrgDescription } from "../../../lib/account/orgs";
 
 const { services } = Astro.locals;
@@ -17,8 +24,35 @@ const o = await readOrg(services, Astro.params.org!);
 if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
 const here = orgSettingsPath(o.login);
 
+// Deleting it takes an owner signed in themselves: a browser a token opened is told so, and offered nothing.
+const mayDelete = Astro.locals.me?.kind === "user" && Astro.locals.me.signedIn === true;
+
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
+  if (form.get("action") === "delete") {
+    if (form.get("verify") !== o.login)
+      return Astro.redirect(orgSettingsPath(o.login, { failed: `Type ${o.login} to delete it. Nothing changed.` }) + "#danger", 303);
+    try {
+      const done = await deleteOrg(services, o);
+      const until = done.deletion?.until ?? Date.now() + RESTORE_WINDOW_MS;
+      return Astro.redirect(`${yourOrgsPath()}?${new URLSearchParams({ done: `${o.login} is deleted. An owner can restore it from its page until ${longDate(until)}.`, deleted: o.login })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(orgSettingsPath(o.login, { failed: `That didn't work: ${e.message}.` }) + "#danger", 303);
+    }
+  }
+  if (form.get("action") === "stop-agents") {
+    // Back to the confirmation, where Delete still is.
+    const back = (q: Readonly<Record<string, string>>): Response =>
+      Astro.redirect(`${here}?${new URLSearchParams({ confirm: "delete", ...q })}#danger`, 303);
+    try {
+      await stopOrgAgents(services, o);
+      return back({ stopping: "1" });
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return back({ failed: `That didn't work: ${e.message}.` });
+    }
+  }
   // Only a form that carries a description may change it: one sent here for another page would clear it.
   const sent = form.get("description");
   if (typeof sent !== "string") return Astro.redirect(orgSettingsPath(o.login, { failed: "That form had no description, so nothing changed." }), 303);
@@ -32,6 +66,13 @@ if (Astro.request.method === "POST") {
   }
 }
 const note = flash(Astro.url);
+const confirming = mayDelete && Astro.url.searchParams.get("confirm") === "delete";
+// What deleting stops, read only for its confirmation: every number exact, and a line with nothing
+// in it left out.
+const facts = confirming ? await deletionFacts(services, o) : null;
+// They were told to stop: how many still have work to push, as they stand on this read.
+const left = facts !== null && Astro.url.searchParams.has("stopping") ? facts.working + facts.stopping : null;
+const until = longDate(Date.now() + RESTORE_WINDOW_MS);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="General" current="general">
   <PageHeader title="General">
@@ -39,6 +80,9 @@ const note = flash(Astro.url);
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
+    {left !== null && (left > 0
+      ? <Flash title="Stopping." focus>{o.login}'s {plural(left, "working agent")}{" "}{left === 1 ? "is pushing its" : "are pushing their"} work and stopping. Reload to see how many are left.</Flash>
+      : <Flash variant="success" title="Done." focus>{o.login}'s agents have stopped.</Flash>)}
     <section class="set-sec" aria-labelledby="desc-h">
       <h2 id="desc-h">Description</h2>
       <form method="post" action={here} class="set-sheet">
@@ -53,6 +97,51 @@ const note = flash(Astro.url);
           <Button type="submit" variant="primary">Save</Button>
         </div>
       </form>
+    </section>
+    <section class="set-sec" aria-labelledby="danger-h" id="danger">
+      <h2 id="danger-h">Delete this organization</h2>
+      <div class="set-sheet danger">
+        <ul class="set-rows"><li>
+        <div class="set-row">
+          <div class="set-row-main">
+            <p class="set-row-h">Delete {o.login}</p>
+            <p class="set-row-d">{mayDelete
+              ? `Its agents stop and everything in it is gone for everyone at once. For 90 days an owner can restore it, and its name stays taken. After that, nobody can bring it back.`
+              : `Only an owner signed in themselves can delete ${o.login}: sign in to githost, not with a token.`}</p>
+          </div>
+          {mayDelete && !confirming && (
+            <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=delete#danger`}>Delete {o.login}…</Button></div>
+          )}
+        </div>
+        {facts !== null && (
+          <Confirm id="delete" title={`Delete ${o.login}?`} action={here} value="delete" confirm={`Delete ${o.login}`} cancel={`${here}#danger`}>
+            {facts.working > 0 && (
+              <form slot="first" method="post" action={here}>
+                <button class="btn btn-primary" type="submit" name="action" value="stop-agents">{facts.working === 1 ? "Stop its working agent first" : `Stop its ${facts.working} working agents first`}</button>
+              </form>
+            )}
+            Everything in {o.login} stops now. An owner can restore it until {until}. After that, nobody can bring it back.
+            <Fragment slot="facts">
+              <li><strong>Stopped now:</strong> {facts.agents === 0 ? "nothing of it is working." : facts.working > 0
+                ? <>its {plural(facts.agents, "agent")}, and their tokens. Its {plural(facts.working, "working agent")} stop{facts.working === 1 ? "s" : ""} now, and work {facts.working === 1 ? "it hasn't" : "they haven't"} pushed is lost.</>
+                : <>its {plural(facts.agents, "agent")}, and their tokens.</>}</li>
+              {facts.stopping > 0 && <li><strong>Stopping already:</strong> {plural(facts.stopping, "agent")}, pushing {facts.stopping === 1 ? "its" : "their"} work. Deleting {o.login} before {facts.stopping === 1 ? "it has" : "they have"} stopped loses what {facts.stopping === 1 ? "it hasn't" : "they haven't"} pushed.</li>}
+              {facts.computers > 0 && <li><strong>Told now:</strong> its {plural(facts.computers, "computer")} take{facts.computers === 1 ? "s" : ""} no more of its work.</li>}
+              <li><strong>Deleted, and restorable until {until}:</strong> {facts.repositories > 0 ? <>its {plural(facts.repositories, "repository", "repositories")} with their history, issues and wikis; </> : null}its Projects; {facts.agents > 0 ? <>its agents with their goals, statuses, messages and transcripts; </> : null}its members and teams.</li>
+              {facts.budgetLeft > 0 && <li><strong>Held:</strong> {usd(facts.budgetLeft / 1_000_000)} of budget its agents haven't spent, which stays with them.</li>}
+              <li><strong>Not {o.login}'s, so it stays:</strong> forks of its public repositories that others own, its members' own accounts, agents and tokens, and each person's record of what they spent.</li>
+            </Fragment>
+            <Fragment slot="fields">
+              <p class="set-row-d">The name {o.login} stays reserved until {until}.</p>
+              <div class="field">
+                <label for="verify">To confirm, type <strong class="mono">{o.login}</strong></label>
+                <input id="verify" name="verify" type="text" class="mono" required autocomplete="off" spellcheck="false" autocapitalize="off" />
+              </div>
+            </Fragment>
+          </Confirm>
+        )}
+        </li></ul>
+      </div>
     </section>
   </div>
 </SettingsLayout>
