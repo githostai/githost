@@ -80,6 +80,11 @@ its owners see:
   loses that role there at once.
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.
   Teams and direct access add to it, and never take it away.
+- **Settings › Codespaces › Who may use them:** who may open its private and internal repositories in a
+  codespace. It's everyone who can open the repository until an owner says otherwise. An owner can keep it to
+  members, to people they choose by name, or to nobody, and it covers private forks too. Owners count like
+  anyone else: one who isn't on the list can't either. The people chosen are kept while another choice is in
+  force. Anyone may use a codespace on a public repository.
 
 **Who can see that you belong is yours to choose,** as on GitHub. Your membership of an organization
 is private until you make it public: until then only its members see you among them. Once it's
@@ -165,6 +170,7 @@ not expire. A revoked token can still work for up to 60 seconds,
 the time a verified credential is trusted before it's checked again. If a token has leaked and an
 agent holds it, revoke the agent as well: that takes effect on its next request (see
 [Agents](agents.md#revoke-restore-retire)).
+
 ### Change a token, or renew it
 
 A token keeps its value when you change it, so a CI secret, a script's config or a machine that

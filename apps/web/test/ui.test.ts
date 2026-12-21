@@ -186,6 +186,7 @@ const PAGES: readonly (readonly [
     "Update Actions repository secret",
   ],
   ["/orgs/acceptance/settings/member-privileges", "Member privileges"],
+  ["/orgs/acceptance/settings/codespaces", "Codespaces"],
   ["/orgs/acceptance/teams/core", "Acceptance"],
   ["/orgs/acceptance/invitation", "Invitation to acceptance"],
   ["/settings/tokens", "Tokens"],
@@ -5156,6 +5157,40 @@ void describe("server rendering", () => {
       /An agent has only what it's given itself, and never more than the person it acts for\.\s*<a href="\/docs\/using\/access#change-what-an-agent-can-reach"/;
     assert.match(privileges, /Agents get nothing from it, even as members/);
     assert.match(privileges, agentsNote);
+    // Codespaces: who may use them on its private repositories, and who's chosen. ada, its owner, isn't, so
+    // the page says she can't either and offers to add her; the list stays, not counted, under another choice.
+    const C = "/orgs/acceptance/settings/codespaces";
+    const chosen = await get(C);
+    assert.match(chosen, /value="selected_members" checked/);
+    assert.match(chosen, /href="\/grace"/);
+    assert.match(chosen, /You aren(?:'|&#39;)t on the list/);
+    await done(await post(C, { action: "add", login: "@ada" }), /ada may use/);
+    assert.doesNotMatch(await get(C), /You aren(?:'|&#39;)t on the list/);
+    await done(
+      await post(C, { action: "add", login: "hopper" }),
+      /That didn't work: Everyone chosen has to be/,
+    );
+    await done(
+      await post(C, { action: "remove", id: "101" }),
+      /They're off the list/,
+    );
+    await done(
+      await post(C, { action: "who", who: "all_members" }),
+      /Members may use codespaces/,
+    );
+    const kept = await get(C);
+    assert.match(kept, /value="all_members" checked/);
+    assert.match(kept, /1 person would be on it again/);
+    assert.match(kept, /This list doesn(?:'|&#39;)t count now/);
+    assert.doesNotMatch(kept, /value="remove"/);
+    await done(
+      await post(C, { action: "who", who: "everybody" }),
+      /Choose who may use codespaces/,
+    );
+    await done(
+      await post(C, { action: "who", who: "selected_members" }),
+      /Only the people chosen/,
+    );
     // The audit log: everyone and every team by name, and only what moved, in words. ada reads it,
     // so what she did is what "You" did.
     const log = await get("/orgs/acceptance/settings/audit-log");

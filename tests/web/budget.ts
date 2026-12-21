@@ -280,6 +280,7 @@ export const CEILINGS: Record<string, number> = {
   // the nav's Billing entry (1), the shell's 2, then each page's own.
   "orgs/[org]/settings.astro": 7, // General: saving its description is one write, then a redirect
   "orgs/[org]/settings/member-privileges.astro": 8, // the org with its base permissions (4); saving them is one write
+  "orgs/[org]/settings/codespaces.astro": 9, // the org (3) and the sign-in switches (1), who may and the names of a page of people chosen (2), the shell's 2; adding one is the directory and one write, then a redirect
   "orgs/[org]/settings/billing.astro": 10, // its plan, its cloud machines' month (1), and with billing its subscription; a billing action is Stripe's redirect instead
   "orgs/[org]/teams/[slug].astro": 12, // the org (3), the team by its slug (1), a page of its members and their names (2), its first page of repositories (1) and of Projects (the directory, 1), the shell's 2; an owner's change finds the team and the account again (2) and writes (1)
   "orgs/[org]/teams/index.astro": 7, // the org (directory, account, who you are in it), its teams, plus the shell's fixed calls

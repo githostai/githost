@@ -642,6 +642,7 @@ export type OrgSettingsKey =
   | "repositories"
   | "secrets-actions"
   | "secrets-codespaces"
+  | "codespaces"
   | "billing";
 /**
  * An organization's settings, as GitHub's: a side navigation of pages, grouped as GitHub groups
@@ -676,6 +677,14 @@ export function orgSettingsNav(
       icon: "cpu",
       href: orgAgentsSettingsPath(org),
       enabled: true,
+      group: "Access",
+    },
+    {
+      key: "codespaces",
+      label: "Codespaces",
+      icon: "terminal",
+      href: at("/codespaces"),
+      enabled: viewer.machines,
       group: "Access",
     },
     {

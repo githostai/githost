@@ -3945,6 +3945,44 @@ const SPOKEN: readonly Listing.Listed[] = [
   }),
 ];
 
+/**
+ * Who may use codespaces on the acceptance org's private repositories: people chosen, grace among them and
+ * ada not. A change is kept, as the Tenant keeps it; somebody with nothing to do with the org is refused.
+ */
+const codespacesSetting = { visibility: "selected_members", chosen: [102] };
+function codespacesAccess(
+  method: string,
+  url: URL,
+  body: unknown,
+): Response | undefined {
+  const at = codespacesSetting;
+  if (url.pathname === "/codespaces/access" && method === "GET")
+    return json({
+      visibility: at.visibility,
+      chosen: at.chosen,
+      total: at.chosen.length,
+      next: null,
+    });
+  if (url.pathname === "/codespaces/access" && method === "PUT") {
+    at.visibility = (body as { visibility: string }).visibility;
+    return new Response(null, { status: 204 });
+  }
+  if (url.pathname !== "/codespaces/access/users") return undefined;
+  const { ids } = body as { ids: number[] };
+  if (ids.includes(103))
+    return json(
+      {
+        type: "not-here",
+        message:
+          "Everyone chosen has to be a person who is a member of the organization or a collaborator on one of its repositories",
+      },
+      400,
+    );
+  at.chosen = at.chosen.filter((id) => !ids.includes(id));
+  if (method === "POST") at.chosen.push(...ids);
+  return new Response(null, { status: 204 });
+}
+
 /** A Tenant's answers by its object's name: t1, the acceptance org; t101, ada's home. */
 const TENANTS: Record<
   string,
@@ -3980,6 +4018,8 @@ const TENANTS: Record<
     return json({ accountId, role: "owner", state: "active" });
   },
   t1: (method, url, body, agent) => {
+    const codespaces = codespacesAccess(method, url, body);
+    if (codespaces !== undefined) return codespaces;
     // For a stranger, where scout's newest words named a repository: hopper's diary, which refuses them,
     // then atlas; legacy, which refuses them too, before both.
     if (method === "GET" && url.pathname === "/statuses/newest") {
@@ -5230,9 +5270,7 @@ export class TenantDomain {
       return json({ type: "not-found", message: "Not Found" }, 404);
     }
     const body: unknown =
-      request.method === "POST" || request.method === "PUT"
-        ? await request.json().catch(() => null)
-        : null;
+      request.method === "GET" ? null : await request.json().catch(() => null);
     const agent =
       request.headers.get("authorization") === "Bearer v2.seal.builder-1";
     const answer = TENANTS[this.name]?.(request.method, url, body, agent);

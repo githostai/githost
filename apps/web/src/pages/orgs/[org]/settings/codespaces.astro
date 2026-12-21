@@ -1,0 +1,151 @@
+---
+// Who may use codespaces on an organization's private repositories (githost/program#474), GitHub's
+// /organizations/<org>/settings/codespaces, for its owners: everyone who can open the repository, its
+// members, people chosen by name, or nobody. The people chosen are kept when the setting doesn't count them, so they're
+// shown before an owner goes back to choosing.
+//
+// Calls: the org (3), then the setting and its people's names (2); a change is 1 or 2, then a redirect.
+import { HttpError } from "@githost/lib/http-error";
+import Button from "../../../../components/Button.astro";
+import Flash from "../../../../components/Flash.astro";
+import PageHeader from "../../../../components/PageHeader.astro";
+import Pagination from "../../../../components/Pagination.astro";
+import Who from "../../../../components/Who.astro";
+import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { choose, codespacesAccess, setVisibility, unchoose, type Visibility } from "../../../../lib/account/org-codespaces";
+import { readOrg } from "../../../../lib/account/orgs";
+import { formText } from "../../../../lib/form";
+import { orgSettingsPath, plural } from "../../../../lib/format";
+import { flash } from "../../../../lib/page";
+import { idKey, keyAt, keyLinks } from "../../../../lib/paging";
+
+const { services, me } = Astro.locals;
+const o = await readOrg(services, Astro.params.org!);
+if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
+const here = `${orgSettingsPath(o.login)}/codespaces`;
+const CHOICES: readonly { key: Visibility; label: string; what: string; done: string }[] = [
+  { key: "all_members_and_outside_collaborators", label: "Everyone who can open the repository", what: "Members, and collaborators from outside.", done: "Everyone who can open a private repository may use codespaces on it." },
+  { key: "all_members", label: "Members", what: `People in ${o.login}, not collaborators from outside.`, done: "Members may use codespaces on private repositories." },
+  { key: "selected_members", label: "People you choose", what: "Only the people on the list below, owners included.", done: "Only the people chosen may use codespaces on private repositories." },
+  { key: "disabled", label: "Nobody", what: "Owners included.", done: "Nobody may use codespaces on private repositories." },
+];
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const back = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q).toString()}`, 303);
+  try {
+    switch (formText(form, "action")) {
+      case "who": {
+        const to = CHOICES.find((c) => c.key === formText(form, "who"));
+        if (to === undefined) return back({ failed: "Choose who may use codespaces." });
+        await setVisibility(services, o, to.key);
+        return back({ done: to.done });
+      }
+      case "add": {
+        const login = formText(form, "login").trim().replace(/^@/, "");
+        if (login === "") return back({ failed: "Say who to add." });
+        await choose(services, o, login);
+        return back({ done: `${login} may use codespaces on private repositories.` });
+      }
+      case "remove": {
+        const id = formText(form, "id");
+        if (!idKey(id)) return back({ failed: "That person isn't on the list." });
+        await unchoose(services, o, Number(id));
+        return back({ done: "They're off the list." });
+      }
+      default:
+        return back({ failed: "That isn't something this page does." });
+    }
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    return back({ failed: `That didn't work: ${e.message}.` });
+  }
+}
+
+const at = keyAt(Astro.url, idKey);
+const a = await codespacesAccess(services, o, at.after);
+const links = keyLinks(Astro.url, at, a.next);
+const choosing = a.visibility === "selected_members";
+/** An owner who isn't chosen is refused like anyone else: said where the whole list is on this page. */
+const leftOut = choosing && me !== null && at.after === null && a.next === null && !a.chosen.some((c) => c.login === me.name);
+const note = flash(Astro.url);
+---
+<SettingsLayout org={{ login: o.login, name: o.name }} title="Codespaces" current="codespaces">
+  <PageHeader title="Codespaces">
+    <Fragment slot="description">A codespace is a computer of a person's own on githost, for them and their agents. You decide who may open {o.login}'s private code in one.</Fragment>
+  </PageHeader>
+  <div class="stack-lg">
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    <section class="set-sec" aria-labelledby="who-h">
+      <h2 id="who-h">Who may use them</h2>
+      <form method="post" action={here} class="set-sheet">
+        <div class="set-body">
+          <fieldset class="oc-choices">
+            <legend>On {o.login}'s private and internal repositories</legend>
+            {CHOICES.map((c) => (
+              <label class="choice">
+                <input type="radio" name="who" value={c.key} checked={c.key === a.visibility} />
+                <span><span class="oc-label">{c.label}</span><span class="hint">{c.what}{c.key === "selected_members" && !choosing && a.total > 0 && ` ${plural(a.total, "person", "people")} would be on it again.`}</span></span>
+              </label>
+            ))}
+          </fieldset>
+        </div>
+        <div class="set-foot">
+          <p class="set-foot-note">This covers private forks of its repositories too. Anyone may use a codespace on a public one. Somebody you take this from keeps their codespace, and within the hour it can't fetch from or push to {o.login}'s private repositories.</p>
+          <Button type="submit" name="action" value="who">Save</Button>
+        </div>
+      </form>
+    </section>
+
+    {(choosing || a.total > 0) && (
+      <section class="set-sec" aria-labelledby="chosen-h">
+        <div class="set-head"><h2 id="chosen-h">People chosen</h2><p class="set-count">{a.total}</p></div>
+        {!choosing && <p class="set-sub">This list doesn't count now. It's kept for when you go back to "People you choose".</p>}
+        <div class="set-sheet">
+          {a.chosen.length === 0 ? (
+            <p class="set-empty">Nobody is chosen, so nobody may use codespaces on {o.login}'s private repositories.</p>
+          ) : (
+            <Pagination label="People chosen pages" newest={at.trail.length > 0 ? here : undefined} newer={links.previous} older={links.next}>
+              <ul class="set-rows" aria-labelledby="chosen-h">
+                {a.chosen.map((c) => (
+                  <li class="set-row">
+                    <div class="set-row-main">{c.login !== null ? <Who name={c.login} kind="user" link /> : "An account that's gone"}</div>
+                    {choosing && (
+                      <form method="post" action={here} class="set-row-side">
+                        <input type="hidden" name="id" value={String(c.id)} />
+                        <Button type="submit" size="sm" name="action" value="remove" aria-label={`Remove ${c.login ?? "an account that's gone"}`}>Remove</Button>
+                      </form>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Pagination>
+          )}
+          {choosing && (
+            <form method="post" action={here} class="set-add">
+              <div class="field">
+                <label for="oc-login">Add a person</label>
+                <input id="oc-login" name="login" type="text" class="mono" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="oc-login-hint" />
+              </div>
+              <Button type="submit" name="action" value="add">Add</Button>
+              <p class="hint" id="oc-login-hint">Their username. They have to be a member, or a collaborator on one of {o.login}'s repositories.</p>
+            </form>
+          )}
+        </div>
+        {leftOut && me !== null && (
+          <form method="post" action={here} class="oc-me">
+            <input type="hidden" name="login" value={me.name} />
+            <p>You aren't on the list, so you can't use codespaces on {o.login}'s private repositories either.</p>
+            <Button type="submit" size="sm" name="action" value="add">Add yourself</Button>
+          </form>
+        )}
+      </section>
+    )}
+  </div>
+</SettingsLayout>
+<style>
+  .oc-choices { display: flex; flex-direction: column; gap: var(--space-inline); min-width: 0; }
+  .oc-label { display: block; font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .oc-me { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-inline); margin-top: var(--space-parts); padding-inline: var(--head-inset); font-size: var(--text-sm); }
+  .oc-me p { margin: 0; }
+</style>
