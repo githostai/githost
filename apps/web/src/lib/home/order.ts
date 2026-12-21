@@ -115,6 +115,7 @@ export async function readOrders(
           after: undefined,
           texts: false,
           whole: false,
+          query: "",
         }),
       )
         .then(projectOrder)
