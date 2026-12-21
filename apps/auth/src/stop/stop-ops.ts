@@ -130,14 +130,13 @@ function tellRoots(
   const under = StopSql.selectTrees(context.sql, accountId).map(
     (t) => t.root.id,
   );
+  // Itself among them, when it's a top: its own row in the walk is kept as its others' are.
   for (const root of new Set([...under, ...roots]))
-    // Its own top reads how it stands from its own rows.
-    if (root !== accountId)
-      QueueSql.enqueue(
-        context.sql,
-        { type: "stop/told", root },
-        { priority: Queue.PRIORITY_BACKGROUND },
-      );
+    QueueSql.enqueue(
+      context.sql,
+      { type: "stop/told", root },
+      { priority: Queue.PRIORITY_BACKGROUND },
+    );
 }
 
 /** The stop as the agent's seal is told it. */

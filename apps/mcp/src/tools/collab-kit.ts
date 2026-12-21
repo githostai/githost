@@ -214,6 +214,28 @@ function loginOf(named: Named, id: number | null): string | null {
 const iso = (ms: number | null): string | null =>
   ms === null || ms === 0 ? null : new Date(ms).toISOString();
 
+/**
+ * An agent as the person reads it: its name alone where it's their own, as their pages say it, and
+ * owner/name for anyone else's, and to an agent.
+ */
+function agentWords(ctx: ToolContext, login: string): string {
+  const p = ctx.principal;
+  return p.kind !== "agent" && login.startsWith(p.login + "/")
+    ? login.slice(p.login.length + 1)
+    : login;
+}
+
+/** When, as somebody hears it: "just now", "5 minutes ago", "3 hours ago", "2 days ago". */
+function agoWords(at: number, now = Date.now()): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  const say = (n: number, unit: string): string =>
+    String(n) + " " + unit + (n === 1 ? "" : "s") + " ago";
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return say(minutes, "minute");
+  if (minutes < 48 * 60) return say(Math.floor(minutes / 60), "hour");
+  return say(Math.floor(minutes / (24 * 60)), "day");
+}
+
 /** The page people read an issue or pull request on, under the repository's current name. */
 function pageOf(
   ctx: ToolContext,
@@ -305,6 +327,8 @@ function viaField(a: { readonly via?: string | undefined } | null): {
 export type { Resolved };
 
 export {
+  agentWords,
+  agoWords,
   viaField,
   UNREAD,
   COLLAB_PURPOSE,
