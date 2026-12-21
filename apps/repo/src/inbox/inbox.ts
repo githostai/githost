@@ -493,6 +493,11 @@ type ChannelFrame =
 interface AsleepBody {
   readonly sessionId: string;
   readonly at: number;
+  /**
+   * The runner it ran on, whose queue says whether it runs again (githost#229). Absent where auth didn't
+   * say, and then its takes aren't refused for it.
+   */
+  readonly runner?: string | undefined;
   /** The agent was stopped and is started again: what came meanwhile is judged as new. */
   readonly again?: true | undefined;
   /** The session ended: nothing it says from now on takes or acknowledges a message here (githost#279). */
