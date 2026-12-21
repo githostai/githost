@@ -198,7 +198,10 @@ try {
     field(
       await rest("POST", "/user/agents", {
         name: "mover",
-        grant: { permissions: { contents: "write" }, repositories: [SHOP] },
+        grant: {
+          permissions: { contents: "write", issues: "write" },
+          repositories: [SHOP],
+        },
       }),
       "login",
     ),
@@ -358,10 +361,11 @@ try {
         { body: "Still here." },
       )
     ).status;
+  const before = held === "" ? 0 : await comment();
   check(
     "its token acts while it runs",
-    held !== "" && (await comment()) === 201,
-    held === "" ? "no token from the helper" : "a comment, 201",
+    before === 201,
+    held === "" ? "no token from the helper" : `a comment → ${String(before)}`,
   );
 
   // githost-runner dies; its session's Claude Code doesn't.
@@ -408,20 +412,35 @@ try {
     old?.state === "stopping" || old?.state === "ended",
     JSON.stringify(old),
   );
-  const page = await fetch(`${BASE}/agents/${login}`, {
-    headers: { cookie: `githost_session=${session}` },
-  });
+  // The new session's own page, as its person reads it.
+  const page = await fetch(
+    `${BASE}/agents/${login}/sessions/${moved?.id ?? ""}`,
+    { headers: { cookie: `githost_session=${session}` } },
+  );
   const words = (await page.text())
     .replace(/<[^>]*>/g, " ")
+    .replace(/&#39;|&#x27;/g, "'")
     .replace(/\s+/g, " ");
+  const because = /[^.|]*because[^.|]*offline[^.|]*/i.exec(words)?.[0]?.trim();
   check(
-    "its page says why it's on githost",
-    /offline/i.test(words) && words.includes(COMPUTER),
-    /[^.]*offline[^.]*/i.exec(words)?.[0]?.trim().slice(0, 200) ??
-      "no word of it",
+    "its session's page says why it's on githost",
+    because !== undefined,
+    because ?? `no "because … offline" on it (${String(page.status)})`,
   );
-  console.log(
-    `${clock()}  what the person has, naming it: ${(await notices()).filter((t) => t.includes(login) || t.includes(COMPUTER)).join(" | ")}`,
+  let movedLine: string[] = [];
+  await until(30, async () => {
+    movedLine = (await notices()).filter((t) =>
+      t.startsWith(
+        `${login} runs on githost now, since ${COMPUTER} went offline`,
+      ),
+    );
+    return movedLine.length > 0;
+  });
+  check(
+    "its person hears where it went, and why",
+    movedLine.length === 1,
+    movedLine.join(" | ") ||
+      `nothing; they have: ${(await notices()).join(" | ")}`,
   );
 
   // The Claude Code left on the computer still holds its token: it may save its work, and nothing else.
