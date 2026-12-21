@@ -258,6 +258,14 @@ export const WORKERS: readonly WorkerSpec[] = [
   },
 ];
 
+/**
+ * The Workers a deploy makes: every one but `ports`, which has nothing to serve until an instance has a domain
+ * for people's apps. Left out, it needs no key, no route and no place in a deploy.
+ */
+export const DEPLOYED: readonly WorkerSpec[] = WORKERS.filter(
+  (w) => w.apps !== true,
+);
+
 /** The spec for `role`. */
 export function workerSpec(role: Role): WorkerSpec {
   const w = WORKERS.find((s) => s.role === role);
