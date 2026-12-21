@@ -187,6 +187,7 @@ const machineSays = (
     limited: false,
     signedIn: null,
     setup: null,
+    sandbox: null,
     standing: { on: false, choice: 0 },
     at: Date.now(),
     ...said,

@@ -71,6 +71,7 @@ function messageOf(
         isDown(state) && isPast(BootSql.selectLimitedAt(context.sql), at),
       signedIn: row?.signedIn ?? null,
       setup: row?.setup ?? null,
+      sandbox: null,
       standing: StandingBy.standing(context) ?? { on: false, choice: 0 },
       at,
     };
