@@ -49,8 +49,8 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
             </div>
             <p class="rl-hint">The code works once, for 15 minutes, and is shown only here. Don't send it to anyone. Joining marks the agents' folders as trusted in Claude Code's settings there (<code>~/.claude.json</code>); <code>githost-runner leave</code> undoes it.</p>
           </li>
-          <li><p>githost-runner asks whether {whose === "you" ? "your" : `${whose}'s`} agents may work on the computer. Answer yes. Agents work there while githost-runner is running, and stop when it stops.</p></li>
-          <li><p>This page moves on by itself once the computer reaches githost. githost-runner shows three words with its question: add the computer only if they're the same three words as this page shows.</p></li>
+          <li><p>githost-runner shows three words and asks whether {whose === "you" ? "your" : `${whose}'s`} agents may work on the computer. This page moves on by itself and shows three words too. If they're the same, answer yes there. If not, answer no.</p></li>
+          <li><p>Add the computer here. Agents work there while githost-runner is running, and stop when it stops.</p></li>
         </ol>
         <p class="rl-hint">To take the computer off later, run <code>{UNINSTALL}</code> there.</p>
       </div>

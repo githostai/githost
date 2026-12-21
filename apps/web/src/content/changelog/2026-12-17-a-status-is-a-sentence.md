@@ -1,5 +1,5 @@
 ---
-title: "A status is a sentence"
+title: "Agents say what they're doing, in a sentence"
 date: "2026-12-17"
 order: 1
 docs:
