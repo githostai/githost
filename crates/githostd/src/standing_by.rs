@@ -151,6 +151,11 @@ extern "C" fn stop(_: libc::c_int) {
 
 /// In a codespace, stand by in front of its own githost-runner until Ctrl-C. None where there isn't one:
 /// this is a computer, and githost-runner runs as itself. `home` is the codespace's runner's.
+/// Whether a codespace's githost-runner is at `home`.
+pub fn answers(home: &Path) -> bool {
+    UnixStream::connect(socket(home)).is_ok()
+}
+
 pub fn front(home: &Path, claude: &str) -> Option<Result<(), String>> {
     let s = UnixStream::connect(socket(home)).ok()?;
     Some(stay(s, claude))

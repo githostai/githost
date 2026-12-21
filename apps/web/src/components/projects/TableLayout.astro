@@ -452,12 +452,13 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
   @media (pointer: coarse) { .pj-set-i { min-height: 44px; } }
   :global(html.pj-js) .pj-set-go { display: none; }
   .pj-add-tr td { padding-block: var(--space-pair); }
-  /* On a phone the title stays, narrow, as the table scrolls sideways, so a cell always says whose it is. */
+  /* On a phone the title stays as the table scrolls sideways, so a cell always says whose it is: about
+     half the screen, wide enough that a title reads in a line or two, with room beside it for a value. */
   @media (max-width: 719.98px) {
-    .pj-table .pj-t-title { position: sticky; left: 0; width: 9.5rem; min-width: 9.5rem; max-width: 9.5rem; box-shadow: inset -1px 0 0 var(--border-muted); }
+    .pj-table .pj-t-title { --pj-title-w: min(12rem, 50vw); position: sticky; left: 0; width: var(--pj-title-w); min-width: var(--pj-title-w); max-width: var(--pj-title-w); box-shadow: inset -1px 0 0 var(--border-muted); }
     .pj-row > .pj-t-title { z-index: 1; background: inherit; }
     .pj-table thead .pj-t-title { z-index: 3; }
-    .pj-table-wrap { scroll-padding-inline-start: 9.5rem; }
+    .pj-table-wrap { scroll-padding-inline-start: min(12rem, 50vw); }
   }
   .pj-row.pj-landed > :first-child { box-shadow: inset 3px 0 0 var(--fg-accent); }
 </style>
