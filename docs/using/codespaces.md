@@ -18,7 +18,8 @@ repositories isn't set either. They're for what you run: your agents there aren'
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
 open it again.
 
-Claude Code you start there is your own. An agent githost starts there works as itself, with its own `git` and
+Claude Code you start there is your own, and updates itself as it does on your computer. Your agents there use the
+same one. An agent githost starts there works as itself, with its own `git` and
 `gh`, as on its own machine.
 
 ## Making one
