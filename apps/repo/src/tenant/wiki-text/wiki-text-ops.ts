@@ -49,7 +49,7 @@ function found(
   if (missing(reader).has("contents"))
     return { wikis: [], withheld: ["contents"] };
   const { match, terms } = wordsOf(q, narrow.in);
-  const rank = DirectoryOps.readerRank(reader);
+  const rank = DirectoryOps.readerRank(reader, false);
   const granted = DirectoryOps.readerGrants(reader, now);
   // FTS5 orders by its own rank, and the rows joined follow: what's read past the last page taken is
   // nothing, and only those taken are marked. The reader's rank and grant are in the query, so pages
