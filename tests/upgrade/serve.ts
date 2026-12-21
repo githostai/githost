@@ -1,5 +1,5 @@
-// githost served for the backup's suites (run.ts, plain.ts): this code on a state directory, claimed by
-// its first administrator, with plans on.
+// githost served for the upgrade test (run.ts): this code on a state directory, claimed by its first
+// administrator, with plans on.
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";
@@ -59,14 +59,24 @@ export function instances({
    * Serve this code on `state` and claim it: once it prints "ready", ROOT signs in through a mock
    * IdP with the setup's claim code and takes a full token, as an operator does.
    * `served: false` is one without the acceptance interface, as nearly every self-hosted instance is.
+   * `again` is what served this state before (tests/upgrade/run.ts): at the same address, with the
+   * administrator it has.
    */
   async function serve(
     state: string,
     label: string,
-    { served = true }: { readonly served?: boolean } = {},
+    {
+      served = true,
+      again,
+    }: {
+      readonly served?: boolean;
+      readonly again?: Pick<Served, "base" | "admin" | "adminSession">;
+    } = {},
   ): Promise<Served> {
     const token = served ? acceptance : "";
-    const port = await servePort();
+    const port = await servePort(
+      again === undefined ? undefined : new URL(again.base).port,
+    );
     const base = `http://127.0.0.1:${String(port)}`;
     const code = randomBytes(32).toString("base64url");
     const idp = await claimIdp(base, [ROOT, ...PEOPLE]);
@@ -116,7 +126,9 @@ export function instances({
     });
     log(`${label}: serving on ${String(port)} after ${since(t0)}`);
     const { token: admin, session: adminSession } =
-      await claimFirstAdminSession(base, code, ROOT);
+      again === undefined
+        ? await claimFirstAdminSession(base, code, ROOT)
+        : { token: again.admin, session: again.adminSession };
     const stop = (): Promise<void> =>
       new Promise<void>((done) => {
         void idp.close();
