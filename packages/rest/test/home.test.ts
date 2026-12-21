@@ -37,6 +37,8 @@ const row = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
+  statusElsewhere: false,
+  spendWithheld: false,
   unavailable: false,
   goalWithheld: false,
   mayCall: false,
