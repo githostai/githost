@@ -91,6 +91,7 @@ const PASSED = [
   "terminal",
   "cols",
   "rows",
+  "asked",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {
