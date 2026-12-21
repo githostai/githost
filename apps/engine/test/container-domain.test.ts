@@ -284,6 +284,21 @@ void describe("ContainerDomain", () => {
     assert.match(again.text, /deleted/);
   });
 
+  void it("takes a codespace's new idle limit on repo's seal for its person, and only a codespace's", async () => {
+    for (const [seals, body, status] of [
+      [await seal("repo", "container.idle", 102), OWN, 403],
+      [await seal("repo", "container.boot", 101), OWN, 403],
+      [
+        await seal("repo", "container.idle", 101),
+        { ...OWN, idleMinutes: 0 },
+        400,
+      ],
+      [await seal("repo", "container.idle", 7), BODY, 400],
+      [await seal("repo", "container.idle", 101), OWN, 204],
+    ] as const)
+      assert.equal((await boot(body, seals, "idle")).status, status);
+  });
+
   void it("starts a codespace with nothing secret but its own door's key", () => {
     assert.deepEqual(
       codespaceStart(

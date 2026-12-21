@@ -701,8 +701,8 @@ on the head: author and committer the applier, a `Co-authored-by:` trailer per s
 default message is "Apply suggestion(s) from code review". A branch pull request's head branch
 moves by compare-and-swap, attributed to the applier (reason `suggestion`); a `refs/for` pull
 request gets a new revision. Either way earlier approvals are dismissed (re-review). Who may: for
-a branch pull request, anyone who may push the head branch; for a `refs/for` one, its author or a
-reviewer of its base. 422 if a comment has no suggestion block, isn't on a line, or is on the
+a branch pull request, anyone who may push the head branch; for a `refs/for` one, its author while
+they may still push here, or a reviewer of its base. 422 if a comment has no suggestion block, isn't on a line, or is on the
 LEFT side, or when the head branch is in a fork (apply it there and push); 409 if the commented lines changed since (the suggestion is outdated) or the head
 moved meanwhile. GitHub applies suggestions only in its UI; this is the API for it.
 

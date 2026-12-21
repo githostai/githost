@@ -959,6 +959,78 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/user/blocks",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The caller's own list (a person's; an agent 403): the people it blocks, as simple users: blocks listBlocks (≤3: the org's name for an org, the Tenant's GET /blocks, the names in one directory batch).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/user/blocks/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The caller's own list (a person's; an agent 403): 204 when it blocks them, 404 when not: blocks block (≤2: one directory batch, the Tenant's GET /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/user/blocks/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The caller's own list (a person's; an agent 403): 204, blocked; 422 for an organization, the list's own account, or someone with a standing there (a member, a role on a repository): blocks block (≤2: one directory batch, the Tenant's PUT /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/user/blocks/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The caller's own list (a person's; an agent 403): 204, unblocked: blocks block (≤2: one directory batch, the Tenant's DELETE /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/blocks",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The organization's list, for its owners (anyone else 404): the people it blocks, as simple users: blocks listBlocks (≤3: the org's name for an org, the Tenant's GET /blocks, the names in one directory batch).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/blocks/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The organization's list, for its owners (anyone else 404): 204 when it blocks them, 404 when not: blocks block (≤2: one directory batch, the Tenant's GET /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/blocks/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The organization's list, for its owners (anyone else 404): 204, blocked; 422 for an organization, the list's own account, or someone with a standing there (a member, a role on a repository): blocks block (≤2: one directory batch, the Tenant's PUT /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/blocks/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The organization's list, for its owners (anyone else 404): 204, unblocked: blocks block (≤2: one directory batch, the Tenant's DELETE /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/orgs/:org/audit-log",
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
@@ -2495,6 +2567,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "A page of the repository's events as GitHub's (PushEvent, CreateEvent, PullRequestEvent, IssuesEvent…), newest first, none older than 90 days, Link's next: directory repoByName (1), Repo's GET /, which decides who may read it (1), repo's merged reads of the owner's feed (1), the actors' names (1) (rest listRepoEvents).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/users/:username/received_events",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "What others did in the repositories the caller reads, as GitHub's events, newest first, none older than 90 days, Link's next: repo's merged reads (1), then the names (1) and the repositories as the caller reads them (1). Only the caller's own username (an agent's `owner/name`, one segment or two): anyone else's 404. rest listReceivedEvents.",
   },
   {
     aspect: "rest",

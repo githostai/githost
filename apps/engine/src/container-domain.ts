@@ -97,6 +97,7 @@ import { meterRows } from "@githost/lib/row-meter";
 /** repo's seal on a boot, acting for the agent (routes.ts CONTAINER_ROUTES). */
 const BOOT = { iss: ["repo"], purpose: "container.boot" } as const;
 const FORGET = { iss: ["repo"], purpose: "container.forget" } as const;
+const IDLE_LIMIT = { iss: ["repo"], purpose: "container.idle" } as const;
 const MACHINE = { iss: ["repo"], purpose: "container.machine" } as const;
 /** The machine door's key for the container running now (machine-door.ts). */
 const DOOR_KEY = "door-key";
@@ -537,10 +538,15 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         return await this.machine(request, pathname.slice("/machine/".length));
       if (pathname.startsWith(MachineDoor.APP))
         return await this.app(request).catch(MachineDoor.appRefusal);
-      if (pathname !== "/boot" && pathname !== "/forget")
+      if (
+        pathname !== "/boot" &&
+        pathname !== "/forget" &&
+        pathname !== "/idle"
+      )
         throw new HttpError({ status: 404, message: "Not found" });
       if (request.method !== "POST")
         throw new HttpError({ status: 405, message: "POST only" });
+      if (pathname === "/idle") return await this.idleLimit(request);
       return pathname === "/boot"
         ? await this.boot(request)
         : await this.forget(request);
@@ -653,6 +659,23 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     }
     await env.folders.delete(objects.map((object) => object.key));
     await ctx.storage.setAlarm(Date.now());
+  }
+
+  /**
+   * A codespace's person changed how long it stays up unused: its next check goes by it, and nothing is
+   * started. Only a boot said it before, so one that was up kept the old limit until its next start.
+   */
+  private async idleLimit(request: Request): Promise<Response> {
+    const { of, body } = await this.sealed(request, IDLE_LIMIT);
+    const idle: unknown = Reflect.get(Object(body), "idleMinutes");
+    if ("agentId" in of || !isId(idle))
+      throw new HttpError({
+        status: 400,
+        type: "contract",
+        message: "An idle limit is a codespace's idleMinutes, 1 or more",
+      });
+    this.ctx.storage.kv.put(IDLE, idle);
+    return new Response(null, { status: 204 });
   }
 
   private async forget(request: Request): Promise<Response> {
@@ -858,7 +881,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   /** Whose container the call is about, its seal checked for this call and whose it is, and the body. */
   private async sealed(
     request: Request,
-    call: typeof BOOT | typeof FORGET,
+    call: typeof BOOT | typeof FORGET | typeof IDLE_LIMIT,
   ): Promise<{
     readonly of: AgentGithost.MachineOf;
     readonly body: unknown;

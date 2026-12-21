@@ -75,6 +75,23 @@ export function drop(store: Store, at: string): void {
   store.removeItem(PREFIX + at);
 }
 
+/** Whether the boxes of the page at `pathname` hold every one of `texts`: its form would open with them in it. */
+export function holdsAll(
+  store: Store,
+  pathname: string,
+  texts: readonly string[],
+): boolean {
+  const lf = (s: string): string => s.replace(/\r\n?/g, "\n");
+  const at = PREFIX + boxAt(pathname, "");
+  const held = new Set(
+    keys(store)
+      .filter((k) => k.startsWith(at))
+      .map((k) => parse(store.getItem(k)))
+      .flatMap((d) => (d === undefined ? [] : [lf(d.text)])),
+  );
+  return texts.length > 0 && texts.every((t) => held.has(lf(t)));
+}
+
 export const holds = (store: Store): boolean => keys(store).length > 0;
 
 export function clear(store: Store): void {
