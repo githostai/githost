@@ -193,6 +193,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     comment: { repo: "mona/kiosk", number: 7, markdown: "on it" },
     edit_comment: { repo: "mona/kiosk", comment: 9, markdown: "done" },
     delete_comment: { repo: "mona/kiosk", comment: 9 },
+    history: { repo: "mona/kiosk", thing: "comment/9" },
     pull_request: { repo: "mona/kiosk", number: 7 },
     open_pull_request: {
       repo: "mona/kiosk",
@@ -1091,6 +1092,23 @@ function repoAnswer(s: Sent): Answer {
             status: 200,
             body: { statuses: [], next: null } satisfies Said.List,
           };
+  // A comment's history (the history tool): one version, by the caller.
+  if (s.path.startsWith("/issues/versions") && s.method === "GET")
+    return {
+      status: 200,
+      body: {
+        items: [
+          {
+            version: 1,
+            actor: 101,
+            reason: "edit",
+            at: 1_700_000_000_000,
+            bytes: 9,
+            prior: JSON.stringify("first try"),
+          },
+        ],
+      },
+    };
   if (s.path === "/issues/7/promote")
     return {
       status: 201,
@@ -5130,6 +5148,8 @@ describe("the supervisor tools", () => {
                       activity,
                       activitySince: 0,
                       activityAt: 0,
+                      waits: null,
+                      wakeAt: null,
                       models: [],
                     },
                     renewedBy: null,

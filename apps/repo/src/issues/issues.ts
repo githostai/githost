@@ -731,6 +731,16 @@ type IssueEventData =
       readonly repoId?: number;
     }
   | {
+      /**
+       * A comment was deleted (GitHub's timeline event of the same name). It stays in its history for
+       * the restore window, so the page can link who may restore it there: the comment's author, or
+       * someone with triage.
+       */
+      readonly event: "comment_deleted";
+      readonly comment: number;
+      readonly commentAuthor: Repo.AccountId;
+    }
+  | {
       /** A prior version was restored from the history (undo). */
       readonly event: "restored";
       readonly thing: string;

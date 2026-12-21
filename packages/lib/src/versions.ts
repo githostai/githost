@@ -55,6 +55,11 @@ interface VersionSummary {
   readonly bytes: number;
 }
 
+/** A version as a history lists it, with the value it replaced, to show. */
+interface VersionListed extends VersionSummary {
+  readonly prior: string;
+}
+
 /** A version with its value, to show or restore. */
 interface Version extends VersionSummary {
   readonly thingId: string;
@@ -154,21 +159,22 @@ function listVersions(
   table: string,
   thingId: string,
   page: { readonly before?: number | undefined; readonly limit: number },
-): VersionSummary[] {
+): VersionListed[] {
   const name = checkedTable(table);
   const limit = checkedCount("limit", page.limit, MAX_VERSIONS_LIMIT);
-  const columns = "SELECT version, actor, reason, at, bytes FROM " + name;
+  const columns =
+    "SELECT version, actor, reason, at, bytes, prior FROM " + name;
   const rows =
     page.before === undefined
       ? sql
-          .exec<SummaryRow>(
+          .exec<SummaryRow & { prior: string }>(
             columns + " WHERE thing_id = ? ORDER BY version DESC LIMIT ?",
             thingId,
             limit,
           )
           .toArray()
       : sql
-          .exec<SummaryRow>(
+          .exec<SummaryRow & { prior: string }>(
             columns +
               " WHERE thing_id = ? AND version < ? ORDER BY version DESC LIMIT ?",
             thingId,
@@ -176,7 +182,7 @@ function listVersions(
             limit,
           )
           .toArray();
-  return rows.map(summaryOf);
+  return rows.map((row) => ({ ...summaryOf(row), prior: row.prior }));
 }
 
 /**
@@ -206,6 +212,31 @@ function readVersion(
     prior: row.prior,
     keptUntil: row.kept_until,
   };
+}
+
+/**
+ * Delete one version of a thing before its window ends, as GitHub's "Delete revision from history"
+ * does: for text that shouldn't have been written (a secret, something private), which a readable
+ * history would otherwise keep showing. Its bytes come off the payer's usage, as a sweep's do;
+ * undefined when there's no such version. The later versions keep their numbers.
+ */
+function deleteVersion(
+  sql: SqlStorage,
+  table: string,
+  thingId: string,
+  version: number,
+): { readonly bytes: number } | undefined {
+  const name = checkedTable(table);
+  const row = sql
+    .exec<{ bytes: number }>(
+      "DELETE FROM " +
+        name +
+        " WHERE thing_id = ? AND version = ? RETURNING bytes",
+      thingId,
+      version,
+    )
+    .next().value;
+  return row === undefined ? undefined : { bytes: row.bytes };
 }
 
 /**
@@ -250,6 +281,7 @@ function sweepVersions(
 
 export type {
   Version,
+  VersionListed,
   VersionRecord,
   VersionRecorded,
   VersionSummary,
@@ -261,6 +293,7 @@ export {
   RESTORE_WINDOW_DAYS,
   RESTORE_WINDOW_MS,
   VERSIONS_TABLE,
+  deleteVersion,
   listVersions,
   readVersion,
   recordVersion,
