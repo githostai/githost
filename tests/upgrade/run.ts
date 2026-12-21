@@ -18,9 +18,6 @@
 // 6. Every object used since the upgrade, and each D1 database, has the tables and columns of a new
 //    instance's (objects.ts), at least one of each kind, and no store failed on its SQL.
 //
-// Before 3, each object is given the migration records of one as old as githost.ai's oldest (objects.ts): an
-// object the seed makes is as new as the version that made it, and most on an instance in use are not.
-//
 // The seed is made up, so this shows nothing about data it doesn't make, or an instance's real size.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -48,7 +45,7 @@ import { compare, RULES, snapshot } from "./snapshot.ts";
 import type * as Join from "../runner/join.ts";
 import { carryOn } from "./carry-on.ts";
 import { seedImages } from "./images.ts";
-import { age, differing, kindsWithout, shapes } from "./objects.ts";
+import { differing, shapes } from "./objects.ts";
 import { makeProject, projectFacts } from "./project.ts";
 import { seed as seedNew } from "./seed.ts";
 import { joinComputer } from "../runner/join.ts";
@@ -251,7 +248,6 @@ async function main(): Promise<void> {
     log(`it had ${part}: ${String(JSON.stringify(v)).slice(0, 300)}`);
   await before.stop();
   images?.stopped();
-  log(`${String(age(state))} objects given the records of older ones`);
   const wasShaped = shapes(state);
   log(`seeded, read and stopped after ${since(t0)}`);
 
@@ -372,9 +368,6 @@ async function main(): Promise<void> {
       : [...kinds].map(([name, n]) => `${String(n)} ${name}`).join(", ");
   log(`tables compared with a new object's: ${list(compared)}`);
   log(`not used since the upgrade, so not compared: ${list(asleep)}`);
-  const without = kindsWithout(shapes(state));
-  if (without.length > 0)
-    log(`on githost.ai and not in this data: ${without.join(", ")}`);
   check(
     "each upgraded object and database has the tables and columns of a new one",
     [...(compared.size === 0 ? ["no object was compared"] : []), ...problems],

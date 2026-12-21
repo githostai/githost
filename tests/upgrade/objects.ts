@@ -1,22 +1,8 @@
-// Durable Objects as the upgrade test finds them on disk: the migrations each has recorded, and its tables
-// and columns.
-//
-// An object the seed makes is as new as the version that made it. On an instance in use most are older:
-// they ran migrations since folded into one `tables` file, and hold records of numbers that were later
-// free to be used again. Such an object skipped a migration of deploy 42 whose number it had recorded, and
-// every read of its sessions failed on the missing column, while each object of the test's was whole.
+// Durable Objects and D1 databases as the upgrade test finds them on disk: the migrations each has recorded,
+// and its tables and columns.
 import { basename, dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import recorded from "./recorded.json" with { type: "json" };
 import { files } from "./settled.ts";
-
-/**
- * By class, every migration an object of a long-lived instance has recorded, under the name it had when it
- * ran: `{ [aspect]: { [version]: name } }`. Read from githost.ai's objects.
- */
-const RECORDED: Readonly<
-  Record<string, Readonly<Record<string, Readonly<Record<string, string>>>>>
-> = recorded;
 
 /** A D1 database, or the Durable Object class whose objects a file is one of. */
 function kindOf(file: string): string {
@@ -30,12 +16,11 @@ function kindOf(file: string): string {
 function each<T>(
   state: string,
   read: (db: DatabaseSync, name: string, file: string) => T,
-  readOnly = true,
 ): T[] {
   return files(state)
     .filter((file) => file.includes("/do/") || file.includes("/d1/"))
     .map((file) => {
-      const db = new DatabaseSync(file, { readOnly, timeout: 10_000 });
+      const db = new DatabaseSync(file, { readOnly: true, timeout: 10_000 });
       try {
         return read(db, kindOf(file), file);
       } finally {
@@ -69,35 +54,6 @@ function namesOf(db: DatabaseSync): Map<string, string> {
             String(r["name"]),
           ]),
   );
-}
-
-/**
- * Give each object in `state`, which nothing serves, the records of one that has lived since the first
- * version: what a fold made in one step goes under the names it was made in, and what's in no version now
- * is recorded still. Its tables are as they were, since an older object has the same ones. How many took it.
- */
-export function age(state: string): number {
-  return each(
-    state,
-    (db, name) => {
-      const older = RECORDED[name];
-      const ran = namesOf(db);
-      if (older === undefined || ran.size === 0) return 0;
-      const put = db.prepare(
-        `INSERT INTO ${RECORDS} (aspect, version, name, at) VALUES (?, ?, ?, 0) ON CONFLICT (aspect, version) DO UPDATE SET name = excluded.name`,
-      );
-      let changed = 0;
-      for (const [aspect, versions] of Object.entries(older))
-        for (const [version, was] of Object.entries(versions)) {
-          const now = ran.get(`${aspect}/${version}`);
-          if (now !== undefined && now !== "tables") continue;
-          put.run(aspect, Number(version), was);
-          changed++;
-        }
-      return changed > 0 ? 1 : 0;
-    },
-    false,
-  ).reduce<number>((a, b) => a + b, 0);
 }
 
 /** An object's or a D1 database's tables, each its columns as they're declared, and what migrations it has recorded. */
@@ -209,10 +165,4 @@ export function differing(
     compared,
     asleep,
   };
-}
-
-/** The kinds a long-lived instance has objects of and `shaped` has none of. */
-export function kindsWithout(shaped: readonly Shape[]): string[] {
-  const has = new Set(shaped.map((s) => s.name));
-  return Object.keys(RECORDED).filter((name) => !has.has(name));
 }

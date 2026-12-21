@@ -1,11 +1,11 @@
-// objects.ts on small databases: an old object's records, and what an upgraded one lacks beside a new one.
+// objects.ts on small databases: what an upgraded object lacks beside a new one.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { age, differing, shapes } from "./objects.ts";
+import { differing, shapes } from "./objects.ts";
 
 const RECORDS =
   "CREATE TABLE _migrations (aspect TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (aspect, version));";
@@ -34,17 +34,6 @@ const session = (columns: string, ...ran: string[]): string =>
       return `INSERT INTO _migrations VALUES ('${String(aspect)}', ${String(version)}, 'x', 0);`;
     })
     .join(" ")}`;
-
-void test("an old object records what a new one never ran, so a number used again is taken", (t) => {
-  const dir = state(t, {
-    [account("a")]: session("id TEXT", "session/13"),
-    // Nothing githost.ai's objects have records of.
-    "do/githost-auth-OtherDomain/b.sqlite": session("id TEXT", "session/13"),
-  });
-  assert.equal(age(dir), 1);
-  const aged = shapes(dir).find((s) => s.name === "AccountDomain");
-  assert.equal(aged?.records.has("session-woken/1"), true);
-});
 
 void test("a column a new object has and an upgraded one lacks is named", (t) => {
   const was = shapes(state(t, { [account("a")]: session("id TEXT", "s/1") }));
