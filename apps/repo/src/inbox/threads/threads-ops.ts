@@ -25,6 +25,7 @@ import * as InvolvedSql from "../involved/involved-sql.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as SlotsOps from "../slots/slots-ops.ts";
+import * as WakeOps from "../wake/wake-ops.ts";
 import * as TimelineOps from "../timeline/timeline-ops.ts";
 import * as ThreadsSql from "./threads-sql.ts";
 
@@ -430,10 +431,13 @@ function message(
         { priority: PRIORITY_BACKGROUND, scheduled: at },
       );
   });
-  return {
-    messageId: id,
-    ...(SlotsOps.mayWait(context, sender, how.home) ? { uncertain: true } : {}),
-  };
+  // Outside its tree, the sender is told only that it may wait, alike whatever the reason; inside,
+  // why it won't be taken up now, if it won't (githost#200). Its own handover waits for its next session.
+  if (SlotsOps.mayWait(context, sender, how.home))
+    return { messageId: id, uncertain: true };
+  const waits =
+    sender.id === context.entity.accountId ? undefined : WakeOps.waits(context);
+  return { messageId: id, ...(waits === undefined ? {} : { waits }) };
 }
 
 /**

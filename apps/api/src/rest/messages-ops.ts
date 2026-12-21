@@ -2,7 +2,7 @@
 // POST /users/:login/messages): your words to anyone,
 // delivered whole to their Inbox as a line with reason `message`.
 //
-//   POST /api/v3/users/:login/messages {text} → 201 {id, from, to, at, retired?, uncertain?}
+//   POST /api/v3/users/:login/messages {text} → 201 {id, from, to, at, retired?, uncertain?, waits?}
 //   GET /api/v3/users/:login/messages/:id → 200 {id, to, sent_at, read_at}: whether it was read
 //
 // The recipient by login from the directory (a person's, or an agent's `owner/name`), then the
@@ -13,6 +13,7 @@
 //
 // Subrequests, past the caller's (CALLER_CALLS): the recipient (1), the Inbox (1).
 import { accountByLogin, agentsByLogins } from "@githost/directory/read";
+import { waitWords } from "@githost/lib/causes";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
 import { json } from "./rest-http.ts";
@@ -72,6 +73,7 @@ async function postMessage(call: RestCall, login: string): Promise<Response> {
     { accountId: to.id },
     { text, repoId: null },
   );
+  const words = sent.waits === undefined ? undefined : waitWords(sent.waits);
   // A retired agent's goes to who stands in for it, and the sender hears who.
   return json(
     {
@@ -81,6 +83,10 @@ async function postMessage(call: RestCall, login: string): Promise<Response> {
       ...(sent.to === undefined ? {} : { retired: to.login }),
       // To someone else's agent: it may not read it right away, said alike in every case.
       ...(sent.uncertain === true ? { uncertain: true } : {}),
+      // Why it won't be taken up now, to a sender whose words would start it (githost#200).
+      ...(sent.waits === undefined || words === undefined
+        ? {}
+        : { waits: { why: sent.waits, words } }),
       // Sent though the caller's other acts are refused (githost#77): what, and why.
       ...(sent.held === undefined ? {} : { held: sent.held }),
       at: new Date(caller.now).toISOString(),

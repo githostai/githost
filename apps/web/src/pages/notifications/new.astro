@@ -32,8 +32,9 @@ if (Astro.request.method === "POST") {
   else if (draft.trim() === "") refused = "Write a message first.";
   else
     try {
-      await Inbox.message(s, { login: named }, draft);
-      return Astro.redirect(`${accountPath(named, "agent")}?${new URLSearchParams({ done: `Sent to ${named.slice(named.indexOf("/") + 1)}.` })}`, 303);
+      const waits = await Inbox.message(s, { login: named }, draft);
+      const short = named.slice(named.indexOf("/") + 1);
+      return Astro.redirect(`${accountPath(named, "agent")}?${new URLSearchParams({ done: waits === undefined ? `Sent to ${short}.` : `Sent to ${short}, who ${waits}.` })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError)) throw e;
       refused = e.status >= 500 ? "Something went wrong here, and it may not have gone. What you wrote is still below." : e.status === 404 ? `There's no agent ${named} that you can reach.` : e.message;
