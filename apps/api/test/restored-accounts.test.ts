@@ -112,7 +112,7 @@ describe("PUT /api/admin/accounts/:name", () => {
     }
   });
 
-  it("rebuilds an agent at its owner with S(api, admin), its creator and its grant to come", async () => {
+  it("rebuilds an agent at its owner with S(api, admin) on the caller's seal, its creator and its grant to come", async () => {
     const w = fakeWorld();
     const r = await put(w, {
       auth: "Bearer " + w.accounts.admin.token,
@@ -157,10 +157,11 @@ describe("PUT /api/admin/accounts/:name", () => {
       mayStart: true,
       createdAt: null,
     });
+    // On the caller's own seal, so auth sees whether it's the instance's restore (#188).
     expect(await claimAt(made, "auth")).toEqual({
       iss: "api",
       purpose: "admin",
-      acting: "for",
+      acting: "on",
     });
   });
 
