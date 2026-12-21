@@ -3,7 +3,7 @@
 // fetch or push.
 import { COVER_UNFOLLOWED, FOLLOW_SUBREQUESTS } from "@githost/engine/flights";
 import { service, type Route } from "@githost/lib/route-table";
-import { LISTED_MOST } from "../packs/jobs-table.ts";
+import { LISTED_MOST, MAX_MERGE } from "../packs/jobs-table.ts";
 
 const GIT_FOLLOW = service(["repo"], "git-follow");
 const GIT_ANY = [service(["git"], "fetch"), service(["git"], "push")];
@@ -119,8 +119,14 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     // A push to a branch with an open pull request reads the most: the pull, its revision, its issue
     // event and who follows it, on top of a plain push's 100 or so; measured at 178, and 252 beside
     // 144 branches and 48 pull requests, where the packs table it reads whole is longer.
-    // And the pack list, read before the push's pack is listed and again after, to plan a merge.
-    rows: { read: 280 + 2 * LISTED_MOST, written: 200 },
+    // And the pack list, read before the push's pack is listed and again after, to plan a merge (2
+    // LISTED_MOST); a forced push or delete marks the hidden packs unknown, a scan of the list, which
+    // nothing indexes (markUnknown, 1); and the merge's plan reads a row of pack_live for each merged
+    // pack that kept duplicates (asPlanned's selectScanned, 1). The plan judges which side of the
+    // reachable set each of its keys is on, about 4 rows a key, at most MAX_MERGE keys, and twice
+    // where a hidden merge is planned first (nextMerge → unmixed → selectMergeSides). Measured at 590
+    // with about 60 listed, in commit-removed's system test (githost/githost#651).
+    rows: { read: 280 + 4 * LISTED_MOST + 2 * 4 * MAX_MERGE, written: 200 },
   },
 ];
 

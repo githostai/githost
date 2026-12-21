@@ -632,17 +632,17 @@ function beginPurge(
 /**
  * Who may delete for good: the repository's owner or an owner of its organization, as themselves
  * (lib's actsAsPerson: signed in, or on a full-access token). It can't be undone, so it isn't every
- * admin's, as deleting and restoring are, and never an agent's, a fine-grained token's or a connected
- * app's, however wide. 403 otherwise.
+ * admin's, as deleting and restoring are (an app they connected is them), and never an agent's or a
+ * fine-grained token's, however wide. 403 otherwise.
  */
 async function requirePersonOwner(access: Repo.ContextAccess): Promise<void> {
   const c = Can.decidingClaims(access.claims);
-  if ((c?.kind !== "user" && c?.kind !== "connector") || !actsAsPerson(c))
+  if (c?.kind !== "user" || !actsAsPerson(c))
     throw new HttpError({
       status: 403,
       type: "sign-in-required",
       message:
-        "Deleting a repository for good can't be undone, so its owner does it themselves: signed in, or on a full-access token, never an agent, a connected app or a fine-grained token",
+        "Deleting a repository for good can't be undone, so its owner does it themselves: signed in, on a full-access token or in an app they connected, never an agent or a fine-grained token",
     });
   const { entity, ports } = access.context;
   if (c.id === entity.ownerId || c.id === entity.tenantId) return;
@@ -729,14 +729,14 @@ async function transferRepo(
         message: "Only a person can move a repository",
       });
     // A move takes away, at once, what the last owner set up and who it let in, and only the new
-    // owner can send it back: it takes the person's own full credential (a session or a full-access
-    // token), as leaving an organization does, never a fine-grained token or a connector.
+    // owner can send it back: it takes the person's own full credential (a session, a full-access
+    // token or an app they connected), as leaving an organization does, never a fine-grained token.
     if (!Acting.fullCredential(access))
       throw new HttpError({
         status: 403,
         type: "forbidden",
         message:
-          "Moving a repository takes your own full credential, not a fine-grained token or a connector",
+          "Moving a repository takes your own full credential, not a fine-grained token",
       });
     if (t.to !== t.toTenant)
       return invalid("to", "A repository moves to a person or an organization");

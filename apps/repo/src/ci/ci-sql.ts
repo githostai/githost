@@ -1139,13 +1139,13 @@ function selectRollup(
  * name counts, at its run's current attempt (the witnessed kind the runner made). A status or a
  * check run posted through the API doesn't: with only such a report, the context is "reported".
  * A deleted run's jobs count as they ended, so deleting a failed run doesn't let an older pass
- * stand. Two indexed reads.
+ * stand. Undefined when nothing has run or reported it. Two indexed reads.
  */
 function runnerState(
   sql: SqlStorage,
   head: Repo.Oid,
   context: string,
-): Merge.CheckState["state"] {
+): Merge.CheckState["state"] | undefined {
   const job = sql
     .exec<{ status: Ci.Status; conclusion: Ci.Conclusion | null }>(
       "SELECT c.status, c.conclusion FROM ci_checks c LEFT JOIN ci_runs r ON r.run_id = c.run_id " +
@@ -1158,7 +1158,7 @@ function runnerState(
     .toArray()[0];
   if (job !== undefined)
     return STATE_OF[checkRank(job.status, job.conclusion)] ?? "pending";
-  return reportOf(sql, head, context) === undefined ? "pending" : "reported";
+  return reportOf(sql, head, context) === undefined ? undefined : "reported";
 }
 
 /**
@@ -1342,7 +1342,9 @@ function checkStates(
               state,
               reportedBy: reportOf(sql, head, context)?.by ?? null,
             }
-          : { context, state },
+          : state === undefined
+            ? { context, state: "pending", unreported: true }
+            : { context, state },
       );
       continue;
     }
@@ -1358,7 +1360,11 @@ function checkStates(
     // As main's gate read it: a passing check run or status passes the context, else one still
     // running keeps it pending; it fails only when neither passes nor runs.
     const rank = ranks.length === 0 ? 1 : Math.max(...ranks);
-    out.push({ context, state: STATE_OF[rank] ?? "pending" });
+    out.push(
+      ranks.length === 0
+        ? { context, state: "pending", unreported: true }
+        : { context, state: STATE_OF[rank] ?? "pending" },
+    );
   }
   const failing = sql
     .exec<{ context: string }>(

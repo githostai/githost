@@ -52,9 +52,7 @@ function hearsRuns(
   writes: boolean,
 ): boolean {
   const kind = decidingClaims(access.claims)?.kind;
-  return (
-    writes && (kind === "user" || kind === "agent" || kind === "connector")
-  );
+  return writes && (kind === "user" || kind === "agent");
 }
 
 /**

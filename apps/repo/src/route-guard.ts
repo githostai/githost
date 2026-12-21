@@ -99,9 +99,7 @@ function accepted(a: Accepts, opened: OpenedClaims | undefined): boolean {
     case "principal":
       return (
         opened !== undefined &&
-        (opened.claims.kind === "user" ||
-          opened.claims.kind === "agent" ||
-          opened.claims.kind === "connector")
+        (opened.claims.kind === "user" || opened.claims.kind === "agent")
       );
     case "runner":
       return opened !== undefined && opened.claims.kind === "runner";
