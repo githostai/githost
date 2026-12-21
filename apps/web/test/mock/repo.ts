@@ -4721,13 +4721,21 @@ const TENANTS: Record<
   },
   t101: (method, url, _body, agent) => {
     // Her month's machine time, at Cloudflare's own prices (repo machine-time-ops.ts).
-    if (method === "GET" && url.pathname === "/usage/machines")
+    if (
+      method === "GET" &&
+      (url.pathname === "/usage/machines" ||
+        url.pathname === "/usage/machines/most")
+    )
       return json({
         period: "2026-12",
         endsAt: Date.UTC(2027, 0, 1),
         limitMicros: 20_000_000,
+        siteLimitMicros: null,
+        ownLimitMicros: 20_000_000,
         usedMicros: 4_310_000,
         running: 2,
+        most: [],
+        more: false,
         rates: {
           "standard-1": 74_016,
           "standard-2": 129_024,
