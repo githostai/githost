@@ -14,7 +14,7 @@ import type { Principal } from "@githost/lib/claims";
 import { segment } from "@githost/lib/creator-path";
 import { beforeEach, describe, expect, it } from "vitest";
 import placesStand from "../migrations/access-set/0003-places-stand.sql";
-import teamRanks from "../migrations/reach/0031-team-ranks.sql";
+import teamRanks from "../migrations/reach/0032-team-ranks.sql";
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -602,7 +602,7 @@ describe("the best role someone's teams give them", () => {
     await team("devs", "write");
     await team("leads", "maintain");
     const gone = await team("gone", "admin");
-    // As the object stood before reach 0031, a deleted team's rows still going.
+    // As the object stood before reach 0032, a deleted team's rows still going.
     await put(
       `DELETE FROM teams WHERE team_id = ${String(gone)}`,
       `INSERT INTO teams_gone (team_id, cause) VALUES (${String(gone)}, NULL)`,
