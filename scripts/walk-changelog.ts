@@ -1,0 +1,367 @@
+// The changelog's pictures, taken in mara's team (scripts/look.ts --walk). Each is one part of a page, for a desktop
+// and a phone, in light and dark (scripts/cuts.ts); a picture that's to change is changed here and taken again. The
+// two that need atlas's CI and review are scripts/ui-shots.ts's CUTS. Everything in them is made up.
+import type { Page } from "playwright-core";
+import type { Walk } from "./look.ts";
+
+const HOST = "/api/v3/repos/harbor/host";
+const FILE = "src/limits.ts";
+const DOC = "docs/on-call.md";
+
+// Short lines, so both sides of a split diff read whole in the changelog's column.
+const LIMITS = `const PER_MINUTE = 600;
+
+/** Takes one request, or says how long to wait. */
+export function take(b: Bucket, now: number) {
+  if (now - b.since >= 60_000) {
+    b.left = PER_MINUTE;
+    b.since = now;
+  }
+  if (b.left === 0) return b.since + 60_000 - now;
+  b.left -= 1;
+  return 0;
+}
+`;
+const REFILLED = `const PER_MINUTE = 600;
+const PER_MS = PER_MINUTE / 60_000;
+
+/** Takes one request, or says how long to wait. */
+export function take(b: Bucket, now: number) {
+  const back = (now - b.since) * PER_MS;
+  b.left = Math.min(PER_MINUTE, b.left + back);
+  b.since = now;
+  if (b.left < 1) return (1 - b.left) / PER_MS;
+  b.left -= 1;
+  return 0;
+}
+`;
+const ON_CALL = `# On call
+
+Whoever is on call runs the day's release and answers the pager.
+
+## Roll out
+
+Start with one region and wait ten minutes, then do the rest.
+`;
+const RELEASE = `A release goes out every weekday at ten, and whoever is on call runs it.
+
+## Before
+
+1. Check that \`main\` is green.
+2. Tell the team who's watching.
+
+## Roll out
+
+If errors stay under 0.1% after the wait, carry on to the next step.
+
+| Step | Regions | Wait |
+| --- | --- | --- |
+| 1 | Oregon | 10 minutes |
+| 2 | Oregon, Frankfurt | 10 minutes |
+| 3 | All of them | 1 hour |
+`;
+
+interface Field {
+  id: number;
+  name: string;
+  options?: { id: string; name: { raw: string } | string }[];
+}
+interface Item {
+  id: number;
+  content: { title?: string } | null;
+}
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, context, base, seed, cut, check } = w;
+  page.setDefaultTimeout(30_000);
+
+  const api = async <T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    token = seed.token,
+  ): Promise<T> => {
+    const r = await fetch(base + path, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await r.text();
+    if (!r.ok)
+      throw new Error(`${method} ${path}: ${String(r.status)} ${text}`);
+    return (text === "" ? undefined : JSON.parse(text)) as T;
+  };
+  /** One picture's setting up: what fails there doesn't stop the others. */
+  const part = async (what: string, run: () => Promise<void>) => {
+    try {
+      await run();
+    } catch (e) {
+      check(what, false, e instanceof Error ? e.message : String(e));
+    }
+  };
+  const tokens = new Map([["mara", seed.token]]);
+  const tokenOf = async (who: string): Promise<string> => {
+    const had = tokens.get(who);
+    if (had !== undefined) return had;
+    const { token } = await api<{ token: string }>(
+      "POST",
+      `/api/v3/users/${who}/tokens`,
+      {
+        name: "pictures",
+        permissions: { contents: "write", pull_requests: "write" },
+        repositories: "all",
+      },
+      seed.session,
+    );
+    tokens.set(who, token);
+    return token;
+  };
+  /** Commit `text` at `path` on `branch`, as `who`. */
+  const put = async (
+    who: string,
+    path: string,
+    branch: string,
+    text: string,
+    message: string,
+  ): Promise<void> => {
+    const token = await tokenOf(who);
+    const at = `${HOST}/contents/${path}`;
+    const old = await fetch(`${base}${at}?ref=${encodeURIComponent(branch)}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const sha = old.ok
+      ? ((await old.json()) as { sha: string }).sha
+      : undefined;
+    const content = Buffer.from(text).toString("base64");
+    await api(
+      "PUT",
+      at,
+      { message, branch, content, ...(sha === undefined ? {} : { sha }) },
+      token,
+    );
+  };
+  const propose = async (
+    who: string,
+    branch: string,
+    text: string,
+    title: string,
+    body: string,
+  ): Promise<number> => {
+    const token = await tokenOf(who);
+    const tip = await api<{ object: { sha: string } }>(
+      "GET",
+      `${HOST}/git/ref/heads/main`,
+      undefined,
+      token,
+    );
+    await api(
+      "POST",
+      `${HOST}/git/refs`,
+      { ref: `refs/heads/${branch}`, sha: tip.object.sha },
+      token,
+    );
+    await put(who, FILE, branch, text, title);
+    const made = await api<{ number: number }>(
+      "POST",
+      `${HOST}/pulls`,
+      { title, body, head: branch, base: "main" },
+      token,
+    );
+    return made.number;
+  };
+
+  // The pages the seed already fills, before anything below adds to them.
+  await part("notifications", () =>
+    cut("notifications", "/notifications", {
+      el: ".nt-ready .nt-group-head, .nt-ready .nt-row:nth-child(-n+3)",
+    }),
+  );
+  await part("an agent's page", () =>
+    cut("agent-goal", "/agents/harbor/agents-routes", {
+      el: ".ah-top, .goal-line, #goal, section.on",
+      window: 800,
+    }),
+  );
+
+  await part("the files", async () => {
+    await put("mara", FILE, "main", LIMITS, "Limit requests by the minute");
+    await put("mara", DOC, "main", ON_CALL, "Write down what on call does");
+  });
+
+  await part("a fork", async () => {
+    await page.goto(`${base}/harbor/host/fork`);
+    await page.selectOption("#fork-owner", "mara");
+    await page.getByRole("button", { name: "Create fork" }).click();
+    await page.waitForURL(/\/mara\/host/);
+  });
+
+  await part("two pull requests on one file", async () => {
+    const refill = await propose(
+      "harbor/platform-head",
+      "limits/refill",
+      REFILLED,
+      "Give requests back a little at a time",
+      "Someone who ran out waited a whole minute. Requests come back as time goes by, so the wait is a fraction of a second.",
+    );
+    await propose(
+      "harbor/architect",
+      "limits/agents",
+      LIMITS.replace("600", "1_200"),
+      "Let an agent make 1,200 requests a minute",
+      "An agent reading a large repository ran out twice today.",
+    );
+    const pull = `/harbor/host/pull/${String(refill)}`;
+    await cut("diff-split", `${pull}/files?diff=split`, {
+      el: "section.file",
+      window: 800,
+    });
+    await cut("pull-overlap", pull, {
+      el: "#merge",
+      // Worked out after the push, so the page is asked again until it has it.
+      ready: async (p: Page) => {
+        for (let i = 0; i < 20; i++) {
+          if ((await p.locator("[data-overlaps]").count()) > 0) return;
+          await p.waitForTimeout(1000);
+          await p.reload({ waitUntil: "load" });
+        }
+      },
+    });
+  });
+
+  await part("two people in one file", async () => {
+    let theirs = false;
+    await cut(
+      "edit-clash",
+      `/harbor/host/edit?ref=main&path=${encodeURIComponent(DOC)}`,
+      {
+        el: ".overlap",
+        ready: async (p) => {
+          // Everyone after the first opens the file as the agent left it, so it's put back before each.
+          if (theirs)
+            await put("mara", DOC, "main", ON_CALL, "Back to ten minutes");
+          await p.reload({ waitUntil: "load" });
+          await p
+            .locator('[name="content"]')
+            .fill(ON_CALL.replace("wait ten", "wait twenty"));
+          await put(
+            "harbor/platform-head",
+            DOC,
+            "main",
+            ON_CALL.replace("wait ten", "wait five"),
+            "Wait five minutes",
+          );
+          theirs = true;
+          await p.evaluate(`(() => {
+            const f = document.querySelector("[data-edit-form]");
+            f.requestSubmit(f.querySelector("[data-commit]"));
+          })()`);
+          await p.locator(".overlap-body").waitFor();
+        },
+      },
+    );
+  });
+
+  // main has moved on since the fork was made.
+  await part("a fork behind", () =>
+    cut("fork", "/mara/host", { el: ".fork-at" }),
+  );
+
+  await part("a wiki", async () => {
+    const r = await context.request.post(`${base}/harbor/host/wiki/_new`, {
+      headers: { origin: base },
+      form: {
+        name: "Release process",
+        content: RELEASE,
+        base: "",
+        message: "",
+        action: "save",
+      },
+    });
+    if (!r.ok()) throw new Error(`the wiki page: ${String(r.status())}`);
+    await cut("wiki", "/harbor/host/wiki/Release-process", {
+      el: "article.docs-main",
+    });
+  });
+
+  await part("a Project", async () => {
+    await page.goto(`${base}/orgs/harbor/projects`);
+    await page
+      .getByRole("button", { name: "New project", exact: true })
+      .first()
+      .click();
+    await page.fill("#np-title", "Host rebuild");
+    await page.getByRole("button", { name: "Create project" }).click();
+    await page.waitForURL(/projects\/\d+/);
+    const path = new URL(page.url()).pathname.replace(/\/views\/.*$/, "");
+    const at = `/api/v3/orgs/harbor/projectsV2/${String(path.split("/").pop())}`;
+    const option = (name: string, color: string) => ({
+      name,
+      color,
+      description: "",
+    });
+    await api("POST", `${at}/fields`, {
+      name: "Priority",
+      data_type: "single_select",
+      single_select_options: [
+        option("Now", "RED"),
+        option("Next", "ORANGE"),
+        option("Later", "BLUE"),
+      ],
+    });
+    const fields = await api<Field[]>("GET", `${at}/fields`);
+    const field = (name: string): Field => {
+      const f = fields.find((x) => x.name === name);
+      if (f === undefined) throw new Error(`no field ${name}`);
+      return f;
+    };
+    const choice = (f: Field, name: string): string => {
+      const o = f.options?.find(
+        (x) => (typeof x.name === "string" ? x.name : x.name.raw) === name,
+      );
+      if (o === undefined) throw new Error(`${f.name} has no ${name}`);
+      return o.id;
+    };
+    // Two cards a column, so each column is whole in the picture.
+    const plan: [string, string, string][] = [
+      ["agentpage", "Todo", "Next"],
+      ["keys", "Todo", "Later"],
+      ["floor", "In Progress", "Now"],
+      ["hosted", "In Progress", "Next"],
+    ];
+    for (const [key, status, priority] of plan) {
+      const number = seed.issues[key];
+      if (number === undefined) throw new Error(`no issue ${key}`);
+      const item = await api<Item>("POST", `${at}/items`, {
+        type: "Issue",
+        owner: "harbor",
+        repo: "host",
+        number,
+      });
+      await api("PATCH", `${at}/items/${String(item.id)}`, {
+        fields: [
+          { id: field("Status").id, value: choice(field("Status"), status) },
+          {
+            id: field("Priority").id,
+            value: choice(field("Priority"), priority),
+          },
+        ],
+      });
+    }
+    await page.goto(base + path);
+    await page.locator("button[popovertarget=vt-new]").click();
+    await page.locator("#vt-new button[value=board]").click();
+    await page.waitForURL(/views\/2/);
+    await api("PATCH", `${at}/views/2`, {
+      visible_fields: ["Title", "Assignees", "Priority"].map(
+        (n) => field(n).id,
+      ),
+    });
+    await cut("project-board", `${path}/views/2`, {
+      el: ".pj-slot:nth-child(-n+2)",
+      phone: ".pj-slot:nth-child(1)",
+    });
+  });
+}
