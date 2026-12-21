@@ -314,7 +314,9 @@ fine-grained token). A canceled or ended session's conversation
 is gone on with. The agent puts 👀 on the issue, and is asked to open a draft pull request that says
 `Fixes` it when it first pushes. Where the assigner couldn't start it, or it's stopped or out of budget,
 the issue stays assigned and they're told why in Notifications: an assignment never lifts a stop. An
-agent that's running or asleep just hears the assignment, and keeps the goal it has. Undoing an
+agent that's running or asleep just hears the assignment, and keeps the goal it has. That includes one
+asleep in a window on someone's own machine: nothing starts beside it, since that window may still be
+at work. Undoing an
 unassignment is an assignment too.
 
 `goal` is an issue, `{"repo", "number"}`, or words, `{"text"}` (up to 2,000 characters), or an

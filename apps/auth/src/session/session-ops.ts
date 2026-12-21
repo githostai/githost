@@ -2679,7 +2679,10 @@ async function startByMod(
  * and it has budget left. Asked again with the same key, it answers as it did and starts nothing.
  *
  * Running or asleep, it's left as it is: it hears the assignment as any assignee does (an asleep one
- * wakes to it, by the wake rules), and its goal stays the one its lead gave it. A start that can't
+ * wakes to it, by the wake rules), and its goal stays the one its lead gave it. That holds for a
+ * session asleep in a window on someone's machine too: nobody pressed for this start, and the window
+ * may still be working (a program's session between turns), so taking it over would leave two at work
+ * (githost#725). A start by hand still takes over from it. A start that can't
  * happen is told to the assigner, in Notifications, linking the issue (1). Anything that may pass on
  * another try (a call that didn't answer) is thrown, so the message is tried again.
  */
@@ -2697,10 +2700,21 @@ async function startByAssign(
     session: null,
     why: entity.login + " is already running, and hears the assignment",
   };
-  // One left asleep on a person's own machine can't be woken: this start takes over, as by hand.
   const live = SessionSql.selectLive(sql, entity.accountId);
-  if (live !== undefined && !asleepOnMachine(live))
-    return SessionSql.insertModStart(sql, entity.accountId, running, now);
+  if (live !== undefined)
+    return SessionSql.insertModStart(
+      sql,
+      entity.accountId,
+      asleepOnMachine(live)
+        ? {
+            ...running,
+            why:
+              entity.login +
+              " is in a window on its machine, and hears the assignment there",
+          }
+        : running,
+      now,
+    );
   let answer: Session.ModStart;
   try {
     const started = await assignStart(access, m, now);
