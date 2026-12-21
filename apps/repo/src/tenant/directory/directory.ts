@@ -43,7 +43,7 @@ interface RepoEntry {
   readonly openPulls: number;
   /**
    * The reader's role by the one rule: the lowest over the principal and each link of its chain,
-   * before an agent's grant narrows what it may do. Null for a service reading every repository,
+   * before an agent's token narrows what it may do. Null for a service reading every repository,
    * and for a signed-out reader.
    */
   readonly role: Reach.Role | null;
@@ -120,7 +120,7 @@ interface ListReposAnswer {
 /**
  * An owner's repository count, kept as repositories come and go (never a scan): `all` for a reader
  * who sees every one of them (the owner, an org owner, a member under a base role, and their agents
- * with no narrower grant or token), `public` for anyone else.
+ * with no narrower token), `public` for anyone else.
  */
 interface RepoCount {
   readonly n: number;

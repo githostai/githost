@@ -195,7 +195,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/issues/:number(\\d+)/picked-up",
     accepts: [STARTED],
-    // can() (1), and its agent's grant at its home (1).
+    // can() (1), and its agent's standing at its home (1).
     subrequests: 2,
     rows: { read: 40, written: 20 },
     summary:

@@ -285,8 +285,8 @@ function clearUser(access: Tenant.ContextAccess, now: number): void {
 
 /**
  * Whether the caller is the Tenant's owner; 403 for a token narrowed to some repositories, a
- * person's or an agent's. The token is what's judged, not an agent's grant: one whose grant is
- * narrow still reads its own statuses and its agents'.
+ * person's or an agent's. The token is what's judged, not an agent's roles: one with a role on one
+ * repository alone still reads its own statuses and its agents'.
  */
 function readsAll(access: Tenant.ContextAccess): boolean {
   const p = TenantAuth.principalOf(access);

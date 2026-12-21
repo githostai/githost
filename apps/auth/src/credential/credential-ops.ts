@@ -429,7 +429,7 @@ async function signPrincipal(
  * Verify an agent's session token (kind `a`): its hash a SessionToken row of this agent's, not
  * expired, standing for a session that isn't ended (stopping still verifies, so the runner can push
  * the work home; a retired agent's only within the last hour). Its seal names the session, and no
- * token limits: the agent's grant narrows it. Its requests charge the account's buckets.
+ * token limits: the agent's roles say what it may do. Its requests charge the account's buckets.
  */
 async function verifySessionToken(
   context: Account.Context,
@@ -899,8 +899,8 @@ const notAgentsToken = (): HttpError =>
 /**
  * Whether an agent's browser that its own token opened stands, as each page asks and as its code's
  * use does: the agent neither revoked, retired nor stopped (a stop on its own, whatever it did to the
- * version), the token still live (not revoked, rotated or expired), and the agent's grant at the
- * version the code was made under and not expired. Everything is this Account's own rows: no call.
+ * version), the token still live (not revoked, rotated or expired), and the agent at the
+ * version the code was made under. Everything is this Account's own rows: no call.
  * Never throws, so a refused code stays taken.
  */
 function agentBrowserStands(
@@ -1254,7 +1254,7 @@ async function verifyBrowser(
 }
 
 /**
- * Verify an agent's browser that its own token opened: while that token, the agent and its grant
+ * Verify an agent's browser that its own token opened: while that token and the agent
  * stand as they did (agentBrowserStands, this Account's rows alone, so no call more than any page's
  * one), and within its 12 hours. Its seal is the token's: the agent, with the token's own limits (a
  * fine-grained one narrows its pages as it narrows the API), its credential that token `opened`, as a

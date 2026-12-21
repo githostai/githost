@@ -1,4 +1,4 @@
-// What a fine-grained token or an agent's grant must hold to be shown an event, or an issue or pull
+// What a fine-grained token must hold to be shown an event, or an issue or pull
 // request in a list or search: the permission its own page asks for (repo/actions.ts), so neither
 // tells more than the pages it's about. As everywhere, a credential sees on a public repository what a visitor with none does.
 import type * as Events from "./events.ts";

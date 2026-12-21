@@ -864,8 +864,7 @@ const NOT_A_MEMBER =
 
 /**
  * An agent made a member, at once: the organization or the inviter owns it, so its owner is the one asking, so
- * there's no one to invite. It holds what a member holds (the base role, and its teams'), capped as ever by its chain
- * and its own grant. Never an owner: an organization comes back to a person, and an agent that could remove its
+ * there's no one to invite. Its own roles still decide what it reaches, never the base role or a team's. Never an owner: an organization comes back to a person, and an agent that could remove its
  * people or be its last owner wouldn't. Another account's agent is refused: its owner isn't here to agree.
  */
 async function putAgentMember(
@@ -2767,7 +2766,7 @@ async function removeAccess(
     const all =
       isAgentId(accountId) &&
       AccessSetSql.selectAgentAll(context.sql, accountId) !== undefined;
-    // An agent is kept out (shut_out) until someone gives it a role here: "all of", its grant sent
+    // An agent is kept out (shut_out) until someone gives it a role here: "all of", its roles sent
     // again and a copy of its maker's rows still to run give it nothing back. Below one with "all
     // of", those holding "all of" are kept out too.
     const keptOut =

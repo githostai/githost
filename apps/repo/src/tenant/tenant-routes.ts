@@ -254,7 +254,7 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 1,
     summary:
-      "{role, epoch} for ?repoId=&accountId=&chain= (≤8 ids): the lowest role over the principal and each link, with an agent's grant and its version (one read at its home Tenant, &homeId=, when that isn't this one). 400 chain-too-long; 403 no-grant for an agent whose home holds none.",
+      "{role, epoch} for ?repoId=&accountId=&chain= (≤8 ids): the lowest role over the principal and each link, with an agent's standing and its version (one read at its home Tenant, &homeId=, when that isn't this one). 400 chain-too-long; 403 no-grant for an agent whose home holds none.",
     // The role reads the same however many teams the person is on (removals-paged.test.ts). Listing
     // their teams, for branch protection and code owners, reads a row each, two while a deleted team's
     // rows are going, to teamsOf's 100: 16 read on one team, 55 on 40.
@@ -281,7 +281,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "authorize"), service(["auth"], "replication")],
     subrequests: 0,
     summary:
-      "An agent homed here: its grant and the grant's version, so a Domain acting for it refuses an older seal (401 grant-stale) and applies the grant. 404 for any other account, and for an agent whose grant hasn't arrived (the caller refuses it: fail closed). The agent's own account reads the version held here as it starts its stream over.",
+      "An agent homed here: its standing and version, so a Domain acting for it refuses an older seal (401 grant-stale). 404 for any other account, and for an agent whose grant hasn't arrived (the caller refuses it: fail closed). The agent's own account reads the version held here as it starts its stream over.",
     rows: { read: 20, written: 0 },
   },
   {
@@ -291,8 +291,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "authorize")],
     subrequests: 1,
     summary:
-      "May an agent use a repository's keys now: ?repoId=&accountId=&homeId= to Reach.KeyStanding. Its grant and every agent's above it, at its home (1 when that isn't this one), then everyone's role here.",
-    // Measured 17 read at 5 and 120 of everything, the agent homed here: its grant and its chain's,
+      "May an agent use a repository's keys now: ?repoId=&accountId=&homeId= to Reach.KeyStanding. Whether it and every agent above it may act, at its home (1 when that isn't this one), then everyone's role here.",
+    // Measured 17 read at 5 and 120 of everything, the agent homed here: its standing and its chain's,
     // then its role over the chain. None grows with what the Tenant holds.
     rows: { read: 25, written: 0 },
   },
@@ -303,8 +303,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "authorize")],
     subrequests: 0,
     summary:
-      "key-standing's half at the agent's home: Reach.KeyGrant. An agent not homed here, or stopped, or with no grant or chain kept, may not.",
-    // Measured 7 read at 5 and 120 of everything: the agent, its chain and each agent's grant in it (≤8).
+      "key-standing's half at the agent's home: Reach.KeyGrant. An agent not homed here, or stopped, or with no standing or chain kept, may not.",
+    // Measured 7 read at 5 and 120 of everything: the agent, its chain and each agent's standing in it (≤8).
     rows: { read: 20, written: 0 },
   },
   {

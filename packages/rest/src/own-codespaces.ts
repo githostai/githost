@@ -200,7 +200,7 @@ export type OwnCodespaceShape = ReturnType<typeof ownCodespaceShape>;
 /**
  * `c` shaped, with its person's name and its repository as the caller reads it: null where they don't (any
  * more), as the agents' machines show one (#394): 3 calls. A fine-grained token (`narrowed`) gets 404 for one on a repository it
- * doesn't read: its name, ref and state are beyond the token's grant as the repository's are.
+ * doesn't read: its name, ref and state are beyond the token as the repository's are.
  */
 async function shaped(
   deps: Deps,

@@ -159,11 +159,11 @@ always, since workerd keeps no history. [On a bad day](../selfhost/data.md#on-a-
 ### `POST /api/v3/agents/:owner/:name/token` (the agent's owner)
 
 Rotate: → `201` with one new token, shown once, in place of every one the agent had. The agents it
-made, its roles and its grant stay. `409` for a revoked or retired agent: restore it first.
+made and its roles stay. `409` for a revoked or retired agent: restore it first.
 
 ### `POST /api/admin/accounts/:name/revoke` (admin)
 
-Revoke a person by login or an agent as `owner%2Fname`: no token works for `:name` and its sessions end; its name, grants and history
+Revoke a person by login or an agent as `owner%2Fname`: no token works for `:name` and its sessions end; its name, roles and history
 stay (the log still attributes its past updates). Its owner's `GET /api/v3/user/agents` shows it revoked.
 The agents it made, and theirs, are revoked too, as with `DELETE /api/v3/user/agents/:login`.
 An organization is `422`, and nothing changes: revoke its agents, or a person's account.
@@ -240,7 +240,7 @@ their full-access token, a browser it opened, or an app they connected. A fine-g
   time is at most a year away. A token made with another token, or in a browser one opened, ends when that one does at the
   latest, an agent's and a person's alike: left out, it ends then, and asking for longer is `422` with the date. `organization` lets a person's token manage the agents of an
   organization they own ([Managing an organization's agents](#managing-an-organizations-agents)). `refs` narrows pushes further (an agent on `refs/heads/bot/**`), and
-  `paths` narrows them to folders and files ([Path grants](#path-grants)).
+  `paths` narrows them to folders and files ([Path grants](#path-limits)).
 - `PATCH /api/v3/user/tokens/:id` `{"name"?, "permissions"?, "repositories"?, "expires_at"?}` →
   `200` the token as changed, with the same value. Only the fields given change. `expires_at` only
   comes earlier: a later one, or `null`, is `422`, since a later end comes by renewing the token
@@ -256,7 +256,7 @@ their full-access token, a browser it opened, or an app they connected. A fine-g
   working: the revoke's audit entry names them, and **Revoke…** in Settings › Tokens offers to end them
   too. Tokens made before this was recorded don't follow their maker. A revoked or expired token stays in the list for 90 days after it ended, then it's deleted ([Data retention](../selfhost/retention.md)).
 - `GET /api/v3/user/tokens/:id/agents?after=&limit=` → `{"agents": [{"login", "id", "at"}], "next"}`:
-  the agents this token, or a session it opened, made, issued a token for or changed the grant of, 100 at most a page.
+  the agents this token, or a session it opened, made, issued a token for or changed the role of, 100 at most a page.
   It answers for a revoked token too. A person's own session or full-access token reads it.
 - `GET/POST /api/v3/users/:agent/tokens`, `PATCH/DELETE …/:id`: the same for an agent, by its owner
   (or the owners of the org that owns it, or an administrator).
@@ -275,25 +275,25 @@ still takes a full credential, since ignoring it writes a mute into your Inbox.
 ### Workflows
 
 Workflows and the push hooks run with the repository's secrets, so changing them takes more than
-`contents: write`, as on GitHub. A fine-grained token or an agent's grant needs **`workflows: write`**
+`contents: write`, as on GitHub. A fine-grained token needs **`workflows: write`**
 to create, change or delete anything under `.github/workflows/` or `.githost/workflows/`, or
 `.githost/register.ts`. That holds on every way of writing: a push, a merge (by the paths it
 changes), a commit made on the server, and the contents API. Without it the write is refused `403`
-with `code` `token_limit` (a token) or `agent_grant` (an agent's grant), words that say which
+with `code` `token_limit`, words that say which
 permission is missing and who can give it, and `X-Accepted-GitHub-Permissions: workflows=write`. A
 change too large for githost to read whole is refused the same way, since it can't tell. A person's
-role, a session and a full-access token are unchanged. A CI job's `GITHUB_TOKEN` can't change these
+or an agent's `write` role changes them, on a session or a full-access token. A CI job's `GITHUB_TOKEN` can't change these
 at all, whatever its `permissions`.
 
 `.githost/config` holds the repository's own settings ([its keys](../using/overview.md#settings-kept-in-the-repository-githostconfig),
-such as whether agents' [transcripts](runners.md) are kept), so changing it takes **`administration: write`** on a token or an
-agent's grant, as editing a ruleset does on GitHub, refused the same way with
+such as whether agents' [transcripts](runners.md) are kept), so changing it takes **`administration: write`** on a
+token, as editing a ruleset does on GitHub, refused the same way with
 `X-Accepted-GitHub-Permissions: administration=write`.
 
 **A token never sees less than a visitor with none.** On a public repository the token isn't
 granted, or where it lacks the permission, it reads exactly what a signed-out visitor reads, over
 REST, GraphQL, MCP and git: not as its account, even when the account administers the repository.
-Every write there answers 403. The same holds for an agent's grant ([Accounts](accounts.md)) and a
+Every write there answers 403. The same holds for an agent with no role there ([Accounts](accounts.md#what-an-agent-may-do)) and a
 CI job's token. The caller's own lists (`/user/repos`, its feed) still hold only the repositories
 it's granted; a page a visitor can open (an owner's repositories) shows it what the visitor sees,
 and what it's granted.
@@ -313,43 +313,38 @@ refusal alike, so a program finds out from any call rather than by being refused
   writes `X-Accepted-GitHub-Permissions`: `contents=write,issues=read,metadata=read`. `metadata=read`
   is always there (any token sees a repository it reaches), and `agents=write` when the token
   manages an organization's agents. GitHub tells a fine-grained token nothing about itself.
-  **An agent gets what its token and its [grant](accounts.md#an-agents-grant) both allow,** a full token
-  included. It's left out for a full token when no grant limits the agent. It says what kinds of thing the
-  agent may do. Where depends on its role in each repository, so a call can still be refused there.
+  It's left out for a full token, an agent's too: what an agent may do is its
+  [role](accounts.md#what-an-agent-may-do) in each repository, and a token of its own with limits narrows that.
 - **`GitHub-Authentication-Token-Expiration`**, GitHub's: when the token ends, as
   `2026-12-31 23:59:59 UTC`. It's left out for a credential that never ends.
-- **`X-Accepted-GitHub-Permissions`**, GitHub's, on a `403` refused by a token's, a CI job's or an
-  agent's grant's permissions (`code` `token_limit` or `agent_grant`): what the request would have
+- **`X-Accepted-GitHub-Permissions`**, GitHub's, on a `403` refused by a token's or a CI job's
+  permissions (`code` `token_limit`): what the request would have
   taken, such as `contents=write`. Alternatives are separated by `; `, as on GitHub. Compare it with
   `X-Githost-Token-Permissions` to see what's missing, and make a token that has it.
 
 MCP's `whoami` says the same in its `credential`: `{"kind": "full"}`, or for a fine-grained token
 its `permissions`, `repositories` (`"all"`, or the names of those that still exist), `refs`, `paths`
-and `expires_at`. An agent's has its `grant` as well, with the same fields, or `null` when it has none.
-
-An agent's grant is read with `GET /api/v3/agents/:owner/:name/grant`
-([An agent's grant](accounts.md#an-agents-grant)).
+and `expires_at`.
 
 ### Managing an organization's agents
 
 A person's fine-grained token with `organization` (**Agents: write**) may call these for that
 organization, and nothing else that manages an account:
 
-- `POST /api/v3/orgs/:org/agents`, with a `grant` that fits inside the token: no wider permission,
-  no other repository, ref or path. `422` otherwise, naming what's wider. The token's end isn't part
+- `POST /api/v3/orgs/:org/agents`, giving only what the token could do itself: `repositories` it names, at most at the role its
+  permissions come to. That's `write` when it has `contents`, `issues`, `pull_requests` and `workflows`, each `write`
+  (a `write` role changes workflow files), `triage` with `issues` and `pull_requests`, and `read` otherwise; never
+  `maintain` or `admin`. `422` otherwise, naming what's past it. The token's end isn't part
   of this: the agents it makes go on after it. Each may make agents unless the body says
   `"may_start": false` ([Agents that make agents](accounts.md#agents-that-make-agents)), and the token
   may turn that later (`PUT /api/v3/agents/:org/:name/may_start`).
-- `PUT /api/v3/repos/:owner/:repo/collaborators/:agent`, on a repository it names: at most the role the
-  agent's grant gives (`422` otherwise), and never admin. It
-  needs `metadata: read`. A person, another owner's agent and anyone who is an admin there are `403`.
+- `PUT /api/v3/repos/:owner/:repo/collaborators/:agent`, on a repository it names: at most the role it could
+  give as it makes one. It needs `metadata: read`. A person, another owner's agent and anyone who is an admin there are `403`.
 - `POST /api/v3/agents/:org/:name/token` → `201` with one new `"token"`, shown once. Every token the
-  agent had ends, with the web sessions and connected apps they opened; its grant, its roles and the
+  agent had ends, with the web sessions and connected apps they opened; its roles and the
   agents it made stay. A session a runner holds keeps its own token until that ends, within an hour.
   `409` for a revoked or retired agent: this never restores one.
-- `PUT /api/v3/agents/:org/:name/grant`, when the grant it has and the one it's given both fit inside
-  the token ([An agent's grant](accounts.md#an-agents-grant)).
-- `POST /api/v3/agents/:org/:name/revoke`, which stops the agents it made too, whatever their grants.
+- `POST /api/v3/agents/:org/:name/revoke`, which stops the agents it made too, whatever their roles.
 
 **When the token ends,** it makes and manages nothing more, and the agents stay: their names, roles,
 work and place in the organization. A token it gave an agent ends when it does, and so does every
@@ -364,10 +359,10 @@ an agent it makes can hold a token that doesn't end. If a token leaks, look thro
 ([If a token leaks](../using/access.md#if-a-token-leaks)): its end doesn't stop them all. The same
 holds for an agent made, restored or given a token with a full-access token.
 
-The agent must have a grant, and it must fit inside the token: `403` otherwise. That the person still
+Every role the agent has must be one the token could give: `403` `agent-out-of-reach` otherwise. That the person still
 owns the organization is checked on each call. A full-access token or a session does all of this too.
 
-## Path grants
+## Path limits
 
 A write grant can name the folders and files it may change, beside the refs it may push to. A
 lead can give a worker `projects/geocoding/` and nothing else in a shared repository. `paths` is
@@ -376,15 +371,12 @@ any other entry is one file (`AGENTS.md`). There are no wildcards, no leading `/
 `..` segments, and the root can't be named: a grant without `paths` (or with `null`) covers every
 path. A malformed list is refused (400 on `/api`, 422 on `/api/v3`) with a message naming the entry.
 
-Three things carry `paths`, and a write must lie inside every one that applies:
+Two things carry `paths`, and a write must lie inside every one that applies:
 
 - **A repository grant:** `PUT /api/v3/repos/:owner/:repo/collaborators/:username` and its invitations
   (accepting one keeps its paths). It applies unless another source (the owner, an organization
   or a team) already gives write without it, as `refs` does. An agent's ancestors' own
   path-limited grants apply to the agents they made.
-- **An agent's grant** (`grant.paths`, [Agents that make agents](accounts.md)): a child's
-  entries must each lie inside one of its creator's (a folder within a folder, or a file within
-  either). A creator with `paths` can't make a child without them.
 - **A token** (`paths` above).
 
 `paths` **narrows writes only**. Reads are never narrowed: git can't serve part of a tree
@@ -395,10 +387,10 @@ where its new tip differs from the branch's old tip, from the default branch's t
 their merge base. So merging the default branch in, which brings everyone else's files, never
 refuses. A push to the default branch itself is judged on its old tip → new tip. A deletion is a
 change. A refused ref gets git's `! [remote rejected]` with the reason, naming the first path
-outside and the grant that refuses it:
+outside and whose limit refuses it:
 
 ```
-lead-2's grant allows writing projects/geocoding/ only; this changes README.md (and 3 more)
+lead-2's role here allows writing projects/geocoding/ only; this changes README.md (and 3 more)
 ```
 
 **Only a push's last commit is judged**, so the commits before it may hold changes its writer couldn't
@@ -422,7 +414,7 @@ It costs only path-limited writers. The engine computes it inside the push's one
 so no write makes an extra subrequest, and a writer without `paths` sends nothing.
 
 **Server-side writes** (`POST /api/v3/repos/:owner/:repo/files`, GitHub's `PUT`/`DELETE …/contents/:path`,
-MCP `commit_files`) are judged on their edits' paths, with a 403 naming the path and the grant.
+MCP `commit_files`) are judged on their edits' paths, with a 403 naming the path and whose limit it is.
 
 **Merges and the merge queue** are judged on what the pull request changes: its merge base to its
 head, both sides of a rename. Merging (REST, GraphQL, the web, and auto-merge, as whoever turned

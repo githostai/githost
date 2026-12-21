@@ -1004,8 +1004,8 @@ function pathScopes(f: CanFacts): PathScope[] {
     out.push({
       source:
         g.accountId === f.subject.accountId
-          ? `${me}'s grant`
-          : `${g.login}'s grant (${me}'s creator)`,
+          ? `${me}'s role here`
+          : `${g.login}'s role here (${me}'s creator)`,
       paths: g.patterns,
     });
   if (f.token !== null && f.token.paths !== null)

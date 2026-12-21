@@ -286,7 +286,7 @@ async function roleOf(
           ? "read"
           : "none";
   // A collaborator's own role here, when it's higher (GitHub's project collaborators).
-  // An agent's is no more than its grant and token give it (organization_projects): none gives
+  // An agent's is no more than its token gives it (organization_projects): none gives
   // nothing and read reads. Write is the most a grant gives here (there's no admin level), so it
   // leaves a named admin its role: the creator's (githost#133) or one an admin gave.
   const named =
@@ -3886,7 +3886,7 @@ async function updateCollaborators(
   const { project } = await allowed(ctx, "admin");
   const had = ProjectsSql.selectCollaborators(ctx.sql);
   // A retired or revoked agent is neither listed here nor given a role (githost#134). The cap already
-  // left its role nothing (roleOf: its grant gives no organization_projects). Retiring is never
+  // left its role nothing (roleOf: its token gives no organization_projects). Retiring is never
   // undone, so a retired agent's role is deleted as the list next changes, and that stands even when
   // the change below is refused. A revoked one's is kept and only left out of the answer: restoring
   // the agent brings it back, and the directory can go on saying revoked for a while after a restore.

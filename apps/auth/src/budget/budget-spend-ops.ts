@@ -1009,7 +1009,7 @@ async function ask(
 }
 
 /**
- * What a call asks for past the limit its live session's starter set (that starter's grant's models and
+ * What a call asks for past the limit its live session's starter set (that starter's own models and
  * effort as the session began), in words; undefined when it's within, or nothing limits it. Asked on
  * every call, so the agent's own code can't call past it, whatever it sends. An effort githost doesn't
  * know is past any limit; a call that names none is Claude's default, and passes. A grant changed

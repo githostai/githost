@@ -16,7 +16,7 @@ import { FOUND_RETRIES } from "@githost/directory/read";
 /**
  * An authenticated caller's fixed calls before its route's own: its address's limiter and auth's
  * verify on a cache miss, which charges the account's rate, or auth's POST /rate/charge on a hit
- * (no limiter: auth counts it exactly); and both of auth's, with no limiter, when an agent's grant
+ * (no limiter: auth counts it exactly); and both of auth's, with no limiter, when an agent
  * changed since its seal was cached. A conditional
  * read (If-None-Match, If-Modified-Since) that doesn't answer 304 makes one more, past its route's
  * number: its late charge, auth's POST /rate/late (rate-http.ts settleRate). And found()'s one

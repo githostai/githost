@@ -483,7 +483,7 @@ interface SessionStartBody {
 }
 
 /**
- * What an agent may start agents on, from its grant (#236): model names matched exactly, and the most
+ * What an agent may start agents on (#236): model names matched exactly, and the most
  * effort; null in either: any.
  */
 interface SessionModelLimit {

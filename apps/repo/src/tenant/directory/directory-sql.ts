@@ -278,7 +278,7 @@ interface RepoPageQuery {
   readonly sort: Directory.RepoSort;
   readonly direction: Directory.Direction;
   readonly after: RepoKeyset | null;
-  /** Only these (an agent's grant naming its repositories, ≤ MAX_GRANT_REPOS); null: any. */
+  /** Only these (a token naming its repositories, ≤ MAX_GRANT_REPOS); null: any. */
   readonly repoIds: readonly number[] | null;
   /** With `repoIds`: the public ones too. */
   readonly orPublic: boolean;

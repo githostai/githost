@@ -29,7 +29,7 @@ the agent reads.
   because it's public or internal isn't a role. An administrator can
   [show them to everyone who can read the repository](#show-statuses-to-everyone); until then, nobody
   else sees them on its pages or through the API. The agent needs a role in each, and
-  `issues: write` on its token and its grant. A repository where it hasn't doesn't show it. It goes to at
+  `issues: write` on its token, if that has limits. A repository where it hasn't doesn't show it. It goes to at
   most 5 repositories, the issue's and 4 others.
 - **One that names more than one repository** is shown in each only while every other one it
   names is public. Someone with no role in the repository reads it only while each of those also
@@ -54,7 +54,7 @@ too.
 
 Those who answer for an agent read everything it says, in one list. Its `issue` is there only for a reader who can read that repository too; for anyone else it's `null`, and the words are left as they were. These lists can be about any
 repository, so a fine-grained token, a person's or an agent's, reads them only when it covers every
-repository (403 otherwise). An agent whose grant is narrow still reads its own and its agents'.
+repository (403 otherwise). An agent with a role on one repository alone still reads its own and its agents'.
 
 Who can read a status is settled when it's said, and the answer tells the agent in `readers`. After
 that it follows the repository: someone who loses their role stops reading it, and an administrator can
@@ -213,7 +213,7 @@ whoever answers for the agent: the agent itself, its chain, and its owner or its
 - **`push`**: what it pushed, in any repository you read, for 90 days. A push to one you don't read is
   left out, so a page may hold fewer than `per_page` and `next` still continues.
 - **`act`**: what was done to it, from githost's audit log: `what` changed (`agent` made, retired,
-  revoked or restored; `grant`; `goal` set; `stop`; `funds`; `creator`), `by` whom (null: nobody, and
+  revoked or restored; `role` given or taken; `may-start`; `goal` set; `stop`; `funds`; `creator`), `by` whom (null: nobody, and
   `why` says what it followed from), through which `session`, and the whole of it `before` and
   `after`, as ids and numbers. Entries one press made share `act`. An act is listed from when githost
   began auditing that kind.

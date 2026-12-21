@@ -10,7 +10,7 @@
 // call). Anyone else is answered 404, as if there were no such agent.
 //
 // Interleaving: the awaits are an administrator's check, the owner's pick, a seal's signing, the
-// RunnerQueue's enqueue and the home Tenant's grant delivery. After each, what
+// RunnerQueue's enqueue and the home Tenant's delivery. After each, what
 // a write rests on is read again, and the writes run in one synchronous transaction. A start is
 // recorded before its enqueue and undone here when the enqueue fails (POST /session/undo is the
 // same undo, for a start whose request didn't live to do it).
@@ -1513,7 +1513,7 @@ const guideUnseen = (role: SessionRoleAsk): HttpError =>
   });
 
 /**
- * The starter's owner, an agent's, where the Repo finds its grant to judge the guide read made for it
+ * The starter's owner, an agent's, where the Repo finds its standing to judge the guide read made for it
  * by id from its queue; null for a person, or a starter that isn't the caller (the caller is the
  * starter wherever a guide is asked for).
  */
@@ -2504,8 +2504,8 @@ function choose(
 
 /**
  * PUT /session/model: choose the model and effort its next session starts on. Nothing is started or
- * woken, and a session that's live goes on with what it has. An agent's choice is held to its grant's
- * `models` and `effort` (1: its grant); a person's isn't.
+ * woken, and a session that's live goes on with what it has. An agent's choice is held to its own
+ * `models` and `effort` (1); a person's isn't.
  */
 async function setModel(
   access: Account.ContextAccess,
@@ -7172,7 +7172,7 @@ function pluginHeard(
  * POST /session/wake-check (the wake consumer, auth `inbox/wake` for this agent): something addressed
  * to the agent waits; does it wake, and where does its session run? Whoever caused it, an asleep
  * session wakes, unless the budget it spends from is spent or it's asleep on its owner's Claude
- * limit. What's addressed to it is its Inbox's to say, after its mutes and its grant.
+ * limit. What's addressed to it is its Inbox's to say, after its mutes and its roles.
  * With no live session, one someone canceled may be gone on with (wakeCanceled).
  * Running: nothing takes its deliveries, so it's marked unheard (unless a take came since, and once it's
  * had time to come up), never woken. The budget it spends from says how it stands (1 call, and 1 for each it's passed on to).
@@ -7272,7 +7272,7 @@ async function wakeCheck(
  *
  * One start for a cancel, however many messages come: the new session is live at once, and only what
  * came after the newest session began counts. A refusal is an answer, not a failure: what's
- * waiting still waits. Calls: the starter's login (1), an organization's people or an agent's grant
+ * waiting still waits. Calls: the starter's login (1), an organization's people or an agent's limits
  * (1 each), the budget (wakeCheck's own), the owner's runner pick (1).
  */
 async function wakeCanceled(
@@ -7488,7 +7488,7 @@ interface Woken {
  * where else that starter may start it, and leaves the old session stopping (leaveLost). Undefined where
  * it stays: the computer is back, nowhere else is allowed, or the starter may no longer start it; the
  * wake then goes to its computer as any other. Calls: the starter's login (1), their standing (1, and 1
- * for an agent's grant), the start's own, and its person told (1).
+ * for an agent's limits), the start's own, and its person told (1).
  */
 async function startElsewhere(
   access: Account.ContextAccess,

@@ -1308,7 +1308,7 @@ function reviewsByKeys(
 
 /**
  * How many entries match the filters on repositories the reader sees (rank above 0, and among
- * `granted` when an agent's grant limits them), counting at most `cap` + 1. Where the list walks its
+ * `granted` when a token limits them), counting at most `cap` + 1. Where the list walks its
  * order (walkOf), it counts among the first `cap` rows of the walk: `cut` says the walk went on past
  * them, so the caller says "at least", as it does past `cap`. One repository has one rank, so it's
  * worked out once, not again for each match.

@@ -1,5 +1,5 @@
 // A credential never sees less than a visitor with none (docs/api/auth.md), on the whole system with
-// real credentials: an owner's fine-grained token and an agent's grant, each made for another
+// real credentials: an owner's fine-grained token and an agent, each made for another
 // repository, against a public one. Every repository read in api's route table that a visitor gets,
 // each credential gets too, the same answer; then git, GraphQL and MCP; and nothing is written.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";

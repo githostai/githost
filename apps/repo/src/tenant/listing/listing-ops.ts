@@ -350,7 +350,7 @@ async function listedOf(
 
 /**
  * Whether an agent of this Tenant asks only for those it made: below itself, or by itself as their
- * creator. It answers for them whatever repositories its grant names, so a grant narrowed to some
+ * creator. It answers for them whatever repositories it works in, so one with a role on some alone
  * (which isn't inside for the Tenant's people) still lists its own; each row's `reads` judges the rest.
  */
 function ownOnly(

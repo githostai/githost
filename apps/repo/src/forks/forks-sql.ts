@@ -270,7 +270,7 @@ const FORKS_SCAN = 1_000;
 /**
  * A page of forks the caller may see (public, or owned or made by `viewer`), newest first, before `before`.
  * Made by: an agent's fork is its person's, so its maker is how the agent finds it. No other of its
- * person's private forks is listed to it, since its grant may not reach them.
+ * person's private forks is listed to it, since its roles may not reach them.
  * Reads at most FORKS_SCAN rows, so a run of private forks costs a bounded scan: `next` then resumes
  * after the last row scanned. A page asked by its number (`skip` forks passed over) counts through
  * the first page's scan, so the two agree, and is refused where that ends before the page fills.
