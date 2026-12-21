@@ -10,7 +10,7 @@
  * Start it again sits beside it: it lifts the stop, and that's all; whatever reaches it next brings
  * it back (githost#145).
  *
- * @example <StopPanel short="planner" halt={h} state="stopping" runner={{ name: "ines-mac", lastCall: t }} viewer="ada" canAct here="/agents/ada/planner" />
+ * @example <StopPanel short="planner" halt={h} state="stopping" runner={{ name: "ines-mac", lastCall: t }} viewer="ada" canAct hasKeys={false} here="/agents/ada/planner" />
  */
 import Button from "../Button.astro";
 import Time from "../Time.astro";
@@ -32,10 +32,12 @@ interface Props {
   viewer: string;
   /** The viewer may start it again (the server still decides, and names who stopped it if not). */
   canAct: boolean;
+  /** Whether it has saved keys, which a start brings back: Start it again lists them first, on its own page. */
+  hasKeys: boolean;
   /** The agent's page, where Start it again posts. */
   here: string;
 }
-const { short, halt, state, hadSession, runner, viewer, canAct, here } = Astro.props;
+const { short, halt, state, hadSession, runner, viewer, canAct, hasKeys, here } = Astro.props;
 const now = Date.now();
 /** githostd asks for work about every 25 seconds, and auth notes a call at most once a minute. */
 const QUIET_MS = 2 * 60_000;
@@ -112,7 +114,8 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
     <div class="halt-acts">
       {halt.saved.map((k) => <Button size="sm" href={treePath(k.repo, k.ref)}>See what it saved{halt.saved.length > 1 ? ` in ${k.repo}` : ""}</Button>)}
       {canAct && led && <Button size="sm" variant="primary" href={`${here}/stopped`}>See how they all stand</Button>}
-      {canAct && <form method="post" action={here}><Button size="sm" type="submit" variant={led ? "default" : "primary"} name="action" value="again">{together.length > 0 ? "Start only this one" : "Start it again"}</Button></form>}
+      {canAct && hasKeys && <Button size="sm" variant={led ? "default" : "primary"} href={`${here}/again`}>{together.length > 0 ? "Start only this one…" : "Start it again…"}</Button>}
+      {canAct && !hasKeys && <form method="post" action={here}><Button size="sm" type="submit" variant={led ? "default" : "primary"} name="action" value="again">{together.length > 0 ? "Start only this one" : "Start it again"}</Button></form>}
     </div>
   )}
 </section>

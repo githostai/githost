@@ -12925,6 +12925,13 @@ jobs:
       );
       v = await audit(home, r.html);
       expect(v.length === 0, `${home} (stopped): ${v.join("\n    ")}`);
+      // The page that lists its saved keys before a start: this one has none.
+      r = await b.get(`${home}/again`);
+      v = await audit(`${home}/again`, r.html);
+      expect(
+        r.html.includes("has no saved keys.") && v.length === 0,
+        `${home}/again: ${v.join("\n    ")}`,
+      );
       const lifted = await b.post(home, { action: "again" });
       expect(
         lifted.status === 303 && (lifted.location ?? "").includes("done="),

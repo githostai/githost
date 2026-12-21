@@ -137,6 +137,7 @@ const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login,
     <div class="tog-acts">
       <form method="post" action={here}><Button type="submit" variant={done ? "primary" : "default"} name="action" value="start">Start {s(starts, "agent")} again</Button></form>
       {c.were_working > 0 && <p class="tog-why">{s(c.were_working, "was", "were")} working and will carry on. {c.were_working < starts && "The rest wait until something reaches them."}</p>}
+      <p class="tog-why">Any saved keys {starts === 1 ? "it has" : "they have"} work again as soon as {starts === 1 ? "it starts" : "they start"}.</p>
     </div>
   )}
 </section>

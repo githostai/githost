@@ -1,0 +1,59 @@
+---
+/**
+ * In the confirmation that removes somebody (Confirm's `fields`): the saved keys they gave others the use of, each
+ * with a box to untick, and the keys they saved. Neither ends when they go, since that would quietly break an
+ * agent's work, so whoever removes them decides here. The page takes away what's unticked before it removes them.
+ *
+ * With more than a page, "keys-next" posts the same form to take away what's unticked and show the rest.
+ *
+ * @example <LeavingKeys slot="fields" who="hale" left={left} first={after === null} within />
+ */
+import type { Left } from "../../lib/repo/key-uses";
+import Button from "../Button.astro";
+import KeyStays from "./KeyStays.astro";
+
+interface Props {
+  /** Who's being removed, by login. */
+  who: string;
+  /** What they saved and gave (lib/repo/key-uses.ts); null when the viewer's sign-in may not read it. */
+  left: Left | null;
+  /** Whether this is the list's first page. */
+  first: boolean;
+  /** Every key is in the repository the page is about. */
+  within?: boolean;
+}
+const { who, left, first, within = false } = Astro.props;
+const some = left !== null && (left.uses.length > 0 || left.saved.length > 0 || left.next !== null || !first);
+---
+{left === null && <p class="lk-p">This sign-in can't see saved keys, so check what {who} saved or gave on the Keys pages.</p>}
+{left !== null && some && (
+  <div class="lk">
+    {left.uses.length > 0 && (
+      <>
+        <p class="lk-p">{who} let these use a saved key. They keep it when {who} goes. Untick one to take it away.</p>
+        <KeyStays label={`Saved keys ${who} let others use`} rows={left.uses} {within} />
+      </>
+    )}
+    {left.uses.length === 0 && !first && <p class="lk-p">{who} gave no more on this page.</p>}
+    {left.saved.length > 0 && (
+      <>
+        <p class="lk-p">{who} saved {left.saved.length === 1 ? "this key, which may be" : "these keys, which may be"} to an account of their own. {left.saved.length === 1 ? "It stays" : "They stay"} until someone replaces or removes {left.saved.length === 1 ? "it" : "them"}.</p>
+        <ul class="lk-saved">
+          {left.saved.map((k) => <li>{k.href === null ? <span class="mono">{k.name}</span> : <a class="mono" href={k.href}>{k.name}</a>}{!within && <span class="lk-d"> {k.repository ?? "a repository that's gone"}</span>}</li>)}
+        </ul>
+      </>
+    )}
+    {left.next !== null && (
+      <div>
+        <input type="hidden" name="keys_next" value={left.next} />
+        <Button type="submit" size="sm" name="action" value="keys-next">{left.uses.length > 0 ? "Take away what's unticked, and see more keys" : "See more keys"}</Button>
+      </div>
+    )}
+  </div>
+)}
+<style>
+  .lk { display: grid; gap: var(--space-parts); }
+  .lk-p { margin: 0; }
+  .lk-saved { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-pair); font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .lk-d { color: var(--fg-muted); font-size: var(--text-meta); }
+</style>
