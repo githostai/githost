@@ -29,7 +29,16 @@
 //! - `GET /lately?within=`: files changed in the last `within` seconds, newest first, as
 //!   `{entries: [{path, type, size, mtime}], truncated}` with `path` relative to the folder.
 //!
+//! - `GET /changes`: what the agent changed in each clone there, and its commits, since it left the default
+//!   branch (`changes.rs`). `GET /diff?path=<clone>&file=<path in it>`: one file's, as
+//!   `{diff, truncated}`, a unified diff.
+//!
+//! `/ls`, `/file`, `/tar`, `/lately`, `/changes` and `/diff` are of the machine's own folder, or with
+//! `as=<session>` of that agent's, as `/shell` has it.
+//!
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
+//! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
+//!   `{ports: [{port, program, since}]}`, `since` when the program started.
 //! - `GET /shell?terminal=&as=&cols=&rows=`: a WebSocket that joins one of this person's terminals
 //!   (terminals.rs), a login shell in the machine's folder.
 //!   `as=<session>`, githost's id for it, is a shell that works as that agent: its folder, its name, its
@@ -389,6 +398,11 @@ fn guard(door: &Door, h: &Head) -> Result<(), Vec<u8>> {
     }
 }
 
+/// The agent's session a call is for: none for the machine's own.
+fn whose(h: &Head) -> Option<&str> {
+    h.param("as").filter(|s| !s.is_empty())
+}
+
 fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(30)))?;
     let mut w = s.try_clone()?;
@@ -399,9 +413,12 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     if let Err(answer) = guard(door, &h) {
         return w.write_all(&answer);
     }
-    // What a page left open or githost asks by itself is nobody in it: what changed lately (to hear of
-    // the month's limit), a terminal joined again, whether anyone is here.
-    if !matches!(h.path.as_str(), "/lately" | "/shell" | "/used") {
+    // What a page left open or githost asks by itself is nobody in it: what changed lately (to hear of the
+    // month's limit), the agent's changes, a new port, a terminal joined again, whether anyone is here.
+    if !matches!(
+        h.path.as_str(),
+        "/lately" | "/changes" | "/ports" | "/shell" | "/used"
+    ) {
         door.touch();
     }
     if h.path == "/health" {
@@ -419,12 +436,16 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         return tunnel(door, &h, r, w);
     }
     #[cfg(unix)]
+    if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
+        return w.write_all(&json_answer(&crate::ports::json()));
+    }
+    #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/shell") {
         let cols = h.param("cols").and_then(|v| v.parse().ok()).unwrap_or(80);
         let rows = h.param("rows").and_then(|v| v.parse().ok()).unwrap_or(24);
         return shell(door, &h, (cols, rows), r, w);
     }
-    let folder = match door.machine.folder(None) {
+    let folder = match door.machine.folder(whose(&h)) {
         Ok(f) => f,
         Err(e) => return w.write_all(&plain(503, &e)),
     };
@@ -462,6 +483,16 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(3600);
             w.write_all(&json_answer(&lately(&folder, within)))
+        }
+        ("GET", "/changes") => w.write_all(&json_answer(&crate::changes::changes(&folder))),
+        ("GET", "/diff") => {
+            let file = h.param("file").unwrap_or("");
+            w.write_all(&match crate::changes::diff(&folder, rel, file) {
+                Some((b, cut)) => json_answer(&serde_json::json!({
+                    "diff": String::from_utf8_lossy(&b), "truncated": cut,
+                })),
+                None => plain(404, "no such file in a clone here"),
+            })
         }
         _ => w.write_all(&plain(404, "no such route on the machine door")),
     }
@@ -1375,7 +1406,7 @@ fn shell(
     // Whose it is: the agent stepped into, the one asked for, or the machine's own.
     let session = match &agent {
         Some(a) => Some(a.session.as_str()),
-        None => h.param("as").filter(|s| !s.is_empty()),
+        None => whose(h),
     };
     let which = match asked {
         _ if agent.is_some() => Which::Agent(agent.as_ref().map_or("", |a| &a.id)),

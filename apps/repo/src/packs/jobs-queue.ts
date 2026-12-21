@@ -23,6 +23,18 @@ async function deliver(env: Env, message: Message<unknown>): Promise<void> {
     typeof body === "object" && body !== null
       ? Reflect.get(body, "job_id")
       : undefined;
+  const changed: unknown =
+    typeof body === "object" && body !== null
+      ? Reflect.get(body, "reach_changed")
+      : undefined;
+  if (
+    typeof repo === "string" &&
+    STORAGE_KEY.test(repo) &&
+    typeof changed === "string"
+  ) {
+    await post(env, message, repo, "reach-changed", body, changed);
+    return;
+  }
   if (
     typeof repo !== "string" ||
     !STORAGE_KEY.test(repo) ||
@@ -59,36 +71,61 @@ async function deliver(env: Env, message: Message<unknown>): Promise<void> {
     }
     report = await object.json();
   }
+  const delivered = await post(
+    env,
+    message,
+    repo,
+    `jobs/${encodeURIComponent(jobId)}`,
+    report,
+    `job ${jobId}`,
+  );
+  if (delivered && typeof stored === "string") await env.packs.delete(stored);
+}
+
+/**
+ * `body` to the repository's RepoDomain at `/packs/<path>`, under the pack-jobs claim, and the
+ * message acked or retried by its answer. → whether it was taken.
+ */
+async function post(
+  env: Env,
+  message: Message<unknown>,
+  repo: string,
+  path: string,
+  body: unknown,
+  what: string,
+): Promise<boolean> {
   const token = await mintRepoSeal(env.SERVICE_KEYS, {
     sub: { kind: "service", purpose: "pack-jobs", anonymous: true },
     rid: crypto.randomUUID(),
   });
   const res = await env.RepoDomain.getByName(repo).fetch(
-    `https://repo/packs/jobs/${encodeURIComponent(jobId)}`,
+    `https://repo/packs/${path}`,
     {
       method: "POST",
       headers: {
         Authorization: "Bearer " + token,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(report),
+      body: JSON.stringify(body),
     },
   );
   const text = await res.text();
   if (res.ok) {
-    if (typeof stored === "string") await env.packs.delete(stored);
     message.ack();
-  } else if (res.status >= 400 && res.status < 500) {
+    return true;
+  }
+  if (res.status >= 400 && res.status < 500) {
     console.warn(
-      `githost-pack-jobs: ${repo} job ${jobId}: ${String(res.status)} ${text}`,
+      `githost-pack-jobs: ${repo} ${what}: ${String(res.status)} ${text}`,
     );
     message.ack();
   } else {
     console.warn(
-      `githost-pack-jobs: ${repo} job ${jobId}: ${String(res.status)}, retried`,
+      `githost-pack-jobs: ${repo} ${what}: ${String(res.status)}, retried`,
     );
     message.retry();
   }
+  return false;
 }
 
 /** One batch: each report delivered, acked or retried on its own. */

@@ -11,6 +11,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { CodeActions, CodeGranted } from "@githost/engine/contract";
 import { readableFor } from "../packs/readable-ops.ts";
+import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as CommitsOps from "../commits/commits-ops.ts";
 import { codeGrant } from "../code/code-ops.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
@@ -161,7 +162,7 @@ function sync(
 ): void {
   if (context.entity.wikiOf !== s.parentId)
     return refuse(422, "validation", "this isn't that repository's wiki");
-  const tenantBefore = context.entity.tenantId;
+  const { tenantId: tenantBefore, state: stateBefore } = context.entity;
   // Whose it is, who sees it and whether it's there are audited, so a change of them needs an act in
   // force: nobody's here, since the repository's own log says who made it.
   AuditActs.byNobody(
@@ -177,6 +178,11 @@ function sync(
   );
   const after = RepoSql.select(context.sql);
   if (after !== undefined) context.entity = after;
+  // Back with its repository (RepoOps.restoreRepo): its last scan is from before the deletion too.
+  if (stateBefore === "deleted" && after?.state === "live")
+    context.storage.transactionSync(() => {
+      ReclaimOps.markReclaim(context.sql, now);
+    });
   // A new payer's Tenant has none of its pages: hand them all over again.
   if (after !== undefined && after.tenantId !== tenantBefore)
     context.storage.transactionSync(() => {

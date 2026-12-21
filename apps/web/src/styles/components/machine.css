@@ -528,7 +528,142 @@
   padding: 0;
 }
 
-/* The shell, folded along the foot, beside the files, or filling the page. */
+/* What it changed. */
+.mc-changed {
+  padding: var(--gap-rows);
+}
+.ch-none {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.ch-clone + .ch-clone {
+  margin-top: var(--gap-section);
+}
+.ch-h {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.ch-where {
+  margin: var(--space-pair) 0 0;
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.ch-n {
+  font-size: var(--text-sm);
+  font-weight: var(--fw-normal);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ch-add {
+  color: var(--fg-success);
+}
+.ch-del {
+  color: var(--fg-danger);
+}
+.ch-commits,
+.ch-files {
+  list-style: none;
+  margin: var(--space-parts) 0 0;
+  padding: 0;
+}
+.ch-commits li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-parts);
+  padding: var(--space-pair) 0;
+}
+.ch-subject {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ch-subject a {
+  color: var(--fg-default);
+}
+.ch-when,
+.ch-loose,
+.ch-gone {
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.ch-files {
+  border: 1px solid var(--border-surface);
+  border-radius: var(--radius-container);
+  background: var(--bg-canvas);
+  overflow: hidden;
+}
+.ch-file + .ch-file {
+  border-top: 1px solid var(--border-muted);
+}
+.ch-file > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-parts);
+  width: 100%;
+  min-height: 2.5rem;
+  padding: var(--space-pair) var(--space-parts);
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--fg-default);
+  text-align: left;
+  cursor: pointer;
+}
+.ch-file > button:hover,
+.ch-file.open > button {
+  background: var(--bg-hover);
+}
+.ch-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.ch-dir {
+  color: var(--fg-muted);
+}
+.ch-lines {
+  overflow-x: auto;
+  border-top: 1px solid var(--border-muted);
+}
+.ch-lines table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  line-height: 1.6;
+}
+.ch-lines td {
+  padding: 0 var(--space-inline);
+  white-space: pre;
+}
+.ch-ln {
+  width: 1%;
+  color: var(--fg-muted);
+  text-align: right;
+  user-select: none;
+}
+.ch-mk {
+  user-select: none;
+}
+.ch-add td {
+  background: var(--diff-add-bg);
+}
+tr.ch-add,
+tr.ch-del {
+  color: var(--fg-default);
+}
+.ch-del td {
+  background: var(--diff-del-bg);
+}
+.ch-hunk td {
+  color: var(--fg-muted);
+  background: var(--diff-hunk-bg);
+}
+
+
+/* The terminals, folded along the foot, beside the files, or filling the page. */
 .mc-dockbar {
   position: sticky;
   bottom: 0;
@@ -582,6 +717,9 @@
 .mc-term.full {
   flex: 1;
 }
+.mc-shellbox[hidden] {
+  display: none;
+}
 .mc-term-h {
   display: flex;
   align-items: center;
@@ -591,17 +729,16 @@
   font-size: var(--text-xs);
   color: var(--fg-muted);
 }
-.mc-term-t {
-  color: var(--fg-default);
-}
-.mc-term-sp {
-  flex: 1;
-}
 .mc-term-tabs {
   display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
   gap: 0.25rem; /* spacing: the machine's dense controls, a scale of their own */
 }
 .mc-term-tabs button {
+  flex: none;
+  min-height: 1.75rem;
   font: inherit;
   border: 0;
   background: none;
@@ -610,7 +747,7 @@
   border-radius: 4px; /* spacing: a corner on one line of text or a mark, too small for a control's */
   cursor: pointer;
 }
-.mc-term-tabs button[aria-selected="true"] {
+.mc-term-tabs button[aria-pressed="true"] {
   color: var(--fg-default);
   background: var(--bg-canvas);
 }
@@ -699,8 +836,14 @@
 .mc-xterm .xterm-viewport {
   background: transparent !important;
 }
+/* Over the terminal's foot, never above it: its size stays the same, since a smaller one moves lines out of sight. */
 .mc-term-state {
-  margin: var(--space-inline) var(--space-parts) 0;
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 11;
+  margin: 0;
+  padding: var(--space-inline) var(--space-parts);
+  background: var(--bg-canvas);
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
@@ -708,13 +851,23 @@
   margin: 0;
   font-size: var(--text-xs);
   color: var(--fg-muted);
-  padding: var(--space-inline) 0.875rem; /* spacing: the machine's dense controls, a scale of their own */
+  /* The same height for its button as for its words, so that starting to type doesn't resize the terminal. */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25em; /* spacing: scales with its text */
+  min-height: 2.75rem;
+  padding: 0 var(--space-parts);
   border-top: 1px solid var(--border-muted);
 }
 .mc-keys {
   display: none;
 }
 @media (pointer: coarse) {
+  /* A finger presses the terminal itself, and has no keys to give back. */
+  .mc-term-f {
+    display: none;
+  }
   .mc-keys {
     display: flex;
     gap: 0.375rem; /* spacing: the machine's dense controls, a scale of their own */
@@ -737,7 +890,7 @@
   }
 }
 
-/* 390 wide: one thing at a time. Files or Shell from the strip; a file open fills the view, with a way back. */
+/* 390 wide: one thing at a time. Files, Changes or Terminal from the strip; a file open fills the view, with a way back. */
 @media (max-width: 40rem) {
   /* The strip sits right under the header. */
   .mc {
@@ -758,7 +911,7 @@
     flex-basis: 100%;
     margin: 0;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 1fr 1fr;
   }
   .mc-note {
     padding-left: var(--page-pad, 1rem);
@@ -828,8 +981,7 @@
     gap: 0;
   }
   .mc-dock-k,
-  .mc-dockbar kbd,
-  .mc-term-f {
+  .mc-dockbar kbd {
     display: none;
   }
   .mc-dock.open {

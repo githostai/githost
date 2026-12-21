@@ -263,6 +263,7 @@ async function make(
       receive = hold(context, receive, held.reservationId, key, now);
       const packs = PacksSql.select(sql);
       const listed = packs.map((p) => p.key);
+      const reach = PacksSql.selectReach(sql);
       const r = await context.ports.engine.code<CodeActions["make"]["answer"]>(
         await codeGrant(context, id, "push"),
         "make",
@@ -282,7 +283,10 @@ async function make(
             : {
                 lent: lent.filter((k) => listed.includes(k)),
                 // The fork's own history in them stays nameable: what its last scan reached.
-                reach: PacksSql.selectReach(sql)?.key ?? null,
+                reach: reach?.key ?? null,
+                ...(reach?.sha256 === undefined
+                  ? {}
+                  : { reachSha256: reach.sha256 }),
               }),
         },
       );

@@ -1,8 +1,12 @@
-// One live terminal (xterm.js) on one WebSocket (`/-/machine/shell`, lib/machine.ts): its bytes both ways as binary
-// frames, a text frame `{"resize":[cols,rows]}` when its place on the page changes. Every page that shows a terminal
-// uses this one. Its colors are githost's own tokens, read from the page, in light and in dark. Every key goes to the
-// terminal, Tab and Esc included, so F6 is the keyboard's way out to the page; a screen reader hears output as it
-// comes (xterm's screen reader mode).
+// One live terminal (xterm.js) on one WebSocket (`/-/machine/shell`, lib/machine.ts). The terminal is the machine's
+// and goes on without the page: this joins it, is drawn its whole screen first, and joins it again when the
+// connection drops. Binary frames are its bytes both ways; text frames are JSON, listed in githostd's
+// machine_door.rs. How much has been drawn goes back as `ack`, or the machine stops sending.
+//
+// Watching and typing are two states. Opening one takes no focus, and Tab goes past it; pressing its button or the
+// terminal itself hands it the keyboard, every key, Tab and Esc included, until F6 or Ctrl+Shift+Enter
+// gives it back (a Mac's F6 wants Fn). Its colors are githost's own tokens, read from the page, in light and in
+// dark. A screen reader hears output as it comes (xterm's screen reader mode).
 //
 // Signing in to Claude is what it's held to (program#474). Claude Code prints a link too long for one row, breaks it
 // itself, and marks each row with the whole address (OSC 8), so any row opens it, in one press. "c to copy" there is
@@ -14,17 +18,56 @@ import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { copyOf, linkOf } from "../lib/terminal-copy";
 
+/** One of the person's terminals on the machine, or the agent's session they've stepped into. */
+export interface TerminalHere {
+  readonly id: string;
+  readonly title: string;
+  readonly agent?: boolean | undefined;
+}
+
+/** What the machine says of a terminal. */
+interface Told {
+  readonly terminal?: string;
+  readonly terminals?: readonly TerminalHere[];
+  readonly size?: readonly [number, number];
+  readonly ended?: boolean;
+  readonly why?: string;
+}
+
 interface Props {
-  /** The socket's address on this site, without its size. */
+  /** The socket's address on this site, without which terminal or its size. */
   url: string;
-  /** Where it is, as the page says it: "lead's codespace". */
+  /** Which to join: one's id, `new`, `agent` for its own session, or "" for the person's first. */
+  join: string;
+  /** Where it is, as the page says it: "lead's machine". */
   place: string;
-  /** The one showing, of several in one place. */
+  /** Its tab is the one showing. */
   shown: boolean;
-  /** Filling the page, or beside something: it fits again when this changes. */
-  full: boolean;
-  /** Told its size, in columns and rows, at the start and at each change. */
-  onSize?: ((cols: number, rows: number) => void) | undefined;
+  /** Opened by a press that asked for one, so it takes the keyboard. */
+  take: boolean;
+  /** The button that hands it the keyboard: "Type in the terminal". */
+  typeWords: string;
+  /** What typing there does, while it's happening. */
+  typingWords: string;
+  /** Told which it joined, and all of them at each change. */
+  onHere: (id: string) => void;
+  onList: (all: readonly TerminalHere[]) => void;
+  onEnded: (why: string | undefined) => void;
+}
+
+/** Bytes drawn between one `ack` and the next: the machine sends 512 KB past the last. */
+const ACK_EVERY = 64 << 10;
+/** Joining again after a drop: 1 s, then twice as long each time, to this. */
+const AGAIN_MS = 15_000;
+
+/** A color the page computed, as the `#rrggbb` a program asks a terminal for. */
+function hex(color: string): string {
+  const c = document.createElement("canvas").getContext("2d");
+  if (c === null) return "#000000";
+  c.fillStyle = color;
+  c.fillRect(0, 0, 1, 1);
+  const [r = 0, g = 0, b = 0] = c.getImageData(0, 0, 1, 1).data;
+  return `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
 }
 
 /**
@@ -91,6 +134,14 @@ type Said =
   | { readonly kind: "copy"; readonly text: string }
   | { readonly kind: "paste" };
 
+/** Why there's nothing to type in, from what the machine said. */
+function endedWords(why: string | undefined): string {
+  if (why === undefined) return "This terminal has ended.";
+  if (why.includes("asleep"))
+    return "The agent is asleep, so there's no session to step into. Write to it and it wakes.";
+  return "The agent has no session running here to step into.";
+}
+
 /** Whether this keyboard's copy and paste are Cmd's, leaving Ctrl to the terminal. */
 const isMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
 
@@ -102,18 +153,29 @@ function open(text: string): void {
 
 export default function TerminalView({
   url: at,
+  join,
   place,
   shown,
-  full,
-  onSize,
+  take,
+  typeWords,
+  typingWords,
+  onHere,
+  onList,
+  onEnded,
 }: Props): ReactNode {
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
   const sock = useRef<WebSocket | null>(null);
-  const sized = useRef(onSize);
-  sized.current = onSize;
-  const [state, setState] = useState<"opening" | "open" | "closed">("opening");
+  const button = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const on = useRef({ onHere, onList, onEnded });
+  on.current = { onHere, onList, onEnded };
+  const [state, setState] = useState<"opening" | "open" | "lost" | "ended">(
+    "opening",
+  );
+  const [why, setWhy] = useState<string | undefined>(undefined);
+  const [typing, setTyping] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
   /** The address of the link under the pointer, as a browser shows a page's. */
   const [link, setLink] = useState<string | null>(null);
@@ -153,7 +215,13 @@ export default function TerminalView({
     f.fit();
     term.current = t;
     fit.current = f;
-    sized.current?.(t.cols, t.rows);
+    // Tab goes past it: its button hands over the keyboard, and so does pressing it.
+    const keys = el.querySelector<HTMLElement>(".xterm-helper-textarea");
+    if (keys !== null) keys.tabIndex = -1;
+    const took = () => setTyping(true);
+    const gave = () => setTyping(false);
+    keys?.addEventListener("focus", took);
+    keys?.addEventListener("blur", gave);
 
     t.parser.registerOscHandler(52, (payload) => {
       const text = copyOf(payload);
@@ -170,12 +238,14 @@ export default function TerminalView({
     t.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
       setSaid(null);
-      // F6 leaves the terminal for the page.
-      if (e.key === "F6") {
+      if (e.key === "F6" || (e.ctrlKey && e.shiftKey && e.key === "Enter")) {
+        e.preventDefault();
         t.blur();
-        document
-          .querySelector<HTMLElement>(".mc-seg [aria-selected='true']")
-          ?.focus();
+        // Its button comes back as it stops. A touch screen shows none, so there it's the terminal's own box.
+        window.requestAnimationFrame(() => {
+          button.current?.focus();
+          if (document.activeElement !== button.current) box.current?.focus();
+        });
         return false;
       }
       // Ctrl+V pastes, and Ctrl+C copies what's selected, as in the terminals people have on Windows and Linux.
@@ -191,46 +261,115 @@ export default function TerminalView({
       return true;
     });
 
-    const url = new URL(at, location.href);
-    url.searchParams.set("cols", String(t.cols));
-    url.searchParams.set("rows", String(t.rows));
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(url);
-    ws.binaryType = "arraybuffer";
-    sock.current = ws;
+    let which = join;
+    let ended = false;
+    let tries = 0;
+    let again = 0;
+    const send = (o: object): void => {
+      const ws = sock.current;
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(o));
+    };
+    const colors = (): void => {
+      const { foreground = "", background = "" } = theme(el);
+      send({
+        colors: { foreground: hex(foreground), background: hex(background) },
+      });
+    };
+    const connect = (): void => {
+      const url = new URL(at, location.href);
+      if (which !== "") url.searchParams.set("terminal", which);
+      url.searchParams.set("cols", String(t.cols));
+      url.searchParams.set("rows", String(t.rows));
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(url);
+      ws.binaryType = "arraybuffer";
+      sock.current = ws;
+      let drawn = 0;
+      let acked = 0;
+      let first = true;
+      ws.onopen = () => {
+        setState("open");
+        colors();
+        // One joined has the size it was last given, which may have been another window's.
+        send({ resize: [t.cols, t.rows] });
+      };
+      ws.onmessage = (m) => {
+        if (m.data instanceof ArrayBuffer) {
+          const bytes = new Uint8Array(m.data);
+          // The first is the whole screen: what was drawn before the drop goes.
+          if (first) t.reset();
+          first = false;
+          tries = 0;
+          t.write(bytes, () => {
+            drawn += bytes.length;
+            if (drawn - acked < ACK_EVERY || ws.readyState !== WebSocket.OPEN)
+              return;
+            acked = drawn;
+            ws.send(JSON.stringify({ ack: drawn }));
+          });
+          return;
+        }
+        const told = JSON.parse(String(m.data)) as Told;
+        if (told.terminal !== undefined) {
+          which = told.terminal;
+          on.current.onHere(told.terminal);
+        }
+        if (told.terminals !== undefined) on.current.onList(told.terminals);
+        // Another window of theirs may have given it its size: it's drawn at that one, here too.
+        if (told.size !== undefined) t.resize(told.size[0], told.size[1]);
+        if (told.ended === true) {
+          ended = true;
+          setWhy(told.why);
+          setState("ended");
+          on.current.onEnded(told.why);
+        }
+      };
+      ws.onclose = () => {
+        if (ended || sock.current !== ws) return;
+        setState("lost");
+        again = window.setTimeout(
+          connect,
+          Math.min(AGAIN_MS, 1000 * 2 ** tries++),
+        );
+      };
+    };
+    connect();
+    if (take) t.focus();
     const encode = new TextEncoder();
-    ws.onopen = () => {
-      setState("open");
-      t.focus();
-    };
-    ws.onmessage = (m) => {
-      if (m.data instanceof ArrayBuffer) t.write(new Uint8Array(m.data));
-      else if (typeof m.data === "string") t.write(m.data);
-    };
-    ws.onclose = () => {
-      setState("closed");
-      t.write("\r\n\x1b[2m[This shell has ended.]\x1b[0m\r\n");
-    };
     const typed = t.onData((d) => {
-      if (ws.readyState === WebSocket.OPEN) ws.send(encode.encode(d));
+      const ws = sock.current;
+      if (ws?.readyState === WebSocket.OPEN) ws.send(encode.encode(d));
     });
-    const resized = t.onResize(({ cols, rows }) => {
-      sized.current?.(cols, rows);
-      if (ws.readyState === WebSocket.OPEN)
-        ws.send(JSON.stringify({ resize: [cols, rows] }));
-    });
+    // Its size is what fits here, asked for only when that changes: asking at every change would have two
+    // windows on one terminal answer each other for ever.
+    let fitted = "";
+    const refit = (): void => {
+      const d = f.proposeDimensions();
+      if (
+        d === undefined ||
+        !Number.isFinite(d.cols) ||
+        !Number.isFinite(d.rows)
+      )
+        return;
+      const now = `${String(d.cols)}x${String(d.rows)}`;
+      if (now === fitted) return;
+      fitted = now;
+      t.resize(d.cols, d.rows);
+      send({ resize: [d.cols, d.rows] });
+    };
     // Fitting changes the terminal's size, so it waits for the next frame rather than resizing inside
     // the observer's own callback (which WebKit reports as a loop).
     let frame = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => f.fit());
+      frame = requestAnimationFrame(refit);
     });
     observer.observe(el);
     // The page's scheme can change under it: the terminal follows.
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     const recolor = () => {
       t.options.theme = theme(el);
+      colors();
     };
     scheme.addEventListener("change", recolor);
     return () => {
@@ -238,18 +377,20 @@ export default function TerminalView({
       observer.disconnect();
       cancelAnimationFrame(frame);
       typed.dispose();
-      resized.dispose();
-      ws.close();
+      window.clearTimeout(again);
+      keys?.removeEventListener("focus", took);
+      keys?.removeEventListener("blur", gave);
+      const ws = sock.current;
+      sock.current = null;
+      ws?.close();
       t.dispose();
     };
+    // Which one it joined, and how it was opened, are fixed for its life: another is another of these.
   }, [at]);
 
   useEffect(() => {
-    if (shown) {
-      fit.current?.fit();
-      term.current?.focus();
-    }
-  }, [shown, full]);
+    if (shown) fit.current?.fit();
+  }, [shown]);
 
   /** What a touch keyboard lacks: the clipboard, asked for by the press. */
   const paste = () => {
@@ -265,18 +406,17 @@ export default function TerminalView({
 
   return (
     <div className="mc-shellbox" hidden={!shown}>
-      {state === "opening" && (
-        <p className="mc-term-state" role="status">
-          Opening a shell in {place}…
-        </p>
-      )}
-      {state === "closed" && (
-        <p className="mc-term-state" role="status">
-          This shell has ended. Open another with +.
-        </p>
-      )}
-      <div className="mc-xterm">
+      <div ref={box} className="mc-xterm" tabIndex={-1}>
         <div ref={host} className="mc-xterm-in" />
+        {state !== "open" && (
+          <p className="mc-term-state" role="status">
+            {state === "opening"
+              ? `Opening a terminal on ${place}…`
+              : state === "lost"
+                ? "The connection dropped. It's still running there, and this joins it again by itself."
+                : endedWords(why)}
+          </p>
+        )}
         {link !== null && (
           <p className="mc-link mono" aria-hidden="true">
             {link}
@@ -324,6 +464,24 @@ export default function TerminalView({
           )}
         </div>
       )}
+      <p className="mc-term-f">
+        {typing ? (
+          <>
+            {typingWords} <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> or{" "}
+            <kbd>F6</kbd> gives the keyboard back.
+          </>
+        ) : (
+          <button
+            ref={button}
+            type="button"
+            className="btn btn-sm"
+            disabled={state === "ended"}
+            onClick={() => term.current?.focus()}
+          >
+            {typeWords}
+          </button>
+        )}
+      </p>
       <div
         className="mc-keys"
         role="group"
