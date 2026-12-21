@@ -458,7 +458,6 @@ jobs:
           sudo loginctl enable-linger "$USER"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
       - name: The guide, from its first command to its last
-        env:
         run: |
           [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
           GITHOST_PREBUILT="$RUNNER_TEMP/trials/githost" node tests/runner/guide.ts "$RUNNER_TEMP/walk"
