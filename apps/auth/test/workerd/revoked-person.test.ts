@@ -641,6 +641,27 @@ describe("an organization's agent whose creator leaves the organization", () => 
       reason: "creator_left",
       orgId: ACCOUNTS.org,
     });
+    // The instance's backup reads the whole stop, to restore it with; who left, no longer a member,
+    // reads only that it's unavailable.
+    const readBy = async (seal: string): Promise<unknown> =>
+      field((await call(agent, seal, "GET", "/tree")).body, "stopped");
+    expect(
+      await readBy(
+        await serviceSeal("api", "instance-export", { for: ACCOUNTS.admin }),
+      ),
+    ).toEqual({
+      reason: "creator_left",
+      orgId: ACCOUNTS.org,
+      stop: {
+        at: expect.any(Number) as number,
+        by: "octo-org",
+        rank: "owner",
+        why: "the person it worked for left the organization",
+      },
+    });
+    expect(await readBy(await seal("person"))).toEqual({
+      reason: "unavailable",
+    });
 
     // An owner adopts it: the stop is lifted, and it may call Claude again.
     const adopted = await call(

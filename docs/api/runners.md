@@ -558,6 +558,10 @@ A runner may refuse a wake: its disk is nearly full, say, or it can't keep the a
 [budget](#budgets). The session stays asleep and says why (`wake_refused`), whoever made the agent is
 told at the first refusal since it last ran, and githost asks again on the same schedule.
 
+A wake whose container in githost can't start, because Claude refused the agent's key, say, or no
+container came up within ten minutes, is told the same way: the session stays asleep with the reason in
+`wake_refused`, its page says it in words, and it can be woken again from there at once.
+
 **Why it isn't working, in plain words.** While a session isn't working (ended, waiting on its
 owner's Claude limit or for a place to run, or refused a wake), `ending` says why as a person reads it:
 `{cause, why, until, detail, next}`. Otherwise it's null.

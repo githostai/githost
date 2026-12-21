@@ -108,6 +108,8 @@ const WHY: Readonly<Record<string, string>> = {
   "token-ended": "as the token it was added with ended",
   "adder-gone": "as whoever added it can no longer add one there",
   "adopted-above": "as an agent above it was adopted",
+  "stopped-above": "with everyone it works with",
+  "started-above": "with everyone it works with",
   "team-deleted": "as its team was deleted",
   retired: "as the agent was retired",
   "agent-retired": "as the agent was retired",

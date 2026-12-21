@@ -551,10 +551,12 @@ async function makeWorld(f: AnyFixture): Promise<void> {
   const made = await construct("admin");
   if (made.status !== 201) throw new Error("admin: " + (await made.text()));
   await runInDurableObject(stubOf("admin"), (_instance, state) => {
-    AccountSql.update(state.storage.sql, {
-      accountId: ACCOUNTS.admin,
-      siteAdmin: true,
-    });
+    AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () =>
+      AccountSql.update(state.storage.sql, {
+        accountId: ACCOUNTS.admin,
+        siteAdmin: true,
+      }),
+    );
   });
   const accounts = new Set<FixtureAccount>();
   // A construction's own target, and a never-made account, stay unmade.

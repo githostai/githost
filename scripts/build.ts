@@ -377,7 +377,8 @@ function webHash(): string {
     if (!existsSync(p)) return;
     if (statSync(p).isDirectory()) {
       for (const e of readdirSync(p).sort())
-        if (!webSkip.has(e)) walk(join(p, e));
+        // A type check's kept result (tsconfig.base.json's incremental) isn't the site's.
+        if (!webSkip.has(e) && !e.endsWith(".tsbuildinfo")) walk(join(p, e));
     } else {
       h.update(`file ${relative(root, p)}\n`);
       h.update(readFileSync(p));

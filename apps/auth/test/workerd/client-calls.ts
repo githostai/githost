@@ -23,6 +23,7 @@ import type * as Rate from "@githost/lib/ratelimit";
 import * as RateClient from "../../src/ratelimit/ratelimit-client.ts";
 import * as CapsClient from "../../src/caps/caps-client.ts";
 import type * as Caps from "../../src/caps/caps.ts";
+import * as CodespaceClient from "../../src/codespace/codespace-client.ts";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceClient from "../../src/place/place-client.ts";
 import type * as Join from "../../src/join/join.ts";
@@ -674,6 +675,15 @@ const CALLS = {
     ClaudeClient.here(account(f, sent), refOf(f)),
   "POST /claude/spend": (f: AnyFixture, sent: Sent[]) =>
     ClaudeClient.spend(account(f, sent), refOf(f)),
+  "GET /codespaces": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.list(account(f, sent), refOf(f), {
+      repoId: null,
+      waiting: false,
+      after: null,
+      limit: 30,
+    }),
+  "GET /codespaces/:name": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.get(account(f, sent), refOf(f), arg(f, 0)),
   "GET /places/:agentId": (f: AnyFixture, sent: Sent[]) =>
     PlaceClient.get(account(f, sent), refOf(f), Number(arg(f, 0))),
   "PUT /places/:agentId": (
