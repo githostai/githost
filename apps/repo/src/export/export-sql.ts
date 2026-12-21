@@ -266,16 +266,17 @@ function createKeyed(
           .toArray()
           .map((c) => [c.name, c.coll]),
   );
-  const declared = (c: string): string => `${q(c)} ${types.get(c) ?? ""}`;
+  // A key column's collation on the column too, not only in the key: a comparison takes its left
+  // side's (`_o.c = _l.c` in the triggers and pages), so a NOCASE key compared BINARY would miss a
+  // saved row whose key only changed case, and its second save would collide and fail the write.
+  const collate = (c: string): string => {
+    const coll = collations.get(c) ?? "BINARY";
+    return coll === "BINARY" ? "" : ` COLLATE ${q(coll)}`;
+  };
+  const declared = (c: string): string =>
+    `${q(c)} ${types.get(c) ?? ""}${collate(c)}`;
   const pk =
-    "PRIMARY KEY (" +
-    key
-      .map((c) => {
-        const coll = collations.get(c) ?? "BINARY";
-        return coll === "BINARY" ? q(c) : `${q(c)} COLLATE ${q(coll)}`;
-      })
-      .join(", ") +
-    ")";
+    "PRIMARY KEY (" + key.map((c) => q(c) + collate(c)).join(", ") + ")";
   sql.exec(
     `CREATE TABLE ${q(saved(t))} (${columns.map(declared).join(", ")}, ${pk}) WITHOUT ROWID`,
   );

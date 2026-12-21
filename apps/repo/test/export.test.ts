@@ -1311,6 +1311,30 @@ describe("a table without rowids, its moment kept by key (githost#662)", () => {
     });
   });
 
+  it("compares a key as the table does: one that changes only its case is the same key, saved once", async () => {
+    const r = await repository("private");
+    await sql(r.repoId, (s) => {
+      s.exec(
+        "CREATE TABLE k_names (name TEXT NOT NULL COLLATE NOCASE, v TEXT, PRIMARY KEY (name)) WITHOUT ROWID",
+      );
+      s.exec("INSERT INTO k_names VALUES ('Alpha', 'was'), ('beta', 'was')");
+    });
+    const ask = (method: string, path: string) => asAdmin(r.name, method, path);
+    const m = await begun(r, 201, ask);
+    // Twice: the second finds the row saved under the key's own collation, and saves nothing.
+    for (const w of [
+      "UPDATE k_names SET name = 'ALPHA' WHERE name = 'Alpha'",
+      "UPDATE k_names SET v = 'now' WHERE name = 'alpha'",
+      "UPDATE k_names SET name = 'Beta' WHERE name = 'beta'",
+      "DELETE FROM k_names WHERE name = 'BETA'",
+    ])
+      await sql(r.repoId, (s) => s.exec(w).toArray());
+    expect((await served(ask, m.id, "k_names")).rows).toEqual([
+      ["Alpha", "was"],
+      ["beta", "was"],
+    ]);
+  });
+
   it("pages by key past a page, each row once, in key order, with writes going on", async () => {
     const r = await repository("private");
     const ROWS = 12_000;
