@@ -111,6 +111,7 @@ const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
             </details>
           );
         })}
+        {t.running > 0 && <p class="mt-cut">A machine that's running joins this list when it's next charged, within the hour. The total above counts it already.</p>}
       </div>
     </>
   )}

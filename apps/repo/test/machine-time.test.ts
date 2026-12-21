@@ -12,6 +12,8 @@ import { applyAspectMigrations } from "@githost/lib/migrate";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import * as MachineTimeOps from "../src/tenant/machine-time/machine-time-ops.ts";
 import * as MachineTimeSql from "../src/tenant/machine-time/machine-time-sql.ts";
+import * as PlacesOps from "../src/tenant/places/places-ops.ts";
+import * as PlacesSql from "../src/tenant/places/places-sql.ts";
 
 const T0 = Date.UTC(2026, 11, 15, 12);
 const HOUR = 3600_000;
@@ -29,44 +31,58 @@ async function withMachines(fn: (sql: SqlStorage) => void): Promise<void> {
   await runInDurableObject(
     stub,
     (_instance: RepoDomain, state: DurableObjectState) => {
-      applyAspectMigrations(state.storage, MachineTimeSql.migrations);
+      applyAspectMigrations(state.storage, [
+        ...PlacesSql.migrations,
+        ...MachineTimeSql.migrations,
+      ]);
       fn(state.storage.sql);
     },
   );
 }
 
-const used = (sql: SqlStorage, runners: readonly string[], at: number) =>
-  MachineTimeOps.state(sql, runners, RATES, at).usedMicros;
+const used = (sql: SqlStorage, at: number) =>
+  MachineTimeOps.state(sql, RATES, at).usedMicros;
 
 describe("machine time", () => {
   it("counts what runs now, and a charge moves it without changing the sum", async () => {
     await withMachines((sql) => {
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
       MachineTimeOps.hold(sql, "b", LARGE, true, T0);
-      expect(used(sql, ["a", "b"], T0 + HOUR)).toBe(500_000);
+      expect(used(sql, T0 + HOUR)).toBe(500_000);
       const stretch = { runnerId: "a", ...SMALL, from: T0, to: T0 + HOUR };
-      MachineTimeOps.charge(sql, { ...stretch, end: false }, RATES);
-      expect(used(sql, ["a", "b"], T0 + HOUR)).toBe(500_000);
+      MachineTimeOps.charge(sql, { ...stretch, end: false }, RATES, T0 + HOUR);
+      expect(used(sql, T0 + HOUR)).toBe(500_000);
       // A renewal starts nothing afresh.
       MachineTimeOps.hold(sql, "a", SMALL, false, T0 + 2 * HOUR);
-      expect(used(sql, ["a", "b"], T0 + 2 * HOUR)).toBe(1_000_000);
+      expect(used(sql, T0 + 2 * HOUR)).toBe(1_000_000);
       const last = { ...stretch, from: T0 + HOUR, to: T0 + 2 * HOUR };
-      MachineTimeOps.charge(sql, { ...last, end: true }, RATES);
-      expect(used(sql, ["b"], T0 + 2 * HOUR)).toBe(1_000_000);
-      expect(used(sql, ["b"], T0 + 3 * HOUR)).toBe(1_400_000);
+      MachineTimeOps.charge(sql, { ...last, end: true }, RATES, T0 + 2 * HOUR);
+      expect(used(sql, T0 + 2 * HOUR)).toBe(1_000_000);
+      expect(used(sql, T0 + 3 * HOUR)).toBe(1_400_000);
     });
   });
 
   it("stops counting one whose place ran out, and charges it when its end is heard", async () => {
     await withMachines((sql) => {
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
-      expect(used(sql, [], T0 + HOUR)).toBe(0);
+      PlacesOps.ask(
+        sql,
+        { kind: "session", holder: "a", holds: [], wants: ["a"] },
+        T0,
+      );
+      expect(used(sql, T0 + 10 * 60_000)).toBe(16_667);
+      // Its lease runs out with nobody heard from: the next call takes it, and its machine, out.
+      const { gone, more } = PlacesOps.lapse(sql, "session", T0 + HOUR);
+      expect({ gone, more }).toEqual({ gone: ["a"], more: false });
+      MachineTimeOps.release(sql, gone, T0 + HOUR);
+      expect(used(sql, T0 + HOUR)).toBe(0);
       MachineTimeOps.charge(
         sql,
         { runnerId: "a", ...SMALL, from: T0, to: T0 + HOUR, end: true },
         RATES,
+        T0 + HOUR,
       );
-      expect(used(sql, [], T0 + 2 * HOUR)).toBe(100_000);
+      expect(used(sql, T0 + 2 * HOUR)).toBe(100_000);
     });
   });
 
@@ -84,8 +100,9 @@ describe("machine time", () => {
           end: true,
         },
         RATES,
+        T0 + HOUR,
       );
-      expect(used(sql, [], T0 + HOUR)).toBe(100_000);
+      expect(used(sql, T0 + HOUR)).toBe(100_000);
     });
   });
 
@@ -94,7 +111,7 @@ describe("machine time", () => {
       const turn = Date.UTC(2027, 0, 1);
       MachineTimeOps.hold(sql, "a", SMALL, true, turn - HOUR);
       // Before it's charged, the new month counts from its own start.
-      expect(used(sql, ["a"], turn + HOUR)).toBe(100_000);
+      expect(used(sql, turn + HOUR)).toBe(100_000);
       MachineTimeOps.charge(
         sql,
         {
@@ -105,16 +122,17 @@ describe("machine time", () => {
           end: true,
         },
         RATES,
+        turn + 2 * HOUR,
       );
-      expect(used(sql, [], turn - 1)).toBe(100_000);
-      expect(used(sql, [], turn + 2 * HOUR)).toBe(200_000);
+      expect(used(sql, turn - 1)).toBe(100_000);
+      expect(used(sql, turn + 2 * HOUR)).toBe(200_000);
     });
   });
 
   it("refuses a start at the limit, and allows one when it's raised, lifted, or the month turns", async () => {
     await withMachines((sql) => {
       const start = (at: number) => () => {
-        const refused = MachineTimeOps.refusal(sql, ["a"], RATES, at);
+        const refused = MachineTimeOps.refusal(sql, RATES, at);
         if (refused !== null) throw refused;
       };
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
@@ -137,8 +155,7 @@ describe("machine time", () => {
 
   it("says when the limit will be reached, since when once it is, and forgets when it's raised", async () => {
     await withMachines((sql) => {
-      const at = (now: number) =>
-        MachineTimeOps.limitedAt(sql, ["a", "b"], RATES, now);
+      const at = (now: number) => MachineTimeOps.limitedAt(sql, RATES, now);
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
       expect(at(T0)).toBeNull();
       MachineTimeOps.setLimit(sql, "site", { limitMicros: 1_000_000 }, T0);
@@ -160,8 +177,7 @@ describe("machine time", () => {
 
   it("tells once at 80% and once at each limit, naming who used the most", async () => {
     await withMachines((sql) => {
-      const due = (now: number) =>
-        MachineTimeOps.noticeDue(sql, ["a", "b"], RATES, now);
+      const due = (now: number) => MachineTimeOps.noticeDue(sql, RATES, now);
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
       MachineTimeOps.hold(sql, "b", LARGE, true, T0);
       expect(due(T0 + 9 * HOUR)).toBeNull();
@@ -172,10 +188,8 @@ describe("machine time", () => {
         level: 80,
         used: 4_000_000,
         included: 5_000_000,
-        agents: [
-          { id: 8, micros: 3_200_000 },
-          { id: 7, micros: 800_000 },
-        ],
+        // Who used the most is as charged, and neither has been yet.
+        agents: [],
       });
       expect(due(T0 + 9 * HOUR)).toBeNull();
       expect(due(T0 + 10 * HOUR)).toMatchObject({ level: 100 });
@@ -197,11 +211,11 @@ describe("machine time", () => {
       const own = (limitMicros: number | null) =>
         MachineTimeOps.setLimit(sql, "own", { limitMicros }, T0);
       const limits = () => {
-        const s = MachineTimeOps.state(sql, [], RATES, T0);
+        const s = MachineTimeOps.state(sql, RATES, T0);
         return [s.siteLimitMicros, s.ownLimitMicros, s.limitMicros];
       };
       const said = () =>
-        MachineTimeOps.refusal(sql, ["a"], RATES, T0 + 20 * HOUR)?.message;
+        MachineTimeOps.refusal(sql, RATES, T0 + 20 * HOUR)?.message;
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
       own(1_000_000);
       expect(limits()).toEqual([null, 1_000_000, 1_000_000]);
@@ -229,8 +243,7 @@ describe("machine time", () => {
 
   it("tells again only when what holds changes", async () => {
     await withMachines((sql) => {
-      const due = () =>
-        MachineTimeOps.noticeDue(sql, ["a"], RATES, T0 + 9 * HOUR);
+      const due = () => MachineTimeOps.noticeDue(sql, RATES, T0 + 9 * HOUR);
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
       MachineTimeOps.setLimit(sql, "own", { limitMicros: 1_000_000 }, T0);
       expect(due()).toMatchObject({ level: 80, included: 1_000_000 });
@@ -242,71 +255,113 @@ describe("machine time", () => {
     });
   });
 
-  it("lists who used the most, a person's own codespace by its name, what runs now included", async () => {
+  it("lists who used the most as charged, a person's own codespace by its name", async () => {
     await withMachines((sql) => {
       const space = { codespace: "harbor-3-x7", size: "standard-4" } as const;
-      const most = (runners: readonly string[], at: number) => {
-        const m = MachineTimeOps.most(sql, runners, RATES, at);
+      const most = (at: number) => {
+        const m = MachineTimeOps.most(sql, RATES, at);
         return { most: m.most, more: m.more };
       };
-      expect(most([], T0)).toEqual({ most: [], more: false });
+      expect(most(T0)).toEqual({ most: [], more: false });
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
       MachineTimeOps.hold(sql, "c", space, true, T0);
       MachineTimeOps.charge(
         sql,
         { runnerId: "c", ...space, from: T0, to: T0 + HOUR, end: false },
         RATES,
+        T0 + HOUR,
       );
-      const both = {
-        most: [
-          { codespace: "harbor-3-x7", micros: 800_000 },
-          { agentId: 7, micros: 200_000 },
-        ],
+      const charged = {
+        most: [{ codespace: "harbor-3-x7", micros: 400_000 }],
         more: false,
       };
-      expect(most(["a", "c"], T0 + 2 * HOUR)).toEqual(both);
-      expect(used(sql, ["a", "c"], T0 + 2 * HOUR)).toBe(1_000_000);
+      // The month counts what runs since its last charge; the list joins it when it's charged.
+      expect(most(T0 + 2 * HOUR)).toEqual(charged);
+      expect(used(sql, T0 + 2 * HOUR)).toBe(1_000_000);
       // What was charged stays, once its machine and its name are gone.
-      MachineTimeOps.release(sql, "c");
-      expect(most([], T0 + 2 * HOUR).most).toEqual([
-        { codespace: "harbor-3-x7", micros: 400_000 },
-      ]);
+      MachineTimeOps.release(sql, ["c"], T0 + 2 * HOUR);
+      expect(most(T0 + 2 * HOUR)).toEqual(charged);
       // Told of by its name too.
-      MachineTimeOps.hold(sql, "c", space, true, T0 + 2 * HOUR);
       MachineTimeOps.setLimit(sql, "own", { limitMicros: 500_000 }, T0);
-      expect(
-        MachineTimeOps.noticeDue(sql, ["a", "c"], RATES, T0 + 2 * HOUR),
-      ).toMatchObject({
-        level: 100,
-        agents: [
-          { codespace: "harbor-3-x7", micros: 400_000 },
-          { id: 7, micros: 200_000 },
-        ],
-      });
+      expect(MachineTimeOps.noticeDue(sql, RATES, T0 + 2 * HOUR)).toMatchObject(
+        {
+          level: 100,
+          agents: [{ codespace: "harbor-3-x7", micros: 400_000 }],
+        },
+      );
     });
   });
 
-  it("lists one that runs now above those charged more, and reads no more however many used some", async () => {
+  it("reads no more for who used the most however many used some", async () => {
     await withMachines((sql) => {
-      // Agent 7 was charged least of 150, and has run since.
       for (let i = 0; i < 150; i++)
         MachineTimeSql.addSpent(
           sql,
           "2026-12",
-          { agentId: i === 0 ? 7 : 1000 + i, size: "standard-1" },
+          { agentId: 1000 + i, size: "standard-1" },
           10_000 + i,
         );
-      MachineTimeOps.hold(sql, "a", SMALL, true, T0);
-      const m = MachineTimeOps.most(sql, ["a"], RATES, T0 + HOUR);
+      const m = MachineTimeOps.most(sql, RATES, T0 + HOUR);
       expect(m.most).toHaveLength(MachineTimeOps.MAX_MOST);
       expect(m.more).toBe(true);
-      expect(m.most[0]).toEqual({ agentId: 7, micros: 110_000 });
-      expect(m.most[1]).toEqual({ agentId: 1149, micros: 10_149 });
+      expect(m.most[0]).toEqual({ agentId: 1149, micros: 10_149 });
       const reads = sql.exec(
         "SELECT agent_id FROM machine_spend WHERE period = '2026-12' ORDER BY micros DESC LIMIT 3",
       );
       reads.toArray();
       expect(reads.rowsRead).toBe(3);
+    });
+  });
+
+  it("reads what runs now in a row a size, however many run", async () => {
+    await withMachines((sql) => {
+      for (let i = 0; i < 60; i++)
+        MachineTimeOps.hold(
+          sql,
+          "r" + String(i),
+          i % 2 === 0 ? SMALL : LARGE,
+          true,
+          T0,
+        );
+      // 30 at $0.10 an hour and 30 at $0.40.
+      expect(used(sql, T0 + HOUR)).toBe(15_000_000);
+      expect(MachineTimeOps.state(sql, RATES, T0 + HOUR).running).toBe(60);
+      const reads = sql.exec("SELECT size FROM machine_running");
+      reads.toArray();
+      expect(reads.rowsRead).toBe(2);
+      // Taken out one by one, they add up to nothing again.
+      MachineTimeOps.release(
+        sql,
+        Array.from({ length: 60 }, (_, i) => "r" + String(i)),
+        T0 + HOUR,
+      );
+      expect(used(sql, T0 + HOUR)).toBe(0);
+      expect(MachineTimeOps.state(sql, RATES, T0 + HOUR).running).toBe(0);
+    });
+  });
+
+  it("keeps what runs right across the month's turn, before and after the totals change", async () => {
+    await withMachines((sql) => {
+      const turn = Date.UTC(2027, 0, 1);
+      MachineTimeOps.hold(sql, "a", SMALL, true, turn - HOUR);
+      // Another starts in the new month, so the totals are written in it.
+      MachineTimeOps.hold(sql, "b", SMALL, true, turn + HOUR / 2);
+      expect(used(sql, turn + HOUR)).toBe(150_000);
+      // a is charged across the turn: each month gets its part, and the new month's sum stays.
+      MachineTimeOps.charge(
+        sql,
+        {
+          runnerId: "a",
+          ...SMALL,
+          from: turn - HOUR,
+          to: turn + HOUR,
+          end: false,
+        },
+        RATES,
+        turn + HOUR,
+      );
+      expect(used(sql, turn + HOUR)).toBe(150_000);
+      expect(used(sql, turn + 2 * HOUR)).toBe(350_000);
     });
   });
 
