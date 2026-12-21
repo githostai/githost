@@ -123,11 +123,14 @@ async function wakeOne(
   }
 }
 
-/** One githost-session-moved message: its agent's Account applies it, a move, a disk's mark, its machine's state or a remove's answer; its owner's, a computer's connection. */
+/** One githost-session-moved message: its agent's Account applies it, a move, a disk's mark, its machine's state or a remove's answer; its owner's, a computer's connection and what it says of itself. */
 async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
-  // A computer's socket is its owner's to know, and a codespace its person's; the rest is the agent's.
+  // A computer's socket, and what it says of itself, are its owner's to know, and a codespace its person's;
+  // the rest is the agent's.
   const account =
-    message.kind === "runner/link" || message.kind === "runner/codespace"
+    message.kind === "runner/link" ||
+    message.kind === "runner/said" ||
+    message.kind === "runner/codespace"
       ? message.ownerId
       : message.agentId;
   const access = {
@@ -140,6 +143,10 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
   }
   if (message.kind === "runner/codespace") {
     await CodespaceClient.told(access, { accountId: account }, message);
+    return;
+  }
+  if (message.kind === "runner/said") {
+    await RunnerClient.runnerSaid(access, { accountId: account }, message);
     return;
   }
   const ref = { accountId: message.agentId };
@@ -161,6 +168,7 @@ type RunnerMessage =
   | Inbound.RunnerMachineMessage
   | Inbound.RunnerLinkMessage
   | Inbound.RunnerCodespaceMessage
+  | Inbound.RunnerSaidMessage
   | Inbound.RunnerRemovedMessage
   | Inbound.RunnerBackMessage;
 
@@ -170,6 +178,7 @@ const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isRunnerMachineMessage(v) ||
   Inbound.isRunnerLinkMessage(v) ||
   Inbound.isRunnerCodespaceMessage(v) ||
+  Inbound.isRunnerSaidMessage(v) ||
   Inbound.isRunnerRemovedMessage(v) ||
   Inbound.isRunnerBackMessage(v);
 

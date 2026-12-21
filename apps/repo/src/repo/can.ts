@@ -63,6 +63,7 @@ import {
   type PathScope,
 } from "./path-gate.ts";
 import { matchesAny, mostSpecific, normalizePattern } from "./patterns.ts";
+import * as RepoSql from "./repo-sql.ts";
 import type * as Repo from "./repo.ts";
 
 /** What an action is checked against beyond the repository: the ref it writes, and how. */
@@ -87,6 +88,11 @@ interface CanParams {
    * again, so a rule changed meanwhile still holds.
    */
   readonly rules?: readonly ProtectionSummary[] | undefined;
+  /**
+   * A push announced or begun, whose every ref is asked here next: the one write without a ref a
+   * stopped agent is let through, to save its work. Any other is refused it.
+   */
+  readonly namesRefs?: boolean | undefined;
 }
 
 type CanSubjectKind =
@@ -211,11 +217,11 @@ interface CanFacts {
   readonly jobPerms: CanPerms | null;
   /** The hook acting as the repository's mods bot; null: none is. */
   readonly mods: CanMods | null;
-  /** The caller's stop, if it was stopped: it reads, and saves its work to ended/. */
+  /** The caller's stop, if it was stopped: it saves its work to ended/, and reads nothing. */
   readonly stopped: ClaimsStopped | null;
   /**
-   * The caller holds a seal of its own, so a write it's let through coarsely names each ref next (a
-   * push). Without one (canStill), nothing comes next: the coarse check is the whole of it.
+   * The caller holds a seal of its own, whose grant version can be out of date. Queued work
+   * (canStill) has none.
    */
   readonly sealed: boolean;
 }
@@ -383,10 +389,28 @@ async function factsOf(
     return noGrant();
   if (subject.kind === "user" && subject.accountId === repo.ownerId)
     return { ...base, role: "admin", reach: null, grant: null, latest: null };
-  // A deleted repository is unlisted at its Tenant, its grants waiting there for a restore, so the
-  // Tenant has no role to answer for it: its owner's people reach it, as admin, to restore it or
-  // delete it for good. That's the account that pays for it (a person whose agent owns it), or an
-  // owner of the organization that does (one call). Nobody else.
+  // A deleted repository's name is hidden, so its people are few. Whoever deleted it reaches it while
+  // they could still delete it: the role they'd hold were it live, asked of its Tenant, which keeps its
+  // grants (one call), and nothing less than admin. Their token's and grant's limits hold as anywhere.
+  if (
+    repo.state === "deleted" &&
+    subject.accountId === RepoSql.selectDeletion(access.context.sql)?.byId
+  ) {
+    const reach = await askReach(access, subject.accountId, subject);
+    if (reach.role === "admin")
+      return {
+        ...base,
+        role: reach.role,
+        reach,
+        grant: reach.grant,
+        latest: reach.grantVersion,
+        stopped: base.stopped ?? reach.stopped ?? null,
+      };
+    return { ...base, role: null, reach: null, grant: null, latest: null };
+  }
+  // Its owner's people reach it too, as admin, to restore it or delete it for good: the account that
+  // pays for it (a person whose agent owns it), or an owner of the organization that does (one call).
+  // Nobody else, an administrator who didn't delete it included.
   if (repo.state === "deleted") {
     const owner =
       subject.kind === "user" &&
@@ -424,14 +448,20 @@ async function factsOf(
         subject.ownerId,
         subject.accountId,
       );
-      return {
-        ...base,
-        role: floor,
-        reach: null,
-        grant: home.grant,
-        latest: home.latest,
-        stopped: base.stopped ?? home.stopped ?? null,
-      };
+      // An organization's own agent needs a role for all but a public read (outsideOf), so for the rest
+      // it's asked below: one call more, and never for a person's agent.
+      if (
+        home.grant?.repos !== "roles" ||
+        (repo.visibility === "public" && read)
+      )
+        return {
+          ...base,
+          role: floor,
+          reach: null,
+          grant: home.grant,
+          latest: home.latest,
+          stopped: base.stopped ?? home.stopped ?? null,
+        };
     }
   }
   const reach = await reachOf(
@@ -656,13 +686,7 @@ async function reachOf(
     (seal === null || seal <= (kept.answer.grantVersion ?? 0))
   )
     return kept.answer;
-  const answer = await access.context.ports.tenant.role(repo.tenantId, {
-    repoId: grantedId(repo),
-    ...(repo.wikiOf === null ? {} : { asker: repo.repoId }),
-    accountId,
-    chain: subject.chain,
-    homeId: subject.ownerId,
-  });
+  const answer = await askReach(access, accountId, subject);
   if (answer.role === null && !open) {
     held.delete(key);
     return answer;
@@ -670,6 +694,23 @@ async function reachOf(
   if (held.size >= REACH_HELD) held.clear();
   held.set(key, { at: now, answer });
   return answer;
+}
+
+/** `GET /reach/role` for `subject` here (one call), of a deleted repository what it'd be were it live. */
+async function askReach(
+  access: Repo.ContextAccess,
+  accountId: Repo.AccountId,
+  subject: CanSubject,
+): Promise<Reach.RoleAnswer> {
+  const repo = access.context.entity;
+  return await access.context.ports.tenant.role(repo.tenantId, {
+    repoId: grantedId(repo),
+    ...(repo.wikiOf === null ? {} : { asker: repo.repoId }),
+    ...(repo.state === "deleted" ? { deletedOwner: repo.ownerId } : {}),
+    accountId,
+    chain: subject.chain,
+    homeId: subject.ownerId,
+  });
 }
 
 /**
@@ -753,16 +794,32 @@ interface CanLacks {
 /**
  * Why the caller's credential leaves this repository out (a grant's list, a token's, a job's own),
  * or null. Grants and tokens name `repoId` (grantedId); a job's token is only ever its own's (`ownId`).
+ * An organization's own agent's grant has no list, so its role stands in.
  */
 function outsideOf(
   f: CanFacts,
   c: Claims | undefined,
   repoId: number,
   ownId: number,
+  visibility: Repo.Visibility,
+  read: boolean,
 ): CanLacks | null {
   const without = (repos: readonly number[] | "all"): boolean =>
     repos !== "all" && !repos.includes(repoId);
-  if (f.grant !== null && without(f.grant.repos))
+  // An organization's own agent works where it holds a role (githost#609), and nowhere on what a signed-in
+  // account may do without one: it reads what's public, as a visitor may. In private, no role is
+  // already nothing (f.role), and whoever caps it is named there.
+  if (
+    f.grant?.repos === "roles" &&
+    f.reach?.inside !== true &&
+    visibility !== "private" &&
+    !(visibility === "public" && read)
+  )
+    return {
+      code: "role_required",
+      message: "this agent has no role on this repository",
+    };
+  if (f.grant !== null && f.grant.repos !== "roles" && without(f.grant.repos))
     return {
       code: "agent_grant",
       message: "this agent's grant doesn't include this repository",
@@ -883,12 +940,10 @@ function checkStopped(
   action: Action,
   params: CanParams,
 ): void {
-  // Without a ref it's the coarse check: the push names each ref next. Work acting without a seal
-  // names none after it, so for that a write without a ref is refused.
   if (
     action === "contents:write" &&
     (params.ref === undefined
-      ? f.sealed
+      ? params.namesRefs === true
       : isEnded(normalizePattern(params.ref)))
   )
     return;
@@ -1616,6 +1671,8 @@ async function canAs(
     decidingClaims(access.claims),
     grantedId(repo),
     repo.repoId,
+    repo.visibility,
+    action.endsWith(":read"),
   );
   // An ended job's token (no role in its own repository) is refused, whatever it lacks.
   const lacks = role === null ? null : lacking(rule, f);
@@ -1644,14 +1701,16 @@ async function canAs(
   }
   const capped = f.reach?.cappedBy ?? null;
   // An agent its chain leaves nothing here is told who, not that there's no such repository, only
-  // where its grant names this one: it was told of it. Any wider grant (all, or none) would let it
-  // probe for private names its chain can't see, so that stays a 404.
+  // where it was told of this one: its grant names it, or an organization's own agent was given a role
+  // here by name. Any wider reach (all, or none) would let it probe for private names its chain can't
+  // see, so that stays a 404.
   if (role === null) {
     if (
       capped !== null &&
       f.grant !== null &&
-      f.grant.repos !== "all" &&
-      f.grant.repos.includes(grantedId(repo))
+      (f.grant.repos === "roles"
+        ? f.reach?.named === true
+        : f.grant.repos !== "all" && f.grant.repos.includes(grantedId(repo)))
     )
       refuse(
         403,

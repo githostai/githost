@@ -19,6 +19,8 @@ const VIEW = {
   online: false,
   revokedAt: null,
   revokedBy: null,
+  claudeSignedIn: null,
+  conditions: [],
 };
 
 const JOIN = "101-" + "ab".repeat(16);
@@ -69,8 +71,6 @@ function account(s: Sent): Answer | undefined {
     };
   if (s.path === "/runners/" + ID && s.method === "GET")
     return { status: 200, body: VIEW };
-  if (s.path === "/runners/" + ID + "/capacity")
-    return { status: 200, body: { ...VIEW, capacity: 2 } };
   if (s.path === "/runners/" + ID && s.method === "DELETE")
     return { status: 204, body: null };
   if (s.path.startsWith("/runners/" + ID + "/allowed"))
@@ -110,8 +110,7 @@ function queue(s: Sent): Answer | undefined {
         jobsPrunedBefore: null,
       },
     };
-  if (s.path === "/capacity" || s.path === "/revoke")
-    return { status: 200, body: {} };
+  if (s.path === "/revoke") return { status: 200, body: {} };
   return undefined;
 }
 
@@ -133,7 +132,7 @@ describe("REST v3 runners", () => {
     expect(outside(w)).toEqual([]);
   });
 
-  it("lists the live runners, shows one with its queue's view, sizes and removes it on both", async () => {
+  it("lists the live runners, shows one with its queue's view, and removes it on both, with no way to size it", async () => {
     const w = world();
     const auth = "Bearer " + w.accounts.person.token;
     const list = await call(w, "GET", "/api/v3/user/runners", { auth });
@@ -159,11 +158,12 @@ describe("REST v3 runners", () => {
       jobs: [],
     });
     const n = w.sent.length;
+    // How many it runs at once is set on the computer: there's nothing here to change it with.
     const sized = await call(w, "PATCH", "/api/v3/user/runners/" + ID, {
       auth,
       body: { capacity: 2 },
     });
-    expect(sized.body).toMatchObject({ capacity: 2 });
+    expect(sized.status).toBe(405);
     const gone = await call(w, "DELETE", "/api/v3/user/runners/" + ID, {
       auth,
     });
@@ -175,8 +175,6 @@ describe("REST v3 runners", () => {
         .filter((s) => s.path !== "/rate/charge")
         .map((s) => [s.to, s.method, s.path]),
     ).toEqual([
-      ["account", "PUT", "/runners/" + ID + "/capacity"],
-      ["runner-queue", "PUT", "/capacity"],
       ["account", "DELETE", "/runners/" + ID],
       ["runner-queue", "POST", "/revoke"],
     ]);

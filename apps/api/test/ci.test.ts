@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeWorld, jobSeal, reportSeal } from "./fakes.ts";
 import { handleApiRequest } from "../src/service.ts";
-import { ORIGIN, call, noLateCharge } from "./http.ts";
+import { askedOfRepo, ORIGIN, call, noLateCharge } from "./http.ts";
 
 const PIN = "/api/v3/repos/acceptance/pin";
 const SHA = "e".repeat(40);
@@ -51,7 +51,7 @@ describe("REST v3 CI and branch protection", () => {
       (await call(w, "DELETE", PIN + "/branches/main/protection", { auth }))
         .status,
     ).toBe(204);
-    const repo = w.sent.filter((s) => s.to === "repo");
+    const repo = askedOfRepo(w);
     expect(repo.map((s) => s.method + " " + s.path)).toEqual([
       "POST /ci/checks",
       "POST /ci/statuses/" + SHA,
@@ -90,7 +90,7 @@ describe("REST v3 CI and branch protection", () => {
       },
     });
     expect(r.status).toBe(201);
-    const sent = w.sent.filter((s) => s.to === "repo");
+    const sent = askedOfRepo(w);
     expect(sent.map((s) => s.method + " " + s.path)).toEqual([
       "POST /ci/checks",
     ]);
@@ -158,7 +158,7 @@ describe("REST v3 CI and branch protection", () => {
     expect(r.body).toMatchObject({
       message: "output.annotations[0].end_line is required",
     });
-    expect(w.sent.filter((s) => s.to === "repo")).toEqual([]);
+    expect(askedOfRepo(w)).toEqual([]);
   });
 
   it("lists a check run's annotations in GitHub's shape, Link-paged", async () => {
@@ -194,9 +194,7 @@ describe("REST v3 CI and branch protection", () => {
     const next = new URL(/^<([^>]+)>/.exec(link)?.[1] ?? "");
     const rest = await call(w, "GET", next.pathname + next.search, { auth });
     expect(rest.body).toEqual([]);
-    expect(
-      w.sent.filter((s) => s.to === "repo").map((s) => s.method + " " + s.path),
-    ).toEqual([
+    expect(askedOfRepo(w).map((s) => s.method + " " + s.path)).toEqual([
       "GET /ci/checks/3/annotations?limit=30",
       "GET /ci/checks/3/annotations?limit=1",
       "GET /ci/checks/3/annotations?cursor=9&limit=1",
@@ -227,7 +225,7 @@ describe("REST v3 CI and branch protection", () => {
     expect(
       (await call(w, "DELETE", PIN + "/branches/main/protection")).status,
     ).toBe(401);
-    expect(w.sent.filter((s) => s.to === "repo")).toEqual([]);
+    expect(askedOfRepo(w)).toEqual([]);
     const auth = "Bearer " + w.accounts.person.token;
     expect((await call(w, "GET", PIN + "/check-runs", { auth })).status).toBe(
       405,
@@ -334,9 +332,7 @@ describe("a workflow job and its live log", () => {
     expect(
       (await call(w, "GET", P + "/logs/live?after=-1", { auth })).status,
     ).toBe(422);
-    expect(
-      w.sent.filter((s) => s.to === "repo").map((s) => s.method + " " + s.path),
-    ).toEqual([
+    expect(askedOfRepo(w).map((s) => s.method + " " + s.path)).toEqual([
       "GET /ci/jobs/7",
       "GET /ci/jobs/3",
       "GET /ci/jobs/7/log/live?after=1",
@@ -366,7 +362,7 @@ describe("the CI log retention", () => {
     const auth = "Bearer " + w.accounts.person.token;
     const r = await call(w, "PUT", PATH, { auth, body: { days: 7 } });
     expect(r.status).toBe(204);
-    const sent = w.sent.filter((s) => s.to === "repo");
+    const sent = askedOfRepo(w);
     expect(sent.map((s) => [s.method, s.path, s.body])).toEqual([
       ["PUT", "/ci/retention", { days: 7 }],
     ]);
@@ -376,7 +372,7 @@ describe("the CI log retention", () => {
     for (const body of [{ days: "7" }, { days: 1.5 }, {}])
       expect((await call(w, "PUT", PATH, { auth, body })).status).toBe(422);
     expect((await call(w, "POST", PATH, { auth, body: {} })).status).toBe(405);
-    expect(w.sent.filter((s) => s.to === "repo")).toHaveLength(1);
+    expect(askedOfRepo(w)).toHaveLength(1);
   });
 });
 
@@ -422,7 +418,7 @@ describe("a workflow_dispatch", () => {
     ])
       expect((await call(w, "POST", PATH, { auth, body })).status).toBe(422);
     expect((await call(w, "GET", PATH, { auth })).status).toBe(405);
-    expect(w.sent.filter((s) => s.to === "repo")).toHaveLength(1);
+    expect(askedOfRepo(w)).toHaveLength(1);
   });
 });
 
@@ -436,9 +432,9 @@ describe("a workflow asked for by its file's name", () => {
     expect(one.body).toMatchObject({
       path: ".github/workflows/past-the-page.yml",
     });
-    expect(
-      w.sent.filter((s) => s.to === "repo").map((s) => [s.method, s.path]),
-    ).toEqual([["GET", "/ci/workflows/files/past-the-page.yml"]]);
+    expect(askedOfRepo(w).map((s) => [s.method, s.path])).toEqual([
+      ["GET", "/ci/workflows/files/past-the-page.yml"],
+    ]);
     const runs = await call(w, "GET", at + "past-the-page.yml/runs", { auth });
     expect(runs.status).toBe(200);
     expect(runs.body).toMatchObject({ workflow_runs: [{ id: 8 }] });
@@ -710,7 +706,7 @@ describe("a REST body's size", () => {
     );
     expect(streamed.status).toBe(413);
     await streamed.body?.cancel();
-    expect(w.sent.filter((s) => s.to === "repo")).toEqual([]);
+    expect(askedOfRepo(w)).toEqual([]);
     const fits = await call(w, "POST", PIN + "/check-runs", {
       auth,
       body: {

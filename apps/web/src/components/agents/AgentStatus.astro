@@ -15,7 +15,10 @@
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
 import { causeWords } from "../../lib/account/cause-words";
-import { actOf, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { actOf, asksYou, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { gist } from "../../lib/feedrows";
+import { askedHref } from "../../lib/account/asked-in";
+import StateLabel from "../StateLabel.astro";
 import type { Writing } from "../../lib/account/steer-row";
 import { foldedWords, statusInTwo } from "../../lib/status-html";
 import { accountPath, agentShown, sessionsPath, whoDid } from "../../lib/format";
@@ -32,6 +35,10 @@ import Time from "../Time.astro";
 interface Props {
   /** Who's reading, so a stop of theirs reads "you"; null where every reader gets the same page. */
   viewer: string | null;
+  /** The reader's account id, so an agent asking them reads "waiting for you"; null or absent where every reader gets the same page. */
+  selfId?: number | null | undefined;
+  /** Where a row waiting for the viewer asked them in a comment: repositories by id, as they read them. */
+  askedIn?: ReadonlyMap<number, string> | undefined;
   agent: Spoke;
   /** What the page's statuses point to, read once for the page (lib/status-links.ts). */
   links: RefsNow;
@@ -61,10 +68,11 @@ interface Props {
     | { readonly viewer: string; readonly writerAgent: boolean; readonly action: string; readonly href: string; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: boolean }
     | undefined;
 }
-const { agent: a, viewer, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
+const { agent: a, viewer, selfId = null, askedIn = new Map<number, string>(), links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
 const owner = a.login.slice(0, a.login.indexOf("/"));
 const shown = agentShown(a.login, owner);
 const { said, trouble } = a;
+const at = spokeAt(a);
 const home = said?.issue?.repo ?? null;
 const inTwo = statusInTwo(said?.text ?? "", { home, links, agentHref: mentionHref, within });
 const { lead, rest, restWords } = inTwo;
@@ -79,19 +87,31 @@ const act = trouble?.kind === "fault" ? actOf(trouble.cause, trouble.until) : tr
 const issue = said?.issue ?? null;
 const writable = steer !== undefined && !a.retired;
 const box = writable ? steer.open : null;
+// Waiting for the viewer, with what it asked (githost#653): that leads the row, and their own last words give way to it.
+const asksMe = asksYou(a, selfId);
+const asked = asksMe ? (a.withMe?.asked ?? null) : null;
+// Asked in a comment: where, when the viewer reads its repository.
+const askedRepo = asksMe && a.asks !== null && a.asks.repoId !== null ? (askedIn.get(a.asks.repoId) ?? null) : null;
+const askedAt = askedRepo === null ? null : askedHref(askedRepo, a.asks?.thing ?? null);
+const askedOn = askedAt === null ? null : `${askedRepo}#${(a.asks?.thing ?? "").split("/")[1] ?? ""}`;
+// Asked about by someone it isn't waiting for you on: the words alone; for you with nothing to answer yet, nothing.
+const asksOther = a.asks !== null && a.asks.id !== selfId;
 const by = trouble?.kind === "chosen" ? trouble : null;
 ---
-<li class="said-row" id={`a-${shown}`} data-agent={a.login} data-at={said?.at}>
+<li class="said-row" id={`a-${shown}`} data-agent={a.login} data-live-key={a.login} data-at={said?.at}>
   <div class="sr-who">
     <IdentityMark name={a.login} kind="agent" size={32} />
     <div class="sr-id">
       <a class="sr-name" href={accountPath(a.login, "agent")} title={a.login}>{shown}</a>
-      {!a.withheld && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={said?.at ?? a.madeAt} format="words" /></span>}
-      {(whose !== null || a.working || a.waiting || a.retired) && (
+      {at !== null && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={at} format="words" /></span>}
+      {(whose !== null || a.working || a.waiting || asksMe || asksOther || a.retired || trouble?.kind === "unavailable") && (
         <span class="sr-meta">
           {whose !== null && <span>{whose}</span>}
           {a.working && <span class="sr-on">working</span>}
           {a.waiting && <span>waiting for a place</span>}
+          {asksMe && <span class="sr-asks"><StateLabel kind="session" state="asking" size="sm" /></span>}
+          {asksOther && <span class="sr-asks-other">waiting for an answer</span>}
+          {trouble?.kind === "unavailable" && <span>not available</span>}
           {a.retired && <span>Retired</span>}
         </span>
       )}
@@ -100,9 +120,9 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   <div class:list={["sr-said", { "sr-writes": writable }]}>
     {writable && <a class="sr-write" href={steer.href} data-write-open={a.login} aria-expanded={box !== null ? "true" : "false"} role="button" title={`Write to ${shown}`}><Icon name="comment" /><span class="sr-only">Write to {shown}</span></a>}
     {a.withheld ? (
-      <p class="sr-none">You can't see this agent's statuses.</p>
+      <p class="sr-none">{a.elsewhere ? <>What it last said names another owner's repository. <a href={accountPath(a.login, "agent")}>Its page</a> shows it if you can read that.</> : <>You can't read what it last said.</>}</p>
     ) : said === null ? (
-      <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never said anything.</> : <>It hasn't said anything yet.</>}</p>
+      !asksMe && <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never said anything.</> : <>It hasn't said anything yet.</>}</p>
     ) : (
       <div class:list={["sr-words", { "sr-past": a.retired }]}>
         {lead !== "" && <p class="sr-lead markdown status-md" set:html={lead} />}
@@ -113,8 +133,8 @@ const by = trouble?.kind === "chosen" ? trouble : null;
       </div>
     )}
     {goals !== undefined && a.goal !== null && <GoalBeside goal={a.goal} login={a.login} agentId={a.id} shown={shown} viewer={goals.viewer} mayChange={mayAct && !a.retired} session={a.working ? "working" : a.waiting ? "waiting" : a.asleep ? "asleep" : "none"} action={goals.action} acted={goals.acted} links={links} named={said === null ? new Set() : new Set(statusRefs(said, inView).map(refKey))} />}
-    {by !== null && <p class="sr-chosen">Stopped by {whoDid(by.by, viewer)}{by.since !== null && <> <Time at={by.since} format="words" /></>}{by.why !== null && <>: {by.why}</>}</p>}
-    {trouble !== null && trouble.kind !== "chosen" && (
+    {by !== null && <p class="sr-chosen">Stopped{by.top !== null && by.top.toLowerCase() !== a.login.toLowerCase() && <> with {by.top.includes("/") ? <a href={accountPath(by.top, "agent")}>{agentShown(by.top, owner)}</a> : `all of ${whoDid(by.top, viewer) === "you" ? "your" : `${by.top}'s`} agents`}</>} by {whoDid(by.by, viewer)}{by.since !== null && <> <Time at={by.since} format="words" /></>}{by.why !== null && <>: {by.why}</>}</p>}
+    {trouble !== null && trouble.kind !== "chosen" && trouble.kind !== "unavailable" && (
       <div class:list={["sr-fault", { "sr-wait": trouble.kind === "unheard" || act === "wait" }]}>
         <Icon name="alert" />
         <div class="sr-why">
@@ -133,7 +153,14 @@ const by = trouble?.kind === "chosen" ? trouble : null;
           : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Restart…<span class="sr-only"> {shown}</span></a>)}
       </div>
     )}
-    {steer !== undefined && <div class="sr-steer" data-steer={a.login}><Steer agent={a} shown={shown} viewer={steer.viewer} writerAgent={steer.writerAgent} links={links} writeHref={steer.href} sent={steer.sent} open={box !== null} /></div>}
+    {asksMe && (
+      <div class="sr-asked">
+        <p class="ink-links">{asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />.</> : <>Asked you in a comment <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
+        {writable && box === null && asked !== null && <a class="sr-act" href={steer.href}>Answer<span class="sr-only"> {shown}</span></a>}
+        {askedAt !== null && <a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a>}
+      </div>
+    )}
+    {steer !== undefined && !asksMe && <div class="sr-steer" data-steer={a.login}><Steer agent={a} shown={shown} viewer={steer.viewer} writerAgent={steer.writerAgent} links={links} writeHref={steer.href} sent={steer.sent} open={box !== null} /></div>}
     {steer !== undefined && box !== null && (
       <div class="sr-box" data-row-box={a.login}>
         <WriteBox to={issue !== null && "number" in issue ? { kind: "thread", repo: issue.repo, number: issue.number, public: steer.anyone } : null} title={null} login={a.login} short={shown} action={steer.action} tab={box.tab} draft={box.typed} chain={box.readers ?? a.withMe?.readers ?? null} viewer={steer.viewer} writerAgent={steer.writerAgent} waits={whenRead(a, viewer)} failed={box.failed} inRow />
@@ -152,8 +179,15 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   /* A standalone link: a 24px line, the least target (WCAG 2.5.8). */
   .sr-name { width: fit-content; max-width: 100%; min-height: 24px; line-height: 24px; margin-top: -3px; font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-agent); text-decoration: none; overflow-wrap: anywhere; } /* spacing: gives back the room its target's padding takes */
   .sr-name:is(:hover, :focus-visible) { text-decoration: underline; }
+  .sr-asks { display: inline-flex; margin-block: var(--space-pair); }
+  .sr-asks-other { color: var(--fg-attention); white-space: nowrap; }
+  .sr-asked { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-pair); margin-block-start: var(--space-pair); }
+  .sr-asked p { max-inline-size: var(--measure); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .sr-asked q { color: var(--fg-default); }
+  .sr-asked .sr-act { margin-left: 0; }
   .sr-meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-inline); color: var(--fg-muted); }
   .sr-on { color: var(--fg-success); white-space: nowrap; }
+  /* Its answer is what it waits for: in attention's ink, as "Waiting for you" is on its own page. */
   .sr-on::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: var(--radius-full); background: currentColor; vertical-align: 1px; } /* spacing: sets it on the line beside it by eye */
   .sr-said { position: relative; min-width: 0; }
   /* The way to write sits beside the words, always there: shown on hover, a phone wouldn't have it. */

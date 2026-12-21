@@ -295,6 +295,8 @@ interface InboundRunnerCodespaceMessage {
   readonly limited: boolean;
   /** Null: its machine hasn't said. */
   readonly signedIn: boolean | null;
+  /** Why Claude Code's sandbox can't start there, in the sandbox's own words; null: it started, or nothing said. */
+  readonly sandbox: string | null;
   /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
   readonly standing: { readonly on: boolean; readonly choice: number };
   readonly at: number;
@@ -310,6 +312,24 @@ interface InboundRunnerLinkMessage {
   readonly runner: string;
   readonly online: boolean;
   /** When it opened or closed, ms: an older word than the one kept changes nothing. */
+  readonly at: number;
+}
+
+/**
+ * What a computer says of itself changed (RunnerQueue's said/said-actor.ts): its owner's Account keeps it,
+ * for wherever a computer is picked.
+ */
+interface InboundRunnerSaidMessage {
+  readonly kind: "runner/said";
+  readonly ownerId: number;
+  readonly runner: string;
+  /** Whether Claude Code is signed in there; null: it hasn't said. */
+  readonly claudeSignedIn: boolean | null;
+  /** What stands on it, a sentence each. */
+  readonly conditions: readonly string[];
+  /** How many sessions it runs at once, as its own config file says. */
+  readonly capacity: number;
+  /** When it was told, ms: an older word than the one kept changes nothing. */
   readonly at: number;
 }
 
@@ -744,6 +764,7 @@ function isRunnerCodespaceMessage(
     (v["why"] === null || typeof v["why"] === "string") &&
     typeof v["limited"] === "boolean" &&
     (v["signedIn"] === null || typeof v["signedIn"] === "boolean") &&
+    (v["sandbox"] === null || typeof v["sandbox"] === "string") &&
     isRecord(v["standing"]) &&
     typeof v["standing"]["on"] === "boolean" &&
     isBytes(v["standing"]["choice"]) &&
@@ -759,6 +780,22 @@ function isRunnerLinkMessage(v: unknown): v is InboundRunnerLinkMessage {
     isId(v["ownerId"]) &&
     typeof v["runner"] === "string" &&
     typeof v["online"] === "boolean" &&
+    isBytes(v["at"])
+  );
+}
+
+/** Is `v` what a computer says of itself, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerSaidMessage(v: unknown): v is InboundRunnerSaidMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/said" &&
+    isId(v["ownerId"]) &&
+    typeof v["runner"] === "string" &&
+    (v["claudeSignedIn"] === null ||
+      typeof v["claudeSignedIn"] === "boolean") &&
+    Array.isArray(v["conditions"]) &&
+    v["conditions"].every((c) => typeof c === "string") &&
+    isId(v["capacity"]) &&
     isBytes(v["at"])
   );
 }
@@ -890,6 +927,7 @@ export type {
   InboundRunnerMachineMessage as RunnerMachineMessage,
   InboundRunnerCodespaceMessage as RunnerCodespaceMessage,
   InboundRunnerLinkMessage as RunnerLinkMessage,
+  InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
@@ -930,6 +968,7 @@ export {
   isRunnerMachineMessage,
   isRunnerCodespaceMessage,
   isRunnerLinkMessage,
+  isRunnerSaidMessage,
   isRunnerBackMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,

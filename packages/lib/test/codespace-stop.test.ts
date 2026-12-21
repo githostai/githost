@@ -9,7 +9,7 @@ import {
 
 const ID = "0f3a5c1e-7b2d-4e8f-9a6b-1c2d3e4f5a6b";
 
-test("reads back the organization and the codespace, within a purpose's length", () => {
+void test("reads back the organization and the codespace, within a purpose's length", () => {
   for (const orgId of [1, 1_073_744_912, 2 ** 40 - 1]) {
     const purpose = codespaceStopPurpose({ orgId, codespaceId: ID });
     assert.deepEqual(codespaceStopOf(purpose), { orgId, codespaceId: ID });
@@ -17,7 +17,7 @@ test("reads back the organization and the codespace, within a purpose's length",
   }
 });
 
-test("is no other purpose", () => {
+void test("is no other purpose", () => {
   for (const purpose of [
     "codespace-stop",
     "codespace-stop/a",

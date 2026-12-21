@@ -443,6 +443,7 @@ export interface Pull {
   revision: number;
   source: string;
   topic: string | null;
+  /** How it merged; `push` when its commits reached the base by a push and nobody merged it here (#536). */
   merge_method: string | null;
   conflicts: string[] | null;
   waiting_on: WaitingOn;

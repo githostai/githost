@@ -23,12 +23,15 @@ import { postPitr, postPitrRestart } from "@githost/lib/pitr";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import { errorResponse } from "../error-response.ts";
+import * as AuditSignIns from "../audit/audit-sign-ins.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { type Migration, Schema } from "@githost/lib/migrate";
 import * as QueueOps from "@githost/lib/queue-ops";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { Env } from "../cloudflare.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import * as RemovalDomain from "../removal/removal-domain.ts";
+import * as RemovalSql from "../removal/removal-sql.ts";
 import * as AgentsDomain from "../agents/agents-domain.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
@@ -50,6 +53,9 @@ import * as PlanOps from "../plan/plan-ops.ts";
 import * as PlanSql from "../plan/plan-sql.ts";
 import * as CapsDomain from "../caps/caps-domain.ts";
 import * as CapsSql from "../caps/caps-sql.ts";
+import * as DeletionDomain from "../deletion/deletion-domain.ts";
+import * as DeletionOps from "../deletion/deletion-ops.ts";
+import * as DeletionSql from "../deletion/deletion-sql.ts";
 import * as RateLimitDomain from "../ratelimit/ratelimit-domain.ts";
 import * as RateLimitMemory from "../ratelimit/ratelimit-memory.ts";
 import * as RateLimitSql from "../ratelimit/ratelimit-sql.ts";
@@ -65,10 +71,13 @@ import * as CodespaceDomain from "../codespace/codespace-domain.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
+import * as ProposalOps from "../proposal/proposal-ops.ts";
+import * as ProposalSql from "../proposal/proposal-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
+import * as StopDomain from "../stop/stop-domain.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as MachineDomain from "../machine/machine-domain.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
@@ -116,9 +125,12 @@ const MIGRATIONS: readonly Migration[] = [
   ...BillingSql.migrations,
   ...NoticeSql.migrations,
   ...CapsSql.migrations,
+  ...DeletionSql.migrations,
   ...PlaceSql.migrations,
   ...CodespaceSql.migrations,
   ...JoinSql.migrations,
+  ...ProposalSql.migrations,
+  ...RemovalSql.migrations,
 ];
 
 /**
@@ -165,6 +177,24 @@ const notPorted = (route: Route): HttpError =>
     message: route.method + " " + route.path + " isn't ported yet",
   });
 
+/**
+ * Whether the request's route may write the account's rows, and so change a codespace its owners are
+ * still to hear of (CodespaceActor.queueTell). One that writes none can't, and reads no row for it,
+ * so a route that declares no rows reads none.
+ */
+function mayWrite(request: Request): boolean {
+  try {
+    const { route } = matchRoute(
+      ACCOUNT_ROUTES,
+      request.method,
+      new URL(request.url).pathname,
+    );
+    return route.rows === undefined || route.rows.written > 0;
+  } catch {
+    return false;
+  }
+}
+
 class AccountDomain extends DurableObject<Env> {
   /** What outlives a unit of work: storage and the row. Each unit's context is a view of it. */
   context: Account.Kept | undefined;
@@ -189,7 +219,8 @@ class AccountDomain extends DurableObject<Env> {
     } finally {
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());
       if (this.context !== undefined) {
-        CodespaceActor.queueTell(this.context.sql, Date.now());
+        if (mayWrite(request))
+          CodespaceActor.queueTell(this.context.sql, Date.now());
         await QueueOps.scheduleNextAlarm(this.context, Date.now());
       }
     }
@@ -338,6 +369,7 @@ class AccountDomain extends DurableObject<Env> {
     if (context === undefined) throw notFound();
     const access: Account.ContextAccess = { context, caller, rid };
     AgentsOps.requireFreshSeal(access);
+    DeletionOps.refuseWhileDeleted(access, key);
     ConnectorOps.requireOpen(access, route);
     switch (key) {
       case "POST /pitr/ended":
@@ -351,6 +383,10 @@ class AccountDomain extends DurableObject<Env> {
         return await this.getAccount(access);
       case "PATCH /":
         return await this.patchAccount(access, request);
+      case "DELETE /":
+        return await RemovalDomain.deleteAccount(access);
+      case "POST /removed":
+        return await RemovalDomain.postRemoved(access, request);
       case "POST /verify":
         return await CredentialDomain.postVerify(access, request);
       case "POST /verify/front":
@@ -409,13 +445,17 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /tokens/end":
         return await CredentialDomain.putTokensEnd(access, request);
       case "GET /tokens/ending":
-        return CredentialDomain.getTokensEnding(access);
+        return await CredentialDomain.getTokensEnding(access);
       case "DELETE /tokens/ending/:id":
         return CredentialDomain.deleteTokensEnding(access, params["id"] ?? "");
       case "PUT /tokens/ending":
         return await CredentialDomain.putTokensEnding(access, request);
       case "POST /tokens/ending":
         return await CredentialDomain.postTokensEnding(access, request);
+      case "POST /audit/sign-ins":
+        return await AuditSignIns.postSignInChanges(access, request);
+      case "POST /tokens/made-with":
+        return await CredentialDomain.postTokensMadeWith(access, request);
       case "POST /credential/leaked":
         return await CredentialDomain.postLeaked(access, request);
       case "POST /tokens/made-by":
@@ -462,6 +502,20 @@ class AccountDomain extends DurableObject<Env> {
         return await CapsDomain.getCaps(access);
       case "PUT /caps":
         return await CapsDomain.putCaps(access, request);
+      case "GET /deletion":
+        return await DeletionDomain.getDeletion(access);
+      case "PUT /deletion":
+        return await DeletionDomain.putDeletion(access);
+      case "DELETE /deletion":
+        return await DeletionDomain.deleteDeletion(access);
+      case "PUT /agents-stopped":
+        return await DeletionDomain.putAgentsStopped(access);
+      case "PUT /org-stopped":
+        return await DeletionDomain.putOrgStopped(access, request);
+      case "PUT /org-deleted":
+        return await DeletionDomain.putOrgDeleted(access, request);
+      case "DELETE /org-deleted":
+        return await DeletionDomain.deleteOrgDeleted(access);
       case "POST /agents":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.make);
         return await AgentsDomain.postAgents(access, request);
@@ -512,6 +566,9 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /grant":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putGrant(access, request);
+      case "POST /grant/repositories":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
+        return await AgentsDomain.postGrantRepository(access, request);
       case "PUT /may-start":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putMayStart(access, request);
@@ -543,12 +600,6 @@ class AccountDomain extends DurableObject<Env> {
         return await RunnerDomain.getRunners(access);
       case "GET /runners/:id":
         return await RunnerDomain.getRunner(access, params["id"] ?? "");
-      case "PUT /runners/:id/capacity":
-        return await RunnerDomain.putCapacity(
-          access,
-          params["id"] ?? "",
-          request,
-        );
       case "DELETE /runners/:id":
         return await RunnerDomain.deleteRunner(access, params["id"] ?? "");
       case "GET /runners/:id/allowed":
@@ -604,12 +655,56 @@ class AccountDomain extends DurableObject<Env> {
         return await RunnerDomain.postEnded(access, request);
       case "POST /runners/adder-gone":
         return await RunnerDomain.postAdderGone(access, request);
+      case "GET /proposals":
+        return AccountOps.json(ProposalOps.unfinished(access, Date.now()));
+      case "POST /proposals":
+        return AccountOps.json(
+          ProposalOps.create(
+            access,
+            ProposalOps.parseAsk(await AccountOps.readJson(request)),
+            Date.now(),
+          ),
+          201,
+        );
+      case "GET /proposals/:id":
+        return AccountOps.json(
+          ProposalOps.get(access, params["id"] ?? "", Date.now()),
+        );
+      case "PUT /proposals/:id":
+        return AccountOps.json(
+          ProposalOps.change(
+            access,
+            params["id"] ?? "",
+            ProposalOps.parseChange(await AccountOps.readJson(request)),
+            Date.now(),
+          ),
+        );
+      case "PUT /proposals/:id/plan":
+        return AccountOps.json(
+          ProposalOps.press(
+            access,
+            params["id"] ?? "",
+            ProposalOps.parsePress(await AccountOps.readJson(request)),
+            Date.now(),
+          ),
+        );
+      case "POST /proposals/:id/made":
+        return AccountOps.json(
+          ProposalOps.made(
+            access,
+            params["id"] ?? "",
+            ProposalOps.parseMade(await AccountOps.readJson(request)),
+            Date.now(),
+          ),
+        );
       case "POST /runner/verify":
         return await RunnerDomain.postVerify(access);
       case "POST /runner/leave":
         return await RunnerDomain.postLeave(access);
       case "POST /runner/link":
         return await RunnerDomain.postLink(access, request);
+      case "POST /runner/said":
+        return await RunnerDomain.postSaid(access, request);
       case "POST /runner/container":
         return await RunnerDomain.postContainer(access);
       case "POST /codespaces/claim":
@@ -639,6 +734,18 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.putStop(access, request);
       case "GET /stop/standing":
         return Response.json(StopOps.keyStanding(access));
+      case "PUT /stop/tree":
+        return await StopDomain.putTree(access, request);
+      case "DELETE /stop/tree":
+        return await StopDomain.deleteTree(access);
+      case "GET /stop/tree":
+        return await StopDomain.getTree(access, url);
+      case "POST /stop/tree":
+        return await StopDomain.postReach(access, request);
+      case "POST /stop/tree/lift":
+        return await StopDomain.postLift(access, request);
+      case "POST /stop/told":
+        return await StopDomain.postTold(access, request);
       case "DELETE /stop":
         return await SessionDomain.deleteStop(access);
       case "GET /goal":
@@ -671,9 +778,8 @@ class AccountDomain extends DurableObject<Env> {
         AccountOps.refuseTokenOpened(access, OWN_PRESS.role);
         return await SessionDomain.putRole(access, request);
       case "GET /machine/:op":
+      case "PUT /machine/:op":
         return await SessionDomain.machine(access, params["op"] ?? "", request);
-      case "PUT /machine/file":
-        return await SessionDomain.machine(access, "file", request);
       case "GET /codespace/relay":
         return await SessionDomain.codespaceRelay(access, request);
       case "POST /machine/wake":
@@ -738,6 +844,17 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "GET /transcripts/:session/whole":
         return await TranscriptDomain.getWhole(access, params["session"] ?? "");
+      case "GET /transcripts/:session/changes":
+        return await TranscriptDomain.getChanges(
+          access,
+          params["session"] ?? "",
+        );
+      case "PUT /transcripts/:session/changes":
+        return await TranscriptDomain.putChanges(
+          access,
+          params["session"] ?? "",
+          request,
+        );
       case "DELETE /transcripts/:session":
         return await TranscriptDomain.deleteTranscript(
           access,
@@ -951,6 +1068,37 @@ class AccountDomain extends DurableObject<Env> {
     );
     // A payer's limits follow, so its Tenant admits against them from the first push.
     PlanOps.recordLimits(context, now);
+    // A person's making begins their audit log, so whether they were ever used can be told from it
+    // (removal-ops.ts). One a restore makes was somebody's before, on the githost it was backed up
+    // from: nothing here says it began now, so it can't be told.
+    if (body.type === "User" && body.createdAt === undefined)
+      AuditActs.act(
+        context,
+        {
+          actor: {
+            by: {
+              kind: "account",
+              id: body.madeBy ?? entity.accountId,
+              owner: null,
+              chain: [],
+            },
+            through: null,
+            login: null,
+          },
+          now,
+          admin: body.madeBy !== undefined,
+        },
+        () => {
+          const on = { kind: "account", id: entity.accountId } as const;
+          AuditSql.entry(context.sql, {
+            what: "account",
+            who: on,
+            on,
+            before: null,
+            after: { revokedAt: null, retiredAt: null },
+          });
+        },
+      );
     if (body.type === "Bot") {
       // Made, with its first grant, in its audit log as its creator's (known here by id: their
       // object's call, the creator's own act). A placeholder's, as whoever made it, at the time it

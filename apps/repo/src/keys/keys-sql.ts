@@ -4,13 +4,15 @@ import type { Migration } from "@githost/lib/migrate";
 import * as KeyPlace from "@githost/lib/key-place";
 import migration0014 from "../../migrations/keys/0014-tables.sql";
 import migration0015 from "../../migrations/keys/0015-users-count.sql";
-import { UNKNOWN_SHAPE, type Shape } from "@githost/lib/known-keys";
+import migration0016 from "../../migrations/keys/0016-send-failed.sql";
+import type { Shape } from "@githost/lib/known-keys";
 import type * as Keys from "./keys.ts";
 
 /** Append only. */
 const migrations: readonly Migration[] = [
   { aspect: "keys", version: 14, name: "tables", sql: migration0014 },
   { aspect: "keys", version: 15, name: "users-count", sql: migration0015 },
+  { aspect: "keys", version: 16, name: "send-failed", sql: migration0016 },
 ];
 
 type KeyRow = {
@@ -54,7 +56,7 @@ function fromKeyRow(row: KeyRow): Keys.Val {
   return {
     ...row,
     place,
-    shape: row.shape === "" ? UNKNOWN_SHAPE : (JSON.parse(row.shape) as Shape),
+    shape: JSON.parse(row.shape) as Shape,
     sealedAs: row.sealedAs ?? undefined,
   };
 }
@@ -259,6 +261,76 @@ function selectUsesOf(
     )
     .toArray()
     .map(fromUserRow);
+}
+
+/** Workflows and the mirror among a key's users, whose ids are all above these. */
+const WORKFLOWS_USER = 0;
+const MIRROR_USER = -1;
+
+type GivenByRow = {
+  readonly number: number;
+  readonly userId: number;
+  readonly givenAt: number;
+  readonly until: number | null;
+};
+
+const useBy = (userId: number): Keys.UseBy =>
+  userId === WORKFLOWS_USER
+    ? "workflows"
+    : userId === MIRROR_USER
+      ? "mirror"
+      : userId;
+
+/**
+ * The uses `by` gave that stand, past the use (`number`, `user`), `limit` at most: agents', the workflows' and the
+ * mirror's, by key, then user. It reads every use there is (at most MAX_KEYS keys of MAX_USERS agents), only when a
+ * person looks over what somebody leaving gave.
+ */
+function selectGivenBy(
+  sql: SqlStorage,
+  by: number,
+  after: { readonly number: number; readonly user: number },
+  now: number,
+  limit: number,
+): readonly (Keys.GivenUse & { readonly userId: number })[] {
+  const names = new Map(
+    sql
+      .exec<{ readonly number: number; readonly name: string }>(
+        "SELECT number, name FROM keys_saved",
+      )
+      .toArray()
+      .map((k) => [k.number, k.name]),
+  );
+  // Each table down its own key, and merged here: a sort of all three in SQL reads each row three times.
+  const from = (uses: string): readonly GivenByRow[] =>
+    sql
+      .exec<GivenByRow>(
+        "SELECT number, given_at AS givenAt, " +
+          uses +
+          " WHERE given_by = ? AND (number, userId) > (?, ?) AND (until IS NULL OR until > ?) " +
+          "ORDER BY number, userId LIMIT ?",
+        by,
+        after.number,
+        after.user,
+        now,
+        limit,
+      )
+      .toArray();
+  return [
+    ...from("until, agent_id AS userId FROM keys_users"),
+    ...from("until, 0 AS userId FROM keys_workflows"),
+    ...from("NULL AS until, -1 AS userId FROM keys_mirror"),
+  ]
+    .sort((a, b) =>
+      a.number === b.number ? a.userId - b.userId : a.number - b.number,
+    )
+    .slice(0, limit)
+    .flatMap((row) => {
+      const name = names.get(row.number);
+      return name === undefined
+        ? []
+        : [{ ...row, name, user: useBy(row.userId) }];
+    });
 }
 
 /**
@@ -588,35 +660,6 @@ function selectLastSent(
 }
 
 /** This object's name (`r7`), which its keys' ids start with; undefined before the first key. */
-function selectScope(sql: SqlStorage): string | undefined {
-  return sql
-    .exec<{ readonly scope: string }>(
-      "SELECT scope FROM keys_home WHERE one = 1",
-    )
-    .toArray()[0]?.scope;
-}
-
-/** The tries at sending audit copies that have failed in a row. */
-function selectSendFailed(sql: SqlStorage): number {
-  return (
-    sql
-      .exec<{ readonly failed: number }>(
-        "SELECT failed FROM keys_audit_send WHERE one = 1",
-      )
-      .toArray()[0]?.failed ?? 0
-  );
-}
-
-function putSendFailed(sql: SqlStorage, failed: number): void {
-  sql
-    .exec(
-      "INSERT INTO keys_audit_send (one, failed) VALUES (1, ?) " +
-        "ON CONFLICT (one) DO UPDATE SET failed = excluded.failed RETURNING one",
-      failed,
-    )
-    .toArray();
-}
-
 /** Rows of the record of use older than the cut that one new row clears, at most: more than it adds. */
 const PRUNE_USED = 3;
 
@@ -901,14 +944,12 @@ export {
   selectUsed,
   deleteAllWorkflows,
   deleteKeys,
-  putSendFailed,
-  selectScope,
-  selectSendFailed,
   deleteJob,
   deleteJobs,
   putJob,
   selectJobKeys,
   deleteKey,
+  selectGivenBy,
   deleteUser,
   deleteUsers,
   hasName,

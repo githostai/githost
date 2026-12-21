@@ -90,10 +90,12 @@ const parseOwner = (body: Body): Keys.Owner => ({
 
 const parseMoved = (body: Body): Keys.MovedBody => ({
   ...parseOwner(body),
+  from: idOf(body.from, "from"),
   cause: Audit.parseCause(body.cause),
 });
 
 const parsePurge = (body: Body): Keys.PurgeBody => ({
+  tenantId: idOf(body.tenantId, "tenantId"),
   cause: Audit.parseCause(body.cause),
 });
 
@@ -176,6 +178,29 @@ function readGive(body: Body): Given {
         : invalid("until: a time in ms, or null"),
   };
 }
+
+/** A person's half of Keys.TakeBody: `uses`, each `{number, user}`. */
+function readTake(body: Body): Pick<Keys.TakeBody, "uses"> {
+  const { uses } = body;
+  if (!Array.isArray(uses) || uses.length > Keys.MAX_TAKEN)
+    return invalid("uses: at most " + String(Keys.MAX_TAKEN) + " of them");
+  return {
+    uses: uses.map((use: unknown) => {
+      const number: unknown = Reflect.get(Object(use), "number");
+      const user: unknown = Reflect.get(Object(use), "user");
+      return {
+        number: idOf(number, "number"),
+        user:
+          user === "workflows" || user === "mirror" ? user : idOf(user, "user"),
+      };
+    }),
+  };
+}
+
+const parseTake = (body: Body): Keys.TakeBody => ({
+  ...readTake(body),
+  ...parseWrite(body),
+});
 
 const adminOf = (body: Body): boolean =>
   typeof body.admin === "boolean"
@@ -473,6 +498,8 @@ export {
   parseWrite,
   readChange,
   readGive,
+  readTake,
+  parseTake,
   readSave,
   readWorkflows,
   parseWorkflows,

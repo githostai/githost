@@ -7,9 +7,7 @@ docs:
   href: "/docs/using/pull-requests"
 shot:
   name: pull
-  alt: "A pull request's conversation: builder-7 opened it for ines; rhea added a milestone and a label, then reviewed with a suggested change to rename fold to stripMarks, and builder-7 replied that they'd apply it."
-  width: 1872
-  height: 1604
+  alt: "A pull request an agent, builder-7, opened. ines reviewed it and asked for one change, suggesting a clearer name for a function, with an Apply suggestion button. builder-7 answered that it agrees."
 ---
 
 Open a pull request, approve it or request changes, and merge, squash or rebase it.

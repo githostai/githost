@@ -23,7 +23,7 @@ export interface View {
   readonly pays: string | null;
   /** The day the subscription renews or ends (YYYY-MM-DD), while one holds. */
   readonly renews: string | null;
-  /** How a subscription that no longer holds ended, in Stripe's word ("unpaid"), else null. */
+  /** How a subscription that no longer holds ended, in the page's words, else null. */
   readonly ended: string | null;
   /** The last payment failed and Stripe is trying again. */
   readonly failing: boolean;
@@ -103,13 +103,17 @@ export async function viewBilling(
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ");
+  const ended =
+    /plan (ended after a payment failed)\.|subscription (has ended), so/.exec(
+      words,
+    );
   return {
     status: p.status,
     plan,
     hasCustomer: box.includes('value="billing-portal"'),
     pays: /\bpays? for (\S+) through Stripe/.exec(words)?.[1] ?? null,
     renews: /<time[^>]*datetime="(\d{4}-\d{2}-\d{2})/.exec(box)?.[1] ?? null,
-    ended: /subscription has ended \(([^)]+)\)/.exec(words)?.[1] ?? null,
+    ended: ended === null ? null : (ended[1] ?? ended[2] ?? null),
     failing: words.includes("The last payment failed"),
     offers: [...words.matchAll(/Upgrade to (\S+)/g)].map((m) => m[1] ?? ""),
     text: p.text,

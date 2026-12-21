@@ -13,6 +13,7 @@ import * as ImportsSql from "../src/imports/imports-sql.ts";
 import * as IssuesActor from "../src/issues/issues-actor.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
+import * as ProjectItemsOps from "../src/project-items/project-items-ops.ts";
 import * as PullsActor from "../src/pulls/pulls-actor.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as ReleasesActor from "../src/releases/releases-actor.ts";
@@ -139,6 +140,79 @@ it("issues/sweep: a full page of everything, each with as much attached as one s
     return spent;
   });
   holds("issues/sweep", cost, IssuesActor.policies["issues/sweep"]);
+});
+
+it("project-items/carried: a full page, however many issues carry the label and however many Projects each is in", async () => {
+  /** What each page costs beside `n` issues with the label, each in `projects` Projects, and how many items they reach. */
+  const walked = (n: number, projects: number) =>
+    withCollab(async (access) => {
+      const { sql } = access.context;
+      openIssues(access, n);
+      sql.exec("UPDATE issues SET milestone = 1");
+      sql.exec(
+        numbers(1, n) +
+          "INSERT INTO issue_labels (number, label_id) SELECT i, 1 FROM n",
+      );
+      for (let project = 1; project <= projects; project++)
+        sql.exec(
+          numbers(1, n) +
+            "INSERT INTO project_items (number, project_id, item_id, joined_at) SELECT i, ?, i, 1 FROM n",
+          project,
+        );
+      const walk = async (kind: "label" | "milestone" | "repository") => {
+        sql.exec("UPDATE project_items SET pending = 0");
+        const costs: RowCeiling[] = [];
+        let message: ProjectItemsOps.CarriedMessage | undefined = {
+          type: "project-items/carried",
+          kind,
+          id: 1,
+          from: 0,
+          projectId: 0,
+        };
+        while (message !== undefined) {
+          const now: ProjectItemsOps.CarriedMessage = message;
+          sql.exec("DELETE FROM actor_queue");
+          costs.push(
+            await costOf(access, (context) =>
+              ProjectItemsOps.receive({ context }, now),
+            ),
+          );
+          [message] = sql
+            .exec<{ payload: string }>(
+              "SELECT payload FROM actor_queue WHERE type = 'project-items/carried'",
+            )
+            .toArray()
+            .map(
+              (r) => JSON.parse(r.payload) as ProjectItemsOps.CarriedMessage,
+            );
+        }
+        const reached = sql
+          .exec<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM project_items WHERE pending = 1",
+          )
+          .one().n;
+        return { costs, reached };
+      };
+      return [
+        await walk("label"),
+        await walk("milestone"),
+        await walk("repository"),
+      ];
+    });
+  const few = await walked(60, 2);
+  const many = await walked(230, 2);
+  const crowded = await walked(3, 150);
+  expect(few.map((w) => w.reached)).toEqual([120, 120, 120]);
+  expect(many.map((w) => w.reached)).toEqual([460, 460, 460]);
+  expect(crowded.map((w) => w.reached)).toEqual([450, 450, 450]);
+  expect(many.map((w) => w.costs[0])).toEqual(few.map((w) => w.costs[0]));
+  for (const { costs } of [...few, ...many, ...crowded])
+    for (const cost of costs)
+      holds(
+        "project-items/carried",
+        cost,
+        ProjectItemsOps.policies["project-items/carried"],
+      );
 });
 
 it("pulls/sweep: a full page of review comments, with as many reactions as one step clears", async () => {
@@ -352,7 +426,6 @@ it("imports/expire and the releases' work: a failed call's retry included", asyn
     ReleasesActor.policies["releases/expire-upload"],
   );
   for (const message of [
-    { type: "releases/settle", id: "s", bytes: 5, failures: 0 },
     { type: "releases/delete-objects", keys: ["k"], failures: 0 },
   ] as const) {
     const cost = await withCollab((access) =>

@@ -11,6 +11,7 @@ import type * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import { lookOne } from "../../src/codespace/codespace-queue.ts";
 import * as CodespaceOps from "../../src/codespace/codespace-ops.ts";
+import * as CodespaceActor from "../../src/codespace/codespace-actor.ts";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -304,6 +305,48 @@ describe("whose a codespace is", () => {
     ]);
   });
 
+  it("made before the disk was counted from when it was last up, is kept from when it last came up", async () => {
+    const day = 24 * 60 * 60_000;
+    const now = Date.now();
+    const seen = await runInDurableObject(
+      env.AccountDomain.getByName("codespace-before-0003"),
+      (_i, state) => {
+        const { sql } = state.storage;
+        const run = (version: number): void => {
+          const m = CodespaceSql.migrations.find((x) => x.version === version);
+          if (m === undefined || !("sql" in m)) throw new Error("no migration");
+          sql.exec(m.sql);
+        };
+        run(1);
+        run(2);
+        sql.exec(
+          "INSERT INTO Codespace (id, number, name, displayName, size, idleMinutes, retentionMinutes, " +
+            "createdAt, lastUsedAt, state, stateAt) VALUES ('r1', ?, 'harbor-0123456789abcdef', 'harbor', " +
+            "'standard-2', 30, 43200, ?, ?, 'Shutdown', ?)",
+          Codespace.FIRST_NUMBER,
+          now - 3 * day,
+          now - day,
+          now - day,
+        );
+        // 0003, and whatever came after it.
+        for (const m of CodespaceSql.migrations)
+          if (m.version >= 3) run(m.version);
+        CodespaceSql.setState(sql, "r1", {
+          state: "Shutdown",
+          at: now,
+          why: null,
+          stoppedBy: null,
+          limited: false,
+        });
+        return {
+          expiresAt: CodespaceSql.selectById(sql, "r1")?.expiresAt,
+          gone: CodespaceSql.listExpired(sql, now + day, 10).length,
+        };
+      },
+    );
+    expect(seen).toEqual({ expiresAt: now - day + Codespace.KEPT_MS, gone: 0 });
+  });
+
   it("is kept some days when it fails or somebody else stops it, however short it's set to", async () => {
     await world();
     const name = await made();
@@ -583,6 +626,28 @@ describe("a codespace's machine, on the engine's claim", () => {
     }
   });
 
+  it("opens nothing of an agent's: not Claude, its secrets, its person's sign-in, nor its container", async () => {
+    await world();
+    await made();
+    for (const forId of [ACCOUNTS.person, ACCOUNTS.agent]) {
+      const claim = await serviceSeal("engine", PURPOSE, { for: forId });
+      for (const [method, path] of [
+        ["POST", "/claude/spend"],
+        ["POST", "/runner/start-secrets"],
+        ["POST", "/claude-login/standing"],
+        ["GET", "/claude-login"],
+        ["POST", "/runner/container"],
+      ] as const) {
+        const refused = await stubOf("person").fetch("https://auth" + path, {
+          method,
+          headers: { Authorization: "Bearer " + claim },
+        });
+        await refused.text();
+        expect([401, 403], method + " " + path).toContain(refused.status);
+      }
+    }
+  });
+
   it("is nothing once the codespace is deleted, or its person's account closed", async () => {
     await world();
     const [gone, kept] = [await idOf(await made()), await idOf(await made())];
@@ -638,13 +703,19 @@ describe("what the owner of its repository is told of it", () => {
   }
   const read = (id: string) =>
     inPerson((context) => CodespaceSql.selectById(context.sql, id));
+  /** What a request that wrote does as it ends: looks for what's still to tell, and arms the alarm. */
+  const lookAgain = async (): Promise<void> => {
+    await inPerson(({ sql }) => CodespaceActor.queueTell(sql, Date.now()));
+    await get(await principalSeal("person", "session"), "/codespaces");
+  };
 
   it("is what they may know and no more, again as it changes, and once it's deleted", async () => {
     heardSoFar.clear();
     await world();
     const { id, path } = await one();
-    // The object looks as a request ends, whatever that request was for.
-    await get(await principalSeal("person", "session"), "/codespaces");
+    // The object looks as a request that may write ends, or a message does (queueTell): here the
+    // test's own writes stand in for one.
+    await lookAgain();
     const first = await heard(ACCOUNTS.org);
     expect(first).toEqual([
       [
@@ -676,7 +747,7 @@ describe("what the owner of its repository is told of it", () => {
       CodespaceSql.addOrgSecrets(sql, id, ["NPM_TOKEN", "AWS_KEY"]);
       CodespaceSql.addOrgSecrets(sql, id, ["AWS_KEY"]);
     });
-    await get(await principalSeal("person", "session"), "/codespaces");
+    await lookAgain();
     const second = await heard(ACCOUNTS.org);
     // Two changes, told once, as it stands.
     expect(second).toEqual([
@@ -699,14 +770,14 @@ describe("what the owner of its repository is told of it", () => {
         at: 6000,
       });
     });
-    await get(await principalSeal("person", "session"), "/codespaces");
+    await lookAgain();
     expect(await heard(ACCOUNTS.org)).toEqual([]);
     expect(JSON.stringify([first, second])).not.toMatch(/harbor|secret-plan/);
 
     await inPerson(({ sql }) => {
       CodespaceSql.remove(sql, id);
     });
-    await get(await principalSeal("person", "session"), "/codespaces");
+    await lookAgain();
     expect(await heard(ACCOUNTS.org)).toEqual([["DELETE", path, null]]);
     expect(
       await inPerson(({ sql }) => CodespaceSql.selectUntold(sql, 9)),
@@ -720,7 +791,7 @@ describe("what the owner of its repository is told of it", () => {
     await inPerson(({ sql }) => {
       CodespaceSql.addOrgSecrets(sql, id, ["NPM_TOKEN"]);
     });
-    await get(await principalSeal("person", "session"), "/codespaces");
+    await lookAgain();
     expect(await heard(ACCOUNTS.org)).toHaveLength(1);
     await repoIs({ visibility: "private", tenantId: ACCOUNTS.stranger });
     await look(id);
@@ -733,6 +804,50 @@ describe("what the owner of its repository is told of it", () => {
     await look(id);
     expect(await heard(ACCOUNTS.stranger)).toEqual([["DELETE", path, null]]);
     expect(await heard(ACCOUNTS.person)).toEqual([]);
+  });
+
+  it("is told again to one that couldn't be reached, which holds up nobody else", async () => {
+    heardSoFar.clear();
+    await world();
+    await tenantIs(ACCOUNTS.org, { toldDown: true });
+    const [first, second] = [await one(), await one()];
+    await repoIs({ visibility: "private", tenantId: ACCOUNTS.stranger });
+    await look(second.id);
+    await lookAgain();
+    expect(await heard(ACCOUNTS.stranger)).toEqual([
+      ["PUT", second.path, expect.objectContaining({ repoId: REPO })],
+    ]);
+    const waits = () =>
+      inPerson(({ sql }) =>
+        sql
+          .exec<{ payload: string; later: number; attempts: number }>(
+            "SELECT payload, scheduled > ? AS later, attempts FROM actor_queue WHERE type = 'codespace/tell'",
+            Date.now(),
+          )
+          .toArray(),
+      );
+    // One round waits a minute, and what the person does meanwhile begins no other.
+    const next = {
+      payload: '{"type":"codespace/tell"}',
+      later: 1,
+      attempts: 0,
+    };
+    expect(await waits()).toEqual([next]);
+    await lookAgain();
+    expect(await waits()).toEqual([next]);
+    await heard(ACCOUNTS.org);
+    await tenantIs(ACCOUNTS.org, { toldDown: false });
+    await inPerson(({ sql }) => {
+      sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'codespace/tell'",
+      );
+    });
+    expect(
+      (await heard(ACCOUNTS.org)).map((s) => (s as unknown[])[1]),
+    ).toContain(first.path);
+    expect(
+      await inPerson(({ sql }) => CodespaceSql.selectUntold(sql, 9)),
+    ).toEqual([]);
   });
 
   it("asks the rule again when told to, and never takes silence for a yes", async () => {

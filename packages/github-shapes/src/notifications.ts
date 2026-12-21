@@ -153,6 +153,8 @@ export interface ThreadFacts {
     readonly items: readonly ChangeFacts[];
   } | null;
   readonly text: string | null;
+  /** A review asked of its reader that isn't theirs to give now (Inbox.Thread's `waits`). */
+  readonly waits?: true | undefined;
 }
 
 /** What a thread's shape needs besides the Inbox's value. */
@@ -170,6 +172,8 @@ export interface ThreadShaping<R> {
   readonly repoName?: ((repoId: number) => string | undefined) | undefined;
   /** Whether an id names a retired agent (the directory batch knows); absent: none is. */
   readonly retired?: ((id: number) => boolean) | undefined;
+  /** Whether an id names an agent whose organization is deleted (the same batch); absent: none is. */
+  readonly ownerDeleted?: ((id: number) => boolean) | undefined;
 }
 
 /** Who caused a thread's latest update: an agent with its owner's login. */
@@ -179,6 +183,8 @@ export interface ThreadActor {
   readonly owner?: string | undefined;
   /** Ours, present only as true: an agent since retired. A person's Notifications leaves it out. */
   readonly retired?: true | undefined;
+  /** Ours, present only as true: an agent whose organization is deleted, until it's restored. Left out the same way. */
+  readonly owner_deleted?: true | undefined;
   /** Ours: the program a person did it through, their token's name (githost#112). */
   readonly via?: string | undefined;
 }
@@ -251,9 +257,12 @@ function actorOf<R>(t: ThreadFacts, s: ThreadShaping<R>): ThreadActor | null {
     owner === undefined || owner === null
       ? { login: a.login, type: t.actor.kind, ...via }
       : { login: a.login, type: t.actor.kind, owner: owner.login, ...via };
-  return s.retired?.(t.actor.accountId) === true
-    ? { ...named, retired: true }
-    : named;
+  const id = t.actor.accountId;
+  return {
+    ...named,
+    ...(s.retired?.(id) === true ? { retired: true } : {}),
+    ...(s.ownerDeleted?.(id) === true ? { owner_deleted: true } : {}),
+  };
 }
 
 /** GitHub's notification thread, with our `actor`, `summary`, `message`, `watch` and `retired_mention`. */
@@ -304,8 +313,8 @@ export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
       type: t.subject.type,
     },
     reason: t.reason,
-    /** Ours: how it asks to be heard (tierOf). */
-    tier: tierOf(t.reason),
+    /** Ours: how it asks to be heard (tierOf); a review that isn't theirs to give now is only news. */
+    tier: t.waits === true ? ("in_it" satisfies Tier) : tierOf(t.reason),
     unread: t.unread,
     updated_at: iso(t.updatedAt),
     last_read_at: iso(t.lastReadAt),
@@ -356,6 +365,8 @@ export interface LineFacts extends ThreadFacts {
   readonly reach: "now" | "send" | null;
   /** Who the actor is to the agent: its person, an agent above it, a teammate, or a reader. */
   readonly relation: "person" | "tree" | "teammate" | "reader" | null;
+  /** It went to a session of the agent's that had ended first, which ended then (githost#279). */
+  readonly handedToEnded?: { readonly endedAt: number } | undefined;
 }
 
 /** A leased delivery as the Inbox answers it (Inbox.Taken). */
@@ -765,6 +776,15 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
       : { retired_mention: { login: retired.login } }),
     /** How its commenter asked to be heard: `now`, or `send`, at the agent's next pause. */
     ...(t.reach === null ? {} : { reach: t.reach }),
+    /**
+     * Handed first to a session of this agent's that had ended, which took it in; offered again here
+     * (githost#279). Whoever takes it may check whether anything was done about it.
+     */
+    ...(t.handedToEnded === undefined
+      ? {}
+      : {
+          handed_to_ended_session: { ended_at: iso(t.handedToEnded.endedAt) },
+        }),
     ...(t.watch === null
       ? {}
       : {
@@ -1017,9 +1037,13 @@ function whyOf(s: SummaryFacts): string {
     case "hook": {
       // The hook's, never anyone's who set it off: they didn't write it. What did is said after.
       const said = s.change.items.find((c) => c.kind === "said");
+      const several =
+        s.change.items.filter((c) => c.kind === "said").length > 1;
       const hook =
         said?.kind === "said"
-          ? "register.ts's hook " + said.hook
+          ? several
+            ? "register.ts's hooks"
+            : "register.ts's hook " + said.hook
           : "A hook in this repository";
       const on = said?.kind === "said" ? said.on : null;
       return on === null ? hook : hook + ", " + on;

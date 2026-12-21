@@ -17,7 +17,7 @@ const migrations: readonly Migration[] = [
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets";
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, sandboxRefused";
 
 const one = (rows: readonly Codespace.Row[]): Codespace.Val | undefined =>
   rows[0] === undefined ? undefined : Codespace.fromRow(rows[0]);
@@ -284,6 +284,20 @@ function setSignedIn(
   );
 }
 
+/** Why Claude Code's sandbox can't start there, as its machine last said; null: it started, or nothing said. */
+function setSandboxRefused(
+  sql: SqlStorage,
+  id: string,
+  why: string | null,
+): void {
+  sql.exec(
+    "UPDATE Codespace SET sandboxRefused = ? WHERE id = ? AND sandboxRefused IS NOT ?",
+    why,
+    id,
+    why,
+  );
+}
+
 /**
  * Its person chose whether their agents may work there, as its queue took it: `choice` is that choice's
  * number, and one no newer than the one kept changes nothing.
@@ -363,10 +377,16 @@ type Untold = {
   readonly due: number;
 };
 
-function selectUntold(sql: SqlStorage, limit: number): readonly Untold[] {
+/** In order of id, past `after`. */
+function selectUntold(
+  sql: SqlStorage,
+  limit: number,
+  after = "",
+): readonly Untold[] {
   return sql
     .exec<Untold>(
-      "SELECT id, toldId, due FROM CodespaceTold WHERE due > 0 ORDER BY id LIMIT ?",
+      "SELECT id, toldId, due FROM CodespaceTold WHERE due > 0 AND id > ? ORDER BY id LIMIT ?",
+      after,
       limit,
     )
     .toArray();
@@ -510,6 +530,7 @@ export {
   setAccess,
   setGit,
   setSettings,
+  setSandboxRefused,
   setSignedIn,
   setStandingBy,
   setState,

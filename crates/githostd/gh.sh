@@ -9,6 +9,22 @@
 # host gh means outside a clone that names another, unless a GitHub token is saved as a key; a clone of
 # github.com still goes to GitHub. Whatever the session set itself is left as it is. The token is in
 # gh's own environment only: this script's shell is replaced by gh, and the session's is untouched.
+#
+# A saved sign-in is never used, and gh refuses to sign in to githost, as it does wherever it's given a
+# token: what a person saves on a machine where agents work is where the agents read. That holds in a
+# person's own terminal in their codespace too, while agents there run outside Claude Code's sandbox as
+# the same user (githost/program#474, 1282). Once a walls test shows agents there can't read it, a
+# person's own terminal can sign in to gh as on their laptop, and this refusal goes. Until then it's
+# refused for any host, since a GitHub sign-in saved there is as readable as githost's. Nobody but those
+# trying codespaces meets it, as none opens to people before the walls, so it says no more than that.
+if [ "${GITHOST_OWN_TERMINAL:-}" = 1 ]; then
+  case "${1:-} ${2:-}" in
+    "auth login" | "auth refresh")
+      echo "Signing in to gh isn't available in this terminal." >&2
+      exit 1
+      ;;
+  esac
+fi
 if [ -n "${GITHOST_URL:-}" ] && [ -z "${GH_ENTERPRISE_TOKEN:-}" ]; then
   scheme=${GITHOST_URL%%://*}
   host=${GITHOST_URL#*://}
@@ -23,6 +39,17 @@ if [ -n "${GITHOST_URL:-}" ] && [ -z "${GH_ENTERPRISE_TOKEN:-}" ]; then
       GH_HOST=$host
       export GH_HOST
     fi
+  else
+    # Given nothing, gh would use a saved sign-in, or save one. This opens nothing, and is only for hosts
+    # other than github.com.
+    GH_ENTERPRISE_TOKEN=no-credential-from-githost
+    export GH_ENTERPRISE_TOKEN
+  fi
+  if [ "${1:-} ${2:-}" = "auth login" ]; then
+    case "$*" in
+      *"$host"*) ;; # gh refuses it.
+      *) echo "This is saved where the agent reads it, so the agent can use it too." >&2 ;;
+    esac
   fi
 fi
 exec /usr/bin/gh "$@"

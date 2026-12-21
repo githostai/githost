@@ -284,6 +284,26 @@ describe("who may use codespaces on a repository", () => {
     }
   });
 
+  it("is no one's while the organization is deleted, and the setting's again once it's restored", async () => {
+    const mark = (set: string) => put(ORG, `UPDATE tenant SET ${set}`);
+    await mark(
+      `deleted_at = 1, deleted_by = ${String(OWNER)}, restorable_until = 9999999999999`,
+    );
+    for (const who of [OWNER, MEMBER, OUTSIDE, STRANGER])
+      for (const r of [SHUT, OPEN, WITHIN])
+        expect(await use(who, r), `${String(who)} on ${String(r)}`).toEqual(
+          HIDDEN,
+        );
+    // A fork of one of its repositories hears the same from it.
+    expect(await use(MEMBER, FORK, MEMBER)).toEqual({
+      may: false,
+      why: "original",
+    });
+    await mark("deleted_at = NULL, deleted_by = NULL, restorable_until = NULL");
+    expect(await use(MEMBER, SHUT)).toEqual(YES);
+    expect(await use(STRANGER, OPEN)).toEqual(YES);
+  });
+
   it("asks only about the person the claim is for, and never an agent", async () => {
     expect(await use(AGENT, SHUT)).toBe(422);
     const path = "/codespaces/use?repoId=" + String(SHUT);

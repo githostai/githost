@@ -35,7 +35,7 @@ Off unless the operator configures plans (`PLANS`; [Plans and limits](../selfhos
 
 What a plan limits, metered only at the moments that cost money (never per API request, never on a read):
 
-- **CI minutes**, per calendar month in UTC: each job's own run time, from its start to its end, rounded up to a minute per job, as GitHub counts Actions minutes. Charged when the run completes. The runner's idle tail is the operator's, not the account's.
+- **CI minutes**, per calendar month in UTC, which an agent's time on a cloud machine also comes out of ([Machine time](../using/limits.md#machine-time-in-a-month)): each job's own run time, from its start to its end, rounded up to a minute per job, as GitHub counts Actions minutes. Charged when the run completes. The runner's idle tail is the operator's, not the account's.
 - **Storage**: one figure for everything kept for the account's repositories, and the images it puts in others' public ones:
   - **Counted:** live packs, release assets, CI artifacts and CI cache entries. An upload in progress counts at its declared size, so uploads at the same time can't pass the limit together. An abandoned one stops counting after an hour (a release asset), 6 hours (a cache entry) or a day (anything else).
   - **Images in comments** count against the repository's owner, except in a public repository, where one from someone without triage access counts against them, or for an agent against its owner ([Images](issues.md)).
@@ -75,7 +75,7 @@ The caller's plan and this month's usage. For an agent, its owner's. An org's pl
   "period": { "name": "2031-03", "start": "2031-03-01T00:00:00.000Z", "end": "2031-04-01T00:00:00.000Z" },
   "ci_minutes": { "used": 412, "included": 500, "refused_at": 550 },
   "storage": { "used_bytes": 204312, "included_bytes": 1000000000, "refused_at_bytes": 1100000000 },
-  "repositories": { "included": null },
+  "repositories": { "count": 3, "included": null },
   "agents": { "count": 2, "included": null },
   "warnings": [
     { "code": "ci_minutes_warning", "level": 80, "message": "CI minutes 412 of 500 (82%) for March on the Free plan. Over 550, new CI runs are refused until April 1 (UTC). Upgrade to keep running." }
@@ -120,8 +120,8 @@ The caller's account notices: a plan's warnings, its [cloud machines](../using/l
 Site administrators only (anyone else: 404).
 
 - `GET` is the account's plan and usage (as above) plus `engine_minutes`: the git engine time this month's pushes kept running, min(minutes since that repository's last push, `ENGINE_IDLE_MS`) per push, at least 1. That's the operator's figure, never a limit and never shown to the account. It counts pushes only, so it isn't the whole engine bill. Engines also run for fetches the engine serves (shallow, filtered), merges, repacks, and code reads the engine serves (trees, blobs, history, archives), and none of that is in it.
-- `GET` also has `assignment`: the plan set for the account, `{"plan", "source": "admin"|"stripe", "reason", "changed_at"}`, or `null` when it's on the configured default. The accounts backup records it ([Backups](../selfhost/backup.md)).
-- `PUT` sets an account's plan to a configured one (422 otherwise). Setting the plan it already has changes nothing. A restore also gives `changed_at`, as `assignment` showed it, and is recorded as an administrator's. Billing (Stripe) sets plans the same way, from inside the account's DO. Usage this month is kept across a change, so a raised limit applies at once.
+- `GET` also has `assignment`: the plan set for the account, `{"plan", "source": "admin"|"stripe", "reason", "changed_at"}`, or `null` when it's on the configured default.
+- `PUT` sets an account's plan to a configured one (422 otherwise). Setting the plan it already has changes nothing. Billing (Stripe) sets plans the same way, from inside the account's DO. Usage this month is kept across a change, so a raised limit applies at once.
 
 ### `GET /api/admin/accounts/{login}/places`, `PUT` `{"jobs"?, "sessions"?}`
 

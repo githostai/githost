@@ -12,10 +12,11 @@
 //   POST /api/runner/jobs/:id/ack {ok, …}    → {job}
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
-//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?} → {stop, unknown}
-//        a codespace's: {claude_signed_in?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?} → {stop, unknown}
+//        a codespace's: {sandbox_refused?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
+//   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
 //   POST /api/runner/claude                  → may this container's agent call Claude, and with what key
@@ -53,6 +54,7 @@
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+import { isIdleMinutes } from "@githost/lib/machine-state";
 import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
 import type * as Claude from "@githost/auth/claude";
@@ -596,6 +598,19 @@ function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
 const linkOf = (value: unknown): string | undefined =>
   RunnerQueueClient.isRemoteControlUrl(value) ? value : undefined;
 
+/** A report's `machine`; one that isn't a state it may say is dropped, never refused. */
+function machineOf(value: unknown): RunnerQueue.Report["machine"] {
+  const o = fieldsOf(value);
+  const state = o["state"];
+  const idle = o["idle_timeout_minutes"];
+  if (state !== "Starting" && state !== "Available" && state !== "ShuttingDown")
+    return undefined;
+  return {
+    state,
+    idle_timeout_minutes: isIdleMinutes(idle) ? idle : null,
+  };
+}
+
 /** A report, checked as main checked it: 413 past the caps, 422 for a session or folder misshapen. */
 function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
   const sessions = Array.isArray(b["sessions"]) ? b["sessions"] : [];
@@ -609,6 +624,7 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       `a report carries at most ${String(RunnerQueueClient.REPORT_MAX_SESSIONS)} sessions and ${String(RunnerQueueClient.REPORT_MAX_FOLDERS)} folders`,
     );
   const diskFree = b["disk_free"];
+  const diskTotal = b["disk_total"];
   return {
     sessions: sessions.map((s: unknown) => {
       const o = fieldsOf(s);
@@ -644,6 +660,7 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       return { agent, bytes };
     }),
     disk_free: typeof diskFree === "number" ? diskFree : undefined,
+    disk_total: typeof diskTotal === "number" ? diskTotal : undefined,
     budgets: b["budgets"] === true,
     // What stands on the computer (its queue keeps the first few, each cut to a sentence).
     conditions: Array.isArray(b["conditions"])
@@ -651,11 +668,18 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       : [],
     // What it runs: a field that isn't a version is dropped, never refused.
     versions: versionsOf(b["versions"]),
+    machine: machineOf(b["machine"]),
     claude_signed_in:
       typeof b["claude_signed_in"] === "boolean"
         ? b["claude_signed_in"]
         : undefined,
+    sandbox_refused:
+      typeof b["sandbox_refused"] === "string"
+        ? b["sandbox_refused"]
+        : undefined,
     standing_by: chosenOf(b["standing_by"]),
+    // How many it runs at once, from its own config file; its queue checks the range.
+    capacity: typeof b["capacity"] === "number" ? b["capacity"] : undefined,
   };
 }
 
@@ -924,7 +948,10 @@ async function state(
         until: to === "asleep" ? untilOf(b["until"]) : undefined,
         cut:
           to === "asleep" &&
-          (b["cause"] === "machine-stopped" || b["cause"] === "harness-failed")
+          (b["cause"] === "machine-stopped" ||
+            b["cause"] === "harness-failed" ||
+            // A codespace's wakes again once its person has signed in; anywhere else its queue goes by `why`.
+            b["cause"] === "credential")
             ? b["cause"]
             : undefined,
       },
@@ -1167,6 +1194,27 @@ async function transcript(
   throw refuse(404, "no such session on this runner");
 }
 
+/** PUT /api/runner/sessions/:id/changes {clones}: what its agent has changed and not pushed, replaced whole. */
+async function changes(
+  call: ProtocolCall,
+  who: Verified,
+  session: string,
+): Promise<Response> {
+  const bytes = await bytesOf(call.request);
+  const agentId = await agentOf(call, who, session);
+  const r = await SessionClient.putChanges(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: agentId },
+    session,
+    bytes,
+  );
+  if ("at" in r) return answer({ ok: true });
+  // For good: this session's conversation isn't kept, or no longer.
+  if (r.refused === "no-session")
+    throw refuse(404, "no such session on this runner");
+  throw refuse(409, "this session's conversation isn't kept");
+}
+
 async function dispatch(
   call: ProtocolCall,
   parts: readonly string[],
@@ -1234,6 +1282,7 @@ async function dispatch(
   if (parts.length === 3 && p0 === "sessions" && p1 !== undefined) {
     if (p2 === "transcript" && m === "PUT")
       return await transcript(call, who, p1);
+    if (p2 === "changes" && m === "PUT") return await changes(call, who, p1);
     if (p2 === "state" && m === "POST") return await state(call, who, p1);
     if (p2 === "token" && m === "POST") return await token(call, who, p1);
   }

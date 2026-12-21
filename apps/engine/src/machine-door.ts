@@ -10,7 +10,8 @@
 // a page can't set a header on one.
 //
 // A shell is one WebSocket held from the browser to the door: a fixed number of calls, whatever is typed.
-// The object relays it, so it knows when the visit ends.
+// It joins a terminal that githostd keeps (terminals.rs), so its end isn't the terminal's, and a page left
+// open with nobody using it is nobody in the machine: only what's typed or printed counts.
 
 import * as AgentGithost from "./agent-githost.ts";
 
@@ -56,7 +57,14 @@ const OPS = new Set([
   "file",
   "tar",
   "lately",
+  "changes",
+  "diff",
+  "names",
+  "search",
   "ports",
+  "watch",
+  "draft",
+  "commit",
   "health",
 ]);
 type MachineOp =
@@ -66,14 +74,37 @@ type MachineOp =
   | "file"
   | "tar"
   | "lately"
+  | "changes"
+  | "diff"
+  | "names"
+  | "search"
   | "ports"
+  | "watch"
+  | "draft"
+  | "commit"
   | "health";
+
+/**
+ * What a page left open asks by itself (what changed lately, to hear of
+ * the month's limit; the agent's changes; what's listening; the files' names), and its terminal joined
+ * again when a connection drops, and hearing when what it has open changes: that's nobody in it.
+ */
+const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
+  "lately",
+  "changes",
+  "ports",
+  "names",
+  "shell",
+  "watch",
+]);
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
 
-/** The method each op takes: `file` both reads and writes. */
+/** The method each op takes: `file` and `draft` both read and write. */
 function allowed(op: MachineOp, method: string): boolean {
-  if (op === "file") return method === "GET" || method === "PUT";
+  if (op === "commit") return method === "PUT";
+  if (op === "file" || op === "draft")
+    return method === "GET" || method === "PUT";
   return method === "GET";
 }
 
@@ -85,7 +116,8 @@ function newDoorKey(): string {
 
 /**
  * Relays a shell's socket from the door (machine-shell.ts, which only a Worker compiles): the answer to give
- * the caller, `touch` on each keystroke and `ended` once when either end closes.
+ * the caller, `touch` on whatever is typed or printed (the binary frames: a text frame is only the page's
+ * and the door's own talk, terminals.rs) and `ended` once when either end closes.
  */
 type ShellPipe = (
   door: unknown,
@@ -98,7 +130,32 @@ interface DoorPort {
 }
 
 /** The query a machine call may pass to the door: only these names, each once. */
-const PASSED = ["path", "offset", "length", "within", "cols", "rows"];
+const PASSED = [
+  "path",
+  "file",
+  "offset",
+  "length",
+  "within",
+  "terminal",
+  "as",
+  "cols",
+  "rows",
+  "auto",
+  "act",
+  "from",
+  "tab",
+  "saved",
+  "author_name",
+  "author_email",
+  "asked",
+  // How `names` and `search` look (crates/githostd/src/find.rs); what for is a header (relay).
+  "case",
+  "word",
+  "regex",
+  "include",
+  "ignored",
+  "page",
+];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {
   const out = new URLSearchParams();
@@ -110,9 +167,9 @@ function doorUrl(op: MachineOp, search: URLSearchParams): string {
   return "http://door/" + op + (q === "" ? "" : "?" + q);
 }
 
-/** The visits under way in this object: open shells, and when anything was last done. */
+/** The visits under way in this object: open SSH connections, and when anything was last done. */
 class Visits {
-  #shells = 0;
+  #tunnels = 0;
   #lastAt = 0;
 
   touch(now: number): void {
@@ -120,19 +177,60 @@ class Visits {
   }
 
   opened(now: number): void {
-    this.#shells += 1;
+    this.#tunnels += 1;
     this.#lastAt = now;
   }
 
   closed(now: number): void {
-    this.#shells = Math.max(0, this.#shells - 1);
+    this.#tunnels = Math.max(0, this.#tunnels - 1);
     this.#lastAt = now;
   }
 
-  /** Whether someone is in the machine: a shell open, or something done lately. */
+  /** Whether someone is in the machine: an SSH connection open, or something done lately. */
   under(now: number): boolean {
-    return this.#shells > 0 || now - this.#lastAt < VISIT_IDLE_MS;
+    return this.#tunnels > 0 || now - this.#lastAt < VISIT_IDLE_MS;
   }
+}
+
+/**
+ * A commit's answer, the machine in use until its end: a hook can run a whole test suite and print nothing. A page
+ * that goes away doesn't stop git, so the rest is read all the same.
+ */
+function inUseUntilRead(
+  body: ReadableStream<Uint8Array>,
+  visits: Visits,
+  now: () => number,
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let open = true;
+  visits.opened(now());
+  const ended = (): void => {
+    if (open) visits.closed(now());
+    open = false;
+  };
+  return new ReadableStream<Uint8Array>({
+    async pull(page) {
+      try {
+        const { done, value } = await reader.read();
+        if (!done) {
+          page.enqueue(value);
+          return;
+        }
+        ended();
+        page.close();
+      } catch (error) {
+        ended();
+        throw error;
+      }
+    },
+    async cancel() {
+      try {
+        while (!(await reader.read()).done);
+      } finally {
+        ended();
+      }
+    },
+  });
 }
 
 /**
@@ -148,11 +246,20 @@ async function relay(
   now: () => number,
   pipe: ShellPipe,
 ): Promise<Response> {
-  const url = doorUrl(op, new URL(request.url).searchParams);
+  const search = new URL(request.url).searchParams;
+  const url = doorUrl(op, search);
   const headers = new Headers({ [DOOR_HEADER]: key });
-  // A page left open asks what changed lately, and what's listening, by itself: that's nobody in it.
-  if (op !== "lately" && op !== "ports") visits.touch(now());
-  if (op === "shell" || op === "tunnel") {
+  // A read a page makes again because a file it has open changed, and unsaved words sent only because somebody else's
+  // change came into them, say so with `auto=1`.
+  const byItself =
+    ASKED_BY_THE_PAGE.has(op) ||
+    ((request.method === "GET" || op === "draft") &&
+      search.get("auto") === "1");
+  if (!byItself) visits.touch(now());
+  // Whose terminals, unsaved words and saves: githostd shows a person only their own.
+  const by = request.headers.get(BY_HEADER);
+  if (by !== null) headers.set(BY_HEADER, by);
+  if (op === "shell" || op === "tunnel" || op === "watch") {
     headers.set("Upgrade", "websocket");
     const res = await port.fetch(url, { headers });
     const door: unknown = Reflect.get(res, "webSocket");
@@ -162,19 +269,23 @@ async function relay(
         headers: { "content-type": "text/plain; charset=utf-8" },
       });
     }
-    visits.opened(now());
+    if (op === "tunnel") visits.opened(now());
     return pipe(door, {
       touch: () => visits.touch(now()),
-      ended: () => visits.closed(now()),
+      ended: () => {
+        if (op === "tunnel") visits.closed(now());
+      },
     });
   }
   // `content-digest` both ways: the door keeps nothing damaged on its way in, and the page checks
-  // what it reads.
+  // what it reads. `x-githost-find` is what to find: never in the address, which logs keep.
   for (const name of [
     "content-type",
     "content-length",
     "content-digest",
     "if-none-match",
+    "if-match",
+    "x-githost-find",
   ]) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
@@ -190,6 +301,7 @@ async function relay(
     "content-type",
     "content-length",
     "content-digest",
+    "etag",
     "x-size",
     "x-mtime",
     "x-truncated",
@@ -197,7 +309,11 @@ async function relay(
     const value = res.headers.get(name);
     if (value !== null) out.set(name, value);
   }
-  return new Response(res.body, { status: res.status, headers: out });
+  const body =
+    op === "commit" && res.body !== null
+      ? inUseUntilRead(res.body, visits, now)
+      : res.body;
+  return new Response(body, { status: res.status, headers: out });
 }
 
 export {

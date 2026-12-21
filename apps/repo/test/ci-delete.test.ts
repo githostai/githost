@@ -3,6 +3,8 @@ import { HttpError } from "@githost/lib/http-error";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
+import * as RepoSql from "../src/repo/repo-sql.ts";
+import * as StoredSql from "../src/stored/stored-sql.ts";
 import * as CiArtifactsOps from "../src/ci/ci-artifacts-ops.ts";
 import * as CiDeleteOps from "../src/ci/ci-delete-ops.ts";
 import * as CiLogsOps from "../src/ci/ci-logs-ops.ts";
@@ -111,6 +113,10 @@ describe("deleting a run", () => {
       return claim.token;
     });
 
+    const stored = await withAccess(
+      w,
+      (a) => RepoSql.selectStored(a.context.sql).bytes,
+    );
     expect(await deleted(w, r.runId)).toBe(204);
     expect(await deleted(w, r.runId)).toBe(404);
     const prefix = CiLogsOps.logKey(w.repoId, r.build).replace(
@@ -126,16 +132,9 @@ describe("deleting a run", () => {
     expect(await dropped(w)).toEqual(gone);
     await withAccess(w, (a) => {
       const { sql } = a.context;
-      const settled = sql
-        .exec<{ payload: string }>(
-          "SELECT payload FROM actor_queue WHERE type = 'releases/settle' ORDER BY messageId",
-        )
-        .toArray()
-        .map((m) => JSON.parse(m.payload) as { id: string; bytes: number });
-      expect(settled.at(-1)).toMatchObject({
-        id: "artifact-gone:" + String(artifact),
-        bytes: -7,
-      });
+      // Its bytes left the stored total, which is all the rows still say is kept.
+      expect(RepoSql.selectStored(sql).bytes).toBe(stored - 7);
+      expect(StoredSql.recount(sql).bytes).toBe(stored - 7);
       expect(
         CiArtifactsOps.listArtifacts(
           a,

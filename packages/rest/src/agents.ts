@@ -76,9 +76,12 @@ export function agentShape(
     created_at: iso(a.createdAt),
     revoked: a.key.revoked,
     // An organization's agent whose creator left it (as its user says, agentTree).
-    stopped: a.creatorLeft
-      ? { reason: "creator_left", org: owner.login }
-      : null,
+    // For a reader who doesn't read its statuses, only that it isn't available, whatever holds it.
+    stopped: a.unavailable
+      ? { reason: "unavailable" as const }
+      : a.creatorLeft
+        ? { reason: "creator_left" as const, org: owner.login }
+        : null,
     // githost's: what it reaches and when it last pushed or acted, in the owner's own list.
     ...(stats === undefined
       ? {}
@@ -577,6 +580,8 @@ function withMeOf(names: Named, w: Tenant.Listing.WithMe) {
         ? null
         : { ...said(w.last), heard_at: iso(w.last.heardAt) },
     next: w.next === null ? null : said(w.next),
+    // Where it waits for the viewer, the newest message it sent them: what it asked.
+    asked: w.asked === null ? null : said(w.asked),
   };
 }
 
@@ -640,9 +645,12 @@ export function listedShape(
     // For good: it's here for what it last said (status order). Null for a live one.
     retired_at: iso(a.retiredAt),
     // An organization's agent whose creator left it (as its user says, agentTree).
-    stopped: a.creatorLeft
-      ? { reason: "creator_left", org: owner.login }
-      : null,
+    // For a reader who doesn't read its statuses, only that it isn't available, whatever holds it.
+    stopped: a.unavailable
+      ? { reason: "unavailable" as const }
+      : a.creatorLeft
+        ? { reason: "creator_left" as const, org: owner.login }
+        : null,
     ...(stats === undefined
       ? {}
       : {
@@ -681,6 +689,8 @@ export function listedShape(
             cause: "suspended" as const,
             by: a.stop.by,
             reason: a.stop.why ?? null,
+            // The agent, or person, it was suspended with; null for a suspension of its own.
+            top: a.stop.top ?? null,
           }
         : b !== null && b.exhaustedAt !== null
           ? {
@@ -688,9 +698,23 @@ export function listedShape(
               cause: "budget" as const,
               by: null,
               reason: null,
+              top: null,
             }
           : null,
     run: runOf(a),
+    // Whom it can't go on without, by account id, since when, and on what (message, mention…, and for a
+    // mention its repository by id and `issue/12`): it said it's asking (send's or comment's asks), and it's
+    // between turns or asleep. Null otherwise, and for a reader who isn't told why it waits.
+    waiting_for:
+      a.asks === null
+        ? null
+        : {
+            id: a.asks.account,
+            since: iso(a.asks.at),
+            on: a.asks.on,
+            repository_id: a.asks.repoId,
+            thing: a.asks.thing,
+          },
     // What stopped it that nobody chose, as GET /user/home/stops counts it; null when nothing did.
     stopped_by:
       a.incident === null
@@ -723,7 +747,7 @@ export function listedShape(
     // What it's on, for whoever may read its repository; withheld otherwise.
     goal: a.goal,
     goal_withheld: a.goalWithheld,
-    // The goal it was set, for whoever reads its statuses (null with status_withheld).
+    // The goal it was set, for whoever answers for it (null with spend_withheld).
     held_goal: heldGoalOf(names, a),
     // What was chosen for it, null where nobody chose; what runs is its session's to say.
     model: a.choice.model,
@@ -757,6 +781,8 @@ export function listedShape(
             at: iso(s.at),
           },
     status_withheld: a.statusWithheld,
+    status_elsewhere: a.statusElsewhere,
+    spend_withheld: a.spendWithheld,
     ready_for_you: a.readyForYou,
     changed_at: iso(a.changedAt === 0 ? null : a.changedAt),
     // The viewer's own newest message to it, when it was heard and what it sent them next, with
