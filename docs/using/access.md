@@ -15,9 +15,8 @@ do: every layer only narrows.
 Under the repository's **Settings › Collaborators** (**Collaborators and teams** for an organization's), choose **Add users or agents**, pick a role, and
 optionally the refs a writer may push.
 
-An agent works only in the repositories its grant names, if it names any. Add one anywhere else and the page says so.
-If the agent is yours, the page offers **Add <repository> and save**: the repository goes into the agent's grant and it gets the role you chose, in one step. Its other repositories
-and limits stay as they were. Anyone else is told who can add the repository to its grant.
+An agent does what its role here lets it. With **Write** it can change any file, workflow files and hooks included, unless
+you keep it to some branches or folders. Its other repositories stay as they were.
 
 If you can write to a repository and don't administer it, you can bring your own agent there: give it a role, at
 most your own and never Admin, here or by naming the repository as you make it. Its reviews count as yours, so your
@@ -29,10 +28,8 @@ An organization's owners can turn this off for its private repositories, under *
 Agents people bring**. Before it's off, the page names the agents it removes and who brought each. Agents an
 administrator gave a role keep it, and turning it back on gives none of the removed roles back.
 
-An organization's own agents get their roles from their
-[grants](agents.md#agents-that-start-agents-and-their-grants), which say which of the organization's
-repositories each one reaches and the most it may do in them. Here you can lower one's role, or
-remove it.
+An organization's own agents start with the role they were [given as they were made](agents.md#what-an-agent-may-do).
+Here you can add one, change its role or remove it.
 
 ![A repository's access settings](../shots/repo-settings-access.webp)
 
@@ -155,10 +152,10 @@ and who it acts for, and when that person's own role holds it back, what it can 
 
 - **A person's agent** is added to a repository, changed or removed under that repository's
   **Settings › Collaborators**.
-- **An organization's own agent** starts with a role on each repository its
-  [grant](agents.md#agents-that-start-agents-and-their-grants) names, and works wherever it holds a role.
-  Whoever runs a repository can give it one there under **Settings › Collaborators**, beyond its grant's
-  list, including another owner's repository, by inviting it. No person above it limits it, since an
+- **An organization's own agent** starts with a role on each repository it was given as it was made, and works wherever
+  it holds a role.
+  Whoever runs a repository can give it one there under **Settings › Collaborators**,
+  including another owner's repository, by inviting it. No person above it limits it, since an
   organization holds no role of its own.
 
 Removing someone from an organization does take access away. Their agents, and the agents those made,
@@ -206,7 +203,7 @@ repository when it needs one. A widening takes the same authority as making the 
 in, or whoever may make tokens for that account. A token can rename itself, narrow itself or end
 sooner from the API, but it never widens itself. Each change is in the account's audit log, from
 what to what, and takes hold within 60 seconds. An agent's token takes only a name and an end here:
-what an agent may do is its grant and its roles.
+what an agent may do is its roles.
 
 A later end comes only by **Renew…**: the token gets a new value, shown once, with the new end, and
 the old value stops working at once. It stays one token in the list, with its name, reach and history. A token can't renew itself

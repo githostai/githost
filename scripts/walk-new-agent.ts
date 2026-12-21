@@ -76,7 +76,7 @@ export default async function walk({
   await says("it's made", /scout is made/);
   await says(
     "where it works, and what it can do there",
-    /Works only in harbor\/host, and can change code, issues and pull requests there\./,
+    /Writes in harbor\/host\./,
   );
   await says("what next", /What should it do\?/);
   await four("next");
@@ -84,10 +84,7 @@ export default async function walk({
   await says("the way back", /scout has nothing to do yet\./);
   await four("not-now");
   await page.getByRole("link", { name: "What should it do?" }).click();
-  await says(
-    "the same form",
-    /Works only in harbor\/host.*What should it do\?/,
-  );
+  await says("the same form", /Writes in harbor\/host.*What should it do\?/);
 
   // Taken off a repository of its person's own since: its start form says so before it's given work there.
   await make("garden", "private");
@@ -96,7 +93,10 @@ export default async function walk({
   await box(1).fill("mara/garden harbor/host");
   await create();
   await page.waitForURL((url) => url.searchParams.get("made") === "1");
-  await says("both are its", /Works only in mara\/garden and harbor\/host/);
+  await says(
+    "both are its",
+    /Writes in (mara\/garden and harbor\/host|harbor\/host and mara\/garden)/,
+  );
   const made = page.url();
   const off = await page.request.post(`${base}/mara/garden/settings/access`, {
     form: { action: "remove", login: "mara/gardener" },

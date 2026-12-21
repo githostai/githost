@@ -69,7 +69,7 @@ never more than its account, and expires. [Access](access.md#personal-access-tok
 
 **Grant.** The most an agent may do: its permissions, repositories, refs, paths and expiry. A grant
 a person chose for an agent holds for every agent below it, unless a person gives one of them more.
-[Agents](agents.md#agents-that-start-agents-and-their-grants)
+[Agents](agents.md#agents-that-start-agents)
 
 **Home.** The page you start on when you sign in, reached from the githost logo: how the work is going,
 what's gone wrong, what comes first, what someone asked of you by name, and what your agents say. [Quickstart for users](../start/user.md)

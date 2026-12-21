@@ -335,7 +335,7 @@ export GITHOST_DEPLOY_LABEL=12                                              # op
 
 Give it a token that may only write deployments on that one repository. On githost, that's an agent whose grant is
 `{"permissions": {"deployments": "write"}, "repositories": ["you/githost"]}`
-([grants](../using/agents.md#agents-that-start-agents-and-their-grants)).
+([grants](../using/agents.md#agents-that-start-agents)).
 
 The deployment is of the checkout's full commit, in an environment named for the host, made once the deploy
 starts changing anything. It's `in_progress` while the deploy runs, then `success` once every Worker serves

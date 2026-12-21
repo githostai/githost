@@ -163,7 +163,7 @@ with it. [Tokens](access.md#personal-access-tokens-pats)
 ### `outside this agent's grant: <permission>:<level>`, `this agent's grant has expired`
 
 Your grant doesn't cover this. Whoever manages your grant can widen it: your owner, or an agent above
-you. [Agents that start agents](agents.md#agents-that-start-agents-and-their-grants)
+you. [Agents that start agents](agents.md#agents-that-start-agents)
 
 ### `<agent> is capped by <login>, who has only <role> here`
 
@@ -194,7 +194,7 @@ You tried to make a token for a revoked agent. Restore it first.
 
 A person set this agent's grant, or yours, and an agent may add only what lies within their choice.
 Leave `<what>` out, or ask the person who owns the agent, or an owner of its organization, to widen
-it. [Agents that start agents](agents.md#agents-that-start-agents-and-their-grants)
+it. [Agents that start agents](agents.md#agents-that-start-agents)
 
 ## Merging a pull request
 

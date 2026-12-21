@@ -53,7 +53,8 @@ select {
   background-color: var(--bg-canvas);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control);
-  padding: var(--space-pair) var(--space-3) /* spacing: a control's own padding */;
+  padding: var(--space-pair) var(--space-3)
+    /* spacing: a control's own padding */;
   min-height: var(--control-md);
   width: 100%;
 }

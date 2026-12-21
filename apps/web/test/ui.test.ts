@@ -814,10 +814,13 @@ void describe("server rendering", () => {
       on,
       /class="on-before"[^>]*><time[^>]*>[^<]*<\/time>: Making the index load faster/,
     );
-    // What it may do: where it works and whether it starts agents, each with its limits, the second
-    // changed in place; then its whole grant in sentences, its limit on pushes as it's written.
+    // What it may do: its role in each repository, taken away in place, and whether it starts agents.
     const may = page.split('id="may-h"')[1]?.split("</section>")[0] ?? "";
-    assert.match(may, /and can change code there/);
+    assert.match(may, /Works where it has a role\./);
+    assert.match(
+      may,
+      />acceptance\/atlas<\/a>[\s\S]*?Reads<[\s\S]*?aria-label="Take away… acceptance\/atlas from builder-1"/,
+    );
     assert.match(may, /Can make agents, and start and steer them/);
     assert.match(may, /href="[^"]*\?starts=1#starts"[^>]*>\s*Change…/);
     // With the form open, its Save is the page's one loud button: the form awaits an answer, so
@@ -829,11 +832,6 @@ void describe("server rendering", () => {
     );
     assert.match(open, /<form id="starts"[^>]*data-awaits/);
     assert.doesNotMatch(page, /<form id="starts"/);
-    assert.match(may, /Can read and change contents\./);
-    assert.match(
-      may,
-      /Pushes and merges only to <code[^>]*>refs\/heads\/agent\/\*<\/code>\./,
-    );
     // And what it lets it start agents on (githost#236).
     assert.match(
       may,
@@ -884,12 +882,7 @@ void describe("server rendering", () => {
       /id="said-l2"[\s\S]*?<strong>What I need from you:<\/strong>/,
     );
     assert.doesNotMatch(ledger, /Waiting for an answer from/);
-    // What may have stopped it is beside what it asks. Its answer is the way on: a wake without one, by hand or as the
-    // page opens, would only spend.
-    assert.match(
-      ledger,
-      /It has no role yet in <a href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<\/a>\. Whoever administers it can give it one: its <a href="\/acceptance\/atlas\/people"[^>]*>People<\/a> page says who\./,
-    );
+    // Its answer is the way on: a wake without one, by hand or as the page opens, would only spend.
     assert.match(ledger, /<a [^>]*href="#write-text"[^>]*>[\s\S]*?Answer/);
     assert.match(ledger, /id="write-text"/);
     assert.doesNotMatch(ledger, /data-wake-on-open hidden|value="wake"/);
@@ -7481,57 +7474,6 @@ void describe("server rendering", () => {
       ),
       /<h2 id="grant-h"[^>]*>Change acceptance\/scout(?:'|&#39;)s access<\/h2>/,
     );
-    // One that works only elsewhere says so, with what was chosen still there.
-    const elsewhere = await (
-      await post({
-        action: "change",
-        login: "acceptance/scout",
-        permission: "maintain",
-        patterns: "",
-        paths: "docs/",
-      })
-    ).text();
-    assert.match(
-      elsewhere,
-      /acceptance\/scout can(?:'|&#39;)t be given access here\.[\s\S]*acceptance\/atlas isn(?:'|&#39;)t one of them\./,
-    );
-    assert.doesNotMatch(elsewhere, /Couldn't save\./);
-    assert.match(elsewhere, /value="maintain" checked/);
-    // An organization's owner can't set their member's agent's grant: they're told who can.
-    assert.match(
-      elsewhere,
-      /acceptance can add acceptance\/atlas to them; then save this\./,
-    );
-    assert.doesNotMatch(elsewhere, /value="change-widen"/);
-    const mine = await (
-      await post({
-        action: "add",
-        login: "ada/builder-1",
-        permission: "maintain",
-        patterns: "",
-        paths: "",
-      })
-    ).text();
-    assert.match(
-      mine,
-      /Add acceptance\/atlas to them, and it gets what you chose here\.[\s\S]*?name="action" value="add-widen"[^>]*>Add acceptance\/atlas and save</,
-    );
-    // Its own person may, and the refusal offers both in one act: the repository added to its grant,
-    // then the role (push here: the mock refuses maintain whatever the grant says).
-    const widened = await post({
-      action: "change-widen",
-      login: "acceptance/scout",
-      permission: "push",
-      patterns: "",
-      paths: "",
-    });
-    assert.equal(widened.status, 303);
-    assert.match(
-      decodeURIComponent(
-        (widened.headers.get("location") ?? "").replaceAll("+", " "),
-      ),
-      /done=acceptance\/scout can now work in acceptance\/atlas, as Write\./,
-    );
     // Another owner's agent with nothing here yet is invited, and its person accepts for it.
     const invitedAgent = await post({
       action: "add",
@@ -7546,20 +7488,6 @@ void describe("server rendering", () => {
         (invitedAgent.headers.get("location") ?? "").replaceAll("+", " "),
       ),
       /done=ada\/builder-1 is invited as Triage\. It can reach the repository once ada accepts for it\./,
-    );
-    // Somebody else's agent: auth refuses its grant, and nothing is given.
-    const notTheirs = await (
-      await post({
-        action: "add-widen",
-        login: "ada/builder-1",
-        permission: "push",
-        patterns: "",
-        paths: "",
-      })
-    ).text();
-    assert.match(
-      notTheirs,
-      /Couldn(?:'|&#39;)t save\.[\s\S]*Only whoever may set its grant can/,
     );
     // One its person brought, writing here: who, and that it's held to them; changing it makes it an
     // administrator's, and removing it holds.

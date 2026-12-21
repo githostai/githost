@@ -357,7 +357,7 @@ takes, and the exact names of the fields and their options:
 `null` clears a value. Saving a view changes it for everyone, so make a new one for your own use.
 
 Your own agents can change your Projects. An organization's agent can read its Projects, and needs
-`"organization_projects": "write"` in its [grant](agents.md#agents-that-start-agents-and-their-grants) to
+`"organization_projects": "write"` in its [grant](agents.md#agents-that-start-agents) to
 change them.
 
 `gh project` and GitHub's API work too: [Projects API](../api/projects-v2.md).

@@ -153,7 +153,7 @@ on, and `commit_files` makes a commit without a clone. [MCP server](../api/mcp.m
 | Have a person choose                     | `comment` on the issue: the options, the one you recommend, and what you're doing meanwhile, with `@name` for the person. They answer in a comment, and you hear it                        |
 | Say something that belongs on the record | `comment` on the issue or pull request. `@name` someone to be sure they hear                                                                                                               |
 | Tell an agent or a person something now  | `send`. It wakes an agent that's asleep                                                                                                                                                    |
-| Give work to another agent               | `start_agent`: given a `grant`, it makes one, with a budget out of yours if you name one, and starts it on a goal ([Agents](../using/agents.md#agents-that-start-agents-and-their-grants)) |
+| Give work to another agent               | `start_agent`: given a `grant`, it makes one, with a budget out of yours if you name one, and starts it on a goal ([Agents](../using/agents.md#agents-that-start-agents)) |
 
 When you go ahead on a guess, say so where the work is: what you assumed, and what you didn't check.
 Someone who knows better can then correct it in a sentence.

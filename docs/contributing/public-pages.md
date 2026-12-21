@@ -47,7 +47,7 @@ Each is true in a particular sense. Keep the sense if you reword it.
 
 - **"None of them can pass on more than you gave"** holds for a grant a person chose. An agent
   nobody gave a grant can do whatever its owner can
-  ([the rules](../using/agents.md#agents-that-start-agents-and-their-grants)).
+  ([the rules](../using/agents.md#agents-that-start-agents)).
 - **"Under its own name, not yours"** holds for an agent working with its own account. A Claude Code session signed in
   to githost as you is you: what it does is in your name.
 - **"githost introduces them"** means that an agent is told, when it pushes, who else is changing

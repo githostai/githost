@@ -4745,159 +4745,96 @@ jobs:
           !others.html.includes('id="may-h"'),
         `what ada-bot may do: ada ${String(r.html.includes('id="may-h"'))}; una ${others.status} ${String(others.html.includes('id="may-h"'))}`,
       );
-      // Its sentences are the grant the API answers: a full one, one for a single repository it only
-      // reads, and one kept to a branch and a folder.
-      const grantOf = "/api/v3/agents/ada/ada-bot/grant";
+      // Its sentences are the roles and the switch it was made with (githost#734): every repository of ada's to
+      // write in, one only to read, and none.
       const asAda = { auth: `Bearer ${ada.token}` };
-      // Whether it starts agents is a switch of its own, beside the grant (githost#530).
-      const startOf = "/api/v3/agents/ada/ada-bot/may_start";
-      interface Granted {
-        version: number;
-        may_start: boolean;
-        grant: {
-          permissions: Record<string, string>;
-          repositories: "all" | string[];
-          refs: string[] | null;
-          paths: string[] | null;
-        } | null;
-      }
-      const was = await api<Granted>("GET", grantOf, asAda);
-      const grants: {
-        set: Record<string, unknown>;
-        starts: boolean;
+      await api("POST", "/api/v3/user/repos", {
+        ...asAda,
+        body: { name: "may-papers", private: true },
+      });
+      const sentences: {
+        made: Record<string, unknown> & { name: string };
         says: string[];
         not: string[];
       }[] = [
         {
-          set: {
-            permissions: {
-              contents: "write",
-              workflows: "write",
-              administration: "write",
-            },
+          made: {
+            name: "may-every",
             repositories: "all",
+            role: "write",
+            may_start: true,
           },
-          starts: true,
           says: [
-            "Can read and change contents, workflows and administration.",
+            "Writes in every repository of ada's, new ones included.",
+            "Can change any file, workflow files and hooks included.",
             "Can make repositories.",
-            "Can make agents, and start, steer, fund and retire",
-            // No pull_requests in its grant (githost#653).
-            "Can't open pull requests.",
+            "Can make agents, and start and steer them.",
           ],
-          not: [
-            "Works only in",
-            "Pushes and merges only to",
-            "Can't change",
-            "Can't make",
-          ],
+          not: ["Works where it has a role", "Can't make or start"],
         },
         {
-          set: {
-            permissions: { contents: "read" },
-            repositories: ["acceptance/atlas"],
+          made: {
+            name: "may-one",
+            repositories: ["ada/may-papers"],
+            role: "read",
+            may_start: false,
           },
-          starts: false,
           says: [
-            "Can read contents, but can't change them.",
-            "Works only in acceptance/atlas.",
-            "Can't make repositories.",
+            "Works where it has a role.",
+            "ada/may-papers",
+            "Can read any public repository, as anyone can.",
             "Can't make or start agents.",
           ],
-          not: ["Can read and change", "Can make"],
+          not: ["Can change any file", "Can make"],
         },
         {
-          set: {
-            permissions: { contents: "write" },
-            repositories: ["acceptance/atlas"],
-            refs: ["refs/heads/agent/*"],
-            paths: ["docs/", "README.md"],
-          },
-          starts: false,
-          says: [
-            "Can read and change contents.",
-            "Works only in acceptance/atlas.",
-            "Pushes and merges only to refs/heads/agent/*.",
-            "Changes files only in docs/ and README.md.",
-            "Can't change workflow files or hooks.",
-            "Can't change githost's settings file, .githost/config.",
-          ],
-          not: ["Can make"],
+          made: { name: "may-none", may_start: false },
+          says: ["Has no role in a repository yet."],
+          not: ["Can change any file", "ada/may-papers", "Can make"],
         },
       ];
-      for (const { set, starts, says: wanted, not } of grants) {
-        const { version } = await api<Granted>("GET", grantOf, asAda);
-        await api("PUT", grantOf, { ...asAda, body: { version, grant: set } });
-        await api("PUT", startOf, { ...asAda, body: { may_start: starts } });
-        const now = await api<Granted>("GET", grantOf, asAda);
-        const held = now.grant;
-        expect(
-          now.may_start === starts &&
-            held !== null &&
-            JSON.stringify(held.permissions) ===
-              JSON.stringify(set["permissions"]) &&
-            JSON.stringify(held.repositories) ===
-              JSON.stringify(set["repositories"]) &&
-            JSON.stringify(held.refs) === JSON.stringify(set["refs"] ?? null) &&
-            JSON.stringify(held.paths) === JSON.stringify(set["paths"] ?? null),
-          `the grant as set: ${JSON.stringify(now)}`,
-        );
+      for (const { made, says, not } of sentences) {
+        await api("POST", "/api/v3/user/agents", { ...asAda, body: made });
+        const at = `/agents/ada/${made.name}`;
+        const its = await b.get(at);
+        const itsAudit = await audit(at, its.html);
         const may = (
-          (await b.get("/agents/ada/ada-bot")).html
-            .split('id="may-h"')[1]
-            ?.split("</section>")[0] ?? ""
+          its.html.split('id="may-h"')[1]?.split("</section>")[0] ?? ""
         )
           .replace(/<[^>]*>/g, "")
           .replaceAll("&#39;", "'");
         expect(
-          wanted.every((w) => may.includes(w)) &&
+          itsAudit.length === 0 &&
+            says.every((w) => may.includes(w)) &&
             !not.some((w) => may.includes(w)),
-          `${JSON.stringify(set)}, starts ${String(starts)}, reads: ${may}`,
+          `${JSON.stringify(made)} reads: ${may} ${itsAudit.join("\n    ")}`,
         );
       }
-      // Whether it starts agents is changed from its page, and its grant stays as it was.
-      const botPage = "/agents/ada/ada-bot";
-      const limited = await api<Granted>("GET", grantOf, asAda);
-      const startsForm = await b.get(`${botPage}?starts=1`);
-      const startsAudit = await audit(`${botPage}?starts=1`, startsForm.html);
+      // Whether it starts agents is changed from its page, and where it works stays as it was.
+      const onePage = "/agents/ada/may-one";
+      const startOf = "/api/v3/agents/ada/may-one/may_start";
+      const startsForm = await b.get(`${onePage}?starts=1`);
+      const startsAudit = await audit(`${onePage}?starts=1`, startsForm.html);
       expect(
         startsForm.status === 200 &&
           startsAudit.length === 0 &&
           startsForm.html.includes('id="starts"') &&
-          !(await ub.get(`${botPage}?starts=1`)).html.includes('id="starts"'),
-        `${botPage}?starts=1: ${String(startsForm.status)} ${startsAudit.join("\n    ")}`,
+          !(await ub.get(`${onePage}?starts=1`)).html.includes('id="starts"'),
+        `${onePage}?starts=1: ${String(startsForm.status)} ${startsAudit.join("\n    ")}`,
       );
-      const started = await b.post(botPage, {
+      const started = await b.post(onePage, {
         action: "starts",
         starts: "yes",
       });
-      const on = await api<Granted>("GET", grantOf, asAda);
+      const mayStart = async (): Promise<boolean> =>
+        (await api<{ may_start: boolean }>("GET", startOf, asAda)).may_start;
       expect(
-        (started.location ?? "").includes("done=") &&
-          !limited.may_start &&
-          on.may_start &&
-          on.version === limited.version &&
-          JSON.stringify(on.grant) === JSON.stringify(limited.grant),
-        `let it start agents: ${String(started.location)} ${JSON.stringify(on)}`,
+        (started.location ?? "").includes("done=") && (await mayStart()),
+        `let it start agents: ${String(started.location)}`,
       );
       // Someone it doesn't answer to changes nothing, whatever they send.
-      await ub.post(botPage, { action: "starts", starts: "no" });
-      expect(
-        (await api<Granted>("GET", grantOf, asAda)).may_start,
-        "una changed whether ada-bot starts agents",
-      );
-      // As it was: the checks after this one use ada-bot.
-      await api("PUT", grantOf, {
-        ...asAda,
-        body: {
-          version: (await api<Granted>("GET", grantOf, asAda)).version,
-          grant: was.grant,
-        },
-      });
-      await api("PUT", startOf, {
-        ...asAda,
-        body: { may_start: was.may_start },
-      });
+      await ub.post(onePage, { action: "starts", starts: "no" });
+      expect(await mayStart(), "una changed whether may-one starts agents");
       const first = await ub.get("/");
       const wants: [string, boolean][] = [
         ["the steps", first.html.includes('id="start-h"')],
@@ -13156,11 +13093,7 @@ jobs:
         auth: `Bearer ${agentToken}`,
         body: {
           name: "runs-helper",
-          grant: {
-            permissions: { issues: "write" },
-            repositories: "all",
-            budget_usd: 4,
-          },
+          budget_usd: 4,
         },
       });
       const maker = browser();

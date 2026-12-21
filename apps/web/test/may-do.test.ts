@@ -1,6 +1,7 @@
 // What an agent's page says it may do, from its roles and its switch (lib/account/may-do.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Starts } from "@githost/auth/agents";
 import {
   MAY_REPOS,
   mayDo,
@@ -10,7 +11,7 @@ import {
 } from "../src/lib/account/may-do.ts";
 
 const none: RolesRead = { every: null, rows: [], more: false };
-const starts = { mayStart: true, models: null, effort: null };
+const starts: Starts = { mayStart: true, models: null, effort: null };
 const words = (xs: readonly MaySentence[] | undefined) =>
   (xs ?? []).map((m) => m.words);
 const works = (read: Partial<RolesRead>) => {
@@ -65,7 +66,7 @@ void test("a role on every repository is said as one, and from write up it can m
 });
 
 void test("whether it starts agents, and on what, only while it may", () => {
-  const on = (s: Partial<typeof starts> & { models?: readonly string[] }) =>
+  const on = (s: Partial<Starts>) =>
     mayDo(null, { ...starts, ...s }, "ada")?.starts;
   assert.equal(on({})?.says.words, "Can make agents, and start and steer them");
   assert.deepEqual(on({})?.limits, []);
