@@ -337,6 +337,10 @@ describe("whose a codespace is", () => {
           now - day,
           now - day,
         );
+        // What 0009's trigger names of the credential aspect's Token, whose own migrations run first.
+        sql.exec(
+          "CREATE TABLE Token (tokenId TEXT, kind TEXT, revokedAt INTEGER, madeWithId TEXT)",
+        );
         // 0003, and whatever came after it.
         for (const m of CodespaceSql.migrations)
           if (m.version >= 3) run(m.version);
