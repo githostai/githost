@@ -466,7 +466,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
             </form>
           )}
         </section>
-        <SideParticipants people={[pull.user, ...comments.map((c) => c.user), ...reviews.items.map((r) => r.user), ...reviewComments.items.map((c) => c.user)]} author={pull.user.login} owners={owners} />
+        <SideParticipants people={[pull.user, ...comments.map((c) => c.user), ...reviews.items.map((r) => r.user), ...reviewComments.items.map((c) => c.user), ...heldEntries.filter(eventOf).flatMap((e) => (e.actor === null ? [] : [e.actor]))]} author={pull.user.login} owners={owners} />
         {me !== null && <SideProjects slot="end" server:defer repo={name} repoId={found.repoId} ownerId={found.view.repo.ownerId} number={num} canAdd={can.can_label.ok} action={here} />}
         <SideSubscribe slot="end" subscription={page.viewer.subscription} noun="pull request" action={here} />
       </Sidebar>
