@@ -15659,7 +15659,11 @@ describe("the feed and reviews, as a reader sees them", () => {
             )
             .toArray().length,
         ).toBe(1);
-        state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+        // Only that message: the daily check of the log's names (audit-names) is queued here too,
+        // and run in the same wake it would spend the budget first.
+        state.storage.sql.exec(
+          "UPDATE actor_queue SET scheduled = 0 WHERE type = 'views/agent-reach'",
+        );
         await instance.alarm();
         expect(
           state.storage.sql.exec("SELECT * FROM agent_reach_marks").toArray(),
