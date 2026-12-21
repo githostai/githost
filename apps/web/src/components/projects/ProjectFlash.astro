@@ -19,7 +19,7 @@
  * @example <ProjectFlash outcome={page.outcome} action={href.with({})} field={statusId} />
  */
 import type { Outcome } from "../../lib/projects/moves";
-import { keySetText } from "../../lib/projects/moves";
+import { keySetText, placeText } from "../../lib/projects/moves";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
 
@@ -67,6 +67,7 @@ const title = o?.kind === "conflict" ? (o.item === undefined ? undefined : "Some
               <input type="hidden" name="raw" value={x.raw ?? ""} />
               <input type="hidden" name="was" value={x.was ?? ""} />
               <input type="hidden" name="reopen" value={x.reopen ?? ""} />
+              <input type="hidden" name="after" value={placeText(x.after)} />
             </>
           ))}
           <button type="submit" class="btn btn-sm"><Icon name="undo" />Undo</button>
@@ -88,7 +89,11 @@ const title = o?.kind === "conflict" ? (o.item === undefined ? undefined : "Some
   /* What a write in place did floats at the foot of the window, so the cards and cells stay where they
      are under the pointer. A page loaded with its answer has it above the view, with nothing to dismiss. */
   .pj-flash[data-float] { position: fixed; z-index: 31; inset-inline: 0; bottom: var(--space-4); width: max-content; max-width: min(44rem, calc(100vw - 2 * var(--space-4))); margin: 0 auto; border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-overlay); }
-  .pj-flash[data-float] :global(.flash) { margin: 0; }
+  /* As wide as what it says: its icon, words and Undo on one row, the words alone wrapping when it's narrow. */
+  .pj-flash[data-float] :global(.flash) { margin: 0; flex-wrap: nowrap; }
+  .pj-flash[data-float] :global(.flash-body) { min-width: 0; }
+  /* Beside its words, level with them: a button is taller than a line, so what's over goes into the padding. */
+  .pj-flash[data-float] :global(.flash-actions) { align-self: center; margin-block: calc(-1 * var(--space-pair)); }
   .pj-flash:not([data-float]) :global(.pj-dismiss) { display: none; }
   /* Above the bar of what's checked, when both are there; and what's in focus stays clear of it (WCAG 2.4.11). */
   :global(html:has([data-pick]:checked)) .pj-flash[data-float] { bottom: calc(5rem + var(--space-2)); }

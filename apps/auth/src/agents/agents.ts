@@ -276,8 +276,8 @@ interface AgentsListed {
   /** Null with `spendWithheld`: the reader doesn't read its statuses, so not what it spends either. */
   readonly budget: Budget.State | null;
   readonly spendWithheld: boolean;
-  /** When the budget it spends from ran out, to whoever sees it, though they don't see the figures. */
-  readonly budgetSpentAt: number | null;
+  /** It can't run now, and that's all this reader is told: neither why nor since when. */
+  readonly unavailable: boolean;
   /** What its live session is on (goalKey), or null. */
   readonly goal: string | null;
   /** The stop that stands on it, or null. */
@@ -381,7 +381,7 @@ type TreeStopped =
       readonly stop: AgentsRestoredStop | null;
     }
   /**
-   * It can't be reached now, and that's all this reader is told: who stopped it, when and why are for
+   * It can't be reached now, and that's all a reader who only sees it in its owner's list is told: who stopped it, when and why are for
    * whoever may read its sessions. The why is free text, written for the people who run the agent.
    */
   | { readonly reason: "unavailable" };
@@ -419,7 +419,8 @@ interface AgentsTree {
   readonly ownerId: number;
   readonly retired: TreeRetired | null;
   readonly cascade: TreeCascade | null;
-  readonly stopped: TreeStopped | null;
+  /** Absent for whoever doesn't see it among its owner's agents, stopped or not. Null: it isn't. */
+  readonly stopped?: TreeStopped | null | undefined;
   readonly grant?: AgentsGrantView | undefined;
   readonly narrowed?: readonly TreeNarrowed[] | undefined;
   readonly narrowedMore?: boolean | undefined;
