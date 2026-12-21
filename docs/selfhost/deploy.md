@@ -504,6 +504,17 @@ in each Cloudflare location. It allows periods of 10 or 60 seconds only
 so the limit is 60 a minute rather than GitHub's 60 an hour. For GitHub's figure, add a WAF
 rate-limiting rule for `/api/v3/*` and `/api/graphql` requests without an `Authorization` header.
 
+### Web crawlers
+
+`/robots.txt` asks crawlers for what GitHub's does. They may read a public repository's front page, its
+files on the default branch, issues, pull requests, releases and wiki. They're asked to skip the pages
+that link on almost without end: the same file under another branch, tag or commit, history, blame,
+comparisons, raw files, search and project boards. They're also asked to wait a second between requests.
+
+Following it is up to the crawler. The limits above hold for those that don't. Cloudflare can also turn
+crawlers away before they reach githost, or add to `robots.txt`, from the zone's
+[bot settings](https://developers.cloudflare.com/bots/additional-configurations/managed-robots-txt/).
+
 ## Push hooks run in the Worker Loader
 
 A repository's [push hooks](../using/mods.md) run in a Dynamic Worker, with no network, no keys and

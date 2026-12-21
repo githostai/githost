@@ -763,18 +763,38 @@ export const newReleasePath = (repo: string, tag?: string) =>
 /** A release's editor, as GitHub's address for it: `/<owner>/<repo>/releases/edit/<tag>`. */
 export const editReleasePath = (repo: string, tag: string) =>
   `${releasesPath(repo)}/edit/${tag.split("/").map(encodeURIComponent).join("/")}`;
+/**
+ * The ref a page's links name, for the ref it shows: "" on the default branch, which a link leaves
+ * out. So each file has one address on the default branch, and only another version of it says
+ * which. public/robots.txt rests on that: it asks crawlers to skip every address with a ref.
+ */
+export const linkRef = (
+  ref: string,
+  defaultBranch: string | null | undefined,
+): string =>
+  ref === "HEAD" ||
+  (typeof defaultBranch === "string" && refName(ref) === refName(defaultBranch))
+    ? ""
+    : ref;
+/** A file page's query: its ref, unless it's the default branch (linkRef), and its path. */
+export function fileQuery(ref: string, path?: string): URLSearchParams {
+  const q = new URLSearchParams();
+  if (linkRef(ref, null) !== "") q.set("ref", ref);
+  if (path !== undefined) q.set("path", path);
+  return q;
+}
 /** A release's page, as its html_url names it: `/<owner>/<repo>/releases/tag/<tag>` (slashes kept). */
 export const releasePath = (repo: string, tag: string) =>
   `${releasesPath(repo)}/tag/${tag.split("/").map(encodeURIComponent).join("/")}`;
 
 export function treePath(repo: string, ref: string, path = ""): string {
-  const q = new URLSearchParams({ ref });
+  const q = fileQuery(ref);
   if (path !== "") q.set("path", path);
-  return `${repoPath(repo)}/tree?${q}`;
+  return `${repoPath(repo)}/tree${q.size > 0 ? `?${q}` : ""}`;
 }
 /** Target: `/<owner>/<repo>/blob/<ref>/<path>`. */
 export function blobPath(repo: string, ref: string, path: string): string {
-  return `${repoPath(repo)}/blob?${new URLSearchParams({ ref, path })}`;
+  return `${repoPath(repo)}/blob?${fileQuery(ref, path)}`;
 }
 
 /** GitHub's pencil: the editor on `path` at `branch` (pages/[owner]/[repo]/edit.astro). */
@@ -821,7 +841,7 @@ export function middleRef(name: string, max = 28): string {
 }
 /** Target: `/<owner>/<repo>/blame/<ref>/<path>`. */
 export function blamePath(repo: string, ref: string, path: string): string {
-  return `${repoPath(repo)}/blame?${new URLSearchParams({ ref, path })}`;
+  return `${repoPath(repo)}/blame?${fileQuery(ref, path)}`;
 }
 /** Target: `/<owner>/<repo>/compare/<base>...<head>`. */
 export function comparePath(
@@ -845,7 +865,7 @@ export function archivePath(
 }
 /** The raw bytes of a file at `ref`, next to the repository's pages (pages/[owner]/[repo]/raw.ts). */
 export function rawPath(repo: string, ref: string, path: string): string {
-  return `${repoPath(repo)}/raw?${new URLSearchParams({ ref, path })}`;
+  return `${repoPath(repo)}/raw?${fileQuery(ref, path)}`;
 }
 
 /** A branch's merge queue page (GitHub's /<owner>/<repo>/queue/<branch>). */
