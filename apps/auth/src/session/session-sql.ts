@@ -511,12 +511,15 @@ function insertModStart(
  * names no one.
  */
 function logUnheard(
+  ref: Session.Ref,
   unheardAt: number | null,
   until: number,
   cleared: "listen" | Session.State,
 ): void {
   if (unheardAt === null) return;
   console.info("session/unheard: cleared", {
+    agent: ref.accountId,
+    session: ref.id,
     ms: Math.max(until - unheardAt, 0),
     cleared,
   });
@@ -621,7 +624,7 @@ function moveSession(
       ref.id,
     )
     .toArray();
-  if (to !== before.state) logUnheard(before.unheardAt, now, to);
+  if (to !== before.state) logUnheard(ref, before.unheardAt, now, to);
   if (to === "ended")
     sql
       .exec(

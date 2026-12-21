@@ -5700,7 +5700,7 @@ describe("the wake check", () => {
     ]);
   });
 
-  it("logs how long a session went unheard, and what ended it, once each", async () => {
+  it("logs whose session went unheard, how long, and what ended it, once each", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
@@ -5729,7 +5729,10 @@ describe("the wake check", () => {
       // Nothing is marked now, so a second take says nothing.
       await take(end + 1);
       expect(lines()).toEqual([
-        ["session/unheard: cleared", { ms: 90_000, cleared: "listen" }],
+        [
+          "session/unheard: cleared",
+          { agent: AGENT, session: id, ms: 90_000, cleared: "listen" },
+        ],
       ]);
 
       await wakeCheck({ at: end + 2 });

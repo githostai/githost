@@ -6512,7 +6512,7 @@ function pluginHeard(
 ): void {
   if (s.unheardAt === null || heardSinceUp(s)) return;
   if (!SessionSql.markHeard(context.sql, s)) return;
-  SessionSql.logUnheard(s.unheardAt, now, "listen");
+  SessionSql.logUnheard(s, s.unheardAt, now, "listen");
   recompact(context);
 }
 
@@ -6990,7 +6990,7 @@ function sessionHeard(
     // for what someone did, and "resumed" is a person picking the conversation up (beginOnMachine).
     if (back) SessionSql.move(context.sql, live, "running", Date.now(), {});
     const heard = SessionSql.markHeard(context.sql, live);
-    if (heard) SessionSql.logUnheard(live.unheardAt, body.at, "listen");
+    if (heard) SessionSql.logUnheard(live, live.unheardAt, body.at, "listen");
     if (heard || back) recompact(context);
   });
 }
