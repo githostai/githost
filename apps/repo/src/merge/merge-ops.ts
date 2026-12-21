@@ -291,6 +291,8 @@ function recordCheck(
     readonly additions: number;
     readonly deletions: number;
   } | null,
+  /** The base already holds the head: the commit along its first parents that brought it (the engine's). */
+  landing?: Repo.Oid | undefined,
 ): boolean {
   const { context } = access;
   const pull = context.storage.transactionSync(() => {
@@ -307,7 +309,8 @@ function recordCheck(
   // count now would read "+0 −0 · 0 files" ever after, design-head's #68), not this one's zeros.
   const reached = size?.commits === 0;
   const pushed =
-    reached && (pull.mergedAt !== null || mergedByPush(access, number, check));
+    reached &&
+    (pull.mergedAt !== null || mergedByPush(access, number, check, landing));
   const merge = check.methods.merge.state;
   const rebase = check.methods.rebase.state;
   PullsOps.recordFacts(
@@ -351,6 +354,7 @@ function mergedByPush(
   access: Repo.ContextAccess,
   number: number,
   check: Merge.Check,
+  landing: Repo.Oid | undefined,
 ): boolean {
   const { context } = access;
   return context.storage.transactionSync(() => {
@@ -392,7 +396,9 @@ function mergedByPush(
       {
         at: move.at,
         by,
-        oid: check.tip,
+        // The commit that brought the head (a merge made elsewhere, or the head itself), not whatever
+        // the base moved on to in the same push (#536); the tip when the engine didn't say.
+        oid: landing ?? check.tip,
         // A push to the base brought them, whether or not it skipped a rule (`bypass`), and whichever
         // came last when one push moved both the head and the base (the same time). Anything else that
         // did (another pull's merge, a head moved to what the base already had) reads as a merge does.

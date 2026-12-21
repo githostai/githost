@@ -1007,6 +1007,13 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
     } else {
         None
     };
+    // `landing: true`, when `ours` already holds `theirs`: the commit along `ours`'s first parents that
+    // brought it there (`theirs` itself when it's on that line), as the log's `landedIn` finds it.
+    let landing = if o.get("landing").and_then(Value::as_bool) == Some(true) && super::code::commits_ahead(&g, ours, theirs)? == Some(0) {
+        landing_of(&g, ours, theirs)?
+    } else {
+        None
+    };
     let g = g.with_object_memory();
     let opts = |method| Opts {
         method,
@@ -1087,7 +1094,45 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
     if let Some(v) = size {
         res.insert("size".into(), v);
     }
+    if let Some(c) = landing {
+        res.insert("landing".into(), json!(c.to_string()));
+    }
     Ok(Out::Json(200, Value::Object(res)))
+}
+
+/// The commit along `tip`'s first parents that brought `head` onto that line: the merge it landed
+/// in, or `head` itself when it's on the line. Walked newest first as the log is, within the log's
+/// caps; None when they ran out before reaching `head`.
+pub(crate) fn landing_of(g: &gix::Repository, tip: ObjectId, head: ObjectId) -> Res<Option<ObjectId>> {
+    if tip == head {
+        return Ok(Some(head));
+    }
+    let caps = super::code::Caps::new(g, LOG_TIME, LOG_COMMITS);
+    let walk = (|| -> Res<Option<ObjectId>> {
+        let commits = gix::traverse::commit::Simple::new([tip], &caps).sorting(gix::traverse::commit::simple::Sorting::ByCommitTime(Default::default()))?;
+        // As log_page's `landedIn`: a merge's first parent stays on its line; its other parents, and
+        // what's behind them until the line, landed in it. Reached both ways, it was on the line.
+        let mut landed: std::collections::HashMap<ObjectId, Option<ObjectId>> = std::collections::HashMap::new();
+        for info in commits {
+            let info = info?;
+            let here = landed.get(&info.id).copied().flatten();
+            if info.id == head {
+                return Ok(Some(here.unwrap_or(head)));
+            }
+            for (i, p) in info.parent_ids.iter().enumerate() {
+                let to = if i == 0 { here } else { Some(here.unwrap_or(info.id)) };
+                match landed.get(p) {
+                    Some(None) => {}
+                    Some(Some(_)) if to.is_some() => {}
+                    _ => {
+                        landed.insert(*p, to);
+                    }
+                }
+            }
+        }
+        Ok(None)
+    })();
+    if caps.timeout("finding the commit that brought it", "").is_some() { Ok(None) } else { walk }
 }
 
 /// `{base?, head, mergeBase?, comments: [{path, line, side?}]}` → `[{diffHunk, position} | null]`:

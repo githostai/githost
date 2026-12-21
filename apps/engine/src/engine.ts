@@ -1144,8 +1144,15 @@ export interface CodeActions {
       owners?: boolean;
       paths?: number;
       size?: boolean;
+      /** Answer `landing` when `ours` already holds `theirs`. */
+      landing?: boolean;
     };
     answer: {
+      /**
+       * `ours` already holds `theirs`: the commit along `ours`'s first parents that brought it (a
+       * merge, or `theirs` itself on that line). Absent otherwise, or past the log's caps.
+       */
+      landing?: string | undefined;
       merge?: CodeMergeMethodState;
       squash?: CodeMergeMethodState;
       rebase?: CodeMergeMethodState;

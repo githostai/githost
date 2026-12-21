@@ -557,5 +557,41 @@ mod tests {
         assert!(sized.get("rebase").is_none());
     }
 
+    #[test]
+    fn mergeability_says_which_commit_brought_a_head_already_on_the_base() {
+        use super::super::api::{Out, mergeability};
+        use serde_json::json;
+        // topic merged into main by a merge made elsewhere, then main moves on: the landing is that
+        // merge, not main's tip. A head on main's first-parent line lands as itself.
+        let r = Repo::new("landing");
+        r.commit("a.txt", "1\n", "base");
+        r.git(&["checkout", "-q", "-b", "topic"]);
+        let topic = r.commit("b.txt", "topic\n", "topic");
+        r.git(&["checkout", "-q", "main"]);
+        r.commit("c.txt", "main\n", "main moves");
+        r.git(&["merge", "-q", "--no-ff", "-m", "land topic", "topic"]);
+        let merge = r.head();
+        let on_line = r.commit("d.txt", "later\n", "after the merge");
+        let tip = r.commit("e.txt", "tip\n", "the tip");
+        let ask = |theirs: ObjectId, landing: bool| match mergeability(
+            r.open(),
+            &json!({"ours": tip.to_string(), "theirs": theirs.to_string(), "methods": ["merge"], "landing": landing}),
+            None,
+        )
+        .unwrap()
+        {
+            Out::Json(200, v) => v,
+            o => panic!("{o:?}"),
+        };
+        assert_eq!(ask(topic, true)["landing"], json!(merge.to_string()));
+        assert_eq!(ask(on_line, true)["landing"], json!(on_line.to_string()));
+        assert_eq!(ask(tip, true)["landing"], json!(tip.to_string()));
+        assert!(ask(topic, false).get("landing").is_none());
+        // A head main doesn't hold has none.
+        r.git(&["checkout", "-q", "-b", "ahead", "topic"]);
+        let ahead = r.commit("f.txt", "ahead\n", "ahead");
+        assert!(ask(ahead, true).get("landing").is_none());
+    }
+
     use super::super::merge::tests::Repo;
 }

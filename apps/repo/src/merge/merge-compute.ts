@@ -105,6 +105,8 @@ async function computeNow(
       theirs: params.head,
       owners: params.owners,
       size: true,
+      // Already on the base: which of its commits brought it, for a pull merged by a push (#536).
+      landing: true,
       // The pull request's paths against its base, for its overlaps row: in this call, +0. One past
       // the row's cap, so a pull request past it is known to be.
       paths: Overlaps.CAP_PATHS + 1,
@@ -149,6 +151,7 @@ async function computeNow(
     value.size === undefined
       ? null
       : { ...value.size, commits: value.size.commits ?? null },
+    value.landing,
   );
   if (recorded && owners !== null)
     await askOwners(access, number, params.head, owners);

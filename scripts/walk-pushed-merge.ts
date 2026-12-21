@@ -5,6 +5,8 @@ import type { Walk } from "./look.ts";
 
 const REPO = "harbor/signals";
 
+const s7 = (x: string) => x.slice(0, 7);
+
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
   page.setDefaultTimeout(20_000);
@@ -32,6 +34,7 @@ export default async function walk(w: Walk): Promise<void> {
     head: { sha: string };
     merged: boolean;
     merge_method: string | null;
+    merge_commit_sha: string | null;
   }
   const put = async (path: string, text: string, branch: string) =>
     (
@@ -123,10 +126,22 @@ export default async function walk(w: Walk): Promise<void> {
     },
     ferry,
   );
-  await push(made.sha, ferry);
+  // The same push carries a commit after the merge: the pull request names the merge, not the tip.
+  const after = await api<{ sha: string }>(
+    "POST",
+    `/repos/${REPO}/git/commits`,
+    { message: "Note the pilot's signal", tree, parents: [made.sha] },
+    ferry,
+  );
+  await push(after.sha, ferry);
   await status(made.sha, "success", "ci", "All lights checked");
   const a = await merged(byAgent.number);
   check("the wire says push", a.merge_method === "push", a.merge_method ?? "");
+  check(
+    "it names the merge, not the tip",
+    a.merge_commit_sha === made.sha,
+    a.merge_commit_sha ?? "",
+  );
 
   // Pushed by mara, a fast-forward: the head is the commit main is at. githost may not have counted
   // its commits before main moved, and then the header says "its commits".
@@ -168,10 +183,11 @@ export default async function walk(w: Walk): Promise<void> {
         await shot(`${name}-${String(width)}-${colorScheme}`, true);
       }
   };
-  const s7 = (x: string) => x.slice(0, 7);
   await four("pushed-by-agent", `/${REPO}/pull/${String(byAgent.number)}`, [
     /ferry .{0,12}pushed its 2 commits to main/,
-    /Its commits reached main by a push from .{0,20}ferry .{0,12} at \w+ ?\. Nobody merged it here\./,
+    new RegExp(
+      `Its commits reached main in ${s7(made.sha)}\\w*, a merge made outside githost, by a push from .{0,20}ferry .{0,12}\\. Nobody merged it here\\.`,
+    ),
     new RegExp(`Checks on its head, ${s7(byAgent.head.sha)}`),
     new RegExp(`Checks on main, ${s7(made.sha)}`),
   ]);
