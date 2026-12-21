@@ -61,6 +61,7 @@ import * as ReachOps from "./rest/reach-ops.ts";
 import * as OrgPeopleOps from "./rest/org-people-ops.ts";
 import * as OrgCodespacesList from "./rest/org-codespaces-list-ops.ts";
 import * as OrgCodespaces from "./rest/org-codespaces-ops.ts";
+import * as BlocksOps from "./rest/blocks-ops.ts";
 import * as OrgV3Ops from "./rest/org-v3-ops.ts";
 import * as ProjectsOps from "./rest/projects-ops.ts";
 import * as CollaboratorOps from "./rest/collaborator-ops.ts";
@@ -479,6 +480,7 @@ const UNDER_USER = new Set([
   "bio",
   "statuses",
   "timeline",
+  "received_events",
   "tokens",
   "retire",
   "repository_invitations",
@@ -583,6 +585,11 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await post(() => PrincipalsOps.postAdminOrganization(call));
   if (a === "notifications")
     return await routeNotifications(call, routing.request.method, s);
+  // Blocking a person (rest/blocks-ops.ts): the caller's own list.
+  if (s.length === 2 && a === "user" && b === "blocks")
+    return await get(() => BlocksOps.listBlocks(call, "mine"));
+  if (s.length === 3 && a === "user" && b === "blocks" && c !== undefined)
+    return await BlocksOps.block(call, routing.request.method, "mine", c);
   if (s.length === 2 && a === "user" && b === "notices")
     return await get(() => NotificationsOps.getNotices(call));
   if (s.length === 2 && a === "user" && b === "ready")
@@ -837,6 +844,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await GoalOps.goalRoute(call, login, rest);
     if (what === "statuses" && rest.length === 0)
       return await get(() => StatusesOps.getStatuses(call, login));
+    if (what === "received_events" && rest.length === 0)
+      return await get(() => ReposOps.getReceivedEvents(call, login));
     if (what === "timeline" && rest.length === 0)
       return await get(() => TimelineOps.getTimeline(call, login));
     if (what === "timeline" && rest.length === 1 && rest[0] === "agents")
@@ -1140,6 +1149,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         ? await OrgV3Ops.setPublicMember(call, b, login, method === "PUT")
         : await get(() => RestOps.getOrgPublicMember(call, b, login));
     }
+    if (s.length === 3 && c === "blocks")
+      return await get(() => BlocksOps.listBlocks(call, { org: b }));
+    if (s.length === 4 && c === "blocks" && s[3] !== undefined)
+      return await BlocksOps.block(call, method, { org: b }, s[3]);
     if (s.length === 3 && c === "audit-log")
       return await get(() => OrgPeopleOps.getAuditLog(call, b));
     if (s.length === 3 && c === "teams")

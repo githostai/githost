@@ -271,4 +271,46 @@ export default async function walk(w: Walk): Promise<void> {
     scrolled,
   );
   await shot("image-caret-390-light");
+  // Typing goes on below it: the image stays, and the words are a paragraph of their own.
+  check(
+    "nothing is selected after an image goes in",
+    await page.evaluate<boolean>(
+      "document.activeElement instanceof HTMLTextAreaElement && document.activeElement.selectionStart === document.activeElement.selectionEnd",
+    ),
+  );
+  await page.keyboard.type("Low tide is at noon.");
+  const typed = await box.inputValue();
+  check(
+    "typing goes on below the image, and loses nothing",
+    /\n\n!\[The tide table\]\([^)]+\)\n\nLow tide is at noon\.\n\nThe harbor opens/.test(
+      typed,
+    ),
+    typed,
+  );
+  await shot("image-typed-390-light");
+
+  // Words selected when an image that's refused is added are still there.
+  await box.fill("Keep these words, please.");
+  await page.evaluate(
+    'document.querySelector("#comment-body").setSelectionRange(5, 16)',
+  );
+  const kept = page.waitForEvent("filechooser");
+  await form.getByRole("button", { name: "Add an image" }).click();
+  await (
+    await kept
+  ).setFiles({
+    name: "notes.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("not an image at all"),
+  });
+  await form
+    .getByRole("textbox", { name: /What does notes\.png show\?/ })
+    .fill("Some notes");
+  await form.getByRole("button", { name: "Add image", exact: true }).click();
+  await form.locator(".md-image-said.md-refused").waitFor();
+  check(
+    "a refused image takes no selected words with it",
+    (await box.inputValue()) === "Keep these words, please.",
+    await box.inputValue(),
+  );
 }

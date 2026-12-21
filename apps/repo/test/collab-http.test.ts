@@ -1019,6 +1019,50 @@ describe("team mentions over HTTP", () => {
     ]);
   });
 
+  it("lets a proposal's author apply suggestions only while they may push it again", async () => {
+    const roles = new Map<number, Reach.RoleAnswer["role"]>([
+      [MEMBER, "write"],
+    ]);
+    const f = fakes(roles);
+    let blocked = false;
+    const { stub, repoId } = await repo("public", {
+      ...f,
+      ports: {
+        ...f.ports,
+        tenant: {
+          ...f.ports.tenant,
+          role: async (t, q) => ({
+            ...(await f.ports.tenant.role(t, q)),
+            blocked,
+          }),
+        },
+      },
+    });
+    const opened = await call(stub, MEMBER, "POST", "/pulls", {
+      title: "Wrap the header",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    expect(opened.status).toBe(201);
+    // As a push to refs/for leaves it: a topic, and no branch.
+    await runInDurableObject(stub, (_i: RepoDomain, state) => {
+      state.storage.sql.exec("UPDATE pulls SET topic = 'wrap'");
+    });
+    const apply = async (): Promise<number> =>
+      (
+        await call(stub, MEMBER, "POST", "/pulls/1/suggestions", {
+          comments: [999],
+        })
+      ).status;
+    // Allowed, and there's no such comment.
+    expect(await apply()).toBe(404);
+    blocked = true;
+    expect(await apply()).toBe(403);
+    blocked = false;
+    roles.set(MEMBER, "read");
+    expect(await apply()).toBe(403);
+  });
+
   it("tells a team from an edit that adds it, a pull request, a review's parts and a line comment, never from a draft", async () => {
     const f = fakes(new Map([[MEMBER, "write"]]), new Map([["core", [OTHER]]]));
     const { stub, repoId } = await repo("public", f);

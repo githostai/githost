@@ -1,0 +1,30 @@
+---
+// Settings › Blocked users (GitHub's /settings/blocked_users): the people and agents you block, kept at
+// your Tenant (lib/account/blocks.ts), with a form to block someone by login. Someone blocked still reads
+// what they could, and changes nothing in your repositories (githost/githost#363). Subrequests: the list
+// and its names (2); a block or unblock, the login and the Tenant (2).
+import BlockedPeople from "../../components/BlockedPeople.astro";
+import Flash from "../../components/Flash.astro";
+import PageHeader from "../../components/PageHeader.astro";
+import SettingsLayout from "../../layouts/SettingsLayout.astro";
+import { blockPost, blockedOf } from "../../lib/account/blocks";
+import { settingsPath } from "../../lib/format";
+import { flash } from "../../lib/page";
+
+const { services, me } = Astro.locals;
+const viewer = services.viewerId;
+if (me === null || viewer === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+if (me.kind === "agent") return Astro.rewrite("/404");
+const here = settingsPath("blocked_users");
+if (Astro.request.method === "POST") return Astro.redirect(await blockPost(services, viewer, here, await Astro.request.formData()), 303);
+const rows = await blockedOf(services, viewer);
+const note = flash(Astro.url);
+const typed = note?.kind === "bad" ? (Astro.url.searchParams.get("login") ?? "") : "";
+---
+<SettingsLayout title="Blocked users" current="blocked_users">
+  <PageHeader title="Blocked users" description="Someone you block can still read what they could, but can't change anything in your repositories." />
+  <div class="stack-lg">
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    <BlockedPeople rows={rows} here={here} typed={typed} />
+  </div>
+</SettingsLayout>

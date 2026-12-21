@@ -131,6 +131,8 @@ import * as TenantSql from "./tenant-sql.ts";
 import * as Tenant from "./tenant.ts";
 import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
+import * as BlocksOps from "./blocks/blocks-ops.ts";
+import * as BlocksSql from "./blocks/blocks-sql.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
 import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
@@ -197,6 +199,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...ListingSql.migrations,
   ...RefusedReplaySql.migrations,
   ...OutcomesSql.migrations,
+  // After the audit log's and reach's: its triggers write audit_entry and read `tenant`.
+  ...BlocksSql.migrations,
 ];
 
 /** One page of a principal's list: 100, as every Tenant page. */
@@ -464,7 +468,9 @@ function receiveOf(body: Json): Views.ReceiveBody {
   return { from: body.from, first: body.first, items };
 }
 
-const isScopes = (v: unknown): v is Readonly<Record<string, "read" | "write">> =>
+const isScopes = (
+  v: unknown,
+): v is Readonly<Record<string, "read" | "write">> =>
   isObject(v) && Object.values(v).every((l) => l === "read" || l === "write");
 
 /** A `POST /reach/agents/:accountId/like` body (repo `made-copy`). */
@@ -994,6 +1000,8 @@ class TenantDomain extends DurableObject<Env> {
         return this.places(access, key, request);
       case "issue-types":
         return this.issueTypes(access, key, params, request);
+      case "blocks":
+        return this.blocks(access, key, params);
       case "org-codespaces":
         return this.orgCodespaces(access, key, params, url, request);
       case "projects":
@@ -1085,22 +1093,17 @@ class TenantDomain extends DurableObject<Env> {
         return this.timeline(access, key, url, request);
       case "reviews":
         return json(
-          ReviewsOps.list(
-            context,
-            TenantAuth.readerOf(access),
-            {
-              filter: oneOf(url, "filter", ["all", "involved", "authored"]),
-              state: oneOf(url, "state", ["open", "closed", "all"]),
-              repoId: optionalId(url, "repoId"),
-              kind: optionalKind(url, "kind"),
-              q: optionalQuery(url),
-              sort: oneOf(url, "sort", ["updated", "waiting"]),
-              narrow: ReviewsNarrow.narrowOf(url.searchParams),
-              cursor: cursorParam(url),
-              limit: limitParam(url, PAGE_LIMIT),
-            },
-            Date.now(),
-          ),
+          ReviewsOps.list(context, TenantAuth.readerOf(access), {
+            filter: oneOf(url, "filter", ["all", "involved", "authored"]),
+            state: oneOf(url, "state", ["open", "closed", "all"]),
+            repoId: optionalId(url, "repoId"),
+            kind: optionalKind(url, "kind"),
+            q: optionalQuery(url),
+            sort: oneOf(url, "sort", ["updated", "waiting"]),
+            narrow: ReviewsNarrow.narrowOf(url.searchParams),
+            cursor: cursorParam(url),
+            limit: limitParam(url, PAGE_LIMIT),
+          }),
         );
       default:
         return notYet();
@@ -1223,7 +1226,6 @@ class TenantDomain extends DurableObject<Env> {
   ): Promise<Response> {
     const context = access.context;
     const reader = TenantAuth.readerOf(access);
-    const now = Date.now();
     switch (key) {
       case "GET /directory/repos": {
         const sort = url.searchParams.get("sort") ?? "name";
@@ -1245,24 +1247,19 @@ class TenantDomain extends DurableObject<Env> {
         if (fork !== null && fork !== "true" && fork !== "false")
           return contract("fork must be true or false");
         return json(
-          await DirectoryOps.listRepos(
-            context,
-            reader,
-            {
-              ownerId:
-                owner === null || owner === ""
-                  ? null
-                  : requiredIntParam(url, "ownerId"),
-              sort,
-              direction,
-              cursor: url.searchParams.get("cursor"),
-              limit: limitParam(url, MAX_LIST_REPOS),
-              skip: skipParam(url),
-              ...(privacy === null ? {} : { privacy }),
-              ...(fork === null ? {} : { fork: fork === "true" }),
-            },
-            now,
-          ),
+          await DirectoryOps.listRepos(context, reader, {
+            ownerId:
+              owner === null || owner === ""
+                ? null
+                : requiredIntParam(url, "ownerId"),
+            sort,
+            direction,
+            cursor: url.searchParams.get("cursor"),
+            limit: limitParam(url, MAX_LIST_REPOS),
+            skip: skipParam(url),
+            ...(privacy === null ? {} : { privacy }),
+            ...(fork === null ? {} : { fork: fork === "true" }),
+          }),
         );
       }
       case "POST /directory/repos/by-name": {
@@ -1270,7 +1267,7 @@ class TenantDomain extends DurableObject<Env> {
         if (!isStrs(body.names))
           return contract("names must be a list of names");
         countItems(body.names.length);
-        return json(DirectoryOps.byName(context, reader, body.names, now));
+        return json(DirectoryOps.byName(context, reader, body.names));
       }
       case "GET /directory/repos/shown":
         return json(DirectoryOps.shownRepos(context, url.searchParams));
@@ -1291,7 +1288,6 @@ class TenantDomain extends DurableObject<Env> {
             DirectoryNarrow.searchNarrowOf(url.searchParams),
             url.searchParams.get("cursor"),
             limitParam(url, MAX_LIST_REPOS),
-            now,
           ),
         );
       case "DELETE /directory/repos/:repoId":
@@ -2298,59 +2294,49 @@ class TenantDomain extends DurableObject<Env> {
         const filter = oneOf(url, "filter", ["all", "involved", "authored"]);
         const state = oneOf(url, "state", ["open", "closed", "all"]);
         return json(
-          await FeedOps.pull(
-            context,
-            TenantAuth.readerOf(access),
-            {
-              kind,
-              cursor: cursorParam(url),
-              ...(kind === "repos" ? { order: repoOrderOf(url) } : {}),
-              limit: limitParam(
-                url,
-                kind === "repos"
-                  ? PAGE_LIMIT + MAX_MERGED_SKIP
-                  : kind === "events"
-                    ? Feed.EVENTS_PAGE_DEEP
-                    : PAGE_LIMIT,
-              ),
-              filter: reviews ? filter : null,
-              state: reviews ? state : null,
-              after: kind === "events" ? optionalSeq(url, "after") : null,
-              q:
-                kind === "search" || kind === "wikis"
-                  ? (optionalQuery(url) ?? "")
-                  : reviews
-                    ? optionalQuery(url)
-                    : null,
-              reviewKind: reviews ? optionalKind(url, "reviewKind") : null,
-              repoId:
-                kind === "events" || reviews ? optionalId(url, "repoId") : null,
-              actorId: kind === "events" ? optionalId(url, "actorId") : null,
-              narrow: reviews ? ReviewsNarrow.narrowOf(url.searchParams) : null,
-              ...(kind === "search"
-                ? { search: DirectoryNarrow.searchNarrowOf(url.searchParams) }
-                : {}),
-              ...(kind === "wikis"
-                ? { wikis: WikiTextQuery.narrowOf(url.searchParams) }
-                : {}),
-            },
-            Date.now(),
-          ),
+          await FeedOps.pull(context, TenantAuth.readerOf(access), {
+            kind,
+            cursor: cursorParam(url),
+            ...(kind === "repos" ? { order: repoOrderOf(url) } : {}),
+            limit: limitParam(
+              url,
+              kind === "repos"
+                ? PAGE_LIMIT + MAX_MERGED_SKIP
+                : kind === "events"
+                  ? Feed.EVENTS_PAGE_DEEP
+                  : PAGE_LIMIT,
+            ),
+            filter: reviews ? filter : null,
+            state: reviews ? state : null,
+            after: kind === "events" ? optionalSeq(url, "after") : null,
+            q:
+              kind === "search" || kind === "wikis"
+                ? (optionalQuery(url) ?? "")
+                : reviews
+                  ? optionalQuery(url)
+                  : null,
+            reviewKind: reviews ? optionalKind(url, "reviewKind") : null,
+            repoId:
+              kind === "events" || reviews ? optionalId(url, "repoId") : null,
+            actorId: kind === "events" ? optionalId(url, "actorId") : null,
+            narrow: reviews ? ReviewsNarrow.narrowOf(url.searchParams) : null,
+            ...(kind === "search"
+              ? { search: DirectoryNarrow.searchNarrowOf(url.searchParams) }
+              : {}),
+            ...(kind === "wikis"
+              ? { wikis: WikiTextQuery.narrowOf(url.searchParams) }
+              : {}),
+          }),
         );
       }
       case "GET /feed/events":
         return json(
-          FeedOps.events(
-            context,
-            TenantAuth.readerOf(access),
-            {
-              cursor: cursorParam(url),
-              limit: limitParam(url, PAGE_LIMIT),
-              actorId: optionalId(url, "actorId"),
-              repoId: optionalId(url, "repoId"),
-            },
-            Date.now(),
-          ),
+          FeedOps.events(context, TenantAuth.readerOf(access), {
+            cursor: cursorParam(url),
+            limit: limitParam(url, PAGE_LIMIT),
+            actorId: optionalId(url, "actorId"),
+            repoId: optionalId(url, "repoId"),
+          }),
         );
       case "GET /feed/head":
         // When the Tenant last acted: repo's merge, or someone inside it, never a stranger.
@@ -2488,6 +2474,28 @@ class TenantDomain extends DurableObject<Env> {
         );
         return noContent();
       }
+    }
+  }
+
+  /** Blocking a person (githost#363): the account itself, or the organization's owners. */
+  blocks(
+    access: Tenant.ContextAccess,
+    key: string,
+    params: Readonly<Record<string, string>>,
+  ): Response {
+    switch (key) {
+      case "GET /blocks":
+        return json(BlocksOps.list(access));
+      case "GET /blocks/:accountId":
+        return json(BlocksOps.one(access, param(params, "accountId")));
+      case "PUT /blocks/:accountId":
+        BlocksOps.put(access, param(params, "accountId"));
+        return noContent();
+      case "DELETE /blocks/:accountId":
+        BlocksOps.remove(access, param(params, "accountId"));
+        return noContent();
+      default:
+        return notFound();
     }
   }
 

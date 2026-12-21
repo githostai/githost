@@ -145,6 +145,8 @@ interface TokenVal extends TokenDef {
    */
   readonly originBy: number | null;
   readonly originAt: number | null;
+  /** The token that made it, by id in its maker's account, when a token did; null otherwise. */
+  readonly madeWithId: string | null;
 }
 
 /** Whose token another came from, and when they made it: what ends with their standing. */
@@ -177,6 +179,7 @@ type TokenRow = {
   readonly appId: number | null;
   readonly originBy: number | null;
   readonly originAt: number | null;
+  readonly madeWithId: string | null;
 };
 
 /** A stored row that doesn't decode: the row is damaged, never the caller's error. */
@@ -387,10 +390,13 @@ const SESSION_COOKIE_S = SESSION_MAX_MS / 1000;
  */
 const TOUCH_MS = 3_600_000;
 
-/** A token as its account and those over it see it: never its hash, opener, app id or origin. */
+/**
+ * A token as its account and those over it see it: never its hash, opener, app id, origin or the token
+ * that made it (the audit log's entry for its making names that, as the credential it was made with).
+ */
 type TokenView = Omit<
   TokenVal,
-  "hash" | "openedBy" | "appId" | "originBy" | "originAt"
+  "hash" | "openedBy" | "appId" | "originBy" | "originAt" | "madeWithId"
 >;
 
 /**
@@ -486,9 +492,12 @@ interface CredentialSessionOpened {
  * for an agent's, or with the token that gives it), a time within a
  * year (MAX_TOKEN_MS), or never, which an agent's token may be (an agent supervisor runs for months
  * on one token) and a person's fine-grained one (as GitHub's), but never a person's full token.
+ * `in` is a length from now, as a form offers: where what gives the token ends sooner, it ends then.
+ * `at` names a time, so one past that is refused, never moved.
  */
 type TokenExpiry =
   | { readonly kind: "default" }
+  | { readonly kind: "in"; readonly ms: number }
   | { readonly kind: "at"; readonly at: number }
   | { readonly kind: "never" };
 
@@ -546,6 +555,8 @@ interface CredentialFullTokenBody {
  */
 interface CredentialIssueBody extends CredentialTokenCreateBody {
   readonly madeWith: MadeWith | null;
+  /** The token the creator presented, by id, when it's a token (TokenVal's madeWithId). */
+  readonly madeWithId: string | null;
   readonly origin: TokenOrigin | null;
 }
 

@@ -2622,6 +2622,21 @@ function removeInvitation(
     .toArray()[0];
 }
 
+/**
+ * Withdraw every pending invitation of `inviteeId`'s here, to the org and to its repositories (a block, githost#363):
+ * at most one to the org and one to each repository (invitations_target), and MAX_INVITATIONS here in all. Their ids,
+ * so their home hears that each is gone.
+ */
+function removeInvitationsOf(sql: SqlStorage, inviteeId: number): number[] {
+  return sql
+    .exec<{ readonly inviteId: number }>(
+      "DELETE FROM invitations WHERE invitee_id = ? RETURNING invite_id AS inviteId",
+      inviteeId,
+    )
+    .toArray()
+    .map((r) => r.inviteId);
+}
+
 /** Remove `inviteeId`'s invitation to the org, if any: its id. */
 function removeOrgInvitationOf(
   sql: SqlStorage,
@@ -3138,6 +3153,7 @@ export {
   putInvitation,
   selectInvitation,
   removeInvitation,
+  removeInvitationsOf,
   removeOrgInvitationOf,
   removeRepoInvitationOf,
   selectRepoInvitations,

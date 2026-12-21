@@ -1,0 +1,231 @@
+---
+// A repository's milestones, as GitHub's Milestones page has them: open or closed, each with its due date,
+// description, how far along it is, and links to what's in it, 25 to a page. Someone with triage makes one
+// (`?new=1`), changes one (`?edit=<n>`), closes or reopens one, and deletes one after a question
+// (`?confirm=delete&number=<n>`); everyone else reads. Reached from the Issues and Pull requests lists.
+// Subrequests: the repository (2), then a page of milestones and how many are open and closed, and for
+// triage those deleted lately (4, in parallel), or the one being changed (1), and a write (1). The same for any number of milestones.
+import { HttpError } from "@githost/lib/http-error";
+import * as IssuesClient from "@githost/repo/issues-client";
+import Blankslate from "../../../components/Blankslate.astro";
+import Button from "../../../components/Button.astro";
+import Confirm from "../../../components/Confirm.astro";
+import Flash from "../../../components/Flash.astro";
+import Icon from "../../../components/Icon.astro";
+import ListState from "../../../components/ListState.astro";
+import PageHeader from "../../../components/PageHeader.astro";
+import Pagination from "../../../components/Pagination.astro";
+import Time from "../../../components/Time.astro";
+import RecentlyDeleted from "../../../components/collab/RecentlyDeleted.astro";
+import Layout from "../../../layouts/Layout.astro";
+import { viewerCan } from "../../../lib/can";
+import { cursorAt, cursorLinks, withCursor } from "../../../lib/cursor-trail";
+import { historyPath, labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath, repoSearchPath } from "../../../lib/format";
+import { flash, load, loadFound } from "../../../lib/page";
+import { onRepo } from "../../../lib/repo/collab";
+import { repoPage } from "../../../lib/repo/page";
+import { qualifier } from "../../../lib/search/issue-filter";
+
+const found = await repoPage(Astro, repoParam(Astro.params));
+if (found instanceof Response) return found;
+const s = Astro.locals.services;
+const repo = found.detail;
+const name = repo.name;
+const here = milestonesPath(name);
+const may = Astro.locals.me !== null && viewerCan(repo, "issues:triage");
+const sp = Astro.url.searchParams;
+const state: "open" | "closed" = sp.get("state") === "closed" ? "closed" : "open";
+const PER = 25;
+const DAY = 86_400_000;
+/** This list's URL, keeping its tab, with more asked of it. */
+const at = (more: Record<string, string> = {}): string => {
+  const q = new URLSearchParams({ ...(state === "closed" ? { state } : {}), ...more });
+  return q.size === 0 ? here : `${here}?${q}`;
+};
+
+/** A due date as a date field sends it (YYYY-MM-DD), as the day's start in UTC, as GitHub keeps `due_on`. */
+const dueOf = (v: string): number | null | undefined => {
+  const t = v.trim();
+  if (t === "") return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  return m === null ? undefined : Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+};
+const dayOf = (ms: number | null): string => (ms === null ? "" : new Date(ms).toISOString().slice(0, 10));
+
+/** The form that's open: a new milestone (`number` undefined) or a change to one, as typed when a save was refused. */
+let form: { number: number | undefined; title: string; due: string; description: string; error?: string } | undefined;
+if (Astro.request.method === "POST") {
+  if (!may) return Astro.rewrite("/404");
+  const posted = await Astro.request.formData();
+  const action = String(posted.get("action") ?? "");
+  const n = Number(String(posted.get("number") ?? ""));
+  const number = Number.isSafeInteger(n) && n > 0 ? n : undefined;
+  const title = String(posted.get("title") ?? "").trim();
+  const due = String(posted.get("due") ?? "");
+  const description = String(posted.get("description") ?? "").replace(/\r\n/g, "\n").trim();
+  const said = String(posted.get("said") ?? "") || "The milestone";
+  try {
+    if (action === "delete" && number !== undefined) {
+      await onRepo(s, "repo milestone delete", (a) => IssuesClient.deleteMilestone(a, found.repoId, number));
+      return Astro.redirect(at({ done: `${said} is deleted. Its issues and pull requests stay, with no milestone.` }), 303);
+    }
+    if ((action === "close" || action === "reopen") && number !== undefined) {
+      await onRepo(s, "repo milestone state", (a) => IssuesClient.saveMilestone(a, found.repoId, { number, state: action === "close" ? "closed" : "open" }));
+      return Astro.redirect(at({ done: action === "close" ? `${said} is closed.` : `${said} is open again.` }), 303);
+    }
+    const dueOn = dueOf(due);
+    if (title === "") throw new HttpError({ status: 422, type: "validation", message: "a milestone needs a title" });
+    if (dueOn === undefined) throw new HttpError({ status: 422, type: "validation", message: "a due date is a day, such as 2027-03-31" });
+    const saved = await onRepo(s, "repo milestone save", (a) =>
+      IssuesClient.saveMilestone(a, found.repoId, { ...(number !== undefined ? { number } : {}), title, dueOn, description: description === "" ? null : description }),
+    );
+    return Astro.redirect(at({ done: number === undefined ? `${saved.title} is made.` : `${saved.title} is saved.` }), 303);
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    const error = `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}${/[.!?]$/.test(e.message) ? "" : "."}`;
+    if (action !== "save") return Astro.redirect(at({ failed: error }), 303);
+    form = { number, title, due, description, error };
+    Astro.response.status = e.status;
+  }
+}
+
+if (form === undefined && may) {
+  const asked = Number(sp.get("edit") ?? "");
+  if (sp.get("new") === "1") form = { number: undefined, title: "", due: "", description: "" };
+  else if (Number.isSafeInteger(asked) && asked > 0) {
+    const m = await load(Astro, () => onRepo(s, "repo milestone", (a) => IssuesClient.getMilestone(a, found.repoId, asked)));
+    if (m instanceof Response) return m;
+    form = { number: m.number, title: m.title, due: dayOf(m.dueOn), description: m.description ?? "" };
+  }
+}
+const asking = Number(sp.get("number") ?? "");
+const confirming = may && sp.get("confirm") === "delete" && Number.isSafeInteger(asking) ? asking : undefined;
+
+// A page of them (each one's counts take in its pull requests, which the Issues list leaves out: so they're
+// words, and a link for each kind goes where that kind is listed), with how many are open and closed. A form's page reads nothing more.
+const pageAt = cursorAt(Astro.url);
+const data =
+  form !== undefined
+    ? undefined
+    : await loadFound(Astro, "This repository's milestones", () =>
+        Promise.all([
+          onRepo(s, "repo milestones", (a) => IssuesClient.listMilestones(a, found.repoId, state, { cursor: pageAt.cursor, limit: PER })),
+          onRepo(s, "repo milestones open", (a) => IssuesClient.pickMilestones(a, found.repoId, "", 1, "open")),
+          onRepo(s, "repo milestones closed", (a) => IssuesClient.pickMilestones(a, found.repoId, "", 1, "closed")),
+          // Those deleted lately, under the open ones' first page, for whoever may restore one.
+          may && state === "open" && pageAt.cursor === undefined ? onRepo(s, "repo milestones deleted", (a) => IssuesClient.listDeletedMilestones(a, found.repoId)) : undefined,
+        ]).then(([page, open, closed, deleted]) => ({ page, open: open.total, closed: closed.total, deleted })),
+      );
+if (data instanceof Response) return data;
+const paging = data === undefined ? undefined : cursorLinks(pageAt, data.page.next, (c, t) => withCursor(at(), c, t));
+const note = flash(Astro.url);
+const today = Date.now();
+---
+<Layout title={`Milestones · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
+  <div class="stack-lg ms">
+    <PageHeader title={form === undefined ? "Milestones" : form.number === undefined ? "New milestone" : `Edit ${form.title}`}>
+      <Fragment slot="description">{form === undefined ? <>Milestones gather <a href={repoIssuesPath(name)}>issues</a> and <a href={repoPullsPath(name)}>pull requests</a> toward a date, and show how far along they are.</> : "A title, and if you like a due date and what it's for."}</Fragment>
+      {form === undefined && <Button slot="actions" href={labelsPath(name)} icon="tag">Labels</Button>}
+      {may && form === undefined && <Button slot="actions" variant="primary" href={`${here}?new=1`}>New milestone</Button>}
+    </PageHeader>
+    {note !== null && form === undefined && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+
+    {form !== undefined ? (
+      <form method="post" action={here} class="set-sheet ms-form" aria-label={form.number === undefined ? "New milestone" : `Edit ${form.title}`}>
+        <div class="set-body">
+          {form.error !== undefined && <Flash variant="danger" title="Not saved." focus>{form.error}</Flash>}
+          {form.number !== undefined && <input type="hidden" name="number" value={String(form.number)} />}
+          <div class="field"><label for="ms-title">Title</label><input type="text" id="ms-title" name="title" required maxlength="200" value={form.title} autocomplete="off" /></div>
+          <div class="field"><label for="ms-due">Due date <span class="hint">(optional)</span></label><input id="ms-due" name="due" type="date" value={form.due} class="ms-due" /></div>
+          <div class="field"><label for="ms-desc">Description <span class="hint">(optional)</span></label><textarea id="ms-desc" name="description" rows="5">{form.description}</textarea></div>
+        </div>
+        <div class="set-foot">
+          <Button href={at()}>Cancel</Button>
+          <Button type="submit" variant="primary" name="action" value="save">{form.number === undefined ? "Create milestone" : "Save changes"}</Button>
+        </div>
+      </form>
+    ) : data !== undefined && paging !== undefined && (
+      <section aria-labelledby="milestones-h" class="stack">
+        <h2 id="milestones-h" class="sr-only">{state === "open" ? "Open milestones" : "Closed milestones"}</h2>
+        <ListState label="Milestone state" items={[
+          { label: "Open", href: here, icon: "milestone", count: data.open, current: state === "open" },
+          { label: "Closed", href: `${here}?state=closed`, icon: "check", count: data.closed, current: state === "closed" },
+        ]} />
+        <Pagination label="Milestone pages" newest={paging.newest} newer={paging.newer} older={paging.older}>
+          {data.page.items.length === 0 ? (
+            <Blankslate icon="milestone" title={state === "open" ? "No open milestones" : "No closed milestones"} level={3}>
+              {state === "open" ? (may ? "Make one to gather issues and pull requests toward a date." : "Nobody has made one here.") : "A milestone that's closed shows here."}
+              {may && state === "open" && data.open + data.closed === 0 && <Button slot="action" variant="primary" href={`${here}?new=1`}>New milestone</Button>}
+            </Blankslate>
+          ) : (
+            <ul class="set-sheet ms-rows" aria-labelledby="milestones-h">
+              {data.page.items.map((m) => {
+                const total = m.openIssues + m.closedIssues;
+                const done = total === 0 ? 0 : Math.round((100 * m.closedIssues) / total);
+                const late = m.state === "open" && m.dueOn !== null && m.dueOn + DAY <= today;
+                const inIt = { milestone: String(m.number), state: "all" as const };
+                return (
+                  <li class="ms-row">
+                    <div class="ms-main">
+                      <h3 class="ms-title"><a href={repoIssuesPath(name, inIt)}>{m.title}</a></h3>
+                      <p class="ms-when">
+                        {m.state === "closed" && m.closedAt !== null ? <span><Icon name="check" /> Closed <Time at={m.closedAt} /></span>
+                          : m.dueOn === null ? <span>No due date</span>
+                          : late ? <span class="ms-late"><Icon name="alert" /> Was due <Time at={m.dueOn} /></span>
+                          : <span><Icon name="calendar" /> Due by <Time at={m.dueOn} format="date" /></span>}
+                        <span>Updated <Time at={m.updatedAt} /></span>
+                      </p>
+                      {m.description !== null && m.description !== "" && <p class="ms-desc">{m.description}</p>}
+                    </div>
+                    <div class="ms-side">
+                      <div class="ms-bar" role="img" aria-label={`${done}% complete`}><span style={`--done:${done}%`}></span></div>
+                      <p class="ms-counts"><strong>{done}%</strong> complete <span>{m.openIssues} open</span> <span>{m.closedIssues} closed</span></p>
+                      <p class="ms-counts"><a href={repoIssuesPath(name, inIt)}>Issues</a> <a href={repoSearchPath(name, qualifier("milestone", m.title), "pulls")}>Pull requests</a></p>
+                      {may && confirming !== m.number && (
+                        <form method="post" action={at()} class="ms-actions">
+                          <input type="hidden" name="number" value={String(m.number)} />
+                          <input type="hidden" name="said" value={m.title} />
+                          <Button size="sm" href={`${here}?edit=${m.number}`} aria-label={`Edit ${m.title}`}>Edit</Button>
+                          <Button size="sm" type="submit" name="action" value={m.state === "open" ? "close" : "reopen"} aria-label={`${m.state === "open" ? "Close" : "Reopen"} ${m.title}`}>{m.state === "open" ? "Close" : "Reopen"}</Button>
+                          <Button size="sm" href={`${at({ confirm: "delete", number: String(m.number) })}#delete`} aria-label={`Delete ${m.title}`}>Delete…</Button>
+                        </form>
+                      )}
+                    </div>
+                    {confirming === m.number && (
+                      <Confirm id="delete" title={`Delete ${m.title}?`} action={at()} value="delete" confirm={`Delete ${m.title}`} cancel={at()}>
+                        {total === 0 ? "Nothing is in it." : total === 1 ? "The issue or pull request in it stays, with no milestone." : `The ${total} issues and pull requests in it stay, with no milestone.`} Someone with triage can bring it back, with what was in it, for 90 days.
+                        <Fragment slot="fields"><input type="hidden" name="number" value={String(m.number)} /><input type="hidden" name="said" value={m.title} /></Fragment>
+                      </Confirm>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Pagination>
+      </section>
+    )}
+    {data?.deleted !== undefined && <RecentlyDeleted more={data.deleted.more} items={data.deleted.items.map((m) => ({ label: m.title, at: m.deletedAt, href: historyPath(name, `milestone/${m.number}`, here) }))} />}
+  </div>
+</Layout>
+<style>
+  .ms-form { max-width: 48rem; }
+  .ms-due { width: auto; }
+  .ms-rows { list-style: none; margin: 0; padding: 0; }
+  .ms-row { display: flex; flex-wrap: wrap; gap: var(--space-parts) var(--gap-columns); padding: var(--pad-row) var(--pad-sheet); }
+  .ms-row + .ms-row { border-top: 1px solid var(--border-muted); }
+  .ms-main { flex: 1 1 20rem; min-width: 0; display: flex; flex-direction: column; gap: var(--space-line); }
+  .ms-title { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+  .ms-title a { color: var(--fg-default); }
+  .ms-when { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-line) var(--gap-rows); font-size: var(--text-sm); color: var(--fg-muted); }
+  .ms-when span { display: inline-flex; align-items: center; gap: var(--space-pair); }
+  .ms-late { color: var(--fg-danger); }
+  .ms-desc { margin: 0; font-size: var(--text-sm); white-space: pre-line; overflow-wrap: anywhere; }
+  .ms-side { flex: 1 1 16rem; max-width: 28rem; display: flex; flex-direction: column; gap: var(--space-line); }
+  .ms-bar { height: 0.5rem; border-radius: var(--radius-full); background: var(--bg-neutral); overflow: hidden; }
+  .ms-bar span { display: block; height: 100%; width: var(--done); background: var(--bg-success-emphasis); }
+  .ms-counts { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-line) var(--gap-rows); font-size: var(--text-sm); color: var(--fg-muted); }
+  .ms-counts a { color: var(--fg-muted); }
+  .ms-actions { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+  .ms-row :global(.confirm) { flex-basis: 100%; } /* global: Confirm's own box, which takes the row's whole width */
+</style>

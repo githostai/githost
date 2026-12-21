@@ -1,14 +1,10 @@
 // An owned agent's place in its tree, shown on the agent's user: ours, on GitHub's user. auth's tree is ids only; its
 // people and repositories are named in one directory batch.
 
-import type {
-  Cascade,
-  Stopped,
-  Tree,
-} from "@githost/auth/agents";
+import type { Cascade, Stopped, Tree } from "@githost/auth/agents";
 import { iso } from "@githost/github-shapes/time";
 import type { Deps } from "./deps.ts";
-import { namesOf, type Names  } from "./names.ts";
+import { namesOf, type Names } from "./names.ts";
 
 /** A cascade under way, in its wire names. */
 function cascadeJson(c: Cascade) {

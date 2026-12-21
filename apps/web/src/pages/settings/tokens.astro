@@ -22,7 +22,7 @@ import Who from "../../components/Who.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { myOrgs } from "../../lib/account/orgs";
-import { AGENTS_PICKED, changeToken, createFullToken, createToken, renewToken, revokeToken, revokeTokenAgents, tokenAgents, tokenOwner, tokenRepositories, tokensOf } from "../../lib/account/tokens";
+import { AGENTS_PICKED, changeToken, createFullToken, createToken, renewToken, revokeToken, revokeTokenAgents, tokenAgents, tokenOwner, tokenRepositories, tokensOf, type MadeToken } from "../../lib/account/tokens";
 import { agentPath, settingsPath, whoDid } from "../../lib/format";
 import { flash } from "../../lib/page";
 import { TOKEN_PERMISSIONS, expiresSoon, permitted, reach, type Access, type TokenPermission } from "../../lib/tokens";
@@ -55,7 +55,7 @@ try {
   throw e;
 }
 
-let created: { name: string; secret: string; full: boolean; renewed: boolean } | null = null;
+let created: (MadeToken & { full: boolean; renewed: boolean }) | null = null;
 let formError: string | null = null;
 // The form as it was sent, so an error or a change of mind loses nothing.
 let typed = { name: "", expires: "90", full: false, scope: "all", repos: "", permissions: { metadata: "read" } as Partial<Record<TokenPermission, Access>>, org: "" };
@@ -239,6 +239,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
     {created && (
       <Flash variant="success" title={created.renewed ? `Token “${created.name}” renewed.` : `Token “${created.name}” created.`} focus>
         <span class="token-once">Copy it now: it's shown only this once.{created.renewed && " The old value stopped working just now, so put this one wherever the old one was kept."} Use it as the password for git over HTTPS, or as <code>Authorization: Bearer</code> for the API.{created.full && " It has full access: whoever holds it can do everything you can, so keep it like your password."}</span>
+        {created.cut && created.expiresAt !== null && <span class="token-once">It ends sooner than you chose, on <Time at={created.expiresAt} format="long" />, when the token that opened this session does.</span>}
         <CloneUrl id="new-token" url={created.secret} label="New token" labelHidden copyLabel="Copy token" class="token-secret" />
       </Flash>
     )}
@@ -534,12 +535,12 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
                   )}
                   {confirming === t && (
                     <Confirm id="revoke" title={`Revoke “${t.name}”?`} action={here} value="revoke" confirm={`Revoke “${t.name}”`} cancel={here}>
-                      Anything using it is refused within a minute: git and the API alike. This can't be undone. To replace it, generate the new token first and switch to it, so nothing is cut off in between. {broad(t) ? <>If it leaked, revoking it doesn't undo what was done with it: check your agents, your runners and the people given access too. See <a href={LEAKED}>If a token leaks</a>.</> : <>If it leaked, revoking it doesn't undo what was done with it. See <a href={LEAKED}>If a token leaks</a>.</>}
+                      Anything using it is refused within a minute: git and the API alike. {t.fullAccess && <>Every token of yours it made, or that was made in a browser it opened, is revoked with it. </>}This can't be undone. To replace it, generate the new token first and switch to it, so nothing is cut off in between. {broad(t) ? <>If it leaked, revoking it doesn't undo what was done with it: check your agents, your runners and the people given access too. See <a href={LEAKED}>If a token leaks</a>.</> : <>If it leaked, revoking it doesn't undo what was done with it. See <a href={LEAKED}>If a token leaks</a>.</>}
                       <Fragment slot="fields">
                         <input type="hidden" name="id" value={t.id} />
                         {madeLive.length > 0 && (
                           <fieldset class="token-set token-made">
-                            <legend>It made {madeCount} {madeCount === "1" ? "agent that's" : "agents that are"} still working</legend>
+                            <legend>It made, or gave access to, {madeCount} {madeCount === "1" ? "agent that's" : "agents that are"} still working</legend>
                             <label class="token-choice"><input type="radio" name="agents" value="keep" checked /> Leave {madeCount === "1" ? "it" : "them"} working</label>
                             <label class="token-choice"><input type="radio" name="agents" value="choose" /> Revoke the token, then choose which agents to revoke</label>
                           </fieldset>

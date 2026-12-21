@@ -2,7 +2,7 @@
 // run by hand (`drive`), so a test says when it is and what answers.
 import * as ActsSql from "../../src/acts/acts-sql.ts";
 import type * as Acts from "../../src/acts/acts.ts";
-import { actBy } from "./acts.ts";
+import { actBy, actOf } from "./acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { reads } from "@githost/directory/d1";
@@ -30,6 +30,8 @@ import * as PullsSql from "../../src/pulls/pulls-sql.ts";
 import type * as Jobs from "../../src/repo/jobs-port.ts";
 import type * as RunnerQueue from "../../src/runner-queue/runner-queue.ts";
 import type { RepoDomain } from "../../src/repo/repo-domain.ts";
+import type { Answer as CanAnswer } from "../../src/repo/can.ts";
+import { pathGate } from "../../src/repo/path-gate.ts";
 import type * as Repo from "../../src/repo/repo.ts";
 import type * as Tenant from "../../src/repo/tenant-port.ts";
 import type * as Places from "../../src/tenant/places/places.ts";
@@ -851,6 +853,32 @@ const withAccess = <T>(w: World, fn: (access: Repo.ContextAccess) => T) =>
     return fn({ context, claims: undefined, iss: undefined });
   });
 
+/** can()'s answer for the owner writing: what run control is asked with. */
+const ownerAnswer: CanAnswer = {
+  role: "admin",
+  inside: true,
+  subject: {
+    accountId: OWNER,
+    ownerId: null,
+    login: null,
+    kind: "user",
+    chain: [],
+    app: null,
+    via: null,
+    viaApp: null,
+  },
+  pushes: true,
+  withheld: [],
+  bypass: null,
+  bypasser: false,
+  skipped: [],
+  act: actOf(OWNER, null, { role: "admin" }),
+  teams: [],
+  on: () => null,
+  refs: [],
+  paths: pathGate([]),
+};
+
 export type { Started, World };
 export {
   forkPull,
@@ -863,6 +891,7 @@ export {
   ends,
   eventTypes,
   jobsNow,
+  ownerAnswer,
   person,
   personSeal,
   pushed,

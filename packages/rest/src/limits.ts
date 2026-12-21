@@ -6,12 +6,7 @@
 import type * as Agents from "@githost/auth/agents";
 import { MAX_AMOUNT } from "@githost/auth/budget";
 import { MAX_GRANT_REPOS } from "@githost/lib/claims";
-import {
-  type Given,
-  type Role,
-  ROLES,
-  isRole,
-} from "@githost/lib/agent-roles";
+import { type Given, type Role, ROLES, isRole } from "@githost/lib/agent-roles";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Reads from "@githost/repo/reads";
 
@@ -208,10 +203,7 @@ function budgetOf(v: unknown): number | null {
 /** `max_effort`: undefined when left out, null for any. auth checks which. */
 function effortOf(v: unknown): string | null | undefined {
   if (v !== undefined && v !== null && typeof v !== "string")
-    throw fail(
-      422,
-      'max_effort is an effort, such as "high", or null for any',
-    );
+    throw fail(422, 'max_effort is an effort, such as "high", or null for any');
   return v;
 }
 
@@ -247,7 +239,8 @@ function parseStarts(b: Readonly<Record<string, unknown>>): Agents.StartsBody {
     throw fail(422, "may_start is true or false");
   return {
     mayStart,
-    models: b["models"] === undefined ? undefined : listOf(b["models"], "models"),
+    models:
+      b["models"] === undefined ? undefined : listOf(b["models"], "models"),
     effort: effortOf(b["max_effort"]),
   };
 }

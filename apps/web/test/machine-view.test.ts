@@ -56,13 +56,13 @@ void test("when the month's machine time runs out is read from an answer, and as
   assert.equal(limitedAtOf(new Headers()), null);
   const min = 60_000;
   // None in sight: another machine starting may bring one.
-  assert.equal(limitLookMs(null, 0), 2 * min);
-  assert.equal(limitLookMs(10_000 * min, 0), 2 * min);
+  assert.equal(limitLookMs(null, 0), min / 2);
+  assert.equal(limitLookMs(10_000 * min, 0), min / 2);
   // About to be: asked as it is, so the page says it then.
-  assert.equal(limitLookMs(min, 0), min);
+  assert.equal(limitLookMs(min / 4, 0), min / 4);
   assert.equal(limitLookMs(5, 0), 1_000);
   // Past: it may be raised.
-  assert.equal(limitLookMs(0, 5 * min), 2 * min);
+  assert.equal(limitLookMs(0, 5 * min), min / 2);
 });
 
 void test("a start held in a person's codespace says which, and why, as auth writes it", () => {
@@ -115,6 +115,17 @@ void test("a computer that's offline is named, for its person, as auth writes it
   assert.equal(computerOf(body({ id: "", name: "x" })), undefined);
   assert.equal(computerOf(body({ id: "rn_7" })), undefined);
   assert.equal(computerOf(null), undefined);
+});
+
+void test("an agent in a codespace of the viewer's own says which, and one that isn't named is only not theirs", () => {
+  const codespace = { name: "harbor-8-x", displayName: "harbor-8", held: null };
+  assert.deepEqual(refusalOf(409, "in-codespace", "m", { codespace }), {
+    kind: "in-codespace",
+    in: codespace,
+  });
+  assert.deepEqual(refusalOf(409, "in-codespace", "m", {}), {
+    kind: "not-yours",
+  });
 });
 
 void test("no session is no machine, and a session in Claude Code through the plugin has none here either", () => {

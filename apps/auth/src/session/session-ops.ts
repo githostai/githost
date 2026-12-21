@@ -25,6 +25,7 @@ import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
   CLAUDE_CODE_SMALL_MODEL,
   DEFAULT_RUNS_ON,
+  FALLBACK_MODEL,
   EFFORT_SAID,
   MODEL_SAID,
   isEffortName,
@@ -470,27 +471,35 @@ function jobAgentOf(
       LedgerSql.booksOf(context).limited || chain.some((id) => isAgentId(id)),
     ...(remoteControl ? { remote_control: true as const } : {}),
     ...runsOnOf(runs),
-    ...smallModelOf(context, runs),
+    ...otherModelsOf(context, runs),
   };
 }
 
 /**
- * Where its harness's own small calls go: its own model, when the limit its session is held to
- * leaves out the one Claude Code uses for them, so githost's door doesn't refuse them (1 row).
+ * The other models its harness may turn to, by the limit its session is held to, so githost's door
+ * doesn't refuse them (1 row). Its small calls go to its own model when the limit leaves out the one
+ * Claude Code uses for them. On githost's default, which some organizations can't use, it's given the one to
+ * go on with there, unless somebody chose the model or its role names it.
  */
-function smallModelOf(
+function otherModelsOf(
   context: Account.Context,
   runs: Session.Val | undefined,
-): Pick<Session.JobAgent, "small_model"> {
+): Pick<Session.JobAgent, "small_model" | "fallback_model"> {
   if (typeof runs?.model !== "string") return {};
   const limit = SessionSql.selectLiveLimit(
     context.sql,
     context.entity.accountId,
   );
   const models = limit?.models ?? null;
-  return models === null || models.includes(CLAUDE_CODE_SMALL_MODEL)
-    ? {}
-    : { small_model: runs.model };
+  const may = (model: string): boolean =>
+    models === null || models.includes(model);
+  const unchosen = runs.modelFrom === "default" || runs.modelFrom === "creator";
+  return {
+    ...(may(CLAUDE_CODE_SMALL_MODEL) ? {} : { small_model: runs.model }),
+    ...(unchosen && runs.model === DEFAULT_RUNS_ON.model && may(FALLBACK_MODEL)
+      ? { fallback_model: FALLBACK_MODEL }
+      : {}),
+  };
 }
 
 /**
@@ -1164,7 +1173,7 @@ function queueListed(context: Account.Context): void {
 function activityOf(doing: Session.Doing, session: Session.Val): Session.Doing {
   if (session.state === "running" || session.state === "starting") return doing;
   // What it started goes with it once it isn't up: it isn't waiting on anything of its own.
-  const ended = { ...doing, waits: null, wakeAt: null };
+  const ended = { ...doing, waits: null, started: null, wakeAt: null };
   if (doing.activity !== "working") return ended;
   return {
     ...ended,
@@ -2249,7 +2258,7 @@ async function tellPrepare(
             agent: {
               ...job.spec.agent,
               ...runsOnOf(ready),
-              ...smallModelOf(context, ready),
+              ...otherModelsOf(context, ready),
             },
           },
         },
@@ -4606,11 +4615,42 @@ async function openTunnel(
 }
 
 /**
- * The 409 `starting` for a machine that's starting, with `codespace` (Codespace.Held) when it waits in a
- * person's codespace: asked of the runner's owner (1), for this session's own runner alone, and only
- * when `by` is that owner, since only they may learn their codespace's name and why. Anyone else, any
- * other runner, or an answer that doesn't come, leaves it only starting. A response rather than a thrown error,
- * since a thrown one's body carries only its type and message to the page.
+ * The codespace of `by`'s own that this session's runner is, and what holds a start there: asked of the
+ * runner's owner (1), for this session's own runner alone, and only when `by` is that owner, since only
+ * they may learn their codespace's name and why. Undefined for anyone else, any other runner, or an answer
+ * that doesn't come.
+ */
+async function theirCodespace(
+  access: Account.ContextAccess,
+  by: number,
+  agent: ReturnType<typeof refreshAgent>,
+  live: Session.Val,
+): Promise<Codespace.Held | undefined> {
+  const { context } = access;
+  if (by !== live.runnerOwnerId) return undefined;
+  try {
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "codespace-held",
+      aud: ["auth"],
+      acting: { for: agent.accountId },
+      rid: access.rid,
+    });
+    return await CodespaceClient.heldIn(
+      { AccountDomain: context.env.AccountDomain, token },
+      { accountId: live.runnerOwnerId },
+      live.runner,
+    );
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    return undefined;
+  }
+}
+
+/**
+ * The 409 `starting` for a machine that's starting, with `codespace` when it waits in a codespace of
+ * `by`'s own (theirCodespace, 1). A response rather than a thrown error, since a thrown one's body carries
+ * only its type and message to the page.
  */
 async function startingIn(
   access: Account.ContextAccess,
@@ -4618,25 +4658,7 @@ async function startingIn(
   agent: ReturnType<typeof refreshAgent>,
   live: Session.Val,
 ): Promise<Response> {
-  const { context } = access;
-  let held: Codespace.Held | undefined;
-  if (by === live.runnerOwnerId)
-    try {
-      const token = await signService({
-        keys: context.env.SERVICE_KEYS,
-        purpose: "codespace-held",
-        aud: ["auth"],
-        acting: { for: agent.accountId },
-        rid: access.rid,
-      });
-      held = await CodespaceClient.heldIn(
-        { AccountDomain: context.env.AccountDomain, token },
-        { accountId: live.runnerOwnerId },
-        live.runner,
-      );
-    } catch (e) {
-      if (!(e instanceof HttpError)) throw e;
-    }
+  const held = await theirCodespace(access, by, agent, live);
   return Response.json(
     {
       type: "starting",
@@ -4697,6 +4719,24 @@ async function carryMachine(
     request,
     by,
   );
+  // A person's codespace opens only as that person's own, never through an agent working in it, so its queue
+  // answers this as a missing one. To the person whose codespace it is, that says where to open it (1 more).
+  if (res.status === 404) {
+    const theirs = await theirCodespace(access, by, agent, live);
+    if (theirs !== undefined)
+      return Response.json(
+        {
+          type: "in-codespace",
+          message: "It works in a codespace of yours, and opens there",
+          codespace: {
+            name: theirs.name,
+            displayName: theirs.displayName,
+            held: null,
+          },
+        },
+        { status: 409 },
+      );
+  }
   const record = (what: string, at: number): void => {
     AuditActs.byCaller(access, at, () => {
       AuditSql.entry(context.sql, {
@@ -7001,13 +7041,25 @@ async function sessionMoved(
 
 /**
  * In the caller's transaction: a running session that nothing takes for is marked unheard. If it
- * still is UNHEARD_TOLD_MS later, whoever answers for it hears (tellUnheard).
+ * still is UNHEARD_TOLD_MS later, whoever answers for it hears (tellUnheard). One that came up less than
+ * COMING_UP_MS ago is looked at again when it's had that long (lookUnheard), and marked then if it's still
+ * so. `wake`: when what waits for it was said to, or null for a turn its plugin never reported.
  */
 function markUnheard(
   context: Account.Context,
   live: Session.Val,
+  wake: number | null,
   now: number,
 ): void {
+  const due = live.since + Session.COMING_UP_MS;
+  if (now < due) {
+    QueueSql.ensure(
+      context.sql,
+      { type: "session/coming-up", session: live.id, wake },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
+    );
+    return;
+  }
   if (!SessionSql.markUnheard(context.sql, live, now)) return;
   recompact(context);
   QueueSql.enqueue(
@@ -7018,6 +7070,29 @@ function markUnheard(
       scheduled: now + Session.UNHEARD_TOLD_MS,
     },
   );
+}
+
+/**
+ * The session/coming-up message, COMING_UP_MS after the session came up: if it still runs and what
+ * asked for the mark still holds (no take since the wake, or no word from its plugin), it's marked. One
+ * that slept and came up again since has its own time to come up (markUnheard).
+ */
+function lookUnheard(
+  context: Account.Context,
+  message: { readonly session: string; readonly wake: number | null },
+  now: number,
+): void {
+  context.storage.transactionSync(() => {
+    const { accountId } = context.entity;
+    const live = SessionSql.selectLive(context.sql, accountId);
+    if (live?.id !== message.session || live.state !== "running") return;
+    const heard =
+      message.wake === null
+        ? heardSinceUp(live)
+        : message.wake <=
+          (SessionSql.selectState(context.sql, accountId)?.heardAt ?? 0);
+    if (!heard) markUnheard(context, live, message.wake, now);
+  });
 }
 
 /**
@@ -7046,7 +7121,7 @@ function turnUnheard(
   now: number,
 ): void {
   if (s.state !== "running" || s.unheardAt !== null || heardSinceUp(s)) return;
-  markUnheard(context, s, now);
+  markUnheard(context, s, null, now);
 }
 
 /**
@@ -7070,8 +7145,8 @@ function pluginHeard(
  * session wakes, unless the budget it spends from is spent or it's asleep on its owner's Claude
  * limit. What's addressed to it is its Inbox's to say, after its mutes and its grant.
  * With no live session, one someone canceled may be gone on with (wakeCanceled).
- * Running: nothing takes its deliveries, so it's marked unheard (unless a take came since), never
- * woken. The budget it spends from says how it stands (1 call, and 1 for each it's passed on to).
+ * Running: nothing takes its deliveries, so it's marked unheard (unless a take came since, and once it's
+ * had time to come up), never woken. The budget it spends from says how it stands (1 call, and 1 for each it's passed on to).
  */
 async function wakeCheck(
   access: Account.ContextAccess,
@@ -7127,7 +7202,9 @@ async function wakeCheck(
     // A take since this wake was said: it's listening, whatever came first.
     const state = SessionSql.ensureState(context.sql, agent.accountId);
     if (body.at > state.heardAt)
-      context.storage.transactionSync(() => markUnheard(context, live, now));
+      context.storage.transactionSync(() =>
+        markUnheard(context, live, body.at, now),
+      );
     return { wake: false, why: "running" };
   }
   // The consumer queues this wake: the session says who it was for ("Woken by …"), the first who
@@ -8437,6 +8514,7 @@ export {
   tellCut,
   tellWaited,
   turnRan,
+  lookUnheard,
   turnUnheard,
   pluginHeard,
   heardSinceUp,
@@ -8448,5 +8526,5 @@ export {
   tellResting,
   covered,
   wakeSession,
-  smallModelOf,
+  otherModelsOf,
 };

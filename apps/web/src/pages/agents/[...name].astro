@@ -82,7 +82,8 @@ import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
 import { countUnder } from "../../lib/account/stopped-together";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
-import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
+import { staleLine, untouched, wasOf } from "../../lib/edit-conflict";
+import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, agentPublicRead, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
 const s = Astro.locals.services;
@@ -171,7 +172,16 @@ if (Astro.request.method === "POST") {
   if (action === "bio") {
     const bio = field("bio").replace(/\s+/g, " ");
     if (bio.length > BIO_MAX) bioTyped = bio;
+    else if (untouched(form, "bio")) return Astro.redirect(`${here}#for`, 303);
     else try {
+      // The agent, or somebody else above it, changed it since this form opened: both versions, and nothing saved
+      // until one is chosen.
+      const stored = wasOf(form, "bio") === undefined ? null : await agentPublicRead(s, name);
+      const stale = stored === null ? null : staleLine(form, { name: "bio", label: "What it's for", stored: stored.bio, required: false }, { noun: "description", action: "bio", anchor: "for" });
+      if (stale !== null) {
+        Astro.locals.editConflict = { ...stale, here };
+        return Astro.rewrite(new Request(new URL("/-/edit-conflict", Astro.url), { headers: { cookie: Astro.request.headers.get("cookie") ?? "" } }));
+      }
       await agentAct(s, name, { kind: "bio", bio });
       return Astro.redirect(`${here}#for`, 303);
     } catch (e) {
@@ -813,6 +823,8 @@ const haltRunner = live === undefined ? null : (() => {
       )}
     </Flash>
   )}
+  {/* What an open page takes down by itself: the agent has something to do, or the revoke has finished. */}
+  <div class="live-bit" data-live-part="notices">
   {a?.cascade && (
     <Flash title={a.cascade.kind === "revoke" ? "Revoking." : "Retiring."} class="profile-flash">
       {a.cascade.kind === "revoke" ? `The agents below ${who} are being revoked, a few at a time.` : `What ${who} held is moving up to its creator, a few at a time.`} This page shows it until it's done.
@@ -824,6 +836,7 @@ const haltRunner = live === undefined ? null : (() => {
       <Button slot="actions" size="sm" variant="primary" href={sessionsPath(name, { start: "1" })}>What should it do?</Button>
     </Flash>
   )}
+  </div>
   {note && !fundSaid && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="profile-flash">{note.text}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
         ? <> The {usd(retired.returned)} it hadn't spent went back to <a href={agentPath(retired.to)}>{retired.to}</a>.</>
         : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}{note.kind === "ok" && canCutOff && Astro.url.searchParams.get("then") === "agents" && <> <a href={agentsMadeByPath(login)}>Check the agents {login} made</a></>}</Flash>}

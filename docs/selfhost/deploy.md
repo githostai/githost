@@ -41,6 +41,10 @@ after, what an instance runs, its limits and cost, and plans and billing.
   deploy with `--keep-images` builds none of them and doesn't ask mcr.microsoft.com: it takes the newest
   built for its sources, and one the registry hasn't got is left out (the deploy says so, and agents that
   would run on it start on githost's own image), unless `--new-images` names it, which fails.
+  Before it uploads anything, the deploy asks Cloudflare to get each new image ready to run, and waits up
+  to ten minutes. A devcontainer image that isn't ready by then is left out in the same way. For any other
+  image, or one that `--new-images` names, the deploy stops there with nothing uploaded, and running it
+  again tries again.
 - **A Cloudflare account on the Workers Paid plan** (Containers need it), with R2 enabled (the R2
   page in the dashboard, once).
 - **A domain that's a zone on that account**, active on Cloudflare's nameservers. The instance
@@ -200,6 +204,21 @@ It reads all of that across the whole account, so it's safe with several instanc
 it deletes nothing. It also deletes nothing while something in use has no tag in the registry, and says what. It touches
 only githost's own tags. Run one at a time, and never with `--delete` while a deploy is running.
 Deploying an older githost builds its images again, as a first deploy does.
+
+## Deleted codespaces' disks
+
+When someone deletes a codespace, githost lets go of its saved disk at once: nothing can start it again. Only the
+sign-in you deploy with can delete it from Cloudflare, so every deploy does that as its last step and says how many went.
+A disk let go of in the last ten minutes waits for the next deploy, and one that's never removed goes by itself 30 days
+after it was saved or last started.
+
+If you deploy less often than you'd like those files gone, run the same step on a schedule:
+
+```sh
+CLOUDFLARE_ACCOUNT_ID=<the account's id> node scripts/selfhost/remove-disks.ts --bucket <prefix>-folders --delete
+```
+
+Without `--delete` it says what it would remove. It removes only the disks githost has let go of.
 
 ## A trial instance
 

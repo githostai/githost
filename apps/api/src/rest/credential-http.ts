@@ -15,9 +15,7 @@
 //
 // Kept per request, keyed by the Request, as the rate headers are (rate-http.ts): recorded where the
 // caller is authenticated, stamped once in handleApiRequest, on success and error alike. No call.
-import {
-  permissionsOfToken,
-} from "@githost/lib/claims";
+import { permissionsOfToken } from "@githost/lib/claims";
 import { acceptedPermissions } from "@githost/lib/http-error";
 import type { Caller } from "../caller/caller.ts";
 

@@ -1190,43 +1190,15 @@ try {
         (await signIn("github", "tess")).to.startsWith("/join/refused"),
         "GitHub signs tess in without having been connected",
       );
-      // A token opened this session, so Settings' link is refused before the provider: an identity
-      // a leaked token linked would outlive the token.
-      const start = await req("POST", "/signin/github", {
-        jar,
-        form: { intent: "link" },
-      });
-      expect(
-        start.status === 303 &&
-          loc(start) === "/settings/sign-in?error=token_session",
-        `a link from a token's session: ${start.status} ${loc(start)}`,
-      );
-      const why = await (await req("GET", loc(start), { jar })).text();
-      expect(
-        why.includes("You signed in with a token"),
-        "the page doesn't say why a token can't link",
-      );
-      expect(
-        !why.includes('value="link"'),
-        "the page offers a link button a token's session can't use",
-      );
-      expect(
-        (await ids(jar)).every((i) => i.provider === "oidc"),
-        "a token's session linked GitHub",
-      );
-      // Settings → Sign-in methods (intent link), signed in with a provider, is how it's connected.
-      const own = await signIn("oidc", "tess-key");
-      expect(own.to === "/", `tess's own sign-in: ${own.to}`);
-      const linked = await signIn("github", "tess", {
-        jar: own.jar,
-        intent: "link",
-      });
+      // Settings → Sign-in methods (intent link) is how it's connected, here from a browser tess's own
+      // full-access token opened: that token is her (githost#530). bob's is from his own sign-in.
+      const linked = await signIn("github", "tess", { jar, intent: "link" });
       expect(
         linked.to === "/settings/sign-in?linked=github",
         `Settings' link: ${linked.to}`,
       );
       expect(
-        (await ids(own.jar)).some((i) => i.provider === "github"),
+        (await ids(jar)).some((i) => i.provider === "github"),
         "GitHub isn't connected after Settings' link",
       );
       expect(

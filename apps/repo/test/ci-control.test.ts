@@ -14,11 +14,9 @@ import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import * as GitPropose from "../src/git/git-propose.ts";
 import type * as Issues from "../src/issues/issues.ts";
-import type { Answer as CanAnswer } from "../src/repo/can.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Refs from "../src/refs/refs.ts";
-import { pathGate } from "../src/repo/path-gate.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import {
   A,
@@ -31,6 +29,7 @@ import {
   eventTypes,
   forkPull,
   jobsNow,
+  ownerAnswer,
   person,
   personSeal,
   pushed,
@@ -45,32 +44,6 @@ import { workflow } from "./fixtures/planner-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 import { recorded } from "../src/repo/acting.ts";
-
-/** can()'s answer for the owner writing: what run control is asked with. */
-const ownerAnswer: CanAnswer = {
-  role: "admin",
-  inside: true,
-  subject: {
-    accountId: OWNER,
-    ownerId: null,
-    login: null,
-    kind: "user",
-    chain: [],
-    app: null,
-    via: null,
-    viaApp: null,
-  },
-  pushes: true,
-  withheld: [],
-  bypass: null,
-  bypasser: false,
-  skipped: [],
-  act: actOf(OWNER, null, { role: "admin" }),
-  teams: [],
-  on: () => null,
-  refs: [],
-  paths: pathGate([]),
-};
 
 /** The status an op's HttpError carries, or "ok". */
 const statusOf = (fn: () => unknown): number | "ok" => {

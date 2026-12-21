@@ -249,7 +249,6 @@ function list(
   context: Tenant.Context,
   asked: Directory.Reader,
   q: Reviews.Query,
-  now: number,
 ): Reviews.ReviewsAnswer {
   // One public repository's, which the reader's token or grant leaves out: a visitor's page.
   const reader = DirectoryOps.readerOn(context, asked, q.repoId);

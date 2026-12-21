@@ -28,6 +28,7 @@ import {
   ownsRepos,
   makeWorld,
   principalSeal,
+  rawToken,
   serviceSeal,
   setMembers,
 } from "./replay.ts";
@@ -1267,7 +1268,10 @@ describe("replacing an agent's token", () => {
       (await call(helper.id, manages, "POST", "/tokens/replace")).status,
     ).toBe(201);
     // Another administrator's full-access token is them: it makes one here, and ends this one.
-    const admin = await principalSeal("admin", "full");
+    const admin = await sealFor(
+      ACCOUNTS.admin,
+      await rawToken("admin", "personal", "admin"),
+    );
     expect((await call(id, admin, "POST", "/tokens", ends)).status).toBe(201);
     const token = text(rotated.body, "token");
     expect(await live(id, token)).toBe(true);

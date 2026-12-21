@@ -16,6 +16,7 @@ import migration0028 from "../../migrations/issues/0028-milestone-counts.sql";
 import migration0029 from "../../migrations/issues/0029-list-orders.sql";
 import migration0030 from "../../migrations/issues/0030-hidden.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
+import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import type * as Repo from "../repo/repo.ts";
 import * as Issues from "./issues.ts";
@@ -43,6 +44,12 @@ const issuesMigrations: readonly Migration[] = [
     sql: issueDependencies0002,
   },
   { aspect: "issue-links", version: 2, name: "tables", sql: issueLinks0002 },
+  {
+    aspect: "event-titles",
+    version: 1,
+    name: "out-of-the-log",
+    sql: eventTitles0001,
+  },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -3690,6 +3697,20 @@ function selectTimeline(
   };
 }
 
+/** What a timeline event says, as it was written: one row by key, with no source read for it. */
+function selectEventData(
+  sql: SqlStorage,
+  eventId: number,
+): Issues.EventData | undefined {
+  const row = sql
+    .exec<{ data: string }>(
+      "SELECT data FROM issue_events WHERE event_id = ?",
+      eventId,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : eventData(row.data);
+}
+
 function selectEvent(
   sql: SqlStorage,
   repoId: number,
@@ -3950,6 +3971,18 @@ function selectHidden(sql: SqlStorage, number: number): HiddenRow | undefined {
       number,
     )
     .toArray()[0];
+}
+
+/** The parent a deleted issue had, from the row kept for a restore; null when it had none, or is purged. */
+function selectHiddenParent(sql: SqlStorage, number: number): number | null {
+  return (
+    sql
+      .exec<{ parent: number | null }>(
+        "SELECT json_extract(row, '$.parent') AS parent FROM issues_hidden WHERE number = ?",
+        number,
+      )
+      .toArray()[0]?.parent ?? null
+  );
 }
 
 /**
@@ -4539,6 +4572,7 @@ function withMentionedPage<
 export type { FinishedRow, LabelOrder, MentionHeard };
 export {
   selectHidden,
+  selectHiddenParent,
   hideIssue,
   restoreIssue,
   purgeSoon,
@@ -4685,6 +4719,7 @@ export {
   selectCrossReferenceText,
   selectEvents,
   selectEvent,
+  selectEventData,
   selectOwnReactions,
   selectReacted,
   selectTimeline,

@@ -41,7 +41,6 @@ function found(
   q: string,
   narrow: WikiText.Narrow,
   limit: number,
-  now: number,
 ): {
   readonly wikis: readonly WikiText.Found[];
   readonly withheld?: readonly string[];

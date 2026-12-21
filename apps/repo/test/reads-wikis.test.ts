@@ -566,7 +566,6 @@ describe("the search across wikis", () => {
           "wombat",
           {},
           100,
-          Date.now(),
         );
         return {
           read: cursors.reduce((t, k) => t + k.rowsRead, 0),

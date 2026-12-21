@@ -314,6 +314,17 @@ async function asleepSent(): Promise<{ path: string; body: unknown }[]> {
   );
 }
 
+/** The agent's session came up long enough ago for nothing taking its messages to count (COMING_UP_MS). */
+async function longUp(): Promise<void> {
+  await inAccount(AGENT, (c) => {
+    c.sql.exec(
+      "UPDATE Session SET since = since - ? WHERE accountId = ? AND state = 'running'",
+      Session.COMING_UP_MS,
+      AGENT,
+    );
+  });
+}
+
 /** The wake consumer's check, as it calls it. */
 async function wakeCheck(
   body: Partial<Session.WakeCheckBody>,
@@ -3202,11 +3213,11 @@ describe("goal and role", () => {
       await world();
       await started();
       expect(await ranOn()).toEqual({
-        model: "claude-opus-5-5",
+        model: "claude-opus-5-6",
         effort: "medium",
         from: ["default", "default"],
       });
-      expect(await jobOn()).toEqual(["claude-opus-5-5", "medium"]);
+      expect(await jobOn()).toEqual(["claude-opus-5-6", "medium"]);
     });
 
     it("chosen at a start, it's kept by a renew, and a wake's job names it", async () => {
@@ -3349,7 +3360,7 @@ describe("goal and role", () => {
       await madeBy(null);
       await started();
       expect(await ranOn()).toEqual({
-        model: "claude-opus-5-5",
+        model: "claude-opus-5-6",
         effort: "medium",
         from: ["default", "default"],
       });
@@ -3378,7 +3389,7 @@ describe("goal and role", () => {
         id: text(asked.body, "id"),
         state: "ended",
         endedWhy: matching(
-          /^failed: .*model: claude-opus-5-5 \(yours: Sonnet 5\.5 \(claude-sonnet-5-5\)\)$/,
+          /^failed: .*model: claude-opus-5-6 \(yours: Sonnet 5\.5 \(claude-sonnet-5-5\)\)$/,
         ),
       });
       expect(await jobs()).toEqual([]);
@@ -5759,6 +5770,7 @@ describe("the wake check", () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
+    await longUp();
     const compact = (): Promise<Session.Compact> =>
       inAccount(AGENT, (c) => SessionOps.compactOf(c));
     const heard = await call(
@@ -5823,6 +5835,7 @@ describe("the wake check", () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
+    await longUp();
     const runner = await runnerSeal("r1", "person");
     let at = 0;
     const turn = async (): Promise<void> => {
@@ -5887,6 +5900,73 @@ describe("the wake check", () => {
     expect((await live())?.unheardAt).toBeNull();
   });
 
+  it("gives a session a minute to come up before it's marked unheard, then looks once more", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const state = async (): Promise<string> =>
+      (await inAccount(AGENT, (c) => SessionOps.compactOf(c))).state;
+    const looks = (): Promise<{ payload: string; scheduled: number }[]> =>
+      inAccount(AGENT, (c) =>
+        c.sql
+          .exec<{ payload: string; scheduled: number }>(
+            "SELECT payload, scheduled FROM actor_queue WHERE type = 'session/coming-up'",
+          )
+          .toArray(),
+      );
+    const look = (wake: number | null): ReturnType<typeof spentBy> =>
+      inAccount(AGENT, (c) =>
+        spentBy(c, (counted) => {
+          SessionOps.lookUnheard(counted, { session: id, wake }, Date.now());
+          return Promise.resolve();
+        }),
+      );
+    // A message, and a turn its plugin said nothing of, both while it's coming up: neither is held against it.
+    const at = Date.now() + 1;
+    await wakeCheck({ at });
+    const turn = await call(
+      AGENT,
+      await runnerSeal("r1", "person"),
+      "POST",
+      "/transcripts/" + id + "?start=0",
+      { type: "user", n: 1 },
+    );
+    expect(turn.status, JSON.stringify(turn.body)).toBe(200);
+    expect(await state()).toBe("running");
+    const since = await inAccount(
+      AGENT,
+      (c) => SessionSql.selectLive(c.sql, AGENT)?.since ?? 0,
+    );
+    const due = await looks();
+    expect(due.map((d) => JSON.parse(d.payload) as unknown)).toEqual(
+      expect.arrayContaining([
+        { session: id, type: "session/coming-up", wake: at },
+        { session: id, type: "session/coming-up", wake: null },
+      ]),
+    );
+    expect(due.map((d) => d.scheduled)).toEqual([
+      since + Session.COMING_UP_MS,
+      since + Session.COMING_UP_MS,
+    ]);
+    // Looked at too soon, as after it slept and came up again: it waits its time.
+    await look(null);
+    expect(await state()).toBe("running");
+    // It took the message since: that look marks nothing.
+    await longUp();
+    await call(
+      AGENT,
+      await serviceSeal("auth", "inbox/wake", { for: AGENT }),
+      "POST",
+      "/session/heard",
+      { at },
+    );
+    await look(at);
+    expect(await state()).toBe("running");
+    // Its plugin never said a word: marked, a minute late and not never.
+    expectWithin("session/coming-up", await look(null));
+    expect(await state()).toBe("unheard");
+  });
+
   it("writes nothing more for a turn its plugin already reported", async () => {
     await world();
     const id = await started();
@@ -5913,6 +5993,7 @@ describe("the wake check", () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
+    await longUp();
     const told = async (): Promise<unknown[]> =>
       (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))).filter(
         (s) => JSON.stringify(s.body).includes("hasn't taken its messages"),
@@ -6009,6 +6090,7 @@ describe("the wake check", () => {
     };
     const id = await started();
     await move(moveOf(id, 1, "running"));
+    await longUp();
     const unheardThenLook = async (): Promise<void> => {
       await call(
         AGENT,
@@ -6054,6 +6136,7 @@ describe("the wake check", () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
+    await longUp();
     const markedAt = (): Promise<number> =>
       inAccount(AGENT, (c) => {
         const at = SessionSql.selectLive(c.sql, AGENT)?.unheardAt;
@@ -6668,14 +6751,17 @@ describe("an agent's own web sign-in link, made with its own token (docs/api/run
       agentsOrg: null,
       expires: { kind: "default" },
     };
-    expect(
-      (
-        await call(AGENT, browserSeal, "POST", "/tokens", {
-          ...tokenBody,
-          name: "from a page",
-        })
-      ).status,
-    ).toBe(201);
+    const fromPage = await call(AGENT, browserSeal, "POST", "/tokens", {
+      ...tokenBody,
+      name: "from a page",
+    });
+    expect(fromPage.status).toBe(201);
+    // Its end is the opening token's: what the browser makes outlasts nothing that opened it.
+    expect(field(fromPage.body, "view", "expiresAt")).toBe(
+      principal.credential.kind === "token"
+        ? principal.credential.expiresAt
+        : "not a token's browser",
+    );
     expect(
       (
         await call(AGENT, own, "POST", "/tokens", {

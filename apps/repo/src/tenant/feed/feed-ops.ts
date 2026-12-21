@@ -159,7 +159,6 @@ function withheldFrom(
   context: Tenant.Context,
   reader: Directory.Reader,
   repoId: number | null,
-  now: number,
 ): { readonly withheld?: readonly string[] } {
   const lacks = EventPermissions.missing(
     DirectoryOps.readerOn(context, reader, repoId),
@@ -180,7 +179,6 @@ function events(
   context: Tenant.Context,
   reader: Directory.Reader,
   q: Feed.EventsQuery,
-  now: number,
 ): Feed.EventsAnswer {
   let before = q.cursor === null ? null : seqOf(q.cursor);
   if (before !== null && before <= FeedSql.selectLowSeq(context.sql))
@@ -236,7 +234,6 @@ function tail(
     readonly actorId: number | null;
     readonly repoId: number | null;
   },
-  now: number,
 ): { events: Feed.Item[]; cursor: string | null; head: number } {
   if (q.after < FeedSql.selectLowSeq(context.sql) - 1)
     throw new HttpError({
@@ -393,7 +390,6 @@ async function pull(
   context: Tenant.Context,
   reader: Directory.Reader,
   q: Feed.PullQuery,
-  now: number,
 ): Promise<Feed.PullAnswer> {
   const ranked = {
     sig: await signature(context, reader),
@@ -401,18 +397,13 @@ async function pull(
   };
   switch (q.kind) {
     case "repos": {
-      const page = await DirectoryOps.listRepos(
-        context,
-        reader,
-        {
-          ownerId: null,
-          sort: q.order?.sort ?? "name",
-          direction: q.order?.direction ?? "asc",
-          cursor: q.cursor,
-          limit: q.limit,
-        },
-        now,
-      );
+      const page = await DirectoryOps.listRepos(context, reader, {
+        ownerId: null,
+        sort: q.order?.sort ?? "name",
+        direction: q.order?.direction ?? "asc",
+        cursor: q.cursor,
+        limit: q.limit,
+      });
       return { repos: page.repos, cursor: page.next, ...ranked };
     }
     case "search": {
@@ -425,7 +416,6 @@ async function pull(
         q.search ?? {},
         q.cursor,
         q.limit,
-        now,
       );
       return {
         repos: page.repos,
@@ -442,7 +432,6 @@ async function pull(
           q.q ?? "",
           q.wikis ?? {},
           q.limit,
-          now,
         ),
         cursor: null,
         ...ranked,
@@ -450,22 +439,17 @@ async function pull(
     case "reviews":
     case "waiting": {
       const filter = q.filter ?? "all";
-      const page = ReviewsOps.list(
-        context,
-        reader,
-        {
-          filter,
-          state: q.state ?? "open",
-          repoId: q.repoId,
-          kind: q.reviewKind,
-          q: q.q,
-          sort: q.kind === "waiting" ? "waiting" : "updated",
-          narrow: q.narrow ?? undefined,
-          cursor: q.cursor,
-          limit: q.limit,
-        },
-        now,
-      );
+      const page = ReviewsOps.list(context, reader, {
+        filter,
+        state: q.state ?? "open",
+        repoId: q.repoId,
+        kind: q.reviewKind,
+        q: q.q,
+        sort: q.kind === "waiting" ? "waiting" : "updated",
+        narrow: q.narrow ?? undefined,
+        cursor: q.cursor,
+        limit: q.limit,
+      });
       // The reader's own reviews are theirs alone.
       return {
         reviews: page.reviews,
@@ -478,32 +462,22 @@ async function pull(
       };
     }
     case "events": {
-      const withheld = withheldFrom(context, reader, q.repoId, now);
+      const withheld = withheldFrom(context, reader, q.repoId);
       if (q.after !== null) {
-        const t = tail(
-          context,
-          reader,
-          {
-            after: q.after,
-            limit: q.limit,
-            actorId: q.actorId,
-            repoId: q.repoId,
-          },
-          now,
-        );
-        return { ...t, ...withheld, ...ranked };
-      }
-      const page = events(
-        context,
-        reader,
-        {
-          cursor: q.cursor,
+        const t = tail(context, reader, {
+          after: q.after,
           limit: q.limit,
           actorId: q.actorId,
           repoId: q.repoId,
-        },
-        now,
-      );
+        });
+        return { ...t, ...withheld, ...ranked };
+      }
+      const page = events(context, reader, {
+        cursor: q.cursor,
+        limit: q.limit,
+        actorId: q.actorId,
+        repoId: q.repoId,
+      });
       return {
         events: page.events,
         cursor: page.cursor,

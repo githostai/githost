@@ -29,8 +29,8 @@ const VIEW: Session.View = {
   unheardAt: null,
   wakeRefused: null,
   waitsUntil: null,
-  remoteControl: false,
-  remoteControlUrl: null,
+  remoteControl: true,
+  remoteControlUrl: "https://claude.ai/code/made-up",
   remoteControlLink: null,
   model: null,
   effort: null,
@@ -59,6 +59,7 @@ const DETAIL: Session.Detail = {
     activitySince: 3000,
     activityAt: 3000,
     waits: null,
+    started: null,
     wakeAt: null,
     models: [
       {

@@ -209,7 +209,6 @@ async function listRepos(
   context: Tenant.Context,
   reader: Directory.Reader,
   q: Directory.ListReposQuery,
-  now: number,
 ): Promise<Directory.ListReposAnswer> {
   const count =
     q.ownerId === null ? null : repoCount(context, reader, q.ownerId);
@@ -351,7 +350,6 @@ function byName(
   context: Tenant.Context,
   reader: Directory.Reader,
   names: readonly string[],
-  now: number,
 ): Directory.ByNameAnswer {
   if (names.length > MAX_LIST_REPOS)
     throw new HttpError({
@@ -401,7 +399,6 @@ function standing(
   context: Tenant.Context,
   reader: Extract<Directory.Reader, { readonly kind: "account" }>,
   ids: readonly number[],
-  now: number,
 ): ReadonlyMap<number, { readonly reads: boolean; readonly role: boolean }> {
   if (ids.length === 0) return new Map();
   const granted = grantedIds(reader);
@@ -511,7 +508,6 @@ function search(
   narrow: Directory.SearchNarrow,
   cursor: string | null,
   limit: number,
-  now: number,
 ): Directory.SearchAnswer {
   const at = cursor === null ? null : DirectoryNarrow.searchKeyOf(cursor);
   if (at === undefined) return contract("Bad cursor");

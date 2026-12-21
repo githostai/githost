@@ -374,11 +374,7 @@ async function postAgent(
   const made =
     repositories === null
       ? await make(null)
-      : await withGiven(
-          { role, repositories },
-          readableBy(call, caller),
-          make,
-        );
+      : await withGiven({ role, repositories }, readableBy(call, caller), make);
   const named = await namedByIds(call.directory, made.chain);
   // Named by its person and not given after all: the directory once more (1).
   const left =

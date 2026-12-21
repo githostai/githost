@@ -453,9 +453,12 @@ async function factsOf(
   // through the owner's one Tenant object (docs/contributing/requests.md, Counting calls).
   // An agent may read a public repository so, once its own home says it may act: the load follows the
   // caller. For anything more it needs a role (outsideOf), so its owner's Tenant is asked below.
+  // Reads only: a write with a read minimum (an issue, a comment, a reaction on a public repository) asks the
+  // owner's Tenant like any other write, so a block there holds (githost#363). Writes are far rarer than reads.
   const owned = subject.ownerId !== null && subject.ownerId === repo.ownerId;
   if (
     !exact &&
+    read &&
     !owned &&
     rule.ref === undefined &&
     rank(floor) >= rank(rule.min)
@@ -465,8 +468,7 @@ async function factsOf(
     if (
       subject.ownerId !== null &&
       subject.ownerId !== repo.tenantId &&
-      repo.visibility === "public" &&
-      read
+      repo.visibility === "public"
     ) {
       const home = await readStanding(
         access,
@@ -1734,6 +1736,16 @@ async function canAs(
   // so unarchiving (settings:write) lifts it. One place every write passes through, not route by route.
   if (repo.settings.archived && READ_ONLY_WHEN_ARCHIVED.has(action))
     refuse(403, "forbidden", ARCHIVED_MESSAGE);
+  // Blocked by whoever owns it (githost#363): the caller, or anyone its chain runs through. It reads what it could
+  // anyway, and changes nothing here.
+  if (f.reach?.blocked === true && !action.endsWith(":read"))
+    refuse(
+      403,
+      "forbidden",
+      subject.kind === "agent"
+        ? "Whoever owns this repository has blocked this agent or someone it acts for: it can read here, and change nothing"
+        : "Whoever owns this repository has blocked you: you can read here, and change nothing",
+    );
   // Anonymous callers (public repositories) only read.
   if (subject.kind === "anonymous" && !action.endsWith(":read"))
     refuse(401, "unauthenticated", "authentication required");

@@ -27,6 +27,7 @@ import * as ReachOps from "../reach/reach-ops.ts";
 import * as Reach from "../reach/reach.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as TeamRanksOps from "../reach/team-ranks-ops.ts";
+import * as ReviewsActor from "../reviews/reviews-actor.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
@@ -1301,6 +1302,7 @@ function applyEvent(
       UsageOps.forget(sql, e.repoId);
       FeedSql.removeRepoEvents(sql, e.repoId);
       ReviewsSql.removeRepoReviews(sql, e.repoId);
+      ReviewsActor.removed(sql);
       WikiTextSql.removeRepoPages(sql, e.repoId);
       WaitingOps.closed(context, e.repoId, null);
       TenantSql.bumpEpoch(sql);
@@ -1383,6 +1385,7 @@ function applyEvent(
       return true;
     case "review/removed":
       ReviewsSql.removeReview(sql, e.repoId, e.number);
+      ReviewsActor.removed(sql);
       WaitingOps.closed(context, e.repoId, e.number);
       return true;
     case "wiki/page":
@@ -1727,7 +1730,10 @@ function applyBatch(
         );
       // A repository tells all of itself again: an issue made after the moment it was recovered to
       // isn't there any more. One that moved here has none yet.
-      else ReviewsSql.removeRepoReviews(context.sql, batch.stream.id);
+      else {
+        ReviewsSql.removeRepoReviews(context.sql, batch.stream.id);
+        ReviewsActor.removed(context.sql);
+      }
     }
     const first = batch.events[0];
     if (first === undefined) return { acked, refused: [] };

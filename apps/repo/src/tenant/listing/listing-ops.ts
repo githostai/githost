@@ -147,7 +147,7 @@ function goalReader(
     }),
   );
   const readable = new Set(
-    DirectoryOps.byName(access.context, reader, [...names], Date.now())
+    DirectoryOps.byName(access.context, reader, [...names])
       .repos.filter((r) => r.ownerId === entity.tenantId)
       .map((r) => r.name),
   );

@@ -308,6 +308,10 @@ export const FEATURES: readonly Section[] = [
     },
     [
       ["Run your GitHub Actions workflows on Linux", "using/ci#add-a-workflow"],
+      [
+        "Run jobs on a Mac or Linux computer of your own",
+        "using/ci#on-your-own-computer",
+      ],
       ["See why a run failed, step by step", "using/ci#read-the-results"],
       ["Require checks to pass before a merge", "using/ci#require-a-check"],
     ],

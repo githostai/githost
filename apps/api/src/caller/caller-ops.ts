@@ -153,12 +153,7 @@ async function verify(
         String(sealKid(verified.seal)) +
         ")",
     });
-  putCached(
-    sealCache,
-    sealKey,
-    { token: verified.seal, exp },
-    req.now,
-  );
+  putCached(sealCache, sealKey, { token: verified.seal, exp }, req.now);
   return {
     kind: "caller",
     caller: {

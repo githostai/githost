@@ -3,6 +3,7 @@
 // Each write checks its invariant in the same transaction that writes it (last owner, a member must
 // be a person, a team member must be an org member, only the invitee accepts), and bumps the epoch
 // when it changes a rule input, so every older cached signature misses.
+import * as BlocksSql from "../blocks/blocks-sql.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Principal, Token as ClaimsToken } from "@githost/lib/claims";
 import type * as Usage from "../usage/usage.ts";
@@ -296,6 +297,11 @@ async function role(
     refs,
     paths,
     named,
+    // Its home too: an agent acting alone, with no chain, names the person it belongs to only there.
+    blocked: BlocksSql.anyBlocked(
+      sql,
+      q.homeId === null ? accounts : [...accounts, q.homeId],
+    ),
     countsAs: countsAs(context, q.repoId, accounts),
     cappedBy: cappedBy(context, accounts, ranks),
     version: home?.version ?? null,
@@ -885,6 +891,33 @@ async function putAgentMember(
   return writeAgentMember(access, accountId, home, now);
 }
 
+/**
+ * 422 `blocked` where `accountId` is blocked here, or an agent's owner is (githost#363): a role given to them would do
+ * nothing while the block lasts, so whoever gives it hears that first. `home`: an agent's, where it was just learned.
+ */
+function refuseBlocked(
+  context: Tenant.Context,
+  accountId: number,
+  home: number | null,
+): void {
+  const owner = isAgentId(accountId)
+    ? agentOwner(context, accountId, home)
+    : null;
+  if (
+    BlocksSql.anyBlocked(
+      context.sql,
+      owner === null ? [accountId] : [accountId, owner],
+    )
+  )
+    refuse(
+      422,
+      "blocked",
+      isAgentId(accountId)
+        ? "This agent, or whoever owns it, is blocked here: unblock them first"
+        : "They're blocked here: unblock them first",
+    );
+}
+
 /** 422 for an agent as an owner: only a person owns an organization. */
 function requireMemberRole(memberRole: MemberRole): void {
   if (memberRole !== "member")
@@ -924,6 +957,7 @@ function writeAgentMember(
       const member: Member = { accountId, role: "member", state: "active" };
       if (ReachSql.selectMember(context.sql, accountId) !== undefined)
         return { member, home: null };
+      refuseBlocked(context, accountId, learned);
       if (learned !== null)
         ReachSql.putAgentHome(context.sql, accountId, learned);
       ReachSql.putMember(context.sql, accountId, "member");
@@ -968,6 +1002,7 @@ async function putMember(
     TenantAuth.requireOwner(access, "write");
     const current = ReachSql.selectMember(context.sql, accountId);
     if (current === undefined) {
+      refuseBlocked(context, accountId, null);
       underDailyLimit(context.sql, 0, now);
       const made = written(
         ReachSql.putInvitation(
@@ -1078,7 +1113,9 @@ function queueDemoted(
 
 /**
  * In the caller's act: a person made a member with this role at once, with no invitation; an open one
- * to the org for them goes. Their home hears it (the number returned; null: nothing to tell).
+ * to the org for them goes. Their home hears it (the number returned; null: nothing to tell). A block on
+ * them goes too: only a site administrator can get here for someone blocked, and where they're naming the
+ * owner of an organization nobody can run, nobody could have unblocked them first.
  */
 function joinAs(
   context: Tenant.Context,
@@ -1089,6 +1126,7 @@ function joinAs(
   const current = ReachSql.selectMember(context.sql, accountId);
   const invite = ReachSql.removeOrgInvitationOf(context.sql, accountId);
   if (invite !== undefined) ViewsOps.uninvited(context, accountId, invite, now);
+  BlocksSql.remove(context.sql, accountId);
   const row = ReachSql.putMember(context.sql, accountId, memberRole);
   OwnersOps.queueAt(context, now);
   queueDemoted(context, accountId, current?.role, memberRole, now);
@@ -1851,7 +1889,8 @@ function mayHandDown(
   if (!idsOf(path).includes(p.id)) return false;
   if (role === "admin") refuseBringing("admin-role");
   const { sql } = access.context;
-  const level = ReachSql.rankOf(role) < ReachSql.rankOf("write") ? "read" : "write";
+  const level =
+    ReachSql.rankOf(role) < ReachSql.rankOf("write") ? "read" : "write";
   if (
     TenantAuth.refusalWithin(access, p, repoId, "contents", level) !== null ||
     TenantAuth.rankWithin(access, p, repoId, { public: false, direct: true }) <
@@ -1865,10 +1904,7 @@ function mayHandDown(
     );
   if (ReachSql.isShutOut(sql, repoId, accountId)) refuseBringing("removed");
   const held = ReachSql.selectAccess(sql, repoId, accountId);
-  if (
-    held !== undefined &&
-    ReachSql.rankOf(held.role) < ReachSql.rankOf(role)
-  )
+  if (held !== undefined && ReachSql.rankOf(held.role) < ReachSql.rankOf(role))
     refuse(
       403,
       "forbidden",
@@ -2408,6 +2444,9 @@ function writeAccess(
     access,
     now,
     () => {
+      // Newly given only: one that stands already is still changed or taken away.
+      if (standingGrant(sql, repoId, accountId) === null)
+        refuseBlocked(context, accountId, home);
       const { was, ...asked } = change;
       const whole = withLimits(
         asked,
@@ -2734,6 +2773,7 @@ async function putAgentAll(
   return AuditActs.byCaller(access, Date.now(), () => {
     const now = Date.now();
     const before = AccessSetSql.selectAgentAll(context.sql, accountId);
+    if (before === undefined) refuseBlocked(context, accountId, null);
     const row = AccessSetSql.putAgentAll(
       context.sql,
       accountId,
@@ -3691,6 +3731,7 @@ async function invite(
       ReachSql.selectMember(context.sql, ask.inviteeId) !== undefined
     )
       refuse(422, "already-a-member", ALREADY_A_MEMBER);
+    refuseBlocked(context, ask.inviteeId, home);
     if (home !== null) ReachSql.putAgentHome(context.sql, ask.inviteeId, home);
     underDailyLimit(context.sql, ask.repoId ?? 0, now);
     const i: InvitationCreate = withLimits(
@@ -4046,6 +4087,9 @@ async function accept(
         row.kind === "repo" &&
         AccessSetSql.leftSince(context.sql, row.inviteeId, row.createdAt)
       )
+        return refuse(404, "not-found", "No such invitation");
+      // Their own went with the block (BlocksOps.put); this is their agent's, or one an agent of theirs answers.
+      if (BlocksSql.anyBlocked(context.sql, [p.id, ...p.chain, row.inviteeId]))
         return refuse(404, "not-found", "No such invitation");
       ReachSql.removeInvitation(context.sql, inviteId);
       ViewsOps.uninvited(context, row.inviteeId, inviteId, now);

@@ -3487,6 +3487,70 @@ export class RepoDomain {
       );
       return listed(shown, (i) => i.state, url.searchParams.get("state"));
     }
+    // Those deleted lately, for triage.
+    if (url.pathname === "/issues/deleted/labels")
+      return json({
+        items: [{ ...label(9, "wontfix", "5319e7"), deletedAt: now - 30 * H }],
+        more: false,
+      });
+    if (url.pathname === "/issues/deleted/milestones")
+      return json({
+        items: [
+          {
+            ...milestones[0],
+            number: 9,
+            title: "v0.5",
+            deletedAt: now - 30 * H,
+          },
+        ],
+        more: false,
+      });
+    // A label saved (made, or changed by its old name) or deleted; a milestone read, made, changed or deleted.
+    const labelAt = /^\/labels\/([^/]+)$/.exec(url.pathname);
+    if (labelAt !== null && request.method === "PUT") {
+      const b = (await request.json()) as {
+        newName?: string;
+        color?: string;
+        description?: string | null;
+      };
+      const was = decodeURIComponent(labelAt[1] ?? "");
+      if ((b.newName ?? was) === "docs" && was !== "docs")
+        return json(
+          {
+            type: "validation",
+            message: "a label named docs is already here",
+            status: "422",
+          },
+          422,
+        );
+      return json({
+        ...BUG,
+        name: b.newName ?? was,
+        color: b.color ?? BUG.color,
+        description: b.description ?? null,
+      });
+    }
+    if (labelAt !== null && request.method === "DELETE")
+      return new Response(null, { status: 204 });
+    const milestoneAt = /^\/milestones\/(\d+)$/.exec(url.pathname);
+    if (milestoneAt !== null) {
+      const m = milestones.find((x) => x.number === Number(milestoneAt[1]));
+      if (m === undefined)
+        return json(
+          { type: "not-found", message: "no such milestone", status: "404" },
+          404,
+        );
+      if (request.method === "DELETE")
+        return new Response(null, { status: 204 });
+      if (request.method === "PATCH")
+        return json({ ...m, ...((await request.json()) as object) });
+      return json(m);
+    }
+    if (request.method === "POST" && url.pathname === "/milestones")
+      return json(
+        { ...milestones[0], number: 3, ...((await request.json()) as object) },
+        201,
+      );
     if (url.pathname === "/labels") {
       // Searched (`q`), as a Picker with its total; else a page.
       const q = url.searchParams.get("q");
@@ -4356,6 +4420,28 @@ function codespacesAccess(
   return new Response(null, { status: 204 });
 }
 
+/**
+ * Whom a Tenant blocks (githost#363), t1's and t101's alike: hopper. grace has a standing in each (a
+ * member of acceptance), so blocking her is refused as the Tenant refuses it; any other block or
+ * unblock answers 204 and changes nothing.
+ */
+function blocksOf(method: string, url: URL): Response | undefined {
+  const now = Date.now();
+  if (method === "GET" && url.pathname === "/blocks")
+    return json([{ accountId: 103, blockedAt: now - 2 * H, byId: ADA }]);
+  if (!url.pathname.startsWith("/blocks/")) return undefined;
+  if (method === "PUT" && url.pathname === "/blocks/102")
+    return json(
+      {
+        type: "has-standing",
+        message:
+          "They're a member of this organization: remove them first, then block them",
+      },
+      422,
+    );
+  return new Response(null, { status: 204 });
+}
+
 /** A Tenant's answers by its object's name: t1, the acceptance org; t101, ada's home. */
 const TENANTS: Record<
   string,
@@ -4506,6 +4592,8 @@ const TENANTS: Record<
         caller: me === undefined ? null : me.role,
       });
     }
+    const blocked = blocksOf(method, url);
+    if (blocked !== undefined) return blocked;
     // The org's issue types: Task and Bug (Bug disabled). A create named "Task" is refused, as the
     // Tenant refuses a name it has; other writes answer as the Tenant does and change nothing.
     const issueTypes = [
@@ -5097,6 +5185,8 @@ const TENANTS: Record<
     return undefined;
   },
   t101: (method, url, _body, agent) => {
+    const blocked = blocksOf(method, url);
+    if (blocked !== undefined) return blocked;
     // Her month's machine time, at Cloudflare's own prices (repo machine-time-ops.ts).
     if (
       method === "GET" &&

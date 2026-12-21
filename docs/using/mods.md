@@ -631,9 +631,15 @@ place and answers for it, and what its mods can do here, then lists every mod:
 - **Why its start would be refused now,** if it would and you could start that agent by hand.
 - **Whether it calls this repository's API** (its matcher's `fetch`). If any mod does, the top of the page says what
   such a mod can do here.
+- **Whether it calls addresses outside githost.** If any mod does, the top of the page says that mods here may send
+  what they see to any public https address.
 - **A run still waiting or running,** with when it was set off.
 - **A run that stopped partway,** however old, since githost won't run it again and someone may need to finish its work.
   A run that failed after asking for a change says it may have changed something.
+
+If you can write in the repository, the page also lists [the secrets its mods may send](#send-a-secret), each with
+the addresses it may go to and the lines of `register.ts` that name it, never its value, and **Take back** stops the mods sending one. The Actions secret
+stays, and only an administrator can let the mods send it again.
 
 ## What hooks judge
 
