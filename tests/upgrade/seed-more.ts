@@ -44,6 +44,8 @@ const PARTS: readonly string[] = [
   "pull request",
   "fork",
   "watches",
+  "granted",
+  "granted-all",
   ...STATES.map((s) => `session ${s}`),
   "transcript",
 ];
@@ -86,6 +88,7 @@ export async function seedMore({
   client,
   project: { makeProject, projectFacts },
   join: { joinComputer },
+  grants,
 }: {
   readonly base: string;
   readonly admin: string;
@@ -95,6 +98,11 @@ export async function seedMore({
   /** The older version's tests/upgrade/project.ts and tests/runner/join.ts. */
   readonly project: Pick<typeof Project, "makeProject" | "projectFacts">;
   readonly join: Pick<typeof Join, "joinComputer">;
+  /**
+   * Every permission the older version lets a grant name (its claims.ts GRANT_PERMISSIONS), so a stored
+   * grant holds each one that version could store, with nobody keeping a list in step.
+   */
+  readonly grants: readonly string[];
 }): Promise<More> {
   const hal = manifest.principals["hal"]?.token ?? "";
   const ada = manifest.principals["ada"]?.token ?? "";
@@ -201,6 +209,72 @@ export async function seedMore({
       },
     );
     reads.set("key", async () => await asAda.json("GET", KEY));
+    // ---- Agents granted every permission the older version can grant, write where it takes it: uporg's own,
+    // one on a repository and one on all of them. A permission the next version drops must leave each grant working,
+    // wherever a copy of it is kept.
+    const portPath = `/api/v3/repos/uporg/svc/issues/${String(port)}`;
+    for (const [name, repositories] of [
+      ["granted", ["uporg/svc"]],
+      ["granted-all", "all"],
+    ] as const) {
+      // uporg's own: an organization's agent has what its grant gives there, and a person's reaches no
+      // organization repository by its grant alone.
+      const made = await asHal.json<{ token: string }>(
+        "POST",
+        `/api/v3/orgs/${PROJECT_OWNER}/agents`,
+        {
+          body: {
+            name,
+            grant: {
+              permissions: Object.fromEntries(
+                grants.map((p) => [p, p === "metadata" ? "read" : "write"]),
+              ),
+              repositories,
+            },
+          },
+          ok: [201],
+        },
+      );
+      const as = client(base, made.token);
+      // A grant reaches the agent's home a moment after it's made: until then the agent may do nothing.
+      for (let i = 0; ; i++) {
+        try {
+          await as.json("GET", portPath);
+          break;
+        } catch (e) {
+          if (i === 60) throw e;
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+      }
+      reads.set(name, async () => ({
+        repo: field(
+          await as.json("GET", "/api/v3/repos/uporg/svc"),
+          "full_name",
+        ),
+        issue: field(await as.json("GET", portPath), "title"),
+      }));
+      next.push(async () => {
+        try {
+          const said = `Said by ${name}, granted everything, after the upgrade.`;
+          await as.json("POST", `${portPath}/comments`, {
+            body: { body: said },
+            ok: [201],
+          });
+          const comments = await as.json<{ body: string }[]>(
+            "GET",
+            `${portPath}/comments?per_page=100`,
+          );
+          return comments.some((c) => c.body === said)
+            ? []
+            : [`${name}'s comment isn't there`];
+        } catch (e) {
+          return [
+            `${name} can't comment: ${e instanceof Error ? e.message : String(e)}`,
+          ];
+        }
+      });
+    }
+
     // ---- A webhook, off so nothing is sent: the seed's own is to this machine, which githost refuses ----
     const hook = field(
       await asAda.json("POST", `${UPA}/hooks`, {
