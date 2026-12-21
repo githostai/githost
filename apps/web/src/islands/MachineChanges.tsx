@@ -74,11 +74,18 @@ export default function MachineChanges({
 
   useEffect(() => {
     if (!shown) return;
-    void look();
-    const t = window.setInterval(() => {
-      if (document.visibilityState === "visible") void look();
-    }, EVERY_MS);
-    return () => window.clearInterval(t);
+    // The next look waits for this one's answer, so slow ones don't pile up on the agent's machine.
+    let t = 0;
+    let over = false;
+    const again = async (): Promise<void> => {
+      if (document.visibilityState === "visible") await look();
+      if (!over) t = window.setTimeout(() => void again(), EVERY_MS);
+    };
+    void again();
+    return () => {
+      over = true;
+      window.clearTimeout(t);
+    };
   }, [look, shown]);
 
   if (clones === null)
