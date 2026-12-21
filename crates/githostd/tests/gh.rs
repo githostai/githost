@@ -110,5 +110,15 @@ fn without_the_mark_a_saved_sign_in_is_never_used_and_signing_in_is_refused() {
             "auth login | token=ours host=githost.example"
         );
     }
+    // Nor when git has none to give, as while the agent is asleep.
+    fs::write(home.join("gitconfig"), "").unwrap();
+    assert_eq!(
+        gh(&home, &["auth", "login"], &[]),
+        "auth login | token=no-credential-from-githost host=githost.example"
+    );
+    assert_eq!(
+        gh(&home, &["pr", "list"], &[]),
+        "pr list | token=none host=none"
+    );
     fs::remove_dir_all(home).unwrap();
 }

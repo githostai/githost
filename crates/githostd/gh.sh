@@ -11,10 +11,11 @@
 # gh's own environment only: this script's shell is replaced by gh, and the session's is untouched.
 #
 # In a person's own terminal in their own codespace, which githostd marks with GITHOST_OWN_TERMINAL,
-# signing in is left to gh, and a sign-in they saved is used in place of git's. Anywhere else a saved one
-# is never used, and gh refuses to sign in to githost while it has git's token: in an agent's machine what
-# a person saves is where the agent reads. The mark only chooses which sign-in is used. It keeps nothing
-# secret, since an agent can set it too. What protects a person is that none is saved in an agent's machine.
+# signing in is left to gh, and a sign-in they saved is used in place of git's. Anywhere else a saved
+# one is never used, and gh refuses to sign in to githost, as it does wherever it's given a token: what
+# a person saves in an agent's machine is where the agent reads. The mark only chooses which sign-in is
+# used. It keeps nothing secret, since an agent can set it too. What protects a person is that none is
+# saved in an agent's machine.
 if [ -n "${GITHOST_URL:-}" ] && [ -z "${GH_ENTERPRISE_TOKEN:-}" ]; then
   scheme=${GITHOST_URL%%://*}
   host=${GITHOST_URL#*://}
@@ -33,6 +34,11 @@ if [ -n "${GITHOST_URL:-}" ] && [ -z "${GH_ENTERPRISE_TOKEN:-}" ]; then
   fi
   token=$(printf 'protocol=%s\nhost=%s\n\n' "$scheme" "$host" |
     GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | sed -n 's/^password=//p')
+  # With no token gh would sign in and save it, so it's given one that opens nothing, and refuses as ever.
+  # Signing in to github.com is none of this.
+  case "$token|${1:-} ${2:-}" in
+    "|auth login" | "|auth refresh") token=no-credential-from-githost ;;
+  esac
   if [ -n "$token" ]; then
     GH_ENTERPRISE_TOKEN=$token
     export GH_ENTERPRISE_TOKEN
