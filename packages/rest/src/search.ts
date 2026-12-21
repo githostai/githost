@@ -25,6 +25,7 @@ import {
 } from "@githost/directory/read";
 import { termsOf } from "@githost/directory/rank";
 import { issueId, nodeId } from "@githost/github-shapes/ids";
+import { ASSOCIATION } from "@githost/github-shapes/issues";
 import { repoMinimalShape } from "@githost/github-shapes/repos";
 import type { Account } from "@githost/github-shapes/users";
 import * as ReadsClient from "@githost/repo/reads";
@@ -1176,7 +1177,7 @@ function issueShape(
     created_at: iso(e.createdAt),
     updated_at: iso(e.updatedAt),
     closed_at: e.closedAt === null ? null : iso(e.closedAt),
-    author_association: "NONE",
+    author_association: ASSOCIATION[e.authorRelation ?? "none"],
     ...(pull
       ? {
           draft: e.pull?.draft ?? false,
