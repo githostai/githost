@@ -1753,7 +1753,7 @@ async function makeOwned(
     body.secrets.length > 0 || (!inserted && owner.type === "User")
       ? await CodespacesOps.givingToken(
           access,
-          by === "person" && body.secrets.length > 0,
+          by !== "agent" && body.secrets.length > 0,
         )
       : null;
   const give = async (names: readonly string[], id: number): Promise<void> => {
