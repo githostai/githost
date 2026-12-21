@@ -213,6 +213,7 @@ function constructGrant(
   chosen: Agents.Chosen | null,
   mayStart: boolean,
   now: number,
+  restoredEnd?: number | null,
 ): void {
   const { sql, entity } = context;
   AgentsSql.upsertGrant(sql, entity.accountId, { version: 0, grant });
@@ -228,6 +229,9 @@ function constructGrant(
       grant,
       // A restored agent's stop, made with it (StopOps.construct); else none yet.
       stopped: StopOps.homeFactOf(context),
+      // A restored agent's end where it was backed up, which its home keeps instead of taking this
+      // first grant, empty, as one.
+      ...(restoredEnd === undefined ? {} : { restoredEnd }),
     },
     now,
   );
@@ -1448,6 +1452,8 @@ interface Maker extends Lineage {
   readonly restored?: true | undefined;
   /** A restore's: when it was made, as the backup has it (never ahead). Absent: now. */
   readonly createdAt?: number | undefined;
+  /** A restore's: when its access last ended where it was backed up (null: never). Absent: can't say. */
+  readonly endedAt?: number | null | undefined;
   /** A restore's: its ids on the instances the backup came from (githost#197). Absent: none. */
   readonly formerIds?: readonly number[] | undefined;
 }
@@ -1813,6 +1819,7 @@ async function makeOwned(
         budget: body.budget,
         budgetId,
         ...(lineage.stop === undefined ? {} : { stop: lineage.stop }),
+        ...(lineage.endedAt === undefined ? {} : { endedAt: lineage.endedAt }),
         createdAt: lineage.createdAt,
       },
     );
@@ -1947,6 +1954,7 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
     mayStart,
     createdAt,
     formerIds,
+    endedAt,
   } = body;
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
@@ -1981,6 +1989,8 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
     )
   )
     throw invalid("formerIds: at most 100 agent ids");
+  if (endedAt !== undefined && endedAt !== null && !isId(endedAt))
+    throw invalid("endedAt: absent, null or a time in ms");
   return {
     createdAt: createdAt ?? null,
     formerIds: Array.isArray(formerIds) ? formerIds.filter(isId) : [],
@@ -1991,6 +2001,7 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
     token,
     stopped: parseRestoredStop(stopped),
     mayStart,
+    ...(endedAt === undefined ? {} : { endedAt }),
   };
 }
 
@@ -2124,6 +2135,13 @@ async function restoreOwned(
   const owner = context.entity;
   if (owner.type === "Bot")
     throw invalid("An agent's agents are made by its owner");
+  // The end its backup carried is taken from the instance's restore alone (githost#188): it decides
+  // which keys the agent's home holds over, so a site administrator's own word doesn't set it.
+  if (
+    body.endedAt !== undefined &&
+    AccountOps.principalOf(access)?.credential.kind !== "instance-restore"
+  )
+    throw forbidden("An agent's end is restored by the instance's restore");
   const asked =
     body.creator === null
       ? undefined
@@ -2161,6 +2179,7 @@ async function restoreOwned(
       ...(body.formerIds === undefined || body.formerIds.length === 0
         ? {}
         : { formerIds: body.formerIds }),
+      ...(body.endedAt === undefined ? {} : { endedAt: body.endedAt }),
       ...(body.stopped === null
         ? {}
         : {
@@ -2176,12 +2195,13 @@ async function restoreOwned(
 /** The site administrator a restore's S(api, admin) acts for (the route accepts nothing else). */
 function restoringAdmin(access: Account.ContextAccess): number {
   const { caller } = access;
-  if (
-    caller.kind === "claims" &&
-    caller.opened.claims.kind === "service" &&
-    caller.opened.claims.acting.kind === "for"
-  )
-    return caller.opened.claims.acting.id;
+  if (caller.kind === "claims" && caller.opened.claims.kind === "service") {
+    const { acting } = caller.opened.claims;
+    if (acting.kind === "for") return acting.id;
+    // api acting on the administrator's own seal, the instance's restore's or their sign-in's.
+    if (acting.kind === "on" && acting.claims.kind === "user")
+      return acting.claims.id;
+  }
   throw new HttpError({
     status: 403,
     type: "forbidden",
