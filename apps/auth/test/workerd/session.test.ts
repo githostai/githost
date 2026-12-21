@@ -6404,9 +6404,10 @@ describe("a person's web sign-in link, made with their full personal token", () 
       page: true,
     });
     expect(verified.status).toBe(200);
+    // The person themselves, as the token is.
     expect(verified.body).toMatchObject({
       kind: "s",
-      viewer: { signedIn: false },
+      viewer: { signedIn: true },
     });
     // The link's making and its use, by the token's id; never the code.
     const rows = await linkRows();
@@ -6419,7 +6420,7 @@ describe("a person's web sign-in link, made with their full personal token", () 
     );
     expect(all).not.toContain(code);
     expect(all).not.toContain(session);
-    // No full token comes from it: a session a token opened makes none.
+    // No full token comes from its seal: one is made only on a session's or a token's own text.
     const made = await call(
       PERSON,
       text(verified.body, "seal"),

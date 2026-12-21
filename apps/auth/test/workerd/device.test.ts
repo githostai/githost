@@ -235,13 +235,17 @@ describe("gh's device flow", () => {
     );
   });
 
-  it("takes an approval only from a session the person signed in to themselves", async () => {
+  it("takes an approval from the person's own web session, one a full-access token opened too, never the token's text", async () => {
     const { deviceCode, userCode } = await ask();
     const full = await rawToken("person", "personal", "person");
     expect(
       (await answer("approve", full, { code: userCode, repositories: "all" }))
         .status,
     ).toBe(403);
+    // Still pending: the person can approve it in a browser.
+    expect((await poll(deviceCode)).body).toMatchObject({
+      error: "authorization_pending",
+    });
     const opened = await stubOf("person").fetch("https://auth/sessions", {
       method: "POST",
       headers: { Authorization: "Bearer " + full },
@@ -254,11 +258,7 @@ describe("gh's device flow", () => {
           repositories: "all",
         })
       ).status,
-    ).toBe(403);
-    // Still pending: the person can approve it themselves.
-    expect((await poll(deviceCode)).body).toMatchObject({
-      error: "authorization_pending",
-    });
+    ).toBe(200);
   });
 
   it("refuses a grant type it doesn't know, and a code request with no client", async () => {
