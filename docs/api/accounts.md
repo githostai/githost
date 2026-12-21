@@ -272,14 +272,16 @@ most 8). `agent_owner` stays the namespace and billing root: an agent's agents h
   has. When an agent retires, what it made answers to whoever made the retired one, and keeps its roles.
 - **An agent has at most its own role, and never does more than its person could.** On every request
   it acts with its own role on that repository, or the lower one of the person at its chain's root (a
-  site administrator's reach doesn't count for their agents), then within its grant (a private
-  repository outside the grant: `404`; a permission outside it: `403 "outside this agent's grant: …"`).
+  site administrator's reach doesn't count for their agents), then within its grant (a permission outside it: `403 "outside this agent's grant: …"`; for a person's
+  agent, a private repository outside it: `404`).
   The agents between them cap nothing. Teams and the base permissions give an agent nothing.
-  An organization's own agent is given its roles by its grant, and one can be lowered by hand: a `PUT` of
-  a role its grant doesn't allow is `422`, saying what to change. A public repository outside the grant, it
-  reads as a signed-out visitor does, and every write there is `403`
-  ([Fine-grained tokens](auth.md#fine-grained-tokens)). What it lists matches: `/user/repos`,
-  and the activity feeds show an agent only the repositories in its grant, and
+  An organization's own agent is given its roles by its grant, and works wherever it has one: a `PUT`
+  gives it a role on a repository its grant doesn't name, or lowers one it has. A role higher than its
+  grant's permissions give is `422`, saying what to change. On a public repository where it has no role it
+  only reads, and every write is `403`; an internal one is `404`. A person's agent reads a public repository
+  outside its grant as a signed-out visitor does, and every write there is `403`
+  ([Fine-grained tokens](auth.md#fine-grained-tokens)). What an agent lists matches: `/user/repos`
+  and the activity feeds show it only the repositories it works in, and
   repository search shows it those and every public one. Nothing is silent: a refusal its person's role
   causes says `"limited to what <login> can do (<role> here)"`, and in the collaborators list a
   Bot has `limited_by`: `{"login", "role_name"}` (that person, `role_name` null for no
@@ -327,7 +329,8 @@ No other agent acts on it: an agent starts, steers, wakes, funds and retires onl
 - `PUT` the same path with `{"version", "grant"}` replaces the whole grant and answers the same shape.
   `version` is the one you read. If someone changed the grant since, it's `409` `grant-changed` and
   nothing is written: read it again. A repository you leave out is dropped, including one you can't
-  read. `"grant": null` removes the limit. An `expires_at` the agent has is put off or lifted only by
+  read. An organization's own agent loses its role on one the grant named before and no longer does, and keeps
+  a role somebody gave it on any other. `"grant": null` removes the limit. An `expires_at` the agent has is put off or lifted only by
   someone signed in: on a token that's `403` `end-kept`, though it may bring the end nearer.
 
 A person sets it from a session they signed in to, a full-access token, or a token with

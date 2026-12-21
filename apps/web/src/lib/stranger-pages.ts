@@ -10,10 +10,18 @@
 // tag and are never purged; their max-age only bounds how fresh a public page is.
 
 /**
- * How long a tier keeps a stranger's copy of a public repository's page, and how long the named
- * cache keeps a profile's (seconds). Freshness only for a repository's pages: the beacon gates them.
+ * How long a tier keeps a stranger's copy of a public repository's page (seconds). Freshness only: the
+ * beacon is asked before every copy, so a repository made private is gone at once whatever this is. A
+ * minute, since a longer one gains almost nothing: a page many people open is already made once a minute,
+ * and a crawler asks for each address once. It's also how long a comment somebody deleted may still be read.
  */
-export const STRANGER_TTL_S = 5;
+export const STRANGER_TTL_S = 60;
+
+/**
+ * How long the named cache keeps a stranger's copy of a profile (seconds). It lists repositories, and
+ * no beacon is asked about each, so one made private stays listed for as long as this.
+ */
+export const STRANGER_PROFILE_TTL_S = 5;
 
 /**
  * The header the `Pages` entrypoint sets on the request it renders, which the middleware reads as
