@@ -11415,7 +11415,7 @@ jobs:
           next.html.includes("/settings/tokens?for=ada%2Fada-helper&"),
         `after Create: ${next.status}`,
       );
-      v = await audit("New agent's second step", next.html);
+      v = await audit(made.location!, next.html);
       expect(v.length === 0, v.join("\n    "));
       const row = (html: string) =>
         pathsAsText(html)
@@ -12517,7 +12517,7 @@ jobs:
       });
       expect(
         added.html.includes("is added") &&
-          added.html.includes("You and one other"),
+          added.html.includes("you and one other"),
         `add the computer: ${added.status}, it doesn't say it is added, or for whom`,
       );
       const got = await computer("/collect", { join: offer["join"], secret });
