@@ -106,6 +106,9 @@ A figure that moves with the code stays beside the code or the test that holds i
 - **Land your own change:** run `node scripts/check.ts`, which picks the types and tests your change could fail, merge
   `main`, push. Ask for a second reader first where it touches access, stored data or money. The full suites run on
   `main` continuously; what they find is fixed there.
+- **Code lands through your clone's `origin`,** the program's own git server. githost.ai's githost/githost is a mirror of
+  it, published every ten minutes and never forced, so a commit made there directly (`commit_files`, a merge or an edit
+  on the page) stops the mirror until somebody merges it back.
 
 ## How we work
 

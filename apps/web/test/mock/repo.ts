@@ -2921,6 +2921,12 @@ export class RepoDomain {
               ]
             : [],
       });
+    // Discarding the viewer's pending review: kept in its history, as pending/<id> (githost#416).
+    if (
+      request.method === "DELETE" &&
+      /^\/pulls\/\d+\/reviews\/pending$/.test(url.pathname)
+    )
+      return new Response(null, { status: 204 });
     if (
       request.method === "POST" &&
       (url.pathname === "/issues/versions/delete" ||
@@ -3212,6 +3218,17 @@ export class RepoDomain {
         dependencies: { blockedBy: [], blocking: [] },
       });
     }
+    // Issue 77 was deleted by an admin (githost#551): its reads answer 410, and /deleted says who and when.
+    if (url.pathname === "/issues/77/page")
+      return json({ type: "deleted", message: "This issue was deleted" }, 410);
+    if (url.pathname === "/issues/77/deleted")
+      return json({
+        number: 77,
+        deletedAt: now - H,
+        deletedBy: ADA,
+        restorableUntil: now + 89 * 24 * H,
+        purged: false,
+      });
     // An issue's page read: issue 5 with one comment and a label event; a pull's number says isPull.
     const paged = /^\/issues\/(\d+)\/page$/.exec(url.pathname)?.[1];
     if (paged !== undefined) {
@@ -3959,6 +3976,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               commitOid: null,
               pull: null,
               for: null,
+              fixed: false,
             },
             {
               isPull: false,
@@ -3970,6 +3988,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               commitOid: null,
               pull: 8,
               for: null,
+              fixed: true,
             },
           ],
         })

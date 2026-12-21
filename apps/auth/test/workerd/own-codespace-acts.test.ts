@@ -237,6 +237,45 @@ describe("making codespaces", () => {
     }
   });
 
+  it("runs the image its devcontainer.json names at the chosen ref, as GitHub's do", async () => {
+    await world();
+    const path = ".devcontainer/devcontainer.json";
+    await set(repo(), {
+      setup: {
+        devcontainer: { path, commit: OID },
+        image: "devcontainers/typescript-node",
+      },
+    });
+    const c = await makeOne(ON_REPO);
+    expect(c.on).toMatchObject({
+      setupCommit: OID,
+      devcontainerPath: path,
+      image: "devcontainers/typescript-node",
+    });
+    expect(
+      await runInDurableObject(repo(), (_i, state) =>
+        state.storage.get("setupAsked"),
+      ),
+    ).toBe("?commit=" + OID);
+    expect(await read(c.id)).toMatchObject({ on: c.on });
+    await settle();
+    expect(await lastPut(c.id)).toMatchObject({
+      image: "devcontainers/typescript-node",
+    });
+    // Setup left out, as on a stranger's repository: none of it runs, and the image githost built is still its.
+    const bare = await makeOne({ ...ON_REPO, setup: false });
+    expect(bare.on).toMatchObject({
+      setupCommit: null,
+      image: "devcontainers/typescript-node",
+    });
+    // One that names none starts githost's standard image.
+    await set(repo(), { setup: null });
+    const plain = await makeOne(ON_REPO);
+    expect(plain.on).toMatchObject({ devcontainerPath: null, image: null });
+    await settle();
+    expect(await lastPut(plain.id)).not.toHaveProperty("image");
+  });
+
   it("makes no more when the same press is sent again, at once or later", async () => {
     await world();
     const body = { ...ON_REPO, count: 2, key: "press-1" };
@@ -411,6 +450,30 @@ describe("starting and stopping", () => {
     await settle();
     expect((await heard(c.id)).at(-1)).toBe("PUT /codespace");
     expect(await lastPut(c.id)).toMatchObject({ start: true });
+  });
+
+  it("doesn't come up once its person's access to its repository has ended, as it doesn't open", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    await machineSays(c.id, { state: "Available" });
+    await send("POST", "/codespaces/stop", { names: [c.name] });
+    await settle();
+    await machineSays(c.id, { state: "Shutdown" });
+    const heardBefore = await heard(c.id);
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = 5 WHERE id = ?", c.id);
+    });
+    expect(
+      await send("POST", "/codespaces/start", { names: [c.name] }),
+    ).toMatchObject({
+      status: 200,
+      body: [{ name: c.name, done: false, why: "access-ended" }],
+    });
+    await settle();
+    expect((await read(c.id))?.state).toBe("Shutdown");
+    expect(await heard(c.id)).toEqual(heardBefore);
+    expect(await sql((s) => CodespaceSql.selectAsk(s, c.id))).toBeUndefined();
   });
 
   it("is shut at once when it has no machine to stop", async () => {

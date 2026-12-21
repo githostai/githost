@@ -620,6 +620,26 @@ void describe("server rendering", () => {
     assert.doesNotMatch(await home(), /Couldn't read/);
   });
 
+  void test("an admin deletes an issue from its sidebar, and a deleted issue's page says who and offers its restore (githost#551)", async () => {
+    const as = { cookie: `githost_session=${SESSION}` };
+    const issue = await (
+      await fetch(`${base}/acceptance/atlas/issues/5`, { headers: as })
+    ).text();
+    assert.match(issue, /value="delete-issue"/);
+    assert.match(issue, /Delete issue/);
+    const gone = await fetch(`${base}/acceptance/atlas/issues/77`, {
+      headers: as,
+    });
+    assert.equal(gone.status, 410);
+    const page = await gone.text();
+    assert.match(page, /Issue #77 was deleted/);
+    assert.match(page, /value="restore-issue"/);
+    // ada is a person, so may also remove it for good now rather than when its window ends.
+    assert.match(page, /value="purge-issue"/);
+    // Its title isn't shown: that's usually why it was deleted.
+    assert.doesNotMatch(page, /<h1[^>]*>[^<]*Atlas/);
+  });
+
   void test("a description's history shows what an edit replaced, and a version can be deleted from it (githost#416)", async () => {
     const as = { cookie: `githost_session=${SESSION}` };
     const issue = await (
@@ -670,6 +690,34 @@ void describe("server rendering", () => {
     ).text();
     assert.match(after, /Version 1 is deleted from the history\./);
     assert.doesNotMatch(after, /Rows with quotes break\./);
+  });
+
+  void test("a discarded review's notice links its history, to restore it (githost#416)", async () => {
+    const at = `${base}/acceptance/atlas/pull/2`;
+    const done = await fetch(at, {
+      method: "POST",
+      body: new URLSearchParams({ action: "discard-review", pending: "9" }),
+      headers: {
+        cookie: `githost_session=${SESSION}`,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.equal(done.status, 303);
+    const flashed =
+      /githost_flash=[^;]*/.exec(done.headers.get("set-cookie") ?? "")?.[0] ??
+      "";
+    const page = await (
+      await fetch(new URL(done.headers.get("location") ?? "", base), {
+        headers: { cookie: `githost_session=${SESSION}; ${flashed}` },
+      })
+    ).text();
+    assert.match(page, /Review discarded, and nobody saw it\./);
+    assert.match(
+      page,
+      /href="[^"]*\/history\?thing=pending%2F9[^"]*"[^>]*>Restore it</,
+    );
   });
 
   void test("/issues lists your issues across repositories, by whose they are (githost#359)", async () => {
@@ -1866,10 +1914,10 @@ void describe("server rendering", () => {
       main,
       /href="\/acceptance\/atlas\/pull\/8"[^>]*>Time the header row</,
     );
-    // An issue it closed says so before its title, with its closing words and what closed it.
+    // A bug it fixed says so before its title, with its closing words and what closed it.
     assert.match(
       main,
-      />Closed<\/span> <a href="\/acceptance\/atlas\/issues\/6"[^>]*>The header row is read twice</,
+      />Fixed<\/span> <a href="\/acceptance\/atlas\/issues\/6"[^>]*>The header row is read twice</,
     );
     assert.match(main, /It(&#39;|')s read once now\./);
     assert.match(main, /closed by <a[^>]*>pull request #8</);
@@ -8143,9 +8191,9 @@ void describe("server rendering", () => {
     assert.match(overview, says("Changing what an agent may reach"));
     assert.match(overview, says("Setting an agent's goal"));
     const sessions = await page("/agents/ada/builder-1?tab=sessions");
-    // Said once already on the tab, for where it runs: Budget has the short line.
-    assert.match(sessions, /Funding needs your own sign-in too\./);
-    assert.doesNotMatch(sessions, />Fund…</);
+    // Funding takes no sign-in of its own: the token's holder may.
+    assert.doesNotMatch(sessions, /Funding needs/);
+    assert.match(sessions, />Fund…</);
     assert.match(sessions, says("Choosing where an agent runs"));
     assert.doesNotMatch(sessions, /where=1/);
     // Where its button lands, signed out: the line says a sign-in method, and the token form stays for agents.
@@ -8574,6 +8622,16 @@ void describe("server rendering", () => {
       /href="\/codespaces\/ledger-5{16}"|Let agents work|value="start"/,
     );
     assert.doesNotMatch(list, /still opens as yours/);
+    // What isn't saved anywhere else is on its disk alone: Delete, and the question it asks, say so plainly.
+    const ledgerSettings = `${C}/ledger-5555555555555555/settings`;
+    assert.match(
+      await text(send(ledgerSettings)),
+      /<strong[^>]*>Only this disk has what(?:'|&#39;)s in grace\/scratch-notes\.<\/strong> Deleting it loses that for good/,
+    );
+    assert.match(
+      await text(send(`${ledgerSettings}?confirm=delete`)),
+      /<strong[^>]*>Only on this disk:<\/strong> what(?:'|&#39;)s in grace\/scratch-notes\. Deleting loses it for good\./,
+    );
     // Agents are at work in harbor, so stopping it asks; nobody is in docs, so it doesn't.
     assert.match(list, new RegExp(`ask=stop&(?:amp;|#38;)?name=${HARBOR}`));
     assert.doesNotMatch(list, /ask=stop&(?:amp;|#38;)?name=docs/);

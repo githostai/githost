@@ -137,11 +137,9 @@ function waking(
  */
 export function headerOf(
   a: HeaderFacts,
-  /** `signedIn`: with a sign-in method, not a token; funding takes that (auth's OWN_PRESS, githost#677). */
   viewer: {
     readonly id: number | null;
     readonly login: string;
-    readonly signedIn: boolean;
   },
   at: {
     readonly fundedAt: number | null;
@@ -231,7 +229,7 @@ export function headerOf(
     labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
     canAct: acts && (may.goal || may.start || may.wake || may.stop),
-    canFund: acts && viewer.signedIn && (may.fund || may.give),
+    canFund: acts && (may.fund || may.give),
     fundsFromOwn: acts && !may.fund && may.give,
     halted: halt !== null,
     unavailable,
@@ -353,7 +351,7 @@ export interface HeldShown {
   readonly yours: boolean;
   /** It gave up: no computer took it within 15 minutes. */
   readonly didnt: boolean;
-  /** The codespace its line names, linked where the next step is taken: its own page. */
+  /** The codespace its line names, linked where the next step is taken: its own page, on its terminal. */
   readonly place?: { readonly name: string; readonly href: string } | undefined;
 }
 
@@ -465,7 +463,12 @@ export function askedOf(
     yours: true,
     didnt: false,
     ...(held.on === "codespace"
-      ? { place: { name, href: ownCodespacePath(machine.name) } }
+      ? {
+          place: {
+            name,
+            href: `${ownCodespacePath(machine.name)}?view=terminal`,
+          },
+        }
       : {}),
   };
 }

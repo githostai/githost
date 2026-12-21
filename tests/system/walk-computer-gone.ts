@@ -439,8 +439,9 @@ try {
   check(
     "its person hears where it went, and why",
     movedLine.length === 1,
-    movedLine.join(" | ") ||
-      `nothing; they have: ${(await notices()).join(" | ")}`,
+    movedLine.length > 0
+      ? movedLine.join(" | ")
+      : `nothing; they have: ${(await notices()).join(" | ")}`,
   );
 
   // The Claude Code left on the computer still holds its token: it may save its work, and nothing else.

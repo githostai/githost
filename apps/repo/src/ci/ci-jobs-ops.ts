@@ -5,6 +5,7 @@
 // (ci-step-ops.ts), and its container is stopped (ci-pump-ops.ts), whoever said it was over: its
 // runner, a cancel, or the pump when it's heard from no more.
 import type { JobPerms } from "@githost/lib/claims";
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import * as RecordEvent from "../events/record.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
@@ -359,8 +360,11 @@ function recordQueued(
   );
 }
 
-/** What a run that failed adds to its `runs.completed` payload: whom it tells, and its title. */
-type FailedTell =
+/**
+ * What a finished run adds to its `runs.completed` payload. A failure: whom it tells, its title, and
+ * the line it's told on (`line`, lineOf). A pass: whose line it puts right (`putRight`).
+ */
+type FinishedTell =
   | {
       readonly tell: readonly {
         readonly accountId: number;
@@ -368,20 +372,79 @@ type FailedTell =
         readonly mine: true;
       }[];
       readonly title: string;
+      readonly line: string;
     }
+  | { readonly putRight: readonly number[]; readonly line: string }
   | Readonly<Record<string, never>>;
+
+/**
+ * The line a workflow's failures are told on, one for each branch, so the newest says what the older
+ * ones did and a pass can put it right (githost#730). A pull request's runs have its own, by its number: a
+ * fork's branch may share a name with one here. Neither name can be the other, since a branch's holds no
+ * colon. A run with no branch and no pull request has a line to itself.
+ */
+function lineOf(
+  run: Pick<Ci.RunVal, "runId" | "workflowId" | "headBranch" | "pulls">,
+): string {
+  const workflow = "w" + String(run.workflowId) + ":";
+  const [pull] = run.pulls;
+  if (pull !== undefined) return workflow + "pull:" + String(pull);
+  return run.headBranch !== null
+    ? workflow + run.headBranch
+    : String(run.runId);
+}
+
+const failed = (conclusion: string | null): boolean =>
+  conclusion === "failure" || conclusion === "timed_out";
+
+/**
+ * Whose line the pass of `run` puts right: whoever triggered an earlier run on its line that failed, where
+ * no pass did it already (one of a later run than the failed one, that finished after it). For a
+ * re-run, also whoever started it and whoever ran it again, whom its earlier attempts may have told.
+ * Never someone a newer run has failed for: their line says that now, and it still stands. Runs finish
+ * in any order, so it goes by both.
+ */
+function putRightBy(sql: SqlStorage, run: Ci.RunVal): number[] {
+  const line = lineOf(run);
+  const others = CiRunsSql.selectRecent(sql, run.workflowId).filter(
+    (r) => r.runId !== run.runId && lineOf(r) === line,
+  );
+  const failures = others.filter((r) => failed(r.conclusion));
+  const passes = others.filter((r) => r.conclusion === "success");
+  const out = new Set(
+    failures
+      .filter(
+        (f) =>
+          f.runId < run.runId &&
+          !passes.some((p) => p.runId > f.runId && p.updatedAt >= f.updatedAt),
+      )
+      .map((f) => f.triggeredBy),
+  );
+  if (run.attempt > 1) {
+    out.add(run.actor.accountId);
+    out.add(run.triggeringActor.accountId);
+  }
+  for (const f of failures) if (f.runId > run.runId) out.delete(f.triggeredBy);
+  return [...out];
+}
 
 /**
  * Whom a finished run tells that it failed or timed out (notifications' ci_activity), as GitHub's
  * Actions notifications do: only whoever triggered it (a re-run's, whoever re-ran it), though
- * they're its actor. With GitHub's title, its head branch's even for a pull's run. Nothing for any
- * other conclusion.
+ * they're its actor. With GitHub's title, its head branch's even for a pull's run. A pass names whose
+ * line it puts right (putRightBy), so it stops asking: a build that's green again isn't something waiting
+ * for them. A pass with nothing to put right, and any other conclusion, adds nothing.
  */
-function failedTell(
+function finishedTell(
+  sql: SqlStorage,
   run: Ci.RunVal,
   conclusion: Ci.Conclusion | null,
-): FailedTell {
-  if (conclusion !== "failure" && conclusion !== "timed_out") return {};
+): FinishedTell {
+  if (conclusion === "success") {
+    const putRight = putRightBy(sql, run);
+    return putRight.length > 0 ? { putRight, line: lineOf(run) } : {};
+  }
+  if (!failed(conclusion)) return {};
   const on =
     run.headBranch !== null
       ? run.headBranch + " branch"
@@ -395,6 +458,7 @@ function failedTell(
       },
     ],
     title: run.workflowName + " workflow run failed for " + on,
+    line: lineOf(run),
   };
 }
 
@@ -554,7 +618,7 @@ function settleRun(
           subject: { kind: "run", id: String(runId) },
           payload:
             state.status === "completed"
-              ? { ...payload, ...failedTell(run, state.conclusion) }
+              ? { ...payload, ...finishedTell(sql, run, state.conclusion) }
               : payload,
         },
         now,
@@ -747,7 +811,7 @@ function failRun(
 function reportJob(
   access: Repo.ContextAccess,
   jobId: number,
-  report: Ci.JobReport,
+  reported: Ci.JobReport,
   now: number,
 ): Ci.JobAnswer {
   const { context } = access;
@@ -763,10 +827,16 @@ function reportJob(
       run.cancelRequested ||
       (CiPlansSql.selectJob(sql, jobId)?.cancelAt ?? null) !== null;
     // Its machine going while it was being stopped is the stop, not a machine lost.
-    if (asked && report.cause === "machine-lost") {
+    if (asked && reported.cause === "machine-lost") {
       failJob(access, before, run, CANCELLED_GONE, now);
       return { cancel: true };
     }
+    // Told to stop, it ends cancelled whatever it says, and passes nothing on: a computer taken off, or
+    // a cancel, never turns a check green or hands later jobs its outputs.
+    const report: Ci.JobReport =
+      asked && reported.status === "completed"
+        ? { ...reported, conclusion: "cancelled", outputs: undefined }
+        : reported;
     const outputs = report.status === "completed" ? report.outputs : undefined;
     // The run's other outputs are summed only when this job has some: most jobs have none.
     if (

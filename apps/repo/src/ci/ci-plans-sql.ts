@@ -366,6 +366,18 @@ function outputsBesides(
     .one().n;
 }
 
+/** Whether job `jobId` was told to stop (a person's cancel, its group's, its computer taken off). */
+function toldToStop(sql: SqlStorage, jobId: number): boolean {
+  return (
+    sql
+      .exec<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM ci_job_plans WHERE job_id = ? AND cancel_at IS NOT NULL",
+        jobId,
+      )
+      .one().n > 0
+  );
+}
+
 /** Ask a job that was started to stop: when it was first asked. */
 function setCancel(sql: SqlStorage, jobId: number, now: number): void {
   sql.exec(
@@ -620,6 +632,7 @@ function selectNext(sql: SqlStorage): {
 
 export type { StepMessage, PumpMessage, Trouble, Limits };
 export {
+  toldToStop,
   SEEN_EVERY_MS,
   armPump,
   armStep,

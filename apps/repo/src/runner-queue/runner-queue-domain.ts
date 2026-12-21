@@ -67,6 +67,8 @@ import * as SaidActor from "./said/said-actor.ts";
 import * as HeldActor from "./held/held-actor.ts";
 import * as HeldOps from "./held/held-ops.ts";
 import * as HeldSql from "./held/held-sql.ts";
+import * as MachineDoor from "@githost/engine/machine-door";
+import * as ComputerDoor from "./link/computer-door.ts";
 import * as LinkOps from "./link/link-ops.ts";
 import * as OutboxActor from "./outbox/outbox-actor.ts";
 import * as OutboxSql from "./outbox/outbox-sql.ts";
@@ -203,6 +205,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
   ports: Ctx.Ports | undefined;
   /** When the runner last asked for work, ms, since this object started: `context.entity` was read before. */
   askedAt: number | undefined;
+  /** A person's own computer's machine door: calls waiting for it to dial back, and dial-backs open. */
+  readonly doors = new ComputerDoor.Doors();
   /** The schema, checked once per wake (lib/migrate.ts Schema). */
   readonly schema: Schema;
 
@@ -375,6 +379,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (entity !== undefined)
           context.entity = SessionsOps.withHeard(entity, context.heard);
         LinkOps.removed(context, now);
+        this.doors.closeAll();
         storage.transactionSync(() => {
           RemovedOps.endAll(context, now);
           // Its person deleted it: its container ends and its disk goes, now.
@@ -507,6 +512,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
       }
       case "GET /socket":
         return this.socket(request, context);
+      case "GET /door/:id":
+        if (
+          context.entity.revokedAt !== null ||
+          RunnerQueue.isCloud(context.entity.kind)
+        )
+          return notFound();
+        return this.doors.answer(params.id ?? "");
       case "POST /jobs/take": {
         // The size of the container asking, when it says (GITHOST_SIZE): a start asking another waits
         // for one of its size (jobs-ops.ts `resizing`).
@@ -771,6 +783,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
           message: "This codespace was deleted",
         });
       if (row.size !== def.size) RunnerSql.setSize(sql, def.size);
+      if (def.image !== undefined && row.image !== def.image)
+        RunnerSql.setImage(sql, def.image);
       CodespaceSql.putSettings(
         sql,
         { idleMinutes: def.idleMinutes, displayName: def.displayName },
@@ -791,10 +805,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
   }
 
   /**
-   * A person in this container runner's agent's machine (program#394): auth decided they may, and acts
-   * for the agent. Only a `container` runner, and only for its own agent; carried to its container. A
-   * computer of someone's is theirs to reach: 409 `own-computer`, so the page can say so to whoever auth
-   * let in, rather than that the agent isn't theirs.
+   * A person in this runner's agent's machine (program#394): auth decided they may, and acts for the agent.
+   * A `container` runner's, for its own agent, carried to its container. A person's own computer's, through
+   * its runner's own connection, for that person alone (link/computer-door.ts).
    */
   async machine(
     request: Request,
@@ -819,12 +832,21 @@ class RunnerQueueDomain extends DurableObject<Env> {
       row.revokedAt !== null
     )
       return notFound();
-    if (row.kind !== "container")
-      throw new HttpError({
-        status: 409,
-        type: "own-computer",
-        message: "It runs on someone's own computer, not in a codespace",
-      });
+    // A person's own computer: its machine door through its runner's own connection, for that person alone.
+    // auth's seal acts for the agent whose page asked, not the person: what holds here is the person, auth's
+    // `x-githost-by`, being the one the computer is theirs (ComputerDoor.open). The door reaches the computer
+    // as githost-runner's user, which is theirs whichever of their agents is opened, so the agent isn't
+    // checked against this computer's sessions.
+    if (row.kind !== "container") {
+      if (!MachineDoor.isMachineOp(op)) return notFound();
+      return await ComputerDoor.open(
+        context,
+        this.doors,
+        op,
+        request,
+        request.headers.get("x-githost-by"),
+      );
+    }
     if (row.agentId === null || claims.acting.id !== row.agentId)
       return notFound();
     return await this.carried(context, row.agentId, op, request);

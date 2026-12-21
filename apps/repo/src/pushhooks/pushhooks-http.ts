@@ -6,7 +6,7 @@ import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf } from "../issues/issues-http.ts";
 import { readerMayWrite } from "../releases/releases-ops.ts";
-import { decidingClaims } from "../repo/can.ts";
+import { can, decidingClaims } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as TokenRate from "../repo/token-rate.ts";
@@ -15,6 +15,7 @@ import { PUSH_HOOKS_ROUTES } from "./pushhooks-routes.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
 import * as PushHooksRuns from "./pushhooks-runs.ts";
 import * as PushHooksSchedule from "./pushhooks-schedule.ts";
+import * as PushHooksSecrets from "./pushhooks-secrets.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
 import * as PushHooksStart from "./pushhooks-start.ts";
 import * as PushHooksStartable from "./pushhooks-startable.ts";
@@ -125,13 +126,56 @@ async function landedOf(
   };
 }
 
+/** A mod's secrets (pushhooks-secrets.ts): whoever may change Actions secrets here. */
+async function routeSecrets(
+  access: Repo.ContextAccess,
+  request: Request,
+  path: string,
+  params: Readonly<Record<string, string>>,
+): Promise<Response> {
+  await can(access, "secrets:write");
+  if (path === "/push-hooks/secrets")
+    return json(
+      { secrets: PushHooksSecrets.selectGrants(access.context.sql) },
+      200,
+    );
+  const name = params.name;
+  if (name === undefined)
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "Not Found",
+    });
+  if (request.method === "DELETE") {
+    if (!PushHooksSecrets.revoke(access, name, Date.now()))
+      throw new HttpError({
+        status: 404,
+        type: "not-found",
+        message: `the mods may not send ${name}`,
+      });
+    return new Response(null, { status: 204 });
+  }
+  const origins = PushHooksSecrets.parseGrant(
+    await request.json(),
+    access.context.env.PUBLIC_ORIGIN,
+  );
+  const { created } = PushHooksSecrets.grant(access, name, origins, Date.now());
+  return created ? json({}, 201) : new Response(null, { status: 204 });
+}
+
 async function routePushHooks(
   access: Repo.ContextAccess,
   routing: Routing<Env>,
 ): Promise<Response> {
   const { request, url } = routing;
-  const { route } = matchRoute(PUSH_HOOKS_ROUTES, request.method, url.pathname);
+  const { route, params } = matchRoute(
+    PUSH_HOOKS_ROUTES,
+    request.method,
+    url.pathname,
+  );
   requireAccepted(route, openedOf(access));
+  if (route.path.startsWith("/push-hooks/secrets"))
+    return await routeSecrets(access, request, route.path, params);
   if (route.path === "/push-hooks/start-answer") {
     const answer = PushHooksStart.parseAnswer(await request.json());
     if (answer === null)
