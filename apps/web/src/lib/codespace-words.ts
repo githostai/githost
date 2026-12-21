@@ -1,7 +1,8 @@
 // How a codespace of a person's own stands, on every page that shows one: the list, a repository's Code
 // button, the page of terminals and the space itself. A codespace is a computer of theirs that can have no
-// agents, one or several, and stands by for them once its person has run githost-runner there. The words and colors are StateLabel's
-// (components/states.ts, kind "codespace"). Nothing here touches the server, so an island can use it too.
+// agents, one or several, and stands by for them once its person has run githost-runner there. The words and
+// colors are StateLabel's (components/states.ts, kind "codespace"). Nothing here touches the server, so an
+// island can use it too.
 import type { MachineState } from "@githost/lib/machine-state";
 
 /** What a codespace's standing depends on. */

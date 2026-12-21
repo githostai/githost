@@ -59,11 +59,6 @@ export interface OwnCodespaces {
   readonly waiting: Codespace.Count;
 }
 
-/** What the person last chose, which auth's record is about to say (githost/program#474, 990). */
-interface Chosen {
-  readonly standingBy?: boolean | undefined;
-}
-
 const access = async (s: Services, on: string | null) => ({
   AccountDomain: (await s.env()).AccountDomain,
   token: on ?? undefined,
@@ -73,7 +68,7 @@ const access = async (s: Services, on: string | null) => ({
 async function shown(
   s: Services,
   on: string | null,
-  of: readonly (Codespace.Val & Chosen)[],
+  of: readonly Codespace.Val[],
 ): Promise<OwnCodespace[]> {
   const ids = of.map((c) => c.on?.repoId ?? null);
   if (ids.some((id) => id !== null)) {
@@ -98,7 +93,7 @@ async function shown(
       standing: codespaceStanding({
         state: c.state,
         signedIn: c.signedIn,
-        standingBy: c.standingBy === true,
+        standingBy: c.standingBy,
         agents: c.agents,
       }),
       why: c.stateWhy,
@@ -109,7 +104,7 @@ async function shown(
       idleMinutes: c.idleMinutes,
       retentionMinutes: c.retentionMinutes,
       expiresAt: c.expiresAt,
-      standingBy: c.standingBy === true,
+      standingBy: c.standingBy,
       agents: c.agents,
       unpushed:
         c.git === null
