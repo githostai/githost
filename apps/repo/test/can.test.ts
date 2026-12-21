@@ -1967,7 +1967,7 @@ describe("can: path grants", () => {
     expect(verdicts.outside).toMatchObject({
       ok: false,
       path: "src/a.ts",
-      source: "u22's grant",
+      source: "u22's role here",
     });
     expect(verdicts.capped).toBe(false);
     // A mod is code in the repository: any writer's, as every other file is.

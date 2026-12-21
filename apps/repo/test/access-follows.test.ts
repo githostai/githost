@@ -121,6 +121,8 @@ const deliver = async (
 
 /** Each agent's next place in its stream, and its standing's version: auth raises it with every change. */
 const at = new Map<number, number>();
+/** The version its standing was last sent at, which its seals carry. */
+const versions = new Map<number, number>();
 
 const standing = (
   id: number,
@@ -155,6 +157,7 @@ async function stands(
 ): Promise<void> {
   const seq = (at.get(id) ?? 0) + 1;
   at.set(id, seq);
+  versions.set(id, seq);
   await send(id, standing(id, seq, state, given, stopped));
 }
 
@@ -994,7 +997,7 @@ describe("a role an agent hands one below it", () => {
         token: null,
         credential: { kind: "signed-in" },
         session: null,
-        grantVersion: at.get(id) ?? 0,
+        grantVersion: versions.get(id) ?? 0,
       },
     });
     const res = await stub().fetch(
