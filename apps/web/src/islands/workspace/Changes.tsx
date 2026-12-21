@@ -119,11 +119,11 @@ export function Changes({
       {some.map((c) => {
         const loose = c.files.filter((f) => !f.committed);
         const held = c.files.filter((f) => f.committed);
-        // Somebody else may be halfway through theirs: what you changed is ticked, or everything when that's none of it.
+        // Somebody else may be halfway through theirs: what you typed in is ticked, and everything only when you've
+        // typed in nothing here, as after a change made in the terminal. Once yours are committed, theirs stay out.
         const at = (f: ChangedFile): string => joinPath(c.path, f.path);
-        const yours = loose.some((f) => mine.has(at(f)));
         const ticked = (path: string): boolean =>
-          picked.get(path) ?? (!yours || mine.has(path));
+          picked.get(path) ?? (mine.size === 0 || mine.has(path));
         const going = loose.filter((f) => ticked(at(f)));
         const waiting = c.commits.filter((x) => !x.pushed);
         return (

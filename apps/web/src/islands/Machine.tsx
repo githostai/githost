@@ -37,6 +37,8 @@ interface Props {
   back: string;
   /** Its mark, drawn for day and night (lib/critters). */
   mark: { day: string; night: string };
+  /** A commit goes out from here as this person: their own codespace, never an agent's machine. */
+  pushes?: boolean | undefined;
 }
 
 /** The machine as read on arriving: its folder and what changed in the last hour. */
@@ -443,6 +445,7 @@ function Open({
   folder,
   lately,
   now,
+  pushes,
   limitedAt: limitedAtFirst,
 }: Props & Opened): ReactNode {
   const limit = useLimit(agent, limitedAtFirst);
@@ -510,6 +513,7 @@ function Open({
         folder={folder}
         lately={lately}
         now={now}
+        pushes={pushes === true}
       />
     </div>
   );
