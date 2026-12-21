@@ -3096,7 +3096,7 @@ void describe("server rendering", () => {
     const page = await res.text();
     assert.match(
       page,
-      /<optgroup label="The newest fork">\s*<option value="ada\/notes"/,
+      /<optgroup label="The newest fork"[^>]*>\s*<option value="ada\/notes"/,
     );
     assert.match(page, /<label for="fork"[^>]*>or a fork by its owner</);
     // An owner alone is their fork under this name; a full name is that one.
