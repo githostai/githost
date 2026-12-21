@@ -84,6 +84,7 @@ import {
   type ApproversAnswer,
   type AssignableAnswer,
   type Person,
+  type ShutOut,
   type Role,
   type CappedBy,
   type CountsAs,
@@ -2695,10 +2696,7 @@ function personHere(
   r: PeopleReader,
   accountId: number,
   isOwner: boolean,
-):
-  | Person
-  | { readonly shutOut: { accountId: number; maker: number } | null }
-  | null {
+): Person | { readonly shutOut: ShutOut | null } | null {
   if (isAgentId(accountId)) return agentHere(context, r, accountId, isOwner);
   const { sql, repoId, orgOwned, trimmed, base } = r;
   const sources: Source[] = [];
@@ -2727,6 +2725,12 @@ function personHere(
   };
 }
 
+/** The person at the top of an agent's chain, where this Tenant knows its chain. */
+const topOf = (sql: SqlStorage, accountId: number): number | undefined =>
+  AccessSetSql.selectLineage(sql, accountId)?.chain.find(
+    (id) => !isAgentId(id),
+  );
+
 /**
  * An agent's row (personHere): it holds what its own rows give, as withdrawal marks leave them
  * (docs/contributing/access.md), never a team's role, the base role or the agents' above it. An administrator is
@@ -2742,7 +2746,8 @@ function agentHere(
   const role = ReachSql.roleAt(
     ReachSql.rankOn(sql, repoId, accountId, { public: false, direct: true }),
   );
-  if (role === null)
+  if (role === null) {
+    const person = r.administers ? topOf(sql, accountId) : undefined;
     return ReachSql.isShutOut(sql, repoId, accountId) &&
       AccessSetSql.selectAgentAll(sql, accountId) !== undefined
       ? {
@@ -2752,10 +2757,12 @@ function agentHere(
                 maker:
                   AccessSetOps.makerOf(sql, repoId, accountId) ??
                   context.entity.tenantId,
+                ...(person === undefined ? {} : { person }),
               }
             : null,
         }
       : null;
+  }
   const sources: Source[] = [];
   if (isOwner) sources.push({ kind: "owner", role: "admin" });
   const row = ReachSql.selectAccess(sql, repoId, accountId);
@@ -2772,7 +2779,9 @@ function agentHere(
   )
     .filter((x) => ReachSql.rankOf(x.role) > ReachSql.rankOf(role))
     .sort((a, b) => ReachSql.rankOf(b.role) - ReachSql.rankOf(a.role))[0];
-  const maker = AccessSetOps.makerOf(sql, repoId, accountId);
+  const maker = trimmed
+    ? undefined
+    : AccessSetOps.makerOf(sql, repoId, accountId);
   return {
     ...(maker === undefined ? {} : { maker }),
     ...(above === undefined
@@ -2792,10 +2801,10 @@ function peopleHere(
   context: Tenant.Context,
   r: PeopleReader,
   keys: readonly ReachSql.LoginKey[],
-): { people: Person[]; shutOut: { accountId: number; maker: number }[] } {
+): { people: Person[]; shutOut: ShutOut[] } {
   const isOwner = new Set(r.owners.map((o) => o.accountId));
   const people: Person[] = [];
-  const shutOut: { accountId: number; maker: number }[] = [];
+  const shutOut: ShutOut[] = [];
   for (const k of keys) {
     const p = personHere(context, r, k.accountId, isOwner.has(k.accountId));
     if (p === null) continue;
@@ -2811,7 +2820,7 @@ function peopleHere(
 /**
  * Each agent as it acts here: at most what the person it acts for holds, as GET /reach/role has it: the
  * one at its chain's root where this Tenant knows its chain, else its owner. Trimmed, the org's roles
- * are hidden, and with them an owner's: no limits show. Calls: at most one, the directory's owners of the
+ * are hidden, and with them an owner's: no limits show, and no `person`. Calls: at most one, the directory's owners of the
  * agents this Tenant holds no row for.
  */
 async function actingAsHere(
@@ -2823,9 +2832,7 @@ async function actingAsHere(
   const { sql, repoId } = r;
   const roots = new Map<number, number>();
   for (const { accountId } of people) {
-    const root = AccessSetSql.selectLineage(sql, accountId)?.chain.find(
-      (id) => !isAgentId(id),
-    );
+    const root = topOf(sql, accountId);
     if (root !== undefined) roots.set(accountId, root);
   }
   const agentOwners = await ownersOf(
@@ -2836,14 +2843,15 @@ async function actingAsHere(
   );
   return people.map((p): Person => {
     const person = roots.get(p.accountId) ?? agentOwners.get(p.accountId);
-    if (person === undefined || person === context.entity.tenantId) return p;
+    if (person === undefined) return p;
+    if (person === context.entity.tenantId) return { ...p, person };
     const rank = ReachSql.rankOn(sql, repoId, person, {
       public: true,
       direct: true,
     });
-    if (rank >= ReachSql.rankOf(p.role)) return p;
+    if (rank >= ReachSql.rankOf(p.role)) return { ...p, person };
     const role = ReachSql.roleAt(rank);
-    return { ...p, role, limitedBy: { accountId: person, role } };
+    return { ...p, person, role, limitedBy: { accountId: person, role } };
   });
 }
 
@@ -3580,11 +3588,16 @@ async function removeInvitation(
   const context = access.context;
   const row = ReachSql.selectInvitation(context.sql, inviteId);
   if (row === undefined) return;
-  const p = TenantAuth.principalOf(access);
-  if (p.id === row.inviteeId || (await answersFor(access, p, row.inviteeId)))
-    TenantAuth.requireOwnCredential(p);
-  else if (row.kind === "org") TenantAuth.requireOwner(access, "write");
-  else TenantAuth.requireRepoAdmin(access, row.repoId ?? 0);
+  const removed = TenantAuth.removedId(access);
+  if (removed === undefined) {
+    const p = TenantAuth.principalOf(access);
+    if (p.id === row.inviteeId || (await answersFor(access, p, row.inviteeId)))
+      TenantAuth.requireOwnCredential(p);
+    else if (row.kind === "org") TenantAuth.requireOwner(access, "write");
+    else TenantAuth.requireRepoAdmin(access, row.repoId ?? 0);
+  }
+  // auth removes an account, and withdraws that account's own invitations alone.
+  else if (removed !== row.inviteeId) return;
   AuditActs.byCaller(access, Date.now(), () => {
     ReachSql.removeInvitation(context.sql, inviteId);
     ViewsOps.uninvited(context, row.inviteeId, inviteId, Date.now());

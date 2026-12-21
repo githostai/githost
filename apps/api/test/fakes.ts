@@ -1464,6 +1464,9 @@ function fakeAccount(s: Sent): Answer {
       } satisfies Agents.Rebuilt,
     };
   }
+  // An account nobody used, removed.
+  if (s.method === "DELETE" && s.path === "/")
+    return { status: 200, body: { removed: true } };
   if (s.method === "POST" && s.path === "/revoke")
     return {
       status: 200,
