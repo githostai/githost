@@ -1395,3 +1395,11 @@ tr.ch-del {
     inset-inline-end: var(--space-inline);
   }
 }
+/* A codespace on the page of terminals that's waiting for its person to sign in. */
+.tt-tile:has([data-standing="sign_in"]) {
+  border-color: color-mix(
+    in oklab,
+    var(--fg-attention) 45%,
+    var(--border-default)
+  );
+}
