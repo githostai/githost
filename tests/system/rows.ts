@@ -531,6 +531,27 @@ export interface ActionCost {
   readonly design?: RowCeiling | undefined;
   /** What each use and message of it came to, the most first. */
   readonly shares?: readonly Share[];
+  /** The objects that woke in one of its runs, run by run (wokeIn): asleep, each reads itself in again. */
+  readonly woke?: readonly (readonly string[])[];
+}
+
+/** The objects `uses` woke, each by class and name: evicted after about 10 s alone, one reads its own rows in again. */
+export function wokeIn(uses: readonly Use[]): string[] {
+  return [
+    ...new Set(
+      uses.filter((u) => u.first).map((u) => `${u.class} ${u.object}`),
+    ),
+  ].sort();
+}
+
+/** Said of an action over its rows, so whoever reads the failure needn't look for this first. */
+function formatWoke(runs: readonly (readonly string[])[] = []): string {
+  const each = runs.flatMap((woke, i) =>
+    woke.length === 0 ? [] : [`run ${String(i + 1)}: ${woke.join(", ")}`],
+  );
+  return each.length === 0
+    ? ""
+    : `\n    woke, so read in again (a slow machine leaves time to sleep between runs): ${each.join("; ")}`;
 }
 
 /**
@@ -637,7 +658,7 @@ export function actionsOver(costs: readonly ActionCost[]): string[] {
     .filter((c) => c.read > c.rows.read || c.written > c.rows.written)
     .map(
       (c) =>
-        `${c.name}: read ${String(c.read)} of ${String(c.rows.read)}, written ${String(c.written)} of ${String(c.rows.written)}${formatShares(c.shares)}`,
+        `${c.name}: read ${String(c.read)} of ${String(c.rows.read)}, written ${String(c.written)} of ${String(c.rows.written)}${formatShares(c.shares)}${formatWoke(c.woke)}`,
     );
 }
 

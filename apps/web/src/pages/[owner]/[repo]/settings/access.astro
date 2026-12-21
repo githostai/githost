@@ -15,6 +15,7 @@ import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
 import Icon from "../../../../components/Icon.astro";
 import IdentityMark from "../../../../components/IdentityMark.astro";
+import LeavingKeys from "../../../../components/keys/LeavingKeys.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
@@ -23,6 +24,7 @@ import { unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
 import { PERMISSIONS, parsePaths, parsePatterns, permissionLabel, refLimitWords, toPermission, type Permission } from "../../../../lib/access";
 import { accessView, cancelInvitation, grantAccess, grantTeam, removeAccess, removeTeam } from "../../../../lib/repo/access";
+import { leftIn, takeUses, unticked } from "../../../../lib/repo/key-uses";
 import { repoPage } from "../../../../lib/repo/page";
 import { peopleKey } from "../../../../lib/repo/people";
 import Count from "../../../../components/Count.astro";
@@ -79,7 +81,12 @@ if (Astro.request.method === "POST" && manage) {
     } else if (action === "cancel-invite") {
       await cancelInvitation(services, found, Number(form.get("id")));
       return Astro.redirect(withQ({ done: `${login}'s invitation is canceled.` }), 303);
+    } else if (action === "keys-next") {
+      // Its saved keys, a page at a time: what's unticked here goes, and the same question asks about the rest.
+      await takeUses(services, unticked(form));
+      return Astro.redirect(`${withQ({ confirm: "remove", login, keys: String(form.get("keys_next") ?? "") })}#remove`, 303);
     } else if (action === "remove") {
+      await takeUses(services, unticked(form));
       await removeAccess(services, found, login);
       return Astro.redirect(withQ({ done: `${login} no longer has direct access.` }), 303);
     } else if (action === "add-team") {
@@ -143,6 +150,9 @@ const editing = !manage
 const given = collaborators.some((c) => c.login === editing?.login);
 const adding = manage && !editing && (q.get("add") === "1" || (formError !== null && (failed === "add" || changedMeanwhile)));
 const removing = manage && q.get("confirm") === "remove" ? collaborators.find((c) => c.login === q.get("login")) : undefined;
+// What they saved and gave here stays when they go, so the question lists it, a page at a time.
+const keysAfter = q.get("keys");
+const left = removing === undefined ? null : await leftIn(services, found, removing.login, keysAfter);
 const canceling = manage && q.get("confirm") === "cancel-invite" ? invites.find((i) => String(i.id) === q.get("id")) : undefined;
 const removingTeam = ownsOrg && q.get("confirm") === "remove-team" ? teams.find((t) => t.slug === q.get("team")) : undefined;
 const formFor = editing ?? (adding ? null : undefined);
@@ -259,6 +269,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                   {removing === c && (
                     <Confirm id="remove" title={`Remove ${c.login}?`} action={back} value="remove" confirm={`Remove ${c.login}`} cancel={back}>
                       {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git and the API alike. What a public repository shows everyone stays.` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
+                      <LeavingKeys slot="fields" who={c.login} left={left} first={keysAfter === null} within />
                       <input slot="fields" type="hidden" name="login" value={c.login} />
                     </Confirm>
                   )}
