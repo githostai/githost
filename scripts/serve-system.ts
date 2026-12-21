@@ -373,6 +373,9 @@ for (const name of [
   if (v !== undefined) billing[name] = v;
 }
 vars.auth = { ...vars.auth, ...signIn, ...billing };
+// The Tenant works its account's limits out from the same plans auth shows.
+if (billing["PLANS"] !== undefined)
+  vars.repo = { ...vars.repo, PLANS: billing["PLANS"] };
 // Claude's API: given, or a stand-in on loopback, so a key is checked as it's saved and as a container starts with no network.
 const claudeApi =
   env("GITHOST_CLAUDE_API") ?? (await startClaudeKeyStandIn()).origin;

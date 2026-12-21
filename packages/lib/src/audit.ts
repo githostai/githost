@@ -78,6 +78,8 @@ type AuditWhy =
    */
   | "maker-left"
   | "maker-demoted"
+  /** A step of starting a program, which its person pressed for (githost/program#191); the act is the press's. */
+  | "program-started"
   /** A computer added with a person's token, ended as the token did (githost#549). */
   | "token-ended"
   /** A token made with a token, ended after it from the queue, as that one's revoke did; `act` is the revoke's. */

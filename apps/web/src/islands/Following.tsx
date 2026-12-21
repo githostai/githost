@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { machineUrl, type Whose } from "../lib/machine-view";
+import { machineUrl, shutFor, type Whose } from "../lib/machine-view";
 import {
   Follower,
   type Command,
@@ -288,9 +288,10 @@ export function useFollowing({
       s.addEventListener("message", (e: MessageEvent<unknown>) => {
         if (typeof e.data === "string") hear(JSON.parse(e.data));
       });
-      s.addEventListener("close", () => {
+      s.addEventListener("close", (e) => {
         if (closed || socket !== s || document.visibilityState === "hidden")
           return;
+        if (shutFor(e) !== undefined) return;
         timer = window.setTimeout(
           connect,
           Math.min(30_000, 1000 * 2 ** tries++),

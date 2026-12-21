@@ -272,6 +272,10 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.tellEnding(access, ref, f.body);
   },
+  "POST /tokens/stands": (
+    f: Fixture<Credential.OpenedWith, unknown>,
+    sent: Sent[],
+  ) => CredentialClient.stands(account(f, sent), refOf(f), f.body),
   "POST /tokens/made-with": (
     f: Fixture<Credential.MadeWithBody, unknown>,
     sent: Sent[],
@@ -823,11 +827,14 @@ const CALLS = {
     sent: Sent[],
   ) =>
     ProposalClient.pressProposal(account(f, sent), refOf(f), arg(f, 0), f.body),
-  "POST /proposals/:id/made": (
-    f: Fixture<Proposal.MadeBody, unknown>,
+  "POST /proposals/lead": (
+    f: Fixture<Proposal.LeadBody, unknown>,
     sent: Sent[],
-  ) =>
-    ProposalClient.madeProposal(account(f, sent), refOf(f), arg(f, 0), f.body),
+  ) => ProposalClient.makeLead(account(f, sent), refOf(f), f.body),
+  "POST /session/program": (
+    f: Fixture<Session.ProgramStart, unknown>,
+    sent: Sent[],
+  ) => SessionClient.startByProgram(account(f, sent), refOf(f), f.body),
   "POST /runners/pick": (
     f: Fixture<Runner.PickBody, unknown>,
     sent: Sent[],
@@ -910,6 +917,7 @@ const CALLS = {
       arg(f, 0),
       arg(f, 1),
       new Request("https://web" + f.path),
+      null,
     ),
   "PUT /codespaces/:name/machine/:op": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.machine(
@@ -918,6 +926,7 @@ const CALLS = {
       arg(f, 0),
       arg(f, 1),
       new Request("https://web" + f.path, { method: "PUT", body: "x" }),
+      null,
     ),
   "GET /machine/:op": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.machine(
@@ -925,6 +934,7 @@ const CALLS = {
       refOf(f),
       arg(f, 0),
       new Request("https://web" + f.path),
+      null,
     ),
   "PUT /machine/:op": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.machine(
@@ -932,6 +942,7 @@ const CALLS = {
       refOf(f),
       "file",
       new Request("https://web" + f.path, { method: "PUT", body: "x" }),
+      null,
     ),
   "POST /machine/wake": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.wakeMachine(account(f, sent), refOf(f)),

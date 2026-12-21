@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { findLeaks } from "../../../packages/lib/src/leaked.ts";
+import { keepConversation } from "../../../packages/lib/src/conversation.ts";
 import { KNOWN_KEYS } from "../../../packages/lib/src/known-keys.ts";
 import { parse, sentOut } from "../../../apps/web/src/lib/transcript.ts";
 
@@ -292,6 +293,12 @@ function world(opts: {
   const dock: Dock = {
     append: async (session, offset, text, last) => {
       sent.push({ session, text });
+      // What's sent is what githost keeps of it, byte for byte: its copy of the rule is this one's.
+      const bytes = enc.encode(text);
+      assert.equal(
+        new TextDecoder().decode(keepConversation(bytes, false)),
+        text,
+      );
       if (state.refuse !== undefined) return { refused: state.refuse };
       if (state.answer !== "githost") return { refused: "not-chosen" };
       // Closed by its last piece: more only of what was kept here, once that's chosen too.

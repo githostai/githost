@@ -30,6 +30,22 @@ import {
   batch,
   type Reads,
 } from "@githost/directory/read";
+import {
+  candidates,
+  MENTION,
+  prose,
+  SLASHED,
+  type Candidates,
+} from "@githost/lib/text-names";
+
+export {
+  candidates,
+  MAX_MENTIONS,
+  MAX_REFS,
+  MAX_SHAS,
+  MAX_SLASHED,
+  type Candidates,
+} from "@githost/lib/text-names";
 
 type MarkdownParams = CodeActions["markdown"]["params"];
 type MarkdownAnswer = CodeActions["markdown"]["answer"];
@@ -37,10 +53,6 @@ type MarkdownAnswer = CodeActions["markdown"]["answer"];
 /** Where a suggestion block stood in a body's HTML (web's lib/markdown.ts has the same). */
 export const SUGGESTION_MARK = "<!--githost:suggestion-->";
 
-/** At most this many references, mentions and commit ids are taken from one text. */
-export const MAX_REFS = 20;
-export const MAX_MENTIONS = 20;
-export const MAX_SHAS = 20;
 /** At most this many commit ids a page asks the engine to resolve (the markdown action's bound). */
 export const MAX_PAGE_SHAS = 100;
 /** At most this many issue numbers a page asks link facts about (the route's bound is 2000). */
@@ -68,85 +80,8 @@ export interface BodyPlace {
   readonly full: string;
 }
 
-/** `#n` and `owner/repo#n`; cloned before each use, since it is /g. */
-const REF =
-  /(?<![\w/#&@.-])(?:([A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}))?#(\d{1,9})\b/g;
-/**
- * `@login`, not inside a word or a code span's backtick, and not the owner's half of an
- * `@owner/name`: naming someone's agent (or an org's team) doesn't mention its owner.
- */
-const MENTION =
-  /(?:^|[^\w`])@([A-Za-z0-9][A-Za-z0-9._-]{0,99})(?![A-Za-z0-9._-]|\/[A-Za-z0-9])/g;
-/** `@owner/name` (an owned agent; GitHub's `@org/team` has the same shape), owner's and slug characters. */
-const SLASHED =
-  /(?:^|[^\w`])@([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})/g;
-/** At most this many `@owner/name` mentions are taken from one text. */
-export const MAX_SLASHED = 10;
 /** The most of the owner's teams one write tells: the Repo's MAX_MENTION_TEAMS (reach.ts). */
 export const MAX_TEAMS = 10;
-/** Commit ids (7 to 40 hex digits) in prose. */
-const SHA = /(?<![\w@/&#.-])([0-9a-f]{7,40})(?![\w-])/g;
-
-/** Text with code (fenced blocks and inline spans) blanked out: references in code aren't links. */
-const prose = (t: string): string =>
-  t.replace(/```[\s\S]*?(```|$)/g, " ").replace(/`[^`\n]*`/g, " ");
-
-export interface Candidates {
-  readonly numbers: readonly number[];
-  readonly logins: readonly string[];
-  /**
-   * The repository owner's teams the text may mention: `@<owner>/<slug>`'s slugs, lowercased, from
-   * the same slashed candidates (so within MAX_SLASHED). A write passes them to Repo as `teams`,
-   * which expands them through the org's Tenant; a slug that names no team, or an agent, is left out there.
-   */
-  readonly teams: readonly string[];
-  readonly shas: readonly string[];
-}
-
-/** What one text might link: its issue numbers here, the logins it mentions, its commit id prefixes. */
-export function candidates(text: string, full: string): Candidates {
-  const t = prose(text);
-  const here = full.toLowerCase();
-  const numbers = new Set<number>();
-  for (const m of t.matchAll(new RegExp(REF.source, "g"))) {
-    const repo = m[1];
-    const n = Number(m[2]);
-    if (n > 0 && (repo === undefined || repo.toLowerCase() === here))
-      numbers.add(n);
-    if (numbers.size >= MAX_REFS) break;
-  }
-  const bare = new Set<string>();
-  for (const [, login] of t.matchAll(MENTION)) {
-    if (login !== undefined) bare.add(login.replace(/[._-]+$/, ""));
-    if (bare.size >= MAX_MENTIONS) break;
-  }
-  // A bare `@name` in the owner's repository may be the owner's agent of that name, which wins
-  // over a person's: the engine links it as the agent when `owner/name` is a Bot.
-  const owner = full.slice(0, full.indexOf("/"));
-  const slashed = new Set<string>();
-  for (const [, o, name] of t.matchAll(SLASHED)) {
-    if (o !== undefined && name !== undefined)
-      slashed.add(`${o}/${name.replace(/[._-]+$/, "")}`.toLowerCase());
-    if (slashed.size >= MAX_SLASHED) break;
-  }
-  const logins = [
-    ...bare,
-    ...slashed,
-    ...(owner !== "" ? [...bare].map((l) => `${owner}/${l}`) : []),
-  ];
-  const shas = [...new Set([...t.matchAll(SHA)].map((m) => m[1] ?? ""))]
-    .filter((s) => s !== "")
-    .slice(0, MAX_SHAS);
-  const prefix = owner.toLowerCase() + "/";
-  const teams =
-    owner === ""
-      ? []
-      : [...slashed]
-          .filter((l) => l.startsWith(prefix))
-          .map((l) => l.slice(prefix.length));
-  return { numbers: [...numbers], logins, teams, shas };
-}
-
 /** Names a notice lists before it counts the rest. */
 const MAX_NAMED_LEFT = 10;
 
