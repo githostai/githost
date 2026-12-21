@@ -2581,7 +2581,27 @@ describe("the owner's listing row", () => {
       unavailable: false,
       stop: { by: "mona", why: "on hold" },
     });
+    const faulted = await held(
+      "stopped_at = NULL, stopped_by = NULL, stopped_why = NULL, incident_cause = 'limit', incident_about = 'account:1', incident_since = 9",
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      incident: { cause: "limit" },
+    });
+    const left = await held(
+      "incident_cause = NULL, incident_about = NULL, incident_since = NULL, head_id = " +
+        String(A.stranger),
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      incident: null,
+      creatorLeft: true,
+    });
+    // Whole answers, so a field added later can't tell one from another. Whose agent it is, whoever
+    // that is, is on every row.
     expect(stopped).toEqual(spent);
+    expect(faulted).toEqual(spent);
+    expect({ ...left, headId: spent.headId }).toEqual(spent);
     // Nor which agents one cause stopped, which would say it another way.
     for (const path of [
       "/agents/incidents",

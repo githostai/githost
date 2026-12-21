@@ -135,6 +135,14 @@ describe("an administrator's reads on S(api, instance-export)", () => {
       by: "mona",
       rank: "person",
       why: "it's looping",
+      stops: [
+        {
+          at: expect.any(Number) as number,
+          by: "mona",
+          top: null,
+          why: "it's looping",
+        },
+      ],
     });
     expect(await stopped("stranger")).toBeUndefined();
     // A claim for any other purpose says only whom it acts for.

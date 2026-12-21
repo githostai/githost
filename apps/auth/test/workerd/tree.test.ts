@@ -1203,6 +1203,7 @@ describe("an organization's agent", () => {
   it("lists what an agent spends only to whoever reads its words: an owner, not another member", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     expect((await construct("org")).status).toBe(201);
+    expect((await construct("stranger")).status).toBe(201);
     const made = await call(stubOf("org"), "person", "POST", "/agents", {
       name: "deployer",
       displayName: null,
