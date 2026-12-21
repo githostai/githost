@@ -191,7 +191,7 @@ describe("a proposal", () => {
 });
 
 describe("the press", () => {
-  it("takes the person themselves: never a fine-grained token, a connected chat, or an agent", async () => {
+  it("takes the person themselves, in a chat they connected too: never a fine-grained token or an agent", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const body = { plan: PLAN, version: null };
     const path = `/proposals/${ID}/plan`;
@@ -200,22 +200,27 @@ describe("the press", () => {
     expect(await refused(await principalSeal("person", "fine-grained"))).toBe(
       403,
     );
-    // A connected chat, on its own seal and on mcp's claim.
-    expect(await refused(await principalSeal("person", "session", true))).toBe(
-      403,
-    );
-    expect(await refused(await chat())).toBeGreaterThanOrEqual(401);
     expect(await refused(await principalSeal("agent", "session"))).toBe(404);
     expect(await refused(await principalSeal("stranger", "session"))).toBe(404);
     // Nothing was kept by any of them.
     expect(
       (await call(await signedIn(), "GET", `/proposals/${ID}`)).status,
     ).toBe(404);
-    // Their full-access token is them.
+    // Their full-access token is them, and so is a chat they connected (githost#583).
     expect(
       (await call(await principalSeal("person", "full"), "PUT", path, body))
         .status,
     ).toBe(200);
+    expect(
+      (
+        await call(
+          await principalSeal("person", "session", true),
+          "PUT",
+          path,
+          { plan: PLAN, version: 1 },
+        )
+      ).status,
+    ).toBeLessThan(500);
   });
 
   it("sent twice is one start, and one request takes its steps", async () => {

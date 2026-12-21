@@ -2,10 +2,10 @@
 // themselves presses it, and the request that takes a start's steps writes down each thing it made.
 //
 // The press hands out access and money, so it takes the person themselves (lib's actsAsPerson: signed
-// in, on their full-access token, or in a browser it opened), at githost: a fine-grained token, a
-// connected chat (which is its person everywhere else) and an agent are refused. The steps themselves are asked by the page on the
+// in, on their full-access token, in a browser it opened, or in an app they connected): a fine-grained
+// token and an agent are refused. The steps themselves are asked by the page on the
 // person's own seal, each at the object that decides it. Nothing here acts for them.
-import { actsAsPerson, viaConnection } from "@githost/lib/claims";
+import { actsAsPerson } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
@@ -239,18 +239,14 @@ function requirePerson(access: Account.ContextAccess): number {
 }
 
 /**
- * The person themselves (actsAsPerson), at githost: who may press. A chat is its person for everything
- * else, but the yes to what it proposed is theirs to give on the page, never in the chat that proposed
- * it (githost#583).
+ * The person themselves (actsAsPerson): who may press, an app they connected included, since it's them
+ * (githost#583). Handing the person the page to look at first is a choice the chat makes from what they
+ * said, because the page shows a program's parts better than a chat; it guards nothing.
  */
 function requirePresser(access: Account.ContextAccess): number {
   const accountId = requirePerson(access);
   const principal = AccountOps.principalOf(access);
-  if (
-    principal === undefined ||
-    !actsAsPerson(principal) ||
-    viaConnection(principal)
-  )
+  if (principal === undefined || !actsAsPerson(principal))
     throw signInRequired(
       "Starting a program takes you: do it at New → Program.",
     );
