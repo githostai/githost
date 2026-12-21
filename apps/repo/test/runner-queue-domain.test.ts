@@ -1493,6 +1493,7 @@ describe("the outbox", () => {
             agentId: 901,
             state: "ended",
             why: null,
+            cause: null,
             nativeId: null,
             workdir: null,
             remoteControlUrl: null,
