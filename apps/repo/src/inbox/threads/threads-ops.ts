@@ -58,6 +58,63 @@ const readPolicy: Queue.TypePolicy = {
   rows: { read: 480, written: 110 },
 };
 
+/**
+ * A person wrote to this agent, which answers to them: their own Inbox hears it, and reads what the
+ * agent had sent them (githost#632).
+ */
+interface AnsweredMessage {
+  readonly type: "threads/answered";
+  readonly personId: number;
+  /** When they wrote: what came after isn't answered. */
+  readonly at: number;
+}
+
+const answeredPolicy: Queue.TypePolicy = {
+  kind: "may-be-dropped",
+  why:
+    "Lost, a message they answered stays unread until they open it or write again. Queued so that " +
+    "sending never waits on, or fails for, the sender's own Inbox.",
+  cost: 1,
+  rows: { read: 10, written: 5 },
+};
+
+/** threads/answered: one call, to the person's Inbox. */
+async function tellAsker(
+  access: Queue.ReceiveAccess<Ctx.Context>,
+  message: AnsweredMessage,
+): Promise<void> {
+  const { entity, ports } = access.context;
+  await ports.asker.answered(message.personId, {
+    from: entity.accountId,
+    at: message.at,
+  });
+}
+
+/** `POST /answered`'s body. */
+function answeredOf(
+  body: Readonly<Record<string, unknown>>,
+): Inbox.AnsweredBody {
+  if (!isInt(body.from) || !isInt(body.at))
+    return contract("answered takes {from, at}");
+  return { from: body.from, at: body.at };
+}
+
+/**
+ * `POST /answered`: the owner wrote to `from`, so what it had sent them is read. Only what a session
+ * of theirs was handed: answering one question mustn't hide another they never saw.
+ */
+function answered(
+  context: Ctx.Context,
+  body: Inbox.AnsweredBody,
+  now: number,
+): void {
+  readKeys(
+    context,
+    ThreadsSql.shownFrom(context.sql, body.from, body.at, READ_PAGE),
+    now,
+  );
+}
+
 /** `POST /threads/read`: a page now, and the rest a turn at a time. */
 function readUpTo(
   context: Ctx.Context,
@@ -360,6 +417,12 @@ function message(
       session: sender.session,
       steering: steers(context, sender),
     });
+    if (answersTo(context, sender))
+      QueueSql.enqueue(
+        context.sql,
+        { type: "threads/answered", personId: sender.id, at },
+        { priority: PRIORITY_BACKGROUND, scheduled: at },
+      );
   });
   return {
     messageId: id,
@@ -378,6 +441,16 @@ function steers(context: Ctx.Context, sender: Inbox.Sender): boolean {
   if (sender.id === context.entity.accountId) return true;
   const chain = ChainSql.select(context.sql);
   return chain !== undefined && chain.chain.includes(sender.id);
+}
+
+/** Whether `sender` is a person this Inbox's agent answers to: its owner, or up its chain. */
+function answersTo(context: Ctx.Context, sender: Inbox.Sender): boolean {
+  if (sender.kind === "agent") return false;
+  const chain = ChainSql.select(context.sql);
+  return (
+    chain !== undefined &&
+    (chain.owner === sender.id || chain.chain.includes(sender.id))
+  );
 }
 
 /** `POST /threads/read`'s body. */
@@ -418,8 +491,12 @@ function readKeys(
   });
 }
 
-export type { Reachable, ReadMessage };
+export type { AnsweredMessage, Reachable, ReadMessage };
 export {
+  answered,
+  answeredOf,
+  answeredPolicy,
+  tellAsker,
   MAX_TEXT,
   noOne,
   deliver,
