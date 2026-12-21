@@ -71,6 +71,7 @@ import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
+import { countUnder } from "../../lib/account/stopped-together";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
 import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
@@ -393,6 +394,7 @@ const read = await load(Astro, async () => {
 if (read instanceof Response) return read;
 const a: AgentProfile | null = read.agent;
 const person = read.person;
+const since = (a ?? person)?.createdAt;
 const login = a?.agent.login ?? person?.login ?? name;
 const isSelf = s.viewerId === (a?.agent.id ?? person?.id);
 const feed = a?.feed ?? person?.feed ?? null;
@@ -556,6 +558,8 @@ const agentPerson = a === null ? null : (a.chain.at(-1) ?? a.creator ?? null);
 const answersFor = a !== null && me.name !== null && (a.chain.includes(me.name) || agentPerson === me.name);
 // An agent goes by its short name in sentences; its heading and handle keep the full one.
 const who = short;
+// Asked whether to stop it: how many agents are under it, whoever owns them, so it can be stopped with them (1).
+const underIt = confirm === "stop" && canAct && a !== null && retired === null && a.halt === null ? await countUnder(s, a.agent.id) : 0;
 // Someone stopped it: the stop panel, at the top of every tab, with its computer's last call.
 const halt = a?.halt ?? null;
 // Its codespace (program#394): a person who may steer it looks into its folder and opens a shell there,
@@ -584,7 +588,7 @@ const wrote = (() => {
 const st: AgentState = head?.state ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
 // Waiting for a place among its owner's agents running at once: how many run, for whoever may know (1, only then; a
 // stopped one reads what its stop put down instead, never both).
-const waitingFor = st.waiting === true && a !== null && halt === null ? {
+const waitingFor = st.waiting === true && a !== null && halt === null && confirm !== "stop" ? {
   places: await placesOf(s, a.agent.ownerId),
   owner: a.agent.owner,
   yours: a.agent.ownerType !== "Organization" && a.agent.owner.toLowerCase() === me.name.toLowerCase(),
@@ -632,7 +636,7 @@ const haltRunner = live === undefined ? null : (() => {
 ---
 <ProfileLayout login={login} kind={imported ? "unknown" : a !== null ? "Bot" : "User"} name={a?.name ?? person?.name ?? null} owner={owner !== null && owner !== "acceptance" ? owner : null} person={agentPerson} title={tab === "overview" ? name : `${name} · ${tab}`} labels={labels} tabs={tabs} solo={a !== null && !imported}>
   <Fragment slot="facts">
-    <dt>Since</dt><dd><Time at={a?.createdAt ?? person?.createdAt ?? 0} format="long" /></dd>
+    {since !== undefined && <><dt>Since</dt><dd><Time at={since} format="long" /></dd></>}
     {(everywhere || (repoTally !== null && repoTally.n > 0)) && <><dt>Repositories</dt><dd>{everywhere ? "all" : repoCount}</dd></>}
     {a?.creator && a.creator !== agentPerson && <><dt>Made by</dt><dd><a href={profilePath(a.creator)}>{a.creator}</a></dd></>}
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
@@ -673,14 +677,16 @@ const haltRunner = live === undefined ? null : (() => {
   {retired === null && halt === null && canAct && confirm === "stop" && (
     <div class="profile-flash">
       <Confirm id="stop" level={2} neutral title={`Stop ${short}?`} action={here} value="suspend" confirm={`Stop ${short}`} cancel={here}>
+        {underIt > 0 && <button slot="also" class="btn" type="submit" name="action" value="stop" formaction={`${agentPath(name)}/stopped`}>Stop {short} and the {underIt === 1 ? "agent" : `${underIt} agents`} under it</button>}
         <Fragment slot="fields">
           <div class="field">
-            <label for="stop-why">Why?</label>
+            <label for="stop-why">Why? <span class="hint">(optional)</span></label>
             <textarea id="stop-why" name="why" rows="2" maxlength="500" aria-describedby="stop-why-hint"></textarea>
             <span class="hint" id="stop-why-hint">Kept with the stop, for whoever finds it stopped.</span>
           </div>
+          {underIt > 0 && <p><strong>{underIt} {underIt === 1 ? "agent is" : "agents are"} under it</strong>{a !== null && a.belowWorking !== null && `, ${a.belowWorking === 0 ? "none" : a.belowWorking} of them working`}. {underIt === 1 ? "It goes" : "They go"} on as before unless you stop {underIt === 1 ? "it" : "them"} too, and you can start them all again together. Any working outside githost are named once you've stopped the rest.</p>}
         </Fragment>
-        Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. A session it's running ends, after saving its work. The agents it started keep working.
+        Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. A session it's running ends, after saving its work. What it remembers, may reach and has left to spend stays.
       </Confirm>
     </div>
   )}

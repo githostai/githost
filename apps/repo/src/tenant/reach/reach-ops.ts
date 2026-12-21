@@ -21,6 +21,7 @@ import {
 import { ownersWhoAct } from "@githost/directory/org-owners";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
+import * as OrgCodespacesSql from "../org-codespaces/org-codespaces-sql.ts";
 import * as TenantClient from "../tenant-client.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
@@ -208,7 +209,8 @@ function narrowing(
  * The lowest rank over a principal and its chain (`accounts`, the principal first) here: an agent's
  * own rows, at most its person's role (ReachSql.lowestRank), and what its own rows alone give. An
  * organization's own agent with no person in its chain (none is made so: a person or the organization
- * starts every chain) has nothing.
+ * starts every chain) has nothing. Nor has anyone while the organization is deleted (githost#362),
+ * whoever asks: a repository that still has its id asks here, so no request that holds one gets in.
  */
 function judged(
   context: Tenant.Context,
@@ -223,7 +225,7 @@ function judged(
     accounts.every((id) => isAgentId(id)) &&
     DirectorySql.selectAccount(context.sql, principal)?.ownerId ===
       entity.tenantId;
-  return unrooted
+  return unrooted || entity.deletion !== undefined
     ? { lowest: 0, own: 0 }
     : ReachSql.judgedOn(context.sql, repoId, accounts);
 }
@@ -1423,6 +1425,8 @@ async function removeMember(
       ReachSql.removeMember(context.sql, agentId, "now");
       ViewsOps.standingChanged(context, agentId, now);
     }
+    // Added back later, they aren't chosen again. One kept as a collaborator stays as chosen as they were.
+    if (!keep) OrgCodespacesSql.unchoose(context.sql, [accountId]);
     // What they were given here goes with them, refused from this act on.
     AccessSetOps.left(context, accountId, path, now, keep);
     // auth hears it: the tokens this person made for the organization's agents end (A2b).
@@ -3213,6 +3217,7 @@ function approvers(
   except: number | null,
 ): ApproversAnswer {
   requireRepo(context, repoId);
+  if (context.entity.deletion !== undefined) return { ids: [] };
   return {
     ids: ReachSql.administrators(
       context.sql,

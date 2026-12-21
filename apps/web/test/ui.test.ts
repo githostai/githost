@@ -4950,7 +4950,7 @@ void describe("server rendering", () => {
       name: "",
     });
     assert.equal(taken.status, 200);
-    assert.match(await taken.text(), /That login won(&#39;|')t do/);
+    assert.match(await taken.text(), /The agent wasn(&#39;|')t created: /);
     const revoked = await post("/settings/agents", {
       action: "revoke",
       login: "ada/builder-1",
@@ -6962,6 +6962,33 @@ void describe("server rendering", () => {
       page,
       /label-attention[^>]*>no access<\/span><\/p>\s*<p[^>]*>Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a> for <a href="\/hopper"[^>]*>hopper<\/a>, who has no access here, so it can't use the Write it was given\./,
     );
+    // Sent here for one agent: its login is in the form, or its access is there to change if it has some.
+    assert.match(
+      await get("/acceptance/atlas/settings/access?add=1&login=ada%2Fscribe"),
+      /<h2 id="grant-h"[^>]*>Add users or agents<\/h2>[\s\S]*id="grant-login"[^>]*value="ada\/scribe"/,
+    );
+    assert.match(
+      await get(
+        "/acceptance/atlas/settings/access?add=1&login=acceptance%2Fscout",
+      ),
+      /<h2 id="grant-h"[^>]*>Change acceptance\/scout(?:'|&#39;)s access<\/h2>/,
+    );
+    // One that works only elsewhere says so, with what was chosen still there.
+    const elsewhere = await (
+      await post({
+        action: "change",
+        login: "acceptance/scout",
+        permission: "maintain",
+        patterns: "",
+        paths: "docs/",
+      })
+    ).text();
+    assert.match(
+      elsewhere,
+      /acceptance\/scout can(?:'|&#39;)t be given access here yet\.[\s\S]*acceptance\/atlas isn(?:'|&#39;)t one of them\./,
+    );
+    assert.doesNotMatch(elsewhere, /Couldn't save\./);
+    assert.match(elsewhere, /value="maintain" checked/);
     // Another is shut out, to let back in.
     assert.match(page, /aria-label="Remove acceptance\/lookout's access"/);
     // The visible words lead the name (WCAG 2.5.3); whose is said to screen readers after them.
