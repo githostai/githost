@@ -361,6 +361,11 @@ const CASES: Readonly<Record<keyof typeof F, Case>> = {
     call: (a) =>
       TenantClient.settle(a, person, F.repoSettlesThePushTwiceCounted.body),
   },
+  repoTellsAPayerItsImages: {
+    f: F.repoTellsAPayerItsImages,
+    call: (a) =>
+      TenantClient.countImages(a, person, F.repoTellsAPayerItsImages.body),
+  },
   accountReadsUsageForBilling: {
     f: F.accountReadsUsageForBilling,
     call: (a) => TenantClient.usage(a, person),

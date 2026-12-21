@@ -161,6 +161,14 @@ function tenantPort(env: Env): Tenant.Port {
       const ref = { tenantId };
       await TenantClient.settle(await tenantAccess(env, ref, "usage"), ref, s);
     },
+    async countImages(tenantId, body) {
+      const ref = { tenantId };
+      await TenantClient.countImages(
+        await tenantAccess(env, ref, "usage"),
+        ref,
+        body,
+      );
+    },
     async deliver(tenantId, body) {
       const ref = { tenantId };
       return TenantClient.deliver(
