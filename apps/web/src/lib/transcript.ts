@@ -432,8 +432,11 @@ function goalOf(text: string): string | null {
 const PLUGIN =
   /^The [\w.-]+ plugin sent a message[^\n]*:\s*\n([\s\S]*?)\n\s*This is how Claude Code surfaces [\s\S]*$/;
 
-/** A row for words the session was given at line `n`, or null for machinery. */
-/** A hook's feedback as Claude Code logs it ("Stop hook feedback:\n…"); githost's own starts "githost:". */
+/**
+ * A hook's feedback as Claude Code logs it ("Stop hook feedback:\n…"); githost's own starts "githost:". Claude
+ * Code's line doesn't name the plugin whose hook it was, so any hook's words starting "githost:" show as
+ * githost's. That's deliberate: nothing in the line tells them apart, and it's the agent's own page.
+ */
 const HOOK_FEEDBACK = /^[A-Za-z]+ hook feedback:\n/;
 const GITHOST_SAID = /^githost:\s*/;
 
@@ -445,6 +448,7 @@ function githostSaid(text: string): string | null {
   return words === "" ? null : words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** A row for words the session was given at line `n`, or null for machinery. */
 function toldRow(text: string, n: number, at: number | null): Row | null {
   const given = asWritten(unreminded(text));
   const plugin = PLUGIN.exec(given)?.[1]?.trim();
