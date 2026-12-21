@@ -377,16 +377,6 @@ jobs:
         run: |
           [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
           cd crates/githostd && "$RUNNER_TEMP/trials/walls" --ignored --nocapture --test-threads=1
-      - name: In the background, as launchd and systemd run it
-        if: "!cancelled()"
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            eval "$($LINUXBREW shellenv)"
-            # GitHub's machine has nobody signed in, whose sign-in would start this.
-            sudo loginctl enable-linger "$USER"; sleep 2
-            export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-          fi
-          node tests/runner/service.ts
 
   # The guide, followed on a machine nothing else here has touched, by somebody who already uses Claude
   # Code: every difference left in their home folder has to have a reason (tests/runner/guide.ts).
@@ -452,7 +442,7 @@ jobs:
           # The restriction on user namespaces on, as Ubuntu 24.04 and later ship it, whatever the image has.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
           sudo aa-status | grep -i bwrap || true
-      - name: Nobody is signed in here, whose sign-in would start their services
+      - name: Signed in, as somebody at a Linux computer is, with a session of their own
         if: runner.os == 'Linux'
         run: |
           sudo loginctl enable-linger "$USER"

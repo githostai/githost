@@ -154,7 +154,7 @@ function parseReview(v: unknown): Reviews.Entry | null {
     return null;
   const queue = v.kind === "pull" ? queueOf(v.queue) : null;
   if (queue === undefined) return null;
-  // `comments`, `pull` and `milestone` came later: an entry sent without them is still one.
+  // `comments`, `pull`, `milestone` and `authorRelation` came later: an entry sent without them is still one.
   const pull = v.kind === "pull" ? ReviewsOps.parsePull(v.pull) : null;
   return {
     repoId: v.repoId,
@@ -163,6 +163,7 @@ function parseReview(v: unknown): Reviews.Entry | null {
     state: v.state,
     title: v.title,
     authorId: v.authorId,
+    authorRelation: Reviews.relationOf(v.authorRelation),
     involved: v.involved,
     assignees: v.assignees,
     requested: v.requested,

@@ -119,7 +119,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   who is asleep, stuck or gone is one call for a whole organization.
   With `?sort=tree|changed|status`, each row also has `run`, its newest live session as a workflow run
   (`{"id", "status", "since"}`, `null` when none is live). `status` is `in_progress` while it works,
-  `queued` while it starts, and `waiting` while it's asleep or has been between turns for 45 seconds.
+  `queued` while it starts or waits for a place to run in, and `waiting` while it's asleep or has been between turns for 45 seconds.
   Each such row also has `held_goal`, the goal it was set, or `null`:
   `{"state", "sentence", "set_by", "set_at", "claim", "last_call", "may_call", "version"}`.
   - `set_by` and `last_call.by` are logins.
@@ -502,7 +502,7 @@ The adoption answers `200` with the agent, its `creator` and its `chain`, by log
 (a login, or null when nobody is named) and `expires_at` (null: never). Adopting an agent ends none of them, since it may be running on
 one, and whoever made a token may hold it still: to end them all, the agent's owner
 replaces its token (`POST /api/v3/agents/<owner>/<name>/token`). Again, nothing changes. `403` for anyone else, an agent included:
-no agent adopts one, and a person hands an agent to another by [handing it on](#handing-an-agent-to-another) (githost#530). `409` for a retired agent. At most 7 subrequests.
+no agent adopts one, and a person hands an agent to another by [handing it on](#handing-an-agent-to-another). `409` for a retired agent. At most 7 subrequests.
 
 ### Handing an agent to another
 

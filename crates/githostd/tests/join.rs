@@ -159,8 +159,9 @@ fn no_terminals_here() -> bool {
     true
 }
 
-/// Run it at a terminal, typing `answer` at the first question and Enter at any after it: whether it
-/// succeeded, and all it showed.
+/// Run it at a terminal, typing `answer` at the first question and Enter at any after it, and pressing
+/// Ctrl-C once githost-runner says it's running (a join goes on running): whether it succeeded, and all
+/// it showed.
 fn at_a_terminal(mut c: Command, answer: &str) -> (bool, String) {
     let (mut ours, mut theirs) = (0, 0);
     let made = unsafe {
@@ -196,15 +197,20 @@ fn at_a_terminal(mut c: Command, answer: &str) -> (bool, String) {
     });
     let mut keys = std::fs::File::from(ours);
     let mut answered = 0;
+    let mut stopped = false;
     let until = Instant::now() + Duration::from_secs(60);
     let ok = loop {
         if let Some(s) = child.try_wait().unwrap() {
             break s.success();
         }
         assert!(Instant::now() < until, "it never ended");
-        let asked = String::from_utf8_lossy(&shown.lock().unwrap())
-            .matches("[y/N]")
-            .count();
+        let so_far = String::from_utf8_lossy(&shown.lock().unwrap()).into_owned();
+        // Not this test's terminal's own process group, so Ctrl-C is the signal it sends.
+        if !stopped && so_far.contains("githost-runner is running.") {
+            unsafe { libc::kill(child.id() as i32, libc::SIGINT) };
+            stopped = true;
+        }
+        let asked = so_far.matches("[y/N]").count();
         if asked > answered {
             let typed = if answered == 0 { answer } else { "" };
             keys.write_all(format!("{typed}\n").as_bytes()).unwrap();
@@ -262,10 +268,10 @@ fn its_answer_comes_from_its_input_however_its_run() {
     );
     nothing_changed(&c);
 
-    // A "y" from a script, under the person's own Claude Code: a yes. Nothing answers the question
-    // after it, which is a no.
+    // A "y" from a script, under the person's own Claude Code: a yes. Without trusting the agents'
+    // folder (`--no-trust`) it stops there, rather than going on running.
     let mut theirs = c.join(&g.url, "7QK2-M4XD-9TWH");
-    theirs.env("CLAUDECODE", "1");
+    theirs.env("CLAUDECODE", "1").arg("--no-trust");
     let (ok, said) = given(theirs, b"y\n");
     assert!(ok, "{said}");
     assert!(c.home().join("runner-token").exists(), "{said}");
@@ -286,7 +292,7 @@ fn it_names_whose_agents_would_run_here_and_enter_is_a_no() {
         let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), answer);
         assert!(!ok, "{said}");
         assert!(
-            said.contains("Let ada[2K start agents on this computer"),
+            said.contains("Let agents from ada[2K work on this computer"),
             "{said:?}"
         );
         assert!(
@@ -296,7 +302,7 @@ fn it_names_whose_agents_would_run_here_and_enter_is_a_no() {
         // What a yes would change, the person's own file included, and how to undo it.
         for change in [
             "It makes ~/.githost-runner",
-            "~/claude/.claude.json it marks the agents' folders as trusted",
+            "~/claude/.claude.json, Claude Code's own settings, it marks the agents' folders as trusted",
             "`githost-runner leave` takes both back",
         ] {
             assert!(unwrapped(&said).contains(change), "{change}: {said}");
@@ -310,7 +316,7 @@ fn it_names_whose_agents_would_run_here_and_enter_is_a_no() {
     untrusting.arg("--no-trust");
     let (_, said) = at_a_terminal(untrusting, "n");
     assert!(
-        said.contains("It makes") && !said.contains("trusted"),
+        said.contains("Joining makes") && !said.contains("trusted"),
         "{said}"
     );
     let answers = g.calls("/api/runner/join/answer");
@@ -366,7 +372,7 @@ fn claude_code_signed_out_is_said_at_the_end_and_it_still_joins() {
 }
 
 #[test]
-fn both_yeses_and_it_has_joined() {
+fn its_yes_joins_and_it_goes_on_running_until_ctrl_c() {
     if no_terminals_here() {
         return;
     }
@@ -374,6 +380,9 @@ fn both_yeses_and_it_has_joined() {
     let (ok, said) = at_a_terminal(c.join(&g.url, "7qk2m4xd9twh"), "y");
     assert!(ok, "{said}");
     assert!(said.contains("amber otter field"), "{said}");
+    assert_eq!(said.matches("[y/N]").count(), 1, "{said}");
+    assert!(said.contains("githost-runner is running."), "{said}");
+    assert!(said.contains("githost-runner stopped."), "{said}");
     assert!(!said.contains(TOKEN), "{said}");
 
     // One secret, 32 random bytes of it, from the offer to the credential. It's never shown.
@@ -413,8 +422,7 @@ fn both_yeses_and_it_has_joined() {
     assert_eq!((&cfg["host"], &cfg["capacity"]), (&json!(g.url), &json!(4)));
     assert_eq!(cfg["organization"], true, "{cfg}");
     // Its sandbox runs, so nothing was said of working without it.
-    assert!(cfg.get("without_sandbox").is_none(), "{cfg}");
-    assert!(!said.contains("without Claude Code's sandbox"), "{said}");
+    assert!(!said.contains("without it"), "{said}");
     // The stand-in says nothing of a sign-in, which isn't a no.
     assert!(!said.contains("signed in to Claude Code"), "{said}");
 
@@ -427,12 +435,12 @@ fn both_yeses_and_it_has_joined() {
     assert_eq!(g.calls.lock().unwrap().len(), before);
 }
 
-/// Where Claude Code's sandbox is installed and can't start, the one question says what working without it
-/// means, and its yes is kept, so agents there run without it. A no leaves the computer as it was. Where
-/// it isn't installed, installing it is the answer, and nothing is asked.
+/// Where Claude Code's sandbox is installed and can't start, join says so before its one question, and
+/// what agents without it can reach: a fact about the computer, with nothing more asked. A no leaves the
+/// computer as it was. Where it isn't installed, join says what to install too.
 #[cfg(target_os = "linux")]
 #[test]
-fn where_the_sandbox_cant_run_the_question_says_so_and_its_yes_covers_it() {
+fn where_the_sandbox_cant_run_join_says_so_and_asks_nothing_more() {
     if no_terminals_here() {
         return;
     }
@@ -447,11 +455,12 @@ fn where_the_sandbox_cant_run_the_question_says_so_and_its_yes_covers_it() {
     let plain = unwrapped(&said);
     for told in [
         "uid map",
-        "You can still let agents work here, without the sandbox",
-        "they could change any file you can, and reach any host",
+        "Claude Code's sandbox can't run on this computer, so agents here run without it.",
+        "they can change any file you can, and reach any host",
+        "That includes githost-runner's own credential and the other agents' tokens, so any agent here could act as any other.",
         "Once the sandbox can start here, agents use it again",
-        "start agents on this computer (",
-        "), without Claude Code's sandbox? [y/N]",
+        "work on this computer (",
+        " while githost-runner runs? [y/N]",
     ] {
         assert!(plain.contains(told), "{told}: {said}");
     }
@@ -459,17 +468,14 @@ fn where_the_sandbox_cant_run_the_question_says_so_and_its_yes_covers_it() {
 
     let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
     assert!(ok, "{said}");
-    let cfg: Value =
-        serde_json::from_slice(&std::fs::read(c.home().join("config.json")).unwrap()).unwrap();
-    assert_eq!(cfg["without_sandbox"], true, "{cfg}");
+    assert_eq!(said.matches("[y/N]").count(), 1, "{said}");
 
     let other = Computer::new("no-bwrap");
     std::fs::remove_file(other.0.join("bin/bwrap")).unwrap();
     let (ok, said) = at_a_terminal(other.join(&g.url, "7QK2-M4XD-9TWH"), "y");
-    assert!(!ok && !said.contains("[y/N]"), "{said}");
+    assert!(ok, "{said}");
     assert!(
-        unwrapped(&said).contains("install the packages `bubblewrap` and `socat`"),
+        unwrapped(&said).contains("Install the packages `bubblewrap` and `socat`"),
         "{said}"
     );
-    nothing_changed(&other);
 }
