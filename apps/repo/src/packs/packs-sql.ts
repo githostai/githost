@@ -1199,26 +1199,36 @@ interface MergeSides {
  * by their own listing (selectReadable); and those listed since it that vouch for nothing (marked: a
  * refused push's). The rest, listed before and wholly reachable, are on none. Before any set, each is
  * fresh or marked. A merge vouches for what it holds only if its every input did, so it's of one side
- * (JobsOps unmixed). Bounded by `inputs`, a merge's.
+ * (JobsOps unmixed). Bounded by `inputs`, a merge's; before any set it's their marks alone, which the
+ * kept list has (selectPacks), so a repository never scanned reads nothing here on each insert.
  */
 function selectMergeSides(
   sql: SqlStorage,
   inputs: readonly string[],
 ): MergeSides {
   const reach = selectReach(sql);
+  if (reach === undefined) {
+    const merged = new Set(inputs);
+    const listed = selectPacks(sql).filter((p) => merged.has(p.key));
+    const vouches = (p: PackVal): boolean =>
+      p.stray === undefined || p.stray.every(isMoveMark);
+    return {
+      judged: [],
+      fresh: listed.filter(vouches).map((p) => p.key),
+      marked: listed.filter((p) => !vouches(p)).map((p) => p.key),
+    };
+  }
   const rows = sql
     .exec<{ key: string; side: keyof MergeSides | null }>(
       `SELECT p.key, CASE
-          WHEN ?3 AND (p.judged = 1 OR (p.seq <= ?2 AND (l.key IS NULL OR l.unreachable > 0))) THEN 'judged'
+          WHEN p.judged = 1 OR (p.seq <= ?2 AND (l.key IS NULL OR l.unreachable > 0)) THEN 'judged'
           WHEN p.seq <= ?2 THEN NULL
           WHEN ${UNMARKED} THEN 'fresh'
           ELSE 'marked' END AS side
       FROM packs p LEFT JOIN pack_live l ON l.key = p.key
-      WHERE p.key IN (SELECT value FROM json_each(?1))
-      ORDER BY p.seq`,
+      WHERE p.key IN (SELECT value FROM json_each(?1))`,
       JSON.stringify(inputs),
-      reach?.seq ?? 0,
-      reach === undefined ? 0 : 1,
+      reach.seq,
     )
     .toArray();
   const of = (side: keyof MergeSides): string[] =>
