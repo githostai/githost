@@ -86,6 +86,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         next: 1000,
         chosen: { model: null, effort: null },
         yourLogin: false,
+        held: null,
         prunedBefore: null,
       } satisfies Session.List,
     };

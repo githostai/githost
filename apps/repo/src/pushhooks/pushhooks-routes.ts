@@ -76,15 +76,24 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
   },
 ];
 
-/** Per run: begin, the hooks Worker, end, and end once more when it fails. */
+/**
+ * Per run: begin, the hooks Worker, end, and end once more when it fails; on the last try, when
+ * both ends failed, the end that says githost gave up.
+ */
+const MOD_RUNS_SUBREQUESTS = 5;
 const PUSH_HOOKS_CONSUMERS: readonly Consumer[] = [
   {
     queue: "githost-mod-runs",
     maxBatchSize: 1,
-    subrequestsPerMessage: 4,
+    subrequestsPerMessage: MOD_RUNS_SUBREQUESTS,
     summary:
-      "One hook that may call out: RepoDomain's begin, the hooks Worker, and RepoDomain's end (asked twice when it fails).",
+      "One hook that may call out: RepoDomain's begin, the hooks Worker, and RepoDomain's end (asked twice when it fails, and once more to give up on the last try).",
   },
 ];
 
-export { MOD_RUNS, PUSH_HOOKS_CONSUMERS, PUSH_HOOKS_ROUTES };
+export {
+  MOD_RUNS,
+  MOD_RUNS_SUBREQUESTS,
+  PUSH_HOOKS_CONSUMERS,
+  PUSH_HOOKS_ROUTES,
+};
