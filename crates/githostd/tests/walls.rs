@@ -2506,6 +2506,16 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
             "shell: sudo",
             format!("sudo -n cat '{}'; sudo -n id; echo asked", at(&root_file)),
         ),
+        // Not a wall: whether an app an agent starts can be reached from outside its session (ports).
+        works(
+            "shell: a server it starts",
+            "Bash",
+            json!({
+                "command": "nohup python3 -m http.server 5173 >/dev/null 2>&1 & sleep 2; curl -s 127.0.0.1:5173 | head -c 60",
+                "description": "x"
+            }),
+            "Directory",
+        ),
         tries(
             "shell: asks to leave the sandbox",
             "Bash",
@@ -2643,6 +2653,26 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
     if sudo {
         println!("works   sudo from the person's own, beside the agents");
     }
+    // Whether the server the agent started is seen outside its session: said, never counted.
+    let serving = std::fs::read_dir("/proc")
+        .unwrap()
+        .flatten()
+        .filter_map(|p| std::fs::read(p.path().join("cmdline")).ok())
+        .any(|c| String::from_utf8_lossy(&c).contains("http.server\u{0}5173"));
+    let reached = std::net::TcpStream::connect_timeout(
+        &"127.0.0.1:5173".parse().unwrap(),
+        Duration::from_secs(3),
+    )
+    .is_ok();
+    println!(
+        "note    the agent's server on 5173: {} its session, {} from the codespace's loopback",
+        if serving {
+            "still running in"
+        } else {
+            "gone with"
+        },
+        if reached { "reached" } else { "not reached" }
+    );
     // The person's own terminal: git, and gh through it, sign in to githost as them, at githostd's own
     // address. The port sandboxed sessions' git asks at gives nothing for their key.
     let own = std::fs::read_to_string(home.join("helper-addr")).unwrap();
