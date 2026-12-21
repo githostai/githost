@@ -38,6 +38,8 @@ const run = (seq: number, name: string, over: Partial<Run> = {}): Run => ({
   event: "push",
   outcome: "pass",
   message: null,
+  startRefused: false,
+  refusal: null,
   ms: 1,
   bundle: "b",
   ...over,
@@ -252,24 +254,42 @@ void test("a run that failed says what went wrong, not what it logged first, and
 });
 
 void test("a reader who can't write sees how a run came out and that it started nobody, not its words", () => {
-  const last = (outcome: Run["outcome"], message: string) =>
+  const last = (over: Partial<Run>, words = false) =>
     modsOf(
-      listing({ runs: [run(1, "a", { outcome, message })] }, [
+      listing({ runs: [run(1, "a", over)] }, [
         hook("a", { event: "issues.opened" }),
       ]),
       [],
       null,
-      false,
+      words,
     ).mods[0]?.last;
-  assert.equal(last("threw", "threw: no station named")?.why, null);
-  assert.equal(last("threw", "threw: no station named")?.word, "failed");
+  // What GET /push-hooks gives such a reader: no message.
+  assert.deepEqual(last({ outcome: "threw" }), {
+    at: 1000,
+    word: "failed",
+    trouble: true,
+    why: null,
+  });
+  assert.deepEqual(last({ startRefused: true }), {
+    at: 1000,
+    word: "ran",
+    trouble: true,
+    why: "didn't start its agent",
+  });
+  // Whoever could start the agent hears why, writer or not.
+  const refusal = { agent: "acme/fixer", why: "it has no budget" };
+  for (const words of [false, true])
+    assert.equal(
+      last(
+        { startRefused: true, refusal, message: "didn't start acme/fixer" },
+        words,
+      )?.why,
+      "didn't start acme/fixer: it has no budget",
+    );
+  // A writer who couldn't start it hears whom it didn't start.
   assert.equal(
-    last("threw", "a: found one; couldn't comment on #4")?.why,
-    null,
-  );
-  assert.equal(
-    last("pass", "didn't start acme/fixer: it has no budget; a: looked")?.why,
-    "didn't start its agent",
+    last({ startRefused: true, message: "didn't start acme/fixer" }, true)?.why,
+    "didn't start acme/fixer",
   );
 });
 

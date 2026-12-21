@@ -9,6 +9,7 @@ import type { Listing } from "@githost/repo/pushhooks";
 import type { RuleHook, RuleLine, RuleSpent } from "./rules-shown";
 
 type Hook = NonNullable<Listing["registration"]>["hooks"][number];
+type Run = Listing["runs"][number];
 
 /** A mod's last run, as far as the runs read go. */
 export interface LastRun {
@@ -241,20 +242,34 @@ function lastOf(
   at: number,
   message: string | null,
   words: boolean,
+  refused: Pick<Run, "startRefused" | "refusal"> = {
+    startRefused: false,
+    refusal: null,
+  },
 ): LastRun {
   const well = outcome === "pass" || outcome === "refuse";
   const said = undone(message);
+  // Everyone is told a start was refused; why, only whoever could start that agent (githost#680).
+  const unstarted =
+    refused.refusal !== null
+      ? `didn't start ${refused.refusal.agent}: ${refused.refusal.why}`
+      : refused.startRefused
+        ? "didn't start its agent"
+        : null;
+  const why = !well
+    ? words
+      ? failure(message)
+      : null
+    : refused.refusal !== null
+      ? unstarted
+      : words
+        ? (said ?? unstarted)
+        : unstarted;
   return {
     at,
     word: WORDS[outcome] ?? "failed",
-    trouble: !well || said !== null,
-    why: words
-      ? well
-        ? said
-        : failure(message)
-      : said?.startsWith("didn't start ") === true
-        ? "didn't start its agent"
-        : null,
+    trouble: !well || said !== null || refused.startRefused,
+    why,
   };
 }
 
@@ -299,7 +314,7 @@ export function modsOf(
     const own = plan?.last ?? null;
     const last =
       run !== undefined && (own === null || run.seq >= own.run)
-        ? lastOf(run.outcome, run.at, run.message, words)
+        ? lastOf(run.outcome, run.at, run.message, words, run)
         : own === null
           ? null
           : lastOf(own.outcome, own.at, null, words);
