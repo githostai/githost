@@ -658,6 +658,10 @@ interface RepoFacts {
   readonly settings: Repo.Settings | null;
   /** The repository it's a fork of; null when it isn't one, or isn't known here. */
   readonly parentId: number | null;
+  /** Its topics; null: not known here (a new repository's, or a fork named to a private base). */
+  readonly topics: readonly string[] | null;
+  /** Its own view, where it was read by name or id; null on a list, which carries less. */
+  readonly view: Repo.View | null;
 }
 
 function factsOf(r: GraphqlRepo): RepoFacts {
@@ -678,6 +682,8 @@ function factsOf(r: GraphqlRepo): RepoFacts {
     permission: r.view.permission,
     settings: v.settings,
     parentId: v.parentId,
+    topics: v.topics,
+    view: r.view,
   };
 }
 
@@ -696,6 +702,8 @@ function entryFactsOf(e: Directory.RepoEntry, owner: Account): RepoFacts {
     permission: e.role,
     settings: null,
     parentId: e.parentId,
+    topics: e.topics,
+    view: null,
   };
 }
 
@@ -715,6 +723,8 @@ function otherFactsOf(o: GraphqlOtherRepo): RepoFacts {
     permission: e.role,
     settings: null,
     parentId: e.parentId,
+    topics: e.topics,
+    view: null,
   };
 }
 
@@ -923,6 +933,70 @@ class RepositoryNode {
   }
   squashMergeAllowed(): boolean {
     return this.f.settings?.allowSquashMerge !== false;
+  }
+  /** What only the repository's own view says (`gh repo view --json`), refused where a list gave it. */
+  private view(field: string): Repo.View {
+    if (this.f.view === null)
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        `${field} is answered on one repository, not on a list or as a parent: ask repository(owner:, name:)`,
+      );
+    return this.f.view;
+  }
+  archivedAt(): string | null {
+    return iso(this.view("archivedAt").repo.archivedAt);
+  }
+  deleteBranchOnMerge(): boolean {
+    return this.view("deleteBranchOnMerge").repo.settings.deleteBranchOnMerge;
+  }
+  homepageUrl(): string | null {
+    return this.view("homepageUrl").repo.homepage;
+  }
+  isEmpty(): boolean {
+    return this.view("isEmpty").empty;
+  }
+  /** Its public direct forks, as REST's forks_count. */
+  forkCount(): number {
+    return this.view("forkCount").forksCount ?? 0;
+  }
+  /** How many watch it, as REST's subscribers_count. */
+  watchers(): { totalCount: number } {
+    return { totalCount: this.view("watchers").subscribersCount ?? 0 };
+  }
+  viewerSubscription(): string {
+    return this.view("viewerSubscription").subscribed === true
+      ? "SUBSCRIBED"
+      : "UNSUBSCRIBED";
+  }
+  repositoryTopics(a: PageArgs) {
+    const topics = this.f.topics ?? this.view("repositoryTopics").repo.topics;
+    return sliceConnection(
+      topics.map((name) => ({ topic: { name } })),
+      a,
+    );
+  }
+  isInOrganization(): boolean {
+    return this.f.owner.type === "Organization";
+  }
+  viewerCanAdminister(): boolean {
+    return this.f.permission === "admin";
+  }
+  // What githost has none of, as REST's repository says it: templates, mirrors, a license or
+  // language read from the code, discussions and stars.
+  isTemplate(): boolean {
+    return false;
+  }
+  isMirror(): boolean {
+    return false;
+  }
+  hasDiscussionsEnabled(): boolean {
+    return false;
+  }
+  viewerHasStarred(): boolean {
+    return false;
+  }
+  stargazerCount(): number {
+    return 0;
   }
   viewerPermission(): string | null {
     return this.f.permission === null ? null : PERMISSION[this.f.permission];
@@ -1959,6 +2033,10 @@ class IssueNode extends Conversation {
   private async headOf(): Promise<Issues.Head> {
     return this.head ?? (await this.shared()).value;
   }
+  /** githost has no pinned issues. */
+  isPinned(): boolean {
+    return false;
+  }
   /** Its parent, sub-issues and dependencies (issueFamily). */
   private family(): Promise<Issues.Family> {
     return this.ctx.data.family(this.scope, this.number);
@@ -2231,6 +2309,13 @@ class PullRequestNode extends Conversation {
   async mergedAt(): Promise<string | null> {
     return iso((await this.pull()).value.merged?.at);
   }
+  /** The commit its merge put on the base branch (REST's merge_commit_sha); null until it's merged. */
+  async mergeCommit(): Promise<CommitNode | null> {
+    const oid = (await this.pull()).value.merged?.oid;
+    return oid === undefined
+      ? null
+      : new CommitNode(this.ctx, this.scope, oid, undefined);
+  }
   async mergedBy(): Promise<ActorNode | null> {
     const p = await this.pull();
     return actorOf(this.ctx, p.names, p.value.merged?.by ?? null);
@@ -2314,6 +2399,8 @@ class PullRequestNode extends Conversation {
       permission: null,
       settings: null,
       parentId: null,
+      topics: null,
+      view: null,
     });
   }
   async headRepositoryOwner(): Promise<ActorNode | null> {
@@ -4006,6 +4093,8 @@ const rootValue = {
         permission: m.role_name,
         settings: null,
         parentId: null,
+        topics: null,
+        view: null,
       }),
     };
   },
