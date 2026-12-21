@@ -1,7 +1,9 @@
 // A walk, not a test: a person opens an app running in their agent's machine in their own browser, at the app's own
 // address (program#474, docs/contributing/ports.md). Chrome and WebKit, each: a Vite app with its live
 // updates, a form, a second app beside it trying what a page isn't allowed, an app that isn't up yet, and
-// signing out. Prints what a page costs in requests, bytes and time.
+// a machine that's asleep, and signing out. Prints what a page costs in requests, bytes and time.
+// WALK_PICTURES=1 prints each of githost's own pages on the way as a picture too, in base64, since a run elsewhere
+// brings back nothing but its log: `picture <name> <part>/<parts> <base64>`.
 //
 //   npx playwright-core install --with-deps chromium webkit &&
 //     docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
@@ -21,6 +23,18 @@ await machineWalk(async (w) => {
   };
   const at = (port: number, path = "/"): string =>
     `http://${formatAppLabel({ agentId: w.agentId, port })}.localhost:${new URL(base).port}${path}`;
+
+  const picture = async (page: Page, name: string): Promise<void> => {
+    if (process.env.WALK_PICTURES !== "1") return;
+    const image = (
+      await page.screenshot({ type: "jpeg", quality: 70 })
+    ).toString("base64");
+    const parts = image.match(/.{1,8000}/g) ?? [];
+    for (const [i, part] of parts.entries())
+      console.log(
+        `picture ${name} ${String(i + 1)}/${String(parts.length)} ${part}`,
+      );
+  };
 
   const vite =
     "cd ~/app && (setsid nohup npx vite --port 5173 --strictPort > vite.log 2>&1 &)";
@@ -206,6 +220,7 @@ APP`,
       const late = edit === 1 ? 4100 : 4200;
       await page.goto(at(late));
       const waiting = await page.locator("h1").textContent();
+      await picture(page, `${name}-not-up-yet`);
       await inside(
         `(setsid nohup node -e 'require("http").createServer((q,r)=>r.end("here now")).listen(${String(late)})' > /dev/null 2>&1 &)`,
       );
@@ -221,6 +236,21 @@ APP`,
         `${name}: an app that isn't up yet, then is`,
         { waiting, came },
         came,
+      );
+
+      // A machine that isn't theirs, or isn't there: githost says the same for both.
+      await page.goto(
+        at(5173).replace(
+          formatAppLabel({ agentId: w.agentId, port: 5173 }),
+          formatAppLabel({ agentId: w.agentId + 1_000_000, port: 5173 }),
+        ),
+      );
+      const none = (await page.locator("h1").textContent()) ?? "";
+      await picture(page, `${name}-nothing-you-can-open`);
+      says(
+        `${name}: a machine they can't open`,
+        { at: page.url().split("?")[0], none },
+        none.includes("nothing here you can open"),
       );
 
       // Someone githost doesn't know, and githost's own processes in the machine.
@@ -247,10 +277,50 @@ APP`,
     }
   }
 
-  // Signed out on githost, the pages it opened end within the minute a grant lasts.
   const browser = await chromium.launch();
   try {
     const page = await signedIn(browser);
+    // Asleep, and woken from the page. What ran there doesn't come back, so its port waits for it to be started.
+    const stopped = await w.cs("stop", "-c", w.codespace);
+    const state = async (): Promise<string> =>
+      (await w.cs("view", "-c", w.codespace, "--json", "state", "-q", ".state"))
+        .out;
+    const down = Date.now();
+    while ((await state()) !== "Shutdown" && Date.now() - down < 120_000)
+      await new Promise((r) => setTimeout(r, 2_000));
+    check("gh codespace stop", stopped, (await state()) === "Shutdown");
+    await page.goto(at(5173, "/deep?x=1"));
+    const asleep = (await page.locator("h1").textContent()) ?? "";
+    await picture(page, "asleep");
+    const woken = Date.now();
+    await page.getByRole("button", { name: "Wake it" }).click();
+    const waking = (await page.locator("h1").textContent()) ?? "";
+    await picture(page, "waking");
+    const back = await page
+      .waitForURL(at(5173, "/deep?x=1"), { timeout: 120_000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    says(
+      "asleep, woken from its page, and back at the address first asked for",
+      {
+        asleep,
+        waking,
+        back,
+        seconds: Math.round((Date.now() - woken) / 1000),
+        then: await page.locator("h1").textContent(),
+      },
+      asleep.endsWith("is asleep") && back,
+    );
+    const restarted = await inside(
+      "cd ~/app && ([ -d node_modules ] || npm install --no-audit --no-fund 2>&1 | tail -1); " +
+        vite +
+        "; sleep 4; tail -3 vite.log",
+    );
+    check("the app started again inside", restarted, restarted.code === 0);
+
+    // Signed out on githost, the pages it opened end within the minute a grant lasts.
     await page.goto(at(5173));
     const own = (): Promise<unknown> =>
       page.evaluate(`fetch("/main.js?" + Date.now()).then((r) => r.status)`);

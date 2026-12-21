@@ -63,8 +63,14 @@ const DROPPED = new Set([
 ]);
 const DROPPED_PREFIXES = ["x-githost-", "x-forwarded-", "cf-"];
 
-/** The headers the app is sent for `req`, at address `at` whose origin is `origin`. */
-function toApp(req: Request, origin: string): Headers {
+/**
+ * The headers the app on `port` is sent for `req`, a request from its own page at `origin`. It's told of a visit to
+ * `http://localhost:<port>`, all the way through: the door sends that `Host`, and the page's origin says the same
+ * here, with nothing about being forwarded. Frameworks compare the two before they take a form, each its own way,
+ * and this is the one answer that Django, Next.js and Rails all accept (program#474). Only the app's own pages get
+ * this far (admit.ts), so an origin rewritten is never somebody else's.
+ */
+function toApp(req: Request, origin: string, port: number): Headers {
   const out = new Headers();
   for (const [name, value] of req.headers)
     if (!DROPPED.has(name) && !DROPPED_PREFIXES.some((p) => name.startsWith(p)))
@@ -74,9 +80,11 @@ function toApp(req: Request, origin: string): Headers {
     .map((pair) => pair.trim())
     .filter((pair) => pair !== "" && !OURS.has(nameOf(pair)));
   if (cookies.length > 0) out.set("cookie", cookies.join("; "));
-  const { host, protocol } = new URL(origin);
-  out.set("x-forwarded-host", host);
-  out.set("x-forwarded-proto", protocol.slice(0, -1));
+  const local = `http://localhost:${String(port)}`;
+  if (out.get("origin") === origin) out.set("origin", local);
+  const referer = out.get("referer");
+  if (referer?.startsWith(origin + "/") === true)
+    out.set("referer", local + referer.slice(origin.length));
   // Compressed once, by Cloudflare, on its way to the browser: not in the machine as well.
   out.set("accept-encoding", "identity");
   return out;

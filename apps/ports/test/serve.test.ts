@@ -299,13 +299,15 @@ void describe("a pass", () => {
 });
 
 void describe("what the app is told", () => {
-  void it("is what a program behind a proxy is told, and nothing of githost's", async () => {
+  void it("is a visit to localhost, the same all the way through, and nothing of githost's", async () => {
     const w = world();
     await ask(w, "/a?b=1", {
       ...OWN,
       origin: HERE,
+      referer: `${HERE}/form?c=d`,
       cookie: `mine=1; ${PASS}=p1; ${STATE}=s1; other=2`,
       "x-githost-grant": "forged",
+      "x-forwarded-host": "elsewhere.example",
       "x-forwarded-for": "1.2.3.4",
       "cf-connecting-ip": "1.2.3.4",
       authorization: "Bearer app",
@@ -317,13 +319,12 @@ void describe("what the app is told", () => {
     assert.equal(sent.headers.get("x-githost-grant"), "g1");
     assert.equal(sent.headers.get("x-forwarded-for"), null);
     assert.equal(sent.headers.get("cf-connecting-ip"), null);
-    assert.equal(
-      sent.headers.get("x-forwarded-host"),
-      "m9ix-5173.apps.example",
-    );
-    assert.equal(sent.headers.get("x-forwarded-proto"), "https");
+    // Django, Next.js and Rails each refuse a form when these disagree.
+    assert.equal(sent.headers.get("x-forwarded-host"), null);
+    assert.equal(sent.headers.get("x-forwarded-proto"), null);
+    assert.equal(sent.headers.get("referer"), "http://localhost:5173/form?c=d");
     assert.equal(sent.headers.get("authorization"), "Bearer app");
-    assert.equal(sent.headers.get("origin"), HERE);
+    assert.equal(sent.headers.get("origin"), "http://localhost:5173");
   });
 });
 

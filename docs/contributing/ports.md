@@ -58,9 +58,23 @@ opened don't: a leaked token shouldn't also open what runs in somebody's machine
 
 ## What the app sees
 
-The request as the browser sent it, with `Host: localhost:<port>`, since development servers refuse names they don't
-know, and the real address in `X-Forwarded-Host` and `X-Forwarded-Proto`. A redirect to its own `localhost` address is
-rewritten to the one the browser can reach.
+The request as the browser sent it, as a visit to `http://localhost:<port>`: that's its `Host`, and what the page's
+`Origin` and `Referer` say. Nothing says it was forwarded. A redirect to its own `localhost` address is rewritten to the
+one the browser can reach.
+
+**Why one address all the way through.** Before a framework takes a form, it checks that the page's origin is its own
+address, and each looks for that address in a different place. We posted a real form to each (program#474), with `Host`
+as `localhost` every time:
+
+| `Origin`      | Forwarded headers | Django 6.1 | Next.js 16.5 | Rails 7.2      |
+| ------------- | ----------------- | ---------- | ------------ | -------------- |
+| `localhost`   | none              | works      | works        | works          |
+| `localhost`   | the real address  | works      | refused      | no page at all |
+| the real page | the real address  | refused    | works        | no page at all |
+| the real page | none              | refused    | refused      | refused        |
+
+**What it costs:** an app can't learn the address people see from a request. A full link that it builds to itself
+points at `localhost`.
 
 githost's own processes in the machine aren't apps. `crates/githostd/src/ports.rs` knows them by which process holds the
 socket, never by a list of ports.

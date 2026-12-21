@@ -6,7 +6,7 @@
 //! ::1, and that it isn't githost's own (ports.rs).
 //!
 //! The app sees `Host: localhost:<port>`, since development servers refuse a name they don't know (Vite's
-//! `allowedHosts`), and the address the browser used in `X-Forwarded-Host`, which comes with the request.
+//! `allowedHosts`, Rails' `config.hosts`). The page's `Origin` comes saying the same (the ports Worker's headers.ts).
 
 use std::io::{BufReader, Read, Write};
 use std::net::TcpStream;
@@ -139,8 +139,7 @@ mod tests {
                 h("Host", "door"),
                 h("x-githost-door", "k3y"),
                 h("X-Githost-Port", "5173"),
-                h("x-githost-app-origin", "https://m9ix-5173.apps.example"),
-                h("X-Forwarded-Host", "m9ix-5173.apps.example"),
+                h("x-githost-app-origin", "http://localhost:5173"),
                 h("Cookie", "theirs=1"),
                 h("Connection", "keep-alive"),
                 h("Content-Length", "3"),
@@ -149,8 +148,8 @@ mod tests {
         assert_eq!(
             String::from_utf8(request(&head, 5173, "/a?b=%20")).unwrap(),
             "POST /a?b=%20 HTTP/1.1\r\nHost: localhost:5173\r\n\
-             Origin: https://m9ix-5173.apps.example\r\n\
-             X-Forwarded-Host: m9ix-5173.apps.example\r\nCookie: theirs=1\r\n\
+             Origin: http://localhost:5173\r\n\
+             Cookie: theirs=1\r\n\
              Content-Length: 3\r\nConnection: close\r\n\r\n"
         );
     }

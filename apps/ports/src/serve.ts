@@ -234,7 +234,7 @@ async function serve(
     return await failed(statusOf(e));
   }
 
-  const headers = toApp(req, origin);
+  const headers = toApp(req, origin, at.port);
   headers.set("x-githost-grant", granted.grant);
   if (isVisit(req)) headers.set("x-githost-visit", "1");
   const res = await deps.machine(
