@@ -153,7 +153,7 @@ const foundCount = search !== undefined && cursor === undefined ? search.r.page.
 const ignored = parsed === undefined ? [] : leftOut(parsed, true);
 const unknown = search?.r.unknown ?? [];
 // An issue blocked-by: or blocking: names that isn't there, or isn't the viewer's to read.
-const missing = unknown.filter((u) => u.includes("#"));
+const missing = unknown.filter((u) => u.includes("#")).map((u) => u.replace(/^block(?:ed-by|ing):/, ""));
 // A menu's list as menusOf reads it: one page, with its total when repo gives one.
 const menuList = <T,>(m: { items: readonly T[]; total?: number | undefined }) => ({ items: [...m.items], page: 1, next: m.total === undefined ? 2 : null, last: 1, ...(m.total === undefined ? {} : { total: m.total }) });
 const labels = { items: data.labels.items.map(labelOf) };
@@ -187,7 +187,8 @@ const hrefOf = (i: (typeof list.rows)[number]) => issuePath(name, i.number);
 // A control's link: the list's filter changed, or, for a query, its qualifier rewritten.
 const at = (g: Partial<ListFilter>, r: Requalify) => (q === undefined ? repoIssuesPath(name, { ...f, ...g }) : repoIssuesPath(name, { q: requalify(q, r) }));
 const paging = cursorLinks(pageAt, list.next, (c, t) => withCursor(q === undefined ? repoIssuesPath(name, f) : repoIssuesPath(name, { q }), c, t));
-const filtered = !!(f.label || f.assignee || f.milestone || f.author) || (parsed !== undefined && (parsed.words !== null || parsed.labels.length > 0 || parsed.noLabel || parsed.notLabels.length > 0));
+// Whether anything narrows the list beyond open or closed: whatever a query says but that, its kind and its order.
+const filtered = q !== undefined ? /(?:^|\s)(?!(?:is:(?:open|closed|issue)|state:(?:open|closed)|type:issue|sort:\S+)(?:\s|$))\S/i.test(q) : !!(f.label || f.assignee || f.milestone || f.author);
 // A query's milestone is its title already.
 const milestoneTitle = (n?: string) => (n === "none" ? "No milestone" : q !== undefined ? n : milestones.items.find((m) => String(m.number) === n)?.title ?? `#${n}`);
 // The list's filters as the query they mean, for the box: what a reader starts typing from.
@@ -287,7 +288,7 @@ const startsHere = canOpen && list.rows.length === 0 && !filtered && f.state !==
           </Menu>
         </div>
         <Blankslate slot="empty" level={2} icon="issue-opened" title={filtered ? "No issues match these filters" : f.state === "closed" ? "No closed issues" : "No open issues"}>
-          {missing.length > 0 ? `There's no issue to read at ${missing.join(" or ")}.` : unknown.length > 0 ? `No one is named ${unknown.join(" or ")}. An agent's name has its owner, as in owner/name.` : bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
+          {missing.length > 0 ? `There's no issue ${missing.join(" or ")} that you can read.` : unknown.length > 0 ? `No one is named ${unknown.join(" or ")}. An agent's name has its owner, as in owner/name.` : bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Change the filters or clear them." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
           {startsHere && <Button slot="action" variant="primary" href={newIssuePath(name)}>New issue</Button>}
         </Blankslate>
         {list.rows.map((i) => (
