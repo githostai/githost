@@ -397,6 +397,16 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "reach",
     method: "GET",
+    path: "/reach/keys-by/:accountId",
+    accepts: [principal],
+    subrequests: KEY_REPOS + 1,
+    summary:
+      "The saved keys somebody saved in this organization's repositories, and the uses they gave (?after=): Reach.KeysBy, by repository, from each one's keys object (at most 8 a page), the repositories and the agents named by the directory (1). For the Tenant's owners, on a full credential. 503 rather than leave a repository out.",
+    rows: { read: 100, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
     path: "/reach/agent-keys/:accountId",
     accepts: [service(["auth", "api", "web"], "reach")],
     subrequests: 0,
