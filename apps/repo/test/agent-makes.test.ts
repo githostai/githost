@@ -580,4 +580,14 @@ describe("an agent that makes a repository", () => {
     expect(grantOf(unsaid)).toBeUndefined();
     expect(grantOf({ ...WHOLE, makesRepos: "yes" })).toBeUndefined();
   });
+
+  it("drops from a stored grant a permission it doesn't know, and refuses one off the stream", () => {
+    const named = { ...WHOLE, scopes: { ...WHOLE.scopes, agents: "write" } };
+    // A home's copy from before githost#530 took `agents` out keeps what it gives, and gives nothing for it.
+    expect(grantOf(named, true)).toEqual(WHOLE);
+    expect(grantOf(named)).toBeUndefined();
+    // A level that isn't one is refused either way.
+    const odd = { ...WHOLE, scopes: { ...WHOLE.scopes, agents: "all" } };
+    expect(grantOf(odd, true)).toBeUndefined();
+  });
 });
