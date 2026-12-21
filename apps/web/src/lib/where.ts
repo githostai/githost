@@ -110,7 +110,7 @@ export function whereChoices(of: {
             value: ANY,
             label: `On any of ${whose} computers`,
             detail:
-              "The one its last conversation is on, else one that's connected and has room. With the Claude Code signed in there.",
+              "The one its last conversation is on, else one that's standing by. With the Claude Code signed in there.",
             spend:
               "At Anthropic's prices, billed to whoever that computer's Claude is signed in as. It stops there with its work saved, and you can give it more.",
           },
@@ -144,12 +144,12 @@ export function whereChoices(of: {
       label: `On ${r.name}`,
       detail:
         (r.online
-          ? `With the Claude Code signed in there. Connected now, up to ${r.capacity} at once.`
+          ? `With the Claude Code signed in there. Standing by, up to ${r.capacity} at once.`
           : starting
             ? `Offline. It starts if ${r.name} connects within 15 minutes.`
             : "Offline now.") +
         (unsandboxed(r)
-          ? " Without Claude Code's sandbox, which can't start there: an agent can change any file the person who joined it can, and reach any host, githost-runner's own credential and the other agents' tokens among them, so any agent there could act as any other."
+          ? " Without Claude Code's sandbox, which can't start there."
           : ""),
       spend: signedIn(r.name),
     })),

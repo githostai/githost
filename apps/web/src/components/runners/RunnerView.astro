@@ -1,6 +1,6 @@
 ---
 /**
- * One runner in settings: whether it's online and when it last reported, its capacity (changeable),
+ * One runner in settings: whether it's standing by and when it last reported, its capacity (changeable),
  * free disk, its key found leaked and how to end it, what githostd says stands on it, the githost-runner and Claude Code it runs and when either is out of date, who may start agents on it, the sessions it holds, the agents' folders on it and its recent jobs, then Remove in a
  * Danger zone. As GitHub's runner page, with sessions where GitHub has its active job.
  *
@@ -16,7 +16,7 @@ import Who from "../Who.astro";
 import { sessionPath, whoDid } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
 import { names, onIt } from "../../lib/account/removal";
-import { bytesWords } from "../../lib/sessions";
+import { bytesWords, RUNNER_KIND } from "../../lib/sessions";
 import { versionNotices, versionRows } from "../../lib/account/runner-versions";
 
 interface Props {
@@ -30,8 +30,8 @@ interface Props {
 }
 const { r, here, confirm, viewer } = Astro.props;
 const on = r.online;
-/** What it is, in a person's words. */
-const KIND: Record<string, string> = { local: "Computer", container: "Machine on githost" };
+const running = r.sessions.filter((s) => s.state === "running").length;
+const full = running >= r.capacity;
 const JOB: Record<string, string> = { start: "Start", wake: "Wake", fresh: "Renew", stop: "Stop", retire: "Retire" };
 const JOB_STATE: Record<string, string> = { queued: "waiting", leased: "taken", done: "done", failed: "failed" };
 /** How many of its newest jobs the runner's queue answers: at that many, there may be older ones. */
@@ -54,10 +54,10 @@ const outdated = versionNotices(r);
 ---
 <div class="stack-lg">
   <dl class="summary panel rv-sum ink-links">
-    <div><dt>Status</dt><dd><StateLabel kind="runner" state={on ? "online" : "offline"} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
-    {on && <div><dt>Running</dt><dd>{r.sessions.filter((s) => s.state === "running").length} of {r.capacity}</dd></div>}
+    <div><dt>Status</dt><dd><StateLabel kind="runner" state={!on ? "offline" : full ? "full" : "online"} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
+    {on && <div><dt>Running</dt><dd>{running} of {r.capacity}{full && ". The next one waits for room."}</dd></div>}
     {r.diskFree !== null && <div><dt>Free disk</dt><dd>{bytesWords(r.diskFree)}</dd></div>}
-    <div><dt>Kind</dt><dd>{KIND[r.kind] ?? r.kind}</dd></div>
+    <div><dt>Kind</dt><dd>{RUNNER_KIND[r.kind] ?? r.kind}</dd></div>
     {versions.map((v) => <div><dt>{v.term}</dt><dd>{v.value}</dd></div>)}
     {r.createdAt !== null && <div><dt>Added</dt><dd><Time at={r.createdAt} />{r.createdBy !== null && r.createdBy !== "" && <> by {whoDid(r.createdBy, viewer)}</>}</dd></div>}
   </dl>
@@ -132,7 +132,7 @@ const outdated = versionNotices(r);
             <input id="rv-allow" name="login" type="text" class="mono" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="rv-allow-hint" />
           </div>
           <Button type="submit" name="action" value="allow">Add</Button>
-          <p class="hint" id="rv-allow-hint">A person's login, or an agent's as <code>owner/name</code>. Agents here can use what's on this computer, such as your files and keys. An agent does what the agents above it ask, so adding one means trusting all of them.</p>
+          <p class="hint" id="rv-allow-hint">A person's login, or an agent's as <code>owner/name</code>. An agent does what the agents above it ask, so adding one lets them in as well.</p>
         </form>
       )}
     </div>

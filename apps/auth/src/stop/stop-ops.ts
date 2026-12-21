@@ -4,6 +4,8 @@
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
@@ -49,7 +51,7 @@ async function standingOf(
     if (org.member && chain.includes(id)) return { id, login, rank: "person" };
   }
   if (await AccountOps.isSiteAdmin(access))
-    return { id, login, rank: "person" };
+    return { id, login, rank: "person", admin: true };
   throw notFound();
 }
 
@@ -100,17 +102,42 @@ function chainOf(context: Account.Context): readonly number[] {
   );
 }
 
-/** The agent's stop, if one stands. */
-function markOf(context: Account.Context): Stop.Mark | undefined {
+/**
+ * What stops the agent, if anything does: its own stop, or one it's under with the agents around it.
+ * The most senior's of several (StopSql.selectMark).
+ */
+function markOf(
+  context: Account.Context,
+): Stop.Mark | Stop.TreeMark | undefined {
   return StopSql.selectMark(context.sql, context.entity.accountId);
 }
 
-/** The stop as whoever stops it is answered, and its page has it: with why. */
-function saidOf(context: Account.Context): Stop.Said | null {
-  const mark = markOf(context);
-  return mark === undefined
-    ? null
-    : { at: mark.at, by: mark.by.login, why: mark.why };
+/** The agent's own stop, if one stands: not one it's under with the agents around it. */
+function ownOf(context: Account.Context): Stop.Mark | undefined {
+  return StopSql.selectOwn(context.sql, context.entity.accountId);
+}
+
+/**
+ * How the agent stands changed: each top whose stop it's under hears it as it is then (`stop/told`).
+ * `roots`: those whose stop was just taken off it, too. In the caller's transaction.
+ */
+function tellRoots(
+  context: Account.Context,
+  roots: readonly number[] = [],
+): void {
+  if (context.entity.type !== "Bot") return;
+  const { accountId } = context.entity;
+  const under = StopSql.selectTrees(context.sql, accountId).map(
+    (t) => t.root.id,
+  );
+  for (const root of new Set([...under, ...roots]))
+    // Its own top reads how it stands from its own rows.
+    if (root !== accountId)
+      QueueSql.enqueue(
+        context.sql,
+        { type: "stop/told", root },
+        { priority: Queue.PRIORITY_BACKGROUND },
+      );
 }
 
 /** The stop as the agent's seal is told it. */
@@ -119,12 +146,34 @@ function factOf(context: Account.Context): Stop.Fact | null {
   return mark === undefined ? null : { at: mark.at, by: mark.by.login };
 }
 
-/** The stop as its home Tenant is told it (account/grant): with why, which the owner's listing shows. */
+/** The stop as whoever stops it is answered, and its home Tenant is told it (account/grant): with why. */
 function homeFactOf(context: Account.Context): Stop.Said | null {
   const mark = markOf(context);
-  return mark === undefined
-    ? null
-    : { at: mark.at, by: mark.by.login, why: mark.why };
+  return mark === undefined ? null : said(mark);
+}
+
+const said = (mark: Stop.Mark | Stop.TreeMark): Stop.Said => ({
+  at: mark.at,
+  by: mark.by.login,
+  why: mark.why,
+  top: "root" in mark ? mark.root.login : null,
+});
+
+/** Every stop that stands on the agent: its own first, then those it's under with others, newest first. */
+function standingStops(context: Account.Context): readonly Stop.Said[] {
+  return marksOf(context).map(said);
+}
+
+/** Every stop on the agent: its own first, then those it's under with others, newest first. */
+function marksOf(
+  context: Account.Context,
+): readonly (Stop.Mark | Stop.TreeMark)[] {
+  const { sql, entity } = context;
+  const own = StopSql.selectOwn(sql, entity.accountId);
+  return [
+    ...(own === undefined ? [] : [own]),
+    ...StopSql.selectTrees(sql, entity.accountId),
+  ];
 }
 
 /**
@@ -143,7 +192,7 @@ function compare(
 }
 
 /**
- * Stop the agent for `who`, saying `why`, over a stop by someone under them; one by anyone else stands as it is,
+ * Stop the agent by itself for `who`, beside any stop it's under with others, saying `why`, over a stop by someone under them; one by anyone else stands as it is,
  * so stopping again changes nothing and takes no one's stop from them. True when it changed. Call it
  * in the transaction that raises the grant version.
  */
@@ -153,11 +202,12 @@ function putStop(
   why: string,
   now: number,
 ): boolean {
-  const held = markOf(context);
+  const held = ownOf(context);
   if (held !== undefined && compare(context, who, held.by) <= 0) return false;
   const mark = { at: now, by: who, why };
   StopSql.putMark(context.sql, context.entity.accountId, mark);
   auditStop(context, held ?? null, mark);
+  tellRoots(context);
   return true;
 }
 
@@ -171,17 +221,20 @@ function construct(context: Account.Context, mark: Stop.Mark): void {
 }
 
 /**
- * Lift the stop that stands, from a start (`sessionId`, the session it starts) or a lift (''). True
+ * Lift the agent's own stop, from a start (`sessionId`, the session it starts) or a lift (''). True
  * when one stood. Call it under an act (AuditActs), in the transaction that raises the grant version.
  */
 function lift(context: Account.Context, sessionId: string): boolean {
-  const held = markOf(context);
+  const held = ownOf(context);
   const lifted = StopSql.liftMark(
     context.sql,
     context.entity.accountId,
     sessionId,
   );
-  if (lifted && held !== undefined) auditStop(context, held, null);
+  if (lifted && held !== undefined) {
+    auditStop(context, held, null);
+    tellRoots(context);
+  }
   return lifted;
 }
 
@@ -195,8 +248,11 @@ function restore(context: Account.Context, sessionId: string): boolean {
     context.entity.accountId,
     sessionId,
   );
-  const mark = restored ? markOf(context) : undefined;
-  if (mark !== undefined) auditStop(context, null, mark);
+  const mark = restored ? ownOf(context) : undefined;
+  if (mark !== undefined) {
+    auditStop(context, null, mark);
+    tellRoots(context);
+  }
   return restored;
 }
 
@@ -226,7 +282,7 @@ function auditStop(
  * (SessionOps.stopCreatorLeft)?
  */
 function isCreatorLeft(context: Account.Context): boolean {
-  const mark = markOf(context);
+  const mark = ownOf(context);
   return (
     mark !== undefined &&
     mark.by.id === context.entity.ownerId &&
@@ -249,6 +305,85 @@ function liftCreatorLeft(
   return lift(context, "");
 }
 
+/** What an audit entry says of a stop it's under with others: the top it began at, too. */
+const treeState = (m: Stop.TreeMark | undefined): Audit.State | null =>
+  m === undefined
+    ? null
+    : { at: m.at, by: m.by.id, rank: m.by.rank, with: m.root.id };
+
+/**
+ * Put the agent under the stop from `mark.root`. True when it changed: asked again, it stands as it is.
+ * Call it under an act, in the transaction that raises the grant version.
+ */
+function putTree(context: Account.Context, mark: Stop.TreeMark): boolean {
+  const { sql, entity } = context;
+  const held = treeOf(context, mark.root.id);
+  if (
+    held !== undefined &&
+    held.at === mark.at &&
+    held.by.id === mark.by.id &&
+    held.by.rank === mark.by.rank
+  )
+    return false;
+  StopSql.putTree(sql, entity.accountId, {
+    ...mark,
+    // Its session was ended the first time this reached it.
+    resume: held?.resume ?? mark.resume,
+    outside: held?.outside ?? mark.outside,
+  });
+  auditTree(context, treeState(held), treeState(mark));
+  return true;
+}
+
+/** The stop from `rootId` this agent is under, if it is. */
+function treeOf(
+  context: Account.Context,
+  rootId: number,
+): Stop.TreeMark | undefined {
+  return StopSql.selectTrees(context.sql, context.entity.accountId).find(
+    (t) => t.root.id === rootId,
+  );
+}
+
+/**
+ * Take the stop from `rootId` off the agent. The session it ended goes on once nothing else stops the
+ * agent: another such stop still on it keeps that to do; answered when none is and it has no stop of
+ * its own. Undefined: it wasn't under that one. Call it under an act, in the transaction that raises
+ * the grant version.
+ */
+function liftTree(
+  context: Account.Context,
+  rootId: number,
+): { readonly resume: string | null } | undefined {
+  const { sql, entity } = context;
+  const held = treeOf(context, rootId);
+  if (held === undefined) return undefined;
+  StopSql.deleteTree(sql, entity.accountId, rootId);
+  auditTree(context, treeState(held), null);
+  const [next] = StopSql.selectTrees(sql, entity.accountId);
+  if (next !== undefined) {
+    if (held.resume !== null && next.resume === null)
+      StopSql.putTree(sql, entity.accountId, { ...next, resume: held.resume });
+    return { resume: null };
+  }
+  return { resume: ownOf(context) === undefined ? held.resume : null };
+}
+
+function auditTree(
+  context: Account.Context,
+  before: Audit.State | null,
+  after: Audit.State | null,
+): void {
+  const agent = context.entity.accountId;
+  AuditSql.entry(context.sql, {
+    what: "stop",
+    who: { kind: "account", id: agent },
+    on: { kind: "agent", id: agent },
+    before,
+    after,
+  });
+}
+
 /**
  * The agent is being retired by `who` while its session runs: it's stopped too, so all it can still
  * do is save its work. A stop that stands already is kept. Nobody lifts it: it's retired for good.
@@ -258,7 +393,7 @@ function putRetired(
   who: { readonly id: number; readonly login: string },
   now: number,
 ): void {
-  if (markOf(context) !== undefined) return;
+  if (ownOf(context) !== undefined) return;
   StopSql.putMark(context.sql, context.entity.accountId, {
     at: now,
     by: { id: who.id, login: who.login, rank: "person" },
@@ -295,18 +430,22 @@ function requireMayLift(
 }
 
 /**
- * A start asked for when the stop was `before`: refused when another came since, which it doesn't
- * undo (409 `stopped-meanwhile`).
+ * A start asked for when the stops on it were `before`: refused when any came since, from whichever
+ * agent above it, which it doesn't undo (409 `stopped-meanwhile`).
  */
-function requireSameStop(
+function requireSameStops(
   context: Account.Context,
-  before: Stop.Mark | undefined,
+  before: readonly (Stop.Mark | Stop.TreeMark)[],
 ): void {
-  const now = markOf(context);
-  if (
-    now !== undefined &&
-    (now.at !== before?.at || now.by.id !== before.by.id)
-  )
+  const from = (m: Stop.Mark | Stop.TreeMark) =>
+    "root" in m ? m.root.id : undefined;
+  const now = marksOf(context).find(
+    (m) =>
+      !before.some(
+        (b) => b.at === m.at && b.by.id === m.by.id && from(b) === from(m),
+      ),
+  );
+  if (now !== undefined)
     throw new HttpError({
       status: 409,
       type: "stopped-meanwhile",
@@ -337,6 +476,7 @@ function keyStanding(access: Account.ContextAccess): Stop.KeyStanding {
 }
 
 export {
+  compare,
   construct,
   factOf,
   homeFactOf,
@@ -344,13 +484,19 @@ export {
   keyStanding,
   lift,
   liftCreatorLeft,
+  liftTree,
   markOf,
+  marksOf,
+  ownOf,
   putRetired,
   putStop,
+  putTree,
   requireMayLift,
-  requireSameStop,
+  requireSameStops,
   restore,
-  saidOf,
   standingOf,
+  standingStops,
   standingsOf,
+  tellRoots,
+  treeOf,
 };
