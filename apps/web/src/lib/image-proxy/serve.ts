@@ -100,10 +100,12 @@ const SAFE_HEADERS = {
  * prefers-color-scheme agrees with the page around it.
  */
 const UNAVAILABLE_STYLE =
-  "rect{stroke:#4a443d}text{fill:#4a443d}@media (prefers-color-scheme:dark){rect{stroke:#c6c3be}text{fill:#c6c3be}}";
+  // Quiet, as nothing here can be pressed: a dashed rule holding the image's place, and muted words
+  // (about 5:1 on the page in light, 7:1 in dark).
+  "rect{stroke:#b5aea4;stroke-dasharray:3 3}text{fill:#6b655d}@media (prefers-color-scheme:dark){rect{stroke:#55514b}text{fill:#a39e97}}";
 
 /**
- * The outlined "Image unavailable" box, `label` its accessible name: the one drawing githost shows
+ * The quiet "Image unavailable" box (a dashed outline, muted words), `label` its accessible name: the one drawing githost shows
  * in place of any image it won't serve, an outside image the proxy refused (placeholder) or one of
  * githost's own that's missing or not the reader's to see (lib/repo/images.ts).
  */

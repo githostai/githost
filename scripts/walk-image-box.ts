@@ -59,6 +59,8 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("image-box");
 
+  // From Preview, choosing an image goes back to Write, so the writer sees where it will go.
+  await form.getByRole("button", { name: "Preview" }).click();
   // The button opens the file chooser; the image waits for its sentence.
   const chooser = page.waitForEvent("filechooser");
   await form.getByRole("button", { name: "Add an image" }).click();
@@ -76,6 +78,7 @@ export default async function walk(w: Walk): Promise<void> {
     ),
   );
   check("nothing is in the text yet", !(await box.inputValue()).includes("!["));
+  check("choosing it went back to Write", await box.isVisible());
   await four("image-ask");
   // Without a sentence, it asks again.
   await form.getByRole("button", { name: "Add image", exact: true }).click();
