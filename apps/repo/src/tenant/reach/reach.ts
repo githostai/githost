@@ -362,6 +362,12 @@ interface NamedAnswer {
     readonly repoId: number;
     readonly why: "not-found" | "not-admin";
   }[];
+  /**
+   * Those the person reads that are public, whether or not they may give them. An agent with no role still
+   * reads one, and opens issues and comments there as its grant allows; in any other it can do nothing. By the
+   * repository being public, never by the person reading it.
+   */
+  readonly open: readonly number[];
 }
 const MAX_ROLES_ACCOUNTS = 64;
 

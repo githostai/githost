@@ -48,6 +48,7 @@ async function make(
   name: string,
   grant: Partial<Agents.Grant> | null,
   owner: "person" | "org" = "person",
+  firstToken = true,
 ): Promise<{ readonly status: number; readonly body: unknown }> {
   const response = await stubOf(owner).fetch("https://auth/agents", {
     method: "POST",
@@ -62,6 +63,7 @@ async function make(
       grant: grant === null ? null : { ...GRANT, ...grant },
       mayStart: true,
       secrets: [],
+      ...(firstToken ? {} : { firstToken }),
     }),
   });
   return { status: response.status, body: await response.json() };
@@ -82,7 +84,8 @@ beforeEach(async () => {
   await ownsRepos("org", [601, 602]);
   // The Tenants outlive a test: what an earlier one set goes.
   for (const id of [ACCOUNTS.person, ACCOUNTS.org])
-    for (const key of ["refusedNamed", "refusedLater"]) await set(id, key, []);
+    for (const key of ["refusedNamed", "refusedLater", "openNamed"])
+      await set(id, key, []);
   await set(ACCOUNTS.org, "namedDown", false);
 });
 
@@ -153,6 +156,68 @@ describe("the repositories a person names as they make an agent", () => {
     expect(await there("finder")).toBe(true);
   });
 
+  it("don't stop it where they're public: it's made with no role there, whatever it may do elsewhere", async () => {
+    await set(ACCOUNTS.org, "refusedNamed", [
+      { repoId: 601, why: "not-admin" },
+    ]);
+    await set(ACCOUNTS.org, "openNamed", [601, 602]);
+    const before = (await named(ACCOUNTS.org)).length;
+    const made = await make("finder", { repos: [501, 601, 602] });
+    expect([
+      made.status,
+      field(made.body, "notGiven"),
+      field(made.body, "takesPart"),
+    ]).toEqual([201, [], [601]]);
+    const agentId = field(made.body, "agent", "accountId");
+    // The one it may be given is; the other is never asked for again.
+    expect((await named(ACCOUNTS.org)).slice(before)).toEqual([
+      { repos: [601, 602], role: "write", agentId: null },
+      { repos: [602], role: "write", agentId },
+    ]);
+    // Taken from its person between the two asks: it takes part there too, with nothing to try again.
+    await set(ACCOUNTS.org, "refusedLater", [
+      { repoId: 602, why: "not-admin" },
+    ]);
+    const later = await make("finder-2", { repos: [602] });
+    expect([
+      field(later.body, "notGiven"),
+      field(later.body, "takesPart"),
+    ]).toEqual([[], [602]]);
+    // A private one beside a public one still stops it.
+    await set(ACCOUNTS.org, "openNamed", [602]);
+    const refused = await make("finder-3", { repos: [601, 602] });
+    expect(field(refused.body, "errors")).toMatchObject([{ field: "601" }]);
+    expect(await there("finder-3")).toBe(false);
+  });
+
+  it("are given again by the try that finishes a half-made one, each checked again first", async () => {
+    const made = await make("finder", { repos: [501] });
+    const agentId = field(made.body, "agent", "accountId");
+    const unmake = () =>
+      runInDurableObject(stubOf("person"), (_, state) => {
+        state.storage.sql.exec(
+          "UPDATE OwnedAgent SET made = 0 WHERE name = 'finder'",
+        );
+      });
+    await unmake();
+    const before = (await named(ACCOUNTS.person)).length;
+    expect((await make("finder", { repos: [501] })).status).toBe(201);
+    expect((await named(ACCOUNTS.person)).slice(before)).toEqual([
+      { repos: [501], role: "write", agentId: null },
+      { repos: [501], role: "write", agentId },
+    ]);
+    // Its person can't give it any more: the retry is refused at the check, and nothing is given.
+    await unmake();
+    await set(ACCOUNTS.person, "refusedNamed", [
+      { repoId: 501, why: "not-admin" },
+    ]);
+    const again = (await named(ACCOUNTS.person)).length;
+    expect((await make("finder", { repos: [501] })).status).toBe(422);
+    expect((await named(ACCOUNTS.person)).slice(again)).toEqual([
+      { repos: [501], role: "write", agentId: null },
+    ]);
+  });
+
   it("are at most five owners', and none for a grant that lists none", async () => {
     const owners = await env.directory.batch<{ readonly id: number }>(
       [1, 2, 3, 4, 5, 6].map((i) =>
@@ -201,6 +266,34 @@ describe("the repositories a person names as they make an agent", () => {
       { field: "999", code: "missing" },
     ]);
     expect((await make("finder", { repos: [601] }, "org")).status).toBe(201);
+    // Somebody else's public one, which its maker may even administer: it takes part, and is given nothing.
+    await set(ACCOUNTS.person, "openNamed", [501]);
+    const asked = (await named(ACCOUNTS.person)).length;
+    const outside = await make("helper", { repos: [601, 501] }, "org");
+    expect([outside.status, field(outside.body, "takesPart")]).toEqual([
+      201,
+      [501],
+    ]);
+    expect((await named(ACCOUNTS.person)).slice(asked)).toEqual([
+      { repos: [501], role: "write", agentId: null },
+    ]);
     expect((await named(ACCOUNTS.org)).slice(before)).toEqual([]);
+  });
+});
+
+describe("an agent made with no first token", () => {
+  it("has none, and is otherwise made the same", async () => {
+    const made = await make("finder", { repos: [501] }, "person", false);
+    expect(made.status).toBe(201);
+    expect(made.body).not.toHaveProperty("token");
+    expect(field(made.body, "notGiven")).toEqual([]);
+    const id = Number(field(made.body, "agent", "accountId"));
+    const tokens = await runInDurableObject(
+      env.AccountDomain.getByName("a" + String(id)),
+      (_, state) =>
+        state.storage.sql.exec("SELECT COUNT(*) AS n FROM Token").toArray(),
+    );
+    expect(tokens).toEqual([{ n: 0 }]);
+    expect(await there("finder")).toBe(true);
   });
 });

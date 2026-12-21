@@ -132,19 +132,33 @@ interface AgentsCreateBody {
    * follow its repositories.
    */
   readonly secrets: readonly string[];
+  /**
+   * False: make it with no token, for a caller that starts it and has nobody to show one to
+   * (githost/program#191). Its session gets a credential of its own.
+   */
+  readonly firstToken?: false | undefined;
 }
 
-/** POST /agents' answer: the agent, and its first token, shown once. */
-interface AgentsCreated {
+/** POST /agents' answer where no first token was asked for. */
+interface AgentsCreatedWithoutToken {
   readonly agent: AgentsKey;
   /** Who made it, up to the root: its creator first. */
   readonly chain: readonly number[];
-  readonly token: Credential.TokenCreated;
   /**
    * The repositories its person named that it wasn't given, though they could have been when asked just
    * before (githost#648): given from the repository's Access page. Empty nearly always.
    */
   readonly notGiven: readonly number[];
+  /**
+   * The public repositories named that its person can't give, or its organization doesn't own: it has no role
+   * there, and still reads them, opens issues and comments as its grant allows. Asking again changes nothing.
+   */
+  readonly takesPart: readonly number[];
+}
+
+/** POST /agents' answer: the agent, and its first token, shown once. */
+interface AgentsCreated extends AgentsCreatedWithoutToken {
+  readonly token: Credential.TokenCreated;
 }
 
 /**
@@ -820,6 +834,7 @@ export type {
   TreeStopped as Stopped,
   TreeRetired as Retired,
   AgentsCreateBody as CreateBody,
+  AgentsCreatedWithoutToken as CreatedWithoutToken,
   AgentsCreated as Created,
   AgentsPlaceholderBody as PlaceholderBody,
   AgentsPlaceholderMade as PlaceholderMade,

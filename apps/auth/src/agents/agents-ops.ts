@@ -674,7 +674,7 @@ async function addGrantRepository(
     held.version,
     grant,
     now,
-    was === undefined || was === null || chosen === null
+    was === undefined || chosen === null
       ? undefined
       : { ...was, grant: chosen },
     { below: false },
@@ -1267,6 +1267,9 @@ function parseAgentCreateBody(body: unknown, now: number): Agents.CreateBody {
   if (typeof mayStart !== "boolean")
     throw invalid("mayStart: whether it may start agents, true or false");
   const secrets = body["secrets"] ?? [];
+  const firstToken = body["firstToken"] ?? true;
+  if (typeof firstToken !== "boolean")
+    throw invalid("firstToken: whether to make its first token");
   if (
     !Array.isArray(secrets) ||
     secrets.length > Agents.MAX_NAMED_SECRETS ||
@@ -1296,6 +1299,7 @@ function parseAgentCreateBody(body: unknown, now: number): Agents.CreateBody {
     grant: grant === null ? null : parseGrant(grant, now),
     mayStart,
     secrets,
+    ...(firstToken ? {} : { firstToken }),
   };
 }
 
@@ -1405,14 +1409,16 @@ async function nextId(context: Account.Context): Promise<number> {
 }
 
 /**
- * POST /agents: make an owned agent, with its grant and its first token, and a role on each repository a
+ * POST /agents: make an owned agent, with its grant and, unless told not to, its first token, and a role on each repository a
  * person names in it (AgentsNamedOps): all of them checked first, so one that can't be given makes nothing.
  */
 async function createAgent(
   access: Account.ContextAccess,
   body: Agents.CreateBody,
   now: number,
-): Promise<Agents.Created> {
+): Promise<Agents.Created | Agents.CreatedWithoutToken> {
+  // With no token to hand out it's still an agent made: never by a browser a token opened.
+  if (body.firstToken === false) AccountOps.refuseOpenedMaking(access);
   const creatorId = await requireCreator(access, body.grant);
   const maker = creatorId >= AGENT_IDS;
   const named = maker
@@ -1429,14 +1435,16 @@ async function createAgent(
       tokenEnd: CredentialOps.endGivenBy(access),
     },
     now,
-    true,
+    body.firstToken !== false,
     maker ? "agent" : "person",
   );
-  const notGiven =
+  const left =
     named === null
-      ? []
+      ? NOTHING_LEFT
       : await AgentsNamedOps.giveNamed(access, named, made.agent.accountId);
-  return withToken(made, notGiven);
+  return body.firstToken === false
+    ? { agent: made.agent, chain: made.chain, ...left }
+    : withToken(made, left);
 }
 
 /** The built-in org that owns the acceptance interface's repositories (directory id 1). */
@@ -1485,15 +1493,14 @@ async function createAcceptanceAgent(
 ): Promise<Agents.Created> {
   if (!isAcceptance(access)) throw forbidden();
   const holder = access.context.entity.accountId;
-  return withToken(
-    await makeOwned(
-      access,
-      body,
-      { creatorId: holder, chain: [holder], tokenId: null, tokenEnd: null },
-      now,
-      true,
-    ),
+  const made = await makeOwned(
+    access,
+    body,
+    { creatorId: holder, chain: [holder], tokenId: null, tokenEnd: null },
+    now,
+    true,
   );
+  return withToken(made, NOTHING_LEFT);
 }
 
 /** Make an owned agent of this owner, made by `creatorId`, with its grant and its first token. */
@@ -1567,17 +1574,20 @@ interface Made {
   readonly token: Credential.TokenCreated | null;
 }
 
+/** Nothing named was left ungiven. */
+const NOTHING_LEFT = { notGiven: [], takesPart: [] } as const;
+
 /** A made agent with its first token, as POST /agents answers it. */
 function withToken(
   made: Made,
-  notGiven: readonly number[] = [],
+  left: Pick<Agents.Created, "notGiven" | "takesPart">,
 ): Agents.Created {
   if (made.token === null) throw new Error("an agent made without its token");
   return {
     agent: made.agent,
     chain: made.chain,
     token: made.token,
-    notGiven,
+    ...left,
   };
 }
 

@@ -234,6 +234,8 @@ interface Report {
 /** A report just made: which of the repositories its grant names it wasn't given (githost#648), nearly never any. */
 interface MadeReport extends Report {
   readonly notGiven: readonly string[];
+  /** Public ones it has no role on, where it reads, opens issues and comments. */
+  readonly takesPart: readonly string[];
 }
 
 /** A report as the directory has it. */
@@ -608,7 +610,8 @@ async function makeAgent(
         ctx.call(
           "auth",
           (token) =>
-            AgentsClient.createAgent(
+            // Started next, it gets its session's own token: nobody would be shown a first one.
+            AgentsClient.createAgentWithoutToken(
               at(ctx, token),
               { accountId: owner },
               {
@@ -622,12 +625,21 @@ async function makeAgent(
           "agents",
         ),
     );
-    const left = await reposByIds(ctx.directory, made.notGiven);
+    const left = await reposByIds(ctx.directory, [
+      ...made.notGiven,
+      ...made.takesPart,
+    ]);
+    const namesOf = (ids: readonly number[]): readonly string[] =>
+      ids.flatMap((id) => {
+        const repo = left.get(id);
+        return repo === undefined ? [] : [repo.owner + "/" + repo.name];
+      });
     return {
       id: made.agent.accountId,
       login: made.agent.login,
       owner,
-      notGiven: [...left.values()].map((r) => r.owner + "/" + r.name),
+      notGiven: namesOf(made.notGiven),
+      takesPart: namesOf(made.takesPart),
     };
   } catch (error) {
     if (
@@ -1130,12 +1142,18 @@ const startAgent: Tool = {
     if (!isReport(report)) return report;
     const made = newOne !== null;
     const notGiven = newOne?.notGiven ?? [];
+    const takesPart = newOne?.takesPart ?? [];
     const without =
-      notGiven.length === 0
+      (notGiven.length === 0
         ? ""
         : " It wasn't given " +
           notGiven.join(", ") +
-          ": an administrator there adds it.";
+          ": an administrator there adds it.") +
+      (takesPart.length === 0
+        ? ""
+        : " In " +
+          takesPart.join(", ") +
+          " it has no role: it can read and, as its grant allows, open issues and comment, but not push.");
     let started: Session.Started;
     try {
       started = await ctx.call("auth", (token) =>
@@ -1187,6 +1205,7 @@ const startAgent: Tool = {
         resumes: started.resumes,
         pending: started.pending,
         ...(notGiven.length === 0 ? {} : { not_given: notGiven }),
+        ...(takesPart.length === 0 ? {} : { takes_part: takesPart }),
       },
       (made ? "Made " + report.login + ". " : "") +
         (started.state === "starting"

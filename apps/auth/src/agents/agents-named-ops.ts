@@ -3,9 +3,13 @@
 // person's own credential may do there at that moment (repo's `POST /reach/named`): auth only passes the names
 // on, once to each owner's Tenant, to check them all before the agent is made and to give them once it is.
 //
+// A public repository the person can't give stops nothing: an agent needs no role there to read, open issues
+// and comment as its grant allows, so it's made, and the answer says it only takes part there. That holds
+// whatever its permissions are, since one grant's permissions are for every repository it names.
+//
 // An organization's own agent gets its roles from its grant at its own Tenant as it's made
 // (access-set-ops.ts), and one an agent makes gets its maker's: neither is given anything here. An
-// organization's is still told of a repository that isn't the organization's, which its grant gives nothing on.
+// organization's still takes part in somebody else's public repository, and is refused any other of theirs.
 import { type DirectoryRepo, reposByIds } from "@githost/directory/read";
 import { type FieldError, HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
@@ -19,7 +23,12 @@ interface Named {
   readonly seal: string;
   readonly role: "read" | "write" | "admin";
   readonly byOwner: ReadonlyMap<number, readonly number[]>;
+  /** The public ones it gets no role on: said, and never given. */
+  readonly takesPart: readonly number[];
 }
+
+/** What was named and not given: `notGiven` can be given again, `takesPart` needs somebody who administers it. */
+type Left = Pick<Agents.Created, "notGiven" | "takesPart">;
 
 /** The most a grant's permissions come to on a repository, as repo's grantRank ranks an organization's agent's. */
 function roleOf(grant: Agents.Grant): Named["role"] {
@@ -30,7 +39,7 @@ function roleOf(grant: Agents.Grant): Named["role"] {
 /** Asks one owner's Tenant to check these, or with an agent, to give them. */
 async function ask(
   access: Account.ContextAccess,
-  named: Named,
+  named: Pick<Named, "seal" | "role">,
   ownerId: number,
   repos: readonly number[],
   agentId: number | null,
@@ -92,36 +101,12 @@ function refuse(errors: readonly FieldError[]): never {
   });
 }
 
-/**
- * The repositories `grant` names one by one, each checked before anything is made: 422 naming every one that
- * can't be given. Null where there's nothing to give once it's made: none named ("all" is a limit, not a
- * choice of each), or an organization's agent. The directory once (1), and each owner's Tenant once.
- */
-async function requireNamed(
-  access: Account.ContextAccess,
-  grant: Agents.Grant | null,
-): Promise<Named | null> {
-  const { context, caller } = access;
-  const { entity } = context;
-  if (grant === null || grant.repos === "all" || grant.repos.length === 0)
-    return null;
-  const ids = [...new Set(grant.repos)];
-  const repos = await reposByIds(context.directory, ids);
-  if (entity.type === "Organization") {
-    // Whether it's somebody else's or nobody's isn't said.
-    const wrong = ids.filter(
-      (id) => repos.get(id)?.ownerId !== entity.accountId,
-    );
-    if (wrong.length > 0)
-      refuse(wrong.map((id) => missing(id, "in " + entity.login)));
-    return null;
-  }
-  if (caller.kind !== "claims" || caller.seal === undefined)
-    throw new Error("a person makes an agent on their own seal");
+/** Each owner's repositories among `repos`, by owner: 422 past what one making may ask. */
+function byOwnerOf(
+  repos: Iterable<DirectoryRepo>,
+): ReadonlyMap<number, readonly number[]> {
   const byOwner = new Map<number, number[]>();
-  for (const id of ids) {
-    const ownerId = repos.get(id)?.ownerId;
-    if (ownerId === undefined) continue;
+  for (const { id, ownerId } of repos) {
     const theirs = byOwner.get(ownerId);
     if (theirs === undefined) byOwner.set(ownerId, [id]);
     else theirs.push(id);
@@ -135,46 +120,92 @@ async function requireNamed(
         String(Agents.MAX_NAMED_OWNERS) +
         " owners as you make an agent, and add the others afterwards",
     });
-  const named: Named = { seal: caller.seal, role: roleOf(grant), byOwner };
+  return byOwner;
+}
+
+/**
+ * The repositories `grant` names one by one, each checked before anything is made: 422 naming every one that
+ * can't be given, but a public one, where the agent takes part without a role. Null where none is named ("all"
+ * is a limit, not a choice of each). An organization's own are its agent's by its grant, so only the others
+ * are asked about, and none is given. The directory once (1), and each owner's Tenant once.
+ */
+async function requireNamed(
+  access: Account.ContextAccess,
+  grant: Agents.Grant | null,
+): Promise<Named | null> {
+  const { context, caller } = access;
+  const { entity } = context;
+  if (grant === null || grant.repos === "all" || grant.repos.length === 0)
+    return null;
+  const ids = [...new Set(grant.repos)];
+  const repos = await reposByIds(context.directory, ids);
+  const ofOrg = entity.type === "Organization";
+  const asked = ofOrg
+    ? ids.filter((id) => repos.get(id)?.ownerId !== entity.accountId)
+    : ids;
+  if (caller.kind !== "claims" || caller.seal === undefined)
+    throw new Error("a person makes an agent on their own seal");
+  const byOwner = byOwnerOf(asked.flatMap((id) => repos.get(id) ?? []));
+  const checking = { seal: caller.seal, role: roleOf(grant) };
   const answers = await Promise.all(
     [...byOwner].map(([ownerId, theirs]) =>
-      ask(access, named, ownerId, theirs, null),
+      ask(access, checking, ownerId, theirs, null),
     ),
   );
   const why = new Map(
     answers.flatMap((a) => a.refused.map((r) => [r.repoId, r.why] as const)),
   );
-  const wrong = ids.flatMap((id) => {
+  const open = new Set(answers.flatMap((a) => a.open));
+  const wrong = asked.flatMap((id) => {
+    if (open.has(id)) return [];
+    // An organization's agent gets nothing in another's private one, whoever makes it: whose it is isn't said.
+    if (ofOrg) return [missing(id, "in " + entity.login)];
     const repo = repos.get(id);
     const reason = repo === undefined ? "not-found" : why.get(id);
     return reason === undefined ? [] : [said(id, repo, reason)];
   });
   if (wrong.length > 0) refuse(wrong);
-  return named;
+  const takesPart = asked.filter(
+    (id) => open.has(id) && (ofOrg || why.has(id)),
+  );
+  const given = new Set(ofOrg ? [] : ids.filter((id) => !why.has(id)));
+  return {
+    ...checking,
+    byOwner: byOwnerOf([...repos.values()].filter((r) => given.has(r.id))),
+    takesPart,
+  };
 }
 
 /**
- * Give the agent just made what its person named, and answer those it wasn't given: their standing changed
- * since the check, or an owner's Tenant didn't answer. The agent stands either way, so nothing here throws:
- * its person is told which, and gives them from the repository's Access page.
+ * Give the agent just made what its person named, and answer the rest: those it only takes part in, and those
+ * it wasn't given after all, since their standing changed after the check or an owner's Tenant didn't answer.
+ * The agent stands either way, so nothing here throws: its person is told which.
  */
 async function giveNamed(
   access: Account.ContextAccess,
   named: Named,
   agentId: number,
-): Promise<readonly number[]> {
+): Promise<Left> {
   const left = await Promise.all(
-    [...named.byOwner].map(async ([ownerId, repos]) => {
+    [...named.byOwner].map(async ([ownerId, repos]): Promise<Left> => {
       try {
-        const { refused } = await ask(access, named, ownerId, repos, agentId);
-        return refused.map((r) => r.repoId);
+        const answer = await ask(access, named, ownerId, repos, agentId);
+        const open = new Set(answer.open);
+        const refused = answer.refused.map((r) => r.repoId);
+        return {
+          notGiven: refused.filter((id) => !open.has(id)),
+          takesPart: refused.filter((id) => open.has(id)),
+        };
       } catch (error) {
         console.error("named: an owner didn't give", ownerId, error);
-        return repos;
+        return { notGiven: repos, takesPart: [] };
       }
     }),
   );
-  return left.flat();
+  return {
+    notGiven: left.flatMap((l) => l.notGiven),
+    takesPart: [...named.takesPart, ...left.flatMap((l) => l.takesPart)],
+  };
 }
 
 export type { Named };

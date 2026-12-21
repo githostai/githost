@@ -387,6 +387,21 @@ describe("managing an organization's agents", () => {
     ).toBe(2);
   });
 
+  it("makes one with no token where it's told to, and says so by leaving it out", async () => {
+    const w = fakeWorld();
+    const make = (token: unknown) =>
+      call(w, "POST", "/api/v3/user/agents", {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { name: "builder", token },
+      });
+    const made = await make(false);
+    expect(made.status).toBe(201);
+    expect(made.body).toMatchObject({ not_given: [], takes_part: [] });
+    expect(made.body).not.toHaveProperty("token");
+    expect(made.body).not.toHaveProperty("token_expires_at");
+    expect((await make("no")).status).toBe(422);
+  });
+
   it("replaces an agent's token at its own object, the new one answered once", async () => {
     const w = fakeWorld();
     const r = await call(w, "POST", "/api/v3/agents/acceptance/w/token", {

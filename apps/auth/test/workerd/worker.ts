@@ -505,13 +505,15 @@ class FakeRepoDomainBase extends DurableObject<Env> {
 
 /**
  * An owner's Tenant: which of the repositories a new agent's grant names it can't be given, as a test set
- * (`refusedNamed`; none), or once the agent is there (`refusedLater`), or `namedDown` then.
+ * (`refusedNamed`; none), or once the agent is there (`refusedLater`), or `namedDown` then; and which of them
+ * are public (`openNamed`; none).
  */
 class FakeTenantDomain extends FakeRepoDomainBase {
   override async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname !== "/reach/named")
       return super.fetch(request);
     const body: unknown = await request.clone().json();
+    const asked: unknown = Reflect.get(Object(body), "repos");
     // Kept as sent, like every call.
     await super.fetch(request);
     const giving =
@@ -528,6 +530,9 @@ class FakeTenantDomain extends FakeRepoDomainBase {
         (await this.ctx.storage.get(
           giving ? "refusedLater" : "refusedNamed",
         )) ?? [],
+      open: ((await this.ctx.storage.get<number[]>("openNamed")) ?? []).filter(
+        (id) => Array.isArray(asked) && asked.includes(id),
+      ),
     });
   }
 }
