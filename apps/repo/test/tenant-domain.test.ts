@@ -2830,8 +2830,8 @@ describe("usage notices", () => {
     expect((await asked("org", as("person"), 1_000_000)).status).toBe(200);
     expect((await asked("org", as("member"), 1)).status).toBe(403);
     for (const [tenant, who, status] of [
-      ["person", "agent", 404],
-      ["org", "agent", 404],
+      ["person", "agent", 403],
+      ["org", "agent", 403],
       ["org", "orgAgent", 403],
     ] as const)
       expect([who, (await asked(tenant, as(who), null)).status]).toEqual([
@@ -2841,6 +2841,45 @@ describe("usage notices", () => {
     expect(
       await ok(tenantName("org"), "GET", "/usage/machines", as("person")),
     ).toMatchObject({ ownLimitMicros: 1_000_000 });
+  });
+
+  it("charges a machine's stretch within its rows, one across a month's turn included", async () => {
+    const tenant = env.TenantDomain.getByName(t());
+    const route = declared(TENANT_ROUTES, "POST", "/usage/ci/charge");
+    const now = new Date();
+    const turn = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+    const seen: { readonly what: string; readonly written: number }[] = [];
+    for (const [runnerId, who] of [
+      ["agent-runner", { agentId: A.agent }],
+      ["space-runner", { codespace: "harbor-3-x7" }],
+    ] as const)
+      // The first makes each month's rows, and the second adds to them, moving each in its index.
+      for (const nth of [1, 2]) {
+        const used = await rowsOf(tenant, () =>
+          ok(t(), "POST", "/usage/ci/charge", repoSvc("usage"), {
+            chargeKey: "container:" + runnerId + ":" + String(nth),
+            period: now.toISOString().slice(0, 7),
+            seconds: 7200,
+            machine: {
+              ...who,
+              runnerId,
+              size: "standard-1",
+              from: turn - 3_600_000,
+              to: turn + 3_600_000,
+              end: nth === 2,
+            },
+          }),
+        );
+        seen.push({
+          what: runnerId + " " + String(nth),
+          written: used.written,
+        });
+        expect(used.read).toBeLessThanOrEqual(route.read);
+      }
+    expect(
+      seen.filter(({ written }) => written > route.written),
+      JSON.stringify(seen),
+    ).toEqual([]);
   });
 
   it("lists who used the most this month to the person, within its rows however many used some", async () => {

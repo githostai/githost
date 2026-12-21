@@ -1200,8 +1200,10 @@ const TENANT_ROUTES: readonly Route[] = [
     // The charge kept once per key, and a page of old ones pruned (100). The 80% and 100% notices,
     // at most two a period, also sum the payer's live storage reservations: uploads in flight, each
     // gone when it settles or expires; nothing caps how many are in flight at once, so 1,000 is an
-    // allowance, not a cap. 1 R / 4 W past the floor measured.
-    rows: { read: 30 + 1000, written: 10 },
+    // allowance, not a cap. 1 R / 4 W past the floor measured. A cloud
+    // machine's stretch writes its month and its user's, each user's twice for the index of who used the
+    // most: 11 W measured across a month's turn, and a notice's record and its queueing come on top.
+    rows: { read: 30 + 1000, written: 16 },
   },
   {
     aspect: "usage",
