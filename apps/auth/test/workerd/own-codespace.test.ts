@@ -225,6 +225,7 @@ describe("whose a codespace is", () => {
           at,
           why: null,
           stoppedBy: null,
+          limited: false,
         });
       const seen: unknown[] = [read()];
       tell("Shutdown", 5000);
@@ -245,11 +246,61 @@ describe("whose a codespace is", () => {
     expect(expires).toEqual([
       null,
       5000 + 60 * 60_000,
-      5000 + 29.5 * day,
+      // Never up since it was made, its disk lasts from then.
+      1000 + 29.5 * day,
       false,
-      5000 + 29.5 * day,
+      // Heard late that it was up after, it lasts from that.
+      4000 + 29.5 * day,
       null,
       7000 + 29.5 * day,
+    ]);
+  });
+
+  it("is never kept past what its saved disk lasts, from when it was last up, whatever fails since", async () => {
+    await world();
+    const name = await made();
+    const day = 24 * 60 * 60_000;
+    const seen = await inPerson((context) => {
+      const { sql } = context;
+      const one = CodespaceSql.select(sql, name);
+      if (one === undefined) throw new Error("no such codespace");
+      CodespaceSql.setSettings(sql, one.id, {
+        ...one,
+        retentionMinutes: Codespace.RETENTION_MINUTES.max,
+      });
+      const tell = (
+        state: Codespace.Val["state"],
+        at: number,
+      ): number | null | undefined => {
+        CodespaceSql.setState(sql, one.id, {
+          state,
+          at,
+          why: null,
+          stoppedBy: null,
+          limited: false,
+        });
+        return CodespaceSql.select(sql, name)?.expiresAt;
+      };
+      const up = 10 * day;
+      tell("Available", up - day);
+      const out = [tell("Shutdown", up)];
+      // Twenty days on, a start that fails, then one stopped while it waits.
+      tell("Queued", up + 20 * day);
+      out.push(tell("Failed", up + 20 * day + 1));
+      tell("Queued", up + 21 * day);
+      out.push(tell("ShuttingDown", up + 21 * day + 1));
+      out.push(tell("Shutdown", up + 21 * day + 2));
+      // It had come up for an agent meanwhile, and that's heard late.
+      out.push(tell("Available", up + 20 * day + 5));
+      return out;
+    });
+    const up = 10 * day;
+    expect(seen).toEqual([
+      up + 29.5 * day,
+      up + 29.5 * day,
+      null,
+      up + 29.5 * day,
+      up + 49.5 * day + 5,
     ]);
   });
 
@@ -266,7 +317,13 @@ describe("whose a codespace is", () => {
         at: number,
         stoppedBy: number | null,
       ): unknown => {
-        CodespaceSql.setState(sql, one.id, { state, at, why: null, stoppedBy });
+        CodespaceSql.setState(sql, one.id, {
+          state,
+          at,
+          why: null,
+          stoppedBy,
+          limited: false,
+        });
         const after = CodespaceSql.select(sql, name)?.expiresAt ?? 0;
         // Saving the same settings again moves nothing.
         CodespaceSql.setSettings(sql, one.id, { ...one, retentionMinutes: 0 });
@@ -276,6 +333,7 @@ describe("whose a codespace is", () => {
           at: at + 1,
           why: null,
           stoppedBy: null,
+          limited: false,
         });
         return after - at;
       };
@@ -316,6 +374,7 @@ describe("whose a codespace is", () => {
           at,
           why: null,
           stoppedBy: null,
+          limited: false,
         });
         return CodespaceSql.select(sql, name)?.lastUsedAt;
       });
@@ -348,6 +407,7 @@ describe("whose a codespace is", () => {
           at: 9000,
           why: null,
           stoppedBy: null,
+          limited: false,
         });
       out.push(now());
       return out;
