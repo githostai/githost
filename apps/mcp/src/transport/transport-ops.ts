@@ -116,8 +116,6 @@ interface McpCall {
   readonly rpc: RpcRequest;
   readonly modern: boolean;
   readonly session: Session.Val | undefined;
-  /** An agent's session that read githost's tools before they last changed (githost#710). */
-  readonly olderList: boolean;
   readonly req: CallerRequest;
 }
 
@@ -445,28 +443,6 @@ async function unreadable(ctx: ToolContext): Promise<ToolResult | undefined> {
 }
 
 /**
- * An answer to a session that read githost's tools before they last changed, saying so, with the
- * parameters the tool takes now (githost#710: its client won't show them until a new session).
- */
-function withNewerList(result: ToolResult, tool: Tool): ToolResult {
-  const { properties, required } = tool.inputSchema;
-  const needed = new Set(Array.isArray(required) ? required : []);
-  const params = Object.keys(isRecord(properties) ? properties : {}).map((k) =>
-    needed.has(k) ? k + " (required)" : k,
-  );
-  const text =
-    "githost's tools have changed since this session read them, so your list of them is older than githost. " +
-    (params.length > 0
-      ? tool.name +
-        " takes now: " +
-        params.join(", ") +
-        ". Pass any of them, even one your list doesn't show: githost checks a call against its tools as they are now. "
-      : "") +
-    "A tool added since can't be called from this session: a new session lists it (for a program's agent, ask to be renewed; in Claude Code, reconnect githost in /mcp).";
-  return { ...result, content: [...result.content, { type: "text", text }] };
-}
-
-/**
  * @route POST /mcp tools/call
  */
 async function callTool(call: McpCall): Promise<Response> {
@@ -485,24 +461,23 @@ async function callTool(call: McpCall): Promise<Response> {
         (name !== "" ? name : "(none)") +
         ". If your list of githost's tools names it, the list is older than this githost: reconnect githost's MCP server to read it again",
     );
-  // Each of the tool's answers, told when the session's list is older than githost's (githost#710).
-  const answer = (r: ToolResult): Response =>
-    ok(call, { ...(call.olderList ? withNewerList(r, tool) : r) });
   const args = named(
     tool.inputSchema,
     isRecord(call.rpc.params.arguments) ? call.rpc.params.arguments : {},
   );
-  if (typeof args === "string") return answer(badArguments(args));
+  if (typeof args === "string") return ok(call, { ...badArguments(args) });
   const onDisk = tool.write ? diskImage(textsOf(args)) : undefined;
-  if (onDisk !== undefined) return answer(badArguments(onDisk));
+  if (onDisk !== undefined) return ok(call, { ...badArguments(onDisk) });
   const ctx = toolContext(call, tool);
   try {
     const result = await tool.handler(args, ctx);
     if (result.isError === true) {
       const instead = await unreadable(ctx);
-      if (instead !== undefined) return answer(instead);
+      if (instead !== undefined) return ok(call, { ...instead });
     }
-    return answer(tool.tells === true ? sayingLeftOut(result, args) : result);
+    return ok(call, {
+      ...(tool.tells === true ? sayingLeftOut(result, args) : result),
+    });
   } catch (error) {
     if (error instanceof Reverified)
       return error.outcome.kind === "refused"
@@ -528,11 +503,11 @@ async function callTool(call: McpCall): Promise<Response> {
     // A Domain's refusal (an unavailable one included) is the tool's answer, for the model to act on.
     const refusal = refusalOf(error);
     const instead = await unreadable(ctx);
-    if (instead !== undefined) return answer(instead);
+    if (instead !== undefined) return ok(call, { ...instead });
     if (refusal !== undefined)
-      return answer(
-        failed(refusal.status, refusal.type, refusal.message, tool.name),
-      );
+      return ok(call, {
+        ...failed(refusal.status, refusal.type, refusal.message, tool.name),
+      });
     throw error;
   }
 }
@@ -590,40 +565,28 @@ async function dispatch(call: McpCall): Promise<Response> {
   }
 }
 
-/**
- * The session the request names, read for this caller, and whether it read an older list of tools;
- * a Response when it names none of theirs.
- */
+/** The session the request names, read for this caller; a Response when it names none of theirs. */
 async function sessionOf(
-  call: Omit<McpCall, "session" | "olderList">,
+  call: Omit<McpCall, "session">,
   request: Request,
-): Promise<
-  | { readonly session: Session.Val | undefined; readonly olderList: boolean }
-  | Response
-> {
+): Promise<Session.Val | undefined | Response> {
   const id = request.headers.get(SESSION_HEADER);
-  const none = { session: undefined, olderList: false };
-  if (id === null || call.rpc.method === "initialize") return none;
+  if (id === null || call.rpc.method === "initialize") return undefined;
   const gone = rpcError(
     404,
     call.rpc.id,
     -32001,
     "session not found: initialize again",
   );
-  // Of a list older than this caller's now: a connector initializing again reads the new one, and
-  // an agent is told (githost#710, listing.ts).
+  // Of a list older than this caller's now: initializing again reads the new one (githost#710).
   const named = await Listing.storedOf(isConnector(call.caller.principal), id);
-  if (named.kind === "stale") return gone;
-  if (named.kind === "agent")
-    return { session: undefined, olderList: named.olderList };
+  if (named === "stale") return gone;
+  if (named.stored === undefined) return undefined;
   try {
     // One call: the session's read, which also marks it used.
-    return {
-      session: await SessionClient.seen(await sessionAccess(call), {
-        sessionId: named.stored,
-      }),
-      olderList: false,
-    };
+    return await SessionClient.seen(await sessionAccess(call), {
+      sessionId: named.stored,
+    });
   } catch (error) {
     if (statusOf(error) === 404) return gone;
     throw error;
@@ -683,9 +646,9 @@ async function postMcp(
     req,
   };
   // The session, when the request names one: SessionDomain, one call.
-  const named = await sessionOf(base, request);
-  if (named instanceof Response) return named;
-  return await dispatch({ ...base, ...named });
+  const session = await sessionOf(base, request);
+  if (session instanceof Response) return session;
+  return await dispatch({ ...base, session });
 }
 
 export { postMcp };

@@ -2086,6 +2086,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/retell",
+    accepts: [service(["api"], "standing")],
+    subrequests: 0,
+    summary:
+      "The agent's run told its home, and why a message to it would wait told its Inbox, as they stand, changed or not (api's admin retell, for a site administrator; githost#200): each a queued message. Anyone else's account: nothing.",
+    // recompact's own reads and writes, as a move's telling (session/told).
+    rows: { read: 30, written: 12 },
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/heard",
     accepts: [service(["auth"], "inbox/wake")],
     subrequests: 0,

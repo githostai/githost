@@ -12,6 +12,7 @@ import * as AcceptanceOps from "./acceptance/acceptance-ops.ts";
 import * as AdminRevoke from "./admin/admin-revoke.ts";
 import * as AdminMakeAccount from "./admin/admin-make-account.ts";
 import * as AdminGrants from "./admin/admin-grants.ts";
+import * as AdminStanding from "./admin/admin-standing.ts";
 import * as AdminInstance from "./admin/admin-instance.ts";
 import * as AdminPitr from "./admin/admin-pitr.ts";
 import * as AdminCaps from "./admin/admin-caps.ts";
@@ -354,6 +355,14 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     return method === "PATCH"
       ? await AdminAccount.patchRateLimit(call, named)
       : notAllowed();
+  // An agent's standing told again (githost#200): its `owner/name` as one segment or two.
+  if (what === "users" && s.at(-1) === "standing") {
+    return s.length === 3 || (s.length === 4 && !(named ?? "").includes("/"))
+      ? method === "POST"
+        ? await AdminStanding.postStanding(call, s.slice(1, -1).join("/"))
+        : notAllowed()
+      : notFound();
+  }
   // How much reached someone: an agent's `owner/name` as one segment or two.
   if (what === "users" && s.at(-1) === "notification-stats") {
     return s.length === 3 || (s.length === 4 && !(named ?? "").includes("/"))
