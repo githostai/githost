@@ -4,6 +4,8 @@
 // It never throws across the call: every hook's throw is caught here and returned as a run.
 import {
   EVENTS,
+  type DoorAnswer,
+  type DoorAsk,
   type Effect,
   type EngineChange,
   type HookChange,
@@ -31,10 +33,17 @@ export interface Runtime {
     mod: ProgramModule,
     input: SandboxInput,
   ): Promise<SandboxRefResult[]>;
+  /** `door`: the run's way out (door.ts); absent where nothing may call. */
   event(
     mod: ProgramModule,
     input: SandboxEventInput,
+    door?: SandboxDoor,
   ): Promise<SandboxEventResult>;
+}
+
+/** The door as the runtime holds it: a stub, whose answers are data. */
+export interface SandboxDoor {
+  fetch(ask: DoorAsk): Promise<DoorAnswer>;
 }
 
 /** What a hook that reacts sees: the webhook's body, and which event it is. */
@@ -67,6 +76,8 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
     start: string | { assignee: string[] } | { reviewer: string[] } | null;
     /** A `schedule` hook's: when, its `at` filled in. */
     schedule: Schedule | null;
+    /** Where its `$.fetch` may call. */
+    fetch: readonly "githost"[] | null;
     fn: HookFn;
     onError: CatchFn | null;
   }
@@ -190,6 +201,22 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
     return { every, at };
   };
 
+  // As types.ts fetchProblem says it (this ships as source); repo checks the answer again.
+  /** A matcher's `fetch`, checked: where the hook may call, or null for nowhere. */
+  const fetchOf = (v: unknown, declares: boolean): Entry["fetch"] => {
+    if (v === undefined) return null;
+    const list = strings(v, "fetch") ?? [];
+    if (list.length !== 1 || list[0] !== "githost")
+      throw new Error(
+        'fetch: ["githost"] is where a hook can call: this repository\'s API',
+      );
+    if (!declares)
+      throw new Error(
+        'fetch: ["githost"] needs register.ts to say what its hooks may do, as export const permissions = { issues: "write" }',
+      );
+    return ["githost"];
+  };
+
   /** Run register(on), collecting the hooks in order. */
   const collect = async (mod: ProgramModule): Promise<Entry[]> => {
     if (typeof mod.register !== "function")
@@ -203,10 +230,19 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
         event === "pre-receive"
           ? ["ref", "paths", "content", "partial", "name"]
           : event === "push"
-            ? ["ref", "paths", "content", "partial", "work", "start", "name"]
+            ? [
+                "ref",
+                "paths",
+                "content",
+                "partial",
+                "work",
+                "start",
+                "fetch",
+                "name",
+              ]
             : event === "schedule"
-              ? ["every", "at", "start", "name"]
-              : ["from", "start", "name"];
+              ? ["every", "at", "start", "fetch", "name"]
+              : ["from", "start", "fetch", "name"];
       const fn = b === undefined ? a : b;
       const m = (b === undefined ? {} : (a ?? {})) as Record<string, unknown>;
       if (typeof fn !== "function")
@@ -246,6 +282,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
         from: m.from === "anyone" ? "anyone" : null,
         start,
         schedule,
+        fetch: fetchOf(m.fetch, mod.permissions !== undefined),
         fn: fn as HookFn,
         onError: null,
       };
@@ -351,6 +388,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
     hooks: readonly number[],
     key: string,
     eventOf: (i: number, h: Entry) => Happened | null,
+    door: SandboxDoor | undefined,
   ): Promise<SandboxEventResult> => {
     const logs: string[] = [];
     const runs: SandboxEventResult["runs"] = [];
@@ -464,6 +502,43 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
             message: text(o.message, "$.start: the message", CAPS.startChars),
           });
         },
+        /**
+         * Call where the matcher's `fetch` says: `$.fetch(url, {method?, headers?, body?})`, answered as
+         * fetch is. It throws when nothing answered.
+         */
+        async fetch(to: unknown, init?: unknown): Promise<Response> {
+          if (h.fetch === null || door === undefined)
+            throw new Error(
+              `$.fetch: say where in the matcher: on(${JSON.stringify(h.event)}, { fetch: ["githost"] }, …)`,
+            );
+          if (typeof to !== "string" && !(to instanceof URL))
+            throw new Error("$.fetch(url, init?): url is a string or a URL");
+          const o = (init ?? {}) as {
+            method?: unknown;
+            headers?: unknown;
+            body?: unknown;
+          };
+          if (o.body !== undefined && typeof o.body !== "string")
+            throw new Error(
+              "$.fetch: the body is a string, as JSON.stringify makes",
+            );
+          const got = await door.fetch({
+            url: String(to),
+            method:
+              typeof o.method === "string" ? o.method.toUpperCase() : "GET",
+            headers: Object.fromEntries(
+              new Headers((o.headers ?? {}) as Record<string, string>),
+            ),
+            ...(o.body === undefined ? {} : { body: o.body }),
+          });
+          if ("error" in got) throw new Error(`$.fetch: ${got.error}`);
+          // These have no body, and Response refuses one.
+          const empty = [204, 205, 304].includes(got.status);
+          return new Response(empty ? null : got.body, {
+            status: got.status,
+            headers: got.headers,
+          });
+        },
       };
       const e = freeze(seen);
       const t = Date.now();
@@ -524,6 +599,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
             from: e.from,
             ...(e.start === null ? {} : { start: e.start }),
             ...(e.schedule === null ? {} : { schedule: e.schedule }),
+            ...(e.fetch === null ? {} : { fetch: e.fetch }),
           })),
           ...(mod.permissions === undefined
             ? {}
@@ -633,9 +709,9 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
       return out;
     },
 
-    async event(mod, input) {
+    async event(mod, input, door) {
       const { changes, work } = input;
-      return reactions(mod, input.hooks, input.key, (i, h) =>
+      const seen = (i: number, h: Entry): Happened | null =>
         h.event !== input.event.split(".")[0] && h.event !== input.event
           ? null
           : {
@@ -655,8 +731,8 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
                   }
                 : {}),
               event: input.event,
-            },
-      );
+            };
+      return reactions(mod, input.hooks, input.key, seen, door);
     },
   };
 }
@@ -669,13 +745,17 @@ export const RUNTIME_SOURCE = sandboxRuntime.toString();
  * not RPC, between the hooks Worker and what it loads). Each answers the runtime's result as JSON; the
  * runtime never throws across it (a hook's throw is a run), so a non-2xx is the module failing.
  *
+ * `Calls`, for a hook that may call out, is called by RPC, since only RPC carries the door in. It takes
+ * and answers JSON all the same, so data is all that comes back.
+ *
  * `__name`: esbuild's keepNames helper, which wrangler's bundle references inside functions; the
  * shipped source has no module around it to define it. register.ts is imported on the first call,
  * not as the isolate starts: its top level then runs inside a call, under the Loader's cpuMs,
  * rather than in a startup the docs don't say is capped. A top level that throws is register.ts throwing, said as
  * the runtime says it.
  */
-const MAIN_SOURCE = `const __name = (f) => f;
+const MAIN_SOURCE = `import { WorkerEntrypoint } from "cloudflare:workers";
+const __name = (f) => f;
 const runtime = (${RUNTIME_SOURCE})(${JSON.stringify(EVENTS)});
 const threw = (e) => ({ register() { throw e; } });
 const load = () => import("./register.js").catch(threw);
@@ -690,6 +770,11 @@ export default {
     return new Response(null, { status: 404 });
   },
 };
+export class Calls extends WorkerEntrypoint {
+  async event(input, door) {
+    return JSON.stringify(await runtime.event(await load(), JSON.parse(input), door));
+  }
+}
 `;
 
 /**

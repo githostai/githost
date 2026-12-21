@@ -7,9 +7,13 @@ import {
   job,
   mod,
   principal,
+  type Consumer,
   type Route,
   service,
 } from "@githost/lib/route-table";
+
+/** The service claim repo's githost-mod-runs consumer begins and ends a run under. */
+const MOD_RUNS = { iss: ["repo"], purpose: "mod-runs" } as const;
 
 const PUSH_HOOKS_ROUTES: readonly Route[] = [
   {
@@ -20,8 +24,8 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, service(FRONTS, "collab")],
     // can() 1; where a hook starts a named agent, the directory 1 and each owner's home ≤ 3 (PushHooksStartable).
     subrequests: 5,
-    // A page of 101 runs, 64 schedules, and the registration with who landed it.
-    rows: { read: 200, written: 0 },
+    // A page of 101 runs, 100 that stopped, 64 schedules, and the registration with who landed it.
+    rows: { read: 300, written: 0 },
     summary:
       "?per_page=&before= (contents:read): the registration with who put its register.ts in place, the day's registrations, and the newest runs (≤ per_page, 1..100, default 30) older than run `before` (a safe integer, else 422), and one more when there are more; a run about a draft release only for those who can write.",
   },
@@ -39,6 +43,30 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
   {
     aspect: "pushhooks",
     method: "POST",
+    path: "/push-hooks/calls/begin",
+    accepts: [service(MOD_RUNS.iss, MOD_RUNS.purpose)],
+    // Whether whoever landed the file is suspended 1; the event's body 3, a push's changed paths 1, and
+    // the other work's pushers' logins 1.
+    subrequests: 6,
+    // As pushhooks/event's reads, for one hook; the run's rows.
+    rows: { read: 700, written: 12 },
+    summary:
+      "Begin one run of a hook that may call out: a githost-mod-runs message. {state: run} with what the hooks Worker is sent and its attempt; {state: done} when there's nothing to run, its run saying why; {state: later} while a try before may still be going, or ten of the repository's are.",
+  },
+  {
+    aspect: "pushhooks",
+    method: "POST",
+    path: "/push-hooks/calls/end",
+    accepts: [service(MOD_RUNS.iss, MOD_RUNS.purpose)],
+    subrequests: 0,
+    // Its run and its schedule's row (at most 64 read), and what it asked for queued.
+    rows: { read: 160, written: 40 },
+    summary:
+      "End a run: how its attempt went, with what it asked for queued, once; or that githost gave up on it. An attempt another took the place of, or a run that ended, changes nothing. 204.",
+  },
+  {
+    aspect: "pushhooks",
+    method: "POST",
     path: "/push-hooks/start-answer",
     accepts: [service(["auth"], "pushhooks/start")],
     subrequests: 0,
@@ -48,4 +76,15 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
   },
 ];
 
-export { PUSH_HOOKS_ROUTES };
+/** Per run: begin, the hooks Worker, end, and end once more when it fails. */
+const PUSH_HOOKS_CONSUMERS: readonly Consumer[] = [
+  {
+    queue: "githost-mod-runs",
+    maxBatchSize: 1,
+    subrequestsPerMessage: 4,
+    summary:
+      "One hook that may call out: RepoDomain's begin, the hooks Worker, and RepoDomain's end (asked twice when it fails).",
+  },
+];
+
+export { MOD_RUNS, PUSH_HOOKS_CONSUMERS, PUSH_HOOKS_ROUTES };
