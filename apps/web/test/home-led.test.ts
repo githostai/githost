@@ -117,6 +117,31 @@ void test("one running between turns is at rest, as an asleep one is, since its 
   );
 });
 
+void test("one waiting for a place says so, not working, since it began to wait; out of budget comes first (githost#452)", () => {
+  const waits = (state: "starting" | "asleep" | "running") => ({
+    run: { state, since: 1, session: "s", resting: null },
+    machine: {
+      size: "standard-1" as const,
+      state: "Queued" as const,
+      since: 6,
+      idleMinutes: null,
+      repoId: null,
+      mayOpen: false,
+    },
+  });
+  const at = (more: Partial<Listing.Listed>) =>
+    conditionOf(row(1, 5, more), null);
+  for (const state of ["starting", "asleep"] as const) {
+    assert.equal(at(waits(state)).state, "waiting");
+    assert.equal(at(waits(state)).since, 6);
+  }
+  assert.equal(at(waits("running")).state, "running");
+  assert.equal(
+    at({ ...waits("starting"), budgetSpentAt: 4 }).state,
+    "exhausted",
+  );
+});
+
 void test("one that stopped says why, and whether someone chose it; one at work or not getting messages doesn't", () => {
   assert.equal(one({})?.stopped, null);
   assert.equal(
