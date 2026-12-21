@@ -28,16 +28,35 @@ const personSend: Tool = {
     " recipients (logins, an agent as owner/name); at most 16 KB. A refusal names who and why. Whether each was read: `receipts` with the `sent` list.",
 };
 
+/** Where a start went, by its session's `place`, as a person needs to hear it. */
+const WHERE: ReadonlyMap<unknown, string> = new Map([
+  ["codespace", "It's in githost's own container."],
+  [
+    "computer",
+    "It's on somebody's own computer, not on githost, as the Claude signed in there: tell them so. To have it on githost, cancel this session and start it with `runner` \"githost\".",
+  ],
+]);
+
 /**
  * `start_agent` for a person's connection, which is its person (githost#583): all of it, a new agent
- * with a grant included, as they'd start one signed in. A stopped one is said in their words: who
- * stopped it and when, and how it starts again.
+ * with a grant included, as they'd start one signed in. It says whether it's on githost or on
+ * somebody's own computer, which a runner's id doesn't tell them. A stopped one is said in their
+ * words: who stopped it and when, and how it starts again.
  */
 const personStart: Tool = {
   ...startAgent,
   async handler(a, ctx) {
     try {
-      return await startAgent.handler(a, ctx);
+      const r = await startAgent.handler(a, ctx);
+      const where = WHERE.get(r.structuredContent["place"]);
+      return r.isError === true || where === undefined
+        ? r
+        : toolResult(
+            false,
+            r.structuredContent,
+            // The answer's own first line, which says what was made and started.
+            (r.content[0]?.text.split("\n", 1)[0] ?? "") + " " + where,
+          );
     } catch (error) {
       if (!(error instanceof HttpError) || error.type !== "suspended")
         throw error;

@@ -143,4 +143,39 @@ describe("what a person's connection says of stopping, in their words", () => {
     );
     expect(text).not.toMatch(/409|Z:/);
   });
+
+  it("says whether an agent it started is on githost or on somebody's own computer", async () => {
+    for (const [place, words] of [
+      [
+        "codespace",
+        /^Started \S+ on runner \S+\. It's in githost's own container\.\n/,
+      ],
+      [
+        "computer",
+        /^Started \S+ on runner \S+\. It's on somebody's own computer, not on githost/,
+      ],
+    ] as const) {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/session" && s.method === "POST"
+            ? {
+                status: 201,
+                body: {
+                  id: "s1",
+                  state: "running",
+                  runner: "r1",
+                  resumes: null,
+                  pending: [],
+                  place,
+                },
+              }
+            : { status: 404, body: { type: "not-found", message: "no" } },
+      });
+      const r = await callTool(w, w.accounts.connector.token, "start_agent", {
+        agent: "scout",
+      });
+      expect(at(r.body, "result", "structuredContent", "place")).toBe(place);
+      expect(String(at(r.body, "result", "content", 0, "text"))).toMatch(words);
+    }
+  });
 });
