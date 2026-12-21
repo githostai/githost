@@ -110,6 +110,16 @@ function imageAnswer(json: unknown): ImageAnswer {
   };
 }
 
+/** The newlines that leave a blank line between `words` and what's put at that edge of them. */
+function parted(words: string, edge: "start" | "end"): string {
+  if (words === "") return edge === "end" ? "" : "\n\n";
+  const near = edge === "end" ? words.slice(-2) : words.slice(0, 2);
+  if (near === "\n\n") return "";
+  return (edge === "end" ? near.endsWith("\n") : near.startsWith("\n"))
+    ? "\n"
+    : "\n\n";
+}
+
 function imageBox(box: HTMLElement): void {
   const text = box.querySelector("textarea");
   const at = box.dataset["mdImages"];
@@ -185,10 +195,19 @@ function imageBox(box: HTMLElement): void {
     close();
     uploads++;
     const holder = `![Uploading ${f.name === "" ? "an image" : f.name} (${String(uploads)})…]()`;
+    // A paragraph of its own, whatever is written around it: beside words, Markdown draws it in their line.
     const start = text.selectionStart;
-    const before = text.value.slice(0, start);
-    const lead = before === "" || before.endsWith("\n") ? "" : "\n";
-    text.setRangeText(`${lead}${holder}\n`, start, text.selectionEnd, "end");
+    const lead = parted(text.value.slice(0, start), "end");
+    const tail = parted(text.value.slice(text.selectionEnd), "start");
+    text.setRangeText(
+      `${lead}${holder}${tail}`,
+      start,
+      text.selectionEnd,
+      "end",
+    );
+    // The box that asked is gone, so writing goes on just after the picture (from Preview, in Write).
+    if (text.hidden) q("[data-md-view=write]")?.click();
+    else text.focus();
     text.dispatchEvent(new Event("input", { bubbles: true }));
     say(`Uploading ${f.name === "" ? "the image" : f.name}…`);
     let answer: ImageAnswer = {};
@@ -219,8 +238,13 @@ function imageBox(box: HTMLElement): void {
         );
       say(`Added ${f.name === "" ? "the image" : f.name}.`);
     } else {
-      if (placed >= 0)
-        text.setRangeText("", placed, placed + holder.length + 1, "preserve");
+      // With the lines put around it, unless something has been written there since.
+      const whole = `${lead}${holder}${tail}`;
+      const around = text.value.indexOf(whole);
+      if (around >= 0)
+        text.setRangeText("", around, around + whole.length, "preserve");
+      else if (placed >= 0)
+        text.setRangeText("", placed, placed + holder.length, "preserve");
       say(
         answer.message ??
           `${f.name === "" ? "The image" : f.name} wasn't added. Your text is still here.`,
