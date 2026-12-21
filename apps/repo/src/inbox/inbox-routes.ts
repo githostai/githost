@@ -48,8 +48,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "construct")],
     subrequests: 0,
     summary: "Construct (Account's create). 201, or 409 once constructed.",
-    // Its schema made, table by table, and its record: once in its life. Measured: 347 read, 111 written.
-    rows: { read: 380, written: 130 },
+    // Its schema made, table by table, and its record: once in its life. Measured: 396 read, 125 written.
+    rows: { read: 430, written: 140 },
   },
   {
     aspect: "inbox",
