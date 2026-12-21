@@ -317,6 +317,25 @@ function parseMessage(x: Obj): Message | undefined {
  * a thread, a reason, a subject's type or its repository can't be pointed at:
  * it's counted with `more`, not guessed at.
  */
+/**
+ * A delivery's id is its lines' ids joined in sorted order, each LINE_ID_LENGTH hex characters: the
+ * line's key and ring, and what it said (the Inbox's `deliveryIdOf`). A line says something new
+ * under a new id, so a line id the session has is a line it heard.
+ */
+const LINE_ID_LENGTH = 12;
+/** Line ids remembered as heard: far more than a session is offered between acknowledgments. */
+const SHOWN_KEPT = 2000;
+
+/** The line ids a delivery id joins; an id not made of them is its own one line. */
+export function lineIdsOf(id: string): string[] {
+  if (id.length <= LINE_ID_LENGTH || id.length % LINE_ID_LENGTH !== 0)
+    return [id];
+  const parts: string[] = [];
+  for (let i = 0; i < id.length; i += LINE_ID_LENGTH)
+    parts.push(id.slice(i, i + LINE_ID_LENGTH));
+  return parts;
+}
+
 export function parseDelivery(x: unknown): Delivery | null | undefined {
   if (!isObj(x) || !("delivery" in x)) return undefined;
   const d = x.delivery;
@@ -2333,6 +2352,13 @@ export class Courier {
   readonly inbox = new Map<string, Waiting>();
   /** The deliveries what waits came in, unacknowledged until it's seen. */
   private readonly ids = new Set<string>();
+  /**
+   * Deliveries of lines that wait here already under other ids (githost#721): acknowledged with
+   * what piled up, and not named in its header.
+   */
+  private readonly riders = new Set<string>();
+  /** The lines (LINE_ID_LENGTH each) that went into the session, the newest SHOWN_KEPT of them. */
+  private readonly shown = new Set<string>();
   /** Ready beyond what githost handed over, as it last said. */
   private more = 0;
   /** The session refused what piled up (a Stop stands): offered again when a turn ends. */
@@ -2545,7 +2571,7 @@ export class Courier {
       void this.lookAgain?.().catch(() => undefined);
     // A copy that restarted after the session took it in, or a re-offer githost made when an ack
     // was lost: the session has it already, so only acknowledge it.
-    if (await this.port.holds(d.id)) {
+    if (await this.heard(d.id)) {
       await this.acknowledge(d.id);
       return;
     }
@@ -2581,7 +2607,20 @@ export class Courier {
    * pile that carries its id, and go in a second time under none.
    */
   private keep(d: Delivery, lines: readonly Line[]): void {
-    if (this.ids.has(d.id) || this.unacked.has(d.id)) return;
+    if (this.ids.has(d.id) || this.riders.has(d.id) || this.unacked.has(d.id))
+      return;
+    // The Inbox offers lines again joined in one delivery while none is acknowledged (githost#721):
+    // what it carries is known by its lines, not its id.
+    const parts = lineIdsOf(d.id);
+    if (parts.every((l) => this.shown.has(l))) {
+      void this.acknowledge(d.id);
+      return;
+    }
+    const waiting = new Set([...this.ids].flatMap(lineIdsOf));
+    if (parts.every((l) => this.shown.has(l) || waiting.has(l))) {
+      this.riders.add(d.id);
+      return;
+    }
     for (const l of lines) {
       const w = this.inbox.get(l.thread);
       this.inbox.set(
@@ -2601,9 +2640,16 @@ export class Courier {
    */
   pile(): Piled | undefined {
     if (this.out || this.inbox.size === 0 || this.goalRefused) return undefined;
+    // Lines no delivery here names can't be acknowledged or found again: never sent under no id.
+    if (this.ids.size === 0) {
+      this.inbox.clear();
+      this.more = 0;
+      return undefined;
+    }
     this.out = true;
     const taken = new Map(this.inbox);
     const ids = [...this.ids];
+    const riders = [...this.riders];
     const text = renderPile(
       ids,
       [...taken.values()].map((w) => w.line),
@@ -2620,9 +2666,12 @@ export class Courier {
         for (const [thread, w] of taken)
           if (this.inbox.get(thread) === w) this.inbox.delete(thread);
         for (const id of ids) this.ids.delete(id);
+        for (const id of riders) this.riders.delete(id);
         if (this.inbox.size === 0) this.more = 0;
         this.out = false;
-        for (const id of ids) this.unacked.set(id, this.unacked.get(id) ?? 0);
+        for (const id of ids) for (const l of lineIdsOf(id)) this.saw(l);
+        for (const id of [...ids, ...riders])
+          this.unacked.set(id, this.unacked.get(id) ?? 0);
         await this.settleAcks();
       },
       release: () => {
@@ -2662,7 +2711,7 @@ export class Courier {
         if (d !== undefined && d !== null) {
           const lines = this.linesOf(d);
           // In the session already, or nothing in it to say: only acknowledged.
-          if (lines.length === 0 || (await this.port.holds(d.id)))
+          if (lines.length === 0 || (await this.heard(d.id)))
             void this.acknowledge(d.id);
           else this.keep(d, lines);
         }
@@ -2690,6 +2739,29 @@ export class Courier {
     }
     await p.commit();
     return true;
+  }
+
+  /**
+   * Whether the session has a delivery's lines already: its id in the transcript, or, joined from
+   * lines that went in alone, each of them there (githost#721).
+   */
+  private async heard(id: string): Promise<boolean> {
+    if (await this.port.holds(id)) return true;
+    const parts = lineIdsOf(id);
+    if (parts.length < 2) return false;
+    for (const l of parts)
+      if (!this.shown.has(l) && !(await this.port.holds(l))) return false;
+    return true;
+  }
+
+  /** A line went into the session; the oldest is forgotten past SHOWN_KEPT. */
+  private saw(line: string): void {
+    this.shown.delete(line);
+    this.shown.add(line);
+    if (this.shown.size > SHOWN_KEPT) {
+      const oldest = this.shown.values().next();
+      if (oldest.done !== true) this.shown.delete(oldest.value);
+    }
   }
 
   private async acknowledge(id: string): Promise<void> {
@@ -2725,6 +2797,7 @@ export class Courier {
     this.moved = true;
     this.inbox.clear();
     this.ids.clear();
+    this.riders.clear();
     this.more = 0;
     this.refused = false;
     this.port.log(movedText(this.name));
