@@ -20,6 +20,7 @@ import * as StandingBy from "./standing-by.ts";
 /** In the caller's transaction: its person wants it up, so its container is asked for. */
 function want(context: Ctx.Context, now: number): void {
   CodespaceSql.setWanted(context.sql, now);
+  CodespaceSql.setStopped(context.sql, null);
   BootActor.queueAsk(context, now);
 }
 
@@ -70,17 +71,41 @@ function letGo(context: Ctx.Context, now: number): void {
 }
 
 /**
- * Before its machine is asked to stop: nobody waits for it any more. Whether there's a machine to ask:
- * one that waits for a place has none, and says it's shut (1 send).
+ * Before its machine is asked to stop: nobody waits for it any more, and it stays stopped (`asked`). Whether
+ * there's a machine to ask: one that waits for a place has none, and says it's shut (1 send).
  */
 async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
   context.storage.transactionSync(() => {
     CodespaceSql.setWanted(context.sql, null);
+    CodespaceSql.setStopped(context.sql, now);
     BootSql.settle(context.sql);
   });
   if (context.entity.machineState !== "Queued") return true;
   await MachineOps.noteGone(context, false, now);
   return false;
+}
+
+/** Its machine didn't take the stop. */
+function notStopped(context: Ctx.Context): void {
+  CodespaceSql.setStopped(context.sql, null);
+}
+
+/**
+ * In an enqueue's transaction, before its container is asked for: whether what's queued undoes its person's
+ * Stop. An agent stopped in the middle of its turn is woken for that, and for what it had been sent and
+ * hadn't finished; either would start the codespace again seconds after they stopped it. Those wait, with
+ * nothing lost, until it's up again: its person starts it, or somebody the agent answers to asks it for
+ * something new. An end is never held, and undoes nothing.
+ */
+function asked(context: Ctx.Context, body: RunnerQueue.EnqueueBody): void {
+  const { kind } = body.spec;
+  if (context.entity.kind !== "codespace") return;
+  if (kind === "stop" || kind === "retire" || kind === "remove") return;
+  if (kind === "wake") {
+    const stoppedAt = CodespaceSql.select(context.sql)?.stoppedAt ?? null;
+    if (stoppedAt === null || (body.askedAt ?? 0) <= stoppedAt) return;
+  }
+  CodespaceSql.setStopped(context.sql, null);
 }
 
 /**
@@ -130,4 +155,13 @@ async function idleTold(
   });
 }
 
-export { idleTold, isItsPerson, letGo, press, start, stopping };
+export {
+  asked,
+  idleTold,
+  isItsPerson,
+  letGo,
+  notStopped,
+  press,
+  start,
+  stopping,
+};

@@ -450,6 +450,7 @@ function parseEnqueue(body: Json): EnqueueBody {
     spec,
     agentId: body.agentId,
     ownerId: body.ownerId,
+    askedAt: isInt(body.askedAt) ? body.askedAt : undefined,
     container: containerOf(body.container),
   };
 }

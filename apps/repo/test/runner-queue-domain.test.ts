@@ -4737,6 +4737,55 @@ describe("a person's own codespace", () => {
     expect(f.boots).toEqual([]);
   });
 
+  it("stays stopped through what its agent had under way, and starts for its person or for something new (program#474)", async () => {
+    const wake = (askedAt?: number): Promise<unknown> =>
+      ok(CS, "POST", "/jobs", session("wake"), {
+        ...job("a-1", 901),
+        spec: { ...job("a-1", 901).spec, kind: "wake" },
+        ...(askedAt === undefined ? {} : { askedAt }),
+      });
+    /** Up, with its agent asleep in the middle of what it was asked, and its person's Stop pressed. */
+    const stopped = async (): Promise<{ f: Fakes; at: number }> => {
+      const f = await fresh(CS);
+      await ready();
+      await enqueue("a-1", 901);
+      await later(0);
+      const taken = Object(await takeOne());
+      await ok(CS, "POST", `/jobs/${Reflect.get(taken, "id")}/ack`, seal, {
+        ok: true,
+        native_id: "n-1",
+      });
+      expect((await enter("down", A.person, A.person)).status).toBe(200);
+      await report();
+      const at = Date.now();
+      f.boots.length = 0;
+      // Its cut turn, and what it had been sent before the Stop.
+      await wake();
+      await wake(at - 60_000);
+      await later(24 * 60 * 60_000);
+      expect(f.boots).toEqual([]);
+      expect(await takeOne()).toBeNull();
+      return { f, at };
+    };
+    const pressed = await stopped();
+    await putOk({ start: true });
+    await later(0);
+    expect(pressed.f.boots).toHaveLength(1);
+    // Nothing was lost: it goes on where it was.
+    expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
+
+    const asked = await stopped();
+    await wake(asked.at + 1000);
+    await later(0);
+    expect(asked.f.boots).toHaveLength(1);
+    expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
+
+    const another = await stopped();
+    await enqueue("b-1", 902);
+    await later(0);
+    expect(another.f.boots).toHaveLength(1);
+  });
+
   it("tells its machine a new idle limit at once while it's up, and keeps the old one if that isn't taken", async () => {
     const f = await fresh(CS);
     await putOk();
