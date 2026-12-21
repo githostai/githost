@@ -231,7 +231,7 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
   td.ln a:focus-visible .plus { visibility: visible; }
   /* Focus that moves up to a line stops below the file's head, which sticks. */
   td.ln a { scroll-margin-block: var(--space-8) var(--space-5); } /* spacing: the head's height, and a line past the edge */
-  .fd-keys { display: none; position: absolute; inset-block: 0; inset-inline-end: var(--pad-inline); align-items: center; gap: var(--space-pair); margin: 0; padding-inline-start: var(--space-inline); background: inherit; color: var(--fg-muted); font-size: var(--text-meta); }
+  .fd-keys { display: none; position: absolute; inset-block: 0; inset-inline-end: 0; align-items: center; gap: var(--space-pair); margin: 0; padding-inline: var(--space-inline) var(--pad-inline); background: inherit; color: var(--fg-muted); font-size: var(--text-meta); }
   .file[data-keys]:has(td.ln > a:focus-visible) .fd-keys { display: flex; }
   /* A tap leaves a row "hovered" on a touch screen: there the line number alone takes the tap. */
   @media (hover: hover) { tr:hover td.ln a .plus { visibility: visible; } }

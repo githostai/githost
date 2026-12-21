@@ -232,7 +232,8 @@ says what two things are to each other.
 - `--space-pair`: an icon and its own word.
 - `--space-inline`: things in a line.
 - `--space-parts`: the parts of one thing, such as a row's lead, words and side, or a form's fields.
-- `--gap-rows`: items in a stack, and a page's head or row of tabs over its content.
+- `--gap-rows`: items in a stack, and a page's head or row of tabs over its content. A head over a section's heading
+  takes `--gap-section`, as the sections after it do.
 - `--gap-columns`: columns, a page's or a row's.
 - `--gap-section`: sections, and the blocks of a page.
 - `--pad-row` and `--pad-sheet`: inside a row, and inside a sheet's head, body and foot. They share one inset,
