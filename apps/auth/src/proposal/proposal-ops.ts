@@ -102,14 +102,19 @@ function parseAsk(body: unknown): Proposal.Ask {
   let repo: Proposal.Repository | null = null;
   if (repository !== undefined && repository !== null) {
     if (!AccountOps.isRecord(repository))
-      throw invalid("repository: null or {owner, name, visibility}");
+      throw invalid("repository: null or {owner, name, visibility, exists}");
     const visibility = repository["visibility"] ?? null;
     if (visibility !== null && !isVisibility(visibility))
       throw invalid("repository.visibility: private, public or null");
+    // Left out: one the start makes.
+    const exists = repository["exists"] ?? false;
+    if (typeof exists !== "boolean")
+      throw invalid("repository.exists: true for one they have, or false");
     repo = {
       owner: parseOwner(repository["owner"]),
       name: parseRepoName(repository["name"]),
       visibility,
+      exists,
     };
   }
   return {

@@ -35,12 +35,20 @@ const COLUMNS =
   "id, words, understood, repository, lead, budget, client, version, createdAt, expiresAt, plan, " +
   "pressedAt, made, doneAt";
 
+/** A repository as a row keeps it: one kept before `exists` was is one the start makes. */
+type Kept = Omit<Proposal.Repository, "exists"> & { readonly exists?: boolean };
+
+const repositoryOf = (kept: Kept): Proposal.Repository => ({
+  ...kept,
+  exists: kept.exists === true,
+});
+
 function fromRow(row: ProposalRow): Proposal.Val {
   // Each was written here from the same type (insert, press, record).
   const repository =
     row.repository === null
       ? null
-      : (JSON.parse(row.repository) as Proposal.Repository);
+      : repositoryOf(JSON.parse(row.repository) as Kept);
   const plan =
     row.plan === null ? null : (JSON.parse(row.plan) as Proposal.Plan);
   const made = JSON.parse(row.made) as Proposal.Made;

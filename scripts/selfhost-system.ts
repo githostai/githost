@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `pnpm selfhost`: build githost's eight Workers (config/workers.ts), upload them to the operator's Cloudflare
+// `pnpm selfhost`: build githost's nine Workers (config/workers.ts), upload them to the operator's Cloudflare
 // account as one instance under one hostname, and check that it answers. It only goes forward: a deploy that
 // breaks something is mended by the next. A new prefix is a new instance; `--remove` takes one down whole.
 //
@@ -72,7 +72,7 @@ import { OWN } from "../apps/auth/src/release/release.ts";
 import {
   COMMIT_VAR,
   RELEASE_VAR,
-  WORKERS,
+  DEPLOYED,
   type Role,
 } from "../config/workers.ts";
 import {
@@ -268,7 +268,7 @@ if (flags.remove) {
         );
         continue;
       }
-      const dir = join(root, WORKERS.find((w) => w.role === role)!.dir);
+      const dir = join(root, DEPLOYED.find((w) => w.role === role)!.dir);
       const built = await cf.run(["build", "--mode", "production"], {
         cwd: dir,
         env: { [INSTANCE_ENV]: file, [WITHOUT_AGAINST_ENV]: "1" },
@@ -326,6 +326,10 @@ if (flags.remove) {
 const env = flags.env as SecretsEnv;
 if (!["prod", "staging"].includes(env)) fail("--env is prod or staging.");
 const cfg = loadConfig(flags.config);
+if ((cfg.vars?.["APPS_DOMAIN"] ?? "") !== "")
+  fail(
+    "APPS_DOMAIN: a deploy can't serve apps from agents' machines yet (githost/program#474). Take it out of the config's vars.",
+  );
 const nsBase = Number(flags.namespace);
 if (!Number.isInteger(nsBase) || nsBase < 1)
   fail("--namespace: a positive whole number.");
@@ -637,9 +641,9 @@ say(`  the account holding ${zoneName}; instance ${host}, prefix ${prefix}`);
 {
   const problems = await addressProblemsNow(run, zoneName, hostnamesOf(host), {
     web: workerName("web"),
-    all: WORKERS.map((w) => workerName(w.role)),
+    all: DEPLOYED.map((w) => workerName(w.role)),
     ...(moving
-      ? { takingFrom: WORKERS.map((w) => `${move.from}-${w.role}`) }
+      ? { takingFrom: DEPLOYED.map((w) => `${move.from}-${w.role}`) }
       : {}),
   }).catch((e: unknown) => fail((e as Error).message));
   if (problems.length > 0)
@@ -699,7 +703,7 @@ const liveNow = new Map<Role, Live>();
 if (keepLive) {
   step("What's live (--keep-live)");
   const notLive: string[] = [];
-  for (const w of WORKERS) {
+  for (const w of DEPLOYED) {
     const live = await readLiveVersion(run, workerName(w.role));
     if (typeof live === "string") {
       notLive.push(live);
@@ -727,10 +731,10 @@ const create = async (what: string, args: string[]): Promise<CfResult> => {
 // ---- 2. Resources ----
 
 const prod: Record<Role, WorkerResources> = Object.fromEntries(
-  WORKERS.map((w) => [w.role, RESOURCES[w.role]("production")]),
+  DEPLOYED.map((w) => [w.role, RESOURCES[w.role]("production")]),
 ) as Record<Role, WorkerResources>;
 const roleDir = (role: Role) =>
-  join(root, WORKERS.find((w) => w.role === role)!.dir);
+  join(root, DEPLOYED.find((w) => w.role === role)!.dir);
 
 step("D1 databases");
 const d1Ids: Record<string, string> = {};
@@ -740,7 +744,7 @@ const d1s: {
   migrations: string;
   replicated: boolean;
 }[] = [];
-for (const w of WORKERS)
+for (const w of DEPLOYED)
   for (const d of prod[w.role].d1)
     d1s.push({
       role: w.role,
@@ -797,7 +801,7 @@ for (const d of d1s.filter((x) => x.replicated)) {
 
 step("R2 buckets");
 const buckets = [
-  ...new Set(WORKERS.flatMap((w) => prod[w.role].r2.map(bucketName))),
+  ...new Set(DEPLOYED.flatMap((w) => prod[w.role].r2.map(bucketName))),
 ];
 for (const b of buckets) {
   const r = await run(["r2", "buckets", "get", b]);
@@ -901,7 +905,7 @@ for (let page = 1; ; page++) {
   for (const k of batch) haveKv.set(k.title, k.id);
   if (batch.length < 100) break;
 }
-for (const w of WORKERS)
+for (const w of DEPLOYED)
   for (const k of prod[w.role].kv) {
     const name = rn(k.name);
     const have = haveKv.get(name);
@@ -922,7 +926,7 @@ for (const w of WORKERS)
 
 step("Queues");
 const queueNames = new Set<string>();
-for (const w of WORKERS) {
+for (const w of DEPLOYED) {
   const q = prod[w.role].queues;
   for (const p of q.producers) queueNames.add(rn(p.queue));
   for (const c of q.consumers) {
@@ -979,7 +983,7 @@ if (newImages.size > 0 && !keepImages)
   const reg = registry(`https://${REG}`, {
     auth: { basic: `${regCreds.username ?? "v1"}:${regCreds.password}` },
   });
-  for (const w of WORKERS)
+  for (const w of DEPLOYED)
     for (const c of prod[w.role].containers) {
       const live = liveNow.get(w.role)?.images[c.key];
       if (keepImages && live !== undefined && !newImages.has(c.key)) {
@@ -1052,7 +1056,7 @@ if (newImages.size > 0 && !keepImages)
       say(`  ${c.key} ${named} @${m.digest.slice(0, 19)}…`);
     }
   // A new image restarts its Containers, the engine's emptying its cache: said, so it's no surprise.
-  for (const w of WORKERS)
+  for (const w of DEPLOYED)
     for (const c of prod[w.role].containers) {
       const was = liveNow.get(w.role)?.images[c.key];
       if (was !== undefined && was !== images[c.key])
@@ -1232,7 +1236,7 @@ const problems: string[] = [];
 /** A key set only to tell which vars are keys' public halves; its values go nowhere. */
 const keyNames: KeySet = makeKeys();
 const declaredByRole = new Map<Role, string[]>();
-for (const w of WORKERS) {
+for (const w of DEPLOYED) {
   const r = prod[w.role];
   const secrets: Record<string, string> = {};
   for (const s of r.secrets) {
@@ -1359,7 +1363,7 @@ mkdirSync(instanceDir, { recursive: true });
 const instanceFile = join(instanceDir, "instance.json");
 writeFileSync(instanceFile, JSON.stringify(instance, null, 2) + "\n");
 say(`  ${relative(root, instanceFile)}`);
-for (const w of WORKERS) {
+for (const w of DEPLOYED) {
   const names = declaredByRole.get(w.role) ?? [];
   say(
     `  ${workerName(w.role)}${HOSTS[w.role] !== undefined ? ` (${HOSTS[w.role]}${w.www === true ? `, www.${HOSTS[w.role]}` : ""})` : ""}: secrets ${names.length > 0 ? names.join(", ") : "none"}${keepLive ? " (kept)" : ""}`,

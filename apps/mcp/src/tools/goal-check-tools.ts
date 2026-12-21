@@ -7,7 +7,7 @@ import type * as Goal from "@githost/auth/goal";
 import { namedByIds } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
 import { readable } from "@githost/repo/reads";
-import { HttpError } from "@githost/lib/http-error";
+import { HttpError, errorText } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import { readyThrough, type ReadyShape } from "@githost/rest/ready";
 import { INBOX_PURPOSE, loginOf } from "./collab-kit.ts";
@@ -107,7 +107,9 @@ const owedBy = async (ctx: ToolContext): Promise<ReadyShape> => {
   try {
     return await readyFor(ctx);
   } catch (error) {
-    console.error("turn_end: what's ready couldn't be read", error);
+    console.error(
+      "turn_end: what's ready couldn't be read: " + errorText(error),
+    );
     return { groups: [], more: false };
   }
 };
@@ -221,7 +223,9 @@ async function restWithNoGoal(
       }),
     );
   } catch (error) {
-    console.error("turn_end: what it waits on couldn't be kept", error);
+    console.error(
+      "turn_end: what it waits on couldn't be kept: " + errorText(error),
+    );
   }
 }
 
