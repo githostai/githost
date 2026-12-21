@@ -22,7 +22,8 @@ export interface Spoke {
   } | null;
   /** The viewer may not read this agent's statuses. */
   readonly withheld: boolean;
-  readonly madeAt: number;
+  /** Null where that isn't recorded, as for a retired agent. */
+  readonly madeAt: number | null;
   /** Who made it, by login: an agent has an owner in its. Null where that's unknown. */
   readonly creator: string | null;
   readonly working: boolean;
@@ -84,6 +85,8 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   const t = a.trouble;
   if (t?.kind === "chosen")
     return `Stopped by ${whoDid(t.by, viewer)}. It reads this when it's started again.`;
+  if (t?.kind === "unavailable")
+    return "It isn't available now, so this waits.";
   if (t?.kind === "unheard")
     return "Messages aren't getting through to it now, so this waits.";
   if (t?.kind === "fault") {
@@ -138,12 +141,44 @@ export type Trouble =
       readonly by: string;
       readonly why: string | null;
       readonly since: number | null;
+      /** The agent, or person, it was stopped with (githost#428); null for a stop of its own. */
+      readonly top: string | null;
     }
+  /** Something holds it, and the viewer isn't told what: whoever answers for it is. */
+  | { readonly kind: "unavailable" }
   /** It runs, and nothing sent to it is reaching it. */
   | { readonly kind: "unheard"; readonly since: number | null };
 
-/** When it last spoke, or was made where it never has: the order of the page. */
-export const spokeAt = (s: Spoke): number => s.said?.at ?? s.madeAt;
+/**
+ * When it last spoke, or was made where it never has: the day a page puts it under. Null where the
+ * viewer may not read what it said, or nobody recorded either.
+ */
+export const spokeAt = (s: Spoke): number | null =>
+  s.withheld ? null : (s.said?.at ?? s.madeAt);
+
+/** A page's rows under the days they last spoke, in its order; those without one last, under none. */
+export function byDay(
+  rows: readonly Spoke[],
+  dayName: (at: number) => string,
+): readonly {
+  readonly name: string | null;
+  readonly rows: readonly Spoke[];
+}[] {
+  const days: { name: string | null; rows: Spoke[] }[] = [];
+  const undated: Spoke[] = [];
+  for (const r of rows) {
+    const at = spokeAt(r);
+    if (at === null) {
+      undated.push(r);
+      continue;
+    }
+    const name = dayName(at);
+    const last = days.at(-1);
+    if (last?.name === name) last.rows.push(r);
+    else days.push({ name, rows: [r] });
+  }
+  return undated.length === 0 ? days : [...days, { name: null, rows: undated }];
+}
 
 /** The one act beside a stop: fund it, start it, or nothing while githost does it by itself. */
 export const actOf = (cause: string, until: number | null) =>

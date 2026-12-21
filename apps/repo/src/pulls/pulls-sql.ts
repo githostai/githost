@@ -18,6 +18,7 @@ import migration0018 from "../../migrations/pulls/0018-gone-heads.sql";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
+import * as IssuesListSql from "../issues/issues-list-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Reach from "../tenant/reach/reach.ts";
@@ -644,10 +645,8 @@ function selectPull(
 }
 
 /**
- * One page of pulls matching `query`, at most `limit`, keyset-paged on (sort key, number). Sessions
- * are left out (null), as GitHub's lists leave out per-pull detail. Unfiltered, the counts are the
- * kept ones; the issue is joined only where the state or the order needs it, so a pull skipped in a list
- * of every state by number is one row read.
+ * One page of pulls matching `query`, at most `limit`: which they are is issues-list-sql.ts's. Sessions
+ * are left out (null), as GitHub's lists leave out per-pull detail.
  */
 function selectPulls(
   sql: SqlStorage,
@@ -656,74 +655,66 @@ function selectPulls(
   limit: number,
   skip = 0,
 ): Issues.List<Pulls.Stored> {
-  const where: string[] = [];
-  const values: (string | number)[] = [];
-  if (query.base !== undefined) {
-    where.push("p.base_ref = ?");
-    values.push(query.base);
-  }
+  const filters: IssuesListSql.ListFilter[] = [];
   if (query.head !== undefined) {
-    where.push("p.head_repo_id = ? AND p.head_ref = ?");
-    values.push(query.head.repoId, query.head.ref);
+    const { head } = query;
+    filters.push({
+      test: "EXISTS (SELECT 1 FROM pulls p WHERE p.number = i.number AND p.head_repo_id = ? AND p.head_ref = ?)",
+      values: [head.repoId, head.ref],
+      within: [
+        {
+          query:
+            "SELECT number FROM pulls WHERE head_repo_id = ? AND head_ref = ?",
+          values: [head.repoId, head.ref],
+        },
+      ],
+    });
   }
-  if (query.numbers !== undefined) {
-    where.push("p.number IN (SELECT value FROM json_each(?))");
-    values.push(JSON.stringify(query.numbers));
-  }
-  const joined = "pulls p JOIN issues i ON i.number = p.number";
-  const counts =
-    where.length === 0
-      ? IssuesSql.selectStateCounts(sql, "pulls")
-      : IssuesSql.countStates(sql, joined, where, values);
-  const state = query.state ?? "open";
-  if (state !== "all") {
-    where.push("i.state = ?");
-    values.push(state);
-  }
-  const byNumber = (query.sort ?? "created") === "created";
-  const key = byNumber ? "p.number" : "i.updated_at";
-  const desc = (query.direction ?? "desc") === "desc";
-  const cursor =
-    query.cursor === undefined
-      ? undefined
-      : IssuesSql.decodeCursor(query.cursor);
-  if (cursor !== undefined) {
-    where.push("(" + key + ", p.number)" + (desc ? " < " : " > ") + "(?, ?)");
-    values.push(cursor.key, cursor.number);
-  }
-  const order = desc ? " DESC" : " ASC";
-  const rows = sql
-    .exec<PullRow & { readonly sortKey: number }>(
-      "SELECT " +
-        PULL_COLUMNS +
-        ", " +
-        key +
-        " AS sortKey FROM " +
-        (state === "all" && byNumber ? "pulls p" : joined) +
-        (where.length > 0 ? " WHERE " + where.join(" AND ") : "") +
-        " ORDER BY sortKey" +
-        order +
-        ", p.number" +
-        order +
-        " LIMIT ? OFFSET ?",
-      ...values,
-      limit + 1,
-      skip,
-    )
-    .toArray();
-  const page = rows.slice(0, limit);
-  const last = page[page.length - 1];
+  if (query.base !== undefined)
+    filters.push({
+      test: "EXISTS (SELECT 1 FROM pulls p WHERE p.number = i.number AND p.base_ref = ?)",
+      values: [query.base],
+      within: [
+        {
+          query: "SELECT number FROM pulls WHERE base_ref = ?",
+          values: [query.base],
+        },
+      ],
+    });
+  const { numbers, next, counts } = IssuesListSql.list(
+    sql,
+    {
+      of: "pulls",
+      numbers: query.numbers,
+      filters,
+      state: query.state ?? "open",
+      sort: query.sort ?? "created",
+      direction: query.direction ?? "desc",
+      cursor: query.cursor,
+    },
+    limit,
+    skip,
+  );
+  const rows = new Map(
+    sql
+      .exec<PullRow>(
+        "SELECT " +
+          PULL_COLUMNS +
+          " FROM json_each(?) n CROSS JOIN pulls p ON p.number = n.value",
+        JSON.stringify(numbers),
+      )
+      .toArray()
+      .map((row) => [row.number, row]),
+  );
   return {
-    items: page.flatMap((row) => {
-      const issue = IssuesSql.select(sql, repoId, row.number);
-      return issue === undefined
+    items: numbers.flatMap((number) => {
+      const row = rows.get(number);
+      const issue = IssuesSql.select(sql, repoId, number);
+      return row === undefined || issue === undefined
         ? []
         : [fromPullRow(sql, repoId, row, issue, false)];
     }),
-    next:
-      rows.length > limit && last !== undefined
-        ? String(last.sortKey) + "." + String(last.number)
-        : null,
+    next,
     counts,
   };
 }
@@ -896,6 +887,23 @@ function selectMergedAs(
         "FROM pulls p JOIN issues i ON i.number = p.number " +
         "WHERE p.merged_oid IN (SELECT value FROM json_each(?)) ORDER BY p.number",
       JSON.stringify(oids),
+    )
+    .toArray();
+}
+
+/** The pulls that merged as one of `oids`, the newest `limit`, as a release's notes name them. */
+function selectNoted(
+  sql: SqlStorage,
+  oids: readonly Repo.Oid[],
+  limit: number,
+): { number: number; title: string; authorId: number }[] {
+  return sql
+    .exec<{ number: number; title: string; authorId: number }>(
+      "SELECT p.number, i.title, i.author_id AS authorId " +
+        "FROM pulls p JOIN issues i ON i.number = p.number " +
+        "WHERE p.merged_oid IN (SELECT value FROM json_each(?)) ORDER BY p.merged_at DESC, p.number DESC LIMIT ?",
+      JSON.stringify(oids),
+      limit,
     )
     .toArray();
 }
@@ -2903,6 +2911,7 @@ export {
   selectProposedAt,
   selectCommitPulls,
   selectMergedAs,
+  selectNoted,
   selectMergedInto,
   selectMergedWithHead,
   insertRevision,

@@ -153,16 +153,15 @@ function charge(
     MachineTimeSql.putMachine(sql, { ...running, chargedTo: s.to });
 }
 
-/** This month's use and limit. `runners` hold a place now (places-sql.ts). */
-function state(
+/** This month's use and limit, with `machines` running now. */
+function stateOf(
   sql: SqlStorage,
-  runners: readonly string[],
+  machines: readonly MachineTimeSql.Running[],
   rates: MachineTime.Rates,
   now: number,
 ): MachineTime.State {
   const period = periodOf(now);
   const start = monthStart(now);
-  const machines = MachineTimeSql.selectMachines(sql, runners);
   const going = machines.reduce(
     (sum, m) => sum + costOf(now - Math.max(m.chargedTo, start), rates[m.size]),
     0,
@@ -176,6 +175,15 @@ function state(
     rates,
   };
 }
+
+/** The same, read. `runners` hold a place now (places-sql.ts). */
+const state = (
+  sql: SqlStorage,
+  runners: readonly string[],
+  rates: MachineTime.Rates,
+  now: number,
+): MachineTime.State =>
+  stateOf(sql, MachineTimeSql.selectMachines(sql, runners), rates, now);
 
 /** Whether the month's limit is reached. */
 const reached = (s: MachineTime.State): boolean =>
@@ -222,13 +230,12 @@ const keyOf = (u: MachineTime.Used | MachineTime.Machine): string =>
  */
 function mostOf(
   sql: SqlStorage,
-  runners: readonly string[],
+  machines: readonly MachineTimeSql.Running[],
   rates: MachineTime.Rates,
   limit: number,
   now: number,
 ): { readonly most: readonly MachineTime.Used[]; readonly more: boolean } {
   const period = periodOf(now);
-  const machines = MachineTimeSql.selectMachines(sql, runners);
   const by = new Map(
     [
       ...MachineTimeSql.selectMost(sql, period, limit + 1),
@@ -256,15 +263,18 @@ function mostOf(
 }
 
 /** The month, with who used the most of it. */
-const most = (
+function most(
   sql: SqlStorage,
   runners: readonly string[],
   rates: MachineTime.Rates,
   now: number,
-): MachineTime.Most => ({
-  ...state(sql, runners, rates, now),
-  ...mostOf(sql, runners, rates, MAX_MOST, now),
-});
+): MachineTime.Most {
+  const machines = MachineTimeSql.selectMachines(sql, runners);
+  return {
+    ...stateOf(sql, machines, rates, now),
+    ...mostOf(sql, machines, rates, MAX_MOST, now),
+  };
+}
 
 /** What its people are told, once a limit a level each month: how much was used, and by whom most. */
 interface Notice {
@@ -288,7 +298,8 @@ function noticeDue(
   const limit = limitsOf(sql).limitMicros;
   // At $0 nothing runs, and there's nothing to come near.
   if (limit === null || limit === 0) return null;
-  const { period, usedMicros } = state(sql, runners, rates, now);
+  const machines = MachineTimeSql.selectMachines(sql, runners);
+  const { period, usedMicros } = stateOf(sql, machines, rates, now);
   const level =
     usedMicros >= limit ? 100 : usedMicros >= limit * 0.8 ? 80 : null;
   if (level === null || !MachineTimeSql.raiseNoticed(sql, period, level))
@@ -298,7 +309,7 @@ function noticeDue(
     level,
     used: usedMicros,
     included: limit,
-    agents: mostOf(sql, runners, rates, USAGE_AGENTS, now).most.map((u) =>
+    agents: mostOf(sql, machines, rates, USAGE_AGENTS, now).most.map((u) =>
       "agentId" in u
         ? { id: u.agentId, micros: u.micros }
         : { codespace: u.codespace, micros: u.micros },

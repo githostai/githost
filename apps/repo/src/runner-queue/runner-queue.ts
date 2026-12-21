@@ -104,6 +104,10 @@ interface RunnerQueueVal extends RunnerQueueDef {
   readonly runnerInstalledVersion: string | null;
   /** Claude Code's version on it; null: not said. */
   readonly claudeCodeVersion: string | null;
+  /** Whether Claude Code is signed in on it, as githostd last said; null: not said. */
+  readonly claudeSignedIn: boolean | null;
+  /** What its owner's Account was last told it says of itself (said-actor.ts); null: nothing yet. */
+  readonly saidTold: string | null;
 }
 
 /** Whether a computer can take a start now (`GET /placement`). */
@@ -442,7 +446,7 @@ interface Report {
         readonly idle_timeout_minutes: number | null;
       }
     | undefined;
-  /** A codespace's: whether Claude Code is signed in there. Absent: githostd can't say. */
+  /** Whether Claude Code is signed in there. Absent: githostd can't say. */
   readonly claude_signed_in?: boolean | undefined;
   /**
    * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
