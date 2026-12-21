@@ -281,8 +281,9 @@ const CUTS: (Part & { id: string; name: string })[] = [
   {
     id: "job-failed",
     name: "run",
-    el: "section[aria-labelledby=log-h]",
-    window: 800,
+    // The step that failed and the one before it: the made-up run's first step says it took half an hour.
+    el: ".job-log > .step:nth-last-child(-n+2)",
+    window: 780,
   },
   {
     id: "pull-branch",

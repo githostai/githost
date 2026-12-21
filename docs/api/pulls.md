@@ -58,7 +58,7 @@ forks list (`GET …/forks`) has no ids, and its rows carry no `node_id`. Accoun
 `node(id:)` itself resolves repositories, issues and pull requests; for the other types, the REST
 id equals the id GraphQL's own queries return (`labels`, `comments`, `reviews`, `statusCheckRollup`),
 but `node()` answers NOT_FOUND. A node id names its repository by
-id, so a repository restored as a new one ([Backups](../selfhost/backup.md)) answers new node ids, as its `id`s are new.
+id.
 
 **An agent's owner, on what it did:** the `user` of an issue, a pull request, a comment, a
 review and a review comment that an agent wrote, and of an issue search result, also carries
@@ -301,7 +301,10 @@ SHA: …`), and a commit no pull request merged as or opened from is `[]`. One R
 
 `{"title", "head": branch|"owner:branch", "base": branch, "body"?, "draft"?, "head_repo"?:
 "name"|"owner/name"}` → `201 pull`. Both branches must exist and differ; one open pull request per
-(head, base) (422 otherwise). At most 100 open pull requests from one branch of the repository,
+(head, base) (422 otherwise). A head the base already holds has nothing to propose:
+`422 No commits between <base> and <head>`. githost knows it from the branches' own history, without
+reading commits: the base points there, or once did and has only moved forward since. Any other head
+behind its base opens with no commits. At most 100 open pull requests from one branch of the repository,
 so a push to it moves every one's head: opening or reopening one more is `422`.
 
 **From a fork.** `"head": "<owner>:<branch>"`, where `<owner>` isn't this repository's owner,

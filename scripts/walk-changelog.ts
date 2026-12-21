@@ -2,6 +2,7 @@
 // and a phone, in light and dark (scripts/cuts.ts); a picture that's to change is changed here and taken again. The
 // two that need atlas's CI and review are scripts/ui-shots.ts's CUTS. Everything in them is made up.
 import type { Page } from "playwright-core";
+import { takePart } from "./cuts.ts";
 import type { Walk } from "./look.ts";
 
 const HOST = "/api/v3/repos/harbor/host";
@@ -179,13 +180,16 @@ export default async function walk(w: Walk): Promise<void> {
       goesOn: true,
     }),
   );
-  await part("an agent's page", () =>
-    cut("agent-goal", "/agents/harbor/agents-routes", {
-      el: ".goal-line, #goal, .on-head, .on-text, .on-meta",
+  await part("an agent's page", async () => {
+    await api("PUT", "/api/v3/users/harbor/agent-page/bio", {
+      bio: "Designs and builds the page people open to see what an agent is doing.",
+    });
+    await cut("agent-goal", "/agents/harbor/agent-page", {
+      el: ".ah-top, .goal-line, #goal, .on-head, .on-text, .on-meta",
       window: 800,
       goesOn: true,
-    }),
-  );
+    });
+  });
 
   await part("the files", async () => {
     await put("mara", FILE, "main", LIMITS, "Limit requests by the minute");
@@ -262,6 +266,8 @@ export default async function walk(w: Walk): Promise<void> {
             f.requestSubmit(f.querySelector("[data-commit]"));
           })()`);
           await p.locator(".overlap-body").waitFor();
+          // The notice takes the focus when it opens; its ring would read as part of it.
+          await p.evaluate(`document.activeElement?.blur()`);
         },
       },
     );
@@ -359,8 +365,48 @@ export default async function walk(w: Walk): Promise<void> {
       ),
     });
     await cut("project-board", `${path}/views/1`, {
-      el: ".pj-slot:nth-child(-n+2)",
-      phone: ".pj-slot:nth-child(1)",
+      // The first column is No Status, which is empty here.
+      el: ".pj-slot:nth-child(2), .pj-slot:nth-child(3)",
+      phone: ".pj-slot:nth-child(2)",
+    });
+
+    // A comment with a picture in it: the board, as someone would show it.
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await page.goto(`${base}${path}/views/1`, { waitUntil: "load" });
+    const board = await takePart(
+      page,
+      { el: ".pj-slot:nth-child(2)", pad: 0 },
+      1024,
+    );
+    const number = seed.issues["agentpage"];
+    if (number === undefined) throw new Error("no issue agentpage");
+    const sent = await fetch(
+      `${base}${HOST}/images?alt=${encodeURIComponent("The board's Todo column, with two issues in it")}`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${seed.token}`,
+          "content-type": "image/png",
+        },
+        body: new Uint8Array(board),
+      },
+    );
+    if (!sent.ok) throw new Error(`the image: ${String(sent.status)}`);
+    const { markdown } = (await sent.json()) as { markdown: string };
+    const said = await api<{ id: number }>(
+      "POST",
+      `${HOST}/issues/${String(number)}/comments`,
+      { body: `These two are next on the board:\n\n${markdown}` },
+      seed.session,
+    );
+    await cut("comment-image", `/harbor/host/issues/${String(number)}`, {
+      el: `#issuecomment-${String(said.id)}`,
+      window: 780,
+      ready: async (p) => {
+        await p.waitForFunction(
+          `[...document.querySelectorAll("#issuecomment-${String(said.id)} img")].every((i) => i.complete && i.naturalWidth > 0)`,
+        );
+      },
     });
   });
 }

@@ -72,15 +72,59 @@ function standingChanged(
   const home = homeOf(context, accountId);
   if (home === null || home === tenantId) return null;
   const member = ReachSql.selectMember(context.sql, accountId);
+  const deleted = context.entity.deletion !== undefined;
   const item: Views.Item =
     member !== undefined
-      ? { kind: "source", accountId, role: member.role }
+      ? { kind: "source", accountId, role: member.role, deleted }
       : ReachSql.hasAccess(context.sql, accountId)
-        ? { kind: "source", accountId, role: null }
+        ? { kind: "source", accountId, role: null, deleted }
         : { kind: "unsource", accountId };
   ViewsSql.append(context.sql, home, item);
   scheduleDelivery(context, home, now, 0);
   return home;
+}
+
+/** Accounts a views/deletion step goes through. */
+const DELETION_PAGE = 50;
+
+/** The organization here was deleted, or restored: tell everyone with standing in it, from the first. */
+function deletionChanged(context: Tenant.Context, now: number): void {
+  queueDeletion(context, 0, now);
+}
+
+function queueDeletion(
+  context: Tenant.Context,
+  after: number,
+  now: number,
+): void {
+  QueueSql.ensure(
+    context.sql,
+    { type: "views/deletion", after },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
+}
+
+/**
+ * views/deletion: a page of the accounts with standing here, by id (people before agents), each home
+ * told of the organization as it stands when this runs, and the next page queued. So Home, a feed and a
+ * search stop asking a deleted organization, and ask again once it's restored. An act during a walk
+ * starts its own from the first account, and what either says is true when it's said. No calls.
+ */
+function tellDeletion(context: Tenant.Context, after: number): void {
+  const now = Date.now();
+  context.storage.transactionSync(() => {
+    const ids = ReachSql.standingAfter(context.sql, after, DELETION_PAGE);
+    for (const id of ids) {
+      const known =
+        ReachSql.selectMember(context.sql, id) !== undefined ||
+        ReachSql.hasAccess(context.sql, id);
+      // Its own agents, and an account known here for something else, are no home's source.
+      if (known) standingChanged(context, id, now);
+    }
+    const last = ids.at(-1);
+    if (last !== undefined && ids.length === DELETION_PAGE)
+      queueDeletion(context, last, now);
+  });
 }
 
 /**
@@ -340,6 +384,7 @@ function parseItem(v: unknown): Views.Item | null {
             kind,
             accountId,
             role: role === "owner" ? "owner" : role === null ? null : "member",
+            deleted: Reflect.get(v, "deleted") === true,
           }
         : null;
     }
@@ -593,7 +638,13 @@ function receive(
       if (seq <= at) return;
       switch (item.kind) {
         case "source":
-          ViewsSql.putSource(sql, item.accountId, body.from, item.role);
+          ViewsSql.putSource(
+            sql,
+            item.accountId,
+            body.from,
+            item.role,
+            item.deleted,
+          );
           break;
         case "unsource":
           ViewsSql.removeSource(sql, item.accountId, body.from);
@@ -650,16 +701,31 @@ function sources(
 ): Views.SourcesAnswer {
   // An agent another agent made reaches what the agent above it that a person made is given.
   const from = MadeOps.of(context, accountId)?.anchorId ?? accountId;
+  const all = ViewsSql.selectSources(context.sql, from);
+  const read = all.filter((s) => s.deleted === 0);
   return {
-    sources: ViewsSql.selectSources(context.sql, from, MAX_SOURCES).map(
-      (s) => ({
-        sourceId: s.sourceId,
-        role: s.role,
-        sig: s.sig,
-        epoch: s.epoch,
-      }),
+    deleted: all
+      .filter((s) => s.deleted !== 0)
+      .slice(0, MAX_SOURCES)
+      .map((s) => ({ sourceId: s.sourceId, role: s.role })),
+    sources: read.slice(0, MAX_SOURCES).map((s) => ({
+      sourceId: s.sourceId,
+      role: s.role,
+      sig: s.sig,
+      epoch: s.epoch,
+    })),
+    total: read.length,
+  };
+}
+
+/** `GET /views/held`: what the person whose home this is holds at other Tenants. */
+function held(context: Tenant.Context, now: number): Views.HeldAnswer {
+  const { sql, entity } = context;
+  return {
+    tenants: ViewsSql.countSources(sql, entity.tenantId),
+    invitations: received(context, entity.tenantId, null, now).invitations.map(
+      ({ tenantId, inviteId }) => ({ tenantId, inviteId }),
     ),
-    total: ViewsSql.countSources(context.sql, from),
   };
 }
 
@@ -1007,12 +1073,15 @@ function publicWorked(
 }
 
 export {
+  deletionChanged,
+  tellDeletion,
   MAX_SOURCES,
   acted,
   reworded,
   activity,
   agentRepos,
   deliver,
+  held,
   deliverNow,
   deliverQueued,
   grantChanged,

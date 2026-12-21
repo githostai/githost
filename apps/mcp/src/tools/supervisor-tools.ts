@@ -232,6 +232,8 @@ interface Report {
 
 /** A report as the directory has it. */
 interface FoundReport extends Report {
+  /** Retired for good; found only where a tool asks for those too. */
+  readonly retired: boolean;
   /** Whether its owner is an organization. */
   readonly ofOrg: boolean;
 }
@@ -259,16 +261,17 @@ function ownerLogin(ctx: ToolContext): string {
   return slash < 0 ? login : login.slice(0, slash);
 }
 
-/** `agent`, found in the directory (1 read), or the tool error saying why not. */
+/** `agent`, found in the directory (1 read), live unless `which` says otherwise, or the tool error saying why not. */
 async function reportOf(
   ctx: ToolContext,
   a: ToolArgs,
+  which: "live" | "retired-too" = "live",
 ): Promise<FoundReport | ToolResult> {
   const given = str(a, "agent");
   if (given === undefined || !LOGIN.test(given))
     return badArguments("agent is a login");
   const login = given.includes("/") ? given : ownerLogin(ctx) + "/" + given;
-  const found = (await agentsByLogins(ctx.directory, [login])).get(
+  const found = (await agentsByLogins(ctx.directory, [login], which)).get(
     login.toLowerCase(),
   );
   if (found === undefined)
@@ -282,6 +285,7 @@ async function reportOf(
     login: found.login,
     owner: found.ownerId,
     ofOrg: found.ownerType === "Organization",
+    retired: found.retiredAt !== undefined,
   };
 }
 
@@ -527,7 +531,12 @@ interface Making {
   readonly grant: GrantBody;
   /** Whether it may make and start agents itself (githost#530): on unless said. */
   readonly mayStart: boolean;
+  /** Which of its person's Codespaces secrets it's given (githost#159). */
+  readonly secrets: readonly string[];
 }
+
+const isNames = (v: unknown): v is readonly string[] =>
+  Array.isArray(v) && v.every((n) => typeof n === "string");
 
 /** start_agent's `grant` and `name`: null for none given, or the message why they aren't right. */
 function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
@@ -542,16 +551,26 @@ function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
   const mayStart = a.may_start ?? true;
   if (typeof mayStart !== "boolean") return "may_start is true or false";
   if (grant === null)
-    return a.name === undefined && a.may_start === undefined
+    return a.name === undefined &&
+      a.may_start === undefined &&
+      a.secrets === undefined
       ? null
-      : "name and may_start go with a grant";
+      : "name, may_start and secrets go with a grant";
+  const secrets = a.secrets ?? [];
+  if (!isNames(secrets)) return "secrets is a list of secrets' names";
   const given = str(a, "agent");
   if (given === undefined || !LOGIN.test(given)) return "agent is a login";
   const slash = given.indexOf("/");
   const owner = ownerLogin(ctx);
   if (slash >= 0 && given.slice(0, slash).toLowerCase() !== owner.toLowerCase())
     return "an agent you make is " + owner + "'s: name it " + owner + "/<name>";
-  return { name: given.slice(slash + 1), displayName, grant, mayStart };
+  return {
+    name: given.slice(slash + 1),
+    displayName,
+    grant,
+    mayStart,
+    secrets,
+  };
 }
 
 /**
@@ -592,6 +611,7 @@ async function makeAgent(ctx: ToolContext, making: Making): Promise<Report> {
                 displayName: making.displayName,
                 ...given,
                 mayStart: making.mayStart,
+                secrets: making.secrets,
               },
             ),
           "agents",
@@ -1017,6 +1037,12 @@ const startAgent: Tool = {
         type: "boolean",
         description:
           "With `grant`: whether it may make and start agents itself. On unless you say false. It applies to it alone.",
+      },
+      secrets: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "With `grant`: which of its person's Codespaces secrets it's given, by name, out of those you use yourself. Left out, it uses only those for all of that person's agents. If one is taken back from you, it goes from this agent too, unless your person leaves it there. Not for an organization's agent, which uses its repositories' secrets.",
       },
       goal: GOAL,
       message: MESSAGE,
@@ -1789,10 +1815,10 @@ const retireAgent: Tool = {
   bound: 2,
   write: true,
   async handler(a, ctx) {
-    const report = await reportOf(ctx, a);
+    const report = await reportOf(ctx, a, "retired-too");
     if (!isReport(report)) return report;
     // The Account decides who may (its owner, its chain, an organization's owner, an
-    // administrator); a repeat is a no-op there, so this answers the same twice.
+    // administrator), of one retired already too: a repeat changes nothing there.
     await ctx.call("auth", (token) =>
       AgentsClient.retireAgent(
         at(ctx, token),
@@ -1800,6 +1826,12 @@ const retireAgent: Tool = {
         { reason: null },
       ),
     );
+    if (report.retired)
+      return toolResult(
+        false,
+        { agent: report.login, retired: true, already: true },
+        report.login + " is already retired: nothing changed.",
+      );
     return toolResult(
       false,
       { agent: report.login, retired: true },

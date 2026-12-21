@@ -206,6 +206,7 @@ const PAGES: readonly (readonly [
   ["/orgs", "Your organizations"],
   ["/organizations/new", "Create a new organization"],
   ["/new", "Create a new repository"],
+  ["/new/program", "Start a program"],
   ["/pulls", "Pull requests"],
   ["/agents", "Agents"],
   ["/agents/ada/builder-1", "Builder"],
@@ -216,7 +217,7 @@ const PAGES: readonly (readonly [
   ["/ada?tab=repositories", "Ada Lovelace"],
   ["/ada?tab=activity", "Ada Lovelace"],
   ["/agents/ada/builder-1/sessions/s2", "atlas#3"],
-  ["/agents/ada/builder-1/sessions/s1", "A session with no goal"],
+  ["/agents/ada/builder-1/sessions/s1", "A conversation with builder-1"],
   ["/agents/ada/builder-1/sessions/s3", "atlas#13"],
   ["/agents/ada/builder-1/sessions/s4", "atlas#14"],
   ["/agents/acceptance/scout/sessions/s5", "atlas#15"],
@@ -731,6 +732,61 @@ void describe("server rendering", () => {
       without,
       /id="unbudget"[\s\S]*Nothing limits what builder-1 spends from then on\.[\s\S]*value="unbudget"/,
     );
+    // Its Fund form names the funding, afresh each time it's drawn, so one form adds its money once (#650).
+    const fundForm = async () =>
+      /name="once"[^>]* value="([^"]+)"/.exec(
+        await (await get("/agents/ada/builder-1?tab=sessions&fund=1")).text(),
+      )?.[1];
+    const drawn = await fundForm();
+    assert.match(drawn ?? "", /^[0-9a-f-]{36}$/);
+    assert.notEqual(await fundForm(), drawn);
+    let flashed = "";
+    const fund = async (once: string, amount: string) => {
+      const r = await fetch(`${base}/agents/ada/builder-1?tab=sessions`, {
+        method: "POST",
+        body: new URLSearchParams({ action: "fund", amount, once }),
+        headers: {
+          ...as(SESSION),
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      assert.equal(r.status, 303);
+      flashed =
+        /githost_flash=[^;]*/.exec(r.headers.get("set-cookie") ?? "")?.[0] ??
+        "";
+      return new URL(r.headers.get("location") ?? "", base).searchParams;
+    };
+    assert.match(
+      (await fund("a-new-one", "5")).get("done") ?? "",
+      /^Funded \$5/,
+    );
+    assert.match(
+      (await fund("sent-before", "5")).get("done") ?? "",
+      /^\$5\.00 was added once\. That form was sent again, and that added nothing more\. It has \$10\.00 left now\.$/,
+    );
+    const other = await fund("sent-before", "7");
+    assert.match(
+      other.get("failed") ?? "",
+      /^That form had already added its money/,
+    );
+    assert.equal(other.get("fund"), "1");
+    // The refusal is in the fresh form, with what's left, once, and takes the focus.
+    const fresh = await fetch(
+      `${base}/agents/ada/builder-1?${other.toString()}`,
+      {
+        headers: { cookie: `${as(SESSION).cookie}; ${flashed}` },
+        redirect: "manual",
+      },
+    );
+    assert.equal(fresh.status, 200);
+    const again = await fresh.text();
+    assert.match(
+      again,
+      /id="fund"[\s\S]*?data-focus-on-load[\s\S]*?nothing more was added\. ada\/builder-1 has \$5\.00 left\. To add more, say how much below\./,
+    );
+    assert.equal(again.split("nothing more was added").length, 2);
     // One that has a budget isn't offered another: Fund… adds to it.
     assert.doesNotMatch(without, /Give it a budget…/);
     // What it's for, above its goal and apart from it; its form says who can read it.
@@ -904,6 +960,30 @@ void describe("server rendering", () => {
       assert.match(no.text, new RegExp(`<option value="${role}" selected`));
       assert.ok(no.text.includes(`value="${program}"`), program);
     }
+    // Money is added only to the budget the form showed: from a form left open since it changed, nothing is
+    // added and nothing starts, and the form comes back with what's left now (githost#630).
+    assert.match(start, /name="was"[^>]*value="[\d.]+"/);
+    const stale = await startIn({ where: "r1" });
+    assert.equal(stale.status, 409);
+    assert.match(
+      stale.text,
+      /budget changed since you opened this, so nothing was added and it didn(?:'|&#39;)t start/,
+    );
+    assert.match(stale.text, /name="left"[^>]*value="[\d.]+"/);
+    assert.match(stale.text, />Read the new tiles<\/textarea>/);
+    assert.match(stale.text, /name="goal"[^>]*value="acceptance\/atlas#3"/);
+    // The money goes before the start: one refused after it says that it went.
+    const paid = await startIn({
+      where: "r1",
+      was: "5",
+      left: "5",
+      amount: "20",
+    });
+    assert.equal(paid.status, 422);
+    assert.match(
+      paid.text,
+      /\$15 was added to ada\/builder-1(?:'|&#39;)s budget, but it didn(?:'|&#39;)t start: /,
+    );
     // Its tokens and Revoke are under More, not a block on the overview; Revoke asks first.
     assert.doesNotMatch(page, /id="cred-h"/);
     assert.match(page, /href="\/settings\/tokens\?for=ada%2Fbuilder-1"/);
@@ -1307,6 +1387,79 @@ void describe("server rendering", () => {
       /builder-1 is started again: it does what it(?:'|&#39;)s asked, from where it was\./,
     );
     assert.doesNotMatch((await page()).html, /id="halt-h"/);
+  });
+
+  void test("a stopped agent with saved keys lists them before it starts, and takes away what's unticked (githost#422)", async (t) => {
+    const at = `${base}/agents/ada/builder-1`;
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const post = (path: string, form: Record<string, string>) =>
+      fetch(at + path, {
+        method: "POST",
+        body: new URLSearchParams(form),
+        headers: {
+          ...headers,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+    const said = (r: Response) =>
+      new URL(r.headers.get("location") ?? "", base).searchParams.get("done") ??
+      "";
+    t.after(async () => {
+      await post("", { action: "again" });
+    });
+    await post("", { action: "suspend", why: "" });
+    const list = await fetch(`${at}/again`, { headers });
+    const html = await list.text();
+    const use = `7.2.${String(2 ** 40 + 1)}`;
+    assert.match(
+      html,
+      new RegExp(`type="checkbox" name="stays" value="${use}"[^>]* checked`),
+    );
+    assert.match(html, /<label for="stay-0"[^>]*>TILE_CDN_TOKEN<\/label>/);
+    assert.match(html, /value="again"[^>]*>Start builder-1</);
+    // Unticked, it's taken away, and then the agent starts.
+    const without = await post("/again", { action: "again", shown: use });
+    assert.equal(without.status, 303);
+    assert.match(said(without), /started again.*you unticked is taken away\./);
+    // Refused by the repository, nothing starts.
+    await post("", { action: "suspend", why: "" });
+    const refused = await post("/again", { action: "again", shown: "7.9.5" });
+    assert.equal(refused.status, 422);
+    assert.match(await refused.text(), /It wasn(?:'|&#39;)t started\./);
+    assert.match(
+      await (await fetch(at, { headers })).text(),
+      /id="halt-h"[^>]*>Stopped</,
+    );
+    // Left ticked, it stays, and nothing is said of it.
+    const kept = await post("/again", {
+      action: "again",
+      shown: use,
+      stays: use,
+    });
+    assert.doesNotMatch(said(kept), /taken away/);
+    assert.doesNotMatch(
+      await (await fetch(at, { headers })).text(),
+      /id="halt-h"/,
+    );
+  });
+
+  void test("giving a key says who can have the agent use it, with their full-access tokens to end (githost#422)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const at = `${base}/acceptance/atlas/settings/keys/2?give=1&to=ada%2Fbuilder-1&until=2031-01-02`;
+    const plain = await (await fetch(at, { headers })).text();
+    assert.match(plain, /name="reach" value="1"/);
+    assert.doesNotMatch(plain, /Who can have/);
+    const html = await (await fetch(`${at}&reach=1`, { headers })).text();
+    assert.match(html, /Who can have ada\/builder-1 use this key/);
+    assert.match(html, />ada<\/a> \(you\)/);
+    assert.match(
+      html,
+      /href="\/settings\/tokens\?confirm=revoke&(?:amp;)?id=[^"]+#revoke"/,
+    );
+    // What was filled in stays.
+    assert.match(html, /name="until"[^>]*value="2031-01-02"/);
   });
 
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
@@ -3086,6 +3239,51 @@ void describe("server rendering", () => {
     assert.match(tooFar, /git diff main\.\.\.far/);
   });
 
+  void test("compare across forks says where its list stops, and takes a fork past it by its owner", async () => {
+    const get = (q: string) =>
+      fetch(`${base}/acceptance/atlas/compare?${q}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+        redirect: "manual",
+      });
+    const res = await get("forks=1");
+    const page = await res.text();
+    assert.match(
+      page,
+      /<optgroup label="The newest fork"[^>]*>\s*<option value="ada\/notes"/,
+    );
+    assert.match(page, /<label for="fork"[^>]*>or a fork by its owner</);
+    // An owner alone is their fork under this name; a full name is that one.
+    for (const [typed, head] of [
+      ["grace", "grace:topic"],
+      ["@grace", "grace:topic"],
+      ["grace/notes", "grace:notes:topic"],
+    ]) {
+      const to = await get(
+        `base=main&head=topic&head_repo=acceptance/atlas&fork=${encodeURIComponent(typed ?? "")}`,
+      );
+      assert.equal(to.status, 302, typed);
+      assert.equal(
+        new URL(to.headers.get("location") ?? "", base).searchParams.get(
+          "head",
+        ),
+        head,
+      );
+    }
+    // One that isn't there, and one that's no name, say so beside the field and keep what was typed.
+    for (const [typed, why] of [
+      ["nobody-here", /There(?:'|&#39;)s no repository nobody-here\/atlas/],
+      ["not a name", /Type a fork(?:'|&#39;)s owner/],
+    ] as const) {
+      const said = await (
+        await get(
+          `base=main&head=&head_repo=acceptance/atlas&fork=${encodeURIComponent(typed)}`,
+        )
+      ).text();
+      assert.match(said, why);
+      assert.match(said, new RegExp(`name="fork"[^>]*value="${typed}"`));
+    }
+  });
+
   void test("compare names a file the page leaves out, and Load diff draws it alone; past the engine's count it says or more", async () => {
     const get = (q: string) =>
       fetch(`${base}/acceptance/atlas/compare?${q}`, {
@@ -4721,7 +4919,7 @@ void describe("server rendering", () => {
       name: "",
     });
     assert.equal(taken.status, 200);
-    assert.match(await taken.text(), /That login won(&#39;|')t do/);
+    assert.match(await taken.text(), /The agent wasn(&#39;|')t created: /);
     const revoked = await post("/settings/agents", {
       action: "revoke",
       login: "ada/builder-1",
@@ -5208,6 +5406,23 @@ void describe("server rendering", () => {
       await removing("acceptance/scout"),
       /Take acceptance\/scout off acceptance\?[\s\S]*It loses every role it has here, and so do the 3 agents it made\. You can give roles back by hand\./,
     );
+    // And the saved keys they gave, by repository, each to untick; what's unticked goes before they do (githost#422).
+    const use = `7.2.${String(2 ** 40 + 1)}`;
+    const keys = await removing("grace");
+    assert.match(
+      keys,
+      new RegExp(`name="stays" value="${use}"[\\s\\S]*?Used by ada/builder-1`),
+    );
+    assert.match(keys, /href="\/acceptance\/atlas\/settings\/keys\/2"/);
+    const refusedTake = await post(P, {
+      action: "remove-member",
+      login: "grace",
+      shown: "7.9.5",
+    });
+    assert.doesNotMatch(
+      refusedTake.headers.get("location") ?? "",
+      /no(?:\+| |%20)longer/,
+    );
     await done(
       await post(P, { action: "member", login: "grace", role: "owner" }),
       /grace is an owner/,
@@ -5578,6 +5793,35 @@ void describe("server rendering", () => {
       /<form method="post" action="\/agents\/ada\/builder-1\/sessions\/s2"/,
     );
     assert.match(live, /Anyone who can see [\w-]+\/atlas can read this\./);
+    // One that couldn't start: named by what it was started with, over, and its computer's words whole (#630).
+    const failed = await (
+      await get("/agents/ada/builder-1/sessions/s13")
+    ).text();
+    assert.match(failed, /<h1[^>]*><q[^>]*>Say hello, then wait\.<\/q>/);
+    assert.match(failed, /accept the trust prompt, then start it again\./);
+    // Those words lead the page, before its details, and nothing says that it ran.
+    assert.ok(
+      failed.indexOf("accept the trust prompt") <
+        failed.indexOf('class="ss-details"'),
+    );
+    assert.match(failed, /Asked for <time/);
+    assert.match(
+      failed,
+      /It didn(?:'|&#39;)t start, so there(?:'|&#39;)s no conversation\./,
+    );
+    assert.doesNotMatch(
+      failed,
+      /Still going|Nothing here yet|has ended|no goal/i,
+    );
+    // Another conversation somebody started on their own computer renewed nothing.
+    const another = await (
+      await get("/agents/ada/builder-1/sessions/s12")
+    ).text();
+    assert.match(
+      another,
+      /Came after<\/dt><dd[^>]*><a href="\/agents\/ada\/builder-1\/sessions\/s8"/,
+    );
+    assert.doesNotMatch(another, /Renewed|no goal|Still going/);
     const ended = await (await get("/agents/ada/builder-1/sessions/s1")).text();
     assert.doesNotMatch(ended, /id="write-h"/);
     assert.match(
@@ -6681,18 +6925,40 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/settings/access?edit=acceptance/scout"),
       /name="paths"[^>]*>docs\/\nAGENTS\.md<\/textarea>/,
     );
-    // An agent's grant capped to nothing by its owner's own role here leads with that, as
-    // attention, naming the owner.
+    // An agent says who made it and for whom it acts. That person has no access here, so neither does
+    // it: that leads, in place of the role it was given.
     assert.match(
       page,
-      /label-attention[^>]*>no access<\/span> <a href="\/hopper"[^>]*>hopper<\/a> has none here/,
+      /label-attention[^>]*>no access<\/span><\/p>\s*<p[^>]*>Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a> for <a href="\/hopper"[^>]*>hopper<\/a>, who has no access here, so it can't use the Write it was given\./,
     );
-    assert.doesNotMatch(page, /Limited to what/);
-    // An agent scout made says so; another is shut out, to let back in.
+    // Sent here for one agent: its login is in the form, or its access is there to change if it has some.
     assert.match(
-      page,
-      /Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a>/,
+      await get("/acceptance/atlas/settings/access?add=1&login=ada%2Fscribe"),
+      /<h2 id="grant-h"[^>]*>Add users or agents<\/h2>[\s\S]*id="grant-login"[^>]*value="ada\/scribe"/,
     );
+    assert.match(
+      await get(
+        "/acceptance/atlas/settings/access?add=1&login=acceptance%2Fscout",
+      ),
+      /<h2 id="grant-h"[^>]*>Change acceptance\/scout(?:'|&#39;)s access<\/h2>/,
+    );
+    // One that works only elsewhere says so, with what was chosen still there.
+    const elsewhere = await (
+      await post({
+        action: "change",
+        login: "acceptance/scout",
+        permission: "maintain",
+        patterns: "",
+        paths: "docs/",
+      })
+    ).text();
+    assert.match(
+      elsewhere,
+      /acceptance\/scout can(?:'|&#39;)t be given access here yet\.[\s\S]*acceptance\/atlas isn(?:'|&#39;)t one of them\./,
+    );
+    assert.doesNotMatch(elsewhere, /Couldn't save\./);
+    assert.match(elsewhere, /value="maintain" checked/);
+    // Another is shut out, to let back in.
     assert.match(page, /aria-label="Remove acceptance\/lookout's access"/);
     // The visible words lead the name (WCAG 2.5.3); whose is said to screen readers after them.
     assert.match(
@@ -6703,6 +6969,24 @@ void describe("server rendering", () => {
       "/acceptance/atlas/settings/access?confirm=remove&login=acceptance%2Flookout",
     );
     assert.match(shutting, /any agent it made lose access here at once/);
+    // The keys it gave and saved, a page at a time: what's unticked goes, and the question asks about the rest.
+    const use = `7.2.${String(2 ** 40 + 1)}`;
+    assert.match(shutting, new RegExp(`name="stays" value="${use}"`));
+    assert.match(shutting, /name="keys_next" value="2\.5"/);
+    const next = where(
+      await post({
+        action: "keys-next",
+        login: "acceptance/lookout",
+        shown: use,
+        keys_next: "2.5",
+      }),
+    );
+    assert.match(next, /confirm=remove&login=acceptance\/lookout&keys=2\.5/);
+    const rest = await get(
+      "/acceptance/atlas/settings/access?confirm=remove&login=acceptance%2Flookout&keys=2.5",
+    );
+    assert.match(rest, /name="stays" value="7\.3\.workflows"/);
+    assert.doesNotMatch(rest, /name="keys_next"/);
     assert.match(
       where(
         await post({
@@ -7008,6 +7292,16 @@ void describe("server rendering", () => {
       { asks_held: "1", agents: "selected" },
     );
     assert.equal(login.status, 303);
+    // A Claude key Anthropic refuses says so beside the value, in Anthropic's words, and leaves the form.
+    const refused = await save(
+      "/settings/codespaces/secrets/new",
+      "ANTHROPIC_API_KEY",
+    );
+    assert.equal(refused.status, 422);
+    assert.match(
+      await refused.text(),
+      /id="secret-value-why"[^>]*>Anthropic refused this key: invalid x-api-key\.</,
+    );
   });
 
   void test("a secret's form names only repositories its person reads, and saves for no other", async () => {
@@ -7054,6 +7348,51 @@ void describe("server rendering", () => {
     // One chosen that they can't open any more doesn't stop another change.
     const kept = await save("/DEPLOY_TOKEN/edit", { repos_kept: "1" });
     assert.equal(kept.status, 303);
+  });
+
+  void test("Start a program: what's missing is said with everything kept, and a press that loses its hold leaves the steps to the one that has it", async () => {
+    const id = "ab".repeat(16);
+    const press = (over: Record<string, string>) =>
+      fetch(`${base}/new/program`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { cookie: `githost_session=${SESSION}`, origin: base },
+        body: new URLSearchParams({
+          id,
+          version: "",
+          shown: "",
+          action: "start",
+          kind: "new",
+          owner: "ada",
+          name: "valley-birds",
+          visibility: "private",
+          words: "A field guide to the birds of our valley.",
+          lead: "birds-lead",
+          amount: "20",
+          where: "r1",
+          ...over,
+        }),
+      });
+    for (const [over, why] of [
+      [{ words: "" }, /Say what you want made/],
+      [{ name: "" }, /value="field-guide-birds-valley"/],
+      [{ name: "two words" }, /letters, digits/],
+      [{ lead: "-no" }, /single hyphens/],
+      [{ amount: "none" }, /number of dollars above zero/],
+      [{ where: "githost" }, /until there(?:'|&#39;)s a Claude credential/],
+      [{ kind: "have", have: "" }, /as owner\/name/],
+    ] as const) {
+      const r = await press(over);
+      const html = await r.text();
+      assert.equal(r.status, 422, JSON.stringify(over));
+      assert.match(html, why);
+      if (!("words" in over)) assert.match(html, /birds of our valley/);
+    }
+    // Its repository was made, and writing that down is refused. Going on would commit to it, which the
+    // stand-in refuses with a 422 page: this goes to the start's own page.
+    const lost = await press({});
+    assert.equal(lost.status, 303);
+    assert.equal(lost.headers.get("location"), `/new/program/${id}`);
   });
 
   void test("Watching lists the viewer's Inbox watches by repository, and unwatches one in its repository", async () => {
