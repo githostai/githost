@@ -192,7 +192,11 @@ function list(
 function held(access: Account.ContextAccess, id: string): Codespace.Held {
   const { caller, context } = access;
   const gone = (): HttpError =>
-    new HttpError({ status: 404, type: "not-found", message: "No such codespace" });
+    new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "No such codespace",
+    });
   if (
     caller.kind !== "claims" ||
     caller.opened.claims.kind !== "service" ||

@@ -692,9 +692,17 @@ describe("why an agent's start waits in it", () => {
     // Not let in yet: githost-runner is what frees it.
     expect(await ask(c.id, held)).toEqual({
       status: 200,
-      body: { name: c.name, displayName: "harbor", held: "not-standing-by", why: null },
+      body: {
+        name: c.name,
+        displayName: "harbor",
+        held: "not-standing-by",
+        why: null,
+      },
     });
-    await machineSays(c.id, { standing: { on: true, choice: 1 }, signedIn: false });
+    await machineSays(c.id, {
+      standing: { on: true, choice: 1 },
+      signedIn: false,
+    });
     expect((await ask(c.id, held)).body).toMatchObject({ held: "sign-in" });
     await machineSays(c.id, { sandbox: "no namespaces", at: Date.now() });
     expect((await ask(c.id, held)).body).toMatchObject({
@@ -704,9 +712,16 @@ describe("why an agent's start waits in it", () => {
     // A runner that isn't one of theirs is a 404, as a missing one is.
     expect((await ask("r-nobody", held)).status).toBe(404);
     // Only that claim: not the person's own seal, and not auth's for another purpose.
-    expect((await ask(c.id, await principalSeal("person", "session"))).status).not.toBe(200);
     expect(
-      (await ask(c.id, await serviceSeal("auth", "codespace", { for: ACCOUNTS.agent }))).status,
+      (await ask(c.id, await principalSeal("person", "session"))).status,
+    ).not.toBe(200);
+    expect(
+      (
+        await ask(
+          c.id,
+          await serviceSeal("auth", "codespace", { for: ACCOUNTS.agent }),
+        )
+      ).status,
     ).not.toBe(200);
   });
 });

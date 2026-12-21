@@ -51,13 +51,20 @@ export function heldInOf(body: unknown): HeldIn | undefined {
   const displayName: unknown = Reflect.get(c, "displayName");
   const held: unknown = Reflect.get(c, "held");
   const why: unknown = Reflect.get(c, "why");
-  if (typeof name !== "string" || name === "" || typeof displayName !== "string")
+  if (
+    typeof name !== "string" ||
+    name === "" ||
+    typeof displayName !== "string"
+  )
     return undefined;
   if (held !== null && !HELD_WHYS.includes(held)) return undefined;
   return {
     name,
     displayName: displayName === "" ? name : displayName,
-    held: held === "sandbox" || held === "sign-in" || held === "not-standing-by" ? held : null,
+    held:
+      held === "sandbox" || held === "sign-in" || held === "not-standing-by"
+        ? held
+        : null,
     why: typeof why === "string" && why !== "" ? why : undefined,
   };
 }
@@ -66,7 +73,10 @@ export function heldInOf(body: unknown): HeldIn | undefined {
  * Whether a call was sent to sign in, as a session that ended is: fetch follows the redirect and gets
  * the sign-in page, not the call's answer.
  */
-export function wentToSignIn(res: { readonly redirected: boolean; readonly url: string }): boolean {
+export function wentToSignIn(res: {
+  readonly redirected: boolean;
+  readonly url: string;
+}): boolean {
   if (!res.redirected) return false;
   try {
     return new URL(res.url).pathname === "/signin";

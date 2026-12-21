@@ -161,7 +161,10 @@ interface CodespaceHeld {
 
 /** Why a start waits there, from what its record says now. */
 function heldOf(
-  c: Pick<CodespaceVal, "name" | "displayName" | "sandboxRefused" | "standingBy" | "signedIn">,
+  c: Pick<
+    CodespaceVal,
+    "name" | "displayName" | "sandboxRefused" | "standingBy" | "signedIn"
+  >,
 ): CodespaceHeld {
   const held: CodespaceHeldWhy | null =
     c.sandboxRefused !== null

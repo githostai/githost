@@ -152,7 +152,9 @@ export default function Machine(props: Props): ReactNode {
       const { type, message, held } = await refusalBody(res);
       return refusalOf(res.status, type, message, held);
     }
-    const folder = (await res.json().catch(() => null)) as MachineListing | null;
+    const folder = (await res
+      .json()
+      .catch(() => null)) as MachineListing | null;
     if (folder === null) return { kind: "unreachable", status: res.status };
     const changed = await fetch(
       machineUrl(agent, "lately", { within: "3600" }),
@@ -533,7 +535,10 @@ function Starting({
         <h1 id="mc-refused-h">
           Waiting for you to sign in to Claude in {there}
         </h1>
-        <p>{short} starts by itself once you have. This page looks again by itself.</p>
+        <p>
+          {short} starts by itself once you have. This page looks again by
+          itself.
+        </p>
         <div className="mc-acts">
           <a className="btn btn-primary" href={open}>
             Sign in in {there}
@@ -581,8 +586,8 @@ function Starting({
     <>
       <h1 id="mc-refused-h">{short} is starting</h1>
       <p>
-        Its machine opens here once {short} is running. This page looks again
-        by itself.
+        Its machine opens here once {short} is running. This page looks again by
+        itself.
       </p>
       <div className="mc-acts">{backLink}</div>
     </>

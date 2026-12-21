@@ -67,8 +67,17 @@ void test("when the month's machine time runs out is read from an answer, and as
 });
 
 void test("a start held in a person's codespace says which, and why, as auth writes it", () => {
-  const body = (codespace: unknown) => ({ type: "starting", message: "m", codespace });
-  const wren = { name: "wren-x1", displayName: "wren", held: "sign-in", why: null };
+  const body = (codespace: unknown) => ({
+    type: "starting",
+    message: "m",
+    codespace,
+  });
+  const wren = {
+    name: "wren-x1",
+    displayName: "wren",
+    held: "sign-in",
+    why: null,
+  };
   assert.deepEqual(heldInOf(body(wren)), {
     name: "wren-x1",
     displayName: "wren",
@@ -77,12 +86,20 @@ void test("a start held in a person's codespace says which, and why, as auth wri
   });
   assert.deepEqual(
     heldInOf(body({ ...wren, held: "sandbox", why: "no user namespaces" })),
-    { name: "wren-x1", displayName: "wren", held: "sandbox", why: "no user namespaces" },
+    {
+      name: "wren-x1",
+      displayName: "wren",
+      held: "sandbox",
+      why: "no user namespaces",
+    },
   );
   // Nothing holds it: only starting.
   assert.equal(heldInOf(body({ ...wren, held: null }))?.held, null);
   // No display name: its address stands in.
-  assert.equal(heldInOf(body({ ...wren, displayName: "" }))?.displayName, "wren-x1");
+  assert.equal(
+    heldInOf(body({ ...wren, displayName: "" }))?.displayName,
+    "wren-x1",
+  );
   // None, or not as auth writes it: nothing is guessed.
   assert.equal(heldInOf({ type: "starting" }), undefined);
   assert.equal(heldInOf(body({ ...wren, held: "asleep" })), undefined);
@@ -95,8 +112,23 @@ void test("a start held in a person's codespace says which, and why, as auth wri
 });
 
 void test("a call sent to sign in reads as signed out, and nothing else does", () => {
-  assert.equal(wentToSignIn({ redirected: true, url: "https://githost.ai/signin?next=%2Fx" }), true);
-  assert.equal(wentToSignIn({ redirected: false, url: "https://githost.ai/signin" }), false);
-  assert.equal(wentToSignIn({ redirected: true, url: "https://githost.ai/agents/a/b/codespace" }), false);
+  assert.equal(
+    wentToSignIn({
+      redirected: true,
+      url: "https://githost.ai/signin?next=%2Fx",
+    }),
+    true,
+  );
+  assert.equal(
+    wentToSignIn({ redirected: false, url: "https://githost.ai/signin" }),
+    false,
+  );
+  assert.equal(
+    wentToSignIn({
+      redirected: true,
+      url: "https://githost.ai/agents/a/b/codespace",
+    }),
+    false,
+  );
   assert.equal(wentToSignIn({ redirected: true, url: "" }), false);
 });

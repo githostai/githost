@@ -4340,33 +4340,36 @@ async function openTunnel(
 
 /**
  * The 409 `starting` for a machine that's starting, with `codespace` (Codespace.Held) when it waits in a
- * person's codespace: asked of the runner's owner (1), for this session's own runner alone. Any other
- * runner, or an answer that doesn't come, leaves it only starting. A response rather than a thrown error,
+ * person's codespace: asked of the runner's owner (1), for this session's own runner alone, and only
+ * when `by` is that owner, since only they may learn their codespace's name and why. Anyone else, any
+ * other runner, or an answer that doesn't come, leaves it only starting. A response rather than a thrown error,
  * since a thrown one's body carries only its type and message to the page.
  */
 async function startingIn(
   access: Account.ContextAccess,
+  by: number,
   agent: ReturnType<typeof refreshAgent>,
   live: Session.Val,
 ): Promise<Response> {
   const { context } = access;
   let held: Codespace.Held | undefined;
-  try {
-    const token = await signService({
-      keys: context.env.SERVICE_KEYS,
-      purpose: "codespace-held",
-      aud: ["auth"],
-      acting: { for: agent.accountId },
-      rid: access.rid,
-    });
-    held = await CodespaceClient.heldIn(
-      { AccountDomain: context.env.AccountDomain, token },
-      { accountId: live.runnerOwnerId },
-      live.runner,
-    );
-  } catch (e) {
-    if (!(e instanceof HttpError)) throw e;
-  }
+  if (by === live.runnerOwnerId)
+    try {
+      const token = await signService({
+        keys: context.env.SERVICE_KEYS,
+        purpose: "codespace-held",
+        aud: ["auth"],
+        acting: { for: agent.accountId },
+        rid: access.rid,
+      });
+      held = await CodespaceClient.heldIn(
+        { AccountDomain: context.env.AccountDomain, token },
+        { accountId: live.runnerOwnerId },
+        live.runner,
+      );
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+    }
   return Response.json(
     {
       type: "starting",
@@ -4396,7 +4399,8 @@ async function carryMachine(
   // Running, or asleep with its machine woken for a visit (wakeMachine): the container answers which.
   const live = SessionSql.selectLive(context.sql, agent.accountId);
   // Starting, or held until it may stand by: not asleep, so a page mustn't offer to wake it.
-  if (live?.state === "starting") return await startingIn(access, agent, live);
+  if (live?.state === "starting")
+    return await startingIn(access, by, agent, live);
   if (
     live === undefined ||
     (live.state !== "running" && live.state !== "asleep") ||
