@@ -138,16 +138,6 @@ export const dateValue = (ms: number): string =>
 export const momentOn = (day: string, time: string): number | undefined =>
   zoneDays(currentZone() ?? "UTC").momentOn(day, time);
 
-/** The day someone chose, written out ("December 20, 2026"), from the end of that day the API
- * keeps (lib/keys-form.ts readUntil: 23:59:59.999 UTC of the day chosen). A day, so in no zone. */
-export function longDay(ms: number): string {
-  return dayFormat(undefined, {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(ms);
-}
-
 /** A calendar date (YYYY-MM-DD), short: "Dec 20", with the year when it isn't this one ("Dec 20,
  * 2027"). A day, not a moment: it reads as written, in no zone; anything unreadable comes back as written. */
 export function shortDate(day: string, now = Date.now()): string {
@@ -163,27 +153,31 @@ export function shortDate(day: string, now = Date.now()): string {
   });
 }
 
-/** The number and its unit never part at a line's end: a no-break space joins them ("5\u00a0d ago"). */
+/** The number and its unit never part at a line's end: a no-break space joins them ("5\u00a0days ago"). */
 const NBSP = "\u00a0";
 
 export function relative(ms: number, now = Date.now()): string {
   const ahead = ms > now;
   const s = Math.round(Math.abs(now - ms) / 1000);
   if (s < 45) return "just now"; // either way: a few seconds ahead is clock skew, not a future
-  const say = (n: number, unit: string) =>
-    ahead ? `in${NBSP}${n}${NBSP}${unit}` : `${n}${NBSP}${unit} ago`;
+  // Spelled out, as a sentence says it ("opened this 3 days ago"): an abbreviation ("3 d") is
+  // something a reader has to translate, and it reads aloud as a letter.
+  const say = (n: number, unit: string) => {
+    const words = `${n}${NBSP}${unit}${n === 1 ? "" : "s"}`;
+    return ahead ? `in${NBSP}${words}` : `${words} ago`;
+  };
   const m = Math.round(s / 60);
-  if (m < 60) return say(m, "min");
+  if (m < 60) return say(m, "minute");
   const h = Math.round(m / 60);
-  if (h < 24) return say(h, "h");
+  if (h < 24) return say(h, "hour");
   const d = Math.round(h / 24);
-  if (d < 30) return say(d, "d");
+  if (d < 30) return say(d, "day");
   // Past a month, the day in the site's form ("Nov 10", the year when it isn't this one), as day
   // groups and dates write it, never the raw ISO day: the reader's day.
   return momentDay(ms, now);
 }
 
-/** How long something has gone on since `ms`: "for 14 h", and past a month "since Nov 10". */
+/** How long something has gone on since `ms`: "for 14 hours", and past a month "since Nov 10". */
 export function lasting(ms: number, now = Date.now()): string {
   const r = relative(ms, now);
   return r.endsWith(" ago")
@@ -193,7 +187,7 @@ export function lasting(ms: number, now = Date.now()): string {
       : `since ${r}`;
 }
 
-/** relative(), in words ("10 days ago", "3 hours ago"): beside a written-out date, where "10 d ago" looks clipped. */
+/** relative(), with a day past a month written out ("on December 3, 2026"): beside a written-out date. */
 export function relativeWords(ms: number, now = Date.now()): string {
   const ahead = ms > now;
   const s = Math.round(Math.abs(now - ms) / 1000);
@@ -711,6 +705,11 @@ export const repoSettingsPath = (
 ) => `${repoPath(repo)}/settings${section !== undefined ? `/${section}` : ""}`;
 /** Target: `/<owner>/<repo>/tree/<ref>/<path>`. */
 /** The branches page: every branch, its tip and protection. */
+/** A repository's mods: what its register.ts runs, and when (pages/[owner]/[repo]/mods.astro). */
+export function modsPath(repo: string): string {
+  return `${repoPath(repo)}/mods`;
+}
+
 /** A repository's People: everyone with a role on it, and from where (`/<owner>/<repo>/people`). */
 export function peoplePath(
   repo: string,
@@ -760,18 +759,38 @@ export const newReleasePath = (repo: string, tag?: string) =>
 /** A release's editor, as GitHub's address for it: `/<owner>/<repo>/releases/edit/<tag>`. */
 export const editReleasePath = (repo: string, tag: string) =>
   `${releasesPath(repo)}/edit/${tag.split("/").map(encodeURIComponent).join("/")}`;
+/**
+ * The ref a page's links name, for the ref it shows: "" on the default branch, which a link leaves
+ * out. So each file has one address on the default branch, and only another version of it says
+ * which. public/robots.txt rests on that: it asks crawlers to skip every address with a ref.
+ */
+export const linkRef = (
+  ref: string,
+  defaultBranch: string | null | undefined,
+): string =>
+  ref === "HEAD" ||
+  (typeof defaultBranch === "string" && refName(ref) === refName(defaultBranch))
+    ? ""
+    : ref;
+/** A file page's query: its ref, unless it's the default branch (linkRef), and its path. */
+export function fileQuery(ref: string, path?: string): URLSearchParams {
+  const q = new URLSearchParams();
+  if (linkRef(ref, null) !== "") q.set("ref", ref);
+  if (path !== undefined) q.set("path", path);
+  return q;
+}
 /** A release's page, as its html_url names it: `/<owner>/<repo>/releases/tag/<tag>` (slashes kept). */
 export const releasePath = (repo: string, tag: string) =>
   `${releasesPath(repo)}/tag/${tag.split("/").map(encodeURIComponent).join("/")}`;
 
 export function treePath(repo: string, ref: string, path = ""): string {
-  const q = new URLSearchParams({ ref });
+  const q = fileQuery(ref);
   if (path !== "") q.set("path", path);
-  return `${repoPath(repo)}/tree?${q}`;
+  return `${repoPath(repo)}/tree${q.size > 0 ? `?${q}` : ""}`;
 }
 /** Target: `/<owner>/<repo>/blob/<ref>/<path>`. */
 export function blobPath(repo: string, ref: string, path: string): string {
-  return `${repoPath(repo)}/blob?${new URLSearchParams({ ref, path })}`;
+  return `${repoPath(repo)}/blob?${fileQuery(ref, path)}`;
 }
 
 /** GitHub's pencil: the editor on `path` at `branch` (pages/[owner]/[repo]/edit.astro). */
@@ -818,7 +837,7 @@ export function middleRef(name: string, max = 28): string {
 }
 /** Target: `/<owner>/<repo>/blame/<ref>/<path>`. */
 export function blamePath(repo: string, ref: string, path: string): string {
-  return `${repoPath(repo)}/blame?${new URLSearchParams({ ref, path })}`;
+  return `${repoPath(repo)}/blame?${fileQuery(ref, path)}`;
 }
 /** Target: `/<owner>/<repo>/compare/<base>...<head>`. */
 export function comparePath(
@@ -842,7 +861,7 @@ export function archivePath(
 }
 /** The raw bytes of a file at `ref`, next to the repository's pages (pages/[owner]/[repo]/raw.ts). */
 export function rawPath(repo: string, ref: string, path: string): string {
-  return `${repoPath(repo)}/raw?${new URLSearchParams({ ref, path })}`;
+  return `${repoPath(repo)}/raw?${fileQuery(ref, path)}`;
 }
 
 /** A branch's merge queue page (GitHub's /<owner>/<repo>/queue/<branch>). */

@@ -28,7 +28,9 @@ githost answers 401.
 ## Who sees a codespace
 
 Seeing a codespace takes the same as opening its machine. That's the agent's person, or a person in its chain,
-on a full-access token or signed in. A site administrator can't see one, and neither can an agent, its own
+on a full-access token or signed in. Your list has your own agents' machines, and those of each organization
+you belong to whose agents you started, from your own account and up to three organizations, lowest id first.
+An organization past those is left out of the list, and each of its machines still opens by name. A site administrator can't see one, and neither can an agent, its own
 included. A machine that runs on someone's Claude login (Remote Control) opens only for that person, so it's
 left out of everyone else's list, and reading it answers 403 `machine-login-person-only`. Anyone else gets 404.
 
@@ -43,6 +45,36 @@ left out of everyone else's list, and reading it answers 403 `machine-login-pers
 | `POST /api/v3/user/codespaces/{codespace_name}/stop`    | Stops a machine that was woken for a visit while its agent sleeps. githost-runner saves the folder and exits. Answers the codespace as `ShuttingDown`. While the agent is working in it, the answer is 409 `agent-working`: a machine call never ends an agent's work, so stop the agent instead (`PUT /api/v3/users/{agent}/suspended`). |
 | `GET /api/v3/user/codespaces/{codespace_name}/machines` | The machine types, `{total_count, machines}`.                                                                                                                                                                                                                                                                                             |
 | `GET /api/v3/repos/{owner}/{repo}/codespaces/machines`  | The same, for a repository you read.                                                                                                                                                                                                                                                                                                      |
+
+## An organization's say
+
+An organization's owners decide which people may have a codespace of their own on its private and internal
+repositories. Anyone may have one on a public repository, and the setting isn't about agents' machines.
+
+| `visibility`                            | Who may, of those with access to the repository                       |
+| --------------------------------------- | --------------------------------------------------------------------- |
+| `all_members_and_outside_collaborators` | Everyone. It's what an organization has until an owner says otherwise |
+| `all_members`                           | Members                                                               |
+| `selected_members`                      | The people chosen by name, at most 1,000                              |
+| `disabled`                              | Nobody, its owners included                                           |
+
+A private fork holds the code of the repository it was forked from, so that one's owners decide for the fork
+too, whoever the fork belongs to. For a fork of a fork, so do the owners of the first original.
+
+| Method and path                                              | What it does                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/v3/orgs/{org}/codespaces/access`                   | githost's own, since GitHub has no route that reads it: `{visibility, total_count, selected_users, next}`, the people chosen 100 a page (`?cursor=` the last page's `next`), whether or not the setting counts them now.                               |
+| `PUT /api/v3/orgs/{org}/codespaces/access`                   | `{visibility, selected_usernames}`, 204. With `selected_members`, `selected_usernames` is required and is exactly who may, at most 100 of them. With any other value it's ignored, and the people chosen stay on the list for when an owner goes back. |
+| `POST /api/v3/orgs/{org}/codespaces/access/selected_users`   | `{selected_usernames}`, at most 100: chosen too, 204. 422 while the setting isn't `selected_members`.                                                                                                                                                  |
+| `DELETE /api/v3/orgs/{org}/codespaces/access/selected_users` | `{selected_usernames}`, at most 100: chosen no more, 204. 422 while the setting isn't `selected_members`.                                                                                                                                              |
+
+They're for the organization's owners. Everyone chosen has to be a member, or a collaborator on one of its
+repositories (400 otherwise), and someone who leaves, or loses their last repository there, isn't chosen any
+more. Each change is in the organization's audit log, as `codespaces`.
+
+```sh
+gh api -X PUT orgs/harbor/codespaces/access -f visibility=selected_members -f 'selected_usernames[]=mara'
+```
 
 ## Connecting: `gh codespace ssh`, `cp` and `ports`
 

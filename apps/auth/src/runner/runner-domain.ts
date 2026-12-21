@@ -21,16 +21,6 @@ async function getRunner(
   return AccountOps.json(await RunnerOps.getRunner(access, id));
 }
 
-/** PUT /runners/:id/capacity: size a runner. */
-async function putCapacity(
-  access: Account.ContextAccess,
-  id: string,
-  request: Request,
-): Promise<Response> {
-  const body = RunnerOps.parseCapacityBody(await AccountOps.readJson(request));
-  return AccountOps.json(await RunnerOps.setRunnerCapacity(access, id, body));
-}
-
 /** DELETE /runners/:id: remove a runner. */
 async function deleteRunner(
   access: Account.ContextAccess,
@@ -65,6 +55,85 @@ async function changeAllowed(
   return AccountOps.json(
     await RunnerOps.changeAllowed(access, id, allowedId, change, Date.now()),
   );
+}
+
+/**
+ * POST /runners/ended `{runnerId, tokenId, endsAt}`: the person auth acts for (`S(auth, runners-end)`)
+ * says the token they added computer `runnerId` with ends at `endsAt` (RunnerOps.applyEnd). 204.
+ */
+async function postEnded(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const { caller } = access;
+  const by =
+    caller.kind === "claims" &&
+    caller.opened.iss === "auth" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.purpose === "runners-end" &&
+    caller.opened.claims.acting.kind === "for"
+      ? caller.opened.claims.acting.id
+      : undefined;
+  if (by === undefined)
+    throw new HttpError({ status: 403, message: "Forbidden" });
+  const body = await AccountOps.readJson(request);
+  if (!AccountOps.isRecord(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "Expected an object",
+    });
+  const { runnerId, tokenId, endsAt } = body;
+  if (
+    typeof runnerId !== "string" ||
+    typeof tokenId !== "string" ||
+    typeof endsAt !== "number" ||
+    !Number.isSafeInteger(endsAt)
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "{runnerId, tokenId, endsAt}: two ids and a time in ms",
+    });
+  RunnerOps.applyEnd(
+    access.context,
+    by,
+    { runnerId, tokenId, endsAt },
+    Date.now(),
+  );
+  return new Response(null, { status: 204 });
+}
+
+/**
+ * POST /runners/adder-gone `{at}`, at an organization: the person auth acts for (`S(auth,
+ * runners-adder-gone)`) may no longer add a computer here, as of `at`, so those they added end, on this
+ * object's queue (RunnerOps.adderGone). 204.
+ */
+async function postAdderGone(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const { caller } = access;
+  const memberId =
+    caller.kind === "claims" &&
+    caller.opened.iss === "auth" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.purpose === "runners-adder-gone" &&
+    caller.opened.claims.acting.kind === "for"
+      ? caller.opened.claims.acting.id
+      : undefined;
+  if (memberId === undefined)
+    throw new HttpError({ status: 403, message: "Forbidden" });
+  const body = await AccountOps.readJson(request);
+  const at = AccountOps.isRecord(body) ? body["at"] : undefined;
+  if (typeof at !== "number" || !Number.isSafeInteger(at))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "{at}: a time in ms",
+    });
+  RunnerOps.adderGone(access.context, memberId, { at });
+  return new Response(null, { status: 204 });
 }
 
 /** POST /runner/verify: the bearer, a runner's credential, to its seal. */
@@ -103,6 +172,25 @@ async function postLink(
   return new Response(null, { status: 204 });
 }
 
+/** POST /runner/said: a runner/said message, as the githost-session-moved consumer passes it on. */
+async function postSaid(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (
+    !Inbound.isRunnerSaidMessage(body) ||
+    body.ownerId !== access.context.entity.accountId
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A runner/said message for this account",
+    });
+  RunnerOps.runnerSaid(access, body);
+  return new Response(null, { status: 204 });
+}
+
 /** POST /runner/container: the engine's claim for an agent's container, to its runner's seal. */
 async function postContainer(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await RunnerOps.verifyContainer(access, Date.now()));
@@ -125,6 +213,8 @@ async function postPick(
 }
 
 export {
+  postEnded,
+  postAdderGone,
   changeAllowed,
   getAllowed,
   deleteRunner,
@@ -133,8 +223,8 @@ export {
   postContainer,
   postLeave,
   postLink,
+  postSaid,
   postStartSecrets,
   postPick,
   postVerify,
-  putCapacity,
 };

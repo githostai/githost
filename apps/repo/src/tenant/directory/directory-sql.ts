@@ -182,15 +182,19 @@ function renameRepo(
 function selectShown(
   sql: SqlStorage,
   ids: readonly number[],
-): readonly { readonly id: number; readonly shown: boolean }[] {
+): readonly {
+  readonly id: number;
+  readonly name: string;
+  readonly shown: boolean;
+}[] {
   return sql
-    .exec<{ id: number; shown: number }>(
-      "SELECT repo_id AS id, public_statuses AS shown FROM repos " +
+    .exec<{ id: number; name: string; shown: number }>(
+      "SELECT repo_id AS id, name, public_statuses AS shown FROM repos " +
         "WHERE repo_id IN (SELECT value FROM json_each(?)) AND visibility = 'public'",
       JSON.stringify(ids),
     )
     .toArray()
-    .map((r) => ({ id: r.id, shown: r.shown === 1 }));
+    .map((r) => ({ id: r.id, name: r.name, shown: r.shown === 1 }));
 }
 
 function setVisibility(

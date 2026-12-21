@@ -404,6 +404,22 @@ async function sendKeys(repoId: number): Promise<void> {
     if (!(await runDurableObjectAlarm(keysOf(repoId)))) return;
 }
 
+/** What `accountId` saved and gave in `tenantId`'s repositories, as `reader` reads it. */
+const keysBy = async (
+  tenantId: number,
+  accountId: number,
+  after: string | null = null,
+  reader: Principal = person(OWNER),
+) =>
+  call<Reach.KeysBy>(
+    tenantOf(tenantId),
+    await sealOf(reader),
+    "GET",
+    "/reach/keys-by/" +
+      String(accountId) +
+      (after === null ? "" : "?after=" + after),
+  );
+
 /** What a Tenant keeps of a repository's keys' log, oldest first. */
 const copiesAt = (
   tenantId: number,
@@ -603,6 +619,138 @@ describe("a saved key", () => {
   });
 });
 
+describe("what somebody leaving saved and gave (githost#422)", () => {
+  /** A repository of `ownerId` whose key WRITER saved and gave to the workflows, and OWNER to an agent and the mirror. */
+  async function shared(ownerId = OWNER) {
+    const repoId = await makeRepo(ownerId);
+    const agent = await makeAgent(repoId, { ownerId });
+    const key = await save(repoId, { name: "SHARED" });
+    await save(repoId, { name: "UNUSED" });
+    const path = "/keys/" + String(key.number);
+    await ok(give(repoId, key, agent));
+    await ok(asPerson(repoId, "PUT", path + "/mirror", {}));
+    const invited = await asOwner(ownerId, "POST", "/reach/invitations", {
+      kind: "repo",
+      repoId,
+      inviteeId: WRITER,
+      role: "write",
+    });
+    const inviteId = String(Reflect.get(Object(invited), "inviteId"));
+    await ok(
+      call(
+        tenantOf(ownerId),
+        await sealOf(person(WRITER)),
+        "POST",
+        "/reach/invitations/" + inviteId + "/accept",
+      ),
+    );
+    await ok(asPerson(repoId, "PUT", path + "/workflows", {}, person(WRITER)));
+    return { repoId, agent, key };
+  }
+  const by = (repoId: number, accountId: number, after?: string) =>
+    ok(
+      asPerson<Keys.ByAnswer>(
+        repoId,
+        "GET",
+        "/keys/by/" +
+          String(accountId) +
+          (after === undefined ? "" : "?after=" + after),
+      ),
+    );
+
+  it("is each key they saved and each use they gave that stands, and nobody else's", async () => {
+    const { repoId, agent, key } = await shared();
+    const use = { number: key.number, name: "SHARED", until: null };
+    const owners = await by(repoId, OWNER);
+    expect(owners).toMatchObject({
+      uses: [
+        { ...use, user: "mirror" },
+        { ...use, user: agent.id },
+      ],
+      next: null,
+    });
+    expect(owners.saved.map((k) => k.name)).toEqual(["SHARED", "UNUSED"]);
+    expect(await by(repoId, WRITER)).toMatchObject({
+      saved: [],
+      uses: [{ ...use, user: "workflows" }],
+    });
+    // One that has run out isn't among them.
+    await ok(give(repoId, key, agent, Date.now() + 300));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect((await by(repoId, OWNER)).uses.map((u) => u.user)).toEqual([
+      "mirror",
+    ]);
+  });
+
+  it("comes a page at a time, going on from the last use", async () => {
+    const { repoId, key } = await shared();
+    await runInDurableObject(
+      keysOf(repoId),
+      (_held: unknown, state: DurableObjectState) => {
+        AuditSql.act(
+          state.storage,
+          { actor: actorFor(OWNER), now: Date.now(), homes: [OWNER] },
+          () => {
+            for (let i = 0; i < Keys.BY_PAGE; i++)
+              state.storage.sql.exec(
+                "INSERT INTO keys_users SELECT number, ?, from_id, owner_id, given_by, given_at, until, may_pass_on " +
+                  "FROM keys_users WHERE number = ? AND agent_id < ? LIMIT 1",
+                2 ** 41 + i,
+                key.number,
+                2 ** 41,
+              );
+          },
+        );
+      },
+    );
+    const first = await by(repoId, OWNER);
+    expect(first.uses).toHaveLength(Keys.BY_PAGE);
+    const rest = await by(repoId, OWNER, first.next ?? "");
+    expect(rest).toMatchObject({ saved: [], next: null });
+    expect(rest.uses).toHaveLength(2);
+    const all = [...first.uses, ...rest.uses].map((u) => u.user);
+    expect(new Set(all).size).toBe(Keys.BY_PAGE + 2);
+    // An owner's Tenant goes on inside the repository the same way.
+    await sendKeys(repoId);
+    const whole = await keysBy(OWNER, OWNER, String(repoId - 1));
+    expect(whole.body.next).toBe(String(repoId) + ":" + (first.next ?? ""));
+    const on = await keysBy(OWNER, OWNER, whole.body.next);
+    expect(on.body.repos[0]).toMatchObject({ repoId, saved: [] });
+    expect(on.body.repos[0]?.uses).toHaveLength(2);
+  });
+
+  it("an organization's owner reads it across its repositories, less one that has moved away", async () => {
+    const [one, two] = [await shared(ORG), await shared(ORG)];
+    for (const { repoId } of [one, two]) await sendKeys(repoId);
+    const from = String(one.repoId - 1);
+    const listed = await keysBy(ORG, OWNER, from);
+    expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+    expect(listed.body.next).toBeNull();
+    expect(listed.body.repos.map((r) => r.repoId)).toEqual([
+      one.repoId,
+      two.repoId,
+    ]);
+    expect(listed.body.repos[0]).toMatchObject({
+      fullName: "org/" + nameOf(one.repoId),
+      saved: [{ name: "SHARED" }, { name: "UNUSED" }],
+      uses: [
+        { user: "mirror", userLogin: null },
+        { user: one.agent.id, userLogin: expect.stringMatching(/./) as string },
+      ],
+    });
+    // Nobody but an owner, on a full credential.
+    expect(
+      (await keysBy(ORG, OWNER, null, person(WRITER))).status,
+    ).toBeGreaterThanOrEqual(403);
+    expect((await keysBy(ORG, OWNER, "x")).status).toBe(400);
+    await transfer(one.repoId, ORG, OWNER, OWNER);
+    await settleRepo(one.repoId);
+    expect(
+      (await keysBy(ORG, OWNER, from)).body.repos.map((r) => r.repoId),
+    ).toEqual([two.repoId]);
+  });
+});
+
 describe("the next use is refused once", () => {
   it("the key is removed, and its number is never another's", async () => {
     const { repoId, agent, key } = await ready();
@@ -622,6 +770,35 @@ describe("the next use is refused once", () => {
     expect((await asPerson(repoId, "DELETE", path)).status).toBe(204);
     expect(await use(key, agent)).toMatchObject({ may: false });
     expect((await asPerson(repoId, "DELETE", path)).status).toBe(404);
+  });
+
+  it("several uses are taken away at once: an agent's, the workflows' and the mirror's, and one gone already", async () => {
+    const { repoId, agent, key } = await ready();
+    const other = await makeAgent(repoId);
+    await ok(give(repoId, key, other));
+    const path = "/keys/" + String(key.number);
+    await ok(asPerson(repoId, "PUT", path + "/workflows", {}));
+    await ok(asPerson(repoId, "PUT", path + "/mirror", {}));
+    const uses = [agent.id, "workflows", "mirror"].map((user) => ({
+      number: key.number,
+      user,
+    }));
+    const take = (body: unknown) =>
+      asPerson(repoId, "POST", "/keys/take", body);
+    expect((await take({ uses })).status).toBe(204);
+    expect(await use(key, agent)).toMatchObject({ may: false });
+    // Whoever wasn't named keeps it.
+    expect(await use(key, other)).toMatchObject({ may: true });
+    const left = await ok(asPerson<Keys.View>(repoId, "GET", path));
+    expect(left.users.map((u) => u.agentId)).toEqual([other.id]);
+    expect(left).toMatchObject({ workflows: null, mirror: null });
+    expect((await take({ uses })).status).toBe(204);
+    for (const body of [
+      {},
+      { uses: [{ number: key.number, user: "everyone" }] },
+      { uses: Array.from({ length: Keys.MAX_TAKEN + 1 }, () => uses[0]) },
+    ])
+      expect([400, 422]).toContain((await take(body)).status);
   });
 
   it("the use runs out", async () => {
@@ -825,12 +1002,12 @@ describe("the next use is refused once", () => {
         (await copiesAt(owner, repoId)).filter(
           (e) => e.what === "secret" && e.after === null,
         ),
-      ).toEqual([
-        expect.objectContaining({
-          before: expect.objectContaining({ name: "MY_TOKEN" }),
-          by: expect.objectContaining({ id: OWNER }),
-          from: expect.objectContaining({ why: "repository-transferred" }),
-        }),
+      ).toMatchObject([
+        {
+          before: { name: "MY_TOKEN" },
+          by: { id: OWNER },
+          from: { why: "repository-transferred" },
+        },
       ]);
     // What its new owner sets stays, when the same move is heard again.
     await put("THEIR_TOKEN");
@@ -1814,8 +1991,12 @@ describe("what's written down", () => {
       sub: { kind: "service", purpose: "keys", anonymous: true },
     });
     expect(
-      (await call(keysOf(repoId), token, "DELETE", "/", { cause: null }))
-        .status,
+      (
+        await call(keysOf(repoId), token, "DELETE", "/", {
+          tenantId: OWNER,
+          cause: null,
+        })
+      ).status,
     ).toBe(204);
     expect(await copiesAt(OWNER, repoId)).toEqual(before);
   });
@@ -1855,6 +2036,7 @@ describe("what's written down", () => {
     });
     const purge = () =>
       call<{ type: string }>(keysOf(repoId), token, "DELETE", "/", {
+        tenantId: OWNER,
         cause: null,
       });
     const refused = await purge();
@@ -4158,6 +4340,15 @@ describe("rows at two sizes", () => {
         { told: [{ id: OWNER, login: "p" + String(OWNER), chain: false }] },
       ),
     );
+    await at("GET /keys/by/:accountId(\\d+)", () =>
+      asPerson(repoId, "GET", "/keys/by/" + String(OWNER)),
+    );
+    const theirs = await ok(asPerson<Keys.Answer>(repoId, "GET", "/keys"));
+    await at("POST /keys/take", () =>
+      asPerson(repoId, "POST", "/keys/take", {
+        uses: theirs.keys.map((k) => ({ number: k.number, user: first.id })),
+      }),
+    );
     await at("DELETE /keys/:number(\\d+)", () => asPerson(repoId, "DELETE", n));
     await at("DELETE /keys/named/:name", () =>
       asPerson(repoId, "DELETE", "/keys/named/SITE_TOKEN_1"),
@@ -4233,7 +4424,7 @@ describe("rows at two sizes", () => {
     async () => {
       for (const size of [3, Keys.MAX_KEYS]) {
         const used = await measured(size);
-        expect(used.size).toBe(36);
+        expect(used.size).toBe(38);
         for (const [route, { repo, keys, status }] of used) {
           expect(status, route).toBeLessThan(300);
           if (route.startsWith("KEYS ")) {
@@ -4251,6 +4442,7 @@ describe("rows at two sizes", () => {
           const named = route.includes("/keys/named/:name");
           const called = route
             .replace("/keys/asks", "/asks")
+            .replace("/keys/by/", "/by/")
             .replace("/keys/named/:name", "/keys/:number(\\d+)");
           within(route + " (keys)", keys, [
             { rows: declaredOn(KEYS_ROUTES, called), domain: "KeysDomain" },

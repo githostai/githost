@@ -6,6 +6,7 @@ import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { env, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, inject, it } from "vitest";
+import * as SignInActs from "../../src/signin/signin-acts.ts";
 import * as SignInChanges from "../../src/signin/signin-changes.ts";
 import * as SignInOps from "../../src/signin/signin-ops.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
@@ -37,7 +38,10 @@ const waiting = async (): Promise<number> =>
       .first<{ n: number }>()
   )?.n ?? -1;
 
-/** The person's own entries for how they sign in, oldest first, and the copies waiting for their home. */
+const isSignIn = (e: Audit.Entry): boolean =>
+  e.what === "sign-in-method" || e.what === "sign-in";
+
+/** The person's own entries for how they sign in, oldest first, and their copies waiting for their home (the account's own entry waits there too). */
 async function recorded(): Promise<{
   entries: readonly Audit.Entry[];
   copies: readonly Audit.Copy[];
@@ -45,8 +49,10 @@ async function recorded(): Promise<{
   return await runInDurableObject(stubOf("person"), (_instance, state) => ({
     entries: AuditSql.selectAfter(state.storage.sql, 0, 200)
       .map((r) => r.entry)
-      .filter((e) => e.what === "sign-in-method" || e.what === "sign-in"),
-    copies: AuditSql.selectOut(state.storage.sql, 100),
+      .filter(isSignIn),
+    copies: AuditSql.selectOut(state.storage.sql, 100).filter((c) =>
+      isSignIn(JSON.parse(c.entry) as Audit.Entry),
+    ),
   }));
 }
 
@@ -191,8 +197,8 @@ describe("a way to sign in", () => {
 });
 
 describe("an administrator's sign-in link", () => {
-  const act = (now: number): SignInChanges.SignInAct =>
-    SignInChanges.byAdmin(
+  const act = (now: number): SignInActs.SignInAct =>
+    SignInActs.byAdmin(
       {
         by: { kind: "user", id: ACCOUNTS.admin, owner: null, chain: [] },
         through: { kind: "signed-in", id: null, session: null },

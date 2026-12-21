@@ -23,12 +23,13 @@ import type { Env } from "../cloudflare.ts";
 import {
   personActedFor,
   requireSignedInFor,
+  requireSignedInOrRestoreFor,
   type Caller,
 } from "../route-guard.ts";
 import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
 import { randomToken, sha256b64url } from "./seal.ts";
-import * as SignInChanges from "./signin-changes.ts";
+import * as SignInActs from "./signin-acts.ts";
 import * as SignInOps from "./signin-ops.ts";
 import * as Providers from "./providers.ts";
 
@@ -75,8 +76,8 @@ const adminAct = (
   access: SignInAccess,
   now: number,
   why: Audit.Why | null = null,
-): SignInChanges.SignInAct =>
-  SignInChanges.byAdmin(
+): SignInActs.SignInAct =>
+  SignInActs.byAdmin(
     access.caller.kind === "claims"
       ? Audit.actorOf(access.caller.opened)
       : Audit.NOBODY,
@@ -346,15 +347,20 @@ async function deleteLink(
 /**
  * POST /service/signin/accounts/:login/identities: a site administrator restores a person's
  * identity from a backup (scripts/backup.ts), as it was linked: they sign in through their
- * provider as before, with no token or session carried over. 404 for no such person; 409 when the
- * identity signs in as someone else here, or the person has as many as they may. Administrators
- * (1), the person in the directory (1), signin (1).
+ * provider as before, with no token or session carried over. Whoever holds the identity is that person
+ * from then on, so it takes what a sign-in link does: a session the administrator signed in to, or the
+ * instance's own restore. 404 for no such person; 409 when the identity signs in as someone else here,
+ * or the person has as many as they may. Administrators (1), the person in the directory (1), signin (1).
  */
 async function postAccountIdentity(
   access: SignInAccess,
   login: string,
   request: Request,
 ): Promise<Response> {
+  requireSignedInOrRestoreFor(
+    access.caller,
+    "A sign-in identity is linked for someone in a session you signed in to.",
+  );
   await requireSiteAdmin(access);
   const body = SignInOps.parseIdentityRestoreBody(
     await AccountOps.readJson(request),

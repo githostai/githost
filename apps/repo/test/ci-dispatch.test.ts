@@ -45,6 +45,7 @@ import { unusedForks } from "./fixtures/forks-port.ts";
 import { listPack } from "./fixtures/packs.ts";
 import { workflow } from "./fixtures/planner-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { ownRowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const CI = ".github/workflows/ci.yml";
@@ -211,6 +212,27 @@ describe("ci/dispatch", () => {
       conclusion: "failure",
     });
     expect(w.started).toEqual([]);
+  });
+
+  it("starts nothing in a deleted organization, whatever asked, and shows no run for it", async () => {
+    const w = await world();
+    w.admit = {
+      ok: false,
+      reason: "org-deleted",
+      message: "Its organization was deleted, so nothing of it starts",
+    };
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    expect(await rows(w)).toMatchObject([
+      {
+        state: "refused",
+        error: "Its organization was deleted, so nothing of it starts",
+      },
+    ]);
+    await expect(runNow(w)).rejects.toThrow("no such run");
+    expect(w.started).toEqual([]);
+    // Not tried again.
+    expect(await queued(w)).toEqual([]);
   });
 
   it("tries again with backoff while the files can't be read, then fails it past the horizon", async () => {
@@ -748,6 +770,28 @@ describe("ci/dispatch", () => {
     expect(await fetched(jobSeal, [B])).toMatchObject(borrowed);
     // Beside its base, for a paths filter.
     expect(await fetched(jobSeal, [B, A])).toMatchObject(borrowed);
+    // Beside another branch's tip, which is asked of the refs' index: the same however many refs there are.
+    const branch = "f".repeat(40);
+    const addRefs = (names: readonly string[]): Promise<void> =>
+      runInDurableObject(w.stub, (_, state: DurableObjectState) => {
+        for (const name of names)
+          state.storage.sql.exec(
+            "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, NULL)",
+            "refs/heads/" + name,
+            branch,
+          );
+      });
+    const readBeside = async (): Promise<number> =>
+      (
+        await ownRowsOf(w.stub, async () =>
+          expect(await fetched(jobSeal, [B, branch])).toMatchObject(borrowed),
+        )
+      ).read;
+    await addRefs(["feature"]);
+    await readBeside();
+    const few = await readBeside();
+    await addRefs(Array.from({ length: 200 }, (_, i) => "b" + String(i)));
+    expect(await readBeside()).toBe(few);
     // Never another commit of the fork's by its name, beside its own or alone: the engine judges an
     // id nobody pushed here (reads by id) against this repository's own packs, never the fork's.
     const other = "e".repeat(40);

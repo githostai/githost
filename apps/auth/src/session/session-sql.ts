@@ -17,7 +17,6 @@ import migration0001 from "../../migrations/model-choice/0001-tables.sql";
 import session0013 from "../../migrations/session/0013-tables.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
-import woken0001 from "../../migrations/session-woken/0001-also.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
@@ -25,6 +24,7 @@ import open0002 from "../../migrations/session-open/0002-by-ends.sql";
 import queued0001 from "../../migrations/session-queued/0001-state.sql";
 import turns0001 from "../../migrations/session-turns/0001-marks.sql";
 import state0001 from "../../migrations/session-state/0001-no-compact.sql";
+import stops0001 from "../../migrations/session-stops/0001-stops-by.sql";
 import resting0001 from "../../migrations/session-resting/0001-told.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
@@ -48,8 +48,8 @@ const sessionMigrations: readonly Migration[] = [
   { aspect: "session-open", version: 2, name: "by-ends", sql: open0002 },
   // Likewise a column of Session.
   { aspect: "session-link", version: 1, name: "link", sql: link0001 },
-  // What else woke it: likewise a column of Session.
-  { aspect: "session-woken", version: 1, name: "also", sql: woken0001 },
+  // How long a stopping one has, when it isn't its runner's hour: likewise a column of Session.
+  { aspect: "session-stops", version: 1, name: "stops-by", sql: stops0001 },
 ];
 
 /**
@@ -76,7 +76,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -84,7 +84,7 @@ const SELECT =
   COLUMNS.split(", ")
     .map((c) => "s." + c)
     .join(", ") +
-  ", g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
+  ", s.momentToldAt, g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
   "g.cut AS gCut, g.text AS gText, g.setAt AS gSetAt, g.setBy AS gSetBy " +
   "FROM Session s LEFT JOIN SessionGuide g ON g.accountId = s.accountId AND g.session = s.id ";
 
@@ -298,7 +298,15 @@ function selectLastEnded(sql: SqlStorage, accountId: number): number | null {
  * one it stops), `unheard` for a running one nothing takes for, else `none` since the last ended.
  */
 function selectCompact(sql: SqlStorage, accountId: number): Session.Compact {
-  const open = selectOpen(sql, accountId);
+  return compactOf(sql, accountId, selectOpen(sql, accountId));
+}
+
+/** selectCompact, from the newest session not ended (selectOpen) where it's read already. */
+function compactOf(
+  sql: SqlStorage,
+  accountId: number,
+  open: Session.Val | undefined,
+): Session.Compact {
   return open === undefined
     ? { state: "none", since: selectLastEnded(sql, accountId), session: null }
     : open.state === "running" && open.unheardAt !== null
@@ -392,7 +400,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -511,12 +519,15 @@ function insertModStart(
  * names no one.
  */
 function logUnheard(
+  ref: Session.Ref,
   unheardAt: number | null,
   until: number,
   cleared: "listen" | Session.State,
 ): void {
   if (unheardAt === null) return;
   console.info("session/unheard: cleared", {
+    agent: ref.accountId,
+    session: ref.id,
     ms: Math.max(until - unheardAt, 0),
     cleared,
   });
@@ -530,10 +541,14 @@ interface SessionMove {
   readonly workdir?: string | null | undefined;
   /** Moving to stopping: who asked (its endedBy). */
   readonly by?: number | undefined;
+  /** Moving to stopping: when it ends if its runner hasn't stopped it; absent, an hour on. */
+  readonly stopsBy?: number | undefined;
   /** Ending: what its runner kept of its work. */
   readonly kept?: readonly Inbound.KeptWork[] | null | undefined;
   /** A runner's move: what else it says. One githost makes itself says nothing more. */
   readonly said?: SessionMoveSaid | undefined;
+  /** The session as this transaction read it already, so it isn't read again. */
+  readonly before?: Session.Val | undefined;
 }
 
 /** What its runner's move says beside its state, written with it. */
@@ -560,7 +575,7 @@ function moveSession(
   now: number,
   move: SessionMove,
 ): Session.Val | undefined {
-  const before = selectSession(sql, ref);
+  const before = move.before ?? selectSession(sql, ref);
   if (before === undefined || before.state === "ended") return undefined;
   noteCompact(sql, ref.accountId);
   const to =
@@ -590,7 +605,9 @@ function moveSession(
         // (session-open/0002), so a column named here, even to the same value, rewrites them.
         (to === "ended" ? "endedAt = ?, endedWhy = ?, " : "") +
         "endedBy = coalesce(endedBy, ?), kept = coalesce(?, kept), " +
-        (to === "stopping" ? "stoppingAt = coalesce(stoppingAt, ?), " : "") +
+        (to === "stopping"
+          ? "stoppingAt = coalesce(stoppingAt, ?), stopsBy = coalesce(stopsBy, ?), "
+          : "") +
         "lastMoveSeq = coalesce(?, lastMoveSeq), " +
         "waitsUntil = CASE WHEN ? THEN ? ELSE waitsUntil END, " +
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
@@ -605,7 +622,7 @@ function moveSession(
       ...(to === "ended" ? [now, move.why ?? null] : []),
       move.by ?? null,
       kept,
-      ...(to === "stopping" ? [now] : []),
+      ...(to === "stopping" ? [now, move.stopsBy ?? null] : []),
       said?.seq ?? null,
       said === undefined ? 0 : 1,
       asleep ? (said?.until ?? null) : null,
@@ -617,7 +634,7 @@ function moveSession(
       ref.id,
     )
     .toArray();
-  if (to !== before.state) logUnheard(before.unheardAt, now, to);
+  if (to !== before.state) logUnheard(ref, before.unheardAt, now, to);
   if (to === "ended")
     sql
       .exec(
@@ -909,19 +926,6 @@ function setWakeRefused(
     .toArray();
 }
 
-/** Whether the home has been told a moment of this session. */
-function isMomentTold(sql: SqlStorage, ref: Session.Ref): boolean {
-  return (
-    sql
-      .exec(
-        "SELECT 1 FROM Session WHERE accountId = ? AND id = ? AND momentToldAt IS NOT NULL",
-        ref.accountId,
-        ref.id,
-      )
-      .toArray().length > 0
-  );
-}
-
 /**
  * Mark that the home has been told a moment of this session; true when it hadn't been before. One
  * write, which a second call finds already done.
@@ -969,7 +973,7 @@ function revertSession(
   noteCompact(sql, ref.accountId);
   sql
     .exec(
-      "UPDATE Session SET state = ?, since = ?, endedBy = NULL, stoppingAt = NULL WHERE accountId = ? AND id = ? " +
+      "UPDATE Session SET state = ?, since = ?, endedBy = NULL, stoppingAt = NULL, stopsBy = NULL WHERE accountId = ? AND id = ? " +
         "AND state = 'stopping' RETURNING id",
       state,
       since,
@@ -1822,7 +1826,7 @@ export {
   setHeld,
   setStopped,
   setWakeRefused,
-  isMomentTold,
+  compactOf,
   markMomentTold,
   setWaitsUntil,
   upsertGuide,

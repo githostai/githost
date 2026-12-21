@@ -76,6 +76,10 @@ type AuditWhy =
    */
   | "maker-left"
   | "maker-demoted"
+  /** A computer added with a person's token, ended as the token did (githost#549). */
+  | "token-ended"
+  /** A computer whose adder may no longer add one there: they left, aren't an owner, or ended (githost#549). */
+  | "adder-gone"
   /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
   | "adopted-above"
   /** An agent above it was stopped with everyone under it, or started again with them; `act` is that press's. */
@@ -208,7 +212,7 @@ function parseCause(v: unknown): AuditCause | null {
 type AuditWhat =
   /** The repository itself: made (whose, and who could see it then), deleted, restored, purged. */
   | "repository"
-  /** An account itself: revoked, retired or restored, at its own object. */
+  /** An account itself: made, revoked, retired or restored, at its own object; or removed, never used, in the log of the site administrator who removed it. */
   | "account"
   | "role"
   | "shut-out"
@@ -240,6 +244,14 @@ type AuditWhat =
    */
   | "mods"
   | "computer-use"
+  /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
+  | "codespaces"
+  /**
+   * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own
+   * full-access token it was added with, null when they were signed in), and removed (`before`, with
+   * `removedAs`: `owner`, `self`, or what ended it: `token` or `adder`). Never a token's value (githost#549).
+   */
+  | "computer"
   | "rule"
   /** A rule skipped: a push or merge the branch's rule would refuse, let through because whoever made it may bypass the rule. */
   | "bypass"
@@ -266,8 +278,8 @@ type AuditWhat =
   | "export"
   /**
    * Someone in an agent's machine (program#394), `on` the agent, by them: `{op}` is `open` (arriving at its
-   * files), `shell` (a shell opened), `closed` (a shell ended), `take` (a file or folder taken out) or `put`
-   * (a file put in). Never a
+   * files), `shell` (a shell opened), `closed` (a shell ended), `take` (a file or folder taken out), `put`
+   * (a file put in) or `change` (one saved, moved or deleted, or a folder made). Never a
    * path, which could hold a secret: what was done, and when, so the agent's next reader knows someone was
    * in there and can tell their acts, done with the agent's own token, from the agent's.
    */
@@ -291,7 +303,8 @@ type AuditWhat =
    */
   | "run"
   /**
-   * A web sign-in link a person's full personal token made for them, `on` their account (`link:
+   * A sign-in, `on` the account: the web session it opened, and the token that opened it if one did.
+   * And a web sign-in link a person's full personal token made for them, `on` their account (`link:
    * "made"`, when it expires), and its use (`link: "used"`, the web session it opened). Names the
    * token by its id, never the link or its code.
    */

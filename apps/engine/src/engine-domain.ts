@@ -389,9 +389,20 @@ function jobOf(raw: unknown, v: Verified): Job {
           !reach.startsWith(`${v.claim.repo}/`))
       )
         return bad("A repack's reach isn't a set of this repository");
+      const sha256: unknown = Reflect.get(given, "reachSha256");
+      if (
+        sha256 !== undefined &&
+        (typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256))
+      )
+        return bad("A repack's reachSha256 is a SHA-256 in hex");
       if (!strings(fresh) || !fresh.every((k) => live.has(k)))
         return bad("A repack's fresh packs are live packs");
-      return { kind, merge, key: newKey(), readable: { reach, fresh } };
+      return {
+        kind,
+        merge,
+        key: newKey(),
+        readable: { reach, reachSha256: sha256, fresh },
+      };
     }
     case "scan": {
       const reach = get("reach");
@@ -2643,5 +2654,9 @@ function tokensRuleOf(raw: unknown): TokensRule | undefined {
       status: 400,
       message: "A push's tokens rule is {allow: hashes (≤ 32), report}",
     });
-  return { allow: allow.map(String), report };
+  return {
+    allow: allow.map(String),
+    report,
+    outside: Reflect.get(Object(raw), "outside") === true,
+  };
 }

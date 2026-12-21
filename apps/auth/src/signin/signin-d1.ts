@@ -11,7 +11,7 @@ import {
   type Writer,
 } from "@githost/directory/d1";
 import type * as Service from "../service/service.ts";
-import type { SignInAct } from "./signin-changes.ts";
+import type { SignInAct } from "./signin-acts.ts";
 
 /**
  * The migrations this code was written against: the schema guard looks for the last. The first makes
@@ -444,6 +444,18 @@ function revokeLinkQuery(accountId: number): Query<LinkRow[]> {
 }
 
 /**
+ * Everything that signs in as an account that's going: its identities, its link, and the invitation it
+ * joined by, whose email can then be invited again.
+ */
+function forgetQueries(accountId: number): readonly Query<never[]>[] {
+  return [
+    "DELETE FROM identities WHERE account_id = ?",
+    "DELETE FROM links WHERE account_id = ?",
+    "DELETE FROM invites WHERE used_by = ?",
+  ].map((sql) => ({ sql, params: [accountId] }));
+}
+
+/**
  * Follow a sign-in link with the identity a provider vouched for, in one batch: refused ("stale")
  * unless the link is good, and ("admission") when its account has MAX_IDENTITIES; the identity
  * linked to the link's account unless it's someone's already; then whose it is now; and the link
@@ -642,6 +654,7 @@ export {
   issueLinkQueries,
   liveLinkQuery,
   revokeLinkQuery,
+  forgetQueries,
   useLinkQueries,
   deleteJoinQuery,
   joinKeyQuery,

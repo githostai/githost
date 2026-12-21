@@ -304,13 +304,13 @@ describe("Actions secrets (/ci/secrets)", () => {
         .toArray()
         .map((e) => e.entry),
     );
-    const secret = expect.objectContaining({ name: "NPM", for: "actions" });
-    const by = expect.objectContaining({ id: OWNER });
+    const secret = { name: "NPM", for: "actions" };
+    const by = { id: OWNER };
     const on = { kind: "repository", id: r };
-    expect(log.map((e): unknown => JSON.parse(e))).toEqual([
-      expect.objectContaining({ by, on, before: null, after: secret }),
-      expect.objectContaining({ by, on, before: secret, after: secret }),
-      expect.objectContaining({ by, on, before: secret, after: null }),
+    expect(log.map((e): unknown => JSON.parse(e))).toMatchObject([
+      { by, on, before: null, after: secret },
+      { by, on, before: secret, after: secret },
+      { by, on, before: secret, after: null },
     ]);
     expect(log.join()).not.toMatch(/plaintext|s1\./);
     // Nothing writes one without saying who.

@@ -131,7 +131,7 @@ interface PutBody {
 }
 
 /**
- * What every write says, for the entry written with it (migrations/codespaces 0004): who makes it, as whoever
+ * What every write says, for the entry written with it (migrations/codespaces 0005): who makes it, as whoever
  * decided saw them (auth for an account's, Repo for a repository's), and, at a repository's level only, whose the
  * repository is now, as with a key's.
  */
@@ -191,6 +191,8 @@ interface AgentSecrets {
 interface SelectedAgents {
   readonly totalCount: number;
   readonly agentIds: readonly number[];
+  /** Whether an agent passed it on to one it made, which keeps it in a list saved without that maker (githost#159). */
+  readonly passedOn: boolean;
 }
 
 /** One secret as a start gets it: its box, or (with a place) no value at all. */

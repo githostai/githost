@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { causeOfMany } from "../src/lib/account/cause-words.ts";
 import {
   actOf,
+  byDay,
   mentionOf,
+  spokeAt,
   type Spoke,
   unheardYet,
   whenRead,
@@ -16,6 +18,7 @@ const spoke = (id: number, login: string, at: number, text: string): Spoke => ({
   login,
   said: { text, at, issue: null },
   withheld: false,
+  elsewhere: false,
   madeAt: 0,
   creator: null,
   working: false,
@@ -129,6 +132,11 @@ void test("the box says when the agent reads it, by what it's doing", () => {
     whenRead({ ...a, asleep: true }, "mara"),
     "It's done for now. This brings it back.",
   );
+  // Retired before it read them, it never will: nothing starts it again, whatever else holds.
+  assert.equal(
+    whenRead({ ...a, retired: true, asleep: true }, "mara"),
+    "It was retired before it read this.",
+  );
   assert.match(
     whenRead(
       { ...a, trouble: { kind: "fault", cause: "budget", ...at } },
@@ -140,7 +148,13 @@ void test("the box says when the agent reads it, by what it's doing", () => {
     whenRead(
       {
         ...a,
-        trouble: { kind: "chosen", by: "ines", why: null, since: null },
+        trouble: {
+          kind: "chosen",
+          by: "ines",
+          why: null,
+          since: null,
+          top: null,
+        },
       },
       "mara",
     ),
@@ -149,7 +163,16 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   // To whoever stopped it, it was them.
   assert.match(
     whenRead(
-      { ...a, trouble: { kind: "chosen", by: "Ines", why: null, since: null } },
+      {
+        ...a,
+        trouble: {
+          kind: "chosen",
+          by: "Ines",
+          why: null,
+          since: null,
+          top: null,
+        },
+      },
       "ines",
     ),
     /^Stopped by you\. /,
@@ -164,4 +187,44 @@ void test("the box says when the agent reads it, by what it's doing", () => {
     ),
     /when it goes on/,
   );
+});
+
+void test("rows without a day come last, together, under none, and never split the days", () => {
+  const named = (id: number, at: number) =>
+    spoke(id, `harbor/a${String(id)}`, at, "Done.");
+  const retired: Spoke = {
+    ...named(2, 0),
+    said: null,
+    madeAt: null,
+    retired: true,
+  };
+  const hidden: Spoke = {
+    ...named(4, 0),
+    said: null,
+    withheld: true,
+    madeAt: 5,
+  };
+  const made: Spoke = { ...named(6, 0), said: null, madeAt: 12 };
+  const rows = [
+    named(1, 25),
+    retired,
+    named(3, 21),
+    hidden,
+    named(5, 15),
+    made,
+  ];
+  assert.equal(spokeAt(retired), null);
+  assert.equal(spokeAt(hidden), null);
+  assert.deepEqual(
+    byDay(rows, (at) => `${String(Math.floor(at / 10))}0s`).map((d) => [
+      d.name,
+      d.rows.map((r) => r.id),
+    ]),
+    [
+      ["20s", [1, 3]],
+      ["10s", [5, 6]],
+      [null, [2, 4]],
+    ],
+  );
+  assert.deepEqual(byDay([], String), []);
 });

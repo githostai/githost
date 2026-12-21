@@ -2,6 +2,8 @@
 // and selections, and one at every cap (MAX_SECRETS secrets, one selected for MAX_SELECTED repositories and
 // MAX_SELECTED_AGENTS agents, a batch at its most, and many starts remembered for the login). Each stays
 // within what its route declares, its batches priced per item. Every value here is made up.
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
@@ -268,6 +270,10 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     await call(name, user, "PUT", "/secrets/S" + String(i).padStart(3, "0"), {
       agents: "selected",
     });
+  // One short of the most, so one more is taken: each name's agents are counted against it.
+  await call(name, user, "PUT", "/secrets/T/agents", {
+    agentIds: ids(agents - 1, 2 ** 40 + 5000),
+  });
   const names = [
     "T",
     ...ids(secrets, 0).map((i) => "S" + String(i).padStart(3, "0")),
@@ -278,8 +284,60 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     user,
     "POST",
     "/agents/" + String(2 ** 40 + 77) + "/select",
-    { names },
+    { names, makerId: null },
     names.length,
+  );
+  // A try that finishes making it replaces them all: with as many, then with none.
+  for (const [what, again] of [
+    ["again", names],
+    ["none", []],
+  ] as const)
+    await at(
+      "POST /codespaces/agents/:agentId(\\d+)/select " + what,
+      name,
+      user,
+      "POST",
+      "/agents/" + String(2 ** 40 + 77) + "/select",
+      { names: again, makerId: null },
+      again.length,
+    );
+  // The same by the agent making it, which has each looked up for itself first; then taken back from it with
+  // all it gave: every agent a secret can be for, but the one that gives.
+  await call(name, user, "PUT", "/secrets/T/agents", { agentIds: [AGENT] });
+  for (const n of names)
+    await call(name, user, "PUT", `/secrets/${n}/agents/${String(AGENT)}`);
+  await at(
+    "POST /codespaces/agents/:agentId(\\d+)/select by an agent",
+    name,
+    user,
+    "POST",
+    "/agents/" + String(2 ** 40 + 78) + "/select",
+    { names, makerId: AGENT },
+    names.length,
+  );
+  // Given as the agent's own makings gave them, under an act as every change is.
+  await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+    AuditSql.act(
+      state.storage,
+      { actor: Audit.NOBODY, now: 1, homes: [] },
+      () => {
+        for (const given of ids(agents - 2, 2 ** 40 + 20_000))
+          state.storage.sql.exec(
+            "INSERT INTO codespaces_agent_givings (name, agent_id, giver_id) VALUES ('T', ?, ?)",
+            given,
+            AGENT,
+          );
+      },
+    );
+  });
+  await at(
+    "DELETE /codespaces/secrets/:name/agents/:agentId(\\d+) with what it gave",
+    name,
+    user,
+    "DELETE",
+    "/secrets/T/agents/" + String(AGENT),
+    undefined,
+    agents,
   );
 
   // Claude's: the runtime credential, and the login's lease from ask to refuse.

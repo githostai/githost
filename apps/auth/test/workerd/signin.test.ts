@@ -157,7 +157,7 @@ describe("restoring an identity from a backup", () => {
   it("is for site administrators only", async () => {
     const asPerson: AnyFixture = {
       ...identityRestore,
-      caller: { ...identityRestore.caller, for: "person" },
+      caller: { ...identityRestore.caller, on: "person" },
     };
     await makeWorld(asPerson);
     const refused = await send({ ...asPerson, status: 403 });

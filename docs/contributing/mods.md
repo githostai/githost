@@ -27,6 +27,8 @@ order: 16
 2. A hook returns what it would like done, as data. It does nothing itself.
 3. `pushhooks/effects` checks that, and does it once, however often the message is retried. A start is a third message, `pushhooks/start`.
 
+**When a new `register.ts` that names an agent lands,** `pushhooks/landed` checks whether each start could go ahead, and tells whoever landed it ("Starting and waking agents").
+
 **On a schedule,** one `pushhooks/tick` waits for the earliest hook due. It moves each hook that's due to its next time and queues one `pushhooks/schedule`, which runs them together. A late tick runs a hook once and doesn't catch up. None runs while the agent who put the file in place is suspended.
 
 ## How a hook runs
@@ -67,6 +69,14 @@ Judging fails closed, so a hook that breaks refuses pushes. Keep these working, 
 
 githost's bots have ids below zero and no account. Code that treats such an id as nobody drops what they did, so ask `isBuiltinBot`.
 
+## Where people see them
+
+The Overview's **Mods** box (`ModsHere.astro`) and the Mods page (`mods.astro`) are the short and the long form of one reading (`apps/web/src/lib/repo/mods-here.ts`), so they can't say different things. A mod acts with nobody at the keyboard, and whoever answers for it can't answer for what they can't see. So what acts alone comes first: schedules, then starts.
+
+- **The sentence is the author's and the facts are githost's.** `saidOf` in `mods-words.ts` finds a mod's comment by reading `register.ts`, not running it. It gives up rather than guess, since one mod with another's words is worse than one with none.
+- **A schedule's day and hour are never written as `register.ts` has them.** They're in UTC, where a Monday is some readers' Sunday. The page says "every week" and gives the next run as a moment.
+- **"Hasn't run yet" is said only when every run the repository keeps was read.** Otherwise the page says nothing of its last run.
+
 ## Calling out
 
 **Being built ([#562](https://githost.ai/githost/githost/issues/562)).** The repository and the API know a mod's call when they see one, as below. Nothing makes one yet, so no hook can call anything.
@@ -100,7 +110,9 @@ The agent's own account checks the rest (`modStart`):
 - Nobody has stopped it, and it isn't running already.
 - The agent wasn't picked by itself, by one above it or by one it made, as when one of them assigns it an issue. Otherwise agents could set each other off in a loop.
 
-A start that's refused doesn't fail the run. The reason comes first in the run's message.
+A start that's refused doesn't fail the run. It's said first in the run's message. A refusal about the push (`planStart`'s, and an assignment that picks no one) gives its reason there. A refusal about the agent itself (no such agent, or anything its owner's home answers) says only `didn't start acme/fixer` there, and `refuseStart` keeps the agent and why in `refused_agent` and `refused_why` (pushhooks/14). A writer reads why only if they could start that agent by hand (`startableBy` in `pushhooks-startable.ts`, asked as a mod they'd put in place would be: the directory once and each owner's home once, for at most 3 owners), so the run tells no one more about an agent than its page would. Everyone who can read the run gets `startRefused`, with no name. Runs kept before pushhooks/14 had the reason and the hook's log in one message; the migration moved everything after the agent's name to `refused_why`, since nothing marks where the reason ends.
+
+**What a run said is only for those who can write here** (`hearsRuns` in `pushhooks-http.ts`). A hook can quote the push it refused, so its words on a public repository would publish the key it kept out. It's decided as the run is read, never as it's stored, so it holds for runs already kept, and for whoever gains or loses the write role later. A CI job or a mod isn't told, whatever its token may write. The export carries every run whole, and only an admin can make one.
 
 **Whoever lands a `register.ts` with a git push or `commit_files` hears whether its named starts would be refused, and the push still lands** (`pushhooks-startable.ts`). `commitReceive` (git push) and `commitFiles` (`commit_files`) read the registration before their write. When the bundle has changed and a hook names an agent, they ask after the transaction and add a line for each start that would be refused. Reading the mod back (`GET …/push-hooks`, `landed.starts`) asks again for whoever reads, because funding or a lifted stop makes the answer stale within a minute. Nothing is refused on it: `modStart` asks it all again when a hook runs.
 
@@ -108,10 +120,16 @@ The answer is the agent's home's, from `POST /agents/startable` (`startable-ops.
 
 - **Only a credential that could start an agent asks** (`readerOf`): signed in, an agent's session, or a full-access token. A fine-grained token or a connected app is asked about as nobody. A credential reaches what it was given, and an agent's state isn't the repository's. This is the line `requireFullCredential` draws.
 
-- **The reader must stand over the agent,** as they would to start it by hand. Otherwise the answer is `unseen`, the same as for an id that isn't an agent at all. The repository answers `unseen` for a name the directory doesn't know. Whoever put the file in place hears one wording for both ("if there's such an agent"). Anyone else hears nothing.
+- **The reader must stand over the agent,** as they would to start it by hand. Otherwise the answer is `unseen`, the same as for an id that isn't an agent at all. The repository answers `unseen` for a name the directory doesn't know. Whoever put the file in place hears one wording for both ("there's no agent of that name that you can start"). Anyone else hears nothing.
 - **The lander's own trouble is one state, `lander`, and it's told only to a reader who stands over the agent.** It means the lander couldn't start the agent by hand. Whether an agent lander may start agents at all (its switch, kept at auth, githost#530) isn't judged here: the Tenant keeps no copy of it, and `modStart` asks it when a hook runs. Asking auth for it as the file lands would be one more call on every such push, to say early what the run says anyway.
 
 Calls are fixed however many hooks or agents the file names: the directory once, for the agents' and owners' ids, and each owner's home once, for at most `MAX_HOMES` (3) owners. Those are the first three owners as named, chosen before anything is resolved. An agent of any other owner is left unchecked and isn't looked up, so it reads the same whether it exists or not, and the line says so. Choosing only among agents that resolve would let a lander probe for one. A `{assignee}` or `{reviewer}` start names nobody in advance, so nothing is asked for it.
+
+**Every other way a `register.ts` lands sends whoever landed it a notice instead** (`pushhooks-landed.ts`): a merge, the queue, a default-branch switch, the refs and contents APIs, the web. They all go through `PushHooksOps.register`, which queues `pushhooks/landed` in the transaction that lands the file, unless its caller passes `tells`, which means it shows the lines itself. So a new way to land a file is covered without anyone remembering to. Three choices behind it:
+
+- **To the lander alone, never the pull request's timeline.** Everyone who reads the repository reads the timeline, and whether an agent is stopped or out of budget isn't theirs to know.
+- **Checked after the write, not in it.** Whoever merged may be gone, as with auto-merge or the queue, and a merge shouldn't wait on another account's home. A message whose `register.ts` has been replaced since says nothing: the newer one has its own.
+- **It wakes no agent.** Nothing is broken yet, and the start is asked about again when a hook runs.
 
 **A wake has three limits that look like one:** how many notices and comments one cause may lead to, so one event can't fan out; how many wakes a hook may ask for in an hour, which is all that stops two agents and a hook from answering each other for ever; and never the agent that set the hook off. An agent with no budget isn't woken when only mods ask. The limits are counted in the transaction that finishes the effects message. Counted outside it, a retry would count twice.
 

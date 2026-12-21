@@ -53,6 +53,25 @@ async function setGrant(
   return response.json<Agents.GrantView>();
 }
 
+/**
+ * `POST /grant/repositories`: one repository more in the list the agent's grant keeps it to, on the seal of
+ * whoever may set its grant; as it stands where it needs nothing. Its other limits, and the agents below, stay.
+ */
+async function addGrantRepository(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  repoId: number,
+): Promise<Agents.GrantView> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/grant/repositories",
+    { json: { repoId } },
+  );
+  return response.json<Agents.GrantView>();
+}
+
 /** `PUT /may-start`: whether the agent may make and start agents (githost#530). */
 async function setMayStart(
   access: Client.AccountAccess,
@@ -75,6 +94,18 @@ async function createAgent(
     json: body,
   });
   return response.json<Agents.Created>();
+}
+
+/** `POST /agents` with no first token: for a caller that starts the agent and shows nobody one. */
+async function createAgentWithoutToken(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Omit<Agents.CreateBody, "firstToken">,
+): Promise<Agents.CreatedWithoutToken> {
+  const response = await Client.callAccount(access, ref, "POST", "/agents", {
+    json: { ...body, firstToken: false },
+  });
+  return response.json<Agents.CreatedWithoutToken>();
 }
 
 /**
@@ -372,10 +403,12 @@ export {
   getTree,
   resolveAgent,
   getGrant,
+  addGrantRepository,
   setGrant,
   setMayStart,
   createAcceptanceAgent,
   createAgent,
+  createAgentWithoutToken,
   agentTree,
   listAgents,
   revokeAccount,

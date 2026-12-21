@@ -1168,6 +1168,95 @@ describe("the Inbox's edge", () => {
     ]);
   });
 
+  it("refuses a session that ended, and puts back what it took in after its end for the next (githost#279)", async () => {
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'helper', 'helper')",
+      )
+      .bind(A.agent, A.person)
+      .run();
+    const name = await fresh("agent");
+    const sessionSend = async (session: string) => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { ...principal("agent"), session },
+      });
+      return async (
+        path: string,
+      ): Promise<{ status: number; body: unknown }> => {
+        const res = await stubOf(name).fetch("https://inbox.local" + path, {
+          method: "POST",
+          headers: { Authorization: "Bearer " + seal },
+        });
+        const text = await res.text();
+        return {
+          status: res.status,
+          body: text === "" ? null : JSON.parse(text),
+        };
+      };
+    };
+    type Taken = {
+      delivery: {
+        deliveryId: string;
+        threads: { text: string | null; handedToEnded?: { endedAt: number } }[];
+      } | null;
+      moved?: true;
+    };
+    const ending = await sessionSend("s-7");
+    await ok(name, "POST", "/messages", as("person"), {
+      text: "Pick up the parser.",
+      repoId: null,
+    });
+    await settle(name, 2 * 60_000);
+    // The ending session takes and acknowledges it before its end is heard here.
+    const late = (await ending("/deliveries/take")).body as Taken;
+    expect(late.delivery?.threads[0]?.text).toBe("Pick up the parser.");
+    expect(late.delivery?.threads[0]?.handedToEnded).toBeUndefined();
+    const acked = await ending(
+      "/deliveries/" + (late.delivery?.deliveryId ?? "") + "/ack",
+    );
+    expect(acked.status).toBe(204);
+    // Its end arrives, from before that acknowledgment: what it took in waits again.
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-7",
+      at: 0,
+      ended: true,
+    });
+    // From now on it takes and acknowledges nothing, and is told so.
+    expect((await ending("/deliveries/take")).body).toMatchObject({
+      delivery: null,
+      moved: true,
+    });
+    const refused = await ending(
+      "/deliveries/" + (late.delivery?.deliveryId ?? "") + "/ack",
+    );
+    expect(refused.status).toBe(409);
+    // The next session is handed it, saying it went to one that ended first.
+    const next = await sessionSend("s-8");
+    const again = (await next("/deliveries/take")).body as Taken;
+    expect(again.delivery?.threads[0]?.text).toBe("Pick up the parser.");
+    expect(again.delivery?.threads[0]?.handedToEnded).toEqual({ endedAt: 0 });
+    expect(
+      (await next("/deliveries/" + (again.delivery?.deliveryId ?? "") + "/ack"))
+        .status,
+    ).toBe(204);
+    // Heard by a live session: nothing waits, and nothing more says it was put back.
+    expect(
+      ((await next("/deliveries/take")).body as Taken).delivery,
+    ).toBeNull();
+    // An end heard again, or of a session that took nothing after it, puts nothing back.
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-7",
+      at: 0,
+      ended: true,
+    });
+    expect(
+      ((await next("/deliveries/take")).body as Taken).delivery,
+    ).toBeNull();
+  });
+
   it("says which of a person's messages a program sent through their token, at the line and the home (githost#112)", async () => {
     await addAccount(env.directory, { id: A.person, login: LOGINS.person });
     await env.directory
@@ -1569,6 +1658,7 @@ describe("the Inbox's edge", () => {
     const sent = (await ok(bot, "POST", "/messages", as("agent"), {
       text: "Rebased on main.\nReady for you.",
       repoId: null,
+      asks: true,
     })) as Inbox.MessageAnswer;
     const waiting = async (): Promise<number> =>
       runInDurableObject(
@@ -1599,7 +1689,9 @@ describe("the Inbox's edge", () => {
     };
     expect(
       fake.recorded.find((r) => r.homeId === A.person)?.body.messages,
-    ).toMatchObject([{ ...base, accountId: A.agent, direction: "sent" }]);
+    ).toMatchObject([
+      { ...base, accountId: A.agent, direction: "sent", asks: true },
+    ]);
     expect(
       fake.recorded.find((r) => r.homeId === A.org)?.body.messages,
     ).toMatchObject([
@@ -6626,6 +6718,28 @@ describe("who's asking", () => {
       });
     expect(await askedBy("now")).toMatchObject({ by: A.person });
     expect(await askedBy("send")).toBe(null);
+
+    // Before its agent ever called, so with no chain known: its own person's message still asks, by
+    // the home the directory gave it, and no one else's does (githost#653's 2277).
+    const unknown = (actor: Inbox.ActorRef, home?: number): Promise<unknown> =>
+      runInDurableObject(stubOf(sent), (d: InboxDomain) => {
+        const context = d.initContext(reads(env.directory));
+        if (context === undefined) throw new Error("no context");
+        context.sql.exec("DELETE FROM chain");
+        return SlotsOps.addressedBy(
+          context,
+          delivery(1, {
+            event: "n1",
+            actor,
+            ...(home === undefined ? {} : { home }),
+          }),
+          "mention",
+          null,
+        );
+      });
+    expect(await unknown(owner, A.person)).toMatchObject({ by: A.person });
+    expect(await unknown(stranger, A.person)).toBe(null);
+    expect(await unknown(owner)).toBe(null);
   });
 
   describe("with no budget covering the agent", () => {
@@ -7962,7 +8076,7 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
 
   it("holds nothing for any other call, nor for a seal the front refreshes", async () => {
     const suspended = await agentSeal("suspended");
-    // Its own Inbox's writes stay refused while it's suspended; its reads don't.
+    // Its own Inbox stays refused while it's suspended, reads too: they quote what it could read.
     const mark = await stubOf(inboxName("agent")).fetch(
       "https://inbox.local/marks/feed",
       {
@@ -7980,8 +8094,8 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
       "https://inbox.local/threads/count",
       { headers: { Authorization: "Bearer " + suspended } },
     );
-    expect(read.status).toBe(200);
-    await read.text();
+    expect(read.status).toBe(403);
+    expect(await read.json()).toMatchObject({ type: "agent-stopped" });
     // An older seal than the home's grant is refused for the front to fetch a fresh one.
     fake.grantVersion = AGENT_GRANT + 1;
     const stale = await send("i" + String(A.person), await agentSeal("well"));
@@ -8418,15 +8532,36 @@ describe("what's ready (GET /ready)", () => {
     await deliver(name, turn(12, "0"));
     expect(kinds(await ready(name))).toEqual([]);
     await settle(name);
-    expect(await threadsOf(name, "person", "?all=true")).toEqual(before);
+    // Its thread changes only in saying so, and isn't listed as ready.
+    expect(await threadsOf(name, "person", "?all=true")).toEqual({
+      ...before,
+      threads: before.threads.map((t) => ({ ...t, waits: true })),
+    });
+    expect((await threadsOf(name, "person", "?ready=true")).threads).toEqual(
+      [],
+    );
     // Asked again, whose move it was for the last request says nothing of this one.
     await deliver(name, ask(20));
     expect(kinds(await ready(name))).toEqual(["review:1"]);
     await deliver(name, turn(20, "0"));
     expect(kinds(await ready(name))).toEqual([]);
+    // Asked on a draft: they hear of it, and it isn't theirs to do until it's ready.
+    await settle(name);
+    expect(
+      (await threadsOf(name, "person", "")).threads.map((t) => [
+        t.reason,
+        t.unread,
+        t.waits,
+      ]),
+    ).toEqual([["review_requested", true, true]]);
     // Put away, the author's answer doesn't bring it back: only asking again does.
     await deliver(name, turn(21, "1"));
     expect(kinds(await ready(name))).toEqual(["review:1"]);
+    expect(
+      (await threadsOf(name, "person", "?ready=true")).threads.map(
+        (t) => t.waits,
+      ),
+    ).toEqual([undefined]);
     const id = (await threadsOf(name, "person", "?all=true")).threads[0]
       ?.threadId;
     await ok(name, "POST", "/threads/" + String(id) + "/done", as("person"));

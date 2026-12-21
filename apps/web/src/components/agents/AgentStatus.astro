@@ -15,7 +15,7 @@
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
 import { causeWords } from "../../lib/account/cause-words";
-import { actOf, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { actOf, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import type { Writing } from "../../lib/account/steer-row";
 import { foldedWords, statusInTwo } from "../../lib/status-html";
 import { accountPath, agentShown, sessionsPath, whoDid } from "../../lib/format";
@@ -65,6 +65,7 @@ const { agent: a, viewer, links, within, whose = null, mention, mentionHref, res
 const owner = a.login.slice(0, a.login.indexOf("/"));
 const shown = agentShown(a.login, owner);
 const { said, trouble } = a;
+const at = spokeAt(a);
 const home = said?.issue?.repo ?? null;
 const inTwo = statusInTwo(said?.text ?? "", { home, links, agentHref: mentionHref, within });
 const { lead, rest, restWords } = inTwo;
@@ -81,17 +82,18 @@ const writable = steer !== undefined && !a.retired;
 const box = writable ? steer.open : null;
 const by = trouble?.kind === "chosen" ? trouble : null;
 ---
-<li class="said-row" id={`a-${shown}`} data-agent={a.login} data-at={said?.at}>
+<li class="said-row" id={`a-${shown}`} data-agent={a.login} data-live-key={a.login} data-at={said?.at}>
   <div class="sr-who">
     <IdentityMark name={a.login} kind="agent" size={32} />
     <div class="sr-id">
       <a class="sr-name" href={accountPath(a.login, "agent")} title={a.login}>{shown}</a>
-      {!a.withheld && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={said?.at ?? a.madeAt} format="words" /></span>}
-      {(whose !== null || a.working || a.waiting || a.retired) && (
+      {at !== null && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={at} format="words" /></span>}
+      {(whose !== null || a.working || a.waiting || a.retired || trouble?.kind === "unavailable") && (
         <span class="sr-meta">
           {whose !== null && <span>{whose}</span>}
           {a.working && <span class="sr-on">working</span>}
           {a.waiting && <span>waiting for a place</span>}
+          {trouble?.kind === "unavailable" && <span>not available</span>}
           {a.retired && <span>Retired</span>}
         </span>
       )}
@@ -100,7 +102,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   <div class:list={["sr-said", { "sr-writes": writable }]}>
     {writable && <a class="sr-write" href={steer.href} data-write-open={a.login} aria-expanded={box !== null ? "true" : "false"} role="button" title={`Write to ${shown}`}><Icon name="comment" /><span class="sr-only">Write to {shown}</span></a>}
     {a.withheld ? (
-      <p class="sr-none">You can't see this agent's statuses.</p>
+      <p class="sr-none">{a.elsewhere ? <>What it last said names another owner's repository. <a href={accountPath(a.login, "agent")}>Its page</a> shows it if you can read that.</> : <>You can't read what it last said.</>}</p>
     ) : said === null ? (
       <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never said anything.</> : <>It hasn't said anything yet.</>}</p>
     ) : (
@@ -113,8 +115,8 @@ const by = trouble?.kind === "chosen" ? trouble : null;
       </div>
     )}
     {goals !== undefined && a.goal !== null && <GoalBeside goal={a.goal} login={a.login} agentId={a.id} shown={shown} viewer={goals.viewer} mayChange={mayAct && !a.retired} session={a.working ? "working" : a.waiting ? "waiting" : a.asleep ? "asleep" : "none"} action={goals.action} acted={goals.acted} links={links} named={said === null ? new Set() : new Set(statusRefs(said, inView).map(refKey))} />}
-    {by !== null && <p class="sr-chosen">Stopped by {whoDid(by.by, viewer)}{by.since !== null && <> <Time at={by.since} format="words" /></>}{by.why !== null && <>: {by.why}</>}</p>}
-    {trouble !== null && trouble.kind !== "chosen" && (
+    {by !== null && <p class="sr-chosen">Stopped{by.top !== null && by.top.toLowerCase() !== a.login.toLowerCase() && <> with {by.top.includes("/") ? <a href={accountPath(by.top, "agent")}>{agentShown(by.top, owner)}</a> : `all of ${whoDid(by.top, viewer) === "you" ? "your" : `${by.top}'s`} agents`}</>} by {whoDid(by.by, viewer)}{by.since !== null && <> <Time at={by.since} format="words" /></>}{by.why !== null && <>: {by.why}</>}</p>}
+    {trouble !== null && trouble.kind !== "chosen" && trouble.kind !== "unavailable" && (
       <div class:list={["sr-fault", { "sr-wait": trouble.kind === "unheard" || act === "wait" }]}>
         <Icon name="alert" />
         <div class="sr-why">

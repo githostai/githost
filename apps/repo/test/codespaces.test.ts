@@ -659,6 +659,61 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     return { id, name, token, put, start, use };
   }
 
+  it("asks Anthropic whether it takes a Claude API key, and keeps none it refuses", async () => {
+    const p = await person();
+    const save = (key: string, more: Record<string, unknown> = {}) =>
+      p.put("ANTHROPIC_API_KEY", {
+        value: { value: key },
+        selected: [501],
+        ...more,
+      });
+    const refused = await save("sk-ant-stand-in-refused");
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({
+      type: "key-refused",
+      message: "Anthropic refused this key: invalid x-api-key …",
+    });
+    // Into machines, it's a Claude key all the same.
+    expect(
+      (await save("sk-ant-stand-in-refused", { place: null })).status,
+    ).toBe(422);
+    expect((await save("sk-ant-stand-in a b")).body).toMatchObject({
+      type: "key-refused",
+    });
+    // None of those was kept: this one is new. An Anthropic that's away says nothing about the key.
+    expect((await save("sk-ant-stand-in-away\n")).status).toBe(201);
+    expect((await save("sk-ant-stand-in-good\n")).status).toBe(200);
+    // Refused in place of a good one, the good one stays.
+    expect((await save("sk-ant-stand-in-refused")).status).toBe(422);
+    expect((await p.start(AGENT)).map((s) => s.name)).toEqual([
+      "ANTHROPIC_API_KEY",
+    ]);
+    // A save that waited on Anthropic never lands over one made since.
+    const slow = save("sk-ant-stand-in-slow");
+    await new Promise((done) => setTimeout(done, 200));
+    expect((await save("sk-ant-stand-in-newer")).status).toBe(200);
+    expect(await slow).toMatchObject({
+      status: 409,
+      body: { type: "changed" },
+    });
+    // A gateway's key under the same name is never Anthropic's to judge, nor is another secret.
+    const gateway = {
+      hosts: ["gateway.example.com"],
+      headers: [{ header: "x-api-key", how: "bare" }],
+      calls: null,
+    };
+    expect((await save("stand-in-refused", { place: gateway })).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await p.put("OTHER_KEY", {
+          value: { value: "sk-ant-stand-in-refused" },
+        })
+      ).status,
+    ).toBe(201);
+  });
+
   it("starts the model login for all their agents, held back to Anthropic's API, and anything else for none", async () => {
     const p = await person();
     const key = await p.put("ANTHROPIC_API_KEY", {
@@ -754,7 +809,11 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
       "GET",
       "/secrets/CLOUDFLARE_API_TOKEN/agents",
     );
-    expect(listed.body).toEqual({ totalCount: 1, agentIds: [AGENT] });
+    expect(listed.body).toEqual({
+      totalCount: 1,
+      agentIds: [AGENT],
+      passedOn: false,
+    });
   });
 
   it("says which secrets an agent uses, and gives a newly made one the named secrets in one call", async () => {
@@ -787,6 +846,7 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
       "/agents/" + String(OTHER) + "/select",
       {
         names: ["deploy", "ANTHROPIC_API_KEY"],
+        makerId: null,
       },
     );
     expect(gave.status).toBe(204);
@@ -799,10 +859,99 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
       "/agents/" + String(OTHER + 1) + "/select",
       {
         names: ["OTHER", "MISSING"],
+        makerId: null,
       },
     );
     expect(none.status).toBe(404);
     expect(await forAgent(OTHER + 1)).toEqual(["ANTHROPIC_API_KEY"]);
+  });
+
+  it("lets an agent give what it makes only what it uses, and takes that back with its own", async () => {
+    const p = await person();
+    const [A, B, C, D] = [AGENT, OTHER, OTHER + 1, OTHER + 2] as const;
+    await p.put("EVERY", { value: { value: VALUE }, agents: "all" });
+    await p.put("DEPLOY", { value: { value: VALUE }, selectedAgents: [A] });
+    await p.put("PRIVATE", { value: { value: VALUE }, selectedAgents: [D] });
+    const gives = (makerId: number | null, to: number, names: string[]) =>
+      call(p.name, p.token, "POST", "/agents/" + String(to) + "/select", {
+        names,
+        makerId,
+      });
+    const uses = async (id: number): Promise<string[]> =>
+      (
+        await call<Codespaces.AgentSecrets>(
+          p.name,
+          p.token,
+          "GET",
+          "/agents/" + String(id),
+        )
+      ).body.secrets.map((s) => s.name);
+    const one = (method: string, id: number) =>
+      call(p.name, p.token, method, "/secrets/DEPLOY/agents/" + String(id));
+
+    // One it doesn't use answers as one that isn't there, and nothing of the list is given.
+    const refused = await gives(A, B, ["DEPLOY", "PRIVATE"]);
+    const missing = await gives(A, B, ["DEPLOY", "MISSING"]);
+    expect([refused.status, missing.status]).toEqual([403, 403]);
+    expect(JSON.stringify(missing.body)).toBe(
+      JSON.stringify(refused.body).replace("PRIVATE", "MISSING"),
+    );
+    expect(await uses(B)).toEqual(["EVERY"]);
+    // A maker is an agent or the person, said either way.
+    expect(
+      (
+        await call(
+          p.name,
+          p.token,
+          "POST",
+          "/agents/" + String(B) + "/select",
+          { names: ["DEPLOY"] },
+        )
+      ).status,
+    ).toBe(422);
+
+    expect((await gives(A, B, ["DEPLOY", "EVERY"])).status).toBe(204);
+    expect((await gives(B, C, ["DEPLOY"])).status).toBe(204);
+    expect((await gives(A, D, ["DEPLOY"])).status).toBe(204);
+    // In place of the one it had. The person gives D both, too.
+    expect(await uses(D)).toEqual(["DEPLOY", "EVERY"]);
+    expect((await one("PUT", D)).status).toBe(204);
+    await call(p.name, p.token, "PUT", "/secrets/PRIVATE/agents/" + String(D));
+    expect(await uses(C)).toEqual(["DEPLOY", "EVERY"]);
+    expect(
+      (await call(p.name, p.token, "GET", "/secrets/DEPLOY/agents")).body,
+    ).toEqual({ totalCount: 4, agentIds: [A, B, C, D], passedOn: true });
+
+    // Taken from A, it goes from B and C below it, and stays with D, by the person.
+    expect((await one("DELETE", A)).status).toBe(204);
+    expect(await uses(A)).toEqual(["EVERY"]);
+    expect(await uses(B)).toEqual(["EVERY"]);
+    expect(await uses(C)).toEqual(["EVERY"]);
+    expect(await uses(D)).toEqual(["DEPLOY", "EVERY", "PRIVATE"]);
+    expect(await p.start(C)).toEqual([]);
+    // Given to A again, it gives nothing back below.
+    await one("PUT", A);
+    expect(await uses(B)).toEqual(["EVERY"]);
+
+    // An exact list is exactly who has it. Someone the person leaves out has it by nobody.
+    await gives(A, B, ["DEPLOY"]);
+    await gives(B, C, ["DEPLOY"]);
+    await call(p.name, p.token, "PUT", "/secrets/DEPLOY/agents", {
+      agentIds: [A, C],
+    });
+    expect(await uses(A)).toEqual(["DEPLOY", "EVERY"]);
+    expect(await uses(B)).toEqual(["EVERY"]);
+    expect(await uses(C)).toEqual(["DEPLOY", "EVERY"]);
+    expect(
+      (await call(p.name, p.token, "GET", "/secrets/DEPLOY/agents")).body,
+    ).toEqual({ totalCount: 2, agentIds: [A, C], passedOn: false });
+    // An agent whose making is tried again has what that try names, and nothing of the first's.
+    await gives(A, B, ["DEPLOY"]);
+    await gives(A, B, []);
+    expect(await uses(B)).toEqual(["EVERY"]);
+    // C has it by the person now, whatever becomes of A.
+    await one("DELETE", A);
+    expect(await uses(C)).toEqual(["DEPLOY", "EVERY"]);
   });
 
   it("takes no agent choice or place for the Remote Control login, which goes by each agent's Remote Control", async () => {
