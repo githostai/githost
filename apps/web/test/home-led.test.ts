@@ -297,3 +297,43 @@ void test("those waiting for the viewer's answer come first, the longest waiting
     ],
   );
 });
+
+void test("one waiting for the viewer carries what it waits for, its machine's names too, and nobody else's ask (githost#157)", () => {
+  const ask = (account: number) => ({
+    account,
+    at: 30,
+    on: "codespace",
+    repoId: null,
+    thing: "sign-in",
+    machine: "fuzzy-garden-7x9",
+    machineName: "garden",
+  });
+  const led = ledOf(
+    [
+      {
+        agents: [row(1, 10, { asks: ask(7) }), row(2, 20, { asks: ask(8) })],
+        more: false,
+        quiet: 0,
+      },
+    ],
+    null,
+    7,
+  );
+  assert.deepEqual(
+    led.agents.map((a) => [a.agentId, a.ask]),
+    [
+      [
+        1,
+        {
+          id: 7,
+          since: 30,
+          on: "codespace",
+          repoId: null,
+          thing: "sign-in",
+          machine: { name: "fuzzy-garden-7x9", displayName: "garden" },
+        },
+      ],
+      [2, null],
+    ],
+  );
+});
