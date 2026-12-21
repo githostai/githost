@@ -77,6 +77,7 @@ void test("a conversation opened with /clear has its own run and transcript, the
   };
   const $: Host = {
     fs: {
+      exists: async () => false,
       write: async () => undefined,
       rename: async () => undefined,
       stat: async (p: string) => ({ size: bytes(text(p)).byteLength }),
