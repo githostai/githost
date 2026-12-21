@@ -4,8 +4,8 @@
 //! one is running already, as the container's own: it serves the terminals and says whether Claude is
 //! signed in. So the one a person types tells that one to stand by, and stays in front, saying what their
 //! agents do, until Ctrl-C. Only that takes it back. The terminal going any other way (a tab closed, the
-//! codespace asleep, a crash) leaves it as its person last chose, and githost's record of the choice is
-//! the one that counts when the codespace wakes, since its disk can be older (`Runner::choice`).
+//! codespace asleep, a crash) leaves it as its person last chose. githost's record of the choice is the
+//! one that counts, since it can be made on the codespace's page too (choice.rs).
 //!
 //! The two talk over a Unix socket in the runner's home that only this user can open, a line at a time:
 //! `up` or `down` one way, and what to show the person the other. `up` answers `sign-in` while nobody is
@@ -18,6 +18,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+const FROM_ITS_PAGE: &str = "Stopped from this codespace's page. Your agents can't start here until you \
+     run `githost-runner` again; those that were at work here carry on then.";
+
 fn socket(home: &Path) -> PathBuf {
     home.join("standing-by.sock")
 }
@@ -25,6 +28,7 @@ fn socket(home: &Path) -> PathBuf {
 const NEEDS_SIGN_IN: &str = "sign-in";
 const STOPPED: &str = "stopped";
 const STOPPED_UNTOLD: &str = "stopped, untold";
+pub const STOPPED_ELSEWHERE: &str = "stopped, from its page";
 
 /// What githost-runner says once agents can start here, on a person's computer and in a codespace alike.
 pub const STANDS_BY: &str = "Standing by for your agents. Ctrl-C to stop.";
@@ -55,17 +59,27 @@ fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
             "up" if r.signed_in_now() != Some(true) => writeln!(w, "{NEEDS_SIGN_IN}")?,
             "up" => {
                 // Before it stands by, so an agent that comes at once is heard of.
-                let told = r.tell_me();
+                let news = r.tell_me();
                 // The next report says it, where this one didn't reach githost.
-                let _ = r.stand_by(true);
+                let told = r.stand_by(true);
+                if !r.stands_by() && r.choice_heard() {
+                    writeln!(w, "{STOPPED_ELSEWHERE}")?;
+                    continue;
+                }
                 writeln!(w, "{STANDS_BY}")?;
-                writeln!(w, "It goes on when you close this page.")?;
+                writeln!(w, "It goes on when you close this page or your laptop.")?;
+                if told.is_err() {
+                    writeln!(
+                        w,
+                        "githost can't be reached just now, so no agent can start here until it can."
+                    )?;
+                }
                 for at_work in r.at_work_here() {
                     writeln!(w, "{at_work} is at work here")?;
                 }
                 let mut w = w.try_clone()?;
                 std::thread::spawn(move || {
-                    for line in told {
+                    for line in news {
                         if writeln!(w, "{line}").is_err() {
                             break;
                         }
@@ -124,6 +138,10 @@ fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
             );
         }
     }
+    if first.as_deref() == Some(STOPPED_ELSEWHERE) {
+        println!("{FROM_ITS_PAGE}");
+        return Ok(());
+    }
     println!("{}", first.unwrap_or_default());
     let mut asks = s.try_clone().map_err(gone)?;
     std::thread::spawn(move || {
@@ -145,6 +163,10 @@ fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
                 "Stopped. Your agents can't start in this codespace until you run `githost-runner` again; \
                  those that were at work here carry on then."
             );
+            return Ok(());
+        }
+        if line == STOPPED_ELSEWHERE {
+            println!("{FROM_ITS_PAGE}");
             return Ok(());
         }
         println!("{line}");

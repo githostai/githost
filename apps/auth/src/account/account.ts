@@ -104,6 +104,8 @@ type AccountCreateBody =
       readonly bio?: string | undefined;
       /** When it was made, an instance restore's (the backup's): never ahead. Absent: now. */
       readonly createdAt?: number | undefined;
+      /** The site administrator who made it; absent when the person joined. */
+      readonly madeBy?: number | undefined;
     }
   | {
       readonly accountId: number;

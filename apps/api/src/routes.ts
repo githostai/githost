@@ -2558,6 +2558,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/images/:id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "githost's own: an image deleted for good, by its uploader or whoever may triage here: the repository (1), the Repo (1). 204; 403 for another, 404 for none.",
+  },
+  {
+    aspect: "rest",
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/releases/:release_id/assets/uploads",
     accepts: [raw],
@@ -5974,6 +5983,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 1,
     summary:
       "{login, name?}: a person, for a site administrator: auth's POST /service/accounts with S(api, create) on the caller's seal (1). 201.",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/admin/users/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Remove an account nobody ever used, for a site administrator: the directory (1), its Account's DELETE / on the caller's seal (1). 204; 202 while a step that failed is being finished; 422 when it was used, can't be shown not to have been, or holds anything; 404 for a login nobody has and for anyone else.",
   },
   {
     aspect: "principals",

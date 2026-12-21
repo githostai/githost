@@ -44,6 +44,17 @@ function principalOf(access: Tenant.ContextAccess): ClaimsPrincipal {
   return c;
 }
 
+/** S(auth, remove): the account auth is removing, which nobody ever used; undefined on any other claim. */
+function removedId(access: Tenant.ContextAccess): number | undefined {
+  const o = access.opened;
+  return o?.iss === "auth" &&
+    o.claims.kind === "service" &&
+    o.claims.purpose === "remove" &&
+    o.claims.acting.kind === "for"
+    ? o.claims.acting.id
+    : undefined;
+}
+
 /** Whether the claims are a principal's (a route that also takes service claims branches on it). */
 function isPrincipal(access: Tenant.ContextAccess): boolean {
   const c = access.opened?.claims;
@@ -536,6 +547,7 @@ export {
   isSiteAdmin,
   notFound,
   principalOf,
+  removedId,
   readerOf,
   requireFullCredential,
   requireInside,

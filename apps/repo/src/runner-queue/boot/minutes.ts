@@ -4,7 +4,7 @@
 // the rest as it ends (POST /ended), rounded up to a whole minute as a CI job is. Each stretch is
 // keyed by the run's start and its own, so the engine telling one again charges nothing more.
 import { DEFAULT_AGENT_SIZE, type AgentSize } from "@githost/lib/agent-size";
-import * as RunnerQueue from "../runner-queue.ts";
+import type * as RunnerQueue from "../runner-queue.ts";
 import type * as MachineTime from "../../tenant/machine-time/machine-time.ts";
 import type * as Usage from "../../tenant/usage/usage.ts";
 

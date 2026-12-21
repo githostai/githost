@@ -58,6 +58,7 @@ import * as AnswerActor from "./jobs/answer-actor.ts";
 import * as MachineOps from "./machine-ops.ts";
 import * as DiskOps from "./disk/disk-ops.ts";
 import * as CodespaceOps from "./codespace/codespace-ops.ts";
+import * as StandingBy from "./codespace/standing-by.ts";
 import { unwant } from "./codespace/wanted.ts";
 import * as CodespaceSql from "./codespace/codespace-sql.ts";
 import * as LinkActor from "./link/link-actor.ts";
@@ -364,7 +365,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
             UntakenActor.queueDeadline(context, queued.jobId, now);
           if (["stop", "retire"].includes(enqueued.spec.kind))
             UnansweredActor.queueBound(context, queued.jobId, now);
-          return queued;
+          if (context.entity.kind !== "codespace") return queued;
+          return {
+            ...queued,
+            waits: StandingBy.heldBy(context),
+            standing: StandingBy.standing(context),
+          };
         });
         LinkOps.offer(context, Date.now());
         return json(answer, 201);
@@ -438,7 +444,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
             // It asked for work, so its container is up: the boot is settled.
             BootSql.settle(context.sql);
             unwant(context);
-            return JobsOps.take(context, now, connected, size);
+            const taken = JobsOps.take(context, now, connected, size);
+            const standing = StandingBy.standing(context);
+            return standing === undefined
+              ? taken
+              : { ...taken, standing_by: standing };
           }),
         );
       }
@@ -455,7 +465,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
         const body = Parse.parseState(await readObject(request));
         const sessionId = params.sessionId ?? "";
         const out = storage.transactionSync(() =>
-          body.cut !== undefined
+          body.cut !== undefined &&
+          (body.cut !== "credential" || context.entity.kind === "codespace")
             ? CutOps.stopped(context, sessionId, body.cut, now)
             : SessionsOps.sessionState(context, sessionId, body, now),
         );
@@ -475,9 +486,15 @@ class RunnerQueueDomain extends DurableObject<Env> {
         const out = storage.transactionSync(() =>
           SessionsOps.reconcile(context, report, now),
         );
+        const chose =
+          report.standing_by !== undefined &&
+          StandingBy.choose(context, report.standing_by);
         if (out.moved.length > 0) LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
-          await MachineOps.noteReport(context, report, now);
+          if (await MachineOps.noteReport(context, report, now, chose)) {
+            storage.transactionSync(() => CodespaceOps.letGo(context, now));
+            LinkOps.offer(context, Date.now());
+          }
           await BootActor.renewPlace(context, now);
         }
         if (report.disk_free !== undefined)
@@ -487,7 +504,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
             report.disk_total,
             now,
           );
-        return json(out.answer);
+        const standing = StandingBy.standing(context);
+        return json(
+          standing === undefined
+            ? out.answer
+            : { ...out.answer, standing_by: standing },
+        );
       }
       case "POST /limit/lifted":
         storage.transactionSync(() => LimitOps.lifted(context, now));
@@ -641,12 +663,19 @@ class RunnerQueueDomain extends DurableObject<Env> {
           message: "This codespace was deleted",
         });
       if (row.size !== def.size) RunnerSql.setSize(sql, def.size);
-      CodespaceSql.putSettings(sql, def.idleMinutes);
+      CodespaceSql.putSettings(sql, def.idleMinutes, def.standing);
     });
     const context = this.initContext();
     if (context === undefined) return notFound();
+    // Before the start, which their month's limit can refuse: what they chose stands all the same.
+    const standing = CodespaceOps.press(
+      context,
+      def.standing,
+      def.press,
+      Date.now(),
+    );
     if (def.start) await CodespaceOps.start(context);
-    return noContent();
+    return json(standing);
   }
 
   /**
@@ -862,7 +891,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
     const client = pair[0];
     const server = pair[1];
     this.ctx.acceptWebSocket(server);
-    const queued = JobsSql.countQueued(context.sql, Date.now());
+    const queued = JobsSql.countQueued(
+      context.sql,
+      Date.now(),
+      StandingBy.isHeld(context),
+    );
     if (queued > 0) {
       const frame: RunnerQueue.ChannelFrame = { kind: "ready", queued };
       server.send(JSON.stringify(frame));

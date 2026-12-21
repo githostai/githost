@@ -3,9 +3,12 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/runner-queue/codespace/0001-tables.sql";
+import migration0002 from "../../../migrations/runner-queue/codespace/0002-standing-by.sql";
+import type * as RunnerQueue from "../runner-queue.ts";
 
 const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "codespace", version: 2, name: "standing-by", sql: migration0002 },
 ];
 
 interface CodespaceVal {
@@ -14,6 +17,9 @@ interface CodespaceVal {
   readonly wantedAt: number | null;
   /** Whether Claude Code is signed in there; null: githostd hasn't said. */
   readonly signedIn: boolean | null;
+  /** Whether it's standing by for its person's agents, as they last chose, and how many times they have. */
+  readonly standingBy: boolean;
+  readonly choice: number;
 }
 
 function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
@@ -22,21 +28,41 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly idleMinutes: number;
       readonly wantedAt: number | null;
       readonly signedIn: number | null;
+      readonly standingBy: number;
+      readonly choice: number;
     }>(
-      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, signed_in AS signedIn FROM codespace WHERE k = 1",
+      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, signed_in AS signedIn, standing_by AS standingBy, choice FROM codespace WHERE k = 1",
     )
     .toArray()[0];
   return row === undefined
     ? undefined
-    : { ...row, signedIn: row.signedIn === null ? null : row.signedIn === 1 };
+    : {
+        ...row,
+        signedIn: row.signedIn === null ? null : row.signedIn === 1,
+        standingBy: row.standingBy === 1,
+      };
 }
 
-/** Its setting, as its person has it now. */
-function putSettings(sql: SqlStorage, idleMinutes: number): void {
+/** Its setting, as its person has it now; made with the choice their record of it has. */
+function putSettings(
+  sql: SqlStorage,
+  idleMinutes: number,
+  made: RunnerQueue.StandingBy,
+): void {
   sql.exec(
-    "INSERT INTO codespace (k, idle_minutes) VALUES (1, ?) " +
+    "INSERT INTO codespace (k, idle_minutes, standing_by, choice) VALUES (1, ?, ?, ?) " +
       "ON CONFLICT (k) DO UPDATE SET idle_minutes = excluded.idle_minutes",
     idleMinutes,
+    made.on ? 1 : 0,
+    made.choice,
+  );
+}
+
+function setStanding(sql: SqlStorage, to: RunnerQueue.StandingBy): void {
+  sql.exec(
+    "UPDATE codespace SET standing_by = ?, choice = ? WHERE k = 1",
+    to.on ? 1 : 0,
+    to.choice,
   );
 }
 
@@ -63,5 +89,6 @@ export {
   putSettings,
   selectCodespace as select,
   setSignedIn,
+  setStanding,
   setWanted,
 };

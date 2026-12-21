@@ -3,6 +3,7 @@
 
 pub mod api;
 pub mod cause;
+pub mod choice;
 pub mod claude_login;
 pub mod cli;
 pub mod clones;
