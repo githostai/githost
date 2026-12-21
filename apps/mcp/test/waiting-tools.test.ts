@@ -220,6 +220,7 @@ describe("waiting_for_me", () => {
                 mentions: [
                   { by: PERSON.id, passages: ["@mona 1950 or 1900?"] },
                 ],
+                heard: [],
               },
             ],
           },

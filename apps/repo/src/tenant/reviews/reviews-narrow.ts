@@ -47,7 +47,7 @@ const NARROW_KEYS = [
   "archived",
   "count",
   "prefix",
-  "inTitle",
+  "in",
   "order",
 ] as const;
 
@@ -96,7 +96,7 @@ function narrowParams(
     archived: n.archived === undefined ? null : String(n.archived),
     count: n.count === true ? "1" : null,
     prefix: n.prefix === true ? "1" : null,
-    inTitle: n.inTitle === true ? "1" : null,
+    in: n.in === undefined || n.in.length === 0 ? null : n.in.join(","),
     order: n.order ?? null,
   };
 }
@@ -163,8 +163,14 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
   if (!(count === null || count === "1")) contract("count must be 1");
   const prefix = params.get("prefix");
   if (!(prefix === null || prefix === "1")) contract("prefix must be 1");
-  const inTitle = params.get("inTitle");
-  if (!(inTitle === null || inTitle === "1")) contract("inTitle must be 1");
+  const inText = params.get("in");
+  const within =
+    inText === null
+      ? []
+      : inText.split(",").map((w) => {
+          const at = Reviews.TEXT_IN.find((t) => t === w);
+          return at ?? contract("in must name title, body or comments");
+        });
   const order = oneOf(params, "order", Reviews.SEARCH_ORDERS);
   return {
     ...(authorId === undefined ? {} : { authorId }),
@@ -201,7 +207,7 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
     ...(archived === undefined ? {} : { archived }),
     ...(count === null ? {} : { count: true }),
     ...(prefix === null ? {} : { prefix: true }),
-    ...(inTitle === null ? {} : { inTitle: true }),
+    ...(within.length === 0 ? {} : { in: [...new Set(within)].sort() }),
     ...(order === undefined ? {} : { order }),
   };
 }

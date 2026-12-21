@@ -36,24 +36,28 @@ function repoOf(text: string | null): Inbox.RepoRef | null {
 }
 
 /**
- * What's written there that @mentions someone and the owner hasn't read, newest first. Words already read
- * stay in the row until its next delivery (slots-ops.ts forgetWords), so they're left out here.
+ * What's written there that @mentions someone, newest first: those the owner hasn't read (`unread`), and
+ * those they have (`read`). Words already read stay in the row until its next delivery (slots-ops.ts
+ * forgetWords), so a page can still say what was asked after it was read.
  */
-function mentionsIn(row: {
-  readonly seen: string;
-  readonly now: string;
-}): Inbox.ReadyMention[] {
+function mentionsIn(row: { readonly seen: string; readonly now: string }): {
+  readonly unread: Inbox.ReadyMention[];
+  readonly read: Inbox.ReadyMention[];
+} {
   const seen = SlotsSql.heldOf(row.seen);
-  return Object.entries(SlotsSql.heldOf(row.now))
+  const all = Object.entries(SlotsSql.heldOf(row.now))
     .flatMap(([key, [value]]) => {
-      const w =
-        key.startsWith("wrote:") && seen[key]?.[0] !== value
-          ? wroteOf(key, value)
-          : undefined;
-      return w === undefined || w.passages.length === 0 ? [] : [w];
+      const w = key.startsWith("wrote:") ? wroteOf(key, value) : undefined;
+      return w === undefined || w.passages.length === 0
+        ? []
+        : [{ w, read: seen[key]?.[0] === value }];
     })
-    .sort((a, b) => b.at - a.at)
-    .map((w) => ({ by: w.by, passages: w.passages }));
+    .sort((a, b) => b.w.at - a.w.at);
+  const of = (read: boolean): Inbox.ReadyMention[] =>
+    all
+      .filter((m) => m.read === read)
+      .map(({ w }) => ({ by: w.by, passages: w.passages }));
+  return { unread: of(false), read: of(true) };
 }
 
 /**
@@ -106,6 +110,7 @@ function ready(
         subject: r.subject,
         reason: r.reason,
         mentions: [],
+        heard: [],
         ...(q.times ? { at: r.at } : {}),
       })),
       more: notices.length > shown.length,
@@ -144,13 +149,15 @@ function ready(
       for (const r of shown) {
         const subject = subjectOf(parseText(r.subject));
         if (subject === undefined) continue;
+        const { unread, read } = mentionsIn(r);
         asks.push({
           kind,
           key: r.key,
           repo: repoOf(r.repo),
           subject,
           reason: r.reason,
-          mentions: mentionsIn(r),
+          mentions: unread,
+          heard: read,
           ...(q.times ? { at: r.at } : {}),
         });
       }

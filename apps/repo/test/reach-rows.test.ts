@@ -498,6 +498,14 @@ async function routes(n: number): Promise<void> {
       ),
     ],
     [
+      ", a member made an owner",
+      use("PUT", "/reach/by-admin/members/:accountId", () =>
+        ok(api, "PUT", `/reach/by-admin/members/${String(READER)}`, {
+          role: "owner",
+        }),
+      ),
+    ],
+    [
       ", a person's grant",
       use("PUT", "/reach/by-admin/access/:repoId/:accountId", () =>
         ok(
