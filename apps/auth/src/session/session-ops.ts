@@ -1570,7 +1570,15 @@ async function startSession(
   const again = startedAgain(access, key);
   if (again !== undefined) return again;
   const budget = await BudgetSpendOps.standing(context, access.rid);
-  return await startAs(access, by, body, { budget, limit }, null, now, key);
+  return await startAs(
+    access,
+    by,
+    body,
+    { budget, limit, asked: true },
+    null,
+    now,
+    key,
+  );
 }
 
 /**
@@ -1659,6 +1667,11 @@ async function startAs(
     readonly budget: Budget.Standing;
     /** What the agent that starts it may start agents on; undefined where nothing limits it. */
     readonly limit: Session.ModelLimit | undefined;
+    /**
+     * The start is `by`'s own act just now (a start by hand, an issue they assigned), not githost
+     * starting it again in their name: only then does it bring their own codespace up (program#474).
+     */
+    readonly asked: boolean;
   },
   cause: Session.Cause | null,
   now: number,
@@ -1718,6 +1731,7 @@ async function startAs(
         runner: live.runner,
         renews: true,
         resumes: null,
+        asked: false,
       });
       return await wakeHeld(access, live, by);
     }
@@ -1746,6 +1760,7 @@ async function startAs(
     runner: body.runner ?? renewed?.runner ?? null,
     renews: renewed !== undefined,
     resumes: resumes?.runner ?? null,
+    asked: was.asked,
   });
   if (renewed !== undefined && runner !== renewed.runner)
     throw new HttpError({
@@ -2731,7 +2746,8 @@ async function assignStart(
     access,
     by,
     body,
-    { budget, limit },
+    // An issue a person assigned is their act; an agent's assigning is not.
+    { budget, limit, asked: m.by.kind !== "agent" },
     cause,
     now,
     undefined,
@@ -2861,7 +2877,8 @@ async function modStart(
     access,
     lander,
     body,
-    { budget, limit },
+    // A mod lands it, not the person just now.
+    { budget, limit, asked: false },
     cause,
     now,
     undefined,
@@ -3113,6 +3130,7 @@ async function pickRunner(
     readonly runner: string | null;
     readonly renews: boolean;
     readonly resumes: string | null;
+    readonly asked: boolean;
   },
 ): Promise<{
   readonly id: string;
@@ -6962,7 +6980,8 @@ async function wakeCanceled(
         fresh: false,
         resume: true,
       },
-      { budget, limit },
+      // githost wakes it in the starter's name: nobody acts now.
+      { budget, limit, asked: false },
       null,
       now,
       undefined,
@@ -7081,7 +7100,8 @@ async function goOnAfterStop(
       access,
       by,
       { runner: null, goal: null, message: null, fresh: false, resume: true },
-      { budget, limit },
+      // githost goes on in the starter's name: nobody acts now.
+      { budget, limit, asked: false },
       null,
       now,
       undefined,
@@ -7152,7 +7172,8 @@ async function startElsewhere(
         fresh: false,
         resume: false,
       },
-      { budget, limit },
+      // githost moves it in the starter's name: nobody acts now.
+      { budget, limit, asked: false },
       null,
       now,
       undefined,

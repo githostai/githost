@@ -70,7 +70,7 @@ const MAX_RUNNER_ID = 128;
 /** POST /runners/pick's body. */
 function parsePickBody(body: unknown): Runner.PickBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, by, runner, renews, resumes } = body;
+  const { agentId, by, runner, renews, resumes, asked } = body;
   if (!AccountOps.isId(agentId)) throw invalid("agentId: an agent's id");
   if (!AccountOps.isId(by)) throw invalid("by: the id of who starts it");
   if (
@@ -82,6 +82,8 @@ function parsePickBody(body: unknown): Runner.PickBody {
     throw invalid("runner: null or a runner's id");
   if (renews !== undefined && typeof renews !== "boolean")
     throw invalid("renews: true or false");
+  if (asked !== undefined && typeof asked !== "boolean")
+    throw invalid("asked: true or false");
   if (
     resumes !== undefined &&
     resumes !== null &&
@@ -95,6 +97,7 @@ function parsePickBody(body: unknown): Runner.PickBody {
     renews: renews ?? false,
     resumes: resumes ?? null,
     ran: parseRan(body.ran),
+    asked: asked ?? false,
   };
 }
 
@@ -1149,6 +1152,12 @@ async function pickRunner(
     may(load) || load.runner.kind === "codespace";
   const one = (load: Runner.Load): Runner.Pick =>
     kept(load) ? Runner.pickedOf(load, now) : notAllowed(context, load.runner);
+  // Its person starting an agent there themselves, just now: githost starting one again in their name
+  // (a wake, going on after a stop, a move) isn't, nor is a mod's start or an agent's (program#474).
+  const ownAct = (load: Runner.Load): boolean =>
+    body.asked === true &&
+    load.runner.kind === "codespace" &&
+    load.runner.createdBy === body.by;
   if (runner !== null) {
     const [named, ...more] = matches.filter(may);
     const [other] = matches.filter((load) => load.runner.kind !== "codespace");
@@ -1171,8 +1180,7 @@ async function pickRunner(
         name: runner.trim(),
         ids: [named, ...more].map((l) => l.runner.id).toSorted(),
       };
-    if (named.runner.kind === "codespace" && named.runner.createdBy === body.by)
-      offer(context, named.runner.id, now);
+    if (ownAct(named)) offer(context, named.runner.id, now);
     return Runner.pickedOf(named, now);
   }
   // The computer a person chose: a start waits for it, and says so at once.
@@ -1220,8 +1228,7 @@ async function pickRunner(
   // holds as much as by its name; anyone else's waits for them (program#474).
   if (pick.picked) {
     const at = loadOf(pick.id);
-    if (at?.runner.kind === "codespace" && at.runner.createdBy === body.by)
-      offer(context, at.runner.id, now);
+    if (at !== undefined && ownAct(at)) offer(context, at.runner.id, now);
   }
   return pick.picked && overflows ? { ...pick, overflows } : pick;
 }
