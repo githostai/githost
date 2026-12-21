@@ -39,16 +39,22 @@ impl Person {
         (p, calls)
     }
 
-    fn types(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_githost-runner"))
-            .args(args)
+    fn command(&self, args: &[&str]) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_githost-runner"));
+        c.args(args)
             .env_clear()
             .env("HOME", &self.0)
+            // Windows's name for it, and what a program there needs to start.
+            .env("USERPROFILE", &self.0)
+            .envs(std::env::var_os("SystemRoot").map(|v| ("SystemRoot", v)))
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .current_dir(&self.0)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+            .stdin(Stdio::null());
+        c
+    }
+
+    fn types(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
     }
 
     /// Every file in their home folder, and what's in it.
@@ -129,4 +135,118 @@ fn before_joining_it_says_how_to() {
         assert!(!said.contains("os error"), "{c:?}: {said}");
     }
     assert_eq!(p.files(), before);
+}
+
+/// A project joined for another account is the computer githost-runner is, run there or in a folder inside
+/// it; anywhere else it's the person's own, with no sign of projects for someone who has none.
+#[test]
+fn the_folder_it_runs_in_chooses_whose_computer_it_is() {
+    let (p, _) = Person::joined("projects");
+    let in_folder = |dir: &Path, args: &[&str]| -> String {
+        let o = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
+            .args(args)
+            .env_clear()
+            .env("HOME", &p.0)
+            // Windows's name for it, and what a program there needs to start.
+            .env("USERPROFILE", &p.0)
+            .envs(std::env::var_os("SystemRoot").map(|v| ("SystemRoot", v)))
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr)
+    };
+    let harbor = p.0.join("code/harbor");
+    std::fs::create_dir_all(harbor.join("src")).unwrap();
+    let harbor = githostd::util::Real::real(harbor.as_path()).unwrap();
+    let said = in_folder(&harbor, &["status"]);
+    assert!(
+        said.contains("for ada ·") && !said.contains("harbor"),
+        "{said}"
+    );
+
+    let own = p.0.join(".githost-runner");
+    let home = githostd::config::project_home(&own, &harbor);
+    std::fs::create_dir_all(&home).unwrap();
+    let cfg = serde_json::json!({ "host": "http://127.0.0.1:9", "account": "harbor-co",
+        "project": harbor, "name": "kit's Mac · harbor" });
+    std::fs::write(home.join("config.json"), cfg.to_string()).unwrap();
+    std::fs::write(home.join("runner-token"), "ghn_made-up").unwrap(); // secrets-ok
+    for dir in [harbor.clone(), harbor.join("src")] {
+        let said = in_folder(&dir, &["status"]);
+        assert!(
+            said.contains("kit's Mac · harbor, for harbor-co, for ") && said.contains("harbor ·"),
+            "{said}"
+        );
+    }
+    let said = in_folder(&p.0, &["status"]);
+    assert!(said.contains("for ada ·"), "{said}");
+    // One folder however it's typed, where the disk takes either case.
+    let shouted = harbor.with_file_name("HARBOR");
+    if shouted.is_dir() {
+        let said = in_folder(&shouted, &["status"]);
+        assert!(said.contains("for harbor-co, for "), "{said}");
+    }
+    // Their home folder is theirs, named by a link too: join there is for their own computer.
+    #[cfg(unix)]
+    {
+        let link = p.0.with_extension("link");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&p.0, &link).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
+            .args(["join", "7QK2-M4XD-9TWH"])
+            .env_clear()
+            .env("HOME", &link)
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .current_dir(&link)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_file(&link);
+        let said = String::from_utf8_lossy(&o.stderr);
+        assert!(said.contains("this computer is already"), "{said}");
+    }
+    // join there is for the project, and says so: refused, since it has joined already.
+    let said = in_folder(&harbor.join("src"), &["join", "7QK2-M4XD-9TWH"]);
+    assert!(
+        said.contains("this folder (") || said.contains("that code"),
+        "{said}"
+    );
+}
+
+/// Each computer goes by the credential in its own home. One in the environment, as a container of
+/// githost's has, would be the same for every project here, and `leave` would remove another's.
+#[test]
+fn a_credential_in_the_environment_isnt_a_computers() {
+    let p = Person::new("token");
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let (said, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for mut s in server.incoming().flatten() {
+            let mut b = [0u8; 4096];
+            let n = s.read(&mut b).unwrap_or(0);
+            let _ = said.send(String::from_utf8_lossy(&b[..n]).into_owned());
+            let _ = s.write_all(
+                b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+            );
+        }
+    });
+    let home = p.0.join(".githost-runner");
+    std::fs::create_dir_all(&home).unwrap();
+    let cfg = serde_json::json!({ "host": url, "account": "ada" });
+    std::fs::write(home.join("config.json"), cfg.to_string()).unwrap();
+    std::fs::write(home.join("runner-token"), "ghn_its-own").unwrap(); // secrets-ok
+    p.command(&["leave", "--without-saving"])
+        .env("GITHOSTD_TOKEN", "ghn_anothers") // secrets-ok
+        .output()
+        .unwrap();
+    let calls: Vec<String> = heard.try_iter().collect();
+    assert!(calls.iter().any(|c| c.contains("ghn_its-own")), "{calls:?}");
+    assert!(
+        !calls.iter().any(|c| c.contains("ghn_anothers")),
+        "{calls:?}"
+    );
 }
