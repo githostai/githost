@@ -133,7 +133,9 @@ const agentBody = {
   budget: null,
   grant: {
     scopes: { contents: "write" },
-    repos: [7],
+    // An organization's agent names only its organization's repositories as it's made (githost#648), and these
+    // tests' are a person's: no list, since its roles decide where it works (githost#609).
+    repos: "all",
     refs: null,
     paths: null,
     expiresAt: null,
