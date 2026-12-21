@@ -2,6 +2,7 @@
 // and a phone, in light and dark (scripts/cuts.ts); a picture that's to change is changed here and taken again. The
 // two that need atlas's CI and review are scripts/ui-shots.ts's CUTS. Everything in them is made up.
 import type { Page } from "playwright-core";
+import { takePart } from "./cuts.ts";
 import type { Walk } from "./look.ts";
 
 const HOST = "/api/v3/repos/harbor/host";
@@ -372,7 +373,11 @@ export default async function walk(w: Walk): Promise<void> {
     // A comment with a picture in it: the board, as someone would show it.
     await page.setViewportSize({ width: 1024, height: 900 });
     await page.goto(`${base}${path}/views/1`, { waitUntil: "load" });
-    const board = await page.locator(".pj-slot").nth(1).screenshot();
+    const board = await takePart(
+      page,
+      { el: ".pj-slot:nth-child(2)", pad: 0 },
+      1024,
+    );
     const number = seed.issues["agentpage"];
     if (number === undefined) throw new Error("no issue agentpage");
     const sent = await fetch(
