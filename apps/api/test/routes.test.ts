@@ -290,6 +290,12 @@ const HOOK_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ["GET", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", undefined],
   ["PATCH", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", { active: false }],
   ["DELETE", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", undefined],
+  [
+    "DELETE",
+    "/api/v3/admin/users/:username",
+    "/api/v3/admin/users/mona",
+    undefined,
+  ],
   ["GET", R_ + "/hooks/:hook_id/config", PIN_ + "/hooks/1/config", undefined],
   [
     "PATCH",

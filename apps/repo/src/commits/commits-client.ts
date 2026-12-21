@@ -24,6 +24,8 @@ interface CommitFiles {
   readonly edits: readonly CommitFileEdit[];
   /** The agent's run it's made in, as its MCP connection knows it (githost#315). */
   readonly session?: string | undefined;
+  /** The caller shows the answer's `starts` (Commits.Request). */
+  readonly starts?: true | undefined;
 }
 
 const toBase64 = (b: Uint8Array): string => {
@@ -47,6 +49,7 @@ async function commitFiles(
     ...(req.from !== undefined ? { from: req.from } : {}),
     ...(req.message !== undefined ? { message: req.message } : {}),
     ...(req.session !== undefined ? { session: req.session } : {}),
+    ...(req.starts === true ? { starts: true } : {}),
     edits: req.edits.map((e) => ({
       path: e.path,
       ...(e.staged !== undefined

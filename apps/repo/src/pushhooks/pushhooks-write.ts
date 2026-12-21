@@ -261,6 +261,8 @@ function commitWrite(
   verdict: Verdict | null,
   landing: Landing,
   now: number,
+  /** The caller tells whoever landed it which starts would be refused (PushHooksOps.register). */
+  tells = false,
 ): void {
   if (verdict === null) return;
   const { sql } = access.context;
@@ -276,7 +278,7 @@ function commitWrite(
     landing.act.login ?? "anonymous",
     now,
   );
-  PushHooksOps.registerIfApplied(sql, verdict, landing, now);
+  PushHooksOps.registerIfApplied(sql, verdict, landing, now, tells);
 }
 
 export type { Switch, Write, WriteJudged };
