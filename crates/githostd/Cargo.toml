@@ -38,6 +38,7 @@ futures-util = "0.3.34"
 rand = { version = "0.10", features = ["thread_rng"] }
 
 [target.'cfg(unix)'.dependencies]
+alacritty_terminal = { version = "0.26.0", default-features = false }
 libc = "0.2"
 
 # Windows' own calls for what libc does elsewhere: whether a process lives, ending one, a console's Ctrl-C.

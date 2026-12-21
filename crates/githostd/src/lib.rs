@@ -18,12 +18,16 @@ pub mod machine_door;
 pub mod memory;
 pub mod plugin;
 pub mod runner;
+#[cfg(unix)]
+pub mod screen;
 pub mod secrets;
 pub mod service;
 pub mod session_env;
 pub mod socket;
 pub mod sweep;
 pub mod sys;
+#[cfg(unix)]
+pub mod terminals;
 pub mod trust;
 // githost's containers, which are Linux, serve `gh codespace ssh`; nothing else does.
 #[cfg(unix)]

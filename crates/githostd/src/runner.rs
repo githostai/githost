@@ -1091,6 +1091,29 @@ pub fn exports(vars: &[(String, String)]) -> String {
 const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's clones were back from its saved \
                        folder, so the job is left to the next one";
 
+/// The runner's machine, as its door opens it.
+struct OnDoor(Arc<Runner>);
+
+impl crate::machine_door::Machine for OnDoor {
+    fn folder(&self) -> Res<PathBuf> {
+        self.0.door_folder()
+    }
+    fn env(&self) -> Vec<(String, String)> {
+        self.0.door_env()
+    }
+    fn first(&self) -> Option<String> {
+        self.0.first_command()
+    }
+    fn agent(&self, session: Option<&str>) -> Res<crate::machine_door::Agent> {
+        self.0.door_agent(session)
+    }
+}
+
+/// Whether this machine is a codespace of a person's own, and not one agent's.
+fn is_codespace() -> bool {
+    std::env::var("GITHOST_MACHINE").is_ok_and(|v| v == "codespace")
+}
+
 /// How long a visit to the machine keeps an idle container up after the door was last used.
 /// The same window as the engine's life check for a container with a visit open.
 const VISIT_IDLE: Duration = Duration::from_secs(10 * 60);
@@ -2160,11 +2183,9 @@ impl Runner {
         if self.cfg.container.is_none() {
             return;
         }
-        let (a, b) = (self.clone(), self.clone());
         let Some(door) = crate::machine_door::Door::new(
             crate::machine_door::key(),
-            move || a.door_folder(),
-            move || b.door_env(),
+            OnDoor(self.clone()),
         ) else {
             return;
         };
@@ -2192,6 +2213,60 @@ impl Runner {
         }
     }
 
+    /// The session a person steps into, as `claude attach` opens it: Claude Code's own view of a
+    /// background session, where what's typed is the agent's next message and leaving stops nothing.
+    /// Only one that's running: attaching to one asleep would start it with nobody having woken it.
+    fn door_agent(&self, session: Option<&str>) -> Res<crate::machine_door::Agent> {
+        let s = match session {
+            None => self.door_session(),
+            Some(id) => self.sessions().into_iter().find(|s| s.session == id),
+        }
+        .ok_or("no agent has a session here")?;
+        if s.state != "running" {
+            return Err("the agent is asleep".into());
+        }
+        Ok(crate::machine_door::Agent {
+            show: vec![
+                self.cfg.claude.clone(),
+                "attach".into(),
+                s.native.id.clone(),
+            ],
+            id: s.native.id,
+        })
+    }
+
+    /// What a person's first terminal starts with: in a codespace of their own, Claude Code, at its
+    /// own sign-in while nobody is signed in. `/login` opens that at once with every way of signing in
+    /// it has. It runs in an empty folder that's trusted, because in a clone Claude Code asks first
+    /// whether to trust it. Nothing in an agent's machine, where the agent is at work already.
+    fn first_command(&self) -> Option<String> {
+        if !is_codespace() {
+            return None;
+        }
+        let claude = &self.cfg.claude;
+        let signed_in = std::process::Command::new(claude)
+            .args(["auth", "status"])
+            .env_clear()
+            .envs(self.door_env())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if signed_in {
+            return Some(claude.clone());
+        }
+        let folder = self.home.join("sign-in");
+        let ready = std::fs::create_dir_all(&folder).map_err(|e| e.to_string());
+        if let Err(e) = ready.and_then(|()| crate::trust::trust_root(&folder)) {
+            record(
+                &self.home,
+                json!({ "warning": format!("the sign-in's folder: {e}") }),
+            );
+        }
+        Some(format!("(cd {} && {claude} /login)", folder.display()))
+    }
+
     /// The newest session here, which the machine door shows.
     fn door_session(&self) -> Option<Session> {
         self.sessions().into_iter().max_by_key(|s| s.started)
@@ -2202,6 +2277,11 @@ impl Runner {
     fn door_folder(&self) -> Res<PathBuf> {
         if let Some(s) = self.door_session() {
             return Ok(s.workdir);
+        }
+        if is_codespace()
+            && let Some(home) = std::env::var_os("HOME")
+        {
+            return Ok(PathBuf::from(home));
         }
         let login = self
             .visit
@@ -2258,14 +2338,15 @@ impl Runner {
         Ok(json!({ "ok": true }))
     }
 
-    /// Whether a visit keeps the container up: one was opened, and a shell is open or the door was
-    /// used within `VISIT_IDLE` (counting from the visit's start).
+    /// Whether a visit keeps the container up: one was opened, and an SSH connection is open or the
+    /// machine was used within `VISIT_IDLE` (counting from the visit's start). A page left open with
+    /// nobody using it doesn't.
     fn visiting(&self) -> bool {
         let Some((at, _)) = self.visit.lock().unwrap().clone() else {
             return false;
         };
         let door = self.machine_door.lock().unwrap().clone();
-        if door.as_ref().is_some_and(|d| d.shells() > 0) {
+        if door.as_ref().is_some_and(|d| d.held()) {
             return true;
         }
         let last = door.map_or(at, |d| d.last_activity().max(at));
