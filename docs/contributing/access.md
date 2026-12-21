@@ -54,6 +54,12 @@ What access is for someone using githost is in [Access control](../using/access.
 
 A grant heard before its turn is the exception. Until its rows follow, its home answers the list, so what the grant takes away is refused at once (`served`, `narrowTo`).
 
+**Where a grant is kept.** A grant's JSON, with its permissions (`scopes`), is stored in these places, and no others:
+- auth's `AgentGrant.limits`, and the grant inside its `chosen` (`$.grant`);
+- the agent's home Tenant's `agent_grants`, in four columns: `limits` (in force), `given` (as auth sent it), `in_turn` (the last heard in turn, or the text `'null'`) and `before_end` (the last that allowed something).
+
+A stored grant that names a permission this release doesn't know drops it (`scopesOf`), so a copy kept from before a permission was taken out only narrows. Taking one out of `GRANT_PERMISSIONS` still means taking it out of every copy above, by a one-time statement on githost.ai, so stored data says what the code says. githost#530 took `agents` out of auth's copies alone, and every agent whose home still named it was refused everything until a statement removed it from the Tenant's.
+
 ### Where its rows come from
 
 - **An agent another agent made gets a copy of its maker's rows** as it first appears at its home, a page at a time from the queue (`reach/made-copy`): at most what its maker holds now, and only the repositories its grant names. Never more than its maker has.
