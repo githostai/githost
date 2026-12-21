@@ -42,16 +42,17 @@ UPDATE repo_events SET payload = CASE
     )
   ELSE json_remove(payload, '$.title')
 END
-WHERE json_type(
+-- By type first, so only these rows' payloads are parsed. Any other event's title isn't an issue's: a
+-- milestone's, or a failed build's line.
+WHERE type IN (
+  'issues.renamed', 'pulls.renamed', 'issues.edited', 'pulls.edited', 'issues.cross_referenced',
+  'issues.opened', 'pulls.opened', 'issues.unblocked', 'budget.spent', 'runs.requested', 'runs.approved'
+) AND json_type(
   payload,
   CASE
     WHEN type IN ('issues.renamed', 'pulls.renamed') THEN '$.from'
     WHEN type IN ('issues.edited', 'pulls.edited') THEN '$.changes.title.from'
     WHEN type = 'issues.cross_referenced' THEN '$.sourceTitle'
-    WHEN type IN (
-      'issues.opened', 'pulls.opened', 'issues.unblocked', 'budget.spent', 'runs.requested', 'runs.approved'
-    ) THEN '$.title'
-    -- Any other event's title isn't an issue's: a milestone's, or a failed build's line.
-    ELSE '$.""'
+    ELSE '$.title'
   END
 ) IS NOT NULL;
