@@ -6,6 +6,7 @@
 // and Repo's streams, the base role, and an invitation accepted. Nothing is written behind its back
 // except in the cross-test, which writes the rule's rows directly to reach worlds no route builds
 // in a few calls.
+import * as MachineTimeOps from "../src/tenant/machine-time/machine-time-ops.ts";
 import * as FactsSql from "../src/tenant/facts/facts-sql.ts";
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import * as ViewsOps from "../src/tenant/views/views-ops.ts";
@@ -2795,7 +2796,7 @@ describe("usage notices", () => {
     expect(await state()).toEqual({ waits: [], queued: [] });
   });
 
-  it("admits a container and records engine time within their rows, beside few machines running and many (#220)", async () => {
+  it("admits a container and records engine time within their rows, the same beside few machines running and many (#220)", async () => {
     const tenant = env.TenantDomain.getByName(t());
     const limit = async (limitMicros: number | null) => {
       const res = await call(
@@ -2809,21 +2810,31 @@ describe("usage notices", () => {
     };
     const running = (n: number) =>
       runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) => {
-        for (let i = 0; i < n; i++)
+        for (let i = 0; i < n; i++) {
+          const runnerId = "runner-" + String(i);
           s.storage.sql.exec(
             "INSERT OR REPLACE INTO places (kind, holder, name, until) VALUES ('session', ?, ?, ?)",
-            "runner-" + String(i),
-            "p" + String(i),
+            runnerId,
+            runnerId,
             Date.now() + 3_600_000,
           );
+          MachineTimeOps.hold(
+            s.storage.sql,
+            runnerId,
+            { agentId: i + 1, size: "standard-1" },
+            true,
+            Date.now(),
+          );
+        }
       });
     const admit = declared(TENANT_ROUTES, "POST", "/usage/minutes/admit");
     const engine = declared(TENANT_ROUTES, "POST", "/usage/engine");
     let pushes = 0;
-    for (const machines of [1, 20]) {
+    const reads = new Map<string, number[]>();
+    for (const machines of [1, 20, 60]) {
       await running(machines);
-      // Refused at a limit, which reads what each machine running has cost and keeps the wait; and
-      // admitted with none.
+      // Refused at a limit, which reads what runs now by size and keeps the wait; and admitted with
+      // none.
       for (const limitMicros of [0, null]) {
         await limit(limitMicros);
         const used = await rowsOf(tenant, async () => {
@@ -2840,6 +2851,8 @@ describe("usage notices", () => {
         expect(used.read, "admit " + String(machines)).toBeLessThanOrEqual(
           admit.read + 10,
         );
+        const key = String(limitMicros);
+        reads.set(key, [...(reads.get(key) ?? []), used.read]);
         expect(used.written, "admit " + String(machines)).toBeLessThanOrEqual(
           admit.written + 1,
         );
@@ -2855,6 +2868,13 @@ describe("usage notices", () => {
       expect(used.read).toBeLessThanOrEqual(engine.read + 10);
       expect(used.written).toBeLessThanOrEqual(engine.written + 1);
     }
+    // However many run, an admit reads the same: 17 rows at a limit beside 1, 20 or 60, and 13 or 14
+    // with none.
+    for (const [limit, counts] of reads)
+      expect(
+        Math.max(...counts) - Math.min(...counts),
+        "admit at limit " + limit,
+      ).toBeLessThanOrEqual(1);
   });
 
   it("answers what cloud machines cost only to the person, or an organization's owners", async () => {
@@ -2999,10 +3019,12 @@ describe("usage notices", () => {
             "p" + String(i),
             Date.now() + 3_600_000,
           );
-          sql.exec(
-            "INSERT OR REPLACE INTO machines (runner_id, agent_id, size, charged_to) VALUES (?, ?, 'standard-1', ?)",
+          // As the Tenant holds one, so what runs now adds up (machine_running).
+          MachineTimeOps.hold(
+            sql,
             "runner-" + String(i),
-            i + 1,
+            { agentId: i + 1, size: "standard-1" },
+            true,
             Date.now(),
           );
         }

@@ -11,6 +11,7 @@ import {
   restingSince,
   stateWords,
   UNHEARD,
+  notHeard,
 } from "../src/lib/account/agent-state.ts";
 import type { AgentSession, AsleepWhy } from "../src/lib/sessions.ts";
 
@@ -304,4 +305,26 @@ void test("another session's turn says nothing of this one", () => {
 void test("a conversation followed live turns from working to done for now and back", () => {
   assert.equal(agentWord("running", false).label, "Working");
   assert.equal(agentWord("running", true).state, "done");
+});
+
+void test("a message it hasn't heard says it's on its way while it wakes", () => {
+  const st = {
+    state: "starting",
+    label: "Waking",
+    at: 1,
+    live: true,
+    by: null,
+    why: null,
+    session: null,
+    next: "none",
+  } as const;
+  assert.equal(
+    notHeard(st),
+    "Not heard yet. It's waking, and reads this as it starts.",
+  );
+  // Waiting for a place says why beside it, so the line doesn't promise a start.
+  assert.equal(
+    notHeard({ ...st, why: "As many are running as may" }),
+    "Not heard yet",
+  );
 });
