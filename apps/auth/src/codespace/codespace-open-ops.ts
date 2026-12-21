@@ -51,6 +51,25 @@ function stillOpens(context: Account.Context, id: string): boolean {
 }
 
 /**
+ * Codespace `name`, where it's still its person's to be in, as requireOpener decides, and `by` is that person:
+ * for a call that carries their word some other way than their own credential (a port's pass, port-ops.ts
+ * grant). Undefined otherwise, as for one that isn't there.
+ */
+function opensFor(
+  context: Account.Context,
+  name: string,
+  by: number,
+): Codespace.Val | undefined {
+  if (by !== context.entity.accountId || !Codespace.isName(name))
+    return undefined;
+  const codespace = CodespaceSql.select(context.sql, name);
+  return codespace?.accessEndedAt === null &&
+    CodespaceOps.livePerson(context) !== undefined
+    ? codespace
+    : undefined;
+}
+
+/**
  * GET and PUT /codespaces/:name/machine/:op: carried through its queue (1),
  * the answer returned as it is. Every WebSocket (a shell, and what follows or watches it) is relayed
  * here, and ends once it isn't theirs to be in (stillOpens). A commit is its person's, whatever the
@@ -250,4 +269,4 @@ async function relay(
   );
 }
 
-export { open, relay, requireOpener, stillOpens, tunnel, withTunnel };
+export { open, opensFor, relay, requireOpener, stillOpens, tunnel, withTunnel };

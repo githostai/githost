@@ -8,8 +8,10 @@ import {
   type HttpErrorBody,
 } from "./http-error.ts";
 
-/** An error as a response: an HttpError as itself; anything else a 500 that says nothing more. */
+/** An error as a response: an HttpError as itself; anything else a 500 that says nothing more, and logged. */
 function toHttpErrorResponse(error: unknown): Response {
+  // Its answer says nothing, so the log says what it was, or nobody can tell where it came from.
+  if (!(error instanceof HttpError)) console.error("unexpected error", error);
   const body: HttpErrorBody =
     error instanceof HttpError
       ? {

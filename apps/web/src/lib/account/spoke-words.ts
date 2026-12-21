@@ -104,10 +104,7 @@ export function heldAsk(asks: Spoke["asks"]): {
   const name = asks.machine.displayName;
   const codespace = (
     r: Partial<
-      Pick<
-        Extract<Held, { on: "codespace" }>,
-        "standingBy" | "signedIn" | "sandboxRefused"
-      >
+      Pick<Extract<Held, { on: "codespace" }>, "standingBy" | "signedIn">
     >,
   ): Held => ({
     on: "codespace",
@@ -115,7 +112,6 @@ export function heldAsk(asks: Spoke["asks"]): {
     waking: false,
     standingBy: r.standingBy ?? true,
     signedIn: r.signedIn ?? true,
-    sandboxRefused: r.sandboxRefused ?? null,
   });
   const held: Held | null =
     asks.on === "computer" && asks.thing === "offline"
@@ -126,18 +122,12 @@ export function heldAsk(asks: Spoke["asks"]): {
           ? codespace({ standingBy: false })
           : asks.thing === "sign-in"
             ? codespace({ signedIn: false })
-            : asks.thing === "sandbox"
-              ? codespace({ sandboxRefused: "" })
-              : null;
+            : null;
   if (held === null) return null;
   const words = heldWords(held);
   return {
     head: words.head,
-    // The sandbox's own reason is the machine page's to say: the row has only that it can't start.
-    line:
-      asks.thing === "sandbox"
-        ? `${words.head}. It starts by itself once it can.`
-        : words.line,
+    line: words.line,
     href:
       asks.on === "codespace"
         ? `/codespaces/${encodeURIComponent(asks.machine.name)}`

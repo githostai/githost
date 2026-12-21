@@ -57,6 +57,7 @@
 //
 // Bounds, in subrequests: 2 (the directory's login, then the agent's Account), plus the middleware's.
 import * as CodespaceClient from "@githost/auth/codespace-client";
+import { HttpError } from "@githost/lib/http-error";
 import * as SessionClient from "@githost/auth/session-client";
 import { tunnelAccountOf } from "@githost/auth/tunnel-token";
 import { isOwnName } from "@githost/rest/own-codespaces";
@@ -117,6 +118,23 @@ export async function wakeMachine(s: Services, login: string): Promise<void> {
   });
 }
 
+/** Start the viewer's own codespace `name`, opened while it's stopped or failed: auth's `POST /codespaces/start`. */
+export async function startCodespace(s: Services, name: string): Promise<void> {
+  const person = s.viewerId;
+  if (person === null)
+    throw new HttpError({ status: 401, message: "Sign in first" });
+  await s.withSeal(async (on) => {
+    s.budget.spend("auth codespaces act");
+    const env = await s.env();
+    await CodespaceClient.act(
+      { AccountDomain: env.AccountDomain, token: on ?? undefined },
+      { accountId: person },
+      "start",
+      [name],
+    );
+  });
+}
+
 /** Carry one call to the agent `login`'s Account, its answer as it comes. */
 export async function machineCall(
   s: Services,
@@ -144,19 +162,18 @@ export async function portsCall(
   );
 }
 
-/**
- * The viewer's own codespace's `ports`, in the same shape. No address yet: a person's own codespace's ports
- * open in the browser later (program#474), and until then `gh` forwards them.
- */
+/** The viewer's own codespace's `ports`, in the same shape: each at the codespace's own name (lib's app-address.ts). */
 export async function codespacePortsCall(
   s: Services,
   name: string,
   request: Request,
 ): Promise<Response> {
+  const env = await s.env();
+  const apps = appsApart(env.APPS_DOMAIN, env.PUBLIC_ORIGIN);
   return await withAddresses(
     await codespaceCall(s, name, "ports", request),
     name,
-    () => null,
+    (port) => (apps === "" ? null : appOrigin({ codespace: name, port }, apps)),
   );
 }
 

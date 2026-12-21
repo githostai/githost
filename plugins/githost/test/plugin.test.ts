@@ -991,6 +991,88 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(await c.beside(), undefined, "no second copy, with no id");
   });
 
+  /** githost#721: the Inbox offers lines A and B alone, then joined as AB while neither is acknowledged. */
+  const A = "4a9f778235aa";
+  const B = "a57678cab9c6";
+  const offeringInTurn = (
+    s: Stub,
+    session: Session,
+    offers: { id: string; lines: StubLine[] }[],
+  ): { c: Courier; acked: string[] } => {
+    const acked: string[] = [];
+    let n = 0;
+    const c = new Courier({
+      ...port(host(s, session)),
+      take: () => {
+        const o = offers[Math.min(n++, offers.length - 1)];
+        return Promise.resolve({
+          delivery:
+            o === undefined ? null : { id: o.id, lines: o.lines, more: 0 },
+        });
+      },
+      ack: (a) => {
+        acked.push(a);
+        return Promise.resolve();
+      },
+    });
+    return { c, acked };
+  };
+  const lineA = inIt(1, [comment(1, "acme/ana", "I'd keep the old route.")]);
+  const lineB = inIt(2, [comment(2, "acme/bo", "The new one is faster.")]);
+
+  void test("lines offered alone and then joined are heard once, and the joined id rides along (githost#721)", async () => {
+    const s = await stub();
+    const session = new Session();
+    const { c, acked } = offeringInTurn(s, session, [
+      { id: A, lines: [lineA] },
+      { id: B, lines: [lineB] },
+      { id: A + B, lines: [lineA, lineB] },
+    ]);
+    await c.tick();
+    await c.tick();
+    await c.tick();
+    const p = await c.beside();
+    assert.ok(p !== undefined);
+    assert.match(
+      p.text,
+      new RegExp(`^githost delivery ${A} \\(with ${B}\\): 2 subjects`),
+    );
+    assert.doesNotMatch(p.text, new RegExp(A + B), "the joined id isn't news");
+    await p.commit();
+    assert.deepEqual(acked.toSorted(), [A, A + B, B].toSorted());
+    assert.equal(await c.beside(), undefined, "nothing left, under no id");
+  });
+
+  void test("lines that went in alone aren't heard again when offered joined (githost#721)", async () => {
+    const s = await stub();
+    const session = new Session();
+    const { c, acked } = offeringInTurn(s, session, [
+      { id: A, lines: [lineA] },
+      { id: B, lines: [lineB] },
+      { id: A + B, lines: [lineA, lineB] },
+    ]);
+    await c.tick();
+    await c.tick();
+    const p = await c.beside();
+    assert.ok(p !== undefined);
+    await p.commit();
+    await c.tick();
+    assert.equal(await c.beside(), undefined, "heard once");
+    assert.deepEqual(acked.toSorted(), [A, A + B, B].toSorted());
+    // A copy started again finds each line in the transcript, under the ids they went in by.
+    session.transcript.push(`The githost plugin sent a message: ${p.text}`);
+    const again = offeringInTurn(s, session, [
+      { id: A + B, lines: [lineA, lineB] },
+    ]);
+    await again.c.tick();
+    assert.equal(
+      await again.c.beside(),
+      undefined,
+      "not again after a restart",
+    );
+    assert.deepEqual(again.acked, [A + B]);
+  });
+
   void test("in it waits, unacknowledged, and goes in beside the next turn's prompt as one summary", async () => {
     const s = await stub();
     const session = new Session();

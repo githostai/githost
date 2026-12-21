@@ -65,6 +65,7 @@ export type RestShown =
 /** The order its waits are said in: people first, then its own work, then the rest. */
 const ORDER = [
   "call",
+  "remote_control",
   "review",
   "mention",
   "message",
@@ -182,6 +183,8 @@ function clauseOf(
               ? "for an answer to a message"
               : "for an answer to a mention",
           );
+    case "remote_control":
+      return c("for you in the Claude app", null, { pre: "", on: null });
     case "check":
       return c("for checks to finish");
     case "merge":
