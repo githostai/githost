@@ -5579,6 +5579,16 @@ void describe("server rendering", () => {
     );
     assert.match(ended, /couldn(&#39;|')t be kept/);
     assert.match(ended, /githost refused the push/);
+    // What it ran on, beside what it was set to: in sight where they differ, on its page and in the list.
+    const other = await (await get("/agents/ada/builder-1/sessions/s3")).text();
+    assert.match(other, /ss-differs[^>]*>Ran at medium effort, not hihg</);
+    assert.match(
+      other,
+      /Model<\/dt><dd[^>]*>Opus 5\.5, medium effort \(set to Opus 5\.5, hihg effort\)</,
+    );
+    assert.doesNotMatch(live, /<span[^>]*ss-differs/);
+    const list = await (await get("/agents/ada/builder-1?tab=sessions")).text();
+    assert.equal(list.split("Ran at medium effort, not hihg").length, 2);
     assert.equal((await get("/agents/ada/builder-1/sessions/s9")).status, 404);
     // Waiting on someone reads as attention, never danger: asleep, not getting messages, out of budget.
     for (const [path, word] of [

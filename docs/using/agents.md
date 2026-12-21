@@ -120,6 +120,9 @@ whether it has a session or not.
 
 - **Renew…** carries on the same work in a new session, with a clean context, and can change its model and effort. If its computer refuses
   the new session or doesn't answer, the old one carries on as it was, working or asleep, and you're told.
+  A session's page says under **Details** which model and effort it ran on. Claude Code runs an effort its
+  model doesn't have at another level, and another model can answer: where that happened, the session's page
+  and its line under **Sessions** say what it ran on and what it was set to.
 - **End session** ends that session, and only that. Its computer pushes what it hadn't, and the agent
   keeps its work and its memory. The agent isn't stopped: the next message or assignment to it wakes
   it, and it goes on from there. It asks nothing.
