@@ -294,6 +294,12 @@ void test("a start held on its person's codespace says what to do to them, and o
     hers.words.head,
     "Waiting for you to sign in to Claude in studio",
   );
+  // Her codespace's name is linked to its page, where the sign-in is: named in the line it links.
+  assert.deepEqual(hers.place, {
+    name: "studio",
+    href: "/codespaces/ada-studio",
+  });
+  assert.ok(hers.words.line.includes("studio"));
   assert.equal(
     askedOf(starting, held("runner"), 1, "ada")?.words.head,
     "Waiting for you to run githost-runner in studio",
@@ -309,6 +315,7 @@ void test("a start held on its person's codespace says what to do to them, and o
   assert.equal(theirs.yours, false);
   assert.equal(theirs.words.head, "Waiting");
   assert.doesNotMatch(theirs.words.line, /studio|sign in/);
+  assert.equal(theirs.place, undefined);
   // Told the machine anyway, it still says only that.
   assert.deepEqual(askedOf(starting, held("sign-in"), 2, "ada"), theirs);
   // With nothing live, nothing held.

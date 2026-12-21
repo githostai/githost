@@ -1,6 +1,6 @@
 // What an agent's header says (components/agents/AgentHeader.astro), the same on every page under its
 // tabs: its own page's and one of its sessions'. From what the page read; it asks nothing itself.
-import { agentPath, sessionsPath } from "../format.ts";
+import { agentPath, ownCodespacePath, sessionsPath } from "../format.ts";
 import { PROFILE_TABS } from "../nav.ts";
 import * as Ending from "@githost/auth/ending";
 import type * as Session from "@githost/auth/session";
@@ -344,6 +344,8 @@ export interface HeldShown {
   readonly yours: boolean;
   /** It gave up: no computer took it within 15 minutes. */
   readonly didnt: boolean;
+  /** The codespace its line names, linked where the next step is taken: its own page. */
+  readonly place?: { readonly name: string; readonly href: string } | undefined;
 }
 
 /**
@@ -449,5 +451,12 @@ export function askedOf(
           standingBy: held.reason !== "runner",
           signedIn: held.reason !== "sign-in",
         });
-  return { words, yours: true, didnt: false };
+  return {
+    words,
+    yours: true,
+    didnt: false,
+    ...(held.on === "codespace"
+      ? { place: { name, href: ownCodespacePath(machine.name) } }
+      : {}),
+  };
 }
