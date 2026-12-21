@@ -250,6 +250,8 @@ async function putSecret(
     ? undefined
     : newSecretDefaults(name, personal);
   let value: { box: string; shape: Codespaces.StandInShape } | undefined;
+  // Whether nobody else set or deleted it while this save waited for Anthropic: the later save is the one to keep.
+  let settled = (): boolean => true;
   if (body.value !== undefined) {
     settableName(name, scope);
     const clear = await clearOf(context, body.value);
@@ -281,6 +283,12 @@ async function putSecret(
           "this instance has no KEYS_PUBLIC_KEYS, so it can't keep codespace secrets",
         );
       const had = CodespacesSql.selectSecret(sql, name);
+      settled = () => {
+        const now = CodespacesSql.selectSecret(sql, name);
+        return (
+          now?.createdAt === had?.createdAt && now?.version === had?.version
+        );
+      };
       await CodespacesClaudeKey.requireTaken(
         env,
         name,
@@ -313,6 +321,13 @@ async function putSecret(
   // The repositories and agents it's selected for, a batch priced per item (the route's `each`).
   countItems((body.selected?.length ?? 0) + (body.selectedAgents?.length ?? 0));
   return context.storage.transactionSync(() => {
+    if (!settled())
+      throw new HttpError({
+        status: 409,
+        type: "changed",
+        message:
+          "Someone else changed this secret while yours was being checked, so yours wasn't saved. Save it again to replace theirs",
+      });
     const had = CodespacesSql.selectSecret(sql, name);
     if (had === undefined && value === undefined) notFound("secret");
     if (value === undefined && had !== undefined && body.place !== undefined)

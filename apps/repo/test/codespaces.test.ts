@@ -682,6 +682,14 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     expect((await p.start(AGENT)).map((s) => s.name)).toEqual([
       "ANTHROPIC_API_KEY",
     ]);
+    // A save that waited on Anthropic never lands over one made since.
+    const slow = save("sk-ant-stand-in-slow");
+    await new Promise((done) => setTimeout(done, 200));
+    expect((await save("sk-ant-stand-in-newer")).status).toBe(200);
+    expect(await slow).toMatchObject({
+      status: 409,
+      body: { type: "changed" },
+    });
     // A gateway's key under the same name is never Anthropic's to judge, nor is another secret.
     const gateway = {
       hosts: ["gateway.example.com"],

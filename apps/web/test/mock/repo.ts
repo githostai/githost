@@ -2445,6 +2445,41 @@ export class RepoDomain {
               },
               403,
             );
+    // What anyone saved and gave in atlas, on two pages.
+    if (
+      this.atlas &&
+      request.method === "GET" &&
+      new URL(request.url).pathname.startsWith("/keys/by/")
+    )
+      return json(
+        new URL(request.url).searchParams.get("after") === null
+          ? {
+              saved: [{ number: 2, name: "TILE_CDN_TOKEN" }],
+              uses: [
+                {
+                  number: 2,
+                  name: "TILE_CDN_TOKEN",
+                  user: BUILDER,
+                  givenAt: 0,
+                  until: null,
+                },
+              ],
+              next: "2.5",
+            }
+          : {
+              saved: [],
+              uses: [
+                {
+                  number: 3,
+                  name: "DEPLOY_KEY",
+                  user: "workflows",
+                  givenAt: 0,
+                  until: null,
+                },
+              ],
+              next: null,
+            },
+      );
     // atlas's key taken from builder-1, and nothing else, as Start it again's list asks it.
     if (
       this.atlas &&
@@ -4147,6 +4182,27 @@ const TENANTS: Record<
               repositories: { count: 3, more: false, names: ["atlas", "site"] },
             },
       );
+    if (method === "GET" && url.pathname.startsWith("/reach/keys-by/"))
+      return json({
+        repos: [
+          {
+            repoId: 7,
+            fullName: "acceptance/atlas",
+            saved: [{ number: 2, name: "TILE_CDN_TOKEN" }],
+            uses: [
+              {
+                number: 2,
+                name: "TILE_CDN_TOKEN",
+                user: BUILDER,
+                userLogin: "ada/builder-1",
+                givenAt: 0,
+                until: null,
+              },
+            ],
+          },
+        ],
+        next: null,
+      });
     if (method === "GET" && url.pathname === "/reach/members") {
       const after = Number(url.searchParams.get("after") ?? "0");
       const role = url.searchParams.get("role");

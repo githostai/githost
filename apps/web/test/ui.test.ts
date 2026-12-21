@@ -5252,6 +5252,23 @@ void describe("server rendering", () => {
       await removing("acceptance/scout"),
       /Take acceptance\/scout off acceptance\?[\s\S]*It loses every role it has here, and so do the 3 agents it made\. You can give roles back by hand\./,
     );
+    // And the saved keys they gave, by repository, each to untick; what's unticked goes before they do (githost#422).
+    const use = `7.2.${String(2 ** 40 + 1)}`;
+    const keys = await removing("grace");
+    assert.match(
+      keys,
+      new RegExp(`name="stays" value="${use}"[\\s\\S]*?Used by ada/builder-1`),
+    );
+    assert.match(keys, /href="\/acceptance\/atlas\/settings\/keys\/2"/);
+    const refusedTake = await post(P, {
+      action: "remove-member",
+      login: "grace",
+      shown: "7.9.5",
+    });
+    assert.doesNotMatch(
+      refusedTake.headers.get("location") ?? "",
+      /no(?:\+| |%20)longer/,
+    );
     await done(
       await post(P, { action: "member", login: "grace", role: "owner" }),
       /grace is an owner/,
@@ -6723,6 +6740,24 @@ void describe("server rendering", () => {
       "/acceptance/atlas/settings/access?confirm=remove&login=acceptance%2Flookout",
     );
     assert.match(shutting, /any agent it made lose access here at once/);
+    // The keys it gave and saved, a page at a time: what's unticked goes, and the question asks about the rest.
+    const use = `7.2.${String(2 ** 40 + 1)}`;
+    assert.match(shutting, new RegExp(`name="stays" value="${use}"`));
+    assert.match(shutting, /name="keys_next" value="2\.5"/);
+    const next = where(
+      await post({
+        action: "keys-next",
+        login: "acceptance/lookout",
+        shown: use,
+        keys_next: "2.5",
+      }),
+    );
+    assert.match(next, /confirm=remove&login=acceptance\/lookout&keys=2\.5/);
+    const rest = await get(
+      "/acceptance/atlas/settings/access?confirm=remove&login=acceptance%2Flookout&keys=2.5",
+    );
+    assert.match(rest, /name="stays" value="7\.3\.workflows"/);
+    assert.doesNotMatch(rest, /name="keys_next"/);
     assert.match(
       where(
         await post({
