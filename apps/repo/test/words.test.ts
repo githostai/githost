@@ -6,8 +6,10 @@
 // tests/system/erased-words.test.ts the whole system's.
 import { describe, expect, it } from "vitest";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { withoutWords } from "../src/events/words.ts";
+import * as EventsSql from "../src/events/events-sql.ts";
+import { mentionedBy, replacedTitle } from "../src/events/words.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
+import * as IssuesXref from "../src/issues/issues-xref.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { parseEvent } from "../src/tenant/ingest/ingest-ops.ts";
@@ -228,32 +230,80 @@ describe("words taken back leave every copy", () => {
     expect(out.left).toEqual([]);
   });
 
-  it("a mention's sentence goes from an old export", () => {
-    const mention = { sourceRepoId: 1, sourceNumber: 2, from: "here" };
-    expect([
-      withoutWords({ ...mention, sentence: SECRET }),
-      withoutWords({ ...mention, sourceSentence: SECRET }),
-    ]).toEqual([mention, mention]);
-  });
-
-  it("an archive made before this is restored without them", () => {
-    const excerpt = { text: SECRET, truncated: false };
-    expect([
-      withoutWords({ issue: 1, isPull: false, excerpt }),
-      withoutWords({ issue: 1, changes: { body: { from: SECRET } } }),
-      withoutWords({
-        changes: { title: { from: "It breaks" }, body: { version: 2 } },
-        named: [],
-      }),
-      withoutWords(null),
-    ]).toEqual([
-      { issue: 1, isPull: false },
-      { issue: 1, changes: { body: {} } },
-      {
-        changes: { title: { from: "It breaks" }, body: { version: 2 } },
-        named: [],
-      },
-      null,
-    ]);
+  it("the log keeps no issue's title: not a rename's, a blocker's, nor a mention's (githost#551)", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const open = (title: string, body = ""): number =>
+        IssuesOps.openIssue(
+          access,
+          owner,
+          { create: { title, body }, mentions: [] },
+          T0,
+        ).number;
+      const retitle = (number: number, title: string): void => {
+        IssuesOps.editIssue(
+          access,
+          owner,
+          { number, patch: { title }, mentions: [] },
+          T0 + 1,
+        );
+      };
+      const issue = open(SECRET);
+      const pull = openPull(access);
+      retitle(issue, SECRET + " again");
+      retitle(pull, SECRET);
+      retitle(pull, "Fix it");
+      // It closes, and what it blocked is told.
+      const blocked = open("Blocked");
+      IssuesOps.unblocked(
+        access,
+        blocked,
+        { number: issue, how: "closed" },
+        { accountId: OWNER, ownerId: null },
+        T0 + 2,
+      );
+      // It names another here, and so does one in another repository.
+      IssuesOps.commentOn(
+        access,
+        owner,
+        { number: issue, body: "See #" + String(blocked), mentions: [] },
+        T0 + 3,
+      );
+      IssuesXref.received(
+        access.context,
+        blocked,
+        {
+          repoId: 77,
+          number: 5,
+          isPull: false,
+          said: { title: SECRET, sentence: "" },
+        },
+        T0 + 4,
+      );
+      const events = EventsSql.selectAfter(sql, 0, 200);
+      return {
+        types: events.map((e) => e.type),
+        kept: events.filter((e) => JSON.stringify(e.payload).includes(SECRET)),
+        // Whoever shows one still finds it.
+        was: events
+          .filter(
+            (e) => e.type === "issues.edited" || e.type === "pulls.edited",
+          )
+          .map((e) => replacedTitle(sql, e)),
+        by: events
+          .filter((e) => e.type === "issues.cross_referenced")
+          .map((e) => mentionedBy(sql, e)),
+      };
+    });
+    expect(out.types).toEqual(
+      expect.arrayContaining([
+        "issues.renamed",
+        "pulls.renamed",
+        "issues.unblocked",
+      ]),
+    );
+    expect(out.kept).toEqual([]);
+    expect(out.was).toEqual([SECRET, "Fix it", SECRET]);
+    expect(out.by).toEqual([SECRET + " again", SECRET]);
   });
 });

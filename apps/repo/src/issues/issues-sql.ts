@@ -3575,6 +3575,20 @@ function selectTimeline(
   };
 }
 
+/** What a timeline event says, as it was written: one row by key, with no source read for it. */
+function selectEventData(
+  sql: SqlStorage,
+  eventId: number,
+): Issues.EventData | undefined {
+  const row = sql
+    .exec<{ data: string }>(
+      "SELECT data FROM issue_events WHERE event_id = ?",
+      eventId,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : eventData(row.data);
+}
+
 function selectEvent(
   sql: SqlStorage,
   repoId: number,
@@ -4566,6 +4580,7 @@ export {
   selectCrossReferenceText,
   selectEvents,
   selectEvent,
+  selectEventData,
   selectOwnReactions,
   selectReacted,
   selectTimeline,

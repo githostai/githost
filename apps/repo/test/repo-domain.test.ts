@@ -2967,7 +2967,7 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       actor_id: MINE,
       subject_kind: "budget",
       subject_id: String(BUDGET),
-      payload: JSON.stringify({ issue: 1, title: "t" }),
+      payload: JSON.stringify({ issue: 1 }),
     };
     expect(await events()).toEqual([said]);
     // Told again, or of an older funding: nothing more.
