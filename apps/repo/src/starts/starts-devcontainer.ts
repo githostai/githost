@@ -154,7 +154,17 @@ async function devcontainerFor(
   agent: Repo.Actor,
   asked: string | null,
 ): Promise<DevcontainerStart | null> {
-  if (agent.accountId !== forId) await canNow(access, agent, "contents:read");
+  if (agent.accountId !== forId)
+    await canNow(access, agent, "contents:read").catch((error: unknown) => {
+      // Said apart from the starter's refusal (the route's), so auth's log says whose read it was.
+      if (error instanceof HttpError && error.status === 404)
+        throw new HttpError({
+          status: 404,
+          type: "agent-not-found",
+          message: "The agent that starts can't read this repository",
+        });
+      throw error;
+    });
   const start = await devcontainer(access, forId, asked);
   if (start === null) return null;
   const { ownerId, parentId } = access.context.entity;
