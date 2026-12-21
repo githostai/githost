@@ -22,7 +22,14 @@ const row = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "running", since: 1, session: "s", resting: null },
+  run: {
+    state: "running",
+    since: 1,
+    session: "s",
+    resting: null,
+    cause: null,
+    last: null,
+  },
   asks: null,
   goal: null,
   held: null,
@@ -103,7 +110,16 @@ void test("one running between turns is at rest, as an asleep one is, since its 
     conditionOf(row(1, 5, more), null);
   assert.equal(at({}).state, "running");
   assert.deepEqual(
-    at({ run: { state: "running", since: 1, session: "s", resting: 7 } }),
+    at({
+      run: {
+        state: "running",
+        since: 1,
+        session: "s",
+        resting: 7,
+        cause: null,
+        last: null,
+      },
+    }),
     {
       state: "asleep",
       label: null,
@@ -116,7 +132,14 @@ void test("one running between turns is at rest, as an asleep one is, since its 
   // Out of budget says so, whatever its turn.
   assert.equal(
     at({
-      run: { state: "running", since: 1, session: "s", resting: 7 },
+      run: {
+        state: "running",
+        since: 1,
+        session: "s",
+        resting: 7,
+        cause: null,
+        last: null,
+      },
       asks: null,
       spend: BROKE,
     }).state,
@@ -126,7 +149,14 @@ void test("one running between turns is at rest, as an asleep one is, since its 
 
 void test("one waiting for a place says so, not working, since it began to wait; out of budget comes first (githost#452)", () => {
   const waits = (state: "starting" | "asleep" | "running") => ({
-    run: { state, since: 1, session: "s", resting: null },
+    run: {
+      state,
+      since: 1,
+      session: "s",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     machine: {
       size: "standard-1" as const,
       state: "Queued" as const,
@@ -149,8 +179,16 @@ void test("one waiting for a place says so, not working, since it began to wait;
 void test("one that stopped says why, and whether someone chose it; one at work or not getting messages doesn't", () => {
   assert.equal(one({})?.stopped, null);
   assert.equal(
-    one({ run: { state: "unheard", since: 1, session: "s", resting: null } })
-      ?.stopped,
+    one({
+      run: {
+        state: "unheard",
+        since: 1,
+        session: "s",
+        resting: null,
+        cause: null,
+        last: null,
+      },
+    })?.stopped,
     null,
   );
   assert.deepEqual(

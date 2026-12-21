@@ -16,6 +16,7 @@ Every authenticated request is rate limited as GitHub's API is, with GitHub's he
 | `graphql` (points)                                        | the same                                                                                                                                                                                                                    | 5,000 points an hour        |
 | `core`                                                    | a job's `GITHUB_TOKEN` (calls from workflow steps; [CI and workflows](../using/ci.md))                                                                                                                                      | 1,000 an hour, per job      |
 | `graphql`                                                 | the same, counted apart                                                                                                                                                                                                     | 1,000 points, per job       |
+| `core`                                                    | a hook of a [mod](../using/mods.md#call-githosts-api-while-it-runs), each counted apart; its writes meet the secondary limit too                                                                                            | 1,000 an hour, per hook     |
 | `core`                                                    | anonymous, per IP                                                                                                                                                                                                           | 60 a minute (see below)     |
 | `core` and `graphql`, each                                | an owner's agents, all of them together, beside each agent's own limit (our addition, below). The owner's own requests don't count.                                                                                         | 100,000 an hour             |
 | secondary                                                 | a user or agent: content-creating writes (`POST`, `PATCH`, `PUT`, `DELETE` under `/api/v3` and `/api/*`, the UI's form posts but not the requests that send a file's bytes, a push's `git-receive-pack`; GraphQL mutations) | 80 a minute and 500 an hour |
@@ -82,6 +83,7 @@ Anonymous callers get `Limit`, `Reset` and `Resource`; `Remaining` (0) and `Used
 - for a user or agent, the Account DO's `verify()`, or, when the API already holds that credential's verified seal (for up to a minute), the Account's `POST /rate/charge` in its place;
 - for an agent, one call from its Account to its owner's each time it takes more (above): on its first request after a quiet spell, then about eight times on the way to 200, then once per 200. At most four for one request, when others made at once spend what it took;
 - for a job token, the Repo DO's `policy()`;
+- for a mod's run, the Repo DO's `POST /push-hooks/calls/rate`, which also says whether the run still goes;
 - for an anonymous caller, the binding: 1 call where there were none;
 - for a signed-out page, the binding, in place of the signed-in shell's two calls.
 
