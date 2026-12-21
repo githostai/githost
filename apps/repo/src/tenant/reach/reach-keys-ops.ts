@@ -22,6 +22,7 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import * as TenantClient from "../tenant-client.ts";
 import { KEY_REPOS } from "../tenant-routes.ts";
+import { contract } from "../tenant-parse.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import type * as Tenant from "../tenant.ts";
 import { isNoGrant, storedGrant } from "./reach-grant.ts";
@@ -168,6 +169,93 @@ async function agentKeyUses(
   };
 }
 
+/** `keysBy`'s place: past a repository (`7`), or within one, past one of its uses (`7:2.0`). */
+const KEYS_BY_AFTER = /^(\d{1,16})(?::(\d{1,16}\.-?\d{1,16}))?$/;
+
+/**
+ * `GET /reach/keys-by/:accountId?after=`, at an organization's: what somebody saved and gave in its repositories,
+ * for an owner about to remove them. The audit log says where they ever did (at most KEY_REPOS a page), and each
+ * repository's keys object what still stands. One that can't be asked fails the page rather than be left out.
+ */
+async function keysBy(
+  access: Tenant.ContextAccess,
+  accountId: number,
+  after: string | null,
+): Promise<Reach.KeysBy> {
+  const { context } = access;
+  const { sql, env } = context;
+  const reader = TenantAuth.requireOwner(access, "read");
+  TenantAuth.requireFullCredential(reader);
+  const at = KEYS_BY_AFTER.exec(after ?? "0");
+  if (at === null) return contract("after must be a page's next");
+  const [, from = "0", within = null] = at;
+  const listed = ReachSql.selectKeyReposBy(
+    sql,
+    accountId,
+    // Within one: that one again, from its next use.
+    Number(from) - (within === null ? 0 : 1),
+    KEY_REPOS + 1,
+  );
+  const asked = listed.slice(0, KEY_REPOS);
+  const token = await mintRepoSeal(env.SERVICE_KEYS, {
+    sub: { kind: "service", purpose: "keys", for: reader.id },
+    rid: crypto.randomUUID(),
+  });
+  // One that has moved to another owner is theirs to look over.
+  const ours = asked.filter(
+    (repoId) => DirectorySql.selectRepo(sql, repoId) !== undefined,
+  );
+  const answers = await Promise.all(
+    ours.map(async (repoId) => ({
+      repoId,
+      by: await KeysClient.by(
+        { KeysDomain: env.KeysDomain, token },
+        { repoId },
+        accountId,
+        repoId === Number(from) ? within : null,
+      ),
+    })),
+  );
+  // One with more uses than a page ends it there, and the next page goes on from its next use.
+  const cut = answers.findIndex(({ by }) => by.next !== null);
+  const shown = cut === -1 ? answers : answers.slice(0, cut + 1);
+  const named = await namedByIdsWithRepos(
+    context.directory,
+    shown.flatMap(({ by }) =>
+      by.uses.flatMap((u) => (typeof u.user === "number" ? [u.user] : [])),
+    ),
+    shown.flatMap(({ repoId, by }) =>
+      by.saved.length + by.uses.length === 0 ? [] : [repoId],
+    ),
+  );
+  const last = shown.at(-1);
+  const past = asked.at(-1);
+  return {
+    repos: shown.flatMap(({ repoId, by }) =>
+      by.saved.length + by.uses.length === 0
+        ? []
+        : [
+            {
+              repoId,
+              fullName: fullNameOf(named.repos.get(repoId)),
+              saved: by.saved,
+              uses: by.uses.map((u) => ({
+                ...u,
+                userLogin:
+                  typeof u.user === "number" ? loginOf(named, u.user) : null,
+              })),
+            },
+          ],
+    ),
+    next:
+      last !== undefined && last.by.next !== null
+        ? String(last.repoId) + ":" + last.by.next
+        : past !== undefined && listed.length > asked.length
+          ? String(past)
+          : null,
+  };
+}
+
 /** A person's login, or an agent's `owner/name`; null for one the directory doesn't have now. */
 function loginOf(named: Named, id: number): string | null {
   return isAgentId(id)
@@ -268,6 +356,7 @@ function keySaver(
 
 export {
   agentKeyUses,
+  keysBy,
   agentKeys,
   keyGrant,
   keySaver,

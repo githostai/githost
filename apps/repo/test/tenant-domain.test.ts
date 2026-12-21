@@ -1018,6 +1018,7 @@ describe("the one rule", () => {
       paths: null,
       limitedBy: null,
       maker: A.person,
+      person: A.person,
     });
     // In a team whose role is above its grant's, the team is named apart: it doesn't reach agents.
     await ok(t, "PUT", "/reach/members/" + String(A.orgAgent), as("person"), {
@@ -4589,6 +4590,7 @@ describe("lists", () => {
           paths: null,
           limitedBy: null,
           maker: A.person,
+          person: A.person,
         },
       ],
       shutOut: [],
@@ -17485,7 +17487,7 @@ describe("an agent an agent made", () => {
       ),
     ).toMatchObject({
       shutOut: expect.arrayContaining([
-        { accountId: WORKER, maker: A.agent },
+        { accountId: WORKER, maker: A.agent, person: A.person },
       ]) as unknown,
     });
     // Given by name, its own row decides there: lower than "all of", and lower it stays.
