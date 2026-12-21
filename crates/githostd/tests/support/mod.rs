@@ -673,11 +673,9 @@ fn handle(
             return json(rq, 200, serde_json::json!({}));
         }
         if rest == "report" {
-            let stands = m
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .standing_by
-                .clone();
+            // `g` is still held here.
+            let stands = g.standing_by.clone();
+            drop(g);
             return json(
                 rq,
                 200,

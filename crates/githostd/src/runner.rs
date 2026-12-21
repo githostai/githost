@@ -6594,7 +6594,8 @@ impl Runner {
         if self.tells_sign_in() {
             said["claude_signed_in"] = json!(signed_in);
         }
-        // Present only while no agent can start in a codespace: the sandbox's own reason, in its words.
+        // Present on every report while no agent can start in a codespace, the sandbox's own reason in
+        // its words. githost reads one without it as "it runs" and lets go of the starts it held.
         if self.cfg.codespace()
             && let Some(why) = self.no_sandbox.lock().unwrap().clone()
         {
@@ -8978,6 +8979,13 @@ mod tests {
             "anything of theirs, not a list"
         );
         assert_eq!(reads("person/work/README.md"), None);
+        // While its sandbox can't start, every report says so: githost reads a report without it as
+        // "it runs", and lets go of the starts it was holding.
+        assert!(r.said().get("sandbox_refused").is_none());
+        *r.no_sandbox.lock().unwrap() = Some("bwrap: no user namespaces".into());
+        for _ in 0..2 {
+            assert_eq!(r.said()["sandbox_refused"], "bwrap: no user namespaces");
+        }
         // Its program's settings, hooks included, aren't taken in here, as on a person's computer.
         assert_eq!(v["permissions"]["defaultMode"], "acceptEdits");
         let _ = std::fs::remove_dir_all(&d);
