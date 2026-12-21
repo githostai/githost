@@ -38,7 +38,12 @@ type FixtureAccount = keyof typeof FIXTURE_ACCOUNTS;
 /** Who calls: anonymous, a principal seal for an account, a runner seal, or service claims from an issuer. */
 type FixtureCaller =
   | { readonly kind: "anonymous" }
-  | { readonly kind: "seal"; readonly as: FixtureAccount }
+  /** `grantVersion`: an agent's, where a later grant than the world's was heard. */
+  | {
+      readonly kind: "seal";
+      readonly as: FixtureAccount;
+      readonly grantVersion?: number | undefined;
+    }
   /** The runner seal auth's runner verify mints: the runner, and the account on its row. */
   | {
       readonly kind: "runner";

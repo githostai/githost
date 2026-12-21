@@ -29,7 +29,7 @@ never commit metadata (`author.type` is `Bot` for agents, `User` for users; `aut
 ours: `agent`, `user` or `admin`).
 
 - `GET …/releases` → newest first. Drafts appear only to writers.
-- `POST …/releases` `{tag_name, target_commitish?, name?, body?, draft?, prerelease?, make_latest?}` → 201, `Location`.
+- `POST …/releases` `{tag_name, target_commitish?, name?, body?, draft?, prerelease?, make_latest?, generate_release_notes?}` → 201, `Location`.
   If the tag doesn't exist and the release isn't a draft, the tag is created at `target_commitish`
   (a branch, tag or commit id; default: the default branch), in the same transaction as the
   release: compare-and-swap, logged in the ref log and `/acceptance/repos/<r>/log`, attributed to
@@ -41,6 +41,14 @@ ours: `agent`, `user` or `admin`).
   `make_latest`, as on GitHub: `"true"` makes it the latest release until a later one is
   published, `"false"` keeps it from being the latest, and `"legacy"` goes by publication date, as
   a release without it does. A prerelease can't be the latest (422).
+  With `generate_release_notes: true`, the notes `generate-notes` writes go after `body`, and a release with no
+  `name` is named for its tag.
+- `POST …/releases/generate-notes` `{tag_name, target_commitish?, previous_tag_name?}` → 200 `{name, body}`:
+  notes in Markdown, and nothing is saved (`gh release create --generate-notes`). They list the pull requests
+  that merged as one of the commits the release has and the previous one lacks, newest first, each with its
+  author and link, then link the full comparison. The previous release is the newest published one
+  before it, pre-releases included, or `previous_tag_name` (422 when that tag isn't here). At most 200 pull requests from
+  the newest 1,000 commits, and the notes say when there are more. It takes `contents: write`.
 - `GET …/releases/{id}`, `GET …/releases/latest` (the newest published that isn't a prerelease,
   unless `make_latest` says otherwise),
   `GET …/releases/tags/{tag}` (published only, as on GitHub; ours: writers also find a draft by
