@@ -155,6 +155,15 @@ A terminal there belongs to the machine, not to the page showing it (`terminals.
 - **Someone using it keeps it awake, and an open page doesn't.** Typing counts, and so does anything printed. A new size doesn't, nor what a program prints to draw itself again. An agent isn't put to sleep while someone has its session open and typed in it lately, and its machine stays up under a person's shell when the agent sleeps. A person's shell doesn't carry the session's mark (`GITHOST_SESSION`), or the sweep at that sleep would end it.
 - **A page says how much it has drawn.** One too far behind is sent nothing more until it catches up, and then the screen as it is. Without that, a flood of output would pile up in the Workers between.
 
+## A person's own codespace
+
+A codespace is a person's computer that githost runs (githost/program#474). The same program runs in its container, told which it is by `GITHOST_MACHINE=codespace`. **githost can't make one yet:** `tests/system/walk-own-codespace.ts` starts one by hand, with Claude Code itself on a made-up sign-in and model.
+
+- **The Claude sign-in is the person's, and githostd never touches it.** On an agent's own machine githostd puts githost's copy of a sign-in on the disk, keeps it renewed and deletes it. In a codespace the same file is the person's, so that code asks `Config::agents_machine()`, which is `None` there. New code that touches a sign-in has to ask it too.
+- **githostd asks Claude Code whether somebody is signed in** (`look_at_sign_in`), and reads only when the file changed. A turn that Claude refused for want of a sign-in counts as signed out until another is written, because `claude auth status` goes on saying "signed in" then (2.1.348).
+- **No agent starts there until its person types `githost-runner`** (`standing_by.rs`). One is running already, as the container's own, since it serves the terminals. The typed one tells it to stand by and stays in front, opening Claude's sign-in first if nobody is signed in. Only Ctrl-C takes that back: a closed tab, a sleep or a crash doesn't. githostd takes no job until it knows the choice, and githost's word on it beats the disk's, which can be older.
+- **It never exits for being idle.** Saving the disk takes a container that's still up, so githost asks it to rest (`POST /machine/rest` on the machine's door): no more jobs, each agent asleep, everything written. Then it's saved and stopped, or told to `rise`.
+
 ## Building and releasing githost-runner
 
 `release.yml` is started by hand, with a version. It installs the packed program with Homebrew on machines without Rust, and takes it from joining, through running and stopping, to leaving, against a served githost. Run with `draft`, it then leaves a draft release for a person to publish. Its tag is `runner-v<version>`, because `v…` tags are the server's releases. Once it's published, its `githost-runner.rb` goes into `Formula/` in githostai/homebrew-tap, which holds nothing else, and `tap.yml` (run by hand with the version) installs it from there on a clean Mac and Linux, as the guide's command does, and has githost.ai refuse a made-up code.

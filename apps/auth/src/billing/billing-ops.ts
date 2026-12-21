@@ -431,6 +431,7 @@ async function view(access: Account.ContextAccess): Promise<Plan.BillingView> {
         label: p.label,
         price: p.price,
         description: p.description,
+        limits: p.limits,
         purchasable: (p.stripePrice ?? "") !== "",
       });
   return {
