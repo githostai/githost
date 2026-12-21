@@ -341,6 +341,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  anotherOwnersTokensAreAskedAfter: {
+    f: CredentialF.anotherOwnersTokensAreAskedAfter,
+    call: (sent) =>
+      CALLS["POST /tokens/made-with"](
+        CredentialF.anotherOwnersTokensAreAskedAfter,
+        sent,
+      ),
+  },
   theAgentsATokenMade: {
     f: CredentialF.theAgentsATokenMade,
     call: (sent) =>
@@ -536,6 +544,15 @@ const SERVICE_CASES: Readonly<Record<keyof typeof ServiceF, Case>> = {
     f: ServiceF.instance,
     call: (sent) =>
       CALLS["PUT /service/signin/instance"](ServiceF.instance, sent),
+  },
+  version: {
+    f: ServiceF.version,
+    call: (sent) => CALLS["GET /service/version"](ServiceF.version, sent),
+  },
+  versionReading: {
+    f: ServiceF.versionReading,
+    call: (sent) =>
+      CALLS["PUT /service/version"](ServiceF.versionReading, sent),
   },
   invite: {
     f: ServiceF.invite,
@@ -767,14 +784,6 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
   getMissing: {
     f: RunnerF.getMissing,
     call: (sent) => CALLS["GET /runners/:id"](RunnerF.getMissing, sent),
-  },
-  resize: {
-    f: RunnerF.resize,
-    call: (sent) => CALLS["PUT /runners/:id/capacity"](RunnerF.resize, sent),
-  },
-  capacity: {
-    f: RunnerF.capacity,
-    call: (sent) => CALLS["PUT /runners/:id/capacity"](RunnerF.capacity, sent),
   },
   allowAgent: {
     f: RunnerF.allowAgent,

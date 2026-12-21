@@ -221,6 +221,12 @@ export function shots(s: Seed): Shot[] {
       path: "/settings/instance/sign-in",
     },
     {
+      id: "settings-instance-version",
+      title:
+        "Instance settings: Version (what it runs, newer ones, the daily look)",
+      path: "/settings/instance/version",
+    },
+    {
       id: "settings-instance-organizations",
       title: "Instance settings: Organizations with no owner",
       path: "/settings/instance/organizations",
