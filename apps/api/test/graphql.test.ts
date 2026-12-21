@@ -4178,6 +4178,28 @@ describe("projectsV2: an owner's and a repository's Projects (listedProjects)", 
   });
 });
 
+describe("an organization's rulesets (#614: gh ruleset list --org)", () => {
+  it("answers an organization's own rulesets as none, its rules being each repository's", async () => {
+    const w = world();
+    const r = answerOf(
+      await gql(
+        w,
+        'query { organization(login:"acceptance") { rulesets(first: 30, includeParents: true) { totalCount nodes { databaseId name target enforcement source { __typename } rules { totalCount } } pageInfo { hasNextPage endCursor } } } }',
+      ),
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.data).toEqual({
+      organization: {
+        rulesets: {
+          totalCount: 0,
+          nodes: [],
+          pageInfo: { hasNextPage: false, endCursor: null },
+        },
+      },
+    });
+  });
+});
+
 describe("a repository's refs (#396: branches and tags by name)", () => {
   const repoCalls = (w: FakeWorld) =>
     w.sent

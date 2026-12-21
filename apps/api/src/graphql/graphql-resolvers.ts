@@ -367,6 +367,13 @@ class ActorNode {
   login(): string {
     return this.a.login;
   }
+  /**
+   * An organization's own rulesets: githost's rules are each repository's (Repository.rulesets), so
+   * an organization has none above them, and says so (gh ruleset list --org).
+   */
+  rulesets(a: PageArgs): Connection<never> {
+    return sliceConnection([], a);
+  }
   name(): string | null {
     const n = this.a.name;
     return n === undefined || n === null || n === "" ? null : n;
