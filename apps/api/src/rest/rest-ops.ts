@@ -30,7 +30,7 @@ import {
   authenticateJob,
   chargeJobAfter,
   jobReach,
-  type JobClaims,
+  type WorkClaims,
 } from "../caller/job-caller.ts";
 import { bearerOf, malformedAuthorization } from "../caller/caller.ts";
 import { chargeAddress, chargeNow, NOW_LIMIT } from "@githost/lib/shed";
@@ -116,8 +116,8 @@ interface RestCaller {
   readonly seal: string | undefined;
   /** The account asking; undefined for a stranger and for a job. */
   readonly principal: Principal | undefined;
-  /** The CI job whose token (GITHUB_TOKEN) `seal` is: no account. */
-  readonly job?: JobClaims | undefined;
+  /** The CI job whose token (GITHUB_TOKEN) `seal` is, or the mod's run: no account. */
+  readonly job?: WorkClaims | undefined;
   /**
    * The instance's scheduled backup, on the engine's claim (admin/instance-export.ts): no seal and
    * no principal, acting for site administrator `adminId`. Only its reads get here, and the one
@@ -291,7 +291,7 @@ async function resolveCaller(
 }
 
 /**
- * callerOf for a CI job's token. What it reaches is decided once, by path (jobReach), so a route
+ * callerOf for a CI job's token or a mod's run. What it reaches is decided once, by path (jobReach), so a route
  * that's an account's refuses it without knowing of jobs; a repository's passes its seal on.
  */
 async function jobCaller(
@@ -306,15 +306,21 @@ async function jobCaller(
 ): Promise<RestCaller> {
   const { env, request } = call;
   const { ip, rid, now } = req;
-  const who = await authenticateJob(env, seal, { ip, meter, now });
+  const who = await authenticateJob(env, seal, {
+    ip,
+    meter,
+    method: request.method,
+    now,
+  });
   if (who.kind === "refused") throw badCredentials();
   if (who.kind === "limited") throw limited(who.retryAfter);
-  if (who.kind === "over") refuseRate(request, { kind: "job" }, who.rate);
+  if (who.kind === "over")
+    refuseRate(request, { kind: who.job.kind }, who.rate);
   const { job, rate } = who;
   if (meter.conditional)
     recordLate(request, () => chargeJobAfter(env, seal, job));
-  recordRate(request, { kind: "job" }, rate);
-  const reach = jobReach(request.method, call.url.pathname);
+  recordRate(request, { kind: job.kind }, rate);
+  const reach = jobReach(job.kind, request.method, call.url.pathname);
   if (reach === "refused") throw jobRefused();
   return reach === "stranger"
     ? { seal: undefined, principal: undefined, rid, now }

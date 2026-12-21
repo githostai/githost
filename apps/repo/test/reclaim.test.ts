@@ -601,17 +601,20 @@ describe("reclaim", () => {
       expect(PacksSql.selectReadable(c.sql)).toEqual({ reach, fresh: [p2] });
       // A merge of p2 with p0, which held nothing unreachable, may be too. With p1, which did, only
       // the set vouches for it, and what it took from p2 waits for the next scan.
-      expect(PacksSql.selectMergeJudged(c.sql, [p0, p2])).toEqual({
-        judged: false,
-        fresh: true,
+      expect(PacksSql.selectMergeSides(c.sql, [p0, p2])).toEqual({
+        judged: [],
+        fresh: [p2],
+        marked: [],
       });
-      expect(PacksSql.selectMergeJudged(c.sql, [p1, p2])).toEqual({
-        judged: true,
-        fresh: true,
+      expect(PacksSql.selectMergeSides(c.sql, [p1, p2])).toEqual({
+        judged: [p1],
+        fresh: [p2],
+        marked: [],
       });
-      expect(PacksSql.selectMergeJudged(c.sql, [p0, p1])).toEqual({
-        judged: true,
-        fresh: false,
+      expect(PacksSql.selectMergeSides(c.sql, [p0, p1])).toEqual({
+        judged: [p1],
+        fresh: [],
+        marked: [],
       });
     });
     // A scan whose engine stored another key (or none): the set in force stays, and its own goes.
@@ -798,6 +801,8 @@ describe("reclaim", () => {
         "no merge started: " + started.map((r) => r.job.kind).join(", "),
       );
     expect(req.job.merge).toEqual([p0, p2]);
+    // What p1 holds, no read is given but by the set: the engine keeps p2's copy of anything else.
+    expect(req.job.readable).toEqual({ reach, fresh: [] });
     const merged = req.job.key;
     await reportAndSwap(9272, req, {
       ok: true,
@@ -847,6 +852,120 @@ describe("reclaim", () => {
         fresh: [merged],
         ids: [blob],
       });
+    });
+  });
+
+  it("merges what vouches for what it holds with nothing that doesn't, and doesn't merge again what it kept beside a copy no read is given until a scan has judged it", async () => {
+    // Before #469: a refused push's pack was merged with one that landed, and nothing vouched for
+    // either; and a copy only the scan's unreachable had beside it was left out of the merge, so
+    // what was pushed again after it was let go of was refused by id once it was merged.
+    const started: JobRequest[] = [];
+    const [p0] = await repository(9273, 1, started);
+    if (p0 === undefined) throw new Error("one pack");
+    await step(9273);
+    const scan = started[0];
+    if (scan?.job.kind !== "scan") throw new Error("no scan started");
+    const reach = scan.job.reach;
+    const live = (key: string, unreachable: number, duplicates: number) => ({
+      key,
+      bytes: 1000,
+      live: 1000 - unreachable,
+      unreachable,
+      hidden: 0,
+      duplicates,
+    });
+    const listed = (name: string) => `r9273/170000000000${name}.pack`;
+    const [landed, refused, again] = [
+      listed("1-a"),
+      listed("2-b"),
+      listed("3-c"),
+    ];
+    const list = async (
+      packs: readonly { key: string; stray?: string[]; duplicates: number }[],
+    ): Promise<void> =>
+      inRepo(9273, (c) => {
+        c.storage.transactionSync(() => {
+          for (const p of packs)
+            listPack(
+              c.sql,
+              {
+                objects: 10,
+                bytes: 1000,
+                agent: "acme",
+                cut: null,
+                merged: null,
+                ...p,
+              },
+              1,
+            );
+        });
+      });
+    await reportAndSwap(9273, scan, {
+      ok: true,
+      kind: "scan",
+      value: { packs: [live(p0, 400, 0)], reachable: 25, missing: 0, reach },
+    });
+    await list([
+      { key: landed, duplicates: 0 },
+      { key: refused, stray: [oid(8)], duplicates: 0 },
+      { key: again, duplicates: 1 },
+    ]);
+    started.length = 0;
+    await inRepo(9273, (c) => JobsOps.repack(c));
+    const req = started[0];
+    if (req?.job.kind !== "repack") throw new Error("no merge started");
+    expect(req.job.merge).toEqual([landed, again]);
+    expect(req.job.readable).toEqual({ reach, fresh: [] });
+    const merged = req.job.key;
+    await reportAndSwap(9273, req, {
+      ok: true,
+      kind: "repack",
+      value: { key: merged, objects: 20, bytes: 2000, duplicates: 1 },
+    });
+    await inRepo(9273, (c) => {
+      expect(PacksSql.selectReadable(c.sql)).toEqual({
+        reach,
+        fresh: [merged],
+      });
+      // It holds what another pack does, so no clone streams the two together.
+      const row = PacksSql.select(c.sql).find((p) => p.key === merged);
+      expect(row).toMatchObject({ duplicates: 1, cut: null });
+      // A scan is due within minutes, to judge both copies.
+      const due = PacksSql.selectWork(c.sql, "reclaim");
+      expect(due).toBeLessThan(Date.now() + 3_600_000);
+    });
+    // Nothing to merge until then: the same merge would keep the same copy.
+    started.length = 0;
+    await inRepo(9273, (c) => JobsOps.repack(c));
+    expect(started).toEqual([]);
+    // A merge planned on one side, whose packs are on two by its end, is refused.
+    await inRepo(9273, (c) => {
+      c.storage.transactionSync(() => {
+        PacksSql.insertJob(c.sql, {
+          jobId: "parted",
+          kind: "repack",
+          inputs: [refused, merged],
+          outputKey: listed("9-out"),
+          startedAt: Date.now(),
+          deadline: Date.now() + JOB_DEADLINE_MS,
+        });
+      });
+    });
+    const report: PackJobReport = {
+      repo: "r9273",
+      job_id: "parted",
+      kind: "repack",
+      result: {
+        ok: true,
+        kind: "repack",
+        value: { key: listed("9-out"), objects: 30, bytes: 3000 },
+      },
+    };
+    expect((await post(9273, "parted", report)).status).toBe(200);
+    await inRepo(9273, async (c) => {
+      await JobsOps.swap(c, { type: "packs/swap", jobId: "parted" });
+      expect(PacksSql.selectJob(c.sql, "parted")?.state).toBe("refused");
+      expect(PacksSql.selectReadable(c.sql).fresh).toEqual([merged]);
     });
   });
 

@@ -11,18 +11,18 @@
 //    packs/swap.
 // 4. packs/swap holds the queue for one transaction, no await: it re-validates against what landed
 //    while the job ran (every merged pack still listed, the repository not deleted), then swaps
-//    (inputs to pack_garbage, the output listed, duplicates 0) or refuses (the output to garbage).
+//    (inputs to pack_garbage, the output listed) or refuses (the output to garbage).
 //    A job still running past its deadline is refused the same way.
 //
 // While a job runs the live list is unchanged and the output isn't listed, so reads and pushes see
 // the old packs; a push checked against them stays valid after the swap, since a repack drops only
-// duplicates.
+// duplicates. A copy a read by id is given nowhere else is kept, and counted (selected in main.rs).
 import { countItems } from "@githost/lib/row-meter-part";
 import type {
   CoverTimes,
   PackJobReport,
   PartedPack,
-  RepackResult,
+  MergeResult,
 } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -177,52 +177,89 @@ const hiddenMergeable = (
   ownPacks(sql, packs).filter((p) => p.hidden && !isStray(p));
 
 /**
- * `merge` (a plan's keys) on one side of the reachable set in force only (PacksSql.selectMergeSides).
- * A merge of a pack only the set may vouch for with one listed since it is one only the set vouches
- * for (swapRepack), so what it took from the newer pack would be refused to a read by id until the
- * next scan ended: a wiki save that read its base by blob id just after such a merge was answered
- * 404, and the save 409 (the rows round, 2026-12-18). So a plan holding both merges one side and
- * leaves the other listed as it is: the newer when it's as many packs, else the older, the packs on
- * neither going with either. A side of one pack that overlaps nothing isn't worth a merge
- * (repackPlan's rule); with neither worth one, nothing merges until the next scan, due now, puts
- * the newer packs before the set. Only a scan's swap moves the set, and no merge runs beside one
- * (one job at a time), so the sides planned are the sides at the swap.
+ * `merge` (a plan's keys) on one side of the reachable set in force only (PacksSql.selectMergeSides),
+ * and whether its packs were listed since that set. A merge of a pack that vouches for what it holds
+ * with one that doesn't (only the set may vouch for it, or a refused push's) vouches for nothing
+ * (swapRepack), so what it took from the first would be refused to a read by id until the next scan
+ * ended: a wiki save that read its base by blob id just after such a merge was answered 404, and the
+ * save 409 (the rows round, 2026-12-18). So a plan holding several sides merges one and leaves the
+ * others listed as they are: the one of the most packs, the newer first, the packs on none going with
+ * any. A side of one pack that overlaps nothing isn't worth a merge (repackPlan's rule); with none
+ * worth one, nothing merges until the next scan, due now, puts the newer packs before the set. Only a
+ * scan's swap moves the set, and no merge runs beside one (one job at a time).
  */
 function unmixed(
   sql: SqlStorage,
   packs: readonly PacksSql.Val[],
   merge: string[],
   now: number,
-): string[] | undefined {
-  const sides = PacksSql.selectMergeSides(sql, merge);
-  if (sides.judged.length === 0 || sides.fresh.length === 0) return merge;
-  const judged = new Set(sides.judged);
-  const fresh = new Set(sides.fresh);
-  const newer = merge.filter((k) => !judged.has(k));
-  const older = merge.filter((k) => !fresh.has(k));
+): { readonly merge: string[]; readonly since: boolean } | undefined {
+  const { judged, fresh, marked } = PacksSql.selectMergeSides(sql, merge);
+  const sides = [fresh, marked, judged].filter((s) => s.length > 0);
+  if (sides.length < 2)
+    return { merge, since: fresh.length > 0 || marked.length > 0 };
+  const plans = sides.map((side) => {
+    const others = new Set(sides.filter((s) => s !== side).flat());
+    return {
+      merge: merge.filter((k) => !others.has(k)),
+      since: side !== judged,
+    };
+  });
   const overlaps = new Set(
     packs.filter((p) => p.duplicates > 0).map((p) => p.key),
   );
   const worth = (side: readonly string[]): boolean =>
     side.length > 1 || side.some((k) => overlaps.has(k));
-  for (const side of newer.length >= older.length
-    ? [newer, older]
-    : [older, newer])
-    if (worth(side)) return side;
-  ReclaimOps.markReclaim(sql, now);
-  return undefined;
+  // A stable sort: of two as large, the newer.
+  const next = plans
+    .sort((a, b) => b.merge.length - a.merge.length)
+    .find((p) => worth(p.merge));
+  if (next === undefined) ReclaimOps.markReclaim(sql, now);
+  return next;
+}
+
+/**
+ * `packs` as a merge is planned over them: a merge's output that kept copies of what other packs hold
+ * (swapRepack's `duplicates`) counts as overlapping nothing until a scan has measured it. Merged again
+ * before, it would keep the same copies for the same reason, and be due again at once, without end;
+ * the scan judges them, and the merge after it can leave them out. Reads a row a pack so marked.
+ */
+function asPlanned(
+  sql: SqlStorage,
+  packs: readonly PacksSql.Val[],
+): readonly PacksSql.Val[] {
+  const kept = packs.filter((p) => p.merged !== null && p.duplicates > 0);
+  if (kept.length === 0) return packs;
+  const scanned = new Set(
+    PacksSql.selectScanned(
+      sql,
+      kept.map((p) => p.key),
+    ),
+  );
+  return packs.map((p) =>
+    p.merged !== null && p.duplicates > 0 && !scanned.has(p.key)
+      ? { ...p, duplicates: 0 }
+      : p,
+  );
 }
 
 /**
  * The merge due now, or undefined: of the packs a clone is given (planned), and when none is due,
  * of the unmarked hidden ones among themselves, the held packs frozen as ever; either on one side
- * of the reachable set in force (unmixed).
+ * of the reachable set in force (unmixed). `since`: its packs were listed since that set.
  */
 function nextMerge(
   sql: SqlStorage,
-  packs: readonly PacksSql.Val[],
+  listed: readonly PacksSql.Val[],
   now: number,
-): { readonly merge: string[]; readonly hidden: boolean } | undefined {
+):
+  | {
+      readonly merge: string[];
+      readonly since: boolean;
+      readonly hidden: boolean;
+    }
+  | undefined {
+  const packs = asPlanned(sql, listed);
   const keys = (own: readonly PacksSql.Val[], plan: readonly number[]) =>
     plan.flatMap((i) => {
       const p = own[i];
@@ -231,8 +268,8 @@ function nextMerge(
   const own = mergeable(sql, packs);
   const plan = planned(sql, own);
   if (plan !== null) {
-    const merge = unmixed(sql, packs, keys(own, plan.slice(0, MAX_MERGE)), now);
-    return merge === undefined ? undefined : { merge, hidden: false };
+    const next = unmixed(sql, packs, keys(own, plan.slice(0, MAX_MERGE)), now);
+    return next === undefined ? undefined : { ...next, hidden: false };
   }
   const hidden = hiddenMergeable(sql, packs);
   const keep = held(sql, packs);
@@ -245,21 +282,26 @@ function nextMerge(
   // repository, and each merged is an index the engine opens. The output lists after them, so the next round takes the
   // next oldest rather than merging it again.
   if (hiddenPlan === null) return undefined;
-  const merge = unmixed(
+  const next = unmixed(
     sql,
     packs,
     keys(hidden, hiddenPlan.slice(0, MAX_MERGE)),
     now,
   );
-  return merge === undefined ? undefined : { merge, hidden: true };
+  return next === undefined ? undefined : { ...next, hidden: true };
 }
 
 /**
  * Mark a repack due when one is, and enqueue packs/repack only when the mark goes from unset to
  * set: after an insert, and after a reclaim or index job ends, since packs/repack clears the mark
- * and returns while such a job runs.
+ * and returns while such a job runs. Beside a job it plans nothing: no merge can start until the job
+ * ends, and its end plans over every pack listed by then. A plan reads up to three rows a pack listed,
+ * and packs pile up just while a job runs, so each push beside one cost more than the last for a mark
+ * packs/repack only cleared. (A job that never started ends without planning: its retry's end does,
+ * or the next insert.)
  */
 function noteRepack(sql: SqlStorage, now: number): void {
+  if (PacksSql.selectJobRunning(sql)) return;
   if (nextMerge(sql, PacksSql.select(sql), now) === undefined) return;
   if (PacksSql.markWork(sql, "repack", now))
     QueueSql.enqueue<RepackMessage>(
@@ -296,7 +338,7 @@ async function repack(context: Repo.Context): Promise<void> {
       ReclaimOps.afterJob(sql, now);
       return undefined;
     }
-    const { merge, hidden } = next;
+    const { merge, since, hidden } = next;
     // Each pack it merges is one of the message's items (packs-actor.ts's rows for packs/repack).
     countItems(merge.length);
     const key = `${storageKey(context.entity.repoId)}/${String(now)}-${crypto.randomUUID()}.pack`;
@@ -315,26 +357,45 @@ async function repack(context: Repo.Context): Promise<void> {
       { type: "packs/swap", jobId: job.jobId },
       { priority: Queue.PRIORITY_BACKGROUND, scheduled: job.deadline },
     );
-    return { job, packs, merge, key, hidden };
+    // A merge of packs listed since the set is told what a read by id is given, so it leaves out only
+    // what a pack beside it vouches for. The set alone vouches for any other merge's, whichever pack
+    // holds it. A marked pack's too: a ref may come to reach it while the job runs (reachStray).
+    const readable = since ? PacksSql.selectReadable(sql) : undefined;
+    // A merge leaves out what a pack it's given holds. A merge of the packs a clone is given is
+    // given no hidden one, so it leaves out nothing only a hidden pack holds. A merge of hidden
+    // packs is given every pack: what it leaves out stays in a pack listed still, visible or not.
+    const given = hidden ? packs : packs.filter((p) => !p.hidden);
+    const beside = new Set(given.map((p) => p.key));
+    for (const k of merge) beside.delete(k);
+    return {
+      job,
+      packs,
+      given,
+      work: {
+        kind: "repack",
+        merge,
+        key,
+        ...(readable === undefined
+          ? {}
+          : {
+              readable: {
+                reach: readable.reach,
+                fresh: readable.fresh.filter((k) => beside.has(k)),
+              },
+            }),
+      } as const,
+    };
   });
   if (started === undefined) return;
-  const { job, packs, merge, key, hidden } = started;
+  const { job, packs, given, work } = started;
   try {
     const accepted = await context.ports.engine.startJob({
-      // A merge leaves out what a pack it's given holds. A merge of the packs a clone is given is
-      // given no hidden one, so it leaves out nothing only a hidden pack holds. A merge of hidden
-      // packs is given every pack: what it leaves out stays in a pack listed still, visible or not.
-      ...(await grantFor(
-        context,
-        "job",
-        null,
-        hidden ? packs : packs.filter((p) => !p.hidden),
-      )),
+      ...(await grantFor(context, "job", null, given)),
       // The repository's objects and bytes, which size its engine (engine-size.ts).
       objects: objectsOf(packs),
       bytes: packs.reduce((n, p) => n + p.bytes, 0),
       job_id: job.jobId,
-      job: { kind: "repack", merge, key },
+      job: work,
     });
     context.storage.transactionSync(() => {
       PacksSql.dropForgotten(sql, accepted.forgotten);
@@ -573,7 +634,7 @@ function logSwap(
 function swapRepack(
   context: Repo.Context,
   job: PacksSql.JobVal,
-  value: RepackResult,
+  value: MergeResult,
   now: number,
 ): void {
   const { sql } = context;
@@ -608,24 +669,27 @@ function swapRepack(
   // A merge drops no object, so it holds every stray tip its inputs did.
   const stray = live.flatMap((p) => (inputs.has(p.key) ? (p.stray ?? []) : []));
   // Nor anything the reachable set in force judged unreachable: listed now, the output would vouch
-  // for it to a read by id. So it's one the set alone vouches for. It never also takes a pack listed
-  // since the set (unmixed), whose objects a read by id would be refused until the next scan.
-  const judged = PacksSql.selectMergeJudged(sql, job.inputs);
-  if (judged.judged && judged.fresh) {
+  // for it to a read by id. So it's one the set alone vouches for. It never also takes a pack that
+  // vouches for what it holds (unmixed), which a read by id would be refused until the next scan; its
+  // inputs were on one side when it started, and a mark cleared since can have parted them.
+  const { judged, fresh, marked } = PacksSql.selectMergeSides(sql, job.inputs);
+  if ([judged, fresh, marked].filter((s) => s.length > 0).length > 1) {
     refuse(
       context,
       job.jobId,
-      "its packs are both judged by the reachable set and listed since it",
+      "a read by id is given what some of its packs hold, and not the others",
       now,
     );
     return;
   }
+  const duplicates = value.duplicates ?? 0;
   ReclaimOps.noteMerged(sql, job.inputs);
   for (const k of job.inputs) PacksSql.deletePack(sql, k);
   PacksSql.insertGarbageAll(sql, job.inputs, PacksSql.REPACKED, now);
   // What only the dropped packs held (a rewrite's leftovers) is no longer served: nor cached.
   if (job.inputs.length > 0) PacksSql.bumpCacheEpoch(sql);
-  // Objects kept packs hold were left out, so it overlaps none of them; `merged` names what it
+  // Objects kept packs hold were left out, but those no read by id is given there (`duplicates`), so
+  // beside those it overlaps none of them; `merged` names what it
   // holds, so a push the engine checked against the packs it replaced isn't counted as overlapping
   // it (Overlap).
   if (value.objects > 0)
@@ -639,17 +703,19 @@ function swapRepack(
         cut,
         merged: job.inputs,
         stray,
-        judged: judged.judged,
+        judged: judged.length > 0,
         ...(hidden ? { hidden: true } : {}),
       },
       {
         kind: "counted",
-        duplicates: 0,
+        duplicates,
         against: PacksSql.select(sql).map((p) => p.key),
       },
       now,
     );
   else PacksSql.insertGarbage(sql, value.key, "repack stored nothing", now);
+  // Until a scan judges the copies it kept, the engine builds every clone: soon, not once a day.
+  if (duplicates > 0) ReclaimOps.noteStray(sql, now);
   // A cover built from every merged pack is built from the output now: it holds what they did.
   CoverOps.replaced(
     sql,
@@ -723,6 +789,8 @@ function parseResult(v: unknown): JobResult {
         !count(value.bytes)
       )
         return bad("a stored pack names its key, objects and bytes");
+      if (value.duplicates !== undefined && !count(value.duplicates))
+        return bad("a merge's duplicates are a count");
       return v.kind === "repack"
         ? {
             ok: true,
@@ -731,6 +799,7 @@ function parseResult(v: unknown): JobResult {
               key: value.key,
               objects: value.objects,
               bytes: value.bytes,
+              duplicates: value.duplicates,
             },
           }
         : {

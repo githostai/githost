@@ -19,6 +19,11 @@ type RouteAccepts =
   | { readonly kind: "runner" }
   /** A CI job's claims from repo. */
   | { readonly kind: "job" }
+  /**
+   * A run of the repository's mod, from repo: bare, or on a front's claim the route also takes. A
+   * `service` entry alone never takes one, so a route is closed to mods until its row names them.
+   */
+  | { readonly kind: "mod" }
   /** A running CI job's report claims from the engine: its own calls home, and no other route. */
   | { readonly kind: "report" }
   /** A pack grant from repo (the engine's routes, and RepoService's code reads). */
@@ -136,6 +141,7 @@ const principal: RouteAccepts = { kind: "principal" };
 const raw: RouteAccepts = { kind: "raw" };
 const runner: RouteAccepts = { kind: "runner" };
 const job: RouteAccepts = { kind: "job" };
+const mod: RouteAccepts = { kind: "mod" };
 const report: RouteAccepts = { kind: "report" };
 const packs: RouteAccepts = { kind: "packs" };
 
@@ -195,6 +201,7 @@ export {
   anonymous,
   hiddenRoutes,
   job,
+  mod,
   maxSubrequests,
   packs,
   principal,

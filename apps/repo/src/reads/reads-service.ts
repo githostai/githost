@@ -35,6 +35,7 @@ import { FRONTS } from "@githost/lib/route-table";
 import { nextPathSegment, type Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
+import { isModCall } from "../route-guard.ts";
 import type * as Directory from "../tenant/directory/directory.ts";
 import * as Feed from "../tenant/feed/feed.ts";
 import type * as Reviews from "../tenant/reviews/reviews.ts";
@@ -136,16 +137,23 @@ function readerOf(
 
 /**
  * The reader of a read a stranger may make too: the reader, or null for one a Tenant ranks as public:
- * a front's claim on no seal (a stranger), or on a CI job's, whose token is no account's and whose own
- * repository its own object answers for.
+ * a front's claim on no seal (a stranger), or on a CI job's or a mod's, whose seal is no account's and
+ * whose own repository its own object answers for.
  */
 function readerOrStranger(
   opened: OpenedClaims | undefined,
   iss: readonly IssuerName[],
   purpose: string,
 ): Reader | null {
-  const claims = requireService(opened, { iss, purpose });
-  const { acting } = claims;
+  // Before requireService, which refuses a mod: here it's a stranger, who sees what's public.
+  if (
+    isModCall(opened) &&
+    opened?.claims.kind === "service" &&
+    iss.includes(opened.iss) &&
+    opened.claims.purpose === purpose
+  )
+    return null;
+  const { acting } = requireService(opened, { iss, purpose });
   return acting.kind === "anonymous" ||
     (acting.kind === "on" && acting.claims.kind === "job")
     ? null

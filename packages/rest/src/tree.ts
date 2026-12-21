@@ -59,11 +59,17 @@ const narrowedJson = (n: Narrowed, names: Names) => ({
   at: iso(n.at),
 });
 
-/** Why it's stopped: someone stopped it, or its creator left its organization. */
-const stoppedJson = (s: Stopped, names: Names) =>
-  s.reason === "stopped"
-    ? { reason: s.reason, by: s.by, at: iso(s.at), why: s.why }
-    : { reason: s.reason, org: loginOf(names, s.orgId) };
+/**
+ * Why it's stopped: someone stopped it, or its creator left its organization. For a reader auth doesn't
+ * tell that, only that it's unavailable.
+ */
+function stoppedJson(s: Stopped, names: Names) {
+  if (s.reason === "stopped")
+    return { reason: s.reason, by: s.by, at: iso(s.at), why: s.why };
+  if (s.reason === "creator_left")
+    return { reason: s.reason, org: loginOf(names, s.orgId) };
+  return { reason: s.reason };
+}
 
 /** Every account id a tree names. */
 function peopleOf(t: Tree): number[] {
@@ -84,10 +90,11 @@ function reposOf(t: Tree): number[] {
 
 /**
  * The agent's tree on its user: creator and chain (agents in it as `owner/name` Bots), retirement,
- * cascade and stop for anyone who sees the agent; its grant and narrowings when auth answered them,
- * which it does only for the near (the agent, its chain, its person owner, a site administrator),
- * so rest decides nothing here. A repository the reader can't open is its id alone: its name may be a later
- * one. Calls: the directory batch of its names and the repositories the caller reads (1 each; 0 for none).
+ * cascade for anyone who sees the agent, and its stop as auth answered it (who and why only for whoever
+ * may read its sessions); its grant and narrowings when auth answered them, which it does only for the
+ * near (the agent, its chain, its person owner, a site administrator), so rest decides nothing here. A
+ * repository the reader can't open is its id alone: its name may be a later one. Calls: the directory
+ * batch of its names and the repositories the caller reads (1 each; 0 for none).
  */
 export async function agentTree(deps: Deps, t: Tree) {
   const [all, read] = await Promise.all([

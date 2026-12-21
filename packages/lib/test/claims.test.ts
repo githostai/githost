@@ -19,6 +19,7 @@ import {
   type IssuerKeys,
   type IssuerName,
   type Job,
+  type Mod,
   JOB_PERMISSIONS,
   KIND_KEYS,
   MAX_CLAIMS_CHAIN,
@@ -153,6 +154,7 @@ const job: Job = {
   attempt: 1,
   perms: { contents: "read", issues: "write" },
 };
+const mod: Mod = { kind: "mod", repoId: 7, run: 3, attempt: 1 };
 const report: Sub = { kind: "report", repoId: 7, job: 12 };
 const runner: Runner = {
   kind: "runner",
@@ -328,6 +330,7 @@ void describe("the claims seal", () => {
       [auth, connector, "repo"],
       [auth, runner, "repo"],
       [repo, job, "repo"],
+      [repo, mod, "repo"],
       [repo, packs, "engine"],
       [
         repo,
@@ -513,6 +516,7 @@ void describe("the claims seal", () => {
         principal: 60_000,
         runner: 60_000,
         job: 24 * 3600_000,
+        mod: 60_000,
         report: 24 * 3600_000,
         packs: 6 * 3600_000,
         service: 60_000,
@@ -605,7 +609,7 @@ void describe("the claims seal", () => {
 });
 
 void describe("which ring and issuer may state which claims", () => {
-  void it("is one table: principal and runner auth's principal ring, job and packs repo's service ring, report the engine's, service any Worker's", () => {
+  void it("is one table: principal and runner auth's principal ring, job, mod and packs repo's service ring, report the engine's, service any Worker's", () => {
     assert.deepEqual(
       Object.fromEntries(
         Object.entries(KIND_KEYS).map(([row, k]) => [row, [k.ring, k.iss]]),
@@ -614,6 +618,7 @@ void describe("which ring and issuer may state which claims", () => {
         principal: ["principal", ["auth"]],
         runner: ["principal", ["auth"]],
         job: ["service", ["repo"]],
+        mod: ["service", ["repo"]],
         report: ["service", ["engine"]],
         packs: ["service", ["repo"]],
         service: [
@@ -646,6 +651,8 @@ void describe("which ring and issuer may state which claims", () => {
       // A job or a pack grant from anyone but repo.
       [authService, job, wrongIssuer],
       [api, job, wrongIssuer],
+      [authService, mod, wrongIssuer],
+      [api, mod, wrongIssuer],
       [api, packs, wrongIssuer],
       [authService, packs, wrongIssuer],
       // A job's report from anyone but the engine, repo included.
@@ -895,6 +902,25 @@ void describe("service claims nest the principal", () => {
         ),
         badClaims,
       );
+  });
+
+  void it("requireService refuses a front's claim on a mod's run, whatever the endpoint names", async () => {
+    at(T0);
+    const on = await sign(await serviceKey("repo"), mod);
+    const seal = await sign(await serviceKey("api"), {
+      kind: "service",
+      purpose: "code",
+      on,
+    });
+    const opened = await getAuthClaims(requestWith(seal), {
+      keys: await keys(),
+      self: "repo",
+    });
+    assert.equal(opened?.claims.kind, "service");
+    assert.throws(
+      () => requireService(opened, { iss: ["api"], purpose: "code" }),
+      (e) => e instanceof HttpError && e.status === 403,
+    );
   });
 
   void it("requireService takes the issuers and purpose an endpoint names, and nothing else", async () => {

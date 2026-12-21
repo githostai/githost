@@ -3973,6 +3973,106 @@ describe("a wake its runner refused", () => {
     expect(await newest()).toMatchObject({ wakeRefused: null });
   });
 
+  it("is over once it's refused, as before or not: nothing says it was woken (#556)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const why = "failed: githost couldn't run it: no containers run here";
+    const wake = async (): Promise<void> => {
+      const res = await call(
+        AGENT,
+        await seal("person"),
+        "POST",
+        "/session/wake",
+        null,
+      );
+      expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+    };
+    // Asked, and on its way: whoever woke it is said, which the page reads as Waking.
+    await wake();
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      wokenBy: ACCOUNTS.person,
+      wokenAt: expect.any(Number) as unknown,
+    });
+    await move(moveOf(id, 3, "asleep", { why }));
+    const refused = {
+      state: "asleep",
+      wakeRefused: why,
+      wokenBy: null,
+      wokenAt: null,
+    };
+    expect(await newest()).toMatchObject(refused);
+    // Asked again, and refused the same.
+    await wake();
+    expect(await newest()).toMatchObject({ wokenBy: ACCOUNTS.person });
+    await move(moveOf(id, 4, "asleep", { why }));
+    expect(await newest()).toMatchObject(refused);
+  });
+
+  it("is over though its refusal came back before the queue had answered (#556)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const why =
+      "failed: githost couldn't run it: Anthropic refused this agent's Claude key";
+    await inAccount(AGENT, async (c) => {
+      const real = c.env.RunnerQueueDomain;
+      const caller = {
+        kind: "claims",
+        opened: await open(await seal("person")),
+      } as const;
+      const queue = {
+        kind: "claims",
+        opened: await open(
+          await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+        ),
+      } as const;
+      const refusing = new Proxy(real, {
+        get(target, prop): unknown {
+          if (prop !== "getByName") {
+            const value: unknown = Reflect.get(target, prop);
+            return value;
+          }
+          return (name: string) => {
+            const stub = target.getByName(name);
+            return new Proxy(stub, {
+              get(_, key): unknown {
+                if (key !== "fetch") {
+                  const value: unknown = Reflect.get(stub, key);
+                  return value;
+                }
+                return async () => {
+                  await SessionOps.sessionMoved(
+                    { context: c, caller: queue, rid: "test" },
+                    moveOf(id, 3, "asleep", { why }),
+                    Date.now(),
+                  );
+                  return Response.json({ job: {} });
+                };
+              },
+            });
+          };
+        },
+      });
+      await SessionOps.wakeSession(
+        {
+          context: { ...c, env: { ...c.env, RunnerQueueDomain: refusing } },
+          caller,
+          rid: "test",
+        },
+        Date.now(),
+      );
+    });
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      wakeRefused: why,
+      wokenBy: null,
+    });
+  });
+
   it("tells the Inbox the session sleeps, which keeps the backoff of wakes it said (#464)", async () => {
     await world();
     const id = await started();

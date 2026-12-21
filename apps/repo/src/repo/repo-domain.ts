@@ -24,7 +24,7 @@ import type {
 } from "@cloudflare/workers-types";
 import { postPitrRestart, setPitr } from "@githost/lib/pitr";
 import { whileStopped } from "../while-stopped.ts";
-import { ALARM_BUDGETS, ROOT_MOVERS } from "../routes.ts";
+import { ALARM_BUDGETS, OBJECT_ROUTES, ROOT_MOVERS } from "../routes.ts";
 import type { Env } from "../cloudflare.ts";
 import { routeCi } from "../ci/ci-http.ts";
 import { routeCodespaces } from "../codespaces/codespaces-repo-http.ts";
@@ -93,7 +93,12 @@ import * as StoredSql from "../stored/stored-sql.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
-import { matchPath, matchRoute, requireAccepted } from "../route-guard.ts";
+import {
+  isModCall,
+  matchPath,
+  matchRoute,
+  requireAccepted,
+} from "../route-guard.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import {
   getAuthClaims,
@@ -570,6 +575,17 @@ class RepoDomain extends DurableObject<Env> {
       canDecidesReads: true,
       ...(startedAt === undefined ? {} : { now: startedAt }),
     });
+    // A mod reaches only the routes whose rows name it. Asked here, once for every aspect, since some
+    // take any caller a front carries without asking their row.
+    if (isModCall(opened))
+      requireAccepted(
+        matchRoute(
+          OBJECT_ROUTES.RepoDomain ?? [],
+          routing.request.method,
+          routing.url.pathname,
+        ).route,
+        opened,
+      );
     const { method } = routing.request;
     if (opened !== undefined && (method === "GET" || method === "HEAD"))
       await this.refuseStoppedRead(opened, directory);
