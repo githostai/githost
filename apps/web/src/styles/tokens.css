@@ -103,10 +103,7 @@
   --bg-danger-emphasis-active: light-dark(#87221e, #922a25);
   /* The border of what can't be undone (GitHub's Danger zone). In dark, the danger color at a
      border's strength: the full red is for the button inside it. */
-  --border-danger: light-dark(
-    var(--bg-danger-emphasis),
-    color-mix(in oklab, var(--fg-danger) 50%, var(--border-default))
-  );
+  --border-danger: light-dark(var(--bg-danger-emphasis), color-mix(in oklab, var(--fg-danger) 50%, var(--border-default)));
   --bg-done-emphasis: light-dark(#7c3b77, #864a81);
   /* Waiting, as a solid fill (a state's icon tile): the same brown-orange, off danger's red, dark
      enough to carry white (5.3:1 by day, 5.7:1 by night). */
@@ -133,17 +130,13 @@
      opaque color and never the kit's tint (the owner: no ground that ignores its context). Round
      versus slab carries person versus agent. */
   --critter-ground: color-mix(in oklab, var(--fg-default) 4%, transparent);
-  --mark-human: light-dark(
-    #4a5180,
-    #aeb3dc
-  ); /* Unused since the critter avatars; kept for flat uses. */
+  --mark-human: light-dark(#4a5180, #aeb3dc); /* Unused since the critter avatars; kept for flat uses. */
   --mark-org: light-dark(#5b4a8a, #6c5aa3);
 
   /* ---- Focus: a ring in the follow color with a soft halo of it, following the element's corners
      (not a hard white stroke). The ring keeps 3:1 against the surfaces (1.4.11); the halo only softens it. */
   --focus-color: light-dark(#19648c, #8fe3ff); /* follow */
-  --focus-halo: 0 0 0 calc(var(--focus-offset) + var(--focus-width) + 3px)
-    color-mix(in oklab, var(--focus-color) 22%, transparent);
+  --focus-halo: 0 0 0 calc(var(--focus-offset) + var(--focus-width) + 3px) color-mix(in oklab, var(--focus-color) 22%, transparent);
   --focus-width: 2px;
   --focus-offset: 2px;
 
@@ -153,11 +146,9 @@
      which matters more than the face: 600 only for page and section heads (a title, a panel's
      headline, a sheet's head); 500 for names, the current tab and section, row titles and controls;
      400 for everything read. */
-  --font-sans:
-    "Red Hat Text", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Red Hat Text", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-display: var(--font-sans);
-  --font-mono:
-    "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --text-xs: 0.75rem; /* 12px: counters, labels */
   --text-meta: 0.8125rem; /* 13px: meta lines, hints, sidebar */
   --text-sm: 0.875rem; /* 14px: UI, tables, controls */
@@ -219,12 +210,8 @@
   /* ---- Elevation. In dark, overlays rely on a lighter surface and a border, not on shadow. */
   --shadow-sm: 0 1px 0 light-dark(rgb(60 40 20 / 0.04), rgb(0 0 0 / 0));
   /* A sheet resting on the page: a hairline and a soft, warm lift. */
-  --shadow-card:
-    0 1px 2px light-dark(rgb(60 40 20 / 0.05), rgb(0 0 0 / 0.25)),
-    0 4px 12px light-dark(rgb(60 40 20 / 0.06), rgb(0 0 0 / 0.18));
-  --shadow-overlay:
-    0 1px 3px light-dark(rgb(31 35 40 / 0.12), rgb(0 0 0 / 0.5)),
-    0 8px 24px light-dark(rgb(66 74 83 / 0.12), rgb(0 0 0 / 0.4));
+  --shadow-card: 0 1px 2px light-dark(rgb(60 40 20 / 0.05), rgb(0 0 0 / 0.25)), 0 4px 12px light-dark(rgb(60 40 20 / 0.06), rgb(0 0 0 / 0.18));
+  --shadow-overlay: 0 1px 3px light-dark(rgb(31 35 40 / 0.12), rgb(0 0 0 / 0.5)), 0 8px 24px light-dark(rgb(66 74 83 / 0.12), rgb(0 0 0 / 0.4));
 
   /* ---- Layers */
   --z-sticky: 10;
@@ -246,26 +233,14 @@
      "Spacing"; githost#391). The scale above is what they're made
      of; components use the levels. tests/ui/spacing.ts lists what doesn't. */
   --space-line: 4px; /* between the lines of one label: a title and its meta line, so each line's 24px target (components/target.css) stays clear of the other's */
-  --space-pair: var(
-    --space-1
-  ); /* an icon or mark and its own word: one thing */
-  --space-inline: var(
-    --space-2
-  ); /* between things in a line; a label over its field */
-  --space-parts: var(
-    --space-3
-  ); /* between the parts of one thing (a row's lead, words and side; a small form's fields), and inside a compact box */
-  --pad-inline: var(
-    --sheet-inset
-  ); /* the one inset: text in rows and sheet heads lines up */
+  --space-pair: var(--space-1); /* an icon or mark and its own word: one thing */
+  --space-inline: var(--space-2); /* between things in a line; a label over its field */
+  --space-parts: var(--space-3); /* between the parts of one thing (a row's lead, words and side; a small form's fields), and inside a compact box */
+  --pad-inline: var(--sheet-inset); /* the one inset: text in rows and sheet heads lines up */
   --pad-row: var(--space-parts) var(--pad-inline); /* inside a row; rows center their content */
   --pad-sheet: var(--space-4) var(--pad-inline); /* a sheet's head, body and foot */
-  --gap-rows: var(
-    --space-4
-  ); /* between items in a stack (0 when the rows are ruled) */
-  --gap-columns: var(
-    --space-5
-  ); /* between a page's columns, and the columns of a row */
+  --gap-rows: var(--space-4); /* between items in a stack (0 when the rows are ruled) */
+  --gap-columns: var(--space-5); /* between a page's columns, and the columns of a row */
   --gap-section: var(--space-6); /* between sections */
   /* A reading measure for documents (Markdown files): about 68 characters. */
   --measure: 68ch;

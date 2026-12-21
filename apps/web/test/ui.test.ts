@@ -8369,7 +8369,7 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(runner, /value="allow"/);
     const overview = await page("/agents/ada/builder-1");
-    assert.match(overview, says("Changing what an agent may reach"));
+    assert.match(overview, says("Changing what an agent may do"));
     assert.match(overview, says("Setting an agent's goal"));
     const sessions = await page("/agents/ada/builder-1?tab=sessions");
     // Funding takes no sign-in of its own: the token's holder may.
