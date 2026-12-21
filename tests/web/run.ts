@@ -2575,8 +2575,8 @@ jobs:
             await its.tick();
           expect(
             porter.transcript.length === 1 &&
-              // ada sends with a token, so the message names it (githost#112), and when it was sent.
-              /Message from ada \(your person, with the token "first administrator"\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
+              // ada sends with a token, and is still the agent's person (#631); the line says when it was sent.
+              /Message from ada \(your person\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
                 porter.transcript[0]!,
               ),
             `the organization's agent heard ${JSON.stringify(porter.transcript)}`,
@@ -4722,8 +4722,11 @@ jobs:
       // reads, and one kept to a branch and a folder.
       const grantOf = "/api/v3/agents/ada/ada-bot/grant";
       const asAda = { auth: `Bearer ${ada.token}` };
+      // Whether it starts agents is a switch of its own, beside the grant (githost#530).
+      const startOf = "/api/v3/agents/ada/ada-bot/may_start";
       interface Granted {
         version: number;
+        may_start: boolean;
         grant: {
           permissions: Record<string, string>;
           repositories: "all" | string[];
@@ -4734,6 +4737,7 @@ jobs:
       const was = await api<Granted>("GET", grantOf, asAda);
       const grants: {
         set: Record<string, unknown>;
+        starts: boolean;
         says: string[];
         not: string[];
       }[] = [
@@ -4746,6 +4750,7 @@ jobs:
             },
             repositories: "all",
           },
+          starts: true,
           says: [
             "Can read and change contents, workflows and administration.",
             "Can make repositories.",
@@ -4758,6 +4763,7 @@ jobs:
             permissions: { contents: "read" },
             repositories: ["acceptance/atlas"],
           },
+          starts: false,
           says: [
             "Can read contents, but can't change them.",
             "Works only in acceptance/atlas.",
@@ -4773,6 +4779,7 @@ jobs:
             refs: ["refs/heads/agent/*"],
             paths: ["docs/", "README.md"],
           },
+          starts: false,
           says: [
             "Can read and change contents.",
             "Works only in acceptance/atlas.",
@@ -4784,19 +4791,22 @@ jobs:
           not: ["Can make"],
         },
       ];
-      for (const { set, says: wanted, not } of grants) {
+      for (const { set, starts, says: wanted, not } of grants) {
         const { version } = await api<Granted>("GET", grantOf, asAda);
         await api("PUT", grantOf, { ...asAda, body: { version, grant: set } });
-        const held = (await api<Granted>("GET", grantOf, asAda)).grant;
+        await api("PUT", startOf, { ...asAda, body: { may_start: starts } });
+        const now = await api<Granted>("GET", grantOf, asAda);
+        const held = now.grant;
         expect(
-          held !== null &&
+          now.may_start === starts &&
+            held !== null &&
             JSON.stringify(held.permissions) ===
               JSON.stringify(set["permissions"]) &&
             JSON.stringify(held.repositories) ===
               JSON.stringify(set["repositories"]) &&
             JSON.stringify(held.refs) === JSON.stringify(set["refs"] ?? null) &&
             JSON.stringify(held.paths) === JSON.stringify(set["paths"] ?? null),
-          `the grant as set: ${JSON.stringify(held)}`,
+          `the grant as set: ${JSON.stringify(now)}`,
         );
         const may = (
           (await b.get("/agents/ada/ada-bot")).html
@@ -4808,61 +4818,39 @@ jobs:
         expect(
           wanted.every((w) => may.includes(w)) &&
             !not.some((w) => may.includes(w)),
-          `${JSON.stringify(set)} reads: ${may}`,
+          `${JSON.stringify(set)}, starts ${String(starts)}, reads: ${may}`,
         );
       }
-      // Whether it starts agents is changed from its page, and the limits on its branches and folders
-      // go back as they were. A save from an older page changes nothing.
+      // Whether it starts agents is changed from its page, and its grant stays as it was.
       const botPage = "/agents/ada/ada-bot";
       const limited = await api<Granted>("GET", grantOf, asAda);
       const startsForm = await b.get(`${botPage}?starts=1`);
       const startsAudit = await audit(`${botPage}?starts=1`, startsForm.html);
-      const formVersion = String(limited.version);
       expect(
         startsForm.status === 200 &&
           startsAudit.length === 0 &&
-          startsForm.html.includes(`name="version" value="${formVersion}"`) &&
+          startsForm.html.includes('id="starts"') &&
           !(await ub.get(`${botPage}?starts=1`)).html.includes('id="starts"'),
         `${botPage}?starts=1: ${String(startsForm.status)} ${startsAudit.join("\n    ")}`,
       );
       const started = await b.post(botPage, {
         action: "starts",
         starts: "yes",
-        version: formVersion,
       });
-      const widened = await api<Granted>("GET", grantOf, asAda);
+      const on = await api<Granted>("GET", grantOf, asAda);
       expect(
         (started.location ?? "").includes("done=") &&
-          widened.grant?.permissions["agents"] === "write" &&
-          widened.grant.permissions["contents"] === "write" &&
-          JSON.stringify(widened.grant.refs) ===
-            JSON.stringify(limited.grant?.refs) &&
-          JSON.stringify(widened.grant.paths) ===
-            JSON.stringify(limited.grant?.paths) &&
-          JSON.stringify(widened.grant.repositories) ===
-            JSON.stringify(limited.grant?.repositories),
-        `let it start agents: ${String(started.location)} ${JSON.stringify(widened)}`,
-      );
-      const older = await b.post(botPage, {
-        action: "starts",
-        starts: "no",
-        version: formVersion,
-      });
-      expect(
-        (older.location ?? "").includes("failed=") &&
-          (await api<Granted>("GET", grantOf, asAda)).version ===
-            widened.version,
-        `a save from an older page: ${String(older.location)}`,
+          !limited.may_start &&
+          on.may_start &&
+          on.version === limited.version &&
+          JSON.stringify(on.grant) === JSON.stringify(limited.grant),
+        `let it start agents: ${String(started.location)} ${JSON.stringify(on)}`,
       );
       // Someone it doesn't answer to changes nothing, whatever they send.
-      await ub.post(botPage, {
-        action: "starts",
-        starts: "no",
-        version: String(widened.version),
-      });
+      await ub.post(botPage, { action: "starts", starts: "no" });
       expect(
-        (await api<Granted>("GET", grantOf, asAda)).version === widened.version,
-        "una changed what ada-bot may do",
+        (await api<Granted>("GET", grantOf, asAda)).may_start,
+        "una changed whether ada-bot starts agents",
       );
       // As it was: the checks after this one use ada-bot.
       await api("PUT", grantOf, {
@@ -4871,6 +4859,10 @@ jobs:
           version: (await api<Granted>("GET", grantOf, asAda)).version,
           grant: was.grant,
         },
+      });
+      await api("PUT", startOf, {
+        ...asAda,
+        body: { may_start: was.may_start },
       });
       const first = await ub.get("/");
       const wants: [string, boolean][] = [
@@ -7367,23 +7359,27 @@ jobs:
     },
   );
 
-  let issueN!: number;
+  // ada's issue in atlas, opened through the form: the checks below comment on it, lock it and read it.
+  const openedIssue = once(async () => {
+    const r = await b.post("/acceptance/atlas/issues/new", {
+      title: "Quoted fields with newlines break the parser",
+      body: "See #1 and ask @acceptance-agents/builder.",
+    });
+    // The new issue is the answer: a line above it only when its text named someone it didn't tell.
+    const n =
+      r.status === 303
+        ? /\/acceptance\/atlas\/issues\/(\d+)(?:\?done=|$)/.exec(
+            r.location ?? "",
+          )?.[1]
+        : undefined;
+    return Number(must(n, `create: ${r.status} ${r.location}`));
+  });
   await check(
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
     async () => {
-      let r = await b.post("/acceptance/atlas/issues/new", {
-        title: "Quoted fields with newlines break the parser",
-        body: "See #1 and ask @acceptance-agents/builder.",
-      });
-      expect(
-        // The new issue is the answer: a line above it only when its text named someone it didn't tell.
-        r.status === 303 &&
-          /\/acceptance\/atlas\/issues\/\d+(\?done=|$)/.test(r.location ?? ""),
-        `create: ${r.status} ${r.location}`,
-      );
-      issueN = Number(/issues\/(\d+)/.exec(r.location!)![1]);
+      const issueN = await openedIssue();
       const page = `/acceptance/atlas/issues/${issueN}`;
-      r = await b.post(page, {
+      let r = await b.post(page, {
         action: "comment",
         body: "Reproduced with RFC 4180 sample 6.",
       });
@@ -7533,6 +7529,7 @@ jobs:
   await check(
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
     async () => {
+      const issueN = await openedIssue();
       const page = `/acceptance/atlas/issues/${issueN}`;
       const lockLine =
         "The conversation is locked: only people with write access can comment.";
@@ -9110,6 +9107,7 @@ jobs:
   await check(
     "a box's preview is drawn as its comment will be, its people and references named, in a fixed number of calls",
     async () => {
+      const issueN = await openedIssue();
       // Its worst case: a person named and an issue referred to, so each of its reads is made.
       const r = await b.post("/acceptance/atlas/preview", {
         text: `Seen by @ada too, see #${String(issueN)}. **Twice** now.`,
@@ -9158,6 +9156,7 @@ jobs:
   await check(
     "a reader sees issues without triage or close controls, and is told why",
     async () => {
+      const issueN = await openedIssue();
       const c = browser();
       await c.post("/signin", {
         name: AGENT_LOGIN("critic"),
@@ -9593,14 +9592,20 @@ jobs:
         saved.status === 303 && saved.location!.includes("done="),
         `policy: ${saved.status} ${saved.location}`,
       );
-      // A session opened with a token makes no link; one ada signed in to does.
+      // A session opened with a token makes no link, and the form says why, with the login still in
+      // it; one ada signed in to does.
       const ask = { action: "link", login: "ada", hours: "1" };
       const t = browser();
       await t.post("/signin", { name: "ada", token: adaClaimed.token });
       const byToken = await t.post("/settings/instance/sign-in", ask);
+      const refusedForm =
+        byToken.html.split('id="links"')[1]?.split("</section>")[0] ?? "";
       expect(
-        byToken.status === 303 && byToken.location!.includes("failed="),
-        `a sign-in link in a token's session: ${byToken.status} ${byToken.location ?? ""}`,
+        byToken.status === 200 &&
+          refusedForm.includes("Not done.") &&
+          /id="link-login"[^>]*value="ada"/.test(refusedForm) &&
+          !byToken.html.includes("/signin/link?code="),
+        `a sign-in link in a token's session: ${byToken.status} ${byToken.location ?? ""} ${refusedForm.replace(/<[^>]+>/g, " ").slice(0, 300)}`,
       );
       const link = await browser(adaClaimed.session).post(
         "/settings/instance/sign-in",
@@ -9772,7 +9777,7 @@ jobs:
       // No limit until an administrator sets one; the rates are there either way.
       expect(
         shows(usage.html, "Cloud machines") &&
-          shows(usage.html, "$0.00, no limit") &&
+          shows(usage.html, "Nothing yet, no limit") &&
           shows(usage.html, "An hour of standard-1") &&
           shows(usage.html, "Nobody is charged by this.") &&
           !shows(usage.html, "CI minutes"),
@@ -11430,14 +11435,15 @@ jobs:
         row((await b.get(page)).html).includes("Helper"),
         "ada-helper isn't listed",
       );
-      // Added to no repository: no count, which would read as reaching none (what its grant or its maker gives isn't counted). When it was last active is said.
+      // Added to no repository: no count, which would read as reaching none (what its grant or its maker gives isn't counted). Never active, it says when it was made instead.
       expect(
         ((html: string) =>
           !html.includes("0 repositories") &&
-          /Last active<\/dt>\s*<dd[^>]*>Never</.test(html))(
+          !html.includes("Last active") &&
+          /Created<\/dt>\s*<dd[^>]*>/.test(html))(
           row((await b.get(page)).html),
         ),
-        "ada-helper's row counts 0 repositories, or doesn't say it was never active",
+        "ada-helper's row counts 0 repositories, says when it was last active though it never was, or doesn't say when it was made",
       );
       // Granted a repository and pushed to it: "1 repository · active … ago" (the push is its latest activity), linked to its repositories.
       const { url: hurl } = await api<{ url: string }>(
