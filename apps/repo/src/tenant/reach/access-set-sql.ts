@@ -59,6 +59,17 @@ function timeAfterMarks(sql: SqlStorage, now: number): number {
   return Math.max(now, last + 1);
 }
 
+/**
+ * Take the clock's next time for something that, like a mark, ends what was given at it or before (an
+ * organization's no to writers bringing their own agents): what's given after it is later, whatever the
+ * millisecond.
+ */
+function stampClock(sql: SqlStorage, now: number): number {
+  const stamp = timeAfterMarks(sql, now);
+  sql.exec("UPDATE mark_clock SET last = ? WHERE id = 0", stamp);
+  return stamp;
+}
+
 function selectAgentAll(
   sql: SqlStorage,
   accountId: number,
@@ -477,6 +488,7 @@ export {
   selectAgentAll,
   setCursor,
   stampAccess,
+  stampClock,
   timeAfterMarks,
   withdrawalsLive,
 };

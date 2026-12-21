@@ -944,7 +944,7 @@ function Open({
               </p>
             )}
           </nav>
-          <main
+          <div
             className="mc-view"
             onDragOver={(e) => onDragOver(e, here)}
             onDrop={(e) => onDrop(e, here)}
@@ -984,7 +984,7 @@ function Open({
                 onBack={() => setShown({ kind: "lately" })}
               />
             )}
-          </main>
+          </div>
         </div>
       </div>
 
