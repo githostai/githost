@@ -309,7 +309,7 @@ async function main(system: System): Promise<void> {
             included_bytes: 300_000,
             refused_at_bytes: 330_000,
           },
-          repositories: { included: 3 },
+          repositories: { count: 0, included: 3 },
           agents: { count: 0, included: 2 },
           warnings: [],
         },
