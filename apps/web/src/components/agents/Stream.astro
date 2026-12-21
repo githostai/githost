@@ -44,7 +44,7 @@ type Session = Extract<StreamEntry, { kind: "session" }>;
 type Status = Extract<StreamEntry, { kind: "status" }>;
 type Visit = Extract<StreamEntry, { kind: "visit" }>;
 /**
- * A person in its codespace (program#394), as one line: who, the window it ran (a shell there acts with
+ * A person on its machine (program#394), as one line: who, the window it ran (a shell there acts with
  * the agent's own token, so a reader of the record needs the times to tell the visit's acts from the
  * agent's), and what they did beyond looking.
  */
@@ -154,7 +154,7 @@ for (const e of stream.entries) {
       <li data-live-key={e.id} class="sx-ev sx-quiet" data-at={e.at}>
         <span class="sx-ev-icon"><Icon name="terminal" /></span>
         <div class="sx-ev-text" data-new-here>
-          {e.by === null ? "Someone" : e.by === viewer ? "You" : <Who name={e.by} kind="User" size={16} />} {e.by === viewer ? "were" : "was"} in its codespace{e.to - e.from >= 60_000 && <> from <Time at={e.from} format="clock" /> to <Time at={e.to} format="clock" /></>}{did !== "" && <>: {did}</>}
+          {e.by === null ? "Someone" : e.by === viewer ? "You" : <Who name={e.by} kind="User" size={16} />} {e.by === viewer ? "were" : "was"} on its machine{e.to - e.from >= 60_000 && <> from <Time at={e.from} format="clock" /> to <Time at={e.to} format="clock" /></>}{did !== "" && <>: {did}</>}
           {" "}<span class="sx-when"><Time at={e.at} /></span>
         </div>
       </li>

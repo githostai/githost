@@ -9,6 +9,7 @@ import type { Goal } from "./goal";
 import type { StartCause } from "./started";
 
 export { usd, usdDown, usdExact, usdRow };
+export { sessionWords } from "./session-words.ts";
 export { ledgerChange, type LedgerEntry, type LedgerState } from "./ledger.ts";
 
 export {
@@ -279,6 +280,12 @@ export function usageWords(
     used.reduce((a, m) => a + m[k], 0);
   return `${tokens(sum("uncached"))} tokens in, ${tokens(sum("cached"))} from the cache, ${tokens(sum("output"))} out`;
 }
+
+/** What a runner is, in a person's words. */
+export const RUNNER_KIND: Readonly<Record<string, string>> = {
+  local: "Computer",
+  container: "Machine on githost",
+};
 
 /** Runners (the owner's: a person's or an organization's). */
 export interface Runner {

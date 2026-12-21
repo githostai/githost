@@ -18,12 +18,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
-import { seed } from "./seed.ts";
+import { seed } from "../upgrade/seed.ts";
 import { told } from "../../scripts/backup.ts";
-import { humanKinds, snapshot } from "./snapshot.ts";
+import { humanKinds, snapshot } from "../upgrade/snapshot.ts";
 import { exportRestoreCheck } from "./round-trip.ts";
-import { instances, since } from "./serve.ts";
-import { unsettledCi } from "./settled.ts";
+import { instances, since } from "../upgrade/serve.ts";
+import { unsettledCi } from "../upgrade/settled.ts";
 import { addStray } from "./stray.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));

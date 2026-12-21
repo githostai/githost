@@ -60,6 +60,7 @@ It swaps only a whole credential in a header: a bearer token, a basic sign-in's 
 ## Taking a key back
 
 - **A saved key stops at the next request.** Every request asks, and nobody keeps the answer.
+- **A person's secret taken from an agent goes from those it passed it on to.** An agent gives what it makes only the secrets it uses itself, checked in the transaction that gives them (`selectAgent`). Each giving keeps who gave it, so taking one back follows it down, and an agent the person gave it to as well keeps it (`takeFrom`).
 - **A held-back secret stops within 10 seconds,** because the engine keeps each answer that long (`CACHE_MS` in `secret-use.ts`). Each call is still checked against the hosts and calls that answer named. Asking on every call would read the database at every model call an agent makes.
 - **Stopping an agent stops its keys, and starting it again brings them back.** Retiring it ends its uses for good. The agents below a stopped one carry on, but one whose maker's access has ended can't use a key.
 - **When the person who gave a key leaves, the uses they gave go on,** for agents that answer to somebody else. Quietly breaking an agent's work is worse than a use that someone can still see and take back. The agents that the person headed in that organization are stopped, so their keys stop too.
@@ -76,7 +77,6 @@ githost can push a public repository on to GitHub, with a saved key given to "th
 
 - **Naming the remote and giving the key are one act by one person.** A key goes to a host and not to one repository there, so an administrator who could change the remote could write with someone else's key.
 - **It only fast-forwards,** the default branch and `v*` tags, so it can't destroy history on the other side.
-- **A restored repository has no mirror until a person sets it up again,** so nothing starts publishing by itself.
 
 ## A githost token that leaks
 

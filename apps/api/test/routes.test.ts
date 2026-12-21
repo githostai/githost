@@ -22,6 +22,7 @@ import * as Protection from "@githost/rest/protection";
 import * as Webhooks from "@githost/rest/webhooks";
 import * as Pulls from "@githost/rest/pulls";
 import * as Reviews from "@githost/rest/reviews";
+import * as ReleaseNotes from "@githost/rest/release-notes";
 import * as Releases from "@githost/rest/releases";
 import * as Deployments from "@githost/rest/deployments";
 import * as CommitsRest from "@githost/rest/commits";
@@ -49,6 +50,7 @@ import * as Collaborator from "../src/rest/collaborator-ops.ts";
 import * as Reach from "../src/rest/reach-ops.ts";
 import * as OrgPeople from "../src/rest/org-people-ops.ts";
 import * as AdminOwners from "../src/admin/admin-owners.ts";
+import * as OrgCodespaces from "../src/rest/org-codespaces-ops.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
 import * as ProjectsOps from "../src/rest/projects-ops.ts";
 import * as AdminOrgs from "../src/admin/admin-orgs.ts";
@@ -290,6 +292,12 @@ const HOOK_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ["GET", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", undefined],
   ["PATCH", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", { active: false }],
   ["DELETE", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", undefined],
+  [
+    "DELETE",
+    "/api/v3/admin/users/:username",
+    "/api/v3/admin/users/mona",
+    undefined,
+  ],
   ["GET", R_ + "/hooks/:hook_id/config", PIN_ + "/hooks/1/config", undefined],
   [
     "PATCH",
@@ -821,7 +829,18 @@ const DEPLOYMENT_CALLS: readonly (readonly [
 /** Releases and their assets (an upload's bytes are a JSON body here: its bound is the same). */
 const RELEASE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ["GET", R_ + "/releases", PIN_ + "/releases", undefined],
-  ["POST", R_ + "/releases", PIN_ + "/releases", { tag_name: "v1" }],
+  [
+    "POST",
+    R_ + "/releases",
+    PIN_ + "/releases",
+    { tag_name: "v1", generate_release_notes: true },
+  ],
+  [
+    "POST",
+    R_ + "/releases/generate-notes",
+    PIN_ + "/releases/generate-notes",
+    { tag_name: "v1" },
+  ],
   ["GET", R_ + "/releases/latest", PIN_ + "/releases/latest", undefined],
   ["GET", R_ + "/releases/tags/:tag", PIN_ + "/releases/tags/v1", undefined],
   ["GET", R_ + "/releases/:release_id", PIN_ + "/releases/1", undefined],
@@ -845,6 +864,7 @@ const RELEASE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     { bytes: "x" },
   ],
   ["POST", R_ + "/images", PIN_ + "/images?alt=A+shot", { bytes: "x" }],
+  ["DELETE", R_ + "/images/:id", PIN_ + "/images/img1", undefined],
   [
     "POST",
     R_ + "/releases/:release_id/assets/uploads",
@@ -2050,6 +2070,20 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       OrgV3.BOUNDS.patchOrg,
     ],
     [
+      "DELETE",
+      "/api/v3/orgs/:org",
+      "/api/v3/orgs/acceptance",
+      undefined,
+      OrgV3.BOUNDS.deleteOrg,
+    ],
+    [
+      "POST",
+      "/api/v3/orgs/:org/restore",
+      "/api/v3/orgs/gone/restore",
+      undefined,
+      OrgV3.BOUNDS.restoreOrg,
+    ],
+    [
       "GET",
       "/api/v3/orgs/:org/plan",
       "/api/v3/orgs/acceptance/plan",
@@ -2083,6 +2117,34 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/issue-types/1",
       undefined,
       OrgV3.BOUNDS.deleteIssueType,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/codespaces/access",
+      "/api/v3/orgs/acceptance/codespaces/access",
+      undefined,
+      OrgCodespaces.BOUNDS.getAccess,
+    ],
+    [
+      "PUT",
+      "/api/v3/orgs/:org/codespaces/access",
+      "/api/v3/orgs/acceptance/codespaces/access",
+      { visibility: "selected_members", selected_usernames: ["mona"] },
+      OrgCodespaces.BOUNDS.putAccess,
+    ],
+    [
+      "POST",
+      "/api/v3/orgs/:org/codespaces/access/selected_users",
+      "/api/v3/orgs/acceptance/codespaces/access/selected_users",
+      { selected_usernames: ["mona"] },
+      OrgCodespaces.BOUNDS.changeUsers,
+    ],
+    [
+      "DELETE",
+      "/api/v3/orgs/:org/codespaces/access/selected_users",
+      "/api/v3/orgs/acceptance/codespaces/access/selected_users",
+      { selected_usernames: ["mona"] },
+      OrgCodespaces.BOUNDS.changeUsers,
     ],
     [
       "PUT",
@@ -3914,6 +3976,43 @@ const CASES: readonly Case[] = [
       },
     })),
   ),
+  // Adding a computer with a code, on a person's own token (runners-ops.ts joinsRoute).
+  ...(
+    [
+      ["POST", "", undefined],
+      ["GET", "/:join_id", undefined],
+      ["POST", "/:join_id/add", { words: "apple river stone" }],
+      ["POST", "/:join_id/refuse", undefined],
+    ] as const
+  ).flatMap(([method, suffix, body]) =>
+    (
+      [
+        ["/api/v3/user/runners/joins", "/api/v3/user/runners/joins"],
+        [
+          "/api/v3/orgs/:org/runners/joins",
+          "/api/v3/orgs/acceptance/runners/joins",
+        ],
+      ] as const
+    ).map(([base, path]): Case => ({
+      method,
+      route: base + suffix,
+      name: "a join on a person's own token",
+      exact: false,
+      async run() {
+        const w = fakeWorld();
+        await call(
+          w,
+          method,
+          path + suffix.replace(":join_id", "101-" + "ab".repeat(16)),
+          {
+            auth: "Bearer " + w.accounts.person.token,
+            ...(body === undefined ? {} : { body }),
+          },
+        );
+        return w;
+      },
+    })),
+  ),
   // Codespaces secrets at a person's and an organization's level (codespaces-secrets-ops.ts).
   ...(
     [
@@ -4083,7 +4182,11 @@ const CASES: readonly Case[] = [
           s.method === "GET"
             ? {
                 status: 200,
-                body: { totalCount: 1, agentIds: [2 ** 40 + 1] },
+                body: {
+                  totalCount: 1,
+                  agentIds: [2 ** 40 + 1],
+                  passedOn: false,
+                },
               }
             : { status: 204, body: null },
       });
@@ -5384,6 +5487,8 @@ describe("each route's subrequest bound", () => {
         CALLER + Overlaps.BOUNDS.listOverlaps,
       // The repository by name, then RepoService's upload stream (images-ops.ts).
       "/api/v3/repos/:owner/:repo/images": CALLER + 2,
+      // The repository by name, then its object.
+      "/api/v3/repos/:owner/:repo/images/:id": CALLER + 2,
       "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":
         CALLER + SecretScanning.BOUNDS.createPushProtectionBypass,
       "/api/v3/repos/:owner/:repo/watches": CALLER + Watches.BOUNDS.repoWatches,
@@ -5626,6 +5731,8 @@ describe("each route's subrequest bound", () => {
     ).toEqual({
       "GET /releases": CALLER + Releases.BOUNDS.listReleases,
       "POST /releases": CALLER + Releases.BOUNDS.createRelease,
+      "POST /releases/generate-notes":
+        CALLER + ReleaseNotes.BOUNDS.generateNotes,
       "GET /releases/latest": CALLER + Releases.BOUNDS.getRelease,
       "GET /releases/tags/:tag": CALLER + Releases.BOUNDS.getRelease,
       "GET /releases/:release_id": CALLER + Releases.BOUNDS.getRelease,

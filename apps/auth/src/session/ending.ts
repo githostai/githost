@@ -35,8 +35,11 @@ interface Ending {
   readonly next: Next;
 }
 
-/** The runner's words kept, at most. */
-const MAX_DETAIL = 200;
+/**
+ * The runner's words kept, at most: room for a sentence with a folder's whole path in it and what to do about it,
+ * which is what somebody reading why a start failed came for.
+ */
+const MAX_DETAIL = 1_000;
 /** Ends of one cause in one program this close together read as one line, from FOLD_AT of them. */
 const FOLD_MS = 15 * 60_000;
 const FOLD_AT = 3;
@@ -108,10 +111,20 @@ const noModel = (text: string): string | null => {
     : "there's no model named " + name + " that it can use";
 };
 
+/** Text of at most `max` characters: a longer one is cut after a word, and "…" says it was. */
+function cutTo(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const kept = text.slice(0, max - 1);
+  const word = kept.search(/\s\S*$/);
+  // One long word, as a path is, is cut where it must be.
+  const cut = word > max / 2 ? kept.slice(0, word) : kept;
+  return cut.replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "…";
+}
+
 /** Text cut to MAX_DETAIL; null when empty. */
 const detailOf = (text: string): string | null => {
   const t = text.trim();
-  return t === "" ? null : t.slice(0, MAX_DETAIL);
+  return t === "" ? null : cutTo(t, MAX_DETAIL);
 };
 
 const by = (who: string | null): string =>
@@ -555,6 +568,7 @@ export {
   FOLD_AT,
   FOLD_MS,
   MAX_DETAIL,
+  cutTo,
   causeOfText,
   endedOf,
   endingOf,

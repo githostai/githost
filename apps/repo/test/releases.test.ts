@@ -31,7 +31,7 @@ import { NO_JOBS } from "./fixtures/jobs-fake.ts";
 import { NO_PLANNER } from "./fixtures/planner-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
-import { overDeclared, rowsOf, type Use } from "./rows-of.ts";
+import { declared, overDeclared, rowsOf, type Use } from "./rows-of.ts";
 import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 
 const OWNER = 11;
@@ -574,11 +574,12 @@ describe("releases", () => {
     expect((await post({ tag: "v0", target: OLD })).status).toBe(201);
     expect(await tagOid(stub, "v0")).toBe(OLD);
     expect(asked).toEqual([{ action: "reach", params: SOME_OLD }]);
-    // A commit that isn't here; and one nobody asks the engine about without the right to write.
+    // A commit nothing here reaches is looked for from the default branch, then from every tip; and
+    // nobody asks the engine about one without the right to write.
     expect(await post({ tag: "v9", target: "d".repeat(40) })).toMatchObject({
       status: 422,
     });
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(3);
     expect(
       (
         await as(stub, STRANGER, "POST", "/releases", {
@@ -587,7 +588,87 @@ describe("releases", () => {
         })
       ).status,
     ).toBe(403);
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(3);
+  });
+
+  it("says what a release's notes cover: from the release before it to its tag, or where that would be", async () => {
+    const stub = await repo(nextRepo++, fakes());
+    const post = (body: unknown, who = OWNER): Promise<Answer> =>
+      as(stub, who, "POST", "/releases/notes", body);
+    expect((await post({ tag: "v1" })).body).toEqual({
+      head: A,
+      previous: null,
+    });
+    await as(stub, OWNER, "POST", "/releases", { tag: "v1" });
+    await as(stub, OWNER, "POST", "/releases", { tag: "v2", target: "dev" });
+    // A draft is no release before another, and its own tag never is.
+    await as(stub, OWNER, "POST", "/releases", { tag: "v3", draft: true });
+    expect((await post({ tag: "v3" })).body).toEqual({
+      head: A,
+      previous: { tag: "v2", oid: B },
+    });
+    // One that's published counts from the release before it, at its own tag whatever the target says.
+    expect((await post({ tag: "v2", target: "main" })).body).toEqual({
+      head: B,
+      previous: { tag: "v1", oid: A },
+    });
+    expect((await post({ tag: "v3", previousTag: "v1" })).body).toEqual({
+      head: A,
+      previous: { tag: "v1", oid: A },
+    });
+    expect((await post({ tag: "v3", previousTag: "v9" })).status).toBe(422);
+    expect((await post({ tag: "v3", target: "gone" })).status).toBe(422);
+    expect((await post({ tag: "v3" }, STRANGER)).status).toBe(403);
+  });
+
+  it("names the pull requests that merged as the commits a release has, newest first, and says when there are more", async () => {
+    const stub = await repo(nextRepo++, fakes());
+    const merged = (n: number): string => String(n).padStart(40, "0");
+    await sqlOf(stub, (sql) => {
+      for (let n = 1; n <= 205; n++) {
+        sql.exec(
+          "INSERT INTO issue_numbers (number, kind, at) VALUES (?, 'pull', 1)",
+          n,
+        );
+        sql.exec(
+          "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at) VALUES (?, 1, ?, 11, 'none', 'closed', 1, 1)",
+          n,
+          "Change " + String(n),
+        );
+        sql.exec(
+          "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, merged_oid, merged_at, act) VALUES (?, 'fix', ?, 99, 'main', ?, ?, ?, 0)",
+          n,
+          B,
+          A,
+          merged(n),
+          n,
+        );
+      }
+    });
+    const ask = async (commits: readonly string[]) =>
+      as(stub, OWNER, "POST", "/releases/notes/pulls", { commits });
+    expect((await ask([merged(3), A, merged(5)])).body).toEqual({
+      items: [
+        { number: 5, title: "Change 5", authorId: OWNER },
+        { number: 3, title: "Change 3", authorId: OWNER },
+      ],
+      more: false,
+    });
+    const all = Array.from({ length: 1000 }, (_, i) => merged(i + 1));
+    let most: Answer | undefined;
+    const used = await rowsOf(stub, async () => {
+      most = await ask(all);
+    });
+    expect(most?.body).toMatchObject({ more: true });
+    const per = declared(
+      OBJECT_ROUTES["RepoDomain"] ?? [],
+      "POST",
+      "/releases/notes/pulls",
+    );
+    expect(used.read).toBeLessThanOrEqual(per.read + 1000 * 3);
+    const pulls = await rowsOf(stub, () => ask(all.slice(0, 205)));
+    expect(pulls.read).toBeLessThanOrEqual(per.read + 205 * 7);
+    expect((await ask([...all, A])).status).toBe(400);
   });
 
   it("a release's target is a commit here", async () => {
@@ -1754,6 +1835,9 @@ describe("what the releases routes cost", () => {
     );
     await at("a page", "GET /releases", 2 * size, () =>
       as(stub, OWNER, "GET", "/releases?limit=100"),
+    );
+    await at("what notes cover", "POST /releases/notes", 0, () =>
+      as(stub, OWNER, "POST", "/releases/notes", { tag: "next" }),
     );
     await at("a release", "GET /releases/:releaseId(\\d+)", size, () =>
       as(stub, OWNER, "GET", "/releases/1"),

@@ -27,6 +27,7 @@ import * as AccountClient from "./account-client.ts";
 import * as AccountSql from "./account-sql.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
+import * as TokenRunnersOps from "../credential/token-runners-ops.ts";
 import { MAX_BIO, MAX_NAME } from "./account.ts";
 import {
   ACCEPTANCE_AGENTS,
@@ -590,7 +591,17 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         throw invalid("a person has no owner");
       if (grant !== undefined || creatorId !== undefined || chain !== undefined)
         throw invalid("grant, creatorId, chain: agents only");
-      return { accountId, login, type, name, bio, createdAt };
+      if (body["madeBy"] !== undefined && !isId(body["madeBy"]))
+        throw invalid("madeBy: the administrator who made it, by id");
+      return {
+        accountId,
+        login,
+        type,
+        name,
+        bio,
+        createdAt,
+        madeBy: body["madeBy"],
+      };
     case "Organization":
       // No owner: the acceptance org (directory id 1), or a site administrator's (auth checked).
       if (!(isId(firstOwner) || firstOwner === null))
@@ -874,6 +885,8 @@ function endAccountIn(
 ): Account.Val {
   CredentialSql.revokeAll(context.sql, context.entity.accountId, now);
   ConnectorSql.revokeAll(context.sql, now);
+  // The computers its tokens added end with them (githost#549).
+  TokenRunnersOps.queueRunnersEnd(context, null, now);
   context.entity = recordEnd(
     context,
     AccountSql.update(context.sql, {

@@ -69,6 +69,7 @@ void test("an organization's agent with no grant set reads as what it covers, no
   ).map((x) => x.words);
   assert.deepEqual(m, [
     "Can read metadata and contents, but can't change them",
+    "Works everywhere it has a role",
     "Can't make repositories",
     "Can't make or start agents",
     "Never does more than the person it acts for could, in each of",
@@ -234,11 +235,12 @@ void test("where it works and what it changes there are one sentence, with its l
   );
 });
 
-void test("an organization's agent isn't sent to a role, which isn't what holds it", () => {
+void test("an organization's agent works where it has a role, whatever its grant names", () => {
   assert.deepEqual(works(FULL, true), {
-    says: "Works in every repository its organization has, and can change code there",
+    says: "Works everywhere it has a role, and can change code there",
     limits: [
-      "Where it works, and what it can do there, is changed through the API",
+      "Its role is set in each of",
+      "The most it can do is changed through the API",
     ],
   });
   const unset = shown(
