@@ -1368,8 +1368,10 @@ function fakeAccount(s: Sent): Answer {
       body: {
         agent: agentKey("owner", 0, String(field(s.body, "name"))),
         chain: [101],
-        token,
-      } satisfies Agents.Created,
+        ...(field(s.body, "firstToken") === false ? {} : { token }),
+        notGiven: [],
+        takesPart: [],
+      } satisfies Agents.CreatedWithoutToken & Partial<Agents.Created>,
     };
   // The owner's agents, a page by name: scout, made by its owner (an agent asks by creator).
   if (s.method === "GET" && s.path.startsWith("/agents?"))
