@@ -3928,6 +3928,20 @@ describe("search, and gh pr status", () => {
     expect(reads(oldest, "/reads/reviews")[0]).toContain("order=created-asc");
   });
 
+  it("gh issue list --search blocked-by: reads what the issue blocks, and holds the search to it", async () => {
+    const w = finding();
+    const r = await gql(
+      w,
+      '{ search(query: "repo:acceptance/pin is:blocked blocked-by:#1", type: ISSUE, first: 10){ issueCount } }',
+    );
+    expect(answerOf(r).errors).toEqual([]);
+    bounded(r);
+    const asked = new URL(reads(w, "/reads/reviews")[0] ?? "", "http://x")
+      .searchParams;
+    expect(asked.get("blocked")).toBe("true");
+    expect(asked.get("among")).toMatch(/^\[\[\d+,\d+\]/);
+  });
+
   it("finds nothing for a login nobody has, with no search made", async () => {
     const w = finding();
     const r = await gql(
