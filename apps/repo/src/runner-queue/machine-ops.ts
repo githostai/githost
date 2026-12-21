@@ -17,6 +17,7 @@ import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { MachineState } from "@githost/lib/machine-state";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as BootSql from "./boot/boot-sql.ts";
 import * as CodespaceSql from "./codespace/codespace-sql.ts";
 import * as StandingBy from "./codespace/standing-by.ts";
 import type * as Ctx from "./runner-queue-context.ts";
@@ -66,6 +67,8 @@ function messageOf(
       runner: runnerId,
       state,
       why: state === "Failed" ? why : null,
+      limited:
+        isDown(state) && isPast(BootSql.selectLimitedAt(context.sql), at),
       signedIn: row?.signedIn ?? null,
       setup: row?.setup ?? null,
       standing: StandingBy.standing(context) ?? { on: false, choice: 0 },
@@ -82,6 +85,9 @@ function messageOf(
     at,
   };
 }
+
+const isPast = (limitedAt: number | null, now: number): boolean =>
+  limitedAt !== null && limitedAt <= now;
 
 /** Told and kept, whether or not it's a transition. Never throws. */
 async function tell(
@@ -130,6 +136,16 @@ async function noteAsked(context: Ctx.Context, now: number): Promise<void> {
     context.entity.machineIdleMinutes,
     now,
   );
+}
+
+/**
+ * Its person asked for it up, and it is: said again, as their Account says it's waiting from that press on,
+ * and an older word of its being up changes nothing there.
+ */
+async function noteStillUp(context: Ctx.Context, now: number): Promise<void> {
+  const { machineState, machineIdleMinutes } = context.entity;
+  if (machineState === "Available")
+    await tell(context, machineState, machineIdleMinutes, now, null);
 }
 
 /**
@@ -265,5 +281,6 @@ export {
   noteGone,
   noteQueued,
   noteReport,
+  noteStillUp,
   receiveMachineMessage as receive,
 };

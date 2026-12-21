@@ -46,7 +46,7 @@ const codespacePolicies: Queue.Policies<CodespaceMessage> = {
   },
   "codespace/ask": {
     kind: "must-not-be-lost",
-    why: "Queued with what a person pressed: their codespace starts, stops or stands by only through this. What's asked is in CodespaceAsk, which is cleared only once its queue has it, so a repeat asks for the same again and changes nothing. The receiver never throws: a call that fails queues its own successor with backoff, so one codespace that can't be reached holds up no other.",
+    why: "Queued with what a person pressed: their codespace starts, stops or stands by only through this. What's asked is in CodespaceAsk, which is cleared only once its queue has it, so a lost message is asked again at the next. A repeat asks for the same again: where only the answer was lost, whether its agents may work there counts at the queue as chosen once more. The receiver never throws: a call that fails queues its own successor with backoff, so one codespace that can't be reached holds up no other.",
     // The codespace's queue: its settings and a start, then again without it where the month's limit refused.
     cost: 2,
     rows: { read: 20, written: 16 },
@@ -66,7 +66,7 @@ function ask(
   of: Parameters<typeof CodespaceSql.ask>[2],
   now: number,
 ): void {
-  CodespaceSql.ask(sql, id, of);
+  CodespaceSql.ask(sql, id, of, now);
   queueAsk(sql, id, now);
 }
 

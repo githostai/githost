@@ -292,6 +292,8 @@ interface InboundRunnerCodespaceMessage {
   readonly state: MachineState;
   /** Why it failed, in words its person reads; null otherwise, or when nobody knows. */
   readonly why: string | null;
+  /** Whether it went down at its account's limit for the month. */
+  readonly limited: boolean;
   /** Null: its machine hasn't said. */
   readonly signedIn: boolean | null;
   /** How its setup stands; null: its machine hasn't said. */
@@ -743,6 +745,7 @@ function isRunnerCodespaceMessage(
     typeof v["runner"] === "string" &&
     isMachineState(v["state"]) &&
     (v["why"] === null || typeof v["why"] === "string") &&
+    typeof v["limited"] === "boolean" &&
     (v["signedIn"] === null || typeof v["signedIn"] === "boolean") &&
     (v["setup"] === null || machineSetupOf(v["setup"]) !== undefined) &&
     isRecord(v["standing"]) &&

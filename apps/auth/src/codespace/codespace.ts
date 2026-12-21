@@ -33,6 +33,12 @@ const KEPT_MS = 29.5 * 24 * 60 * 60_000;
  */
 const KEPT_LEAST_MS = 7 * 24 * 60 * 60_000;
 
+/**
+ * How long past its time one waits before it's deleted: a message to an agent there may have woken it, and
+ * its machine's word of that takes a moment to arrive.
+ */
+const EXPIRE_GRACE_MS = 60_000;
+
 /** Random characters a name ends with. An agent's machine ends with 12 at most, so neither reads as the other. */
 const NAME_RANDOM = 16;
 const NAME = /^(?:[a-z0-9]+-)+[0-9a-z]{16}$/;
@@ -376,6 +382,7 @@ export type {
 };
 export {
   COUNTED,
+  EXPIRE_GRACE_MS,
   FIRST_NUMBER,
   IDLE_MINUTES,
   KEPT_LEAST_MS,
