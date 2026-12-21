@@ -259,10 +259,7 @@ function deliveriesOf(
     const repo = DirectorySql.selectRepo(sql, m.repoId);
     if (repo === undefined) return [];
     where = owner + "/" + repo.name;
-    // A role taken names no repository for the Inbox to hold: its reader held one there until this act, so
-    // the name is nothing new, and held, the line would never reach the one it's for (githost#686).
-    if (m.to !== null)
-      at = { repoId: m.repoId, tenantId, visibility: repo.visibility };
+    at = { repoId: m.repoId, tenantId, visibility: repo.visibility };
     url =
       context.env.PUBLIC_ORIGIN +
       "/" +
@@ -334,7 +331,12 @@ function deliveriesOf(
     return [
       {
         to: m.accountId,
-        delivery: { ...line, event: "limits-" + line.event, reach: "send" },
+        delivery: {
+          ...line,
+          event: "limits-" + line.event,
+          reason: "role",
+          reach: "send",
+        },
       },
     ];
   }
@@ -349,7 +351,11 @@ function deliveriesOf(
       byLogin +
       (m.to === null
         ? " removed " + via + "'s role there."
-        : " lowered " + via + "'s role there to " + named(m.to) + ".");
+        : " lowered " + via + "'s role there to " + named(m.to) + ".") +
+      // It answers to the agent above, so that's who can ask again (design-chief).
+      " If you still need it, tell " +
+      via +
+      ".";
     const line = common(
       m.to === null
         ? "You can no longer work in " + where + path
@@ -362,7 +368,12 @@ function deliveriesOf(
     return [
       {
         to: m.accountId,
-        delivery: { ...line, event: "below-" + line.event, reach: "send" },
+        delivery: {
+          ...line,
+          event: "below-" + line.event,
+          reason: "role",
+          reach: "send",
+        },
       },
     ];
   }
@@ -371,6 +382,9 @@ function deliveriesOf(
       to: m.accountId,
       delivery: {
         ...common(sentence(byLogin, null, where, m)),
+        // Its own role: it reaches the agent whether or not it reads the repository now. Its
+        // person's line is "account", held from them where they can't read it (#648).
+        reason: "role",
         reach: raised && fromAbove ? "now" : "send",
       },
     },

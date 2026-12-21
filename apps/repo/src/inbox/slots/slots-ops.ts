@@ -1378,9 +1378,12 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
   // repository they don't read yet, and only the inviting Tenant sends one (/deliver is repo's and
   // auth's): it's what lets them in, so it never waits for access. Only the invitation itself, so
   // nothing richer that comes to carry the reason skips the hold.
+  // An agent's own role there is about its access too: taken away, it no longer reads the repository,
+  // and it held the role, so the name is nothing new to it (githost#686).
   const invitation = (r: SlotsSql.DueRow): boolean =>
-    r.reason === "invitation" &&
-    INVITATION_TYPES.has(r.key.split("|")[1] ?? "");
+    (r.reason === "invitation" &&
+      INVITATION_TYPES.has(r.key.split("|")[1] ?? "")) ||
+    r.reason === "role";
   const checked = (r: SlotsSql.DueRow): Inbox.RepoRef | undefined => {
     const repo = stored(r.repo, repoRefOf);
     return repo !== undefined &&

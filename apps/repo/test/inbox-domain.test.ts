@@ -2781,6 +2781,45 @@ describe("threads: settling, counts and reads", () => {
       ]);
     });
 
+    it("tells it of its own role taken away there, by name, and holds anyone else's line about one (githost#686)", async () => {
+      const name = await fresh("person");
+      lose(7335);
+      const notice = (
+        event: string,
+        reason: Inbox.Reason,
+        title: string,
+      ): Inbox.Delivery =>
+        delivery(1, {
+          event,
+          repo: { repoId: 7335, tenantId: A.person, visibility: "private" },
+          reason,
+          subject: {
+            type: "AccountNotice",
+            title,
+            url: "https://githost.test/mona/den",
+          },
+        });
+      // Its own role: it held it until this act, so the name is nothing new, and it no longer reads there.
+      await deliver(
+        name,
+        notice("r1", "role", "mona removed your role in mona/den."),
+      );
+      // The same act told to someone else (an agent's person) is held to reading the repository.
+      await deliver(
+        name,
+        notice("r2", "account", "mona removed scout's role in mona/den."),
+      );
+      await settle(name);
+      const { threads } = await threadsOf(name, "person", "?all=true");
+      expect(threads).toMatchObject([
+        {
+          repo: { repoId: 7335 },
+          subject: { title: "mona removed your role in mona/den." },
+        },
+      ]);
+      expect(JSON.stringify(threads)).not.toContain("scout");
+    });
+
     it("asks at most ten Tenants a page, and the next page starts where it stopped", async () => {
       const name = await fresh("person");
       const ids = Array.from({ length: 12 }, (_, i) => 7340 + i);
@@ -6778,7 +6817,7 @@ describe("who's asking", () => {
         event,
         actor,
         reach,
-        reason: "account",
+        reason: "role",
         subject: {
           type: "AccountNotice",
           title:

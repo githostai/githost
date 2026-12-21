@@ -5634,6 +5634,7 @@ describe("lists", () => {
                 title: l.delivery.subject.title,
                 reach: l.delivery.reach ?? null,
                 repo: l.delivery.repo?.repoId ?? null,
+                reason: l.delivery.reason,
               })),
             }));
           },
@@ -5655,6 +5656,8 @@ describe("lists", () => {
       ]);
       // It names the repository, so the Inbox shows it only to a reader who may read there (githost#674).
       expect(given[0]?.lines[0]?.repo).toBe(REPOS.orgRepo);
+      // Its own role: the Inbox lets it through without asking whether it reads there (githost#686).
+      expect(given[0]?.lines[0]?.reason).toBe("role");
       expect(given[0]?.lines[0]?.title).toMatch(
         / gave you Write in [^/]+\/[^/]+, so you can now push and merge pull requests there\.$/,
       );
@@ -5680,6 +5683,11 @@ describe("lists", () => {
       expect(taken[0]?.lines[0]?.title).toMatch(
         / removed your role in [^ ]+, so you can't change anything there any more\.$/,
       );
+      // Still named, and still its own role's, so it reaches an agent that no longer reads there.
+      expect(taken[0]?.lines[0]).toMatchObject({
+        repo: REPOS.orgRepo,
+        reason: "role",
+      });
       // "All of" the owner's repositories taken is one line, with no repository.
       await ok(
         o,
@@ -5722,6 +5730,11 @@ describe("lists", () => {
             / gave [^ ]+ Write in .+, so it can now push and merge pull requests there\.$/,
           );
           expect(lines[1]?.delivery.subject.title).not.toMatch(/ you /);
+          // The person's is held from them where they can't read the repository; the agent's isn't.
+          expect(lines.map((l) => l.delivery.reason)).toEqual([
+            "role",
+            "account",
+          ]);
         },
       );
       expect(told).not.toHaveBeenCalled();
@@ -19448,7 +19461,7 @@ describe("an agent an agent made", () => {
             lines.map((l) => [l.to, l.delivery.reach ?? null, l.delivery.repo]),
           ).toEqual([[CHILD, "send", null]]);
           expect(lines[0]?.delivery.subject.title).toMatch(
-            /^You can no longer work in all of .+'s repositories: your access there came through [^ ,]+, and .+ removed [^ ]+'s role there\.$/,
+            /^You can no longer work in all of .+'s repositories: your access there came through [^ ,]+, and .+ removed [^ ]+'s role there\. If you still need it, tell [^ ]+\.$/,
           );
         },
       );
