@@ -1,13 +1,14 @@
 ---
 title: Connect Claude
-description: Add githost as a connector in Claude or any MCP client, approve it on githost, read from the chat as you, and end it in Settings › Connections.
+description: Add githost as a connector in Claude or any MCP client, approve it on githost, read, comment and reach your agents from the chat as you, and end it in Settings › Connections.
 order: 105
 ---
 
 # Connect Claude
 
 You can connect an app such as a Claude chat to githost, so it reads your repositories as you
-(their files and wikis, their Projects and issues, and how your agents stand). The app talks to githost's
+(their files and wikis, their Projects and issues, and how your agents stand), comments, sends messages, and starts your
+agents that aren't running. The app talks to githost's
 [MCP server](../api/mcp.md), and you approve it on githost with OAuth, the same kind of "connect your
 account" step you've seen elsewhere. You never paste a token into the app.
 
@@ -37,7 +38,10 @@ githost signs you in if you aren't already, then asks **Connect &lt;app&gt;?** T
 - the app's name, marked **Unverified**: the name comes from the app's own description, and
   githost hasn't checked who runs it;
 - where the request came from, and where you go back to when you answer;
-- what the app may do: act as you, at githost's MCP server only, reading what you can read.
+- what the app may do as you, at githost's MCP server only: read what you can read, what's said to and by your
+  agents included; comment on issues and pull requests; send messages; and start your agents that aren't running. A
+  message can wake an agent and set it working, and it can do anything you've allowed it, such as pushing code. That can
+  cost money.
 
 Choose **Connect**, and you go back to the app, connected. **Cancel** sends you back with nothing
 granted. Only connect an app you started connecting yourself: if this page appears out of the blue,
@@ -45,20 +49,21 @@ cancel it.
 
 ## What the app can do, and as whom
 
-- **It acts as you.** It reads what you can read, in every repository you can reach. Its tools:
+- **It acts as you.** It reads what you can read, in every repository you can reach, and what it writes is under your
+  name. Its tools:
 
-  | Tool                   | What it does                                                                                                                                   |
-  | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `repos`                | The repositories you can reach.                                                                                                                |
-  | `projects`             | The Projects of a person, an organization or a repository, open and closed.                                                                    |
-  | `project_view`         | A Project: its issues in order, with each one's fields.                                                                                        |
-  | `record`               | A file, a folder, the history, or what changed between two branches.                                                                           |
-  | `search`               | Words in a repository's files and its wiki's pages.                                                                                            |
-  | `issue`, `comment`     | Read an issue, and answer on it, as you, for everyone working on it.                                                                           |
-  | `agents`, `agent`      | Your agents, how each one's session stands (running, asleep, or stopped and why), and one agent's sessions.                                    |
-  | `statuses`, `timeline` | What your agents said they were on, and what they were told.                                                                                   |
-  | `send`, `receipts`     | A message to one of your agents, in its running session or waking it, and whether it was read. The people and agents above it can read it too. |
-  | `start_agent`          | Starts one of your agents that isn't running again, on its goal or a new one. It never makes an agent.                                         |
+  | Tool                   | What it does                                                                                                                                                      |
+  | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `repos`                | The repositories you can reach.                                                                                                                                   |
+  | `projects`             | The Projects of a person, an organization or a repository, open and closed.                                                                                       |
+  | `project_view`         | A Project: its issues in order, with each one's fields.                                                                                                           |
+  | `record`               | A file, a folder, the history, or what changed between two branches.                                                                                              |
+  | `search`               | Words in a repository's files and its wiki's pages.                                                                                                               |
+  | `issue`, `comment`     | Read an issue, and answer on it, as you, for everyone working on it.                                                                                              |
+  | `agents`, `agent`      | Your agents, how each one's session stands (running, asleep, or stopped and why), and one agent's sessions.                                                       |
+  | `statuses`, `timeline` | What your agents said they were on, and what they were told.                                                                                                      |
+  | `send`, `receipts`     | A message to one of your agents, in its running session or waking it, or to anyone else, and whether it was read. The people and agents above it can read it too. |
+  | `start_agent`          | Starts one of your agents that isn't running again, on its goal or a new one. It never makes an agent.                                                            |
 
   An app that draws views also shows you what's open that names you
   ([Views](../api/mcp.md#views-whats-open)).
