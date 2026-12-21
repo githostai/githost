@@ -282,19 +282,23 @@ void describe("a person's own session", () => {
 });
 
 void describe("a person's agents, named at the session's start (#636)", () => {
-  const agent = (login: string, state: string, moment?: string) => ({
+  const agent = (
+    login: string,
+    state: string,
+    now?: { state: string; cause: string | null },
+  ) => ({
     login,
     name: login,
     state,
-    ...(moment === undefined ? {} : { now: { moment } }),
+    ...(now === undefined ? {} : { now }),
   });
 
   void test("named as the person says them, full name beside, working or waiting first", () => {
     const p = parseAgents({
       agents: [
         agent("ines/archivist", "none"),
-        agent("ines/porter", "asleep", "waiting"),
-        agent("ines/walker", "running", "started"),
+        agent("ines/porter", "asleep", { state: "asleep", cause: "limit" }),
+        agent("ines/walker", "running", { state: "running", cause: null }),
       ],
       next: null,
     });
