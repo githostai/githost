@@ -14,6 +14,11 @@ import {
   type ReactNode,
 } from "react";
 import { ownCodespacePath, runnersPath, sessionsPath } from "../lib/format";
+import {
+  type LimitSeen,
+  type LimitWords,
+  limitWords,
+} from "../lib/limit-words";
 import { heldWords } from "../lib/where";
 import {
   limitedAtOf,
@@ -55,7 +60,17 @@ interface Props {
   ended?: boolean | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageMissing | undefined;
+  /** One's own codespace: the limit its account had reached as the page was read. */
+  limited?: LimitSeen | undefined;
 }
+
+/** A limit reached for the month, on a codespace that's still running. */
+const LimitNote = ({ words }: { words: LimitWords }): ReactNode => (
+  <p className="mc-note mc-limit">
+    {words.line} {words.who}
+    {words.link !== null && <a href={words.link.href}>{words.link.text}</a>}
+  </p>
+);
 
 /** Whether a refusal means the machine is down: an own codespace that is answers as if it weren't there. */
 const isDown = (whose: Whose, r: MachineRefusal): boolean =>
@@ -248,6 +263,7 @@ export default function Machine(props: Props): ReactNode {
     standIn !== undefined &&
     (state.kind === "arriving" ||
       state.kind === "waking" ||
+      state.refusal.kind === "limit" ||
       down(state.refusal))
   )
     return (
@@ -285,6 +301,13 @@ export default function Machine(props: Props): ReactNode {
                 : 0
             }
             down={state.kind === "refused"}
+            limit={
+              state.kind === "refused" && state.refusal.kind === "limit"
+                ? props.limited === undefined
+                  ? { line: state.refusal.line, link: null, who: null }
+                  : limitWords(props.limited, { as: "asleep", name: short })
+                : undefined
+            }
             onStart={() => void wake()}
           />
         </div>
@@ -887,6 +910,7 @@ function Open({
   now,
   pushes,
   imageMissing,
+  limited,
   limitedAt: limitedAtFirst,
   onEnded,
 }: Props & Opened & { onEnded: () => void }): ReactNode {
@@ -954,10 +978,15 @@ function Open({
             <b>This month's machine time is used up.</b>{" "}
             {limit.stopped
               ? "The machine has stopped, with its work saved."
-              : `The machine saves its work and stops at ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`}{" "}
+              : `The machine saves its work and stops at ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, so push anything you'll need.`}{" "}
             It can open again when the month turns, or when whoever runs this
             githost raises the limit.
           </p>
+        )}
+        {limit === null && up.kind === "up" && limited?.kind === "minutes" && (
+          <LimitNote
+            words={limitWords(limited, { as: "running", sleepsAt: null })}
+          />
         )}
         {up.kind !== "up" && limit?.stopped !== true && (
           <WentDown whose={whose} short={short} up={up} onStart={start} />

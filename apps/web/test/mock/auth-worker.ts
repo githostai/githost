@@ -580,6 +580,8 @@ export function mockAuth(
   codespaces = true,
   /** Whether saving ledger's unpushed work failed, rather than saved (its access ended). */
   saveFailed = false,
+  /** The limit ada's machines have reached this month. */
+  limit: "none" | "minutes" | "cost" = "none",
 ): WorkerOptions {
   return {
     config: {
@@ -613,6 +615,7 @@ export function mockAuth(
           type: "text",
           value: codespaces ? (saveFailed ? "save-failed" : "some") : "none",
         },
+        LIMIT: { type: "text", value: limit },
         TOKEN: { type: "text", value: TOKEN },
         ACCOUNT: { type: "text", value: JSON.stringify(account()) },
         RUNNER: { type: "text", value: JSON.stringify(runner()) },

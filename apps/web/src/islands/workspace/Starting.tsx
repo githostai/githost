@@ -11,6 +11,7 @@ import {
   type Whose,
   whoseKey,
 } from "../../lib/machine-view";
+import type { LimitWords } from "../../lib/limit-words";
 import { Tree, treeKeys } from "./Tree.tsx";
 import { Ico } from "./Ico.tsx";
 
@@ -23,6 +24,8 @@ interface Props {
   secs: number;
   /** It didn't come up, or starting it was refused: say so, and offer to start it again. */
   down: boolean;
+  /** Starting it was refused for a limit reached this month: that, in place of "isn't running". */
+  limit: LimitWords | undefined;
   onStart: () => void;
 }
 
@@ -39,7 +42,7 @@ const NONE: ReadonlySet<string> = new Set();
 const UNCHANGED: ReadonlyMap<string, boolean> = new Map();
 
 export default function Starting(props: Props): ReactNode {
-  const { whose, short, login, standIn, secs, down } = props;
+  const { whose, short, login, standIn, secs, down, limit } = props;
   const base = `/${standIn.repo}`;
   // A tab the workspace kept may name the clone's own folder first, where the machine's folder holds the clone.
   const clone = `${standIn.repo.slice(standIn.repo.indexOf("/") + 1)}/`;
@@ -258,7 +261,18 @@ export default function Starting(props: Props): ReactNode {
         <Ico name="terminal" />
         {down ? (
           <>
-            <b role="status">{short} isn't running.</b>
+            {limit === undefined ? (
+              <b role="status">{short} isn't running.</b>
+            ) : (
+              <span role="status">
+                {limit.line} {limit.who}
+              </span>
+            )}
+            {limit?.link != null && (
+              <a className="btn btn-sm" href={limit.link.href}>
+                {limit.link.text}
+              </a>
+            )}
             <button
               type="button"
               className="btn btn-sm btn-primary"

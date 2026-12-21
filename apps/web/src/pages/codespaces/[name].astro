@@ -5,9 +5,10 @@
 // Commit and push, as its person: the door's commit runs git in the person's own terminal environment, whose
 // credential helper is githostd's (program#474, 1416).
 //
-// Calls: 1, and 2 more while it isn't running (lib/own-codespace.ts), beyond the page's own.
+// Calls: 2 (it, and whether a limit stops it), and 2 more while it isn't running (lib/own-codespace.ts), beyond the page's own.
 import Machine from "../../islands/Machine.tsx";
 import Layout from "../../layouts/Layout.astro";
+import { ownMachineLimit } from "../../lib/account/machine-limit";
 import { critter, critterId } from "../../lib/critters";
 import { backNameOf } from "../../lib/back-name";
 import { TOP_LEVEL } from "../../lib/nav";
@@ -19,7 +20,7 @@ import "../../styles/components/workspace.css";
 const name = Astro.params.name ?? "";
 const { me, services } = Astro.locals;
 if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
-const codespace = await ownCodespace(services, name);
+const [codespace, limit] = await Promise.all([ownCodespace(services, name), ownMachineLimit(services)]);
 if (codespace === undefined) return Astro.rewrite("/404");
 // What a person reads it as, as the list of codespaces names it; its address stays in `whose`, for every call.
 const short = codespace.displayName;
@@ -33,6 +34,6 @@ const mark = critter(codespace.name, false, 64, critterId());
 const standIn = codespace.accessEndedAt === null ? await standInOf(services, codespace) : undefined;
 ---
 <Layout title={`Codespace ${short}`} section={null} bare>
-  <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} imageMissing={codespace.imageMissing ?? undefined} />
+  <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} imageMissing={codespace.imageMissing ?? undefined} limited={limit} />
   <noscript><p class="mc-noscript">A codespace opens in the browser, with JavaScript on. <a href={back}>Your codespaces</a></p></noscript>
 </Layout>

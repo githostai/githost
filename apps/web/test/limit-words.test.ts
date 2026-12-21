@@ -10,6 +10,7 @@ const mine: LimitSeen = {
   kind: "minutes",
   account: "ada",
   mine: true,
+  setBy: "plan",
   until,
   mayRaise: true,
   page: "/settings/billing/plan",
@@ -19,6 +20,7 @@ const orgs: LimitSeen = {
   account: "acme",
   mine: false,
   mayRaise: false,
+  page: null,
 };
 
 before(() => {
@@ -68,9 +70,23 @@ void test("only whoever may raise it gets the link, and anyone else hears who ca
     return [link?.href ?? null, who];
   };
   deepStrictEqual(said(orgs), [null, "An owner of acme can raise it."]);
-  deepStrictEqual(said({ ...orgs, mayRaise: true }), [mine.page, null]);
-  deepStrictEqual(said({ ...mine, page: null }), [
+  deepStrictEqual(said({ ...orgs, mayRaise: true, page: mine.page }), [
+    mine.page,
     null,
-    "Whoever runs this githost can raise it.",
   ]);
+  deepStrictEqual(
+    said({ ...mine, setBy: "site", mayRaise: false, page: null }),
+    [null, "Whoever runs this githost can raise it."],
+  );
+});
+
+void test("the list says it once for all of them", () => {
+  strictEqual(
+    limitWords({ ...mine, kind: "cost" }, { as: "all" }).line,
+    "Your cloud machines have reached this month's limit, so a codespace that's asleep can't start until Nov 30 at 4:00 PM. Your files are safe. One that's running saves its files and goes to sleep within minutes, so push anything you'll need.",
+  );
+  strictEqual(
+    limitWords(mine, { as: "new" }).line,
+    "You've used November's machine minutes, so a new codespace can't start until Nov 30 at 4:00 PM.",
+  );
 });

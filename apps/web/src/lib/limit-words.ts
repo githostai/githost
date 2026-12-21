@@ -13,11 +13,13 @@ export interface LimitSeen {
   readonly account: string;
   /** It's the reader's own account. */
   readonly mine: boolean;
+  /** Who set it: "site" is one only whoever runs this githost can raise. */
+  readonly setBy: "plan" | "account" | "site";
   /** When the month turns and it lifts, ms. */
   readonly until: number;
   /** Whether this reader may raise it. */
   readonly mayRaise: boolean;
-  /** Where it's raised; null: only whoever runs this githost can. */
+  /** Where they raise it; null where they can't. */
   readonly page: string | null;
 }
 
@@ -26,7 +28,11 @@ export type Limited =
   | { readonly as: "asleep"; readonly name: string }
   /** `sleepsAt`: when a cost limit puts it to sleep. */
   | { readonly as: "running"; readonly sleepsAt: number | null }
-  | { readonly as: "agent" };
+  | { readonly as: "agent" }
+  /** Every codespace of theirs, on the page that lists them. */
+  | { readonly as: "all" }
+  /** One about to be made. */
+  | { readonly as: "new" };
 
 export interface LimitWords {
   readonly line: string;
@@ -64,10 +70,10 @@ export function limitWords(l: LimitSeen, on: Limited): LimitWords {
           }
         : null,
     who:
-      l.page === null
-        ? "Whoever runs this githost can raise it."
-        : l.mayRaise
-          ? null
+      l.mayRaise && l.page !== null
+        ? null
+        : l.setBy === "site" || l.mine
+          ? "Whoever runs this githost can raise it."
           : `An owner of ${l.account} can raise it.`,
   };
 }
@@ -83,6 +89,10 @@ function lineOf(
       return `${on.name} is asleep. ${spent}, so it can't start until ${lift}. Its files are safe.`;
     case "agent":
       return `Waiting: ${spent.charAt(0).toLowerCase()}${spent.slice(1)}. It carries on by itself on ${lift}, or as soon as there's more.`;
+    case "all":
+      return `${spent}, so a codespace that's asleep can't start until ${lift}. Your files are safe. ${l.kind === "minutes" ? "One that's running keeps running while you use it, so push anything you'll need before it sleeps." : "One that's running saves its files and goes to sleep within minutes, so push anything you'll need."}`;
+    case "new":
+      return `${spent}, so a new codespace can't start until ${lift}.`;
     case "running":
       return l.kind === "minutes"
         ? `${spent}. This keeps running while you use it. Once it sleeps it can't start again until ${lift}, so push anything you'll need.`
