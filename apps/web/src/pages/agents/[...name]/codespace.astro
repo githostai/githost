@@ -24,6 +24,6 @@ const back = agentPath(name);
 const mark = critter(name, false, 64, critterId());
 ---
 <Layout title={`${short}'s machine`} section="agents" bare>
-  <Machine client:load agent={name} login={me.name} short={short} back={back} mark={mark} />
+  <Machine client:load whose={{ agent: name }} login={me.name} short={short} back={back} mark={mark} />
   <noscript><p class="mc-noscript">An agent's machine opens in the browser, with JavaScript on. <a href={back}>Back to {short}</a></p></noscript>
 </Layout>

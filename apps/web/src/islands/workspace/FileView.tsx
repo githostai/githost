@@ -22,6 +22,7 @@ import {
   SHOW_BYTES,
   splitPath,
   TAIL_BYTES,
+  type Whose,
 } from "../../lib/machine-view";
 import type { DraftAt } from "../../lib/workspace/drafts";
 import { readFile, type Read } from "../../lib/workspace/files";
@@ -50,11 +51,11 @@ function Crumb({ path }: { path: string }): ReactNode {
   );
 }
 
-function TakeOut({ agent, path }: { agent: string; path: string }): ReactNode {
+function TakeOut({ whose, path }: { whose: Whose; path: string }): ReactNode {
   return (
     <a
       className="mc-take"
-      href={takeHref(agent, path, false)}
+      href={takeHref(whose, path, false)}
       download
       aria-label={`Download ${splitPath(path).name}`}
       title="Download"
@@ -65,7 +66,7 @@ function TakeOut({ agent, path }: { agent: string; path: string }): ReactNode {
 }
 
 interface Props {
-  agent: string;
+  whose: Whose;
   path: string;
   login: string;
   shown: boolean;
@@ -97,7 +98,7 @@ export function FileView(p: Props): ReactNode {
   return typedIn(p.path) ? (
     <TextFile {...p} />
   ) : (
-    <Viewed agent={p.agent} path={p.path} shown={p.shown} />
+    <Viewed whose={p.whose} path={p.path} shown={p.shown} />
   );
 }
 
@@ -110,7 +111,7 @@ const VIEW_NAMES: Readonly<Record<View, string>> = {
 };
 
 function TextFile({
-  agent,
+  whose,
   path,
   login,
   shown,
@@ -140,14 +141,14 @@ function TextFile({
   useEffect(() => {
     const run = { gone: false };
     void (async () => {
-      let r = await readFile(agent, path, arriving ? "arriving" : "asked");
+      let r = await readFile(whose, path, arriving ? "arriving" : "asked");
       // It changed while it was being read: what was read is already old.
       if (
         r.kind === "text" &&
         heard.current !== undefined &&
         heard.current !== r.etag
       )
-        r = await readFile(agent, path, "again");
+        r = await readFile(whose, path, "again");
       heard.current = undefined;
       if (!run.gone) setRead(r);
     })();
@@ -155,7 +156,7 @@ function TextFile({
       run.gone = true;
     };
     // Read once, however it came to be open.
-  }, [agent, path]);
+  }, [whose, path]);
   // Sent to a line: that's in the text, not in what's read.
   useEffect(() => {
     if (at === undefined) return;
@@ -230,12 +231,12 @@ function TextFile({
             Save
           </button>
         )}
-        <TakeOut agent={agent} path={path} />
+        <TakeOut whose={whose} path={path} />
       </div>
       {view === "changes" && change !== undefined && (
         <div className="ws-diff">
           <Lines
-            agent={agent}
+            whose={whose}
             clone={change.clone}
             file={change.file}
             onLine={(line) => {
@@ -255,7 +256,7 @@ function TextFile({
             className="btn-link"
             onClick={() => {
               setRead(undefined);
-              void readFile(agent, path, "asked").then(setRead);
+              void readFile(whose, path, "asked").then(setRead);
             }}
           >
             Try again
@@ -294,7 +295,7 @@ function TextFile({
           >
             <CodeEditor
               ref={editor}
-              agent={agent}
+              whose={whose}
               path={path}
               login={login}
               shown={view === "edit"}
@@ -337,11 +338,11 @@ function sanitized(html: string): string {
 
 /** A file that's looked at and not typed in: an image, a log that follows itself, or one that isn't text. */
 export function Viewed({
-  agent,
+  whose,
   path,
   shown,
 }: {
-  agent: string;
+  whose: Whose;
   path: string;
   shown: boolean;
 }): ReactNode {
@@ -377,7 +378,7 @@ export function Viewed({
       const tail = look === "log";
       const read = await readChecked(
         machineUrl(
-          agent,
+          whose,
           "file",
           tail
             ? { path, offset: String(-TAIL_BYTES), length: String(TAIL_BYTES) }
@@ -419,7 +420,7 @@ export function Viewed({
       run.gone = true;
       if (run.url !== "") URL.revokeObjectURL(run.url);
     };
-  }, [agent, path, look]);
+  }, [whose, path, look]);
 
   // A log follows itself: what was written since, every two seconds, while following.
   useEffect(() => {
@@ -427,7 +428,7 @@ export function Viewed({
     const t = window.setTimeout(() => {
       void (async () => {
         const read = await readChecked(
-          machineUrl(agent, "file", {
+          machineUrl(whose, "file", {
             path,
             offset: String(state.size),
             length: String(SHOW_BYTES),
@@ -449,7 +450,7 @@ export function Viewed({
       })();
     }, 2000);
     return () => window.clearTimeout(t);
-  }, [agent, path, look, state, following]);
+  }, [whose, path, look, state, following]);
 
   // Following keeps the newest line in view; scrolling up pauses it.
   useEffect(() => {
@@ -498,7 +499,7 @@ export function Viewed({
             </button>
           </div>
         )}
-        <TakeOut agent={agent} path={path} />
+        <TakeOut whose={whose} path={path} />
       </div>
       <div className="ws-viewed-in">
         {state.kind === "loading" && (
@@ -517,7 +518,7 @@ export function Viewed({
             {state.from > 0 && (
               <p className="mc-skip">
                 Showing the last {bytes(state.size - state.from)}.{" "}
-                <a href={takeHref(agent, path, false)} download>
+                <a href={takeHref(whose, path, false)} download>
                   Take out the whole log
                 </a>
               </p>

@@ -1,6 +1,6 @@
 // Committing from the page (program#489): `PUT /-/machine/commit`, which answers a JSON object a line as git and the
 // repository's own checks go (lib/machine.ts). A check can take minutes, so what's said is shown as it comes.
-import { machineUrl } from "../machine-view.ts";
+import { machineUrl, type Whose } from "../machine-view.ts";
 
 export interface Asking {
   /** The clone's path in the folder. */
@@ -39,11 +39,11 @@ export async function* lines(
 const UNHEARD: Done = { commit: null, pushed: false, why: "unheard" };
 
 export async function commit(
-  agent: string,
+  whose: Whose,
   a: Asking,
   onSaid: (text: string) => void,
 ): Promise<Done> {
-  const res = await fetch(machineUrl(agent, "commit", { path: a.clone }), {
+  const res = await fetch(machineUrl(whose, "commit", { path: a.clone }), {
     method: "PUT",
     credentials: "same-origin",
     headers: { "content-type": "application/json" },

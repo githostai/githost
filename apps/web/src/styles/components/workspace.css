@@ -156,6 +156,21 @@
   background: var(--bg-selected);
 }
 
+/* The row of keys a phone's keyboard lacks, only where there's no keyboard to hand. */
+@media (hover: hover) and (pointer: fine) {
+  .ws-dock .mc-keys {
+    display: none;
+  }
+}
+.ws-ch-you {
+  flex: none;
+  padding: 0 var(--space-pair);
+  border-radius: var(--radius-full);
+  background: var(--bg-accent-subtle);
+  color: var(--fg-accent);
+  font-size: var(--text-xs);
+}
+
 /* What shows, on a phone alone. */
 .ws-one {
   display: none;
@@ -606,6 +621,9 @@
   order: 1;
   margin: 0;
   overflow: auto;
+  /* Read whole, as the editor below wraps: it's what would be put back. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: var(--text-xs);
 }
 .ws-say-acts {

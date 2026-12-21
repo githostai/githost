@@ -1,23 +1,27 @@
 // What the machine's pages share of their calls to it: a folder's listing, the links that take things out, and a
 // refusal in its own words.
-import { machineUrl, type MachineListing } from "../../lib/machine-view";
+import {
+  machineUrl,
+  type MachineListing,
+  type Whose,
+} from "../../lib/machine-view";
 
 /** The link that takes a file (or a folder, as .tar.gz) out: a download, recorded on the agent's stream. */
-export function takeHref(agent: string, path: string, dir: boolean): string {
+export function takeHref(whose: Whose, path: string, dir: boolean): string {
   return dir
-    ? machineUrl(agent, "tar", { path })
-    : machineUrl(agent, "file", { path, take: "1" });
+    ? machineUrl(whose, "tar", { path })
+    : machineUrl(whose, "file", { path, take: "1" });
 }
 
 /** A folder's listing, from the machine. */
 export async function list(
-  agent: string,
+  whose: Whose,
   path: string,
   /** Asked by the page on news, so that nobody counts as being there. */
   byItself = false,
 ): Promise<MachineListing> {
   const query = byItself ? { path, auto: "1" } : { path, asked: "1" };
-  const res = await fetch(machineUrl(agent, "ls", query), {
+  const res = await fetch(machineUrl(whose, "ls", query), {
     credentials: "same-origin",
   });
   if (!res.ok) throw new Error(await reason(res));
