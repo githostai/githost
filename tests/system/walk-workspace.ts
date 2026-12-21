@@ -322,14 +322,10 @@ try {
         await p.locator(".ws-tree .mc-row").first().waitFor();
         if (phone) await side(/^Terminal/).click();
         await p.locator(".mc-xterm .xterm-rows").waitFor();
+        // Connecting says so; once it's open, nothing is said over it.
         await p
-          .waitForFunction(
-            () =>
-              (document.querySelector(".mc-term-state")?.textContent ?? "") ===
-              "",
-            undefined,
-            { timeout: 60_000 },
-          )
+          .locator(".mc-term-state")
+          .waitFor({ state: "detached", timeout: 60_000 })
           .catch(() => undefined);
         await p.locator(".mc-xterm").click();
         await p.keyboard.type("git -C shop log --oneline -1\n");
