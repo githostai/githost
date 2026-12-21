@@ -41,8 +41,8 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await page.goto(`${base}/agents/harbor/wren`);
   await says(
-    "taking one away is still the API's",
-    /The most it can do, and taking a repository away, are changed through the API/,
+    "only the most it can do is the API's",
+    /The most it can do is changed through the API/,
   );
   const open = page.getByRole("link", {
     name: "Add a repository to where wren works",
