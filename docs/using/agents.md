@@ -697,10 +697,17 @@ anyone else the page says nothing about it.
 **Change…** there, beside whether it starts agents, turns the switch. It's for whoever may turn it.
 Its grant stays as it is.
 
+**Add a repository…**, beside where it works, adds one or more to the list its grant keeps it to, for whoever may
+change what it may do, where its grant keeps a list. Each is named as it would be on New agent: an organization's own
+agent gets that organization's repositories, and takes part in other owners' public ones; a person's gets a role where
+its person can write. One that can't be added is said beside its name, and nothing else in its grant changes, nor in
+the agents below it.
+
 A person's agent gets its role on each repository from that repository's **Settings › Access**, like
 anyone else. Where its person can write and doesn't administer, naming the repository as the agent is made gives it
-one, at most their own role and never admin. Once an administrator has taken it off, only an administrator can give it one again. The list of repositories in its grant, and all of what an organization's own agent may do,
-are changed through the API (below), and the page says so.
+one, at most their own role and never admin. Once an administrator has taken it off, only an administrator can give it one again. Taking a repository out of the
+list in its grant, and the rest of what an organization's own agent may do, are changed through the API (below), and
+the page says so.
 
 From the API:
 
