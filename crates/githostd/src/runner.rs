@@ -770,6 +770,9 @@ pub struct Runner {
     /// When the trust condition was last looked at again (s): while it stands, Claude Code's own
     /// file is read again at most every TRUST_RECHECK_SECS, so trusting the folder clears it.
     trust_checked: Mutex<i64>,
+    /// When the sign-in condition was last looked at again (s): while it stands, `claude auth status`
+    /// is asked again at most every SIGNIN_RECHECK_SECS, so signing in clears it.
+    signin_checked: Mutex<i64>,
     /// Sessions asleep here that githost still takes for running (`tell_asleep`).
     untold: Mutex<BTreeSet<String>>,
     /// The helpers' address once bound.
@@ -1645,6 +1648,11 @@ const NOT_TRUSTED: &str = "Claude Code doesn't trust";
 /// How often, at most, a standing trust condition is looked at again.
 const TRUST_RECHECK_SECS: i64 = 5;
 
+/// How a condition that nobody is signed in to Claude Code here begins.
+const SIGNED_OUT: &str = "Nobody is signed in to Claude Code on this computer";
+/// How often, at most, Claude Code is asked again whether someone has signed in, while nobody has.
+const SIGNIN_RECHECK_SECS: i64 = 60;
+
 /// A condition as githost shows it: the person's home folder as `~`, since others who may run
 /// agents on an organization's computer read its page.
 fn homeless(said: &str) -> String {
@@ -1744,6 +1752,7 @@ impl Runner {
             warnings: Mutex::default(),
             conditions: Mutex::default(),
             trust_checked: Mutex::new(0),
+            signin_checked: Mutex::new(0),
             untold: Mutex::default(),
             helper: Mutex::default(),
             machine_door: Mutex::default(),
@@ -5767,6 +5776,7 @@ impl Runner {
     /// costs nothing).
     fn report_if_changed(&self) {
         self.recheck_trust();
+        self.recheck_signin();
         let keepalive = now() - *self.last_report.lock().unwrap() >= self.cfg.report_secs as i64;
         let changed = {
             let said = self.said();
@@ -5800,6 +5810,28 @@ impl Runner {
                 .lock()
                 .unwrap()
                 .retain(|w| !w.starts_with(NOT_TRUSTED));
+        }
+    }
+
+    /// While the sign-in condition stands, whether someone has signed in to Claude Code since: then the
+    /// condition goes, and the next report says so.
+    fn recheck_signin(&self) {
+        let stands = |c: &Vec<String>| c.iter().any(|w| w.starts_with(SIGNED_OUT));
+        if !stands(&self.conditions.lock().unwrap()) {
+            return;
+        }
+        {
+            let mut at = self.signin_checked.lock().unwrap();
+            if now() - *at < SIGNIN_RECHECK_SECS {
+                return;
+            }
+            *at = now();
+        }
+        if !crate::walls::signed_out(&self.cfg.claude, &self.base_env()) {
+            self.conditions
+                .lock()
+                .unwrap()
+                .retain(|w| !w.starts_with(SIGNED_OUT));
         }
     }
 
@@ -6556,6 +6588,19 @@ impl Runner {
             );
             record(&self.home, json!({ "warning": w }));
             self.conditions.lock().unwrap().push(homeless(&w));
+        }
+        // Said on the computer's page as well as here: no agent can work until someone signs in. Not in a
+        // container, whose sign-in is githost's to give.
+        if self.cfg.container.is_none()
+            && crate::walls::signed_out(&self.cfg.claude, &self.base_env())
+        {
+            let w = format!(
+                "{SIGNED_OUT}, so no agent can work here: run `claude` there and sign in. A key set only in a \
+                 shell doesn't count, since agents don't get it"
+            );
+            record(&self.home, json!({ "warning": w }));
+            self.conditions.lock().unwrap().push(w);
+            *self.signin_checked.lock().unwrap() = now();
         }
         if let Some(was) = &self.claude.mode_changed_from {
             let w = format!(

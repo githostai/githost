@@ -111,6 +111,10 @@ fn start_program(
     std::fs::write(home.join("runner-token"), &fake.runner_token).unwrap();
     std::fs::create_dir_all(home.join("claude/fake")).unwrap();
     std::fs::write(home.join("claude/fake/knobs.json"), knobs.to_string()).unwrap();
+    // `"signed_out": true` among the knobs is a computer nobody has signed in to Claude Code on yet.
+    if knobs["signed_out"] == true {
+        std::fs::write(home.join("claude/fake/signed-out"), "").unwrap();
+    }
     // A Claude Code login that has run once; `githostd trust` marks the agents' folder trusted,
     // as join does (the fake refuses an untrusted folder, as `claude --bg` does).
     std::fs::write(home.join("claude/.claude.json"), r#"{"numStartups": 1}"#).unwrap();
@@ -2772,6 +2776,42 @@ fn a_session_on_a_persons_computer_runs_in_accept_edits_whatever_the_mode_says()
             && prompt.contains("with your shell"),
         "{prompt}"
     );
+}
+
+/// Nobody signed in to Claude Code is said in every report, so the computer's page shows it, and once
+/// someone signs in, a later report no longer says it, with no restart.
+#[test]
+fn nobody_signed_in_is_said_until_someone_signs_in() {
+    let fake = Fake::start();
+    let r = start_runner(&fake, json!({}), json!({ "signed_out": true }));
+    let signed_out = |c: &(String, String, serde_json::Value)| {
+        c.1 == "/api/runner/report"
+            && c.2["conditions"].as_array().is_some_and(|a| {
+                a.iter().any(|w| {
+                    w.as_str()
+                        .is_some_and(|w| w.contains("Nobody is signed in to Claude Code"))
+                })
+            })
+    };
+    fake.wait_call(30, signed_out);
+    let before = fake.calls("/api/runner/report").len();
+    std::fs::remove_file(r.home.join("claude/fake/signed-out")).unwrap();
+    // Asked again at most once a minute while it stands.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+    loop {
+        let reports = fake.calls("/api/runner/report");
+        if reports[before..]
+            .iter()
+            .any(|c| c.2["conditions"].is_array() && !signed_out(c))
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "still said signed out after signing in"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
 }
 
 /// A folder nobody has trusted is said in every report, without the person's home folder's name,
