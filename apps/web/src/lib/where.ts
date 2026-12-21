@@ -57,6 +57,71 @@ export const EITHER_PLACE = EITHER;
 /** Any of the owner's computers: a line of its own when there are several. */
 const ANY = "computer";
 
+/**
+ * Why a start waits where it was sent: a computer offline or running as many as it may, or a person's own codespace
+ * that's waking, isn't standing by (nobody has typed `githost-runner` there, or pressed for it), can't start Claude
+ * Code's sandbox (with the sandbox's own reason), or has nobody signed in to Claude. `name` is the place's name, or
+ * "its computer" where the page doesn't know it; `running` and `capacity` say how full, where known.
+ */
+export type Held =
+  | {
+      readonly on: "computer";
+      readonly name: string;
+      readonly waits: "offline" | "full";
+      readonly running?: number | undefined;
+      readonly capacity?: number | undefined;
+    }
+  | {
+      readonly on: "codespace";
+      readonly name: string;
+      readonly waking: boolean;
+      readonly standingBy: boolean;
+      readonly sandboxRefused: string | null;
+      readonly signedIn: boolean;
+    };
+
+/** What a held start waits for, said once for every page: `head` for a header's state ("Waiting for studio"), `line`
+ * for the sentence beside it, with what to do where the person can do something, and that it starts by itself. */
+export interface HeldWords {
+  readonly head: string;
+  readonly line: string;
+}
+
+export function heldWords(h: Held): HeldWords {
+  const n = h.name;
+  if (h.on === "computer")
+    return h.waits === "offline"
+      ? {
+          head: `Waiting for ${n}`,
+          line: `Waiting for ${n} to come back. It starts by itself if ${n} connects within 15 minutes.`,
+        }
+      : {
+          head: `Waiting for room on ${n}`,
+          line: `Waiting for room on ${n}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes.`,
+        };
+  if (h.waking)
+    return {
+      head: `Waking ${n}`,
+      line: `Waking ${n}. It starts by itself then.`,
+    };
+  if (!h.standingBy)
+    return {
+      head: `Waiting for githost-runner on ${n}`,
+      line: `Waiting for githost-runner on ${n}. Type githost-runner in its terminal, or press Let agents work here on its page. It starts by itself then.`,
+    };
+  if (h.sandboxRefused !== null)
+    return {
+      head: `Waiting: Claude Code's sandbox can't start on ${n}`,
+      line: `Waiting on ${n}: Claude Code's sandbox can't start there (${h.sandboxRefused.replace(/\.$/, "")}). It starts by itself once it can.`,
+    };
+  if (!h.signedIn)
+    return {
+      head: `Waiting for a Claude sign-in on ${n}`,
+      line: `Waiting for a Claude sign-in on ${n}. Type githost-runner in its terminal, which opens the sign-in. It starts by itself then.`,
+    };
+  return { head: `Starting on ${n}`, line: `Starting on ${n}.` };
+}
+
 /** A form's value as the choice it makes; null for nothing a form offers. */
 export function choiceOf(where: string): Place.Choice | null {
   if (where === "") return null;

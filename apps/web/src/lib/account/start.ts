@@ -19,7 +19,7 @@ import {
   type RolesHere,
 } from "../roles";
 import { parseGoal, type Goal } from "../sessions";
-import { choiceOf, ON_GITHOST, overflowWords, type ClaudeHere } from "../where";
+import { choiceOf, heldWords, ON_GITHOST, overflowWords, type ClaudeHere } from "../where";
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
 import { rolesIn } from "./roles";
@@ -111,6 +111,8 @@ export type StartOutcome =
       readonly where: string;
       /** How it went, for the session's page. */
       readonly said: string;
+      /** What it waits for on its computer, which the session's page says with the computer's name (heldWords). */
+      readonly waits: "offline" | "full" | null;
     }
   | {
       readonly started: false;
@@ -135,10 +137,8 @@ export function startedWords(
       : `Started on githost, ${overflowWords(r.overflowed)}. ${agent} starts in a minute or so.`;
   if (r.overflowed !== null)
     return `Started on another of your computers, ${overflowWords(r.overflowed, true)}. ${agent} keeps its goal and role but not what it was saying, and starts in a few seconds.`;
-  if (r.waits === "offline")
-    return `Its computer is offline. ${agent} starts if it connects within 15 minutes.`;
-  if (r.waits === "full")
-    return `Its computer is full. ${agent} starts when it has room.`;
+  if (r.waits !== null)
+    return heldWords({ on: "computer", name: "its computer", waits: r.waits }).line;
   return `Started. ${agent} starts when its computer takes it, in a few seconds.`;
 }
 
@@ -272,6 +272,7 @@ export async function startPost(
       session: r.session,
       where,
       said: startedWords(to.agent, r),
+      waits: r.waits,
     };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;

@@ -25,7 +25,7 @@ import { placesOf } from "../../../../lib/account/profile";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
 import WokenFrom from "../../../../components/agents/WokenFrom.astro";
 import { ranWords } from "../../../../lib/runs-on";
-import { overflowWords } from "../../../../lib/where";
+import { heldWords, overflowWords } from "../../../../lib/where";
 import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
@@ -88,6 +88,14 @@ const waitingFor = read.session.queued ? {
   list: read.agent.ownerType === "Organization" ? orgAgentsPath(owner) : agentsPath(),
 } : null;
 const runner = read.runners.find((r) => r.id === s.runner)?.name ?? null;
+// Just started, and waiting on its computer (the start's redirect says which): said with the computer's name, and how
+// full it is, while it hasn't begun.
+const heldAsked = Astro.url.searchParams.get("held");
+const on = read.runners.find((r) => r.id === s.runner);
+const held =
+  (heldAsked === "offline" || heldAsked === "full") && s.state !== "ended"
+    ? heldWords({ on: "computer", name: runner ?? "its computer", waits: heldAsked, running: on?.sessions.length, capacity: on?.capacity })
+    : null;
 const isLive = s.state !== "ended";
 // Its current session: live, and not renewed by another (a renewed one may still be stopping).
 const isCurrent = isLive && read.renewedBy === null;
@@ -173,6 +181,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   <AgentHeader slot="header" {...head} tokens={null} reaches={false} level={2} />
   <div class="ss">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    {held !== null && <Flash title={`Asked ${runner ?? "its computer"} to start it.`} focus>{held.line}</Flash>}
     <header class="ss-head">
       <BackLink href={sessionsPath(name)} to="Sessions" />
       <h1 class="ss-title">{inWords !== null || was.said ? <q>{inWords ?? title}</q> : goalLink !== null ? <a href={goalLink}>{title}</a> : title}{goalRef !== null && <span class="ss-ref"> {goalRef}</span>}</h1>

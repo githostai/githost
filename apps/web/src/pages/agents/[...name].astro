@@ -307,7 +307,8 @@ if (Astro.request.method === "POST") {
     const was = Number(field("was"));
     const r = await startPost(s, { agent: name, left: left !== null && Number.isFinite(left) ? left : null, was: field("was") === "" || !Number.isFinite(was) ? null : was }, form);
     if (r.started) {
-      return Astro.redirect(`${sessionPath(name, r.session ?? "")}?${new URLSearchParams({ done: r.said })}`, 303);
+      // Waiting on its computer, the session's page says so with the computer's name, and what happened as its title.
+      return Astro.redirect(`${sessionPath(name, r.session ?? "")}?${new URLSearchParams(r.waits !== null ? { held: r.waits } : { done: r.said })}`, 303);
     }
     startRefused = r;
     Astro.response.status = r.status;

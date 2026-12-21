@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as Place from "@githost/auth/place";
 import {
+  heldWords,
   choiceOf,
   heldIn,
   markedIn,
@@ -204,5 +205,59 @@ void describe("a choice", () => {
       "on studio, or on githost when it's off or full",
     );
     assert.equal(overflowWords("full"), "because its computer was full");
+  });
+});
+
+void describe("heldWords", () => {
+  const cs = {
+    on: "codespace",
+    name: "wren",
+    waking: false,
+    standingBy: true,
+    sandboxRefused: null,
+    signedIn: true,
+  } as const;
+  void it("says what a held start waits for, and that it starts by itself", () => {
+    assert.deepEqual(
+      heldWords({ on: "computer", name: "studio", waits: "offline" }),
+      {
+        head: "Waiting for studio",
+        line: "Waiting for studio to come back. It starts by itself if studio connects within 15 minutes.",
+      },
+    );
+    assert.equal(
+      heldWords({
+        on: "computer",
+        name: "studio",
+        waits: "full",
+        running: 4,
+        capacity: 4,
+      }).line,
+      "Waiting for room on studio: 4 of 4 are running. It starts by itself when one finishes.",
+    );
+    assert.equal(
+      heldWords({ on: "computer", name: "studio", waits: "full" }).line,
+      "Waiting for room on studio. It starts by itself when one finishes.",
+    );
+    assert.equal(
+      heldWords({ ...cs, waking: true, standingBy: false }).head,
+      "Waking wren",
+    );
+    assert.match(
+      heldWords({ ...cs, standingBy: false, signedIn: false }).line,
+      /^Waiting for githost-runner on wren\. Type githost-runner in its terminal/,
+    );
+    assert.equal(
+      heldWords({
+        ...cs,
+        sandboxRefused: "bubblewrap isn't installed.",
+        signedIn: false,
+      }).line,
+      "Waiting on wren: Claude Code's sandbox can't start there (bubblewrap isn't installed). It starts by itself once it can.",
+    );
+    assert.equal(
+      heldWords({ ...cs, signedIn: false }).head,
+      "Waiting for a Claude sign-in on wren",
+    );
   });
 });
