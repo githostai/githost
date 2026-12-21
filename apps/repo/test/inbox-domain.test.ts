@@ -1321,9 +1321,9 @@ describe("the Inbox's edge", () => {
         headers: { Authorization: "Bearer " + next },
       },
     );
-    const again = (await res.json()) as {
+    const again = await res.json<{
       delivery: { threads: unknown[] } | null;
-    };
+    }>();
     expect(again.delivery?.threads).toHaveLength(DELIVERY_LINES);
   });
 
