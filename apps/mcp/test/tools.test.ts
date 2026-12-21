@@ -5458,6 +5458,28 @@ describe("the supervisor tools", () => {
 });
 
 describe("send", () => {
+  it("names a person's own agent when they write its name alone and no account has it, and sends nothing there", async () => {
+    const w = fakeWorld({ inbox: answerFor });
+    const r = await callTool(w, w.accounts.person.token, "send", {
+      to: ["scout"],
+      text: "the build is green",
+    });
+    // The one batch, and no Inbox called.
+    expect(w.repoCalls().map((s) => [s.to, s.path])).toEqual([
+      ["directory", "2"],
+    ]);
+    expect(at(r.body, "result", "structuredContent")).toEqual({
+      sent: [],
+      refused: [
+        {
+          to: "scout",
+          status: 404,
+          error: "no such account; your agent is mona/scout",
+        },
+      ],
+    });
+  });
+
   it("resolves people and owned agents in one batch, messages each Inbox, and names who refused", async () => {
     const w = fakeWorld({
       inbox: (s) =>

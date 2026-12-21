@@ -432,9 +432,17 @@ const send: Tool = {
       return badArguments(
         "text is over 16 KB: put it in an issue or a file and send the link",
       );
+    // A person who writes their agent's name alone ("walker") is shown its full name if no account
+    // has the name: asked in the same batch, never sent there, so a later account by that name
+    // can't turn where their messages go.
+    const own = (login: string): string | undefined =>
+      ctx.principal.kind === "user" && !login.includes("/")
+        ? ctx.principal.login + "/" + login
+        : undefined;
+    const ownAsked = to.flatMap((login) => own(login) ?? []);
     const [people, agents] = await batch(ctx.directory, [
       accountsByLoginsQuery(to),
-      agentsByLoginsQuery(to, "retired-too"),
+      agentsByLoginsQuery([...to, ...ownAsked], "retired-too"),
     ] as const);
     const ids = new Map<string, number>();
     for (const row of [...people, ...agents]) ids.set(row.asked, row.id);
@@ -449,7 +457,15 @@ const send: Tool = {
     for (const login of to) {
       const id = ids.get(login.toLowerCase());
       if (id === undefined) {
-        refused.push({ to: login, status: 404, error: "no such account" });
+        const mine = own(login);
+        refused.push({
+          to: login,
+          status: 404,
+          error:
+            mine !== undefined && ids.has(mine.toLowerCase())
+              ? "no such account; your agent is " + mine
+              : "no such account",
+        });
         continue;
       }
       try {
