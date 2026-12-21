@@ -351,7 +351,8 @@ void test("githost's word through a Stop hook shows as githost's, at its time; o
       isMeta: true,
       rowSource: "hook",
       hookText: true,
-      hookTextLead: "The text below is the output of a hook that the user set up.",
+      hookTextLead:
+        "The text below is the output of a hook that the user set up.",
       message: { role: "user", content },
     });
   const text =
@@ -365,7 +366,10 @@ void test("githost's word through a Stop hook shows as githost's, at its time; o
         type: "user",
         timestamp: iso(3),
         isMeta: true,
-        message: { role: "user", content: "githost: a meta line that isn't a hook's" },
+        message: {
+          role: "user",
+          content: "githost: a meta line that isn't a hook's",
+        },
       }),
     ].join("\n") + "\n";
   const { rows } = parse(text);
