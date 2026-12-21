@@ -171,7 +171,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         )}
         {why("where") !== undefined && <p class="sp-why" role="status" tabindex="-1" data-focus-on-load>{why("where")}</p>}
         {p.choices.length > 1 && <WhereFields choices={p.choices} chosen={d.where === "" ? null : d.where} />}
-        {p.choices.length === 1 && <><input type="hidden" name="where" value={p.choices[0]!.value} /><p class="sp-plain">{state?.state === "none" ? `It runs on githost once ${whose} Claude API key is added, which pays for it.` : <>It runs {p.choices[0]!.label.replace(/^On /, "on ")}. <span class="sp-quiet">{p.choices[0]!.detail}</span></>}</p></>}
+        {p.choices.length === 1 && <><input type="hidden" name="where" value={p.choices[0]!.value} /><p class="sp-plain">{state?.state === "none" ? `It runs on githost once ${whose} Claude API key is added, which pays for it.` : <>It runs {p.choices[0]!.label.replace(/^On /, "on ")}. <span class="sp-quiet">{p.choices[0]!.value === ON_GITHOST && state?.state === "kept" ? "No computer to keep on." : p.choices[0]!.detail}</span></>}</p></>}
 
         {(state?.state === "none" || state?.state === "not-chosen") && (
           <div class="sp-set">
@@ -202,22 +202,22 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
       <div class="set-body">
         <h2 id="sp-makes-h">What Start makes</h2>
         <ul class="sp-makes">
-          {target === null && <li><Icon name="repo" /><span><strong data-sp-repo>{repoShown}</strong>, a new <span data-sp-vis-word>{isPublic ? "public" : "private"}</span> repository.</span></li>}
-          <li><Icon name="file" /><span>
+          {target === null && <li><span class="sp-mark"><Icon name="repo" /></span><span><strong data-sp-repo>{repoShown}</strong>, a new <span data-sp-vis-word>{isPublic ? "public" : "private"}</span> repository.</span></li>}
+          <li><span class="sp-mark"><Icon name="file" /></span><span>
             {p.files.length === 0
               ? <>No files: <strong>{repoShown}</strong> has all of them already.</>
               : <>{p.files.length === 1 ? "One file" : `${p.files.length} files`} in <strong data-sp-repo>{repoShown}</strong>: {p.files.map((f, i) => <>{i > 0 && ", "}<code>{f}</code></>)}.{p.files.includes(AGENTS_FILE) && <> <code>{AGENTS_FILE}</code> holds your words, and the others say how its agents work.</>}</>}
             {p.there.length > 0 && <> {p.there.map((f, i) => <>{i > 0 && ", "}<code>{f}</code></>)} {p.there.length === 1 ? "is" : "are"} there already and {p.there.length === 1 ? "stays as it is" : "stay as they are"}.</>}
           </span></li>
-          <li><Icon name="issue-opened" /><span>An issue with your words. It's the lead's goal, and where you answer it.</span></li>
-          <li><Icon name="cpu" /><span><strong data-sp-lead-name>{leadShown}</strong>, an agent. It can change code, issues and pull requests in <strong data-sp-repo>{repoShown}</strong>, and nothing anywhere else. It may start other agents, which can do no more than it can.</span></li>
+          <li><span class="sp-mark"><Icon name="issue-opened" /></span><span>An issue with your words. It's the lead's goal, and where you answer it.</span></li>
+          <li><span class="sp-mark"><Icon name="cpu" /></span><span><strong data-sp-lead-name>{leadShown}</strong>, an agent. It can change code, issues and pull requests in <strong data-sp-repo>{repoShown}</strong>, and nothing anywhere else. It may start other agents, which can do no more than it can.</span></li>
         </ul>
         <p class="sp-plain"><strong>Then your lead begins.</strong> It first tells you what it understood and what it's doing first, on the page you land on. If it got something wrong, say so there. You don't have to stay.</p>
-        <p class="sp-public" data-sp-public hidden={!isPublic}><Icon name="globe" /> <span><strong>Anyone can read this repository,</strong> so anyone can read what you wrote above.</span></p>
+        <p class="sp-public" data-sp-public hidden={!isPublic}><span class="sp-mark"><Icon name="globe" /></span> <span><strong>Anyone can read this repository,</strong> so anyone can read what you wrote above.</span></p>
       </div>
       <div class="set-foot sp-foot">
         <p class="sp-pays" id="sp-pays"><span data-sp-spend>{needsKey ? "It can start once there's a Claude API key for it, above." : chosen?.spend ?? "It stops at that amount with its work saved, and you can give it more."}</span></p>
-        <Button type="submit" variant={needsKey ? "default" : "primary"} name="action" value="start" disabled={!canStart} aria-describedby="sp-pays" data-sp-go>{upTo === null ? "Start" : `Start, up to ${upTo}`}</Button>
+        <Button type="submit" variant={needsKey ? "default" : "primary"} name="action" value="start" disabled={!canStart} block aria-describedby="sp-pays" data-sp-go>{upTo === null ? "Start" : `Start, up to ${upTo}`}</Button>
       </div>
     </section>
     </div>
@@ -327,12 +327,11 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
   .sp-link { padding: 0; border: 0; background: none; color: var(--fg-accent); font: inherit; text-decoration: underline; cursor: pointer; }
   .sp-makes { display: grid; gap: var(--space-parts); margin: 0; padding: 0; list-style: none; }
   .sp-makes li, .sp-public { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-inline); overflow-wrap: anywhere; }
-  .sp-makes li > :global(svg), .sp-public > :global(svg) { margin-top: 0.2em; color: var(--fg-muted); } /* global: an icon this page draws (Icon's svg carries no scope) */ /* spacing: sets it on the line beside it */
+  .sp-mark { margin-top: 0.2em; color: var(--fg-muted); } /* spacing: sets its icon on the line beside it */
   .sp-public { margin: 0; }
   .sp-public[hidden] { display: none; }
   .sp-foot { flex-wrap: wrap; }
   .sp-pays { flex: 1 1 18rem; margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
-  .sp-foot :global(.btn) { width: 100%; } /* global: the page's one press, across its sheet (a component's root carries no scope) */
   @media (max-width: 63.24rem) { .sp-cols { grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); } }
   @media (max-width: 33.99rem) { .sp-two { grid-template-columns: minmax(0, 1fr); } }
 </style>
