@@ -56,6 +56,11 @@ export interface OwnCodespace {
   readonly agents: number;
   readonly unpushed: Unpushed | null;
   /**
+   * Its machine has never said anything (no setup, no look at its work, no word on Claude's sign-in):
+   * it never ran, so nothing is on its disk. Every report githostd makes says at least the sign-in.
+   */
+  readonly neverRan: boolean;
+  /**
    * Since when its person's access to its repository has been over: then it doesn't open for them and its
    * agents stop; access given back within 7 days finds it as it was, and after that it's deleted once its
    * unpushed work is saved (#474). Null while it lasts.
@@ -126,6 +131,11 @@ async function shown(
       expiresAt: c.expiresAt,
       standingBy: c.standingBy,
       agents: c.agents,
+      neverRan:
+        c.setup === null &&
+        c.git === null &&
+        c.signedIn === null &&
+        !c.everSignedIn,
       unpushed:
         c.git === null
           ? null

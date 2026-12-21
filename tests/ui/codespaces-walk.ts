@@ -282,7 +282,21 @@ try {
   const first = made[0];
   if (first !== undefined) {
     await look("settings", `/codespaces/${first}/settings`);
-    await look("delete", `/codespaces?ask=delete&name=${first}`);
+    await look("delete", `/codespaces?ask=delete&name=${first}`, {
+      act: async (p) => {
+        const said = await p.locator("main").innerText();
+        // None ran here (no containers), so the question says nothing on it is lost, and offers no opening.
+        check(
+          "deleting one that never ran says nothing is lost",
+          said.includes("It never started, so nothing on it is lost."),
+          said.slice(0, 500),
+        );
+        check(
+          "and offers no opening first",
+          !said.includes("Open it to push first"),
+        );
+      },
+    });
     await step("deleting one", async () => {
       await act("mara", `/codespaces?ask=delete&name=${first}`, async (p) => {
         await submit(
