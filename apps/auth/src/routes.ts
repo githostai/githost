@@ -1207,7 +1207,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 10, written: 0 },
     summary:
-      "{name, token, ports?}: a Dev Tunnels management call on one of this person's own codespaces (api's /tunnels/{id}), the token its only credential: a `ports` tunnel token this Account minted for that codespace and this person (tunnel-token.ts, no calls), who may still be in it. {by, ports}, `ports` what listens in its machine where the call asks for it, read from its door through its queue (1), none while it isn't up; else null. 404 for anything wrong.",
+      "{name, token, ports?}: a Dev Tunnels management call on one of this person's own codespaces (api's /tunnels/{id}), the token its only credential: a `ports` tunnel token this Account minted for that codespace and this person (tunnel-token.ts, no calls), who may still be in it, on a token of theirs that still stands. {by, ports}, `ports` what listens in its machine where the call asks for it, read from its door through its queue (1), none while it isn't up; else null. 404 for anything wrong.",
   },
   {
     aspect: "codespace",
@@ -1217,7 +1217,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 10, written: 0 },
     summary:
-      "?name=: `gh codespace ssh` and `cp` into one of this person's own codespaces, the Dev Tunnels relay WebSocket gh dials, web's claim for no one, its only credential the `connect` tunnel token in `x-githost-tunnel` (tunnel-token.ts, no calls) minted for that codespace and this person, who may still be in it. Carried through its queue to its door's `tunnel` (1) and relayed here; it ends once the codespace is deleted, its access ends or the account does. 404 for a token that isn't right.",
+      "?name=: `gh codespace ssh` and `cp` into one of this person's own codespaces, the Dev Tunnels relay WebSocket gh dials, web's claim for no one, its only credential the `connect` tunnel token in `x-githost-tunnel` (tunnel-token.ts, no calls) minted for that codespace and this person, who may still be in it, on a token of theirs that still stands. Carried through its queue to its door's `tunnel` (1) and relayed here; it ends with that token, or once the codespace is deleted, its access ends or the account does. 404 for a token that isn't right.",
   },
   {
     aspect: "codespace",
@@ -1239,7 +1239,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 10, written: 0 },
     summary:
-      "Its person in one of their own codespaces' machine, from its page: the door's op carried through its queue (1), which is told them by their own seal and name, and the answer returned as it is. A shell is a WebSocket relayed here, which ends once the codespace is deleted or their account ends. `down` and `tunnel` aren't a page's. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
+      "Its person in one of their own codespaces' machine, from its page: the door's op carried through its queue (1), which is told them by their own seal and name, and the answer returned as it is. A WebSocket (a shell, what follows or watches it) names what it's opened with, the browser's session in `x-githost-session` or the seal's own token, 403 `token-required` without one and `credential-ended` once it has ended; it's relayed here, and ends with that, or once the codespace is deleted, its access ends or their account does. `down` and `tunnel` aren't a page's. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
   },
   {
     aspect: "codespace",
@@ -1506,21 +1506,23 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "proposal",
     method: "PUT",
     path: "/proposals/:id/plan",
-    accepts: [principal],
+    accepts: [principal, service(["mcp"], "proposal")],
     subrequests: 0,
-    rows: { read: 70, written: 10 },
+    rows: { read: 80, written: 12 },
     summary:
-      "{plan, version}: the press, and pressing again. The person themselves (signed in, their full-access token, a browser it opened, or an app they connected), never a fine-grained token or an agent. The first freezes the plan; a later one changes only what isn't made yet. {proposal, hold}: `hold` for the one request that takes the steps, null while another does or once it's done.",
+      "{plan, version}: the press, and pressing again. The person themselves (signed in, their full-access token, a browser it opened, or an app they connected), never a fine-grained token or an agent. The first freezes the plan; a later one, once it `stopped`, changes only what isn't made yet. The proposal, `starting`: its steps go on from the person's own queue (proposal/step), whoever is still looking, until it's `started`, or `stopped` with why.",
   },
   {
     aspect: "proposal",
     method: "POST",
-    path: "/proposals/:id/made",
-    accepts: [principal],
-    subrequests: 0,
-    rows: { read: 10, written: 4 },
+    path: "/proposals/lead",
+    accepts: [service(["auth"], "program")],
+    // Whether they own the organization (1), its team names (1), a block of ids (1), the agent (1), the
+    // directory's index (1) and its maker's record of it (1); or its grant and budget, asked again (2).
+    subrequests: 8,
     summary:
-      "{hold, made, end}: what the request with the hold just made, each thing once, and whether the start is done or stopped partway. The person themselves (signed in, their full-access token, or a browser it opened).",
+      "A program's start, for the person who pressed it, at its repository's owner: the lead {name, budget, repoId, place, since, cause}, made as they would by hand (themselves, or an owner of the organization), with a grant of that one repository, and where it runs chosen. One made `since` by the same person with the same grant and budget is answered again. {agentId}; its entries join `cause`, the press.",
+    rows: { read: 45, written: 25 },
   },
   {
     aspect: "runner",
@@ -1807,7 +1809,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "machine")],
     subrequests: 4,
     summary:
-      "A person in the agent's machine (program#394): whoever may steer it (mayRun, an administrator's check 1), a person only, and only the login's person where it runs on a Claude login; its running session's runner's queue carries it to the container (1). A shell is a WebSocket passed through as it comes.",
+      "A person in the agent's machine (program#394): whoever may steer it (mayRun, an administrator's check 1), a person only, and only the login's person where it runs on a Claude login; its running session's runner's queue carries it to the container (1). A WebSocket (a shell, what follows or watches it) names what it's opened with, as in a codespace of a person's own, which their Account says still stands (1), and is relayed here. While it's open both are asked again every five minutes, for a week at most.",
     // mayRun's check and the session it reaches, fixed; measured over auth's tests (rows-from-units).
     rows: { read: 20, written: 19 },
   },
@@ -1851,7 +1853,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(FRONTS, "tunnel")],
     subrequests: 3,
     summary:
-      "`gh codespace ssh` and `cp` into the agent's codespace (program#394): the Dev Tunnels relay WebSocket gh dials, web's claim for no one, its only credential the `connect` tunnel token in `x-githost-tunnel` (tunnel-token.ts, no calls), for this agent. The machine rule is asked now for the person it names (their organization standing 1; whose login, only on a refusal, 1), and again every five minutes of traffic while it's open; its running session's runner's queue carries it to the door's `tunnel` (1). Recorded as a shell by that person, and its close. 404 for a token that isn't right.",
+      "`gh codespace ssh` and `cp` into the agent's codespace (program#394): the Dev Tunnels relay WebSocket gh dials, web's claim for no one, its only credential the `connect` tunnel token in `x-githost-tunnel` (tunnel-token.ts, no calls), for this agent. The machine rule is asked now for the person it names (their organization standing 1; whose login, only on a refusal, 1), and whether the token gh used still stands (their Account, 1), both again every five minutes while it's open, for a week at most; its running session's runner's queue carries it to the door's `tunnel` (1). Recorded as a shell by that person, and its close. 404 for a token that isn't right.",
     // Measured: 13 R and 12 W, the shell and its close recorded.
     rows: { read: 14, written: 12 },
   },
@@ -1862,7 +1864,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "tunnel")],
     subrequests: 3,
     summary:
-      "{token, ports?}: a codespace's Dev Tunnels management call (api's /tunnels/{id}, program#394), the token its only credential: a `ports` tunnel token for this agent (tunnel-token.ts, no calls), then the machine rule asked now for the person it names (their organization standing 1; whose login, only on a refusal, 1). {agentId, by, ports}, `ports` what listens in its machine where the call asks for it, read from its door through its runner's queue (1), none while it isn't up; else null. 404 for anything wrong.",
+      "{token, ports?}: a codespace's Dev Tunnels management call (api's /tunnels/{id}, program#394), the token its only credential: a `ports` tunnel token for this agent (tunnel-token.ts, no calls), then the machine rule asked now for the person it names (their organization standing 1; whose login, only on a refusal, 1), and whether the token gh used still stands (their Account, 1). {agentId, by, ports}, `ports` what listens in its machine where the call asks for it, read from its door through its runner's queue (1), none while it isn't up; else null. 404 for anything wrong.",
     // Measured: 3 R; asked for its ports, its live session's rows too.
     rows: { read: 14, written: 0 },
   },
@@ -2009,6 +2011,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 4 },
     summary:
       "A repository's mod asked to start this agent (githost-mod-start): started as whoever put its register.ts in place, if they could start it by hand, or refused in a sentence. Answered once per key: {key, session, why}.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/program",
+    accepts: [service(["auth"], "program")],
+    // Whether they own its organization (1), the budget above it (≤ 7), the goal's repository's keeping (2),
+    // the owner's runner pick (1) and the runner's queue (1).
+    subrequests: 12,
+    rows: { read: 180, written: 50 },
+    summary:
+      "A program's start (proposal/step), for the person who pressed it: its lead's first session, {id, login, goal, message, role, cause}, as they could start it by hand. Kept by the start's id, so asked again it answers the same session: {session}. Its role's guide is read from the session's own queue.",
   },
   {
     aspect: "session",
@@ -2760,6 +2774,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{changes: [≤100 {act, what, made, ...}]}: ways to sign in this person added or removed, and an administrator's sign-in links made, revoked or used, from auth's sweep, each recorded in their audit log once, as it was made. 204.",
+  },
+  {
+    aspect: "credential",
+    method: "POST",
+    path: "/tokens/stands",
+    accepts: [service(["auth"], "machine")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{session} (a web session's SHA-256) or {token} (an id): {token}, its id while it stands for this person, else null. Asked by an agent's Account when they open a terminal, a tunnel or what follows its machine, and every five minutes while that's open.",
   },
   {
     aspect: "credential",

@@ -4,6 +4,7 @@ import type { OrgCodespaces } from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
 import * as Client from "../client.ts";
+import * as Credential from "../credential/credential.ts";
 import type * as Runner from "../runner/runner.ts";
 import type * as Session from "../session/session.ts";
 import * as Codespace from "./codespace.ts";
@@ -48,7 +49,8 @@ async function mayUseCodespaces(
 /**
  * `GET` or `PUT /codespaces/:name/machine/:op`: its person in their
  * codespace's machine, the query carried and the answer returned as it is, a refusal included; a shell's
- * WebSocket (101) and a PUT's body (a file, a draft, a commit) pass through untouched. One subrequest.
+ * WebSocket (101) and a PUT's body (a file, a draft, a commit) pass through untouched. `session`: the browser's
+ * own session token, sent as its hash: what it opens ends with that browser's sign-in. One subrequest.
  */
 async function machine(
   access: {
@@ -63,6 +65,7 @@ async function machine(
   name: string,
   op: string,
   request: Request,
+  session: string | null,
 ): Promise<Response> {
   const url = new URL(request.url);
   const headers = new Headers({ authorization: "Bearer " + access.token });
@@ -79,6 +82,8 @@ async function machine(
     const value = request.headers.get(header);
     if (value !== null) headers.set(header, value);
   }
+  if (session !== null)
+    headers.set(Credential.SESSION_HEADER, await Credential.hash(session));
   const put = request.method === "PUT";
   return await access.AccountDomain.getByName(accountObjectName(person)).fetch(
     "https://account.local/codespaces/" +

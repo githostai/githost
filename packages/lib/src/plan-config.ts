@@ -14,11 +14,11 @@
 // sets it on an account; pricing never shows or offers it. Limits: `ciMinutes` (CI job minutes a
 // calendar month, UTC), `storage` (bytes of live packs), `repositories`, `agents`. A missing limit
 // is no limit. A plan's numbers are where warnings start (80% and 100%); what would cost more is
-// refused only past the number times `grace` (default 1.1). The payer's Tenant admits and counts
-// against them (`account/plan` on Account's stream); Account keeps the agents limit itself.
-
-import type * as TenantClient from "@githost/repo/tenant";
-import type * as Service from "../service/service.ts";
+// refused only past the number times `grace` (default 1.1).
+//
+// auth and repo both read PLANS, through here. Account keeps which plan a payer was given, and the
+// agents limit; the payer's Tenant admits and counts against the rest, worked out here from the plan
+// Account told it (`account/plan`), so an edited PLANS holds for every account with nothing sent.
 
 type LimitKey = "ciMinutes" | "storage" | "repositories" | "agents";
 
@@ -43,6 +43,35 @@ interface PlanConfig {
   readonly stripePrice: string | null;
   readonly limits: PlanLimits;
 }
+
+/** One of the operator's plans as a signed-out visitor sees it (publicPlans). */
+interface PublicPlan {
+  readonly id: string;
+  readonly label: string;
+  /** What the operator wrote ("$10 a month"); "Free" for a plan with nothing to buy. */
+  readonly price: string | null;
+  readonly description: string | null;
+  readonly limits: PlanLimits;
+}
+
+/** What a payer's Tenant admits against (tenantLimits). */
+type TenantLimits =
+  | { readonly unlimited: true; readonly plan: string }
+  | {
+      readonly unlimited: false;
+      readonly plan: string;
+      /** The plan's name for people ("Free"). */
+      readonly label: string;
+      /** The payer's login, and its plan page whole: what a refusal and a warning name. */
+      readonly account: string;
+      readonly page: string;
+      /** A refusal starts at limit × grace (PLANS.grace, 1.1 by default). */
+      readonly grace: number;
+      readonly storageBytes: number;
+      readonly repoCount: number;
+      /** CI compute, per monthly period. */
+      readonly ciSeconds: number;
+    };
 
 interface Plans {
   /** The plan an account has until it chooses another. */
@@ -186,12 +215,10 @@ function planByPrice(plans: Plans, priceId: string): string | undefined {
  * The plans as a signed-out visitor sees them, in the operator's order, never their Stripe ids;
  * null when plans are off. An unlisted plan is the operator's own, never shown. No subrequest.
  */
-function publicPlans(env: {
-  readonly PLANS: string;
-}): Service.PublicPlan[] | null {
+function publicPlans(env: { readonly PLANS: string }): PublicPlan[] | null {
   const plans = plansOf(env);
   if (plans === undefined) return null;
-  const out: Service.PublicPlan[] = [];
+  const out: PublicPlan[] = [];
   for (const [id, plan] of plans.plans) {
     if (!plan.listed) continue;
     const written = plan.price?.trim() ?? "";
@@ -224,18 +251,55 @@ function refusedAt(limit: number, grace: number): number {
   return Math.floor(limit * grace);
 }
 
+/** The plan a payer has: the one it was given if it's still configured, else the default. */
+function currentPlan(
+  plans: Plans,
+  assigned: string | null,
+): { readonly name: string; readonly plan: PlanConfig } {
+  const own = assigned === null ? undefined : plans.plans.get(assigned);
+  if (assigned !== null && own !== undefined)
+    return { name: assigned, plan: own };
+  const fallback = plans.plans.get(plans.default);
+  if (fallback === undefined)
+    throw new Error("PLANS: the default plan " + plans.default + " is gone");
+  return { name: plans.default, plan: fallback };
+}
+
+/** The payer's plan page, on this instance: a person's or an organization's. */
+function planPage(payer: {
+  readonly login: string;
+  readonly organization: boolean;
+}): string {
+  return payer.organization
+    ? "/orgs/" + encodeURIComponent(payer.login) + "/settings/billing"
+    : "/settings/billing";
+}
+
+/** The payer's plan page, whole: where a refusal or a warning sends whoever reads it. */
+function planUrl(payer: {
+  readonly login: string;
+  readonly organization: boolean;
+  readonly origin: string;
+}): string {
+  return payer.origin.replace(/\/+$/, "") + planPage(payer);
+}
+
 /**
- * What the payer's Tenant admits against for `name`: `unlimited` when the plan limits none of
- * what the Tenant counts, else each limit, a missing one never reached, with what its refusals and
- * warnings name: the plan's label, the payer's login and its plan page.
+ * What the payer's Tenant admits against, given the plan it was `assigned` (null: none, so the
+ * default): `unlimited` when the plan limits none of what the Tenant counts, else each limit, a
+ * missing one never reached, with what its refusals and warnings name: the plan's label, the
+ * payer's login and its plan page.
  */
 function tenantLimits(
   plans: Plans,
-  name: string,
-  payer: { readonly account: string; readonly page: string },
-): TenantClient.Usage.Limits {
-  const plan = plans.plans.get(name);
-  if (plan === undefined) throw new Error("PLANS: no plan " + name);
+  assigned: string | null,
+  payer: {
+    readonly login: string;
+    readonly organization: boolean;
+    readonly origin: string;
+  },
+): TenantLimits {
+  const { name, plan } = currentPlan(plans, assigned);
   const { ciMinutes, storage, repositories } = plan.limits;
   if (ciMinutes === null && storage === null && repositories === null)
     return { unlimited: true, plan: name };
@@ -243,7 +307,8 @@ function tenantLimits(
     unlimited: false,
     plan: name,
     label: plan.label,
-    ...payer,
+    account: payer.login,
+    page: planUrl(payer),
     grace: plans.grace,
     storageBytes: storage ?? NO_LIMIT,
     repoCount: repositories ?? NO_LIMIT,
@@ -251,14 +316,24 @@ function tenantLimits(
   };
 }
 
-export type { LimitKey, PlanConfig, PlanLimits, Plans };
+export type {
+  LimitKey,
+  PlanConfig,
+  PlanLimits,
+  Plans,
+  PublicPlan,
+  TenantLimits,
+};
 export {
   DEFAULT_GRACE,
   LIMIT_KEYS,
   NO_LIMIT,
+  currentPlan,
   formatBytes,
   parsePlans,
   planByPrice,
+  planPage,
+  planUrl,
   plansOf,
   publicPlans,
   refusedAt,

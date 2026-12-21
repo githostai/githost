@@ -2,6 +2,7 @@
 // runners, what they used, and what they said. A session's job queue is its runner's RunnerQueue,
 // in repo; its record is here, at the agent.
 
+import type * as Audit from "@githost/lib/audit";
 import * as Started from "./started.ts";
 import {
   remoteControlLinkOf,
@@ -127,6 +128,18 @@ interface SessionAssignmentCause {
   /** It's a pull request. Absent: an issue. */
   readonly pull?: true;
   readonly by: { readonly accountId: number; readonly login: string };
+}
+
+/** POST /session/program: a program's lead started for the person who pressed Start (proposal-steps.ts). */
+interface SessionProgramStart {
+  /** The start's id: asked again, it answers the session it began. */
+  readonly id: string;
+  /** The person's login, for who the session says started it. */
+  readonly login: string;
+  readonly goal: SessionGoal;
+  readonly message: string;
+  readonly role: NonNullable<SessionStartBody["role"]>;
+  readonly cause: Audit.Cause;
 }
 
 /**
@@ -506,6 +519,20 @@ interface SessionStarted extends SessionView {
   readonly again: boolean;
   /** Why it isn't running yet: the computer it's on is offline or full, and has it when it isn't. */
   readonly waits?: SessionShort;
+  /** The place it went, to whoever started it just now; absent for a start asked again. */
+  readonly on?: SessionOn;
+}
+
+/** Where a start went, in what a person calls it (githost#583). */
+interface SessionOn {
+  readonly kind: "computer" | "codespace" | "githost";
+  /** Null for githost's container, and for a codespace to anyone but its person. */
+  readonly name: string | null;
+  /** While it waits: where else its starter could start it now. */
+  readonly others: readonly {
+    readonly name: string;
+    readonly kind: "computer" | "codespace";
+  }[];
 }
 
 /** PUT /session/goal. */
@@ -1739,6 +1766,7 @@ export type {
   SessionModCause as ModCause,
   SessionAssignmentCause as AssignmentCause,
   SessionModStart as ModStart,
+  SessionProgramStart as ProgramStart,
   SessionGuide as Guide,
   SessionStopped as Stopped,
   SessionView as View,
@@ -1748,6 +1776,7 @@ export type {
   SessionStartBody as StartBody,
   SessionStarted as Started,
   SessionShort as Short,
+  SessionOn as On,
   SessionOverflow as Overflow,
   SessionPending as Pending,
   SessionGoalBody as GoalBody,
