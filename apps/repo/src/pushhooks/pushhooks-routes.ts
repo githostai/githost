@@ -5,6 +5,7 @@ import {
   anonymous,
   FRONTS,
   job,
+  mod,
   principal,
   type Route,
   service,
@@ -23,6 +24,17 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     rows: { read: 200, written: 0 },
     summary:
       "?per_page=&before= (contents:read): the registration with who put its register.ts in place, the day's registrations, and the newest runs (≤ per_page, 1..100, default 30) older than run `before` (a safe integer, else 422), and one more when there are more; a run about a draft release only for those who can write.",
+  },
+  {
+    aspect: "pushhooks",
+    method: "POST",
+    path: "/push-hooks/calls/rate",
+    accepts: [mod],
+    subrequests: 0,
+    // Its run, its hook's hour, and at most 4 other hooks' ended hours dropped.
+    rows: { read: 20, written: 6 },
+    summary:
+      "Count one API request of the mod's run whose claims these are, before it goes on: {meter, late?}. Its hook's RateState, a CI job's limits; a refused request isn't counted. One that isn't a read marks the run, which is then never tried again. 401 once the run ended or another try took its place.",
   },
   {
     aspect: "pushhooks",

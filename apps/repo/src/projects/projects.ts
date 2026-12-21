@@ -1007,6 +1007,8 @@ interface InsightsQuery {
   readonly measure: ChartMeasure | null;
   /** Empty drops the filter; null leaves the chart's. */
   readonly filter: string | null;
+  /** For a saved chart over time, as BurnupQuery's. */
+  readonly zone: string | null;
 }
 
 /** The most charts a Project keeps, and the most X values a chart draws (the rest are "and more"). */
@@ -1084,6 +1086,8 @@ interface BurnupQuery {
   readonly sumField: { readonly field: number | null } | null;
   /** Empty drops the filter; null leaves the chart's. */
   readonly filter: string | null;
+  /** The reader's time zone (an IANA name), whose days the points end; null: UTC. */
+  readonly zone: string | null;
 }
 
 /** The items in each state, counted or a field of theirs summed, at the end of one day (or week): those added by then, not since archived or deleted. */

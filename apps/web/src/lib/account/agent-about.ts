@@ -81,6 +81,7 @@ export function aboutOf(
     uses,
     goal: partOrNull(page.goal)?.goal ?? null,
     halt: tree.stopped?.reason === "stopped" ? tree.stopped : null,
+    unavailable: tree.stopped?.reason === "unavailable",
     retired: tree.retired,
     resting: restShown(partOrNull(page.goal)?.rest ?? null, who),
     sessions:

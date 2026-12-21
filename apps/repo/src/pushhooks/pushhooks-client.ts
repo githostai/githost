@@ -1,6 +1,7 @@
 // The push hooks aspect's typed client (backend-client): one function per route in
 // pushhooks-routes.ts, each one call to `r<repoId>`, on issues-client.ts's callRepo.
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
+import type { Meter, State as RateState } from "@githost/lib/ratelimit";
 import type { Listing } from "./pushhooks.ts";
 
 /** `GET /push-hooks?per_page=&before=`: the registration, the day's count, a page of runs. */
@@ -36,4 +37,22 @@ async function startAnswer(
   await callRepo(access, repoId, "POST", "/push-hooks/start-answer", answer);
 }
 
-export { listPushHooks, startAnswer };
+/**
+ * `POST /push-hooks/calls/rate`: count one API request of the mod's run whose seal `access` carries. 401
+ * once the run has ended. `late`: a conditional read's cost, known only once it answered.
+ */
+async function chargeMod(
+  access: CollabAccess,
+  repoId: number,
+  meter: Meter,
+  late = false,
+): Promise<RateState> {
+  return (
+    await callRepo(access, repoId, "POST", "/push-hooks/calls/rate", {
+      meter,
+      late,
+    })
+  ).json<RateState>();
+}
+
+export { chargeMod, listPushHooks, startAnswer };
