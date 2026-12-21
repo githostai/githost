@@ -73,7 +73,7 @@ export interface RankCandidate {
   readonly defaultBranch: string | null;
   readonly pushedAt: number | null;
   readonly createdAt: number;
-  /** What a result shows beyond its text; null for a row written before the store kept it. */
+  /** What a result shows beyond its text; null for a row whose Tenant hasn't written it as public yet (a rebuild rewrites it). */
   readonly entry: PublicEntry | null;
   /** Its order in its store: bm25 (lower first) for best match, push time (higher first) for updated. */
   readonly local: number;
