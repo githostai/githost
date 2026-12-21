@@ -48,7 +48,7 @@ import { repoPage } from "../../../../../lib/repo/page";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
 import Session from "../../../../../components/Session.astro";
 import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, pullAction } from "../../../../../lib/collab-forms";
-import { commitPath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, plural, short, repoParam } from "../../../../../lib/format";
+import { historyPath, commitPath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, plural, short, repoParam } from "../../../../../lib/format";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
 import { alreadyFound } from "../../../../../lib/already-found";
@@ -372,7 +372,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
       <div class="conv-col">
         <section aria-labelledby="conv-h" class="conv" id="comments">
           <h2 id="conv-h" class="sr-only">Conversation</h2>
-          <Comment id="issue-body" user={pull.user} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(pull.user.login)} via={pull.via ?? undefined} at={pull.created_at} verb="opened this" body={pull.body} html={pull.body_html} reactions={issue.reactions} target={`issue:${pull.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} />
+          <Comment id="issue-body" user={pull.user} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(pull.user.login)} via={pull.via ?? undefined} at={pull.created_at} verb="opened this" body={pull.body} html={pull.body_html} reactions={issue.reactions} target={`issue:${pull.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${pull.number}/body`, here) } : undefined} />
           <ol class="conv-list" data-more-list="timeline">
             {timeline.map((x) => "more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
@@ -380,7 +380,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
               it.k === "comment" ? (
                 <li {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
                   images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined}
-                  actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete` } : undefined}
+                  actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete`, history: historyPath(name, `comment/${it.c.id}`, here) } : undefined}
                   editing={mayChange(it.c.user.login) && editComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}` } : undefined}
                   deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined}
                   reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={it.c.user.login === pull.user.login} /></li>

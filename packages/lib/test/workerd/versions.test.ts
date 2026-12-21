@@ -6,6 +6,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { describe, expect, inject, it } from "vitest";
 import {
+  deleteVersion,
   listVersions,
   MAX_VERSIONS_LIMIT,
   readVersion,
@@ -121,6 +122,7 @@ describe("versions", () => {
       reason: "edit",
       at: T0 + 5,
       bytes: 1,
+      prior: "5",
     });
     expect(pages.second.map((v) => v.version)).toEqual([3, 2]);
     expect(pages.last.map((v) => v.version)).toEqual([1]);
@@ -205,6 +207,25 @@ describe("versions", () => {
     expect(out.recorded).toEqual({ version: 3, bytes: 4 });
     expect(out.history).toEqual(["3 restore v1", "2 edit", "1 edit"]);
     expect(out.first).toBe('"v1"');
+  });
+
+  it("deletes one version for good, returning its bytes, and leaves the others (githost#416)", async () => {
+    const out = await withTable((sql) => {
+      recordVersion(sql, TABLE, edit("doc", '"a secret"', T0));
+      recordVersion(sql, TABLE, edit("doc", '"v2"', T0 + 1));
+      return {
+        deleted: deleteVersion(sql, TABLE, "doc", 1),
+        again: deleteVersion(sql, TABLE, "doc", 1),
+        left: listVersions(sql, TABLE, "doc", { limit: 10 }).map(
+          (v) => v.version,
+        ),
+        gone: readVersion(sql, TABLE, "doc", 1),
+      };
+    });
+    expect(out.deleted).toEqual({ bytes: 10 });
+    expect(out.again).toBeUndefined();
+    expect(out.left).toEqual([2]);
+    expect(out.gone).toBeUndefined();
   });
 
   it("refuses a table name outside <aspect>_versions before any SQL runs", async () => {

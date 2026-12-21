@@ -193,9 +193,11 @@ impl Seen {
 /// write (an llvm-sized import holds millions of trees).
 const MAX_TRACE_TREES: usize = 100_000;
 
-/// For each of `targets`, the first of `commits` whose tree holds it, and its path there (empty for the root
-/// tree): only on a refusal. One walk for all of them, through trees `db` has, each read once, which stops when
-/// every target is met or past MAX_TRACE_TREES. A target nothing names, or past the bound, is absent.
+/// For each of `targets`, the first of `commits` whose tree holds it, parents before children (whatever order
+/// `commits` arrives in, newest first from a pack), so it's the commit that brought it in, as GitHub names: and its
+/// path there (empty for the root tree). Only on a refusal. One walk for all of them, through trees `db` has, each
+/// read once, which stops when every target is met or past MAX_TRACE_TREES. A target nothing names, or past the
+/// bound, is absent.
 pub(crate) fn bringing<D: gix::objs::Find>(
     db: &D,
     commits: &[gix::ObjectId],
@@ -204,15 +206,10 @@ pub(crate) fn bringing<D: gix::objs::Find>(
     let mut met = std::collections::HashMap::new();
     let mut seen = std::collections::HashSet::new();
     let mut buf = Vec::new();
-    'commits: for &c in commits {
+    'commits: for (c, root) in parents_first(db, commits)? {
         if met.len() == targets.len() {
             break;
         }
-        let root = {
-            let Some(o) = db.try_find(&c, &mut buf)? else { continue };
-            let Ok(commit) = gix::objs::CommitRef::from_bytes(o.data, c.kind()) else { continue };
-            commit.tree()
-        };
         if targets.contains(&root) {
             met.entry(root).or_insert_with(|| (c, String::new()));
         }
@@ -247,6 +244,44 @@ pub(crate) fn bringing<D: gix::objs::Find>(
         }
     }
     Ok(met)
+}
+
+/// `commits` with their root trees, each after its parents among them; one it can't read is left out.
+fn parents_first<D: gix::objs::Find>(
+    db: &D,
+    commits: &[gix::ObjectId],
+) -> Result<Vec<(gix::ObjectId, gix::ObjectId)>, Box<dyn std::error::Error + Send + Sync>> {
+    let mut info = std::collections::HashMap::with_capacity(commits.len());
+    let mut buf = Vec::new();
+    for &c in commits {
+        let Some(o) = db.try_find(&c, &mut buf)? else { continue };
+        let Ok(commit) = gix::objs::CommitRef::from_bytes(o.data, c.kind()) else { continue };
+        info.insert(c, (commit.tree(), commit.parents().collect::<Vec<_>>()));
+    }
+    let mut out = Vec::with_capacity(info.len());
+    let mut done = std::collections::HashSet::with_capacity(info.len());
+    for &c in commits {
+        // Depth first, without recursion: a commit goes out once each of its parents here has.
+        let mut stack = vec![(c, false)];
+        while let Some((id, expanded)) = stack.pop() {
+            let Some((tree, parents)) = info.get(&id) else { continue };
+            if done.contains(&id) {
+                continue;
+            }
+            if expanded {
+                done.insert(id);
+                out.push((id, *tree));
+                continue;
+            }
+            stack.push((id, true));
+            for p in parents {
+                if !done.contains(p) {
+                    stack.push((*p, false));
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

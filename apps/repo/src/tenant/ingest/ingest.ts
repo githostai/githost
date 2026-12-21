@@ -548,10 +548,10 @@ interface ReviewUpsertEvent extends StreamEventBase {
   /** Who this event adds to the entry's mentioned and commenters. */
   readonly added: Reviews.PeopleAdded;
   /**
-   * What search finds words in besides the title: the body, then the comments, oldest first, at
-   * most SEARCH_TEXT characters.
+   * What search finds words in besides the title: the body, and the comments oldest first, at most
+   * SEARCH_TEXT characters together.
    */
-  readonly text: string;
+  readonly text: Reviews.Text;
 }
 
 /** The characters of an issue's or pull request's body and comments the Tenant's search indexes. */

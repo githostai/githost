@@ -52,7 +52,7 @@ void test("words go to the titles; nothing typed searches nothing", () => {
     mergedAt: undefined,
     sort: undefined,
     ignored: [],
-    inTitle: false,
+    in: [],
   });
   assert.equal(issueQuery("", involved).words, null);
 });
@@ -89,12 +89,20 @@ void test("author:, assignee: and repo: name whom and where; draft: and is:draft
     ["Grace", "@me", "acme/kiosk", true, "involved"],
   );
   assert.equal(issueQuery("author:acme/scout", involved).author, "acme/scout");
-  // in:title matches titles alone; in:body isn't served.
-  const inTitle = issueQuery("deploy in:title in:body", involved);
+  // in:title, in:body and in:comments say where the words are matched, alone or together (#585);
+  // an in: it doesn't know is left out by name.
+  const within = issueQuery("deploy in:title in:body", involved);
   assert.deepEqual(
-    [inTitle.words, inTitle.inTitle, inTitle.ignored],
-    ["deploy", true, ["in:body"]],
+    [within.words, within.in, within.ignored],
+    ["deploy", ["body", "title"], []],
   );
+  assert.deepEqual(issueQuery("deploy in:comments,body", involved).in, [
+    "body",
+    "comments",
+  ]);
+  assert.deepEqual(issueQuery("deploy in:readme", involved).ignored, [
+    "in:readme",
+  ]);
   // An agent as gh prints it, an app's login: `app/owner/name`.
   const app = issueQuery(
     "author:app/acme/scout assignee:APP/acme/w mentions:app/acme/r",

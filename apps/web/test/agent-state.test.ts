@@ -73,6 +73,29 @@ void test("asleep with nothing against it is done for now", () => {
   assert.equal(s.next, "none");
 });
 
+void test("woken, its session running while the listing still says asleep, it's working, not done for now", () => {
+  const woken = Object.assign(session(null), {
+    state: "running" as const,
+    since: 9,
+    usage: { activity: "idle", activitySince: 3 },
+  });
+  const s = agentState({
+    compact: { state: "asleep", since: 5, session: "s1" },
+    newest: woken,
+    budget: null,
+    gone: null,
+  });
+  assert.deepEqual([s.state, s.label], ["running", "Working"]);
+  // A session older than the listing's word is the listing's to say.
+  const stale = agentState({
+    compact: { state: "asleep", since: 10, session: "s1" },
+    newest: woken,
+    budget: null,
+    gone: null,
+  });
+  assert.equal(stale.state, "done");
+});
+
 void test("asleep on a computer that's off, it says so and what starts it again, never done for now", () => {
   const on = (why: AsleepWhy | null, online: boolean) =>
     agentState({
