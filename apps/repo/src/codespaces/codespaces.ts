@@ -181,6 +181,8 @@ interface AgentSecrets {
 interface SelectedAgents {
   readonly totalCount: number;
   readonly agentIds: readonly number[];
+  /** Whether an agent passed it on to one it made, which keeps it in a list saved without that maker (githost#159). */
+  readonly passedOn: boolean;
 }
 
 /** One secret as a start gets it: its box, or (with a place) no value at all. */
