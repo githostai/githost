@@ -255,6 +255,7 @@ function sessions(): Record<
     goalSetAt: at - 7_200_000,
     endedAt: at - 3_600_000,
     endedWhy: "renewed",
+    stopCause: "renewed",
     endedBy: 101,
     renewedBy: { id: "s2", startedAt: at - 3_600_000, startedBy: 101 },
     kept: [
@@ -345,6 +346,7 @@ function sessions(): Record<
   const s6 = waiting("s6", {
     state: "asleep",
     wakeRefused: "its last turn failed: API Error: 529 overloaded",
+    stopCause: "turn-refused",
     waitsUntil: null,
   });
   const s7 = waiting("s7", {
@@ -366,6 +368,7 @@ function sessions(): Record<
     message: "Say hello, then wait.\nNothing else.",
     endedAt: at - 1_700_000,
     endedWhy: `failed: claude --bg exited 1: Workspace not trusted. Run \`claude\` in /srv/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`,
+    stopCause: "start-failed",
   });
   // Another conversation ada started on her machine, after s8's.
   const s12 = waiting("s12", {
@@ -388,6 +391,7 @@ function sessions(): Record<
     state: "asleep",
     runner: "r3",
     wakeRefused: "studio was stopped by its person",
+    stopCause: "wake-refused",
     waitsUntil: null,
   });
   const s4 = waiting("s4", { unheardAt: at - 900_000 });

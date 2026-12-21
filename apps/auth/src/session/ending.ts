@@ -4,8 +4,8 @@
 // - `cause` is a fixed key, a row of the causes table (@githost/lib/causes), which says what it
 //   implies. Thirty agents cut by one deploy share it, so a list can fold them into
 //   one line (the fold is the list's: three or more of one cause in one program within FOLD_MS).
-//   A runner reports it beside its text (runner-cloud, githostd); text matching is the fallback for
-//   a runner that doesn't yet, and for what githost itself wrote before it did.
+//   A runner reports it beside its text (runner-cloud, githostd), and a move that names none has its
+//   text read for one as it arrives (causeOfEnd, causeOfRefusal), so a session keeps its cause.
 // - `why` is a short sentence, lower case, with no runner ids, native session ids or ref notes.
 // - `detail` is the runner's own text, shown only when asked for.
 // - `next` is the one act beside the reason: restart, fund, wait (githost wakes it), or none.
@@ -52,8 +52,8 @@ const NO_MODEL =
   /(?:^|: )(?:There's no model named (\S+) that it can use|Its model wasn't found)\.$/;
 
 /**
- * The text of an end or a failure read for a cause, first match wins: for a session whose runner reported none, for
- * an end githost made itself, and for a moment, which keeps only text. Each pattern is what githost or githostd says.
+ * The text of an end or a failure read for a cause, first match wins: for a session whose runner reported none, and
+ * for an end githost made itself. Each pattern is what githost or githostd says.
  */
 const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   // session-ops.ts ENDED_THERE: its person closed it on their own machine.
@@ -255,7 +255,7 @@ interface Told {
  * What a person is told of each cause, in words
  * without lease, container or machine in them. A Claude login and a spent budget are theirs to put
  * right, and so is a computer that's off; what githost failed at (contact lost) is githost's, said once in the
- * line's own words. Which cause a moment is stays momentEnding's, read from the same table.
+ * line's own words.
  */
 const TOLD: Readonly<Record<Cause, Told>> = {
   stopped: { words: null, act: "start" },
@@ -360,14 +360,14 @@ const TOLD: Readonly<Record<Cause, Told>> = {
 };
 
 /**
- * What a person is told of a moment's failure: its cause as momentEnding reads it (the runner's
- * reported cause, else its text), from the table. Raw text never reaches the line; the name of a
- * model nobody has does, since that's what they have to put right.
+ * What a person is told of an agent that stopped without being asked, from the table. The runner's
+ * text never reaches the line; the name of a model nobody has does, since that's what they have to
+ * put right.
  */
-function toldOf(m: MomentFacts): Told {
-  const cause = momentEnding(m)?.cause ?? "start-failed";
-  const told = TOLD[cause];
-  const named = cause === "no-model" ? noModel(m.detail ?? "") : null;
+function toldOf(ending: Pick<Ending, "cause" | "detail">): Told {
+  const told = TOLD[ending.cause];
+  const named =
+    ending.cause === "no-model" ? noModel(ending.detail ?? "") : null;
   return named === null
     ? told
     : { ...told, words: "stopped: " + named + ". Start it again on another" };
@@ -410,53 +410,76 @@ interface EndingFacts {
   readonly by: string | null;
   /**
    * Why it isn't working, as stored (Session.stopCause): its end's cause, or its refused wake's.
-   * Null or absent where nobody named one: its words are read then.
+   * Null while nothing stands against it.
    */
-  readonly cause?: string | null | undefined;
+  readonly cause: string | null;
   /** Where it runs (Session.View.place); left out or null where the reader doesn't know. */
   readonly place?: Place | null | undefined;
 }
 
+/** The cause of an end in its `endedWhy`'s words: what whoever ended it said, or the runner's text. */
+function causeOfEnd(why: string): Cause {
+  // Asked for, whatever the runner added: "stopped, not confirmed: …", "retired; its folder was kept: …".
+  if (/^stopped, not confirmed|^stopped; its runner didn't/.test(why))
+    return "stop-unconfirmed";
+  if (/^stopped(?:[,;:]|$)/.test(why)) return "stopped";
+  if (why === "revoked") return "revoked";
+  if (why.startsWith("renewed")) return "renewed";
+  if (why.startsWith("retired")) return "retired";
+  const failed = why.startsWith("failed: ");
+  return (
+    causeOfText(failed ? why.slice("failed: ".length) : why) ??
+    (failed ? "start-failed" : "ended")
+  );
+}
+
+/** githostd's words for a turn that failed for good, before what failed it. */
+const LAST_TURN = /^its last turn failed: ?/;
+
+/**
+ * The cause of a refused wake, or of a last turn that failed for good, in the runner's words. A turn
+ * the model proxy refused for a spent budget waits on funds, whatever the runner called it
+ * (`reported`): funding it wakes it where it stopped (githost#126).
+ */
+function causeOfRefusal(why: string, reported: Cause | null): Cause {
+  const text = why.replace(/^failed: /, "");
+  const read = causeOfText(text);
+  if (read === "budget") return read;
+  if (reported !== null) return reported;
+  if (!LAST_TURN.test(text)) return read ?? "wake-refused";
+  switch (causeOfText(text.replace(LAST_TURN, ""))) {
+    case "limit":
+      return "limit";
+    case "no-model":
+      return "no-model";
+    case "no-key":
+      return "no-key";
+    case "unanswered":
+      return "unanswered";
+    case "sandbox-failed":
+      return "sandbox-failed";
+    default:
+      return "turn-refused";
+  }
+}
+
 /**
  * Why a session isn't working, or null while it is (running, starting, or asleep with nothing
- * against it). Ended: by `endedWhy`. Starting or being woken, with no place yet to run in: that. Asleep: on a spent budget, on its owner's Claude limit until
+ * against it). Ended: by its cause. Starting or being woken, with no place yet to run in: that. Asleep: on a spent budget, on its owner's Claude limit until
  * `waitsUntil`, or refused a wake (`wakeRefused`).
  */
 function endingOf(f: EndingFacts): Ending | null {
-  const reported = isCause(f.cause) ? f.cause : null;
   const ending = endingAt.bind(undefined, f.place ?? null);
   if (f.state === "ended") {
     const why = f.endedWhy ?? "";
-    if (reported !== null)
-      return ending(
-        reported,
-        f.by,
-        causeRow(reported).asked ? tail(why) : why.replace(/^failed: /, ""),
-        null,
-        false,
-      );
-    // Asked for, whatever the runner added: "stopped, not confirmed: …", "retired; its folder was kept: …".
-    if (/^stopped, not confirmed|^stopped; its runner didn't/.test(why))
-      return ending("stop-unconfirmed", f.by, tail(why), null, false);
-    if (why.startsWith("stopped"))
-      return ending("stopped", f.by, tail(why), null, false);
-    if (why === "revoked") return ending("revoked", f.by, "", null, false);
-    if (why.startsWith("renewed"))
-      return ending("renewed", f.by, "", null, false);
-    if (why.startsWith("retired"))
-      return ending("retired", f.by, tail(why), null, false);
-    if (why === "forgotten") return ending("ended", null, "", null, false);
-    if (why.startsWith("failed: ")) {
-      const text = why.slice("failed: ".length);
-      return ending(
-        causeOfText(text) ?? "start-failed",
-        null,
-        text,
-        null,
-        false,
-      );
-    }
-    return ending(causeOfText(why) ?? "ended", null, why, null, false);
+    const cause = isCause(f.cause) ? f.cause : "ended";
+    return ending(
+      cause,
+      f.by,
+      causeRow(cause).asked ? tail(why) : why.replace(/^failed: /, ""),
+      null,
+      false,
+    );
   }
   if (f.exhausted && f.state !== "running")
     return ending("budget", null, "", null, false);
@@ -466,37 +489,13 @@ function endingOf(f: EndingFacts): Ending | null {
   if (f.waitsUntil !== null)
     return ending("limit", null, "", f.waitsUntil, true);
   if (f.wakeRefused === null) return null;
-  const text = f.wakeRefused.replace(/^failed: /, "");
-  // A turn the model proxy refused for a spent budget waits on funds, whatever the runner called it:
-  // funding it wakes it where it stopped (githost#126).
-  if (causeOfText(text) === "budget")
-    return ending(
-      "budget",
-      null,
-      text.replace(/^its last turn failed: ?/, ""),
-      null,
-      false,
-    );
-  if (reported !== null) return ending(reported, null, text, null, false);
-  const turn = /^its last turn failed: ?/;
-  if (turn.test(text)) {
-    const rest = text.replace(turn, "");
-    const read = causeOfText(rest);
-    return ending(
-      read === "limit" ||
-        read === "no-model" ||
-        read === "no-key" ||
-        read === "unanswered" ||
-        read === "sandbox-failed"
-        ? read
-        : "turn-refused",
-      null,
-      rest,
-      null,
-      false,
-    );
-  }
-  return ending(causeOfText(text) ?? "wake-refused", null, text, null, false);
+  return ending(
+    isCause(f.cause) ? f.cause : "wake-refused",
+    null,
+    f.wakeRefused.replace(/^failed: /, "").replace(LAST_TURN, ""),
+    null,
+    false,
+  );
 }
 
 /**
@@ -511,10 +510,6 @@ function endedOf(
   place: Place | null,
   cause: string | null,
 ): Ending | null {
-  const renewed =
-    cause === null
-      ? endedWhy?.startsWith("renewed") === true
-      : cause === "renewed";
   return endingOf({
     place,
     state: "ended",
@@ -522,7 +517,7 @@ function endedOf(
     wakeRefused: null,
     waitsUntil: null,
     exhausted: false,
-    by: renewed ? (renewedBy ?? endedBy) : endedBy,
+    by: cause === "renewed" ? (renewedBy ?? endedBy) : endedBy,
     cause,
   });
 }
@@ -533,76 +528,21 @@ function tail(why: string): string {
   return at === -1 ? "" : why.slice(at + 1).trim();
 }
 
-/** What a move did to a session, for whoever is told of it: its fixed word and the runner's words. */
-interface MomentFacts {
-  readonly moment: string;
-  readonly why: string | null;
-  readonly until: number | null;
-  readonly detail: string | null;
-  /** Who stopped, retired or renewed it, by login; null when unknown. */
-  readonly by: string | null;
-  /** Where its session ran, where the reader knows; "its machine" otherwise. */
-  readonly place?: Place | null;
-}
-
-/**
- * Why, from what a move did rather than from the session (session-ops' tellMaker notices), or
- * null for a moment that isn't an end, a failure or a wait.
- */
-function momentEnding(m: MomentFacts): Ending | null {
-  const text = m.detail ?? "";
-  const ending = endingAt.bind(undefined, m.place ?? null);
-  const fromText = (fallback: Cause, waking = false): Ending =>
-    ending(causeOfText(text) ?? fallback, m.by, text, m.until, waking);
-  if (m.moment === "waiting") return ending("limit", null, text, m.until, true);
-  if (m.moment === "failed")
-    return m.why === "turn"
-      ? fromText("turn-refused")
-      : m.why === "wake-refused"
-        ? fromText("wake-refused")
-        : fromText("start-failed");
-  if (m.moment !== "ended") return null;
-  switch (m.why) {
-    case "stopped":
-    case "retired":
-      // The moment keeps the session's whole `endedWhy` as its detail (session-ops' endedMoment):
-      // read it as the session is read, so both say the same thing.
-      return endingOf({
-        place: m.place ?? null,
-        state: "ended",
-        endedWhy: m.detail ?? m.why,
-        wakeRefused: null,
-        waitsUntil: null,
-        exhausted: false,
-        by: m.by,
-      });
-    case "revoked":
-    case "renewed":
-    case "budget":
-      return ending(m.why, m.by, text, null, false);
-    case "start":
-      return fromText("start-failed");
-    case "runner-lost":
-      return fromText("machine-lost");
-    default:
-      return fromText("ended");
-  }
-}
-
-export type { Act, Cause, Ending, EndingFacts, MomentFacts, Next, Place, Told };
+export type { Act, Cause, Ending, EndingFacts, Next, Place, Told };
 export {
   CAUSES,
   FOLD_AT,
   FOLD_MS,
   MAX_DETAIL,
   cutTo,
+  causeOfEnd,
+  causeOfRefusal,
   causeOfText,
   causeWords,
   endedOf,
   endingOf,
   folds,
   isCause,
-  momentEnding,
   nextOf,
   toldOf,
 };

@@ -37,7 +37,6 @@ const VIEW: Session.View = {
   modelFrom: null,
   effortFrom: null,
   ran: null,
-  failed: null,
   goalSetAt: 1000,
   goalSetBy: 101,
   goalVersion: 0,

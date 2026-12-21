@@ -250,22 +250,6 @@ interface FoundReport extends Report {
 }
 
 /** The owner whose agents the caller names by bare name: its own, or an agent's person owner. */
-/** A session's failure as it's answered; absent from an auth older than it, as none. */
-function failedOut(
-  f:
-    | {
-        readonly why: string;
-        readonly detail: string | null;
-        readonly at: number;
-      }
-    | null
-    | undefined,
-): { why: string; detail: string | null; at: string } | null {
-  return f === null || f === undefined
-    ? null
-    : { why: f.why, detail: f.detail, at: new Date(f.at).toISOString() };
-}
-
 function ownerLogin(ctx: ToolContext): string {
   const login = ctx.principal.login;
   const slash = login.indexOf("/");
@@ -497,7 +481,6 @@ function sessionView(s: Session.View, named: Named): Record<string, unknown> {
       ? { waiting_until: iso(s.waitsUntil) }
       : {}),
     // What it can't get past by itself, while that lasts, in the runner's own words.
-    ...(failedOut(s.failed) !== null ? { failed: failedOut(s.failed) } : {}),
     // Why it isn't working, in a person's words, with the one act beside it.
     ...endingOut(s, named),
     ...(s.state === "ended"

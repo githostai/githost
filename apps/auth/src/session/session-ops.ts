@@ -21,7 +21,12 @@
 // request, so the request's calls stay as its row says.
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
-import { causeOfWire, causeRow, isCause } from "@githost/lib/causes";
+import {
+  causeOfWire,
+  causeRow,
+  isCause,
+  type Cause,
+} from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
   CLAUDE_CODE_SMALL_MODEL,
@@ -800,9 +805,6 @@ function stoppedOf(
   if (entity.type !== "Bot" || entity.retiredAt !== null) return null;
   if (marked) return null;
   const session = open ?? SessionSql.selectNewest(sql, accountId);
-  // Its person closed it on their own machine: that's how such a run is over, not a stop.
-  if (session?.state === "ended" && session.endedWhy === ENDED_THERE)
-    return null;
   const budgetId = LedgerSql.selectFrom(sql, accountId);
   const spentAt =
     budgetId === accountId
@@ -1245,7 +1247,7 @@ function undo(
     } else
       SessionSql.move(context.sql, ref, "ended", now, {
         why,
-        cause: Ending.causeOfText(why) ?? "start-failed",
+        cause: Ending.causeOfEnd(why),
       });
     if (renewed !== null) {
       SessionSql.revert(context.sql, renewed.ref, renewed.state, renewed.since);
@@ -1647,8 +1649,8 @@ function resumable(
     : undefined;
   return last !== undefined &&
     last.state === "ended" &&
-    // Or "stopped, not confirmed: …": its runner stops what's left of it before it takes a job.
-    last.endedWhy?.startsWith("stopped") === true &&
+    // Or not confirmed: its runner stops what's left of it before it takes a job.
+    (last.stopCause === "stopped" || last.stopCause === "stop-unconfirmed") &&
     last.nativeId !== null
     ? last
     : undefined;
@@ -1666,9 +1668,7 @@ function leftBehind(
   const last = body.resume
     ? SessionSql.selectLastRan(sql, accountId)
     : undefined;
-  return last?.state === "ended" &&
-    Ending.endedOf(last.endedWhy, null, null, null, last.stopCause)?.cause ===
-      "computer-removed"
+  return last?.state === "ended" && last.stopCause === "computer-removed"
     ? last
     : undefined;
 }
@@ -2710,7 +2710,6 @@ async function failPrepare(
         },
     now,
   );
-  const moment = endedMoment(session, "failed: " + why);
   if (agent.type === "Bot")
     await tellMaker(
       access,
@@ -2718,7 +2717,8 @@ async function failPrepare(
       failure(
         context,
         agent,
-        moment,
+        "start",
+        { cause: Ending.causeOfEnd("failed: " + why), detail: why },
         session.cause === null ? undefined : broughtBy(session.cause),
       ),
       "ended",
@@ -3951,13 +3951,7 @@ async function tellStop(
           "unsaved",
           now,
         );
-      else
-        await tellStopUnconfirmed(
-          access,
-          context.entity,
-          { moment: "ended", why: "stopped", until: null, detail: OVERDUE_WHY },
-          now,
-        );
+      else await tellStopUnconfirmed(access, context.entity, now);
     }
     return;
   }
@@ -5787,18 +5781,13 @@ function remoteControlOf(
 async function tellWakeRefused(
   access: Account.ContextAccess,
   agent: Account.BotDef,
-  why: string,
+  ending: Stopped,
   now: number,
 ): Promise<void> {
   await tellMaker(
     access,
     agent,
-    failure(access.context, agent, {
-      moment: "failed",
-      why: "wake-refused",
-      until: null,
-      detail: why.replace(/^failed: /, ""),
-    }),
+    failure(access.context, agent, "wake", ending),
     "wake-refused",
     now,
   );
@@ -6089,21 +6078,21 @@ interface Fold {
 
 /** The line an end shares with the others of its incident, or undefined: it's told on its own. */
 function foldOf(
-  moment: Moment,
+  cause: Cause,
+  /** Before it ever ran: only a computer's removal is told of several starts as one. */
+  starting: boolean,
   incident: string | undefined,
 ): Fold | undefined {
   if (incident === undefined) return undefined;
   // A computer taken off githost ended everything on it, what was still starting too.
-  if (
-    Ending.momentEnding({ ...moment, by: null })?.cause === "computer-removed"
-  )
+  if (cause === "computer-removed")
     return {
       incident,
       many: "{n} of your agents ended: their computer was removed",
       uncounted: "Some of your agents ended: their computer was removed",
     };
   // One runner's report that ended several sessions at once.
-  return moment.why === "runner-lost"
+  return !starting
     ? {
         incident,
         many: "{n} of your agents stopped at once, without being asked: githost couldn't keep them running",
@@ -6254,18 +6243,14 @@ interface Line {
 function failure(
   context: Account.Context,
   agent: Account.BotDef,
-  moment: Moment,
+  /** What it was doing, for a cause with no words of its own. */
+  what: "start" | "wake" | "stopped",
+  ending: Stopped,
   /** What brought on the start, when it wasn't by hand: "hook triage in mona/site asked". */
   brought?: string,
 ): Line {
   // Which cause it is, and what a person is told of it, are the causes table's (ending.ts).
-  const told = Ending.toldOf({ ...moment, by: null });
-  const what =
-    moment.why === "wake-refused"
-      ? "wake"
-      : moment.moment === "ended" && moment.why !== "start"
-        ? "stopped"
-        : "start";
+  const told = Ending.toldOf(ending);
   const page = agentPage(agent.login);
   const url =
     told.act === "login"
@@ -6442,101 +6427,37 @@ function turnRan(context: Account.Context, ref: Session.Ref, at: number): void {
   SessionSql.setWakeRefused(context.sql, ref, null, null);
 }
 
-/**
- * What a runner's move did that whoever answers for the agent may hear of (tellMaker): its words for
- * the causes table (Ending.momentEnding), until those notices read the cause itself (githost#373).
- */
-interface Moment {
-  readonly moment: "started" | "resumed" | "waiting" | "failed" | "ended";
-  /** Null for started and resumed, and where no word fits. */
-  readonly why: MomentWhy | null;
-  /** When it carries on by itself (ms): `waiting` only. */
-  readonly until: number | null;
-  /** The runner's own words, when it said any. */
-  readonly detail: string | null;
-}
-
-type MomentWhy =
-  | "limit"
-  | "turn"
-  | "wake-refused"
-  | "start"
-  | "stopped"
-  | "retired"
-  | "revoked"
-  | "renewed"
-  | "runner-lost"
-  | "budget";
+/** Why an agent isn't working, as its maker is told it: the cause, and the runner's words. */
+type Stopped = Pick<Ending.Ending, "cause" | "detail">;
 
 /**
- * What a runner's move is to the agent's supervisors (the home's timeline, kind session): its first
- * run, back at work after a wait or a refused wake, a wait on the limit, a failure it can't get past
- * by itself (said once, as its maker is told), or its end, and why in a fixed word. Undefined: a
- * plain sleep or wake, which toggles every turn.
+ * Whether a move is the agent back at work, for whoever heard it wasn't: running after a wait on the
+ * limit, or a plain sleep after a refused wake, since a turn got through. Running alone doesn't say so
+ * after a refused wake: a wake its runner refuses runs first too.
  */
-function momentOf(
+function isBack(
   before: Session.Val,
   body: Session.MovedBody,
   until: number | null,
-): Moment | undefined {
-  const plain = { why: null, until: null, detail: null };
-  switch (body.state) {
-    case "running":
-      // Running after a refused wake isn't back at work: a wake its runner refuses runs first too.
-      if (before.state === "starting") return { moment: "started", ...plain };
-      return before.waitsUntil !== null
-        ? { moment: "resumed", ...plain }
-        : undefined;
-    case "asleep": {
-      if (until !== null)
-        return { moment: "waiting", why: "limit", until, detail: null };
-      // A plain sleep after a refused wake: a turn got through, so it's back at work.
-      if (body.why === null)
-        return before.wakeRefused !== null
-          ? { moment: "resumed", ...plain }
-          : undefined;
-      if (before.wakeRefused !== null) return undefined;
-      return { moment: "failed", until: null, ...Session.refusalOf(body.why) };
-    }
-    case "ended":
-      return endedMoment(before, body.why ?? "");
-    default:
-      return undefined;
-  }
+): boolean {
+  return body.state === "running"
+    ? before.state !== "starting" && before.waitsUntil !== null
+    : body.state === "asleep" &&
+        until === null &&
+        body.why === null &&
+        before.wakeRefused !== null;
 }
 
-/** An end as its supervisors read it: asked for (stopped, retired, revoked, renewed), or not. */
-function endedMoment(before: Session.Val, why: string): Moment {
-  const ended = (w: MomentWhy, detail: string | null = null): Moment => ({
-    moment: "ended",
-    why: w,
-    until: null,
-    detail,
-  });
-  // Its person closed it on their own computer, the runner says, or the plugin there: how such a run
-  // is over, not a fault. Nobody's told, and the words say how (ending.ts's `closed`).
-  if (why === ENDED_THERE)
-    return { moment: "ended", why: null, until: null, detail: why };
-  // Asked for, whatever the runner added: "stopped, not confirmed: …", "retired; its folder was kept: …".
-  if (why.startsWith("stopped"))
-    return ended("stopped", why === "stopped" ? null : Session.wordsOf(why));
-  if (why === "revoked") return ended("revoked");
-  if (why.startsWith("renewed")) return ended("renewed");
-  if (why.startsWith("retired"))
-    return ended("retired", why === "retired" ? null : Session.wordsOf(why));
-  // A start, resume or renew whose job failed: it never got going.
-  if (why.startsWith("failed: "))
-    return {
-      moment: "failed",
-      why: "start",
-      until: null,
-      detail: Session.wordsOf(why.slice("failed: ".length)),
-    };
-  // Stopped or retired without its runner's word, or ended there unasked.
-  return ended(
-    before.state === "starting" ? "start" : "runner-lost",
-    Session.wordsOf(why),
-  );
+/**
+ * A move's cause: what its runner named, else what its words say, so the session keeps one whoever
+ * its runner is. Null for a move that needs none. One auth's table doesn't have yet is read as none.
+ */
+function causeOfMove(body: Session.MovedBody): Cause | null {
+  const named = causeOfWire(body.cause);
+  if (body.state === "ended") return named ?? Ending.causeOfEnd(body.why ?? "");
+  return body.state === "asleep" && body.why !== null
+    ? Ending.causeOfRefusal(body.why, named)
+    : null;
 }
 
 /** The longest a limit holds an agent asleep: a week's limit, and a day to spare. */
@@ -6850,9 +6771,9 @@ async function sessionMoved(
       });
   }
   const until = waitOf(body, now);
-  let moment: Moment | undefined;
   // Set inside the write below: a property, since a closure's assignment to a `let` isn't seen here.
   const caught = { notRenewed: false, resaid: false };
+  const cause = causeOfMove(body);
   const moved = context.storage.transactionSync(() => {
     if (body.seq <= session.lastMoveSeq) return undefined;
     // A renewal that didn't start: its runner never said it ended the old session, so that one goes
@@ -6891,9 +6812,6 @@ async function sessionMoved(
       session.resumes !== null
     )
       SessionSql.setResumed(context.sql, ref, body.why);
-    const says = momentOf(session, body, until);
-    // A cause auth's table doesn't have yet is read as none: the move goes on, said by its words.
-    const cause = causeOfWire(body.cause);
     const after = SessionSql.move(context.sql, ref, body.state, now, {
       why: body.state === "ended" ? body.why : null,
       cause: body.state === "ended" ? cause : null,
@@ -6929,16 +6847,6 @@ async function sessionMoved(
         caught.resaid = true;
       }
     }
-    // Put back to work: whoever made it, told its renewal didn't start, hears this one goes on. One
-    // put back to sleep did no work, so nobody's told it's back at it. The revert already moved it,
-    // so the move after it changes nothing: what it was asleep on (a wait, a refusal) stays.
-    moment = caught.notRenewed
-      ? body.state === "running"
-        ? { moment: "resumed", why: null, until: null, detail: null }
-        : undefined
-      : after === undefined && !caught.resaid
-        ? undefined
-        : says;
     // What it ran on, even on a move that changed nothing else: told each time it changes.
     if (body.ran !== undefined && body.ran !== null)
       SessionSql.setRan(context.sql, ref, body.ran);
@@ -6978,10 +6886,7 @@ async function sessionMoved(
       endGrant(context, now);
       // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
       // stop's does, so nothing goes on in its name for the minute a seal is cached.
-      if (
-        Ending.endedOf(after.endedWhy, null, null, null, after.stopCause)
-          ?.cause === "computer-removed"
-      )
+      if (cause === "computer-removed")
         AgentsOps.bumpGrantVersion(context, now);
     }
     // Asleep, whyever, or ended with nothing open after it: whatever take its plugin held is dead. Its
@@ -7011,8 +6916,13 @@ async function sessionMoved(
       );
     return after;
   });
-  // Back at work after a wait or a refused wake, or ended unasked: whoever made it hears (1).
-  if (moment?.moment === "resumed")
+  // Back at work after a wait or a refused wake: whoever made it hears (1). Told its renewal didn't
+  // start, they hear this one goes on, unless it was put back to sleep, which did no work.
+  if (
+    caught.notRenewed
+      ? body.state === "running"
+      : moved !== undefined && isBack(session, body, until)
+  )
     await tellMaker(
       access,
       context.entity,
@@ -7023,24 +6933,24 @@ async function sessionMoved(
       "resumed",
       now,
     );
-  if (
-    (moment?.moment === "failed" && moment.why === "start") ||
-    (moment?.moment === "ended" &&
-      (moment.why === "runner-lost" || moment.why === "start"))
-  )
-    await tellMaker(
-      access,
-      context.entity,
-      failure(context, context.entity, moment),
-      "ended",
-      now,
-      foldOf(moment, body.incident ?? undefined),
-    );
-  if (
-    moment !== undefined &&
-    Ending.momentEnding({ ...moment, by: null })?.cause === "stop-unconfirmed"
-  )
-    await tellStopUnconfirmed(access, context.entity, moment, now);
+  // Ended unasked, or its start failed: whoever made it hears (1).
+  if (moved?.state === "ended" && cause !== null) {
+    const starting = session.state === "starting";
+    if (cause === "stop-unconfirmed")
+      await tellStopUnconfirmed(access, context.entity, now);
+    else if (!causeRow(cause).asked)
+      await tellMaker(
+        access,
+        context.entity,
+        failure(context, context.entity, starting ? "start" : "stopped", {
+          cause,
+          detail: body.why,
+        }),
+        "ended",
+        now,
+        foldOf(cause, starting, body.incident ?? undefined),
+      );
+  }
   const left =
     moved?.state === "ended" ? leftLine(context.entity, body.kept) : undefined;
   if (left !== undefined)
@@ -7069,8 +6979,17 @@ async function sessionMoved(
         now,
         lost.fold,
       );
-    else if (lost === undefined && session.wakeRefused === null)
-      await tellWakeRefused(access, context.entity, body.why, now);
+    else if (
+      lost === undefined &&
+      session.wakeRefused === null &&
+      cause !== null
+    )
+      await tellWakeRefused(
+        access,
+        context.entity,
+        { cause, detail: body.why },
+        now,
+      );
   }
   // Each time a wait begins: at most once a reset, since it must have run since the last.
   else if (until !== null && session.waitsUntil === null && !backAsleep)
@@ -7788,7 +7707,6 @@ async function tellUnheard(
 async function tellStopUnconfirmed(
   access: RunnerAccess,
   agent: Account.BotDef,
-  moment: Moment,
   now: number,
 ): Promise<void> {
   try {
@@ -7798,7 +7716,10 @@ async function tellStopUnconfirmed(
         access,
         agent,
         to,
-        failure(access.context, agent, moment),
+        failure(access.context, agent, "stopped", {
+          cause: "stop-unconfirmed",
+          detail: null,
+        }),
         "ended",
         now,
       );

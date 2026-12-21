@@ -38,6 +38,7 @@ import activityWaits0001 from "../../migrations/session-activity-waits/0001-wait
 import activityStarted0002 from "../../migrations/session-activity-waits/0002-started.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
+import * as Ending from "./ending.ts";
 import * as Session from "./session.ts";
 
 /** The session aspect's migrations, spread into the Domain's list. Append only. */
@@ -72,6 +73,15 @@ const sessionMigrations: readonly Migration[] = [
     version: 1,
     name: "stop-cause",
     sql: stopCause0001,
+  },
+  // One that ended, or was refused a wake, while its runner's words were still read by whoever asked.
+  {
+    aspect: "session-stop-cause",
+    version: 2,
+    name: "unnamed",
+    run: (storage) => {
+      nameCauses(storage.sql);
+    },
   },
   // What a session between turns still has going of its own: columns of Session, an aspect of their own.
   {
@@ -121,6 +131,29 @@ const fromMigrations: readonly Migration[] = [
   // No session moments any more (githost#373): Session's momentToldAt goes, after everything that made it.
   { aspect: "session-moments", version: 1, name: "gone", sql: moments0001 },
 ];
+
+/** Each session that isn't working and names no cause takes the one its words say, as a move does now. */
+function nameCauses(sql: SqlStorage): void {
+  const unnamed = sql
+    .exec<{
+      id: string;
+      state: string;
+      endedWhy: string | null;
+      wakeRefused: string | null;
+    }>(
+      "SELECT id, state, endedWhy, wakeRefused FROM Session WHERE stopCause IS NULL " +
+        "AND (state = 'ended' OR (state = 'asleep' AND wakeRefused IS NOT NULL))",
+    )
+    .toArray();
+  for (const s of unnamed)
+    sql.exec(
+      "UPDATE Session SET stopCause = ? WHERE id = ?",
+      s.state === "ended"
+        ? Ending.causeOfEnd(s.endedWhy ?? "")
+        : Ending.causeOfRefusal(s.wakeRefused ?? "", null),
+      s.id,
+    );
+}
 
 const COLUMNS =
   "accountId, id, runner, runnerOwnerId, harness, state, since, startedAt, startedBy, goal, " +

@@ -4146,7 +4146,7 @@ describe("a turn githost refused for want of a Claude secret", () => {
     expect(await newest()).toMatchObject({
       state: "asleep",
       wakeRefused: why,
-      failed: { why: "turn" },
+      stopCause: "no-key",
     });
     const heard = (
       await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
@@ -5014,7 +5014,9 @@ describe("a session's run, for its supervisors", () => {
     await move(moveOf(id, 6, "asleep", failed));
     // While it lasts, its session says so: the cause, never the turn's own text.
     expect(await newest()).toMatchObject({
-      failed: { why: "turn", detail: "Claude's API refused the turn (400)" },
+      wakeRefused:
+        "failed: its last turn failed: Claude's API refused the turn (400)",
+      stopCause: "turn-refused",
     });
     await move(moveOf(id, 7, "running"));
     // Woken, it's refused: running, then asleep with why. While it's refused, nothing more is said.
@@ -5034,7 +5036,10 @@ describe("a session's run, for its supervisors", () => {
     // Woken, a turn goes through and it sleeps plainly: back at work.
     await move(moveOf(id, 11, "running"));
     await move(moveOf(id, 12, "asleep"));
-    expect(await newest()).toMatchObject({ failed: null });
+    expect(await newest()).toMatchObject({
+      wakeRefused: null,
+      stopCause: null,
+    });
     await move(moveOf(id, 13, "ended", { why: "stopped", cause: "stopped" }));
     expect(
       (await toldRuns()).map(({ state, cause }) => [state, cause]),
@@ -5130,7 +5135,10 @@ describe("a session's run, for its supervisors", () => {
     expect(await turnAt(id, "t1b", 2)).toBe(200);
     // A turn since it woke, answered: back at work, while it's still running.
     expect(await turnAt(id, "t2", Date.now() + 1_000)).toBe(200);
-    expect(await newest()).toMatchObject({ failed: null });
+    expect(await newest()).toMatchObject({
+      wakeRefused: null,
+      stopCause: null,
+    });
     // Said once: the next turn, and the plain sleep after it, say nothing more.
     expect(await turnAt(id, "t3", Date.now() + 2_000)).toBe(200);
     await move(moveOf(id, 4, "asleep"));
@@ -5395,6 +5403,48 @@ describe("a session's run, for its supervisors", () => {
   });
 });
 
+describe("a session that kept no cause (session-stop-cause/0002)", () => {
+  it("takes the one its words say, and one that has a cause or nothing against it keeps what it had", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "failed: its last turn failed: Its budget is spent.",
+      }),
+    );
+    const again = async (
+      set: string,
+    ): Promise<{ stopCause: string | null } | undefined> => {
+      await runInDurableObject(stubOf("agent"), (instance, state) => {
+        const { sql } = state.storage;
+        sql.exec("UPDATE Session SET " + set);
+        sql.exec(
+          "DELETE FROM _migrations WHERE aspect = 'session-stop-cause' AND version = 2",
+        );
+        sql.exec("DELETE FROM _schema");
+        if (instance instanceof AccountDomain) instance.schema.forget();
+      });
+      await newest();
+      return runInDurableObject(stubOf("agent"), (_i, state) =>
+        state.storage.sql
+          .exec<{ stopCause: string | null }>("SELECT stopCause FROM Session")
+          .one(),
+      );
+    };
+    expect(await again("stopCause = NULL")).toEqual({ stopCause: "budget" });
+    expect(await again("stopCause = 'limit'")).toEqual({ stopCause: "limit" });
+    expect(await again("stopCause = NULL, wakeRefused = NULL")).toEqual({
+      stopCause: null,
+    });
+    expect(
+      await again(
+        "state = 'ended', endedAt = 1, endedWhy = 'failed: git clone: no answer in 900s'",
+      ),
+    ).toEqual({ stopCause: "fetch-failed" });
+  });
+});
+
 describe("what a move writes (#373)", () => {
   it("a move between running and asleep writes its row alone, as does stopping; ending writes the ended indexes too", async () => {
     await world();
@@ -5523,6 +5573,22 @@ describe("what a move writes (#373)", () => {
     expect([toldAsleep, toldRunning]).toEqual([
       { read: 18, written: 5 },
       { read: 18, written: 3 },
+    ]);
+    // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session
+    // went, each also recorded a moment's event: 13 R / 6 W and 16 R / 8 W, and a row at its home (#373).
+    await told();
+    await delivered();
+    const failed = await rowsOf(
+      moveOf(id, 6, "asleep", { why: "failed: its last turn failed: no" }),
+    );
+    await told();
+    await delivered();
+    const ended = await rowsOf(
+      moveOf(id, 7, "ended", { why: "ended on the runner" }),
+    );
+    expect([failed, ended].map((m) => [m.read, m.written])).toEqual([
+      [9, 5],
+      [12, 7],
     ]);
   });
 
