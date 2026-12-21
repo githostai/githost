@@ -77,8 +77,7 @@ export function Lately(p: {
                     className="mc-take"
                     href={takeHref(p.whose, c.path, false)}
                     download
-                    aria-label={`Take out ${c.path}`}
-                    title="Take out"
+                    title={`Take out ${c.path}`}
                   >
                     <Ico name="download" />
                   </a>
@@ -88,21 +87,26 @@ export function Lately(p: {
           </ul>
         </>
       )}
-      <h2 className="mc-h2">About its machine</h2>
-      <dl className="mc-facts">
-        <div>
-          <dt>Its folder</dt>
-          <dd>
-            <span className="mono">~</span>, githost's folder for {p.short}
-          </dd>
-        </div>
-        <div>
-          <dt>Signed in to githost</dt>
-          <dd>
-            as {p.short}, with its own grant. Nothing of yours is in here.
-          </dd>
-        </div>
-      </dl>
+      {/* An agent's machine only: one's own codespace is signed in as whoever is reading this. */}
+      {p.whose.agent !== undefined && (
+        <>
+          <h2 className="mc-h2">About its machine</h2>
+          <dl className="mc-facts">
+            <div>
+              <dt>Its folder</dt>
+              <dd>
+                <span className="mono">~</span>, githost's folder for {p.short}
+              </dd>
+            </div>
+            <div>
+              <dt>Signed in to githost</dt>
+              <dd>
+                as {p.short}, with its own grant. Nothing of yours is in here.
+              </dd>
+            </div>
+          </dl>
+        </>
+      )}
     </section>
   );
 }

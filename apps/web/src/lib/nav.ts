@@ -519,6 +519,13 @@ export function userSettingsNav(
       enabled: viewer.human !== false,
     },
     {
+      key: "blocked_users",
+      label: "Blocked users",
+      icon: "blocked",
+      href: settingsPath("blocked_users"),
+      enabled: viewer.human !== false,
+    },
+    {
       key: "security-log",
       label: "Security log",
       icon: "history",
@@ -683,6 +690,7 @@ export type OrgSettingsKey =
   | "runners"
   | "audit-log"
   | "repositories"
+  | "blocked_users"
   | "secrets-actions"
   | "secrets-codespaces"
   | "codespaces"
@@ -737,6 +745,14 @@ export function orgSettingsNav(
       href: at("/billing"),
       enabled: viewer.plans || viewer.machines,
       group: "Access",
+    },
+    {
+      key: "blocked_users",
+      label: "Blocked users",
+      icon: "blocked",
+      href: at("/blocked_users"),
+      enabled: true,
+      group: "Moderation",
     },
     {
       key: "issue-types",

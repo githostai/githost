@@ -102,6 +102,9 @@ interface Props {
   beside?: Beside | undefined;
   /** A commit can go out from here as this person: their own codespace, and never an agent's machine. */
   pushes?: boolean | undefined;
+  /** The machine is down, and how many times it has come back since: its terminals went with it each time. */
+  stopped: boolean;
+  starts: number;
   /** The person opened or typed in something themselves. */
   onTheirOwn?: (() => void) | undefined;
   /** Somebody is following the agent here: what lands in a file is shown arriving. */
@@ -184,6 +187,8 @@ export default function Workspace({
   now,
   beside,
   pushes = false,
+  stopped,
+  starts,
   onTheirOwn,
   following = false,
   run,
@@ -920,7 +925,6 @@ export default function Workspace({
             <button
               type="button"
               className="mc-ico"
-              aria-label="New file"
               title="New file"
               onClick={() => setNaming({ kind: "file", dir: here, text: "" })}
             >
@@ -929,7 +933,6 @@ export default function Workspace({
             <button
               type="button"
               className="mc-ico"
-              aria-label="Put files in from your computer"
               title="Put files in from your computer"
               onClick={() => putInput.current?.click()}
             >
@@ -1236,8 +1239,10 @@ export default function Workspace({
           >
             <Suspense fallback={<p className="ws-note">Opening a terminal…</p>}>
               <MachineShell
+                key={starts}
                 whose={whose}
                 short={short}
+                stopped={stopped}
                 shown={terminalShows}
                 full={onlyTerminal}
                 run={run}

@@ -53,6 +53,7 @@ import * as OrgPeople from "../src/rest/org-people-ops.ts";
 import * as AdminOwners from "../src/admin/admin-owners.ts";
 import * as OrgCodespacesList from "../src/rest/org-codespaces-list-ops.ts";
 import * as OrgCodespaces from "../src/rest/org-codespaces-ops.ts";
+import * as BlocksOps from "../src/rest/blocks-ops.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
 import * as MachineTimeOps from "../src/rest/machine-time-ops.ts";
 import * as ProjectsOps from "../src/rest/projects-ops.ts";
@@ -1992,6 +1993,62 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
 /** GitHub's org writes and owner reads (rest/org-v3-ops.ts): each route, a path, a body, its bound. */
 const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
   [
+    [
+      "GET",
+      "/api/v3/user/blocks",
+      "/api/v3/user/blocks",
+      undefined,
+      BlocksOps.BOUNDS.listBlocks,
+    ],
+    [
+      "GET",
+      "/api/v3/user/blocks/:username",
+      "/api/v3/user/blocks/mona",
+      undefined,
+      BlocksOps.BOUNDS.block,
+    ],
+    [
+      "PUT",
+      "/api/v3/user/blocks/:username",
+      "/api/v3/user/blocks/mona",
+      undefined,
+      BlocksOps.BOUNDS.block,
+    ],
+    [
+      "DELETE",
+      "/api/v3/user/blocks/:username",
+      "/api/v3/user/blocks/mona",
+      undefined,
+      BlocksOps.BOUNDS.block,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/blocks",
+      "/api/v3/orgs/acceptance/blocks",
+      undefined,
+      BlocksOps.BOUNDS.listBlocks,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/blocks/:username",
+      "/api/v3/orgs/acceptance/blocks/mona",
+      undefined,
+      BlocksOps.BOUNDS.block,
+    ],
+    [
+      "PUT",
+      "/api/v3/orgs/:org/blocks/:username",
+      "/api/v3/orgs/acceptance/blocks/mona",
+      undefined,
+      BlocksOps.BOUNDS.block,
+    ],
+    [
+      "DELETE",
+      "/api/v3/orgs/:org/blocks/:username",
+      "/api/v3/orgs/acceptance/blocks/mona",
+      undefined,
+      BlocksOps.BOUNDS.block,
+    ],
     [
       "PATCH",
       "/api/v3/orgs/:org",

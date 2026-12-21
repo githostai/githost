@@ -24,7 +24,7 @@ import PickBar from "../../../../components/collab/PickBar.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import { kindOf, ms } from "../../../../lib/collab";
 import { viewerCan } from "../../../../lib/can";
-import { issuePath, newIssuePath, projectsPath, repoIssuesPath, type ListFilter, repoParam } from "../../../../lib/format";
+import { issuePath, labelsPath, milestonesPath, newIssuePath, projectsPath, repoIssuesPath, type ListFilter, repoParam } from "../../../../lib/format";
 import { load, loadFound } from "../../../../lib/page";
 import { menuQuery, menusOf, stateTally } from "../../../../lib/paging";
 import { cursorAt, cursorLinks, withCursor } from "../../../../lib/cursor-trail";
@@ -241,6 +241,10 @@ const startsHere = canOpen && list.rows.length === 0 && further === null && !fil
         <input id="issues-q" type="search" name="q" value={q ?? asQuery} aria-label="Filter issues" aria-describedby="issues-q-hint" autocomplete="off" spellcheck="false" maxlength={FILTER_MAX} />
         <button type="submit" class="btn btn-sm">Filter</button>
       </form>
+      <nav class="issue-sorts" aria-label="Labels and milestones">
+        <Button href={labelsPath(name)} icon="tag">Labels</Button>
+        <Button href={milestonesPath(name)} icon="milestone">Milestones</Button>
+      </nav>
       {canOpen && !startsHere && <Button variant="primary" href={newIssuePath(name)} icon="issue-opened">New issue</Button>}
     </div>
     <p id="issues-q-hint" class="sr-only">Words to find in titles and bodies, and qualifiers such as is:open, label:bug, assignee:mara, author:mara, milestone:"v1", no:assignee and sort:updated-desc.</p>
@@ -321,6 +325,7 @@ const startsHere = canOpen && list.rows.length === 0 && further === null && !fil
   .issue-filter-icon { position: absolute; inset-inline-start: var(--space-2); display: flex; color: var(--fg-muted); pointer-events: none; }
   .issue-filter > input { flex: 1; min-inline-size: 0; padding-inline-start: calc(var(--space-inline) * 2 + 16px); } /* spacing: room for the icon set over it */
   .menu-check { display: inline-block; inline-size: 16px; flex: none; }
+  .issue-sorts { display: flex; gap: var(--space-inline); }
   .filter-menus { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .people { display: inline-flex; gap: 2px; } /* spacing: parts of one drawn control */
   .comments { display: inline-flex; align-items: baseline; gap: var(--space-pair); color: var(--fg-muted); min-height: 24px; font-size: var(--text-sm); text-decoration: none; }
