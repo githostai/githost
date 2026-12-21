@@ -166,6 +166,12 @@ export default async function walk(w: Walk): Promise<void> {
     ["/settings/sign-in", "sign-in"],
     ["/settings/connections", "connections"],
     ["/settings/repositories", "repositories"],
+    ["/settings/watching", "watching"],
+    ["/settings/notifications", "notifications"],
+    ["/settings/agents", "agents"],
+    ["/settings/codespaces", "codespaces"],
+    ["/settings/billing", "usage"],
+    ["/settings/instance/organizations", "instance-organizations"],
     ["/settings", "settings-index"],
   ] as const) {
     await open(path);
@@ -178,9 +184,19 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByLabel("Invite an email address").fill("noor@example.test");
   await press(/^Invite$/);
   await says("the address is invited", /Invited/);
+  // ines has no account in this walk's githost, so the link is refused: why, beside the form, with
+  // her name still in it.
   await page.getByLabel("Username").fill("ines");
   await press(/^Create link$/);
-  await says("a link is made for ines", /ines/);
+  check(
+    "a refused link says why beside its form",
+    (await page.locator("#links .flash").count()) > 0,
+    (await main()).slice(0, 400),
+  );
+  check(
+    "the login typed is kept",
+    (await page.getByLabel("Username").inputValue()) === "ines",
+  );
   await four("instance-sign-in-link");
 
   // 8. Signing a tool in by device code: the page that takes the code.

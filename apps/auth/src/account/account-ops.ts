@@ -613,6 +613,7 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         budgetId: parseBudgetId(body["budgetId"]),
         ...parsePlaceholder(body["placeholder"], grant, body["budget"]),
         ...parseStop(body["stop"]),
+        ...parseEndedAt(body["endedAt"]),
         createdAt,
       };
     default:
@@ -626,6 +627,14 @@ function parseCreatedAt(value: unknown): number | undefined {
   if (typeof value !== "number" || !isId(value) || value > Date.now())
     throw invalid("createdAt: a time, in milliseconds, not ahead");
   return value;
+}
+
+/** A restore's end an agent is constructed with: absent stays absent (can't say); null, never; else a time. */
+function parseEndedAt(value: unknown): { endedAt?: number | null } {
+  if (value === undefined) return {};
+  if (value !== null && !isId(value))
+    throw invalid("endedAt: absent, null or a time in ms");
+  return { endedAt: value };
 }
 
 /** A restore's stop an agent is constructed with (Stop.Mark); absent or null: none. */

@@ -116,6 +116,8 @@ A table also works from the keyboard, like a spreadsheet:
 - Shift with an arrow key, or with a click, chooses several cells down a column.
 - Copy takes a cell's value. Paste sets every chosen cell, up to 50 at once, and several lines fill down from the first.
 - Delete clears the chosen cells.
+- Drag the small square on the chosen cells' corner, the fill handle, up or down the column: the cells it
+  passes over take the chosen values in turn. Ctrl+D (⌘D on a Mac) fills the chosen cells from the first.
 
 **Undo** puts back what each cell held. A cell someone else has changed since you saw it is left as it is.
 

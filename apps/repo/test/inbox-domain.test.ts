@@ -1202,6 +1202,22 @@ describe("the Inbox's edge", () => {
       ["Keep the sandbox.", A.person, "agent-programs"],
       ["Drop the sandbox.", A.person, null],
     ]);
+    // Both settled before the agent ever called, so before its Inbox knew its person. Read as they
+    // wait, they're from its person all the same, a token's as much as a session's (githost#631).
+    const waiting = (await ok(
+      name,
+      "GET",
+      "/deliveries/waiting",
+      as("agent"),
+    )) as Inbox.TakeAnswer;
+    expect(
+      waiting.delivery?.threads.map((t) => [t.text, t.relation] as const),
+    ).toEqual(
+      expect.arrayContaining([
+        ["Keep the sandbox.", "person"],
+        ["Drop the sandbox.", "person"],
+      ]),
+    );
     const seal = await sealFor(as("agent"));
     const res = await stubOf(name).fetch(
       "https://inbox.local/deliveries/take",
@@ -1225,6 +1241,14 @@ describe("the Inbox's edge", () => {
       accountId: A.person,
     });
     expect(byText.get("Drop the sandbox.")).not.toHaveProperty("via");
+    expect(
+      taken.delivery.threads.map((t) => [t.text, t.relation] as const),
+    ).toEqual(
+      expect.arrayContaining([
+        ["Keep the sandbox.", "person"],
+        ["Drop the sandbox.", "person"],
+      ]),
+    );
   });
 
   it("tells a message's sender when it was read, its session having taken it in, and tells no one else", async () => {

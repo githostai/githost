@@ -588,6 +588,8 @@ async function runnerRoutes(
         answeredAt: Date.now() - 60_000,
       },
       runnerId: state === "adding" ? "r9" : null,
+      others: 0,
+      refusedBy: null,
     });
   if (method === "GET" && path === `/joins/${joinId}`)
     return json(joinView("ready"));
