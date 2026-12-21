@@ -515,6 +515,8 @@ export interface AgentProfile {
   readonly stopped: { readonly org: string } | null;
   /** Someone stopped it (its Stop): on the overview, what that did; null when nobody has. */
   readonly halt: AgentHalt | null;
+  /** It's stopped, and the viewer isn't told by whom or why: only that it isn't available. */
+  readonly unavailable: boolean;
   /** Why it rests with its goal unmet, for whoever reads its sessions (rest-words.ts). */
   readonly resting: RestShown | null;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
@@ -1391,6 +1393,7 @@ async function profileOf(
       const name = repo(id);
       return name !== undefined && reads(name) ? name : undefined;
     }),
+    unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null
         ? null

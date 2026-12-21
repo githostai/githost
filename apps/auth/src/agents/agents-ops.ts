@@ -1115,8 +1115,10 @@ async function stoppedOf(
 /**
  * GET /tree: the agent's place in its tree, by id, and whether it's stopped (stoppedOf, 1). Its grant
  * and narrowings go only to the near: itself, an account in its chain (an organization's Tenant, 1),
- * its person owner, or a site administrator (the caller's own Account, 1), each asked only when
- * nothing nearer settles it.
+ * its person owner, or a site administrator (their Account, 1), as whom the scheduled backup reads too
+ * (isSiteAdminReading), each asked only when nothing nearer settles it. Who stopped it and why go to
+ * the near and to an owner of its organization (1, only for a stopped agent), who are whoever may read its
+ * sessions (SessionOps.isReader) and an administrator; anyone else reads only that it's unavailable.
  */
 async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
   const { context } = access;
@@ -1124,6 +1126,14 @@ async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
   if (entity.type !== "Bot") throw notAnAgent();
   const tree = AgentsSql.selectTree(context.sql, entity.accountId);
   if (tree === undefined) throw notAnAgent();
+  const stopped = await stoppedOf(access, entity.ownerId, tree.chain);
+  const near =
+    AccountOps.isSelf(access) ||
+    AccountOps.isPersonOwner(access) ||
+    (await AccountOps.isChainMember(access, tree.chain)) ||
+    (await AccountOps.isSiteAdminReading(access));
+  const hearsWhy =
+    stopped === null || near || (await AccountOps.isOrgOwner(access));
   const far: Agents.Tree = {
     accountId: entity.accountId,
     creatorId: tree.creatorId,
@@ -1139,13 +1149,8 @@ async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
           },
     // A revocation running through its children; retirement's and stops come with their sagas.
     cascade: cascadeOf(context.sql, entity.retiredAt),
-    stopped: await stoppedOf(access, entity.ownerId, tree.chain),
+    stopped: hearsWhy ? stopped : { reason: "unavailable" },
   };
-  const near =
-    AccountOps.isSelf(access) ||
-    AccountOps.isPersonOwner(access) ||
-    (await AccountOps.isChainMember(access, tree.chain)) ||
-    (await AccountOps.isSiteAdmin(access));
   if (!near) return far;
   // After the await: read the grant as it stands now.
   const grant = AgentsSql.selectGrant(context.sql, entity.accountId);

@@ -290,7 +290,7 @@ async function askSiteAdmin(
  * an id (on any credential, a fine-grained token's included) ever opens these reads. That claim carries no seal of theirs: api sends it for the instance's
  * scheduled backup, which holds no credential (api's admin/instance-export.ts), and for its reads
  * alone. The id is held to the same test as a person's (their Account's row, 1), never taken on
- * api's word. Only GET /, /rate, /caps, /grant and /plan/usage ask this, the reads whose rows take that
+ * api's word. Only GET /, /rate, /caps, /grant, /tree and /plan/usage ask this, the reads whose rows take that
  * claim; a write asks isSiteAdmin, which never counts it.
  */
 async function isSiteAdminReading(
