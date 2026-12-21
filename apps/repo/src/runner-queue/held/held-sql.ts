@@ -9,11 +9,11 @@ const heldMigrations: readonly Migration[] = [
   { aspect: "held", version: 1, name: "tables", sql: migration0001 },
 ];
 
-/** What holds a start on the runner's person: a codespace's three reasons, or a computer that's offline. */
-type HeldReason = "sandbox" | "runner" | "sign-in" | "offline";
+/** What holds a start on the runner's person: a codespace's two reasons, or a computer that's offline. */
+type HeldReason = "runner" | "sign-in" | "offline";
 
 const isReason = (v: unknown): v is HeldReason =>
-  v === "sandbox" || v === "runner" || v === "sign-in" || v === "offline";
+  v === "runner" || v === "sign-in" || v === "offline";
 
 /** A start to tell its agent's Account of: `reason` null says it's no longer held. */
 interface HeldUntold {

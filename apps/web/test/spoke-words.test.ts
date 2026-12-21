@@ -304,20 +304,14 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     heldAsk(held("codespace", "runner"))?.head,
     "Waiting for you to run githost-runner in garden",
   );
-  assert.equal(
-    heldAsk(held("codespace", "sandbox"))?.head,
-    "Waiting: Claude Code's sandbox can't start in garden",
-  );
+  // The sandbox doesn't hold a start: where it can't start, agents run without it, as on a laptop.
+  assert.equal(heldAsk(held("codespace", "sandbox")), null);
   assert.deepEqual(heldAsk(held("computer", "offline")), {
     head: "Waiting for you to start garden",
     line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes.",
     href: "/settings/runners",
     place: "garden",
   });
-  assert.equal(
-    heldAsk(held("codespace", "sandbox"))?.line,
-    "Waiting: Claude Code's sandbox can't start in garden. It starts by itself once it can.",
-  );
   // Words it said aren't a held start.
   assert.equal(
     heldAsk({

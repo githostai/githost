@@ -1,40 +1,69 @@
-// The address of what listens on a port in an agent's machine (program#474):
-// `https://<machine>-<port>.<apps domain>`. One label, so one wildcard certificate covers them all, and
-// each port is an origin of its own, on a domain that isn't githost's: a page served there reads
-// neither githost's cookies nor another port's.
+// The address of what listens on a port in a machine (program#474): `https://<machine>-<port>.<apps domain>`.
+// One label, so one wildcard certificate covers them all, and each port is an origin of its own, on a domain
+// that isn't githost's: a page served there reads neither githost's cookies nor another port's.
 //
-// `<machine>` is `m<agent id, base 36>`: short enough that a port always fits in DNS's 63 characters,
-// where an agent's own name may not. It never has a hyphen, so a codespace with a name of its own, which
-// always has one, can have that name here without being taken for an agent.
+// `<machine>` is an agent's machine as `m<agent id, base 36>`: short enough that a port always fits in DNS's
+// 63 characters, where an agent's own name may not. Or it's a person's own codespace by its name, as GitHub
+// writes one (`<name>-<port>.app.github.dev`), which always has a hyphen and ends in 16 random characters, so
+// neither is taken for the other; a name is 57 characters at most, so its port fits too.
+
+/** A machine, as an address names it: an agent's, or a person's own codespace. */
+type AppMachine =
+  /** The agent whose machine it is. */
+  | { readonly agentId: number }
+  /** A codespace of a person's own, by its name. */
+  | { readonly codespace: string };
 
 /** A port of a machine, as an address names it. */
-interface AppAddress {
-  /** The agent whose machine it is. */
-  readonly agentId: number;
-  readonly port: number;
-}
+type AppAddress = AppMachine & { readonly port: number };
 
 const LABEL = /^m([1-9a-z][0-9a-z]{0,10})-([1-9]\d{0,4})$/;
+/** A codespace's name: words of its display name, then 16 random characters (auth's codespace.ts nameOf). */
+const CODESPACE = /^(?:[a-z0-9]+-)+[0-9a-z]{16}$/;
+const CODESPACE_LABEL = /^((?:[a-z0-9]+-)+[0-9a-z]{16})-([1-9]\d{0,4})$/;
+/** The longest name a codespace has: a slug of 40, a hyphen and 16. */
+const MAX_CODESPACE = 57;
 const MAX_PORT = 65_535;
+
+/** Whether a name could be a codespace of a person's own, so any other asks nothing. */
+function isCodespaceName(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= MAX_CODESPACE &&
+    CODESPACE.test(value)
+  );
+}
 
 /** Whether `port` is one an app can listen on. */
 function isPort(port: number): boolean {
   return Number.isInteger(port) && port > 0 && port <= MAX_PORT;
 }
 
+/** A machine as an address writes it: `m<agent id, base 36>`, or a codespace's name. */
+function formatAppMachine(at: AppMachine): string {
+  return "agentId" in at ? "m" + at.agentId.toString(36) : at.codespace;
+}
+
 /** An address's first label, `<machine>-<port>`. */
 function formatAppLabel(at: AppAddress): string {
-  return "m" + at.agentId.toString(36) + "-" + String(at.port);
+  return formatAppMachine(at) + "-" + String(at.port);
 }
 
 /** What a label names; undefined when it's no address of a port. */
 function parseAppLabel(label: string): AppAddress | undefined {
-  const match = LABEL.exec(label);
-  if (match === null) return undefined;
-  const agentId = Number.parseInt(match[1] ?? "", 36);
-  const port = Number(match[2]);
-  return Number.isSafeInteger(agentId) && isPort(port)
-    ? { agentId, port }
+  const agent = LABEL.exec(label);
+  if (agent !== null) {
+    const agentId = Number.parseInt(agent[1] ?? "", 36);
+    const port = Number(agent[2]);
+    return Number.isSafeInteger(agentId) && isPort(port)
+      ? { agentId, port }
+      : undefined;
+  }
+  const own = CODESPACE_LABEL.exec(label);
+  const codespace = own?.[1] ?? "";
+  const port = Number(own?.[2]);
+  return isCodespaceName(codespace) && isPort(port)
+    ? { codespace, port }
     : undefined;
 }
 
@@ -91,9 +120,11 @@ function appPath(path: string): string {
     : "/";
 }
 
-export type { AppAddress };
+export type { AppAddress, AppMachine };
 export {
   appOrigin,
+  formatAppMachine,
+  isCodespaceName,
   appPath,
   appsApart,
   formatAppLabel,
