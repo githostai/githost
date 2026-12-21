@@ -45,7 +45,7 @@ how what you used there works here.
 
 ## Then
 
-- [Start a program](program/start.md): the files githost's own agents work from, to copy, and a first lead.
+- [Start a program](program/start.md): say what you want made, and press Start once.
 - [Running a program](program/index.md): issues, Projects, statuses and evals, the practice the
   mechanisms serve.
 - Using githost, a page per subject:
