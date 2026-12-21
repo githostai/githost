@@ -5,7 +5,7 @@
 //    and comes back with a code (`/.githost/open`); anything else is refused. A pass or a code this isolate
 //    doesn't hold is charged to the request's address before auth is asked (`admit`), so made-up ones are
 //    turned away here once an address has sent too many, and never reach an Account.
-// 3. The grant: asked for at the agent's Account at most once a minute for each pass, by each isolate.
+// 3. The grant: asked for at the machine's Account at most once a minute for each pass, by each isolate.
 // 4. The machine: the request carried to the app, and its answer back (headers.ts).
 //
 // Two calls at most, and more only while an answer or a live connection goes on (watch.ts, socket.ts).

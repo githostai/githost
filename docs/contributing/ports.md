@@ -1,18 +1,21 @@
 ---
-title: Apps in an agent's machine
+title: Apps in a machine
 description: How an app on a port opens in the browser of somebody who may open that machine, and why it's built this way.
 ---
 
-# Apps in an agent's machine
+# Apps in a machine
 
-An app that listens on a port in an agent's machine opens in a browser at an address of its own, for a person who
-may open that machine. This page is how that works and why it's built this way. What people do with it is in
-[Codespaces](../api/codespaces.md).
+An app that listens on a port in an agent's machine, or in a codespace of a person's own, opens in a browser at an
+address of its own, for a person who may open that machine. This page is how that works and why it's built this way.
+What people do with it is in [Codespaces](../api/codespaces.md).
 
 ## The address
 
-`https://m<agent id, base 36>-<port>.<apps domain>`, such as `https://m9ix-5173.apps.example`. It's built and read by
-one module, `packages/lib/src/app-address.ts`.
+`https://<machine>-<port>.<apps domain>`. An agent's machine is `m<agent id, base 36>`, such as
+`https://m9ix-5173.apps.example`. A person's own codespace is its name, as GitHub writes one, such as
+`https://harbor-0123456789abcdef-3000.apps.example`: a name always has a hyphen and ends in 16 random characters, and an
+agent's never does, so neither is read as the other, and a name is short enough (57 at most) that its port always fits
+in DNS's 63. It's built and read by one module, `packages/lib/src/app-address.ts`.
 
 - **The apps domain is never githost's own.** An app is code githost hasn't seen, and a page on githost's domain could
   set cookies there. `APPS_DOMAIN` names it, on `web` and `ports`. Empty means this githost serves no apps, and so does
@@ -31,19 +34,29 @@ githost's session never reaches the address. Three short-lived things do, each m
 | --------- | ---------------------------------------- | ----------------------------------------- | --------------------------------------------- |
 | **Code**  | The person's Account, for githost's page | One use, within a minute                  | One pass, for the browser and port that asked |
 | **Pass**  | The person's Account, for a code         | 12 hours, or until that session signs out | Grants for one port of one machine            |
-| **Grant** | The agent's Account, for a pass          | A minute                                  | Requests to that port                         |
+| **Grant** | The machine's Account, for a pass        | A minute                                  | Requests to that port                         |
 
 1. A browser with no pass goes to a page. The `ports` Worker keeps a random state in a cookie at that address, and
    sends the browser to githost's `/-/port` with the state's hash.
 2. There githost knows who it is. If they may open the machine and it's up, it sends the browser back with a code.
 3. `ports` trades the code and the state for a pass, in a cookie of that address alone, and goes on to the app.
-4. With the pass, it asks the agent's Account for a grant about once a minute (requests that arrive together as one
+4. With the pass, it asks the machine's Account for a grant about once a minute (requests that arrive together as one
    ends may each ask), and sends each request to the machine's `ContainerDomain`, which checks the grant itself.
    githostd's door hands it to the app.
 
+**Whose Account grants.** An agent's machine: the agent's, which asks the person's whether the pass stands, and decides
+by the machine rule, as a shell's. A person's own codespace: the pass's holder's, the one Account it could be theirs at,
+which holds both the pass and the codespace, so it asks nobody. It grants as the codespace's page lets them in
+(`requireOpener` and `opensFor` in `apps/auth/src/codespace/codespace-open-ops.ts`): its person alone, live, and not
+once their access to its repository has ended. Anyone else's pass names another Account, which has no codespace of that
+name. The grant names the machine as its address did, and `ContainerDomain` takes it only for that machine: an agent's
+for that agent, a codespace's for that codespace and its person. So a pass for one address is no use at another. A codespace's ports close within a minute of its access being marked ended (`accessEndedAt`), so they're only as
+quick as that mark: at once when its person loses the repository, within the hour when they leave its organization or
+are taken off its list ([Codespaces](../using/codespaces.md#an-organizations-code)).
+
 So a page of hundreds of requests asks the accounts about once a minute, each request makes two calls, and someone
-who signs out or may no longer open the machine stops seeing new pages within a minute. **What goes on is asked about
-again every five minutes:** a live connection while it's used, and an answer still streaming (an event stream, a chat
+who signs out or may no longer open the machine stops seeing it within a minute: the grant lasts 60 seconds. **What
+goes on is asked about again every minute too:** a live connection while it's used, and an answer still streaming (an event stream, a chat
 app's reply, a long download), which is ended mid-way once they may not. A live connection quiet for longer than that
 holds what comes next until the answer, so a quiet one shows nobody anything.
 
@@ -55,10 +68,10 @@ request: somebody's file or terminal, with the door's key.
 
 **Made-up passes and codes are turned away before an Account hears of them.** A pass that no isolate holds a grant
 for, and every code, is charged to the request's address on `VerifyLimiter` first, the limit api, git and mcp charge
-a new credential to (1,000 a minute, `packages/lib/src/limits.ts`), counted on one object for each address: enough to keep random cookies off an agent's Account, which is all it's for. Its one call is counted in the routes' subrequest bounds. Past it, a page gets githost's "Too many tries"
+a new credential to (1,000 a minute, `packages/lib/src/limits.ts`), counted on one object for each address: enough to keep random cookies off an Account, which is all it's for. Its one call is counted in the routes' subrequest bounds. Past it, a page gets githost's "Too many tries"
 page and anything else a plain 429, both with `Retry-After: 60`. A pass whose grant is kept costs nothing, so a page
 of hundreds of requests is charged about once a minute in each isolate. Otherwise, sending random cookies to an
-address would be a way to keep an agent's Account busy, and every agent's API calls go through its Account.
+address would be a way to keep an Account busy, and every agent's or person's API calls go through theirs.
 
 **Only a browser its person signed in to gets a code.** A token, an agent, a connected app and a session that a token
 opened don't: a leaked token shouldn't also open what runs in somebody's machines.
@@ -69,7 +82,7 @@ opened don't: a leaked token shouldn't also open what runs in somebody's machine
 when it started. It adds each port's own address where this githost serves apps, and otherwise null, and the name
 `gh codespace ports forward -c` knows the machine by. A page links a port's address, or gives the `gh codespace ports
 forward` line to copy where there's none. A person's own codespace (`?codespace=`) gets the same answer, with its own
-name and no address yet. The workspace (#489) shows them.
+name and its own addresses. The workspace (#489) shows them.
 
 ## What a page there can't do
 

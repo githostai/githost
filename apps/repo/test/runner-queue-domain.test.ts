@@ -4188,7 +4188,7 @@ describe("a person's own codespace", () => {
     expect(await enqueue("c-1", 903)).toMatchObject({ waits: [] });
   });
 
-  it("holds a start while Claude Code's sandbox can't start there, that first, and offers it once it can", async () => {
+  it("hands a start where Claude Code's sandbox can't start, as a laptop without one would, and keeps why", async () => {
     const f = await fresh(CS);
     await putOk({ press: true, start: true });
     await later(0);
@@ -4196,17 +4196,11 @@ describe("a person's own codespace", () => {
     const why = "bubblewrap: can't make a namespace";
     await report({ claude_signed_in: true, sandbox_refused: why });
     expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: why });
-    expect(await enqueue("a-1", 901)).toMatchObject({ waits: ["sandbox"] });
-    expect(await takeOne()).toBeNull();
-    await report({ claude_signed_in: false, sandbox_refused: why });
-    expect(await enqueue("b-1", 902)).toMatchObject({
-      waits: ["sandbox", "sign-in"],
-    });
+    expect(await enqueue("a-1", 901)).toMatchObject({ waits: [] });
+    expect(await takeOne()).toMatchObject({ session: "a-1" });
     // A report that doesn't say it was refused says it runs.
     await report({ claude_signed_in: true });
     expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: null });
-    expect(await takeOne()).toMatchObject({ session: "a-1" });
-    expect(await takeOne()).toMatchObject({ session: "b-1" });
   });
 
   it("keeps its work as its person's Account asks, booting for it however it stands, and hands that first", async () => {
@@ -4300,13 +4294,13 @@ describe("a person's own codespace", () => {
     await later(0);
     expect(f.helds).toEqual([]);
     expect(await takeOne()).toMatchObject({ session: "a-1" });
-    await report({ claude_signed_in: true, sandbox_refused: "no namespaces" });
+    await report({ claude_signed_in: false });
     await enqueue("b-1", 902);
     await later(0);
     expect(f.helds).toEqual([
       expect.objectContaining({
         agentId: 902,
-        ask: expect.objectContaining({ reason: "sandbox" }) as unknown,
+        ask: expect.objectContaining({ reason: "sign-in" }) as unknown,
       }),
     ]);
     await ok(CS, "POST", "/jobs", session("session"), {
