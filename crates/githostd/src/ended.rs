@@ -477,7 +477,7 @@ fn origin_of(url: &gix::Url) -> Option<String> {
     })
 }
 
-fn githost_url(repo: &gix::Repository, host: &str) -> Option<String> {
+pub(crate) fn githost_url(repo: &gix::Repository, host: &str) -> Option<String> {
     let host = host.trim_end_matches('/');
     let mut names: Vec<String> = repo.remote_names().iter().map(|n| n.to_string()).collect();
     names.sort_by_key(|n| (n != "origin", n.clone()));

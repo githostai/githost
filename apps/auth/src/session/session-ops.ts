@@ -74,11 +74,15 @@ import * as SecretNames from "@githost/lib/secret-names";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as Budget from "../budget/budget.ts";
+import * as BudgetOps from "../budget/budget-ops.ts";
 import * as BudgetSpendOps from "../budget/budget-spend-ops.ts";
 import * as BudgetToldOps from "../budget/budget-told-ops.ts";
 import * as Ledger from "../budget/ledger.ts";
 import * as LedgerSql from "../budget/ledger-sql.ts";
+import type * as Credential from "../credential/credential.ts";
+import * as CredentialClient from "../credential/credential-client.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
+import * as OpenedWithOps from "../credential/opened-with-ops.ts";
 import * as EndingOps from "../credential/ending-ops.ts";
 import * as CodespaceClient from "../codespace/codespace-client.ts";
 import type * as Codespace from "../codespace/codespace.ts";
@@ -102,6 +106,7 @@ import { failedWhy } from "@githost/lib/failed-turn";
 import * as Session from "./session.ts";
 import * as SessionClient from "./session-client.ts";
 import * as SessionSql from "./session-sql.ts";
+import * as ShellRelay from "./shell-relay.ts";
 
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
@@ -674,6 +679,8 @@ function tellWaitsIfChanged(
   if (!always && waits === row.toldWaits) return;
   const now = Date.now();
   SessionSql.setToldWaits(context.sql, context.entity.accountId, waits);
+  // Someone stopped it: nobody is asked for money for it any more.
+  if (marked) BudgetOps.settleAsk(context);
   QueueSql.enqueue(
     context.sql,
     { type: "session/waits", waits, at: now },
@@ -1873,6 +1880,7 @@ async function startAs(
     container,
     overflowed,
     waits,
+    on,
   } = await pickRunner(access, agent, by, {
     runner: body.runner ?? renewed?.runner ?? null,
     renews: renewed !== undefined,
@@ -2110,6 +2118,7 @@ async function startAs(
     ...viewFor(access, started),
     pending: pendingOf(context, ref),
     again: false,
+    on,
     ...(waits === undefined ? {} : { waits }),
   };
 }
@@ -3270,6 +3279,7 @@ async function pickRunner(
   readonly overflowed?: Session.Overflow;
   /** Why the computer can't run it yet. */
   readonly waits?: Session.Short;
+  readonly on: Session.On;
 }> {
   const { runner } = ask;
   const { context } = access;
@@ -3371,10 +3381,21 @@ async function pickRunner(
   // On another computer than its conversation's, which is offline, or back on githost, its computer
   // removed: said on the session as a start on githost for want of a computer is (githost#237).
   const moved = picked.moved === undefined ? {} : { overflowed: picked.moved };
-  if (container !== null) return { id, container, ...moved };
+  const onGithost: Session.On = { kind: "githost", name: null, others: [] };
+  if (container !== null) return { id, container, on: onGithost, ...moved };
+  // A codespace's name is its person's alone to hear (program#474).
+  const codespace = picked.kind === "codespace";
+  const on: Session.On = {
+    kind: codespace ? "codespace" : "computer",
+    name: codespace && by.id !== agent.ownerId ? null : picked.name,
+    others: (picked.others ?? []).map(({ name, kind }) => ({
+      name,
+      kind: kind === "codespace" ? ("codespace" as const) : "computer",
+    })),
+  };
   if (picked.overflows === true) {
     const short = await shortOf(access, id);
-    if (short === undefined) return { id, container, ...moved };
+    if (short === undefined) return { id, container, on, ...moved };
     const there = await RunnerClient.pickRunner(
       owner,
       { accountId: agent.ownerId },
@@ -3382,13 +3403,18 @@ async function pickRunner(
     );
     // Its credential gone meanwhile: it waits for the computer.
     return there.picked
-      ? { id: there.id, container: there.container, overflowed: short }
-      : { id, container, waits: short };
+      ? {
+          id: there.id,
+          container: there.container,
+          overflowed: short,
+          on: onGithost,
+        }
+      : { id, container, waits: short, on };
   }
-  if (!picked.online) return { id, container, waits: "offline" };
+  if (!picked.online) return { id, container, waits: "offline", on };
   return picked.live >= picked.capacity
-    ? { id, container, waits: "full" }
-    : { id, container, ...moved };
+    ? { id, container, waits: "full", on }
+    : { id, container, on, ...moved };
 }
 
 /** Where a person chose an agent runs, after "runs on". */
@@ -4549,9 +4575,19 @@ async function openMachine(
   // A tunnel comes only by its own route, on its token (openTunnel).
   if (op === "tunnel") throw notFound();
   const { principal, agent } = await requireMachineOpener(access);
+  // One request is over before anything could end it: only what stays open has an end to follow.
+  const tokenId =
+    request.headers.get("upgrade") === null
+      ? null
+      : await requireStanding(
+          access,
+          principal.id,
+          OpenedWithOps.ofCall(access, request),
+        );
   return await carryMachine(
     access,
     principal.id,
+    tokenId,
     agent,
     op,
     op === "commit" ? committedBy(access, principal, request) : request,
@@ -4565,9 +4601,9 @@ async function openMachine(
  * the Dev Tunnels relay gh dials (`clientRelayUri`), carried to githostd's door `tunnel`, which serves the
  * SSH inside it. web brings it on its own claim for no one: the tunnel's only credential is its `connect`
  * token (tunnel-token.ts, `x-githost-tunnel`), for this agent, and the person it names must pass the
- * machine rule now (requireMachineOpenerFor), and again every few minutes it stays open. That person
- * stands for this machine alone, as the visitor recorded and the one the container checks its secrets'
- * person against; never as a principal anything else is done as. 404 for any token that isn't right.
+ * machine rule now (requireMachineOpenerFor), and the token gh used still stand, and both again every few
+ * minutes it stays open. That person stands for this machine alone, as the visitor recorded and the one the
+ * container checks its secrets' person against; never as a principal anything else is done as. 404 for any token that isn't right.
  */
 async function openTunnel(
   access: Account.ContextAccess,
@@ -4587,9 +4623,13 @@ async function openTunnel(
   );
   if (opened === undefined) throw notFound();
   const agent = await requireMachineOpenerFor(access, opened.by);
+  const tokenId = await requireStanding(access, opened.by, {
+    token: opened.openedWith,
+  });
   return await carryMachine(
     access,
     opened.by,
+    tokenId,
     agent,
     "tunnel",
     request,
@@ -4654,14 +4694,73 @@ async function startingIn(
   );
 }
 
+/** Whether `error` is an object's own no, rather than one that couldn't be asked. */
+const refusedIt = (error: unknown): boolean =>
+  error instanceof HttpError && (error.status === 403 || error.status === 404);
+
+/**
+ * The id of what person `by` opens the machine with, while it stands: their Account's to say (1). Undefined
+ * once it has ended; throws when it can't be asked.
+ */
+async function standingId(
+  access: Account.ContextAccess,
+  by: number,
+  openedWith: Credential.OpenedWith,
+): Promise<string | undefined> {
+  const { env } = access.context;
+  const token = await signService({
+    keys: env.SERVICE_KEYS,
+    purpose: "machine",
+    aud: ["auth"],
+    acting: { for: by },
+    rid: access.rid,
+  });
+  try {
+    const standing = await CredentialClient.stands(
+      { AccountDomain: env.AccountDomain, token },
+      { accountId: by },
+      openedWith,
+    );
+    return standing.token ?? undefined;
+  } catch (error) {
+    // Their Account isn't there any more, and nothing of theirs stands without it.
+    if (refusedIt(error)) return undefined;
+    throw error;
+  }
+}
+
+/** standingId, for a call that goes no further without it: 403 `credential-ended`. */
+async function requireStanding(
+  access: Account.ContextAccess,
+  by: number,
+  openedWith: Credential.OpenedWith,
+): Promise<string> {
+  const id = await standingId(access, by, openedWith);
+  if (id === undefined) throw OpenedWithOps.ended();
+  return id;
+}
+
+/**
+ * How often an open one asks again: five minutes, since each is a call to the person's Account, and up to
+ * two more for the machine rule.
+ */
+const ASK_EVERY_MS = 5 * 60_000;
+/**
+ * The longest one stays open: a week, 2,016 askings of 3 calls at most, within the 10,000 one invocation may
+ * make. Opened again, it's asked for afresh.
+ */
+const OPEN_MOST_MS = 7 * 24 * 60 * 60_000;
+
 /**
  * One call into the agent's machine for person `by`, whom the gate let in: carried through its runner's
  * queue (1), recorded on the agent's stream once the machine has done it, and a shell's or tunnel's
- * WebSocket relayed here, `gate` asked again while it's open. `protocol`: the subprotocol the 101 says.
+ * WebSocket relayed here while `tokenId`, what they opened it with, stands and `gate` lets them in.
+ * `tokenId` null: a call that opens none. `protocol`: the subprotocol the 101 says.
  */
 async function carryMachine(
   access: Account.ContextAccess,
   by: number,
+  tokenId: string | null,
   agent: ReturnType<typeof refreshAgent>,
   op: string,
   request: Request,
@@ -4736,34 +4835,33 @@ async function carryMachine(
   // Recorded once the machine has done it: a call it refused did nothing there.
   const act = machineActOf(op, request);
   if (act !== null && (res.ok || res.status === 101)) record(act, now);
-  if (
-    (op !== "shell" && op !== "tunnel" && !hears(op)) ||
-    res.status !== 101 ||
-    res.webSocket === null
-  )
-    return res;
+  if (res.status !== 101 || res.webSocket === null) return res;
+  if (tokenId === null) throw ShellRelay.unasked(res.webSocket);
   // A shell is relayed here, so its end is seen and recorded where its start was (rule 4): the visit's
   // "to" doesn't rest on anything that ends with an isolate.
-  // Whether the visitor may still be in it: the gate again, as it stands now. A refusal (removed from the
-  // chain, Remote Control switched on, the agent retired) ends the shell; a gate that couldn't be asked
-  // (a failed read) leaves it open until the next check.
-  const stillMay = async (): Promise<boolean> => {
-    try {
-      await gate();
-      return true;
-    } catch (error) {
-      return !(error instanceof HttpError && error.status < 500);
-    }
-  };
-  return relayShell(
-    res.webSocket,
-    stillMay,
-    () => {
+  return ShellRelay.relay(res.webSocket, {
+    // The gate again, as it stands now: a refusal (removed from the chain, Remote Control switched on, the
+    // agent retired) ends it. What can't be asked throws, and is asked again at the next one.
+    ask: async () => {
+      const standing = await standingId(access, by, { token: tokenId });
+      if (standing === undefined) return ShellRelay.CREDENTIAL_ENDED;
+      try {
+        await gate();
+        return null;
+      } catch (error) {
+        if (refusedIt(error)) return ShellRelay.NOT_YOURS;
+        throw error;
+      }
+    },
+    every: ASK_EVERY_MS,
+    lasts: OPEN_MOST_MS,
+    askedWith: null,
+    ended: () => {
       // Hearing of what goes on there is no visit, so its end isn't one's either.
       if (!hears(op)) record("closed", Date.now());
     },
     protocol,
-  );
+  });
 }
 
 // ---- Its codespace (program#394, GitHub's Codespaces REST)
@@ -4865,7 +4963,12 @@ async function codespaceFor(
     session: compactNow(context),
     machine,
     tunnel: internal
-      ? await tunnelTokens(context, agent.accountId, principal.id)
+      ? await tunnelTokens(
+          context,
+          agent.accountId,
+          principal.id,
+          OpenedWithOps.requireToken(access),
+        )
       : null,
   };
 }
@@ -4890,23 +4993,37 @@ async function requireCodespace(
 
 /**
  * A codespace's tunnel tokens for `by`, who has just passed the machine rule (gh's `?internal=true`):
- * one to open the relay, one for the Dev Tunnels management routes (tunnel-token.ts). Signed, not stored.
+ * one to open the relay, one for the Dev Tunnels management routes (tunnel-token.ts), both on the token they
+ * asked with, `openedWith`. Signed, not stored.
  */
 async function tunnelTokens(
   context: Account.Context,
   agentId: number,
   by: number,
+  openedWith: string,
 ): Promise<Session.CodespaceTunnel> {
   const now = Date.now();
   const keys = context.env.SERVICE_KEYS;
   const connect = await TunnelToken.mintTunnelToken(
     keys,
-    { purpose: "connect", accountId: agentId, codespace: undefined, by },
+    {
+      purpose: "connect",
+      accountId: agentId,
+      codespace: undefined,
+      by,
+      openedWith,
+    },
     now,
   );
   const ports = await TunnelToken.mintTunnelToken(
     keys,
-    { purpose: "ports", accountId: agentId, codespace: undefined, by },
+    {
+      purpose: "ports",
+      accountId: agentId,
+      codespace: undefined,
+      by,
+      openedWith,
+    },
     now,
   );
   return { connect: connect.token, ports: ports.token, expiresAt: connect.exp };
@@ -4915,7 +5032,8 @@ async function tunnelTokens(
 /**
  * The agent's tunnel, for the Dev Tunnels management routes (api's `/tunnels/{id}`, program#394): `token`
  * must be a `ports` tunnel token for this agent (tunnel-token.ts), and the person it names must pass the
- * machine rule now (requireMachineOpenerFor). 404 otherwise, whatever was wrong. Answers the agent and
+ * machine rule now (requireMachineOpenerFor), on a token of theirs that still stands. 404 otherwise, or 403
+ * once that token ended. Answers the agent and
  * the person, for the management call to go on, and what listens in the machine where the call asks for it.
  */
 async function tunnelOf(
@@ -4936,6 +5054,7 @@ async function tunnelOf(
   );
   if (opened === undefined) throw notFound();
   const agent = await requireMachineOpenerFor(access, opened.by);
+  await requireStanding(access, opened.by, { token: opened.openedWith });
   return {
     agentId: agent.accountId,
     by: opened.by,
@@ -4960,6 +5079,7 @@ async function portsOpen(
     res = await carryMachine(
       access,
       by,
+      null,
       agent,
       "ports",
       new Request("https://account.local/machine/ports"),
@@ -5104,99 +5224,6 @@ async function stopCodespace(
     });
   }
   return await codespaceFor(access, opener);
-}
-
-/** How often an open shell asks again whether its visitor may still be in it (#394). */
-const RECHECK_MS = 5 * 60_000;
-
-/**
- * Relay a shell's WebSocket through this object, calling `ended` once when either end closes. A shell
- * doesn't outlive the right to open it: traffic either way (a visitor idle at a `tail -f` still receives)
- * asks `stillMay` again once RECHECK_MS has passed since it last did, and a refusal closes both ends 4403.
- */
-function relayShell(
-  door: WebSocket,
-  stillMay: () => Promise<boolean>,
-  ended: () => void,
-  protocol?: string,
-): Response {
-  door.accept();
-  const pair = new WebSocketPair();
-  const [client, server] = [pair[0], pair[1]];
-  server.accept();
-  let open = true;
-  const opened = Date.now();
-  // gh's tunnel says who ended it, and how, since nothing else records a WebSocket's end (#683).
-  const end = (code: number, reason: string, by: string): void => {
-    if (!open) return;
-    open = false;
-    if (protocol === "tunnel-relay-client")
-      console.log(
-        "machine/tunnel: closed by",
-        by,
-        code,
-        reason.slice(0, 120),
-        "after",
-        Date.now() - opened,
-        "ms",
-      );
-    try {
-      ended();
-    } catch (error) {
-      console.error("machine shell: recording its close", error);
-    }
-    const shown = code === 1005 || code === 1006 ? 1000 : code;
-    for (const ws of [door, server])
-      try {
-        ws.close(shown, reason);
-      } catch {
-        // Already closed.
-      }
-  };
-  let checked = Date.now();
-  let asking = false;
-  const recheck = (): void => {
-    const now = Date.now();
-    if (asking || now - checked < RECHECK_MS) return;
-    asking = true;
-    checked = now;
-    void stillMay()
-      .then((may) => {
-        if (!may) end(4403, "no longer yours to open", "githost");
-      })
-      .finally(() => {
-        asking = false;
-      });
-  };
-  server.addEventListener("message", (event) => {
-    recheck();
-    try {
-      door.send(event.data as string | ArrayBuffer);
-    } catch {
-      end(1011, "the machine went away", "machine");
-    }
-  });
-  door.addEventListener("message", (event) => {
-    recheck();
-    try {
-      server.send(event.data as string | ArrayBuffer);
-    } catch {
-      end(1000, "closed", "client");
-    }
-  });
-  server.addEventListener("close", (e) => end(e.code, e.reason, "client"));
-  door.addEventListener("close", (e) => end(e.code, e.reason, "machine"));
-  server.addEventListener("error", () => end(1011, "error", "client"));
-  door.addEventListener("error", () =>
-    end(1011, "the machine went away", "machine"),
-  );
-  return new Response(null, {
-    status: 101,
-    webSocket: client,
-    ...(protocol === undefined
-      ? {}
-      : { headers: { "Sec-WebSocket-Protocol": protocol } }),
-  });
 }
 
 /**
@@ -8309,7 +8336,6 @@ function endOnMachine(
 
 export {
   lostFold,
-  relayShell,
   goOnAfterStop,
   chainOf,
   enqueueLine,
