@@ -119,6 +119,14 @@ export default async function walk(w: Walk): Promise<void> {
   };
   await says("it's working", /Working/);
 
+  // As a running agent does, it looks at what's addressed to it: its Inbox learns whom it answers to.
+  const looked = await call("GET", "/api/v3/notifications?wait=0", its);
+  check(
+    "it looks at what's addressed to it",
+    looked.status < 300,
+    looked.status,
+  );
+
   // 1. Half a message typed, and the agent speaks.
   const box = page.locator("#write-text");
   await box.fill("Could you also look at");
