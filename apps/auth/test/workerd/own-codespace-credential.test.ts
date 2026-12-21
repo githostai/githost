@@ -290,6 +290,37 @@ describe("a codespace's credential", () => {
 
   // git caches verify's seal and charges each later request of a push on it (apps/git deps.ts), and that
   // charge asks whether the credential still stands, by its hash.
+  it("is charged on api's cached seal, as gh's REST calls are, and refused at the next once its access ends", async () => {
+    await world();
+    const token = await given();
+    const verified = await verify(token);
+    expect(verified.status).toBe(200);
+    const seal = String(field(verified.body, "seal"));
+    const charge = async (): Promise<number> =>
+      (
+        await at(
+          "person",
+          await serviceSeal("api", "rate", { on: seal }),
+          "POST",
+          "/rate/charge",
+          {
+            meter: {
+              resource: "core",
+              cost: 0,
+              write: false,
+              conditional: false,
+            },
+            credential: await Credential.hash(token),
+          },
+        )
+      ).status;
+    expect(await charge()).toBe(200);
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = 2000 WHERE id = ?", ID);
+    });
+    expect(await charge()).toBe(401);
+  });
+
   it("is charged on git's cached seal for as long as it stands, and refused once its access ends", async () => {
     await world();
     const token = await given();

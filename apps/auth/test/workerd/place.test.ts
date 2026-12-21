@@ -340,18 +340,12 @@ describe("with nobody having chosen, the page and the start agree", () => {
     });
   });
 
-  it("that one whose computer was removed starts nowhere until a person chooses", async () => {
+  it("that one whose computer was removed, with none left, goes back to githost, where it could have started when it was made (githost#237)", async () => {
     await world();
     await keep(true);
     await ranOn("r1", "computer");
     await takeOff();
-    expect(await view()).toMatchObject({ next: "no-computer" });
-    const refused = await start();
-    expect(refused.status).toBe(422);
-    expect(refused.body).toMatchObject({
-      type: "no-computer",
-      message: "The computer it ran on was removed. Choose where it runs",
-    });
+    expect(await view()).toMatchObject({ next: on("githost") });
     // Chosen to run on a computer, it's told so: the one it ran on isn't what's missing.
     expect((await choose(on("computer"))).body).toMatchObject({
       next: "no-computer",
