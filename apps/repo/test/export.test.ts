@@ -2,7 +2,7 @@
 // snapshot's moment held while writes go on, the people its rows name, and its objects by path,
 // all through RepoService as api calls it.
 import type { SqlStorageValue } from "@cloudflare/workers-types";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { reads } from "@githost/directory/d1";
 import type {
@@ -17,7 +17,11 @@ import * as ExportActor from "../src/export/export-actor.ts";
 import * as ExportOps from "../src/export/export-ops.ts";
 import * as ExportSql from "../src/export/export-sql.ts";
 import { EXPORTED, NOT_EXPORTED } from "../src/export/export-tables.ts";
-import { HOLD_MS, type Manifest } from "../src/export/export.ts";
+import {
+  HOLD_MS,
+  type Manifest,
+  type Preparing,
+} from "../src/export/export.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import { MIGRATIONS, type RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -26,6 +30,8 @@ import { addRepo } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 import { writePacksByHand } from "./fixtures/packs.ts";
+import { declared, ownRowsOf, type RowsUsed } from "./rows-of.ts";
+import { EXPORT_OBJECT_ROUTES, STEP_ROWS } from "../src/export/export-table.ts";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -128,6 +134,35 @@ async function call(
 async function body<T>(res: Response, status = 200): Promise<T> {
   expect(res.status, await res.clone().text()).toBe(status);
   return res.json<T>();
+}
+
+/**
+ * An export started, as `pnpm data` waits for it: answered `status` (201 with its manifest at once, or
+ * 202 while it counts its rows), then the object's alarms run, and its manifest read, until it's there.
+ */
+async function begun(
+  r: { name: string; repoId: number },
+  status: 201 | 202 = 201,
+  ask: (method: string, path: string) => Promise<Response> = (method, path) =>
+    call(r.name, method, path),
+): Promise<Manifest> {
+  const started = await body<Manifest | Preparing>(
+    await ask("POST", ""),
+    status,
+  );
+  let m = started;
+  for (let i = 0; i < 100 && "preparing" in m; i++) {
+    expect(
+      (await ask("GET", `/${m.id}/tables/refs`)).status,
+      "no page until it's prepared",
+    ).toBe(409);
+    await runDurableObjectAlarm(domain(r.repoId));
+    const res = await ask("GET", "/" + m.id);
+    m = await res.json<Manifest | Preparing>();
+    expect(res.status).toBe("preparing" in m ? 202 : 200);
+  }
+  if ("preparing" in m) throw new Error("never prepared");
+  return m;
 }
 
 describe("export: the tables", () => {
@@ -372,7 +407,7 @@ describe("RepoService /export", () => {
         OTHER_ID,
       );
     });
-    type Page = { columns: string[]; rows: unknown[][]; next: number | null };
+    type Page = { columns: string[]; rows: unknown[][]; next: string | null };
     const page = async (table: string): Promise<Page> =>
       body<Page>(await call(r.name, "GET", `/${m.id}/tables/${table}`));
     const refs = await page("refs");
@@ -640,7 +675,8 @@ describe("RepoService /export", () => {
           i > ROWS / 2 ? awkward + String(i) : null,
         );
     });
-    const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
+    // More rows than the start counts: it answers that it's preparing, and export/prepare finishes.
+    const m = await begun(r, 202);
     expect(m.tables.find((t) => t.name === "commit_pushes")?.rows).toBe(ROWS);
     // After the moment: a change to a row ahead of every page, one removed, one added.
     await sql(r.repoId, (s) => {
@@ -654,15 +690,15 @@ describe("RepoService /export", () => {
         oid(ROWS + 1),
       );
     });
-    type Page = { columns: string[]; rows: unknown[][]; next: number | null };
+    type Page = { columns: string[]; rows: unknown[][]; next: string | null };
     const seen: string[] = [];
     let pages = 0;
-    let after: number | null = 0;
+    let after: string | null = "0";
     while (after !== null) {
       const res = await call(
         r.name,
         "GET",
-        `/${m.id}/tables/commit_pushes?after=${String(after)}`,
+        `/${m.id}/tables/commit_pushes?after=${after}`,
       );
       expect(res.status).toBe(200);
       const text = await res.text();
@@ -670,7 +706,8 @@ describe("RepoService /export", () => {
       const page = JSON.parse(text) as Page;
       expect(page.rows.length).toBeGreaterThan(0);
       for (const row of page.rows) seen.push(String(row[0]));
-      if (page.next !== null) expect(page.next).toBeGreaterThan(after);
+      if (page.next !== null)
+        expect(Number(page.next)).toBeGreaterThan(Number(after));
       after = page.next;
       pages++;
     }
@@ -684,14 +721,14 @@ describe("RepoService /export", () => {
     const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
     const served: Record<string, number> = {};
     for (const t of m.tables) {
-      let after: number | null = 0;
+      let after: string | null = "0";
       served[t.name] = 0;
       while (after !== null) {
-        const page: { rows: unknown[][]; next: number | null } = await body(
+        const page: { rows: unknown[][]; next: string | null } = await body(
           await call(
             r.name,
             "GET",
-            `/${m.id}/tables/${t.name}?after=${String(after)}`,
+            `/${m.id}/tables/${t.name}?after=${encodeURIComponent(after)}`,
           ),
         );
         served[t.name] = (served[t.name] ?? 0) + page.rows.length;
@@ -769,13 +806,13 @@ describe("RepoService /export", () => {
     const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
     type Named = {
       rows: unknown[][];
-      next: number | null;
+      next: string | null;
       people: [number, string | null][];
     };
     const named: number[] = [];
     let rows = 0;
     let pages = 0;
-    let after = 0;
+    let after = "0";
     for (;;) {
       const page = await body<Named>(
         await call(
@@ -1145,5 +1182,362 @@ describe("a deleted repository that can still be undeleted (githost#197)", () =>
     });
     expect(purged.status, await purged.text()).toBe(202);
     expect((await asAdmin(src.name, "POST", "")).status).toBe(404);
+  });
+});
+
+/** RepoService's /export/acme/:name + `path` for a site administrator (S(api, admin)): it carries a table nobody classified. */
+async function asAdmin(
+  name: string,
+  method: string,
+  path: string,
+): Promise<Response> {
+  const forAdmin = await testSeal({
+    iss: "api",
+    key: TEST_KEYS.apiPrivate,
+    sub: { kind: "service", purpose: "admin", for: OTHER_ID },
+  });
+  return handleRepoService(
+    new Request("https://repo/export/acme/" + name + path, {
+      method,
+      headers: { authorization: "Bearer " + forAdmin },
+    }),
+    env,
+  );
+}
+
+/** Every row of `table` the export serves, page by page from each `next`, and how many pages. */
+async function served(
+  ask: (method: string, path: string) => Promise<Response>,
+  id: string,
+  table: string,
+): Promise<{ rows: unknown[][]; pages: number }> {
+  const rows: unknown[][] = [];
+  let pages = 0;
+  for (let after: string | null = "0"; after !== null; pages++) {
+    const page: { rows: unknown[][]; next: string | null } = await body(
+      await ask(
+        "GET",
+        `/${id}/tables/${table}?after=${encodeURIComponent(after)}`,
+      ),
+    );
+    rows.push(...page.rows);
+    after = page.next;
+  }
+  return { rows, pages };
+}
+
+// A table without rowids has no highest rowid to mark the moment by. It was copied whole at the
+// start, which read every row of it in the start's one request; its moment is kept by key now.
+describe("a table without rowids, its moment kept by key (githost#662)", () => {
+  /** A composite key, a unique index besides it, and columns to change. */
+  const LINKS =
+    "CREATE TABLE k_links (a INTEGER NOT NULL, b TEXT NOT NULL, tag TEXT UNIQUE, note TEXT, PRIMARY KEY (a, b)) WITHOUT ROWID";
+  /** The rows at the moment: (1, 'x') to (8, 'x'), each tagged and noted 'was'. */
+  const AT_MOMENT = Array.from({ length: 8 }, (_, i) => [
+    i + 1,
+    "x",
+    "t" + String(i + 1),
+    "was",
+  ]);
+
+  it("pages each key as it was, however it changed since, and every write goes through", async () => {
+    const r = await repository("private");
+    await sql(r.repoId, (s) => {
+      s.exec(LINKS);
+      for (const [a, b, tag, note] of AT_MOMENT)
+        s.exec("INSERT INTO k_links VALUES (?, ?, ?, ?)", a, b, tag, note);
+    });
+    const ask = (method: string, path: string) => asAdmin(r.name, method, path);
+    const m = await begun(r, 201, ask);
+    expect(m.tables.find((t) => t.name === "k_links")).toMatchObject({
+      rows: 8,
+      unknown: true,
+    });
+    // Each in its own statement, as writers make them.
+    const writes = [
+      // An update.
+      "UPDATE k_links SET note = 'new' WHERE a = 1",
+      // A delete.
+      "DELETE FROM k_links WHERE a = 2",
+      // A delete, and the key put back: its saved row stays the moment's.
+      "DELETE FROM k_links WHERE a = 3",
+      "INSERT INTO k_links VALUES (3, 'x', 't3', 'back')",
+      // REPLACE on the key: no delete trigger fires.
+      "INSERT OR REPLACE INTO k_links VALUES (4, 'x', 't4', 'replaced')",
+      // REPLACE through the other unique index: (5, 'x') goes, (40, 'y') comes.
+      "INSERT OR REPLACE INTO k_links VALUES (40, 'y', 't5', 'stole')",
+      // An update that moves a row to a new key.
+      "UPDATE k_links SET a = 60 WHERE a = 6",
+      // An upsert.
+      "INSERT INTO k_links VALUES (7, 'x', 't7', 'up') ON CONFLICT (a, b) DO UPDATE SET note = excluded.note",
+      // A row that came after the moment, moved onto a moment row's key by UPDATE OR REPLACE.
+      "INSERT INTO k_links VALUES (9, 'x', 't9', 'later')",
+      "UPDATE OR REPLACE k_links SET a = 8 WHERE a = 9",
+      // A row that came after the moment, changed and gone, and back.
+      "INSERT INTO k_links VALUES (10, 'z', 't10', 'later')",
+      "UPDATE k_links SET note = 'later still' WHERE a = 10",
+      "DELETE FROM k_links WHERE a = 10",
+      "INSERT INTO k_links VALUES (10, 'z', 't10', 'again')",
+      // And a key that came after the moment, put back by REPLACE.
+      "INSERT OR REPLACE INTO k_links VALUES (10, 'z', 't10', 'replaced')",
+    ];
+    for (const w of writes) await sql(r.repoId, (s) => s.exec(w).toArray());
+    expect(
+      await sql(r.repoId, (s) =>
+        s.exec("SELECT a, b, tag, note FROM k_links ORDER BY a, b").toArray(),
+      ),
+    ).toEqual([
+      { a: 1, b: "x", tag: "t1", note: "new" },
+      { a: 3, b: "x", tag: "t3", note: "back" },
+      { a: 4, b: "x", tag: "t4", note: "replaced" },
+      { a: 7, b: "x", tag: "t7", note: "up" },
+      { a: 8, b: "x", tag: "t9", note: "later" },
+      { a: 10, b: "z", tag: "t10", note: "replaced" },
+      { a: 40, b: "y", tag: "t5", note: "stole" },
+      { a: 60, b: "x", tag: "t6", note: "was" },
+    ]);
+    expect((await served(ask, m.id, "k_links")).rows).toEqual(AT_MOMENT);
+    // Ended, it leaves nothing behind on the live table.
+    expect((await ask("DELETE", "/" + m.id)).status).toBe(204);
+    await sql(r.repoId, (s) => {
+      s.exec("INSERT INTO k_links VALUES (11, 'x', 't11', 'after')");
+      expect(
+        s
+          .exec(
+            "SELECT name FROM sqlite_master WHERE name LIKE '\\_x\\_%' ESCAPE '\\'",
+          )
+          .toArray(),
+      ).toEqual([]);
+    });
+  });
+
+  it("compares a key as the table does: one that changes only its case is the same key, saved once", async () => {
+    const r = await repository("private");
+    await sql(r.repoId, (s) => {
+      s.exec(
+        "CREATE TABLE k_names (name TEXT NOT NULL COLLATE NOCASE, v TEXT, PRIMARY KEY (name)) WITHOUT ROWID",
+      );
+      s.exec("INSERT INTO k_names VALUES ('Alpha', 'was'), ('beta', 'was')");
+    });
+    const ask = (method: string, path: string) => asAdmin(r.name, method, path);
+    const m = await begun(r, 201, ask);
+    // Twice: the second finds the row saved under the key's own collation, and saves nothing.
+    for (const w of [
+      "UPDATE k_names SET name = 'ALPHA' WHERE name = 'Alpha'",
+      "UPDATE k_names SET v = 'now' WHERE name = 'alpha'",
+      "UPDATE k_names SET name = 'Beta' WHERE name = 'beta'",
+      "DELETE FROM k_names WHERE name = 'BETA'",
+    ])
+      await sql(r.repoId, (s) => s.exec(w).toArray());
+    expect((await served(ask, m.id, "k_names")).rows).toEqual([
+      ["Alpha", "was"],
+      ["beta", "was"],
+    ]);
+  });
+
+  it("pages by key past a page, each row once, in key order, with writes going on", async () => {
+    const r = await repository("private");
+    const ROWS = 12_000;
+    await sql(r.repoId, (s) => {
+      s.exec(LINKS);
+      for (let i = 1; i <= ROWS; i++)
+        s.exec(
+          "INSERT INTO k_links VALUES (?, ?, ?, 'was')",
+          Math.floor(i / 3),
+          "b" + String(i % 3),
+          "t" + String(i),
+        );
+    });
+    const ask = (method: string, path: string) => asAdmin(r.name, method, path);
+    // More rows than the start counts: it answers that it's preparing.
+    const m = await begun(r, 202, ask);
+    expect(m.tables.find((t) => t.name === "k_links")?.rows).toBe(ROWS);
+    await sql(r.repoId, (s) => {
+      s.exec("DELETE FROM k_links WHERE a = 1");
+      s.exec("UPDATE k_links SET note = 'new' WHERE a = 3000");
+      s.exec("INSERT INTO k_links VALUES (-1, 'first', 'tf', 'later')");
+      s.exec("INSERT INTO k_links VALUES (99999, 'last', 'tl', 'later')");
+    });
+    const { rows, pages } = await served(ask, m.id, "k_links");
+    expect(pages).toBeGreaterThan(2);
+    expect(rows).toHaveLength(ROWS);
+    expect(rows.every((row) => row[3] === "was")).toBe(true);
+    const keys = rows.map((row) => [row[0], row[1]] as const);
+    expect(keys).toEqual(
+      [...keys].sort((x, y) =>
+        x[0] === y[0]
+          ? String(x[1]).localeCompare(String(y[1]))
+          : Number(x[0]) - Number(y[0]),
+      ),
+    );
+    expect(new Set(keys.map((k) => k.join())).size).toBe(ROWS);
+    // A key that isn't one is refused, not read as the first page.
+    for (const bad of ["[1]", '[1,"b",3]', "x", "{}"])
+      expect(
+        (
+          await ask(
+            "GET",
+            `/${m.id}/tables/k_links?after=${encodeURIComponent(bad)}`,
+          )
+        ).status,
+      ).toBe(400);
+  });
+
+  it("a migration that adds a column and fills it leaves writes passing, and the moment as it was", async () => {
+    const r = await repository("private");
+    await sql(r.repoId, (s) => {
+      s.exec(LINKS);
+      for (const [a, b, tag, note] of AT_MOMENT)
+        s.exec("INSERT INTO k_links VALUES (?, ?, ?, ?)", a, b, tag, note);
+    });
+    const ask = (method: string, path: string) => asAdmin(r.name, method, path);
+    const m = await begun(r, 201, ask);
+    const added: Migration = {
+      aspect: "later",
+      version: 1,
+      name: "added",
+      sql: "ALTER TABLE k_links ADD COLUMN more TEXT; UPDATE k_links SET more = 'filled';",
+    };
+    await runInDurableObject(
+      domain(r.repoId),
+      (_: RepoDomain, state: DurableObjectState) => {
+        ExportOps.migrate(state.storage, [...MIGRATIONS, added]);
+      },
+    );
+    await sql(r.repoId, (s) => {
+      s.exec("UPDATE k_links SET note = 'new', more = 'changed' WHERE a = 1");
+      s.exec("DELETE FROM k_links WHERE a = 2");
+      s.exec(
+        "INSERT OR REPLACE INTO k_links VALUES (3, 'x', 't3', 'replaced', 'more')",
+      );
+      s.exec("INSERT INTO k_links VALUES (20, 'x', 't20', 'later', 'more')");
+    });
+    expect((await ask("GET", "/" + m.id)).status).toBe(200);
+    const page = await body<{ columns: string[]; rows: unknown[][] }>(
+      await ask("GET", `/${m.id}/tables/k_links`),
+    );
+    expect(page.columns).toEqual(["a", "b", "tag", "note"]);
+    expect(page.rows).toEqual(AT_MOMENT);
+  });
+
+  it("a migration that changes its key drops the snapshot: its saved rows name other rows by it", async () => {
+    const r = await repository("private");
+    await sql(r.repoId, (s) => {
+      s.exec(LINKS);
+    });
+    const ask = (method: string, path: string) => asAdmin(r.name, method, path);
+    const m = await begun(r, 201, ask);
+    const rekeyed: Migration = {
+      aspect: "later",
+      version: 1,
+      name: "rekeyed",
+      sql: "CREATE TABLE k_links_new (a INTEGER NOT NULL, b TEXT NOT NULL, tag TEXT UNIQUE, note TEXT, PRIMARY KEY (tag)) WITHOUT ROWID; INSERT INTO k_links_new SELECT a, b, tag, note FROM k_links; DROP TABLE k_links; ALTER TABLE k_links_new RENAME TO k_links;",
+    };
+    await runInDurableObject(
+      domain(r.repoId),
+      (_: RepoDomain, state: DurableObjectState) => {
+        ExportOps.migrate(state.storage, [...MIGRATIONS, rekeyed]);
+      },
+    );
+    expect((await ask("GET", "/" + m.id)).status).toBe(404);
+    await sql(r.repoId, (s) => {
+      s.exec("INSERT INTO k_links VALUES (1, 'x', 't1', 'after')");
+    });
+  });
+});
+
+// The start fixes the moment and takes one step of counting, so what it reads doesn't grow with what
+// the repository holds (githost#662); the rest is export/prepare's, a step at a time.
+describe("what an export costs", () => {
+  /** A repository with `size` rows in a rowid table and as many in a table without rowids. */
+  async function sized(size: number) {
+    const r = await repository("private");
+    await sql(r.repoId, (s) => {
+      for (let i = 1; i <= size; i++) {
+        s.exec(
+          "INSERT INTO commit_pushes (oid, agent_id, seq, at, act) VALUES (?, ?, ?, ?, 0)",
+          i.toString(16).padStart(40, "0"),
+          i,
+          i,
+          i,
+        );
+        s.exec(
+          "INSERT INTO watches (account_id, watch_id, ref, paths, created_at, updated_at) VALUES (?, ?, 'main', '[]', 1, 1)",
+          1000 + i,
+          "w" + String(i),
+        );
+      }
+    });
+    return r;
+  }
+
+  it("starts within POST /export's rows at any size, and prepares within export/prepare's a step at a time", async () => {
+    const starts: RowsUsed[] = [];
+    for (const size of [10, 20_000]) {
+      const r = await sized(size);
+      // Twice: the second start replaces the first, as a client's retry does.
+      for (let i = 0; i < 2; i++)
+        starts.push(
+          await ownRowsOf(domain(r.repoId), () => call(r.name, "POST", "")),
+        );
+      let steps = 0;
+      await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
+        const context = instance.initContext(reads(env.directory));
+        if (context === undefined) throw new Error("not constructed");
+        const [row] = context.sql
+          .exec<{ export_id: string }>("SELECT export_id FROM exports")
+          .toArray();
+        const id = row?.export_id ?? "";
+        for (; steps < 100; steps++) {
+          const open = ExportSql.select(context.sql, id);
+          if (open?.progress === undefined) break;
+          const meter = counted(context);
+          ExportOps.prepare(meter.context, id);
+          within("export/prepare", meter.rows());
+        }
+        const open = ExportSql.select(context.sql, id);
+        expect(open?.progress).toBeUndefined();
+        expect(
+          open?.manifest.tables.find((t) => t.name === "watches")?.rows,
+        ).toBe(size);
+        // Each watcher, and nobody else: no owner of a push is an account here past the agents.
+        expect(
+          open?.manifest.tables.find((t) => t.name === "people")?.rows,
+        ).toBeGreaterThanOrEqual(size);
+      });
+      if (size > 10) expect(steps).toBeGreaterThan(2);
+    }
+    const most = declared(EXPORT_OBJECT_ROUTES, "POST", "/export");
+    for (const s of starts) {
+      expect(s.read).toBeLessThanOrEqual(most.read);
+      expect(s.written).toBeLessThanOrEqual(most.written);
+    }
+    // And what grows with the repository is one step's worth, never its rows.
+    const [small, , large] = starts;
+    expect((large?.read ?? 0) - (small?.read ?? 0)).toBeLessThan(
+      STEP_ROWS.read,
+    );
+  });
+
+  it("drops an export left preparing within export/expire's rows, its triggers with it", async () => {
+    const r = await sized(12_000);
+    const started = await body<Preparing>(await call(r.name, "POST", ""), 202);
+    await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
+      const context = instance.initContext(reads(env.directory));
+      if (context === undefined) throw new Error("not constructed");
+      context.sql.exec("UPDATE exports SET until = 1");
+      const meter = counted(context);
+      ExportOps.expire(meter.context, started.id);
+      within("export/expire", meter.rows());
+      // Its next step finds it gone, and does nothing.
+      ExportOps.prepare(context, started.id);
+      expect(
+        context.sql
+          .exec(
+            "SELECT name FROM sqlite_master WHERE name LIKE '\\_x\\_%' ESCAPE '\\'",
+          )
+          .toArray(),
+      ).toEqual([]);
+    });
   });
 });
