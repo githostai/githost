@@ -1,20 +1,30 @@
-// The export aspect's actor message: export/expire, scheduled at a start for HOLD_MS on, drops a
-// snapshot its client hasn't read for that long, with its triggers, saved rows and pins (and looks
-// again when a read held it longer).
+// The export aspect's actor messages:
+// - export/expire, scheduled at a start for HOLD_MS on, drops a snapshot its client hasn't read for
+//   that long, with its triggers, saved rows and pins (and looks again when a read held it longer).
+//   One left preparing is dropped the same way: it's an open export like any other.
+// - export/prepare takes the next step of counting an export's rows, and whom they name, from where
+//   the last left off (githost#662), and queues the next until its manifest is whole.
 import type * as Queue from "@githost/lib/queue";
 import type * as Repo from "../repo/repo.ts";
 import * as ExportOps from "./export-ops.ts";
+import { PREPARE_ROWS } from "./export.ts";
 
-interface ExportMessage {
-  readonly type: "export/expire";
-  readonly id: string;
-}
+type ExportMessage =
+  | { readonly type: "export/expire"; readonly id: string }
+  | { readonly type: "export/prepare"; readonly id: string };
 
 function receiveExportMessage(
   access: Queue.ReceiveAccess<Repo.Context>,
   message: ExportMessage,
 ): Promise<void> {
-  ExportOps.expire(access.context, message.id);
+  switch (message.type) {
+    case "export/expire":
+      ExportOps.expire(access.context, message.id);
+      break;
+    case "export/prepare":
+      ExportOps.prepare(access.context, message.id);
+      break;
+  }
   return Promise.resolve();
 }
 
@@ -28,6 +38,15 @@ const exportPolicies: Queue.Policies<ExportMessage> = {
     // pinned that's garbage by now and 1 for each other and each person named, rows its start wrote.
     // It runs only for an export its client left: one that ends says so, and this finds it gone.
     rows: { read: 200_000, written: 5_000 },
+  },
+  "export/prepare": {
+    kind: "must-not-be-lost",
+    why: "Its export's client waits for its manifest until every step has run, and each step queues the next. Its receiver is one SQL transaction and never throws: an export gone or prepared meanwhile is left.",
+    cost: 0,
+    // A step reads about PREPARE_ROWS of the moment's rows, with a seek or two for each into the
+    // saved rows and the key log, and adds at most as many people (ExportSql.prepareStep): never
+    // more, whatever the repository holds. Measured in export.test.ts.
+    rows: { read: 4 * PREPARE_ROWS, written: PREPARE_ROWS + 10 },
   },
 };
 
