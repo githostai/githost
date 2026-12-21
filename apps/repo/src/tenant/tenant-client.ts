@@ -2,6 +2,7 @@
 // each one DO subrequest. The caller mints the seal for the route's purpose (tenant-routes.ts names
 // it) and passes it as `access.token`; a principal's route takes the principal's seal.
 
+import type { Token as ClaimsToken } from "@githost/lib/claims";
 import {
   pathSegment as seg,
   queryString as query,
@@ -387,6 +388,24 @@ async function tenantAgentKeys(
   return (
     await callTenant(access, ref, "GET", "/reach/agent-keys/" + seg(accountId))
   ).json<Reach.AgentKeys>();
+}
+
+/** `POST /reach/agents/:accountId/within` (auth `reach`): whether a token may hold what the agent does, at its home. */
+async function tenantAgentWithin(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  token: Pick<ClaimsToken, "scopes" | "repos">,
+): Promise<{ readonly within: boolean }> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "POST",
+      "/reach/agents/" + seg(accountId) + "/within",
+      { scopes: token.scopes, repos: token.repos },
+    )
+  ).json<{ readonly within: boolean }>();
 }
 
 /** `GET /reach/agent-keys/:accountId/uses` (a principal who may read the agent's pages), at its home. */
@@ -908,8 +927,8 @@ async function putTenantAccess(
 }
 
 /**
- * `POST /reach/named` (auth `named`, on the maker's seal): the repositories here a new agent's grant names,
- * given to it, or with no agent yet, which couldn't be.
+ * `POST /reach/named` (auth `named`, on the maker's seal): repositories here, or "all", given to an
+ * agent, or with no agent yet, which couldn't be.
  */
 async function giveTenantNamed(
   access: Tenant.DomainAccess,
@@ -2492,6 +2511,7 @@ export {
   tenantAgentKeyUses as agentKeyUses,
   tenantKeysBy as keysBy,
   tenantAgentKeys as agentKeys,
+  tenantAgentWithin as agentWithin,
   tenantKeyGrant as keyGrant,
   tenantKeySaver as keySaver,
   tenantNoteAgentKeys as noteAgentKeys,

@@ -43,22 +43,29 @@ INSERT INTO agent_standing
     in_turn IS NOT NULL, stopped_at, stopped_by, ended_at, resumed_at, retired_at
   FROM agent_grants;
 
--- A copy still under way to an agent just made carries what it gives, which it used to read from the grant.
+-- A copy still under way to an agent just made carries what it gives, which it used to read from the grant:
+-- the role that permits no more than the grant did, so one that wrote issues alone doesn't push.
 UPDATE OR REPLACE actor_queue
   SET payload = json_set(payload,
     '$.role', (SELECT CASE
-        WHEN limits IS NULL THEN 'read'
         WHEN json_extract(limits, '$.scopes.administration') = 'write' THEN 'admin'
-        WHEN json_extract(limits, '$.scopes') LIKE '%"write"%' THEN 'write'
+        WHEN json_extract(limits, '$.scopes.contents') = 'write' THEN 'write'
+        WHEN json_extract(limits, '$.scopes.issues') = 'write'
+          AND json_extract(limits, '$.scopes.pull_requests') = 'write' THEN 'triage'
         ELSE 'read' END
       FROM agent_grants WHERE account_id = json_extract(payload, '$.agentId')),
-    '$.repos', json((SELECT COALESCE(limits -> '$.repos', '"all"')
+    '$.repos', json((SELECT COALESCE(limits -> '$.repos', '[]')
       FROM agent_grants WHERE account_id = json_extract(payload, '$.agentId'))))
   WHERE type = 'reach/made-copy'
     AND EXISTS (SELECT 1 FROM agent_grants WHERE account_id = json_extract(payload, '$.agentId')
-      AND (limits IS NULL OR json_type(limits) = 'object'));
+      AND json_valid(limits) AND json_type(limits) = 'object');
 
-DROP TABLE agent_grants;
+-- One whose grant hasn't arrived is queued again when what it's given does. One with no grant, or one that
+-- can't be read, gives nothing: its owner gives it a role.
+DELETE FROM actor_queue WHERE type = 'reach/made-copy' AND json_extract(payload, '$.role') IS NULL;
+
+-- agent_grants itself goes in views 0019: a new Tenant runs every reach migration before views 0016, which
+-- makes a trigger on it.
 
 -- What another owner's agent's grant named, as last seen here: its roles say it.
 ALTER TABLE made_agents DROP COLUMN repos;

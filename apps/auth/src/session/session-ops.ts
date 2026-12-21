@@ -44,7 +44,7 @@ import {
   namedByIds,
   repoByName,
 } from "@githost/directory/read";
-import { meetEffort, meetModels } from "@githost/lib/grant";
+import { meetEffort, meetModels } from "@githost/lib/start-limits";
 import * as Goal from "../goal/goal.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
 import * as GoalToldOps from "../goal/goal-told-ops.ts";
@@ -1222,9 +1222,9 @@ function undo(
           now,
         );
     }
-    endGrant(context, now);
+    endSeals(context, now);
     if (StopOps.restore(context, ref.id))
-      AgentsOps.bumpGrantVersion(context, now);
+      AgentsOps.bumpVersion(context, now);
     recompact(context);
   });
 }
@@ -1664,7 +1664,7 @@ async function startSession(
   // and runs on what its grant lets it give (#236).
   const limit =
     by.rank === "agent"
-      ? limitOf(await AgentsOps.requireStartsAgents(access, by, now))
+      ? limitOf(await AgentsOps.requireStartsAgents(access, by))
       : undefined;
   const key = await startKey(by, body);
   const again = startedAgain(access, key);
@@ -2085,7 +2085,7 @@ async function startAs(
     SessionSql.forgetTurnMarks(sql, accountId, pruned.ids);
     if (pruned.ids.length > 0) TranscriptOps.scheduleAfterChange(context);
     const lifted = StopOps.lift(context, ref.id);
-    if (lifted) AgentsOps.bumpGrantVersion(context, now);
+    if (lifted) AgentsOps.bumpVersion(context, now);
     recompact(context);
     return lifted;
   });
@@ -2328,10 +2328,11 @@ function narrower(
   };
 }
 
-/** A grant's limit on what its agent starts agents on; undefined where it has none. */
-function limitOf(grant: Agents.Grant | null): Session.ModelLimit | undefined {
-  const models = grant?.models ?? null;
-  const effort = grant?.effort ?? null;
+/** What an agent may start agents on, as a start keeps it; undefined where it's any. */
+function limitOf({
+  models,
+  effort,
+}: Agents.Limits): Session.ModelLimit | undefined {
   return models === null && effort === null ? undefined : { models, effort };
 }
 
@@ -2474,10 +2475,10 @@ async function setModel(
     throw invalid("model or effort is required (null: choose none)");
   // Whoever may start it, an organization's owner included: it's what their next start runs on.
   const by = await StopOps.standingOf(access);
-  // An agent chooses within what its grant lets it give (#236), as it would at a start.
+  // An agent chooses within what it may give (#236), as it would at a start.
   const limit =
     by.rank === "agent"
-      ? limitOf((await AgentsOps.grantAt(access, by.id)).covers)
+      ? limitOf(await AgentsOps.startsAt(access, by.id))
       : undefined;
   refreshAgent(access.context);
   return AuditActs.byCaller(access, now, () => {
@@ -2855,7 +2856,7 @@ async function assignStart(
     );
   const limit =
     by.rank === "agent"
-      ? limitOf(await AgentsOps.requireStartsAgents(access, by, now))
+      ? limitOf(await AgentsOps.requireStartsAgents(access, by))
       : undefined;
   const budget = await BudgetSpendOps.standing(context, access.rid);
   const cause: Session.AssignmentCause = {
@@ -2968,7 +2969,7 @@ async function modStart(
     );
   const limit =
     lander.rank === "agent"
-      ? limitOf(await AgentsOps.requireStartsAgents(access, lander, now))
+      ? limitOf(await AgentsOps.requireStartsAgents(access, lander))
       : undefined;
   if (m.picker !== undefined) await refuseOwnPick(access, m.picker);
   const mark = StopOps.markOf(context);
@@ -3453,7 +3454,7 @@ async function stopAgent(
     const stopping = open !== undefined && open.state !== "stopping";
     if (stopping)
       SessionSql.move(context.sql, open, "stopping", now, { by: by.id });
-    if (stopped || stopping) AgentsOps.bumpGrantVersion(context, now);
+    if (stopped || stopping) AgentsOps.bumpVersion(context, now);
     if (overdue) endOverdue(context, open, now);
     recompact(context);
     return stopped || stopping;
@@ -3498,7 +3499,7 @@ function endOverdue(
   });
   recompact(context);
   TranscriptOps.scheduleAfterChange(context);
-  endGrant(context, now);
+  endSeals(context, now);
 }
 
 /**
@@ -3506,10 +3507,10 @@ function endOverdue(
  * work, so now it hears the empty one (AgentsOps.homeGrant), from the agent's queue. Call it in the
  * transaction that ends the session.
  */
-function endGrant(context: Account.Context, now: number): void {
+function endSeals(context: Account.Context, now: number): void {
   const { entity } = context;
   if (entity.type !== "Bot" || entity.retiredAt === null) return;
-  if (AgentsOps.bumpGrantVersion(context, now))
+  if (AgentsOps.bumpVersion(context, now))
     StreamOps.scheduleDelivery(context, now, 0);
 }
 
@@ -3613,7 +3614,7 @@ async function liftStop(
     for (const root of roots) StopOps.liftTree(context, root);
     const lifted = StopOps.lift(context, "") || roots.length > 0;
     if (roots.length > 0) StopOps.tellRoots(context, roots);
-    if (lifted) AgentsOps.bumpGrantVersion(context, now);
+    if (lifted) AgentsOps.bumpVersion(context, now);
     return lifted;
   });
   if (lifted && (await StreamOps.deliverNow(context, access.rid)) === "failed")
@@ -3696,7 +3697,7 @@ async function queueStop(
       });
       recompact(context);
       TranscriptOps.scheduleAfterChange(context);
-      endGrant(context, now);
+      endSeals(context, now);
     });
   }
 }
@@ -3737,7 +3738,7 @@ function stopEnded(
  * next call to Claude is refused. Its open session is stopping, and its runner is sent the stop from
  * the agent's queue (session/stop). Only an owner lifts it, by starting it again, and an adopt does
  * (StopOps.liftCreatorLeft). Nothing for an agent its person owns, one headed by someone else, or one
- * revoked or retired. Whether its grant version went up, for the route to deliver. Call it under an act.
+ * revoked or retired. Whether its version went up, for the route to deliver. Call it under an act.
  */
 function stopCreatorLeft(
   context: Account.Context,
@@ -3765,7 +3766,7 @@ function stopCreatorLeft(
     now,
   );
   const stopping = stopEnded(context, org, now);
-  return (stopped || stopping) && AgentsOps.bumpGrantVersion(context, now);
+  return (stopped || stopping) && AgentsOps.bumpVersion(context, now);
 }
 
 /**
@@ -4071,10 +4072,10 @@ async function setRole(
   const role = body.role;
   if (role !== null) {
     // A start still to be prepared is filled in from this role's file: held to what an agent recasting
-    // it may start agents on (#236), as well as to what its starter may (its grant, 1). Read for every
+    // it may start agents on (#236), as well as to what its starter may (its Account, 1). Read for every
     // agent's recast, since a start may begin while the guide is checked.
     const recaster = isAgentId(by.id)
-      ? limitOf((await AgentsOps.grantAt(access, by.id)).covers)
+      ? limitOf(await AgentsOps.startsAt(access, by.id))
       : undefined;
     await checkGuide(access, role);
     // After the await: the session live now is the one recast.
@@ -5320,20 +5321,11 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
     throw notFound();
   const tree = AgentsSql.selectTree(context.sql, agent.accountId);
   const chain = tree?.chain ?? [];
-  const grant = AgentsSql.selectGrant(context.sql, agent.accountId)?.grant;
   const live = SessionSql.selectLive(context.sql, agent.accountId);
   return {
     ownerId: agent.ownerId,
     creatorId: tree?.creatorId ?? null,
     chain,
-    grant:
-      grant === undefined || grant === null
-        ? null
-        : {
-            repos: AgentsOps.isOrgAgent(context) ? "roles" : grant.repos,
-            refs: grant.refs,
-            paths: grant.paths,
-          },
     session:
       live === undefined
         ? null
@@ -6902,14 +6894,14 @@ async function sessionMoved(
     // Ended: its transcript is kept its days from now.
     if (after?.state === "ended") {
       TranscriptOps.scheduleAfterChange(context);
-      endGrant(context, now);
+      endSeals(context, now);
       // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
       // stop's does, so nothing goes on in its name for the minute a seal is cached.
       if (
         Ending.endedOf(after.endedWhy, null, null, null, after.stopCause)
           ?.cause === "computer-removed"
       )
-        AgentsOps.bumpGrantVersion(context, now);
+        AgentsOps.bumpVersion(context, now);
     }
     // Asleep, whyever, or ended with nothing open after it: whatever take its plugin held is dead. Its
     // Inbox ends it and judges what waits, keeping the backoff of wakes already said, so a refused wake
@@ -7214,7 +7206,7 @@ async function wakeCanceled(
   try {
     const limit =
       by.rank === "agent"
-        ? limitOf(await AgentsOps.requireStartsAgents(access, by, now))
+        ? limitOf(await AgentsOps.requireStartsAgents(access, by))
         : undefined;
     // After the awaits: started, suspended or retired meanwhile, it's left as it is.
     const still = goesOnAfter(context, asked);
@@ -7341,7 +7333,7 @@ async function goOnAfterStop(
   try {
     const limit =
       by.rank === "agent"
-        ? limitOf(await AgentsOps.requireStartsAgents(access, by, now))
+        ? limitOf(await AgentsOps.requireStartsAgents(access, by))
         : undefined;
     // After the awaits: started, stopped or retired meanwhile, it's left as it is.
     const still = due();
@@ -7409,7 +7401,7 @@ async function startElsewhere(
   try {
     const limit =
       by.rank === "agent"
-        ? limitOf(await AgentsOps.requireStartsAgents(access, by, now))
+        ? limitOf(await AgentsOps.requireStartsAgents(access, by))
         : undefined;
     const started = await startAs(
       access,
@@ -8112,7 +8104,7 @@ function endMachineSession(
   recordMachineMoment(context, session, endedMoment(session, why), now);
   recompact(context);
   TranscriptOps.scheduleAfterChange(context);
-  endGrant(context, now);
+  endSeals(context, now);
 }
 
 /**

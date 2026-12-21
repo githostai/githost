@@ -15,7 +15,7 @@
 // larger. So a total that didn't get there goes with the next, or within five minutes with budget/told,
 // and one sent twice changes nothing. A budget that says who to ask instead says what it has of each total
 // too, and only the rest goes on to the other.
-import { choiceBeyond } from "@githost/lib/grant";
+import { choiceBeyond } from "@githost/lib/start-limits";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";

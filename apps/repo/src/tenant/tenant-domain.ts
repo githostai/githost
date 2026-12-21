@@ -464,6 +464,9 @@ function receiveOf(body: Json): Views.ReceiveBody {
   return { from: body.from, first: body.first, items };
 }
 
+const isScopes = (v: unknown): v is Readonly<Record<string, "read" | "write">> =>
+  isObject(v) && Object.values(v).every((l) => l === "read" || l === "write");
+
 /** A `POST /reach/agents/:accountId/like` body (repo `made-copy`). */
 function likeBodyOf(body: Json): {
   readonly makerId: number;
@@ -1798,12 +1801,13 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "POST /reach/named": {
         const { repos, role, agentId } = await readObject(request);
-        if (!isIds(repos)) return contract("repos must be a list of ids");
+        if (repos !== "all" && !isIds(repos))
+          return contract('repos must be "all" or a list of ids');
         if (agentId !== null && !isIds([agentId]))
           return contract("agentId must be an agent's id or null");
         return json(
           await ReachOps.giveNamed(access, {
-            repos: [...new Set(repos)],
+            repos: repos === "all" ? repos : [...new Set(repos)],
             role: roleOf(role),
             agentId: typeof agentId === "number" ? agentId : null,
           }),
@@ -1871,6 +1875,17 @@ class TenantDomain extends DurableObject<Env> {
             likeBodyOf(body),
             Date.now(),
           ),
+        );
+      }
+      case "POST /reach/agents/:accountId/within": {
+        const { scopes, repos } = await readObject(request);
+        if (!isScopes(scopes) || (repos !== "all" && !isIds(repos)))
+          return contract("scopes and repos must be a token's");
+        return json(
+          ReachOps.agentWithin(access.context, param(params, "accountId"), {
+            scopes,
+            repos,
+          }),
         );
       }
       case "POST /reach/agents/:accountId/path": {

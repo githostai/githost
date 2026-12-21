@@ -287,7 +287,7 @@ async function deleteToken(
       AuditActs.actorOf(access),
     )
   )
-    await AgentsOps.deliverGrantChange(access, "The token is revoked");
+    await AgentsOps.deliverStanding(access, "The token is revoked");
   return new Response(null, { status: 204 });
 }
 
@@ -320,7 +320,7 @@ async function postLeaked(
     Date.now(),
   );
   if (grantChanged)
-    await AgentsOps.deliverGrantChange(access, "The leaked token is revoked");
+    await AgentsOps.deliverStanding(access, "The leaked token is revoked");
   return AccountOps.json({ revoked, unknown, computers });
 }
 
@@ -330,7 +330,7 @@ async function postLeaked(
  * they made here by `at` end. At the top of its chain, a former owner still runs it as any member does,
  * so nothing changes here; when they left, the organization stops it too, and its session with it
  * (SessionOps.stopCreatorLeft). A demotion's end a page at a time: {more: true} while there may be
- * others. Its grant version goes up and reaches its home Tenant (1) when either
+ * others. Its version goes up and reaches its home Tenant (1) when either
  * changed anything.
  */
 async function postTokensMadeBy(
@@ -358,7 +358,7 @@ async function postTokensMadeBy(
       () => SessionOps.stopCreatorLeft(access.context, memberId, now),
     );
   if (bumped || stopped)
-    await AgentsOps.deliverGrantChange(
+    await AgentsOps.deliverStanding(
       access,
       stopped
         ? "The person it worked for left the organization"
@@ -642,7 +642,7 @@ async function postTokensMadeWith(
 
 /** A rotation's grant change that its home didn't take: queued already; logged, not answered. */
 function logUndelivered(error: unknown): void {
-  console.error("token rotated; its grant change is queued", error);
+  console.error("token rotated; its change is queued", error);
 }
 
 /** Whether the credential asking is the token `tokenId` of this account itself. */
@@ -659,7 +659,7 @@ function isItself(access: Account.ContextAccess, tokenId: string): boolean {
  * PATCH /tokens/:tokenId (githost#548): a live personal token's name, limits or an earlier end. Asked
  * as making one is (the account itself, its person owner, an owner of its organization or an
  * administrator, on a full credential; a person's by them), or by the token itself, which may only
- * narrow, rename itself or end sooner (403 for more). An agent's: its grant version goes up and
+ * narrow, rename itself or end sooner (403 for more). An agent's: its version goes up and
  * reaches its home Tenant before this answers.
  */
 async function patchToken(
@@ -693,7 +693,7 @@ async function patchToken(
     itself,
   );
   if (bumped)
-    await AgentsOps.deliverGrantChange(access, "The token is changed");
+    await AgentsOps.deliverStanding(access, "The token is changed");
   return AccountOps.json(view);
 }
 
@@ -736,7 +736,7 @@ async function postTokenRotate(
   );
   // The new token is shown either way: a 503 here would lose it, and the old one is already over.
   if (bumped)
-    await AgentsOps.deliverGrantChange(access, "The token is rotated").catch(
+    await AgentsOps.deliverStanding(access, "The token is rotated").catch(
       logUndelivered,
     );
   return AccountOps.json(rotated, 201);

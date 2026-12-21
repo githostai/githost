@@ -18,7 +18,9 @@ interface Given {
 /**
  * The permissions a role gives that a token has to hold to give it: what the role lets an agent do that's
  * hard to take back. `workflows` is write's because a workflow runs with the repository's secrets, so a
- * token without it can't make an agent that would have them. A role's bookkeeping (checks, deployments) isn't asked.
+ * token without it can't make an agent that would have them. Write also lets an agent change `.githost/config`,
+ * which a token needs `administration` for: that isn't asked, on purpose, since few tokens have it and they'd
+ * make no working agent. Nor is a role's bookkeeping (checks, deployments).
  */
 const NEEDED: readonly (readonly [Role, readonly string[]])[] = [
   ["write", ["contents", "issues", "pull_requests", "workflows"]],

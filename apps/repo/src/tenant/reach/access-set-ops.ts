@@ -1257,7 +1257,9 @@ async function copyStep(
     return;
   }
   if (!isAgentId(makerId)) {
-    // An organization's agent a person made: what they named is what it's given.
+    // An organization's agent a person made: what they named is what it's given. A person's own is given
+    // its rows on their own credential instead (giveNamed).
+    if (context.entity.kind !== "Organization") return;
     madeRows(context, m, path, repos, now);
     return;
   }

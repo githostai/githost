@@ -49,13 +49,11 @@ function standingOf(v: Readonly<Record<string, unknown>>): {
   const given = givenOf(v.given);
   return {
     state:
-      typeof v.ended !== "boolean" ||
-      stopped === undefined ||
-      given === undefined
-        ? "denied"
-        : v.ended
-          ? "ended"
-          : "live",
+      (v.state === "live" || v.state === "ended") &&
+      stopped !== undefined &&
+      given !== undefined
+        ? v.state
+        : "denied",
     stopped: stopped ?? null,
     given: given ?? null,
   };
@@ -64,36 +62,38 @@ function standingOf(v: Readonly<Record<string, unknown>>): {
 /**
  * The same from an `account/grant` event, as auth said it until githost#734: for the minutes of the deploy
  * that brings this, while repo is new and auth isn't (githost#369 takes it out). A grant of nothing is an
- * end, and an agent's first gave it its roles.
+ * end, and an agent's first gave it its roles: the role that permits no more than it did, so one that wrote
+ * issues alone doesn't push. With no grant it's given none, and its owner gives it one.
  */
 function standingOfGrant(
   v: Readonly<Record<string, unknown>>,
 ): ReturnType<typeof standingOf> {
   const { grant } = v;
   if (grant !== null && !(isObject(grant) && isObject(grant.scopes)))
-    return standingOf({ ...v, ended: undefined });
-  const scopes = grant === null ? {} : grant.scopes;
+    return standingOf({ ...v, state: undefined });
+  const scopes: object = grant === null ? {} : (grant.scopes as object);
   const repos = grant === null ? "all" : grant.repos;
   const nothing =
     grant !== null &&
-    Object.keys(scopes as object).length === 0 &&
+    Object.keys(scopes).length === 0 &&
     Array.isArray(repos) &&
     repos.length === 0;
-  const levels = Object.entries(scopes as object);
-  const has = (name: string | null): boolean =>
-    levels.some(([n, l]) => l === "write" && (name === null || n === name));
+  const writes = (name: string): boolean =>
+    Reflect.get(scopes, name) === "write";
   return standingOf({
     ...v,
-    ended: nothing,
+    state: nothing ? "ended" : "live",
     given:
-      v.version !== 0 || nothing
+      v.version !== 0 || nothing || grant === null
         ? null
         : {
-            role: has("administration")
+            role: writes("administration")
               ? "admin"
-              : has(null)
+              : writes("contents")
                 ? "write"
-                : "read",
+                : writes("issues") && writes("pull_requests")
+                  ? "triage"
+                  : "read",
             repos,
           },
   });

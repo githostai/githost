@@ -2037,23 +2037,28 @@ function withinBringer(
 /**
  * `POST /reach/named`: the repositories a person names as they make an agent, given to it at once, each as
  * putAccess gives one, by what the person's own credential may do there now (githost#648). One it may not is
- * left out and said, never the rest. Only for an agent of the person's own: it answers to nobody else here.
- * auth says the role, the most the new agent's grant takes.
+ * left out and said, never the rest. Only for an agent of the person's own, or of this organization's while they
+ * own it. "all" is this owner's every repository, those made later included (putAgentAll).
  */
 async function giveNamed(
   access: Tenant.ContextAccess,
   body: NamedBody,
 ): Promise<NamedAnswer> {
   const { context } = access;
-  const { agentId, role } = body;
-  if (body.repos.length > MAX_BULK_GRANTS)
+  const { agentId, role, repos } = body;
+  if (repos === "all") {
+    TenantAuth.requireOwner(access, "write");
+    if (agentId !== null) await putAgentAll(access, agentId, role);
+    return { refused: [] };
+  }
+  if (repos.length > MAX_BULK_GRANTS)
     refuse(
       422,
       "too-many-grants",
       "At most " + String(MAX_BULK_GRANTS) + " repositories",
     );
   // Held per repository it names (the route's `each`).
-  countItems(body.repos.length);
+  countItems(repos.length);
   const p = TenantAuth.principalOf(access);
   if (p.kind === "agent")
     refuse(403, "forbidden", "An agent hands down only what it has itself");
@@ -2061,7 +2066,7 @@ async function giveNamed(
   const brings = new Set<number>();
   const judged = (): NamedAnswer => {
     brings.clear();
-    const refused = body.repos.flatMap((repoId): NamedAnswer["refused"] => {
+    const refused = repos.flatMap((repoId): NamedAnswer["refused"] => {
       const why = TenantAuth.notAdministered(access, repoId);
       if (why !== "not-admin") return why === null ? [] : [{ repoId, why }];
       // A new agent has no removal and nothing brought yet: 0 stands for it while asking.
@@ -2080,19 +2085,17 @@ async function giveNamed(
         },
       ];
     });
-    const unseen = new Set(
-      refused.flatMap((r) => (r.why === "not-found" ? [r.repoId] : [])),
-    );
-    const open = body.repos.filter(
-      (repoId) =>
-        !unseen.has(repoId) &&
-        DirectorySql.selectRepo(context.sql, repoId)?.visibility === "public",
-    );
-    return { refused, open };
+    return { refused };
   };
   if (agentId === null) return judged();
   const home = await agentHomeToLearn(context, agentId);
-  if (!isAgentId(agentId) || agentOwner(context, agentId, home) !== p.id)
+  const owner = agentOwner(context, agentId, home);
+  // Theirs, or this organization's while they own it.
+  if (
+    !isAgentId(agentId) ||
+    (owner !== p.id &&
+      !(owner === context.entity.tenantId && TenantAuth.isOwner(access, p)))
+  )
     refuse(
       422,
       "invite-them",
@@ -2102,7 +2105,7 @@ async function giveNamed(
   // Judged after the awaits, with the writes: nothing comes between.
   const answer = judged();
   const kept = new Set(answer.refused.map((r) => r.repoId));
-  for (const repoId of body.repos)
+  for (const repoId of repos)
     if (!kept.has(repoId))
       if (brings.has(repoId))
         writeAccess(
@@ -2118,6 +2121,23 @@ async function giveNamed(
       else writeAccess(access, repoId, agentId, { role }, home, path);
   return answer;
 }
+
+/**
+ * `POST /reach/agents/:accountId/within` (auth `reach`): whether a token that manages this organization's agents
+ * may hold what agent `accountId` does, as whoever has the agent's own token would: every role it holds here is one
+ * the token could give, and it holds none at another owner's, which the token never could.
+ */
+const agentWithin = (
+  context: Tenant.Context,
+  accountId: number,
+  token: Pick<ClaimsToken, "scopes" | "repos">,
+): { readonly within: boolean } => ({
+  within:
+    withinToken(context, accountId, token) &&
+    AccessSetSql.tenantsOf(context.sql, accountId).every(
+      (tenantId) => tenantId === context.entity.tenantId,
+    ),
+});
 
 /** Whether every role agent `accountId` holds here is one `token` could have given it. */
 const withinToken = (
@@ -4006,7 +4026,7 @@ export {
   narrowTo,
   overtaken,
   putStanding,
-  withinToken,
+  agentWithin,
   retired,
   revoked,
   answersFor,

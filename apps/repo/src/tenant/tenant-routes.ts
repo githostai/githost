@@ -814,7 +814,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // The directory twice, once for them all: the agent's home, and its path.
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
-      "{repos ≤100, role, agentId} on the seal of the person making the agent: each repository here that its grant names, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing. 200 {refused: [{repoId, why: not-found|not-admin|removed|too-many|org-no}], open: [the public ones]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
+      "{repos ≤100 or \"all\", role, agentId} on the seal of the agent's person, or of an owner of its organization: each repository here, or \"all\" of this owner's as PUT /reach/agents/:accountId/all gives it, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing. 200 {refused: [{repoId, why: not-found|not-admin|removed|too-many|org-no}]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
     // Rows: 61 R / 24 W for one, 5,110 R / 2,103 W for a hundred (reach-rows.test.ts), and a quarter more.
     rows: {
       read: 30,
@@ -907,6 +907,17 @@ const TENANT_ROUTES: readonly Route[] = [
     // About 29 read and 13 written a repository (one of them the mark clock, for each row's time),
     // and the last page reads each row its maker has. Measured 807 for a page of 25.
     rows: { read: 850, written: 400 },
+  },
+  {
+    aspect: "reach",
+    method: "POST",
+    path: "/reach/agents/:accountId/within",
+    accepts: [service(["auth"], "reach")],
+    subrequests: 0,
+    summary:
+      "At an agent's home, before a token that manages its organization's agents is given the agent's own: {scopes, repos} to {within}, whether every role the agent holds is one that token could give, and none is at another owner's.",
+    // One statement that stops at the first past it, over its rows here; at most every one.
+    rows: { read: 700, written: 0 },
   },
   {
     aspect: "reach",

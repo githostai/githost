@@ -4,8 +4,8 @@
 //
 // So the stream begins again under a higher epoch, with everything the home keeps of this account as
 // it stands now: one batch, whose facts replace what the home held (repo's recovered-ops.ts). The
-// grant goes at a version above both this account's and the home's: the home keeps the newest
-// version, and refuses a seal below it.
+// agent's version goes above both this account's and the home's: the home keeps the newest
+// one, and refuses a seal below it.
 //
 // Two things ask for it: the recovery itself (POST /pitr/ended), and a delivery whose answer says the
 // home has applied more than was ever sent (stream-ops.ts). Both ask once, however often they're
@@ -23,7 +23,7 @@ import type * as Stream from "./stream.ts";
 import * as StreamOps from "./stream-ops.ts";
 import * as StreamSql from "./stream-sql.ts";
 
-/** The version of the agent's grant its home holds; 0 where it holds none it can read (1 call). */
+/** The agent's version as its home holds it; 0 where it holds none it can read (1 call). */
 async function heldVersion(
   context: Account.Context,
   rid: string,
@@ -38,7 +38,7 @@ async function heldVersion(
     rid,
   });
   try {
-    const held = await TenantClient.grant(
+    const held = await TenantClient.agentStanding(
       { TenantDomain: env.TenantDomain, token },
       { tenantId: StreamOps.homeOf(entity) },
       entity.accountId,
@@ -102,13 +102,13 @@ function recordStanding(
       { type: "account/retired", accountId },
       retiredAt,
     );
-  AgentsOps.bumpGrantVersion(context, now, held);
+  AgentsOps.bumpVersion(context, now, held);
   if (retiredAt === null) SessionOps.tellListing(context, now);
 }
 
 /**
  * Start the stream over, unless its epoch is past `after` already, and deliver it. How the delivery
- * went. Throws, with nothing changed, when the home can't say which grant it holds.
+ * went. Throws, with nothing changed, when the home can't say which version it holds.
  */
 async function startOver(
   context: Account.Context,

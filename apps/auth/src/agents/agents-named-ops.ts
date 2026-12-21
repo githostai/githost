@@ -1,39 +1,31 @@
-// The repositories a person names as they make an agent (githost#648): the new agent's grant lists them, and
-// each gives it a role there, so naming one is all it takes. Whose repository it is decides, on what the
-// person's own credential may do there at that moment (repo's `POST /reach/named`): auth only passes the names
-// on, once to each owner's Tenant, to check them all before the agent is made and to give them once it is.
+// The repositories a person names as they make an agent (githost#648): each gives it a role there, so naming
+// one is all it takes. Whose repository it is decides, on what the person's own credential may do there at that
+// moment (repo's `POST /reach/named`): auth only passes the names on, once to each owner's Tenant, to check them
+// all before the agent is made and to give them once it is. One it can't be given makes nothing, a public one
+// too: without a role an agent only reads there, as it could anyway (githost#734).
 //
-// A public repository the person can't give stops nothing: an agent needs no role there to read, open issues
-// and comment as its grant allows, so it's made, and the answer says it only takes part there. That holds
-// whatever its permissions are, since one grant's permissions are for every repository it names.
-//
-// An organization's own agent gets its roles from its grant at its own Tenant as it's made
-// (access-set-ops.ts), and one an agent makes gets its maker's: neither is given anything here. An
-// organization's still takes part in somebody else's public repository, and is refused any other of theirs.
+// An organization's own agent is given its roles at its own Tenant as it's made (access-set-ops.ts), on the
+// organization's repositories alone, and one an agent makes gets its maker's there.
 import { type DirectoryRepo, reposByIds } from "@githost/directory/read";
+import type { Given, Role } from "@githost/lib/agent-roles";
 import { type FieldError, HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import { signService } from "../sign.ts";
 import * as Agents from "./agents.ts";
 
-/** What a making's grant names: its repositories by owner, and the role each is given at. */
+/** What's named: at each owner's, its repositories or all of them, and the role. */
 interface Named {
   /** The person's own seal, which each owner's Tenant judges by. */
   readonly seal: string;
-  readonly role: "read" | "write" | "admin";
-  readonly byOwner: ReadonlyMap<number, readonly number[]>;
-  /** The public ones it gets no role on: said, and never given. */
-  readonly takesPart: readonly number[];
+  readonly role: Role;
+  readonly byOwner: ReadonlyMap<number, Given["repos"]>;
 }
 
-/** What was named and not given: `notGiven` can be given again, `takesPart` needs somebody who can write there. */
-type Left = Pick<Agents.Created, "notGiven" | "takesPart">;
-
-/** The most a grant's permissions come to on a repository, as repo's grantRank ranks an organization's agent's. */
-function roleOf(grant: Agents.Grant): Named["role"] {
-  if (grant.scopes["administration"] === "write") return "admin";
-  return Object.values(grant.scopes).includes("write") ? "write" : "read";
+/** An organization whose agent it is, and how to name it. */
+interface OfOrg {
+  readonly id: number;
+  readonly login: string;
 }
 
 /** Asks one owner's Tenant to check these, or with an agent, to give them. */
@@ -41,7 +33,7 @@ async function ask(
   access: Account.ContextAccess,
   named: Pick<Named, "seal" | "role">,
   ownerId: number,
-  repos: readonly number[],
+  repos: Given["repos"],
   agentId: number | null,
 ): ReturnType<typeof TenantClient.giveNamed> {
   const { env } = access.context;
@@ -185,130 +177,122 @@ function byOwnerOf(
   return byOwner;
 }
 
-/** Whose agent it is, for what's asked: a person's, or an organization's (its id, and how to name it). */
-type AgentOf =
-  | { readonly kind: "person" }
-  | {
-      readonly kind: "organization";
-      readonly id: number;
-      readonly where: string;
-    };
-
 /**
- * The repositories `grant` names one by one, each checked before anything is made: 422 naming every one that
- * can't be given, but a public one, where the agent takes part without a role. Null where none is named ("all"
- * is a limit, not a choice of each). An organization's own are its agent's by its grant, so only the others
- * are asked about, and none is given. The directory once (1), and each owner's Tenant once.
+ * What `given` names, checked before anything is made: 422 naming every repository that can't be given. Null
+ * where nothing is named, and for an organization's agent, whose own Tenant gives it what's named as it's made:
+ * the organization's repositories alone. The directory once (1), and each owner's Tenant once.
  */
 async function requireNamed(
   access: Account.ContextAccess,
-  grant: Agents.Grant | null,
+  given: Given | null,
 ): Promise<Named | null> {
-  const { entity } = access.context;
-  if (grant === null || grant.repos === "all" || grant.repos.length === 0)
+  const { context } = access;
+  const { entity } = context;
+  if (given === null || (given.repos !== "all" && given.repos.length === 0))
     return null;
-  return await checkNamed(
-    access,
-    grant.repos,
-    roleOf(grant),
-    entity.type === "Organization"
-      ? {
-          kind: "organization",
-          id: entity.accountId,
-          where: "in " + entity.login,
-        }
-      : { kind: "person" },
-    MAKING,
-  );
+  if (entity.type === "Organization") {
+    await requireOrgs(context, given, {
+      id: entity.accountId,
+      login: entity.login,
+    });
+    return null;
+  }
+  return await checkNamed(access, given, entity.accountId, null, MAKING);
+}
+
+/** 422 unless every repository `given` names is the organization's (the directory, 1). Whose another is isn't said. */
+async function requireOrgs(
+  context: Account.Context,
+  given: Given,
+  org: OfOrg,
+): Promise<void> {
+  if (given.repos === "all") return;
+  const repos = await reposByIds(context.directory, given.repos);
+  const others = given.repos.filter((id) => repos.get(id)?.ownerId !== org.id);
+  if (others.length > 0)
+    refuse(
+      others.map((id) =>
+        missing(
+          id,
+          "in " +
+            org.login +
+            ". Someone who administers another owner's repository gives this agent a role there",
+        ),
+      ),
+    );
 }
 
 /**
- * `ids` checked on their owners' side, on the caller's own seal, at `role`: 422 naming every one that can't be
- * given (a public one is taken part in instead). For an organization's agent, its own are left to its grant
- * and the others only taken part in. The directory once (1), and each owner's Tenant once.
+ * `given` checked on its owners' side, on the caller's own seal: 422 naming every repository that can't be. "all"
+ * is every one of `ownerId`'s, and an organization's agent (`org`) is given the organization's alone. The
+ * directory once (1), and each owner's Tenant once.
  */
 async function checkNamed(
   access: Account.ContextAccess,
-  named: readonly number[],
-  role: Named["role"],
-  of: AgentOf,
+  given: Given,
+  ownerId: number,
+  org: OfOrg | null,
   owners: OwnersAsked,
 ): Promise<Named> {
   const { context, caller } = access;
-  const ids = [...new Set(named)];
+  const { role } = given;
+  const seal = ownSeal(caller);
+  if (given.repos === "all") {
+    // Refused there unless the caller owns every one.
+    await ask(access, { seal, role }, ownerId, "all", null);
+    return { seal, role, byOwner: new Map([[ownerId, "all"]]) };
+  }
+  if (org !== null) await requireOrgs(context, given, org);
+  const ids = [...new Set(given.repos)];
   const repos = await reposByIds(context.directory, ids);
-  const ofOrg = of.kind === "organization";
-  const asked = ofOrg
-    ? ids.filter((id) => repos.get(id)?.ownerId !== of.id)
-    : ids;
   const byOwner = byOwnerOf(
-    asked.flatMap((id) => repos.get(id) ?? []),
+    ids.flatMap((id) => repos.get(id) ?? []),
     owners,
   );
-  const checking = { seal: ownSeal(caller), role };
   const answers = await Promise.all(
-    [...byOwner].map(([ownerId, theirs]) =>
-      ask(access, checking, ownerId, theirs, null),
+    [...byOwner].map(([owner, theirs]) =>
+      ask(access, { seal, role }, owner, theirs, null),
     ),
   );
   const why = new Map(
     answers.flatMap((a) => a.refused.map((r) => [r.repoId, r.why] as const)),
   );
-  const open = new Set(answers.flatMap((a) => a.open));
-  const wrong = asked.flatMap((id) => {
-    if (open.has(id)) return [];
-    // An organization's agent gets nothing in another's private one, whoever makes it: whose it is isn't said.
-    if (ofOrg) return [missing(id, of.where)];
+  const wrong = ids.flatMap((id) => {
     const repo = repos.get(id);
     const reason = repo === undefined ? "not-found" : why.get(id);
     return reason === undefined ? [] : [said(id, repo, reason)];
   });
   if (wrong.length > 0) refuse(wrong);
-  const takesPart = asked.filter(
-    (id) => open.has(id) && (ofOrg || why.has(id)),
-  );
-  const given = new Set(ofOrg ? [] : ids.filter((id) => !why.has(id)));
-  return {
-    ...checking,
-    byOwner: byOwnerOf(
-      [...repos.values()].filter((r) => given.has(r.id)),
-      owners,
-    ),
-    takesPart,
-  };
+  return { seal, role, byOwner };
 }
 
 /**
- * Give the agent just made what its person named, and answer the rest: those it only takes part in, and those
- * it wasn't given after all, since their standing changed after the check or an owner's Tenant didn't answer.
- * The agent stands either way, so nothing here throws: its person is told which.
+ * Give the agent what was named, and answer what it wasn't given after all, since its person's standing changed
+ * after the check or an owner's Tenant didn't answer. The agent stands either way, so nothing here throws: its
+ * person is told which.
  */
 async function giveNamed(
   access: Account.ContextAccess,
   named: Named,
   agentId: number,
-): Promise<Left> {
+): Promise<Agents.NamedView> {
   const left = await Promise.all(
-    [...named.byOwner].map(async ([ownerId, repos]): Promise<Left> => {
+    [...named.byOwner].map(async ([ownerId, repos]) => {
       try {
-        const answer = await ask(access, named, ownerId, repos, agentId);
-        const open = new Set(answer.open);
-        const refused = answer.refused.map((r) => r.repoId);
-        return {
-          notGiven: refused.filter((id) => !open.has(id)),
-          takesPart: refused.filter((id) => open.has(id)),
-        };
+        const { refused } = await ask(access, named, ownerId, repos, agentId);
+        return refused.map((r) => r.repoId);
       } catch (error) {
         console.error("named: an owner didn't give", ownerId, error);
-        return { notGiven: repos, takesPart: [] };
+        return repos;
       }
     }),
   );
   return {
-    notGiven: left.flatMap((l) => l.notGiven),
-    takesPart: [...named.takesPart, ...left.flatMap((l) => l.takesPart)],
+    notGiven: left.includes("all")
+      ? "all"
+      : left.flatMap((l) => (l === "all" ? [] : l)),
   };
 }
 
-export type { AgentOf, Named };
-export { checkNamed, giveNamed, ONE_OWNER, requireNamed, roleOf };
+export type { Named, OfOrg };
+export { checkNamed, giveNamed, ONE_OWNER, requireNamed };

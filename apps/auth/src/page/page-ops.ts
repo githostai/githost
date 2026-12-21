@@ -45,10 +45,7 @@ async function allows(check: () => Promise<unknown>): Promise<boolean> {
 }
 
 /** What the caller may do to the agent: each act's own first check, which writes nothing. */
-async function mayOf(
-  access: Account.ContextAccess,
-  now: number,
-): Promise<Page.May> {
+async function mayOf(access: Account.ContextAccess): Promise<Page.May> {
   const [
     goal,
     bio,
@@ -60,7 +57,7 @@ async function mayOf(
     revoke,
     restore,
     retire,
-    grant,
+    manages,
     startSwitch,
   ] = await Promise.all([
     allows(() => SessionOps.requireMayRun(access)),
@@ -68,7 +65,7 @@ async function mayOf(
     allows(async () => {
       const by = await StopOps.standingOf(access);
       if (by.rank === "agent")
-        await AgentsOps.requireStartsAgents(access, by, now);
+        await AgentsOps.requireStartsAgents(access, by);
     }),
     allows(() => SessionOps.requireMayRun(access)),
     allows(() => StopOps.standingOf(access)),
@@ -80,9 +77,8 @@ async function mayOf(
     allows(() => TreeOps.requireRevoker(access)),
     allows(() => TreeOps.requireRestorer(access)),
     allows(() => TreeOps.requireRetirer(access)),
-    allows(() => AgentsOps.requireGrantChooser(access)),
-    // Whether the caller turns it at all: off is what every setter may (requireMayStartSetter).
-    allows(() => AgentsOps.requireMayStartSetter(access, false, now)),
+    allows(() => AgentsOps.requireManager(access)),
+    allows(() => AgentsOps.requireStartsSetter(access)),
   ]);
   return {
     goal,
@@ -95,7 +91,7 @@ async function mayOf(
     revoke,
     restore,
     retire,
-    grant,
+    manages,
     startSwitch,
   };
 }
@@ -124,7 +120,7 @@ async function read(
   const access: Account.ContextAccess = { ...given, asked: new Map() };
   const limited = (limit: number) =>
     new URLSearchParams({ limit: String(limit) });
-  const [account, tree, grant, goal, sessions, budget, machines, tokens, may] =
+  const [account, tree, starts, goal, sessions, budget, machines, tokens, may] =
     await Promise.all([
       part(async () => {
         const whole = await AccountOps.readsWhole(access);
@@ -132,18 +128,18 @@ async function read(
         return whole ? entity : AccountOps.publicView(entity);
       }),
       part(() => AgentsOps.getTree(access)),
-      part(() => AgentsOps.getGrant(access)),
+      part(() => AgentsOps.getStarts(access)),
       part(() => GoalOps.read(access)),
       part(() => SessionOps.listSessions(access, limited(q.sessions))),
       part(() => BudgetOps.getBudget(access, limited(q.ledger))),
       part(() => MachineOps.listChoices(access)),
       q.tokens ? part(() => CredentialOps.tokensOf(access)) : null,
-      mayOf(access, now),
+      mayOf(access),
     ]);
   return {
     account,
     tree,
-    grant,
+    starts,
     goal,
     sessions,
     budget,

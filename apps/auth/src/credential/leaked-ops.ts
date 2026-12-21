@@ -66,7 +66,7 @@ function parseLeakedBody(body: unknown): Credential.LeakedBody {
 /**
  * End each live credential of this account that `hashes` names, and tell its people; a computer's key
  * is told and left working. Whether an
- * agent's grant version went up, for the route to deliver.
+ * agent's version went up, for the route to deliver.
  */
 function revokeLeaked(
   context: Account.Context,
