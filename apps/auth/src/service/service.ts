@@ -7,6 +7,7 @@
 //   through auth's client with service claims naming the issuer, the purpose and the principal.
 //
 // This file holds the typed routes' wire types and the error codes the public ones redirect with.
+import type * as ConnectorOpen from "../connector/connector-open.ts";
 
 /** The sign-in providers auth may be configured with. */
 type ServiceProvider = "github" | "google" | "oidc";
@@ -340,6 +341,8 @@ interface ServiceOAuthConsent {
   /** The request, as /oauth/authorize handed it to the consent page. */
   readonly request: string;
   readonly approve: boolean;
+  /** What the page named that the app may do beyond every connection's (ConnectorOpen.ACTS). */
+  readonly acts: readonly string[];
 }
 
 /** POST /oauth/consent's answer: where to send the browser (the client's redirect, with a code or an error). */
@@ -355,6 +358,8 @@ interface ServiceConnection {
   /** Where the client's browser returns: "returning to <host>". */
   readonly redirectUri: string;
   readonly scopes: readonly string[];
+  /** What the person approved by name when they connected it (ConnectorOpen.ACTS). */
+  readonly acts: readonly ConnectorOpen.Act[];
   readonly createdAt: number;
   readonly lastUsedAt: number | null;
   /** When it ends unless used again first: the idle limit, or the grant's own end if sooner. */

@@ -146,10 +146,10 @@ export default function MachineShell({
             </button>
           ))}
         </div>
+        {/* title alone names an icon button: with aria-label too, it's read twice. */}
         <button
           type="button"
           className="mc-ico"
-          aria-label="Another terminal"
           title="Another terminal"
           onClick={() => open("new", true)}
         >
@@ -160,7 +160,6 @@ export default function MachineShell({
             ref={ender}
             type="button"
             className="mc-ico"
-            aria-label="End this terminal"
             title="End this terminal"
             onClick={() => setEnd("asking")}
           >
@@ -170,7 +169,6 @@ export default function MachineShell({
         <button
           type="button"
           className="mc-ico"
-          aria-label={full ? "Back beside the files" : "Fill the page"}
           title={full ? "Back beside the files" : "Fill the page"}
           onClick={full ? onBeside : onFill}
         >

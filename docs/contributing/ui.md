@@ -199,15 +199,22 @@ updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it 
 
 - **A refused save answers the POST with the page:** status 422, the reason in a `Flash`, and the fields filled from what was
   sent. A redirect would lose the words. Redirect only when the save worked. For a page that redirects a refused save, the
-  middleware shows the words on a page of their own (`lib/kept-words.ts`), so a new text area's name goes in `PROSE` there,
-  or in `NOT_PROSE`.
+  middleware shows what was typed on a page of its own, to change and send again (`lib/kept-words.ts`). A new form needs
+  nothing for this but labels: as it's sent, the page says which fields were typed in and what each is called
+  (`lib/typed-fields.ts`). Without script only prose is kept, so a new text area's name goes in `PROSE` there, or in
+  `NOT_PROSE`.
 - **Text not yet sent stays in its box.** Give the box `data-keep="<its name on the page>"` and it's kept in the browser tab
-  (`lib/box-keep.ts`) until it's sent, canceled (`data-keep-cancel`) or the person signs out.
+  (`lib/box-keep.ts`) until it's sent, canceled (`data-keep-cancel`) or the person signs out. Anything else a page
+  keeps in the browser says whose it is, and goes with the rest when they sign out or somebody else opens a page
+  (`components/AppHeader.astro`), as words to an agent do (`lib/write-draft.ts`).
 - **Markdown has Write and Preview.** Put a conversation's text area in `components/MarkdownBox.astro`: its preview is drawn by
   `pages/[owner]/[repo]/preview.astro` with the component a posted comment uses, and the text area stays in its form. Give it
   `original`, the lines a suggestion would replace, on a line's comment.
 - **Two people may be editing it.** Send what the form was based on as `<field>_was`. The object that stores the text compares
-  it in its own transaction and answers 409, and the page shows both versions (`lib/edit-conflict.ts`).
+  it in its own transaction and answers 409, and the page shows both versions (`lib/edit-conflict.ts`). Where the service
+  takes nothing to compare (an organization's description, the instance's name, an agent's goal), the page reads what's
+  stored just before it writes and shows both the same way (`staleLine`): a tab left open for hours is caught, and only a
+  change in the moment between that read and the write can slip past.
 - **Focus the outcome** when the page comes back: `Flash focus`.
 
 ### Settings pages
@@ -320,7 +327,8 @@ controls, 400 for everything read. Bold everywhere is what makes a page heavy. O
 ## Rendered Markdown
 
 [The engine renders and cleans Markdown](markdown.md), and `.markdown` in `styles/content.css` styles what it emits. Code and tables scroll in
-their own frame. A `mermaid` block arrives as code, and `Mermaid.astro` loads the library only on a page that has one. With no
+their own frame. A frame that scrolls fades on the side where more is hidden. On a phone, a docs table with prose in it is a
+card a row, each cell after the first under its column's heading, or under none in a name-and-description pair (`docs.css`). A `mermaid` block arrives as code, and `Mermaid.astro` loads the library only on a page that has one. With no
 JavaScript, or a diagram that doesn't parse, the code stays.
 
 ## Accessibility

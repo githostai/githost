@@ -66,6 +66,17 @@ function isPrincipal(access: Tenant.ContextAccess): boolean {
 }
 
 /**
+ * Whether the caller is a principal, by its own seal or through a service acting on it (mcp's tools):
+ * principalOf answers for both. False for a service on its own business, as auth's lists are.
+ */
+function actsAsPrincipal(access: Tenant.ContextAccess): boolean {
+  const c = access.opened?.claims;
+  return (
+    isPrincipal(access) || (c?.kind === "service" && c.acting.kind === "on")
+  );
+}
+
+/**
  * Whether githost's own object asks, for itself or acting for someone: service claims not on a
  * principal's seal. Anonymous, a principal's own seal and a front acting on one are not.
  */
@@ -590,6 +601,7 @@ async function homeGrant(
 
 export type { HomeGrant };
 export {
+  actsAsPrincipal,
   forbidden,
   heldGrant,
   homeGrant,

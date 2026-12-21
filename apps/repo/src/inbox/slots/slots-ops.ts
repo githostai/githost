@@ -1833,6 +1833,7 @@ function putBackEnded(
     WakeSql.putBack(sql, ack.key, endedAt);
     back++;
   }
+  countItems(back);
   if (back > 0) settleAt(sql, t);
   return back;
 }
