@@ -17,7 +17,12 @@ import {
   type Page,
 } from "playwright-core";
 
-export type Moment = "signed-out" | "standing-by";
+/**
+ * When the walk calls: `signed-out` before its person signs in to Claude there, `standing-by` once githost-runner
+ * stands by, `waking` with the codespace stopped (each look presses Wake where it's offered, and is taken once
+ * it's waking), `app` with a program listening on a port (the terminal dock's Running strip).
+ */
+export type Moment = "signed-out" | "standing-by" | "waking" | "app";
 
 export interface PictureRequest {
   /** The served githost, `http://127.0.0.1:<port>`. */
@@ -84,6 +89,22 @@ async function frame(
   return Buffer.from(data, "base64");
 }
 
+/** The frame, written as `own-<moment>-<engine>-<width>-<scheme>.png`. */
+async function keep(
+  r: PictureRequest,
+  look: Look,
+  ctx: BrowserContext,
+  page: Page,
+): Promise<string> {
+  const file = join(
+    r.dir,
+    `own-${r.moment}-${look.engine}-${String(look.width)}-${look.scheme}.png`,
+  );
+  writeFileSync(file, await frame(look.engine, ctx, page));
+  console.log(`     picture: ${file}`);
+  return file;
+}
+
 export async function pictures(r: PictureRequest): Promise<readonly string[]> {
   mkdirSync(r.dir, { recursive: true });
   const written: string[] = [];
@@ -110,6 +131,15 @@ export async function pictures(r: PictureRequest): Promise<readonly string[]> {
         const page = await ctx.newPage();
         page.setDefaultTimeout(30_000);
         await page.goto(`${r.base}/codespaces/${encodeURIComponent(r.name)}`);
+        if (r.moment === "waking") {
+          const wake = page.getByRole("button", { name: /^Wake / });
+          const waking = page.getByRole("heading", { name: /^Waking / });
+          await wake.or(waking).first().waitFor({ timeout: 60_000 });
+          if (await wake.isVisible()) await wake.tap();
+          await waking.waitFor({ timeout: 30_000 });
+          written.push(await keep(r, look, ctx, page));
+          continue;
+        }
         // On a phone the terminal is one of the views: the one a person opening it for this comes to see.
         if (phone)
           await page
@@ -122,19 +152,15 @@ export async function pictures(r: PictureRequest): Promise<readonly string[]> {
         const end = Date.now() + 60_000;
         while ((await rows.innerText()).trim() === "" && Date.now() < end)
           await page.waitForTimeout(250);
+        if (r.moment === "app")
+          await page.locator(".ws-running").waitFor({ timeout: 60_000 });
         await page.waitForTimeout(1500);
         // As a script's text: the tests have no DOM types, and this runs in the page.
         await page.evaluate(
           `for (const row of document.querySelectorAll(".mc-xterm .xterm-rows > div"))
              if (/${SECRET_ROW}/i.test(row.textContent ?? "")) row.style.filter = "blur(6px)";`,
         );
-        const file = join(
-          r.dir,
-          `own-${r.moment}-${look.engine}-${String(look.width)}-${look.scheme}.png`,
-        );
-        writeFileSync(file, await frame(look.engine, ctx, page));
-        written.push(file);
-        console.log(`     picture: ${file}`);
+        written.push(await keep(r, look, ctx, page));
       } finally {
         await ctx.close();
       }

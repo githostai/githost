@@ -261,30 +261,27 @@ fn one(
     let Some(bases) = merge_bases(db, tip, default, commits)? else {
         return Some((candidates, None));
     };
-    let mut base_trees = Vec::with_capacity(bases.len());
-    for b in &bases {
-        base_trees.push(walk_root(db, *b)?);
+    // After a criss-cross merge there's more than one best base, and the excuse names one, which the
+    // gateway checks was a tip here (git-push-checks.ts pathRefusal): excuse nothing, so none goes
+    // unchecked. It errs closed.
+    if bases.len() > 1 {
+        return Some((candidates, None));
     }
+    let base = *bases.first()?;
+    let base_tree = walk_root(db, base)?;
     let new_tree = new;
     let mut out = Vec::new();
     let mut excused: Option<String> = None;
-    // Excused only where the tip matches every best base (more than one after a criss-cross merge).
     for p in candidates {
         let at_new = entry_at(db, new_tree, p.as_bytes(), walk.budget)?;
-        let mut same = true;
-        for t in &base_trees {
-            if entry_at(db, *t, p.as_bytes(), walk.budget)? != at_new {
-                same = false;
-                break;
-            }
-        }
-        if !same {
+        let at_base = entry_at(db, base_tree, p.as_bytes(), walk.budget)?;
+        if at_new != at_base {
             out.push(p);
         } else if excused.as_ref().is_none_or(|e| p < *e) {
             excused = Some(p);
         }
     }
-    let base = bases.first()?.to_string();
+    let base = base.to_string();
     Some((out, excused.map(|path| Excused { base, path })))
 }
 
@@ -648,6 +645,43 @@ mod tests {
         let got = run(&r, &s, vec![want("refs/heads/back", None, tip, Some(main))]);
         assert_eq!(got[0].outside, ["projects/billing/plan.md"], "{got:?}");
         assert!(!got[0].unknown);
+    }
+
+    #[test]
+    fn after_a_criss_cross_merge_nothing_is_excused() {
+        let r = Repo::new("pathgrant-criss-cross");
+        r.write("projects/billing/plan.md", "v0");
+        r.write("projects/geo/plan.md", "g0");
+        c(&r, "root");
+        r.git(&["checkout", "-q", "-b", "other"]);
+        r.write("projects/geo/other.md", "o");
+        let x = c(&r, "other");
+        r.git(&["checkout", "-q", "main"]);
+        r.write("projects/billing/plan.md", "v1");
+        let y = c(&r, "billing v1");
+        // Each side merges the other: two best bases, x and y.
+        r.git(&["merge", "-q", "--no-edit", &x.to_string()]);
+        r.write("projects/billing/plan.md", "v2");
+        let main = c(&r, "billing v2");
+        r.git(&["checkout", "-q", "other"]);
+        r.git(&["merge", "-q", "--no-edit", &y.to_string()]);
+        let tip = r.head();
+        let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
+        let db = Both {
+            live: &live,
+            new: None,
+        };
+        let mut budget = 1000;
+        let mut bases = merge_bases(db, tip, main, &mut budget).unwrap().unwrap();
+        bases.sort();
+        let mut both = vec![x, y];
+        both.sort();
+        assert_eq!(bases, both, "two best bases");
+        let s = spec(&[&["projects/geo/"]]);
+        let got = run(&r, &s, vec![want("refs/heads/other", None, tip, Some(main))]);
+        // billing is v1 at the tip, as at y: one best base would excuse it, two don't.
+        assert_eq!(got[0].outside, ["projects/billing/plan.md"], "{got:?}");
+        assert_eq!(got[0].excused, None);
     }
 
     #[test]
