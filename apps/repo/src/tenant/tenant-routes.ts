@@ -1640,9 +1640,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "listing")],
     subrequests: 2, // As /agents/listing.
     summary:
-      "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service.",
-    // A row each, then what /agents/listing costs for it (listing-words.test.ts).
-    rows: { read: 10, written: 0, each: { read: 11, written: 0, most: 100 } },
+      "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service. &with_me=1: each with the caller's own conversation with it, as there.",
+    // A row each, then what /agents/listing costs for it (listing-words.test.ts); with the caller's
+    // conversation, its chain and two index seeks more.
+    rows: { read: 10, written: 0, each: { read: 18, written: 0, most: 100 } },
   },
   {
     aspect: "feed",
@@ -1826,10 +1827,23 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/statuses",
     accepts: [principal, service(FRONTS, "status")],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "An agent says what it's on, at its home: {text, issue, copies}, its own words with the issue they're for (or null) and the other repositories they name that are to have a copy (ids, at most 4), with who, when and (on a session's own token) the session added. 201 the status. 403 for anyone but an agent, 404 for one homed elsewhere.",
+      "An agent says what it's on, at its home: {text, issue, copies}, its own words with the issue they're for (or null) and the other repositories they name that are to have a copy (ids, at most 4), with who, when and (on a session's own token) the session added. In an organization, one about a public repository also keeps whether all it names was public then (the directory, 1), for GET /statuses/shown. 201 the status. 403 for anyone but an agent, 404 for one homed elsewhere.",
     rows: { read: 20, written: 12 },
+  },
+  {
+    aspect: "status",
+    method: "GET",
+    path: "/statuses/shown",
+    // Nobody's in particular: it's the same list for a member, a stranger and a copy kept for both.
+    accepts: [service(["api"], "shown")],
+    subrequests: 0,
+    summary:
+      "What an organization's agents are doing, for anyone: {statuses: [{id, at, agentId, text, issue}]}, the newest each said in the last day, newest first, at most 100 agents. Only those whose words name this organization's repositories alone, each public when it was said and public and showing its statuses now, by an agent with a role in its issue's. Nothing says what's left out. It looks at the newest 300 that could be shown.",
+    // 1,215 read at its most, 300 statuses and 100 agents' roles after a day of 1,100 (tenant-domain.test.ts),
+    // and a fifth. api keeps one copy for everyone, so it's asked at most every 5 seconds in each place.
+    rows: { read: 1500, written: 0 },
   },
   {
     aspect: "status",
