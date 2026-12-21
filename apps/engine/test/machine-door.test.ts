@@ -22,7 +22,8 @@ void describe("machine door", () => {
         isMachineOp("shell") &&
         isMachineOp("tunnel") &&
         isMachineOp("file") &&
-        isMachineOp("ports"),
+        isMachineOp("ports") &&
+        isMachineOp("watch"),
     );
     assert.ok(!isMachineOp("rm") && !isMachineOp("../ls"));
     assert.ok(
@@ -156,12 +157,13 @@ void describe("machine door", () => {
     const visits = new Visits();
     const ask = async (
       op: "lately" | "ports" | "names" | "ls",
+      query = "",
     ): Promise<void> => {
       const res = await relay(
         { fetch: async () => new Response("{}") },
         "k",
         op,
-        new Request("https://container/machine/" + op),
+        new Request("https://container/machine/" + op + query),
         visits,
         () => VISIT_IDLE_MS,
         () => new Response(null, { status: 500 }),
@@ -171,6 +173,7 @@ void describe("machine door", () => {
     await ask("lately");
     await ask("ports");
     await ask("names");
+    await ask("ls", "?auto=1");
     assert.ok(!visits.under(VISIT_IDLE_MS));
     await ask("ls");
     assert.ok(visits.under(VISIT_IDLE_MS));
@@ -181,7 +184,9 @@ void describe("machine door", () => {
     let sent: Headers | undefined;
     let url = "";
     let touch = (): void => undefined;
-    const open = async (op: "shell" | "tunnel"): Promise<() => void> => {
+    const open = async (
+      op: "shell" | "tunnel" | "watch",
+    ): Promise<() => void> => {
       let ended = (): void => undefined;
       // A 101 with a socket, which only a Worker's Response can be.
       const upgraded = Object.defineProperties(new Response(null), {
@@ -211,6 +216,8 @@ void describe("machine door", () => {
       );
       return ended;
     };
+    await open("watch");
+    assert.equal(sent?.get("upgrade"), "websocket");
     await open("shell");
     assert.equal(url, "http://door/shell?terminal=a-1");
     assert.equal(sent?.get("x-githost-by"), "7");
@@ -255,6 +262,35 @@ void describe("machine door", () => {
     assert.equal(sent?.get("content-digest"), digest);
     assert.equal(refused.status, 422);
     assert.deepEqual(await refused.json(), { type: "damaged" });
+  });
+
+  void it("carries the tag a file is saved by, and its new one back", async () => {
+    let sent: Headers | undefined;
+    const res = await relay(
+      {
+        async fetch(_url, passed) {
+          sent = new Headers(passed?.headers);
+          return new Response("theirs", {
+            status: 412,
+            headers: { etag: '"now"' },
+          });
+        },
+      },
+      "k",
+      "file",
+      new Request("https://container/machine/file?path=x", {
+        method: "PUT",
+        body: "ours",
+        headers: { "if-match": '"opened"' },
+      }),
+      new Visits(),
+      () => 1_000,
+      () => new Response(null, { status: 500 }),
+    );
+    assert.equal(sent?.get("if-match"), '"opened"');
+    assert.equal(res.status, 412);
+    assert.equal(res.headers.get("etag"), '"now"');
+    assert.equal(await res.text(), "theirs");
   });
 
   void it("counts an open SSH connection as a visit however long it's quiet", () => {

@@ -29,6 +29,9 @@
 //!   With `If-Match: "<base64 sha-256>"`, saved only while the file still holds exactly those bytes: else
 //!   412, nothing written, with the file as it is now and its `ETag` (past `MAX_READ`, the `ETag` and why),
 //!   or 410 when it's gone. `replace` says what that covers. A write that's kept answers its own `ETag`.
+//! - `PUT /file?path=&act=`: no body. `folder` makes one, and those above it. `move` renames `from=` to it. Either is
+//!   412 when something's there. `remove` deletes it, a folder with all that's in it; with `If-Match`, a file only
+//!   while it's as the page last saw it, else 412 `changed`. A link is moved or deleted as itself.
 //! - `GET /tar?path=`: the folder as a .tar.gz, streamed, with no digest: gzip's CRC-32 is its only
 //!   check.
 //! - `GET /lately?within=`: files changed in the last `within` seconds, newest first, as
@@ -39,16 +42,14 @@
 //!   What either looks for is in the header `x-githost-find`, percent-encoded: a request's address is kept
 //!   in logs on its way, and people search for a key they pasted by mistake.
 //!
+//! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //! - `GET /changes`: what the agent changed in each clone there, and its commits, since it left the default
 //!   branch (`changes.rs`). `GET /diff?path=<clone>&file=<path in it>`: one file's, as
 //!   `{diff, truncated}`, a unified diff.
-//!
-//! - `GET /watch`: a WebSocket that tells a page when a file or folder it has open changes (watch.rs).
-//!   Holding it is no use of the machine, and nor is a GET with `auto=1`, which a page sends by itself on news.
-//!
-//! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //! - `GET /machine`, `POST /machine/rest`, `POST /machine/rise`: in a person's codespace, what githost asks
 //!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
+//! - `GET /watch`: a WebSocket that tells a page when a file or folder it has open changes (watch.rs).
+//!   Holding it is no use of the machine, and nor is a GET with `auto=1`, which a page sends by itself on news.
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
 //!   `{ports: [{port, program, since}]}`, `since` when the program started.
 //! - `GET /shell?terminal=&cols=&rows=`: a WebSocket that joins one of this person's terminals
@@ -140,6 +141,11 @@ pub trait Machine: Send + Sync {
     fn ended(&self, id: &str) {
         let _ = id;
     }
+    /// What githost asks of a person's codespace itself. None where the machine isn't one.
+    fn asked(&self, ask: OfCodespace) -> Option<Result<serde_json::Value, String>> {
+        let _ = ask;
+        None
+    }
     /// The agent's session a person steps into: `session` as githost names it, or the newest. Err
     /// says why there's none to step into.
     fn agent(&self, session: Option<&str>) -> Result<Agent, String> {
@@ -156,15 +162,13 @@ pub struct Agent {
     pub show: Vec<String>,
 }
 
-/// What githost asks of a person's codespace itself (`Door::on_machine`).
+/// What githost asks of a person's codespace itself (`Machine::asked`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Ask {
+pub enum OfCodespace {
     State,
     Rest,
     Rise,
 }
-
-type OnMachine = Box<dyn Fn(Ask) -> Result<serde_json::Value, String> + Send + Sync>;
 
 pub struct Door {
     key: String,
@@ -174,7 +178,6 @@ pub struct Door {
     open: AtomicUsize,
     #[cfg(unix)]
     terminals: Arc<crate::terminals::Terminals>,
-    asked: std::sync::OnceLock<OnMachine>,
     searches: find::Searches,
     names: find::Names,
 }
@@ -198,18 +201,9 @@ impl Door {
             terminals: Arc::new(crate::terminals::Terminals::new(move || {
                 *used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
             })),
-            asked: std::sync::OnceLock::new(),
             searches: find::Searches::default(),
             names: find::Names::default(),
         }))
-    }
-
-    /// Answer what githost asks of the machine, in a codespace. Once, before the door is served.
-    pub fn on_machine(
-        &self,
-        answer: impl Fn(Ask) -> Result<serde_json::Value, String> + Send + Sync + 'static,
-    ) {
-        let _ = self.asked.set(Box::new(answer));
     }
 
     /// When anyone last used the machine: a request, typing, or something printed in a terminal.
@@ -450,18 +444,16 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     }
     // githost's own, about the machine: nobody is in it for that, so it isn't a visit.
     let ask = match (h.method.as_str(), h.path.as_str()) {
-        ("GET", "/machine") => Some(Ask::State),
-        ("POST", "/machine/rest") => Some(Ask::Rest),
-        ("POST", "/machine/rise") => Some(Ask::Rise),
+        ("GET", "/machine") => Some(OfCodespace::State),
+        ("POST", "/machine/rest") => Some(OfCodespace::Rest),
+        ("POST", "/machine/rise") => Some(OfCodespace::Rise),
         _ => None,
     };
     if let Some(ask) = ask {
-        let said = match door.asked.get() {
+        let said = match door.machine.asked(ask) {
             None => plain(404, "this machine isn't a codespace of someone's own"),
-            Some(answer) => match answer(ask) {
-                Ok(v) => json_answer(&v),
-                Err(why) => plain(503, &why),
-            },
+            Some(Ok(v)) => json_answer(&v),
+            Some(Err(why)) => plain(503, &why),
         };
         return w.write_all(&said);
     }
@@ -517,6 +509,19 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             }
             Err((status, why)) => w.write_all(&plain(status, &why)),
         },
+        ("PUT", "/file") if h.param("act").is_some() => {
+            let done = match h.param("act") {
+                Some("folder") => make_folder(&folder, rel),
+                Some("move") => move_to(&folder, h.param("from").unwrap_or(""), rel),
+                Some("remove") => remove(&folder, rel, &h),
+                _ => Err((400, "`act` is folder, move or remove".into())),
+            };
+            w.write_all(&match done {
+                Ok(()) => plain(200, "done"),
+                Err((412, why)) if h.param("act") == Some("remove") => typed(412, "changed", &why),
+                Err((status, why)) => plain(status, &why),
+            })
+        }
         ("PUT", "/file") => {
             let r = write_file(&folder, rel, &h, &mut r);
             w.write_all(&match r {
@@ -602,9 +607,11 @@ fn reason(status: u16) -> &'static str {
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        410 => "Gone",
         411 => "Length Required",
         412 => "Precondition Failed",
         413 => "Content Too Large",
+        422 => "Unprocessable Content",
         426 => "Upgrade Required",
         500 => "Internal Server Error",
         503 => "Service Unavailable",
@@ -619,6 +626,7 @@ fn refusal_type(status: u16) -> &'static str {
         403 => "forbidden",
         404 => "not-found",
         405 => "method",
+        410 => "gone",
         411 => "length-required",
         412 => "exists",
         413 => "too-large",
@@ -631,10 +639,15 @@ fn refusal_type(status: u16) -> &'static str {
 
 /// An answer: a success's word as plain text, a refusal as githost's own `{message, type}`.
 fn plain(status: u16, text: &str) -> Vec<u8> {
+    typed(status, refusal_type(status), text)
+}
+
+/// `plain`, a refusal's type said as `why` where its status alone doesn't tell it.
+fn typed(status: u16, why: &str, text: &str) -> Vec<u8> {
     let (kind, body) = if status >= 400 {
         (
             "application/json",
-            serde_json::json!({ "message": text, "type": refusal_type(status) }).to_string(),
+            serde_json::json!({ "message": text, "type": why }).to_string(),
         )
     } else {
         ("text/plain; charset=utf-8", format!("{text}\n"))
@@ -718,6 +731,12 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
         if entries.len() >= MAX_ENTRIES {
             truncated = true;
             break;
+        }
+        if e.file_name()
+            .to_string_lossy()
+            .starts_with(crate::watch::PASSING)
+        {
+            continue;
         }
         let Ok(m) = e.path().symlink_metadata() else {
             continue;
@@ -862,8 +881,102 @@ fn changed(folder: &Path, rel: &str, now: Option<&str>, why: &str) -> Vec<u8> {
             // Of these bytes: another write may have come since the refusal.
             tagged(out, sha256_of_digest(&digest).as_deref())
         }
-        _ => tagged(plain(412, why), now),
+        _ => tagged(typed(412, "changed", why), now),
     }
+}
+
+/// Where `rel` is, itself and not what it links to, with its folder real and inside. 404 when nothing's there.
+fn itself(folder: &Path, rel: &str) -> Result<PathBuf, Refused> {
+    let p = Path::new(rel);
+    let Some(name) = joined(folder, rel)?
+        .file_name()
+        .filter(|_| p.file_name().is_some())
+        .map(std::ffi::OsStr::to_owned)
+    else {
+        return Err((400, "name something in the agent's folder".into()));
+    };
+    let parent = p.parent().and_then(Path::to_str).unwrap_or("");
+    let at = inside(folder, parent)?.join(name);
+    at.symlink_metadata()
+        .map_err(|_| (404, "nothing is there".to_string()))?;
+    Ok(at)
+}
+
+fn make_folder(folder: &Path, rel: &str) -> Result<(), Refused> {
+    let at = place_for(folder, rel)?;
+    std::fs::create_dir(&at).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => (412, "something is there already".into()),
+        _ => (500, e.to_string()),
+    })
+}
+
+/// Rename or move `from`, a link as itself, never over anything.
+fn move_to(folder: &Path, from: &str, rel: &str) -> Result<(), Refused> {
+    let from = itself(folder, from)?;
+    let to = place_for(folder, rel)?;
+    if to.starts_with(&from) && to != from {
+        return Err((400, "a folder can't go inside itself".into()));
+    }
+    rename(&from, &to, There::Refuse).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => (412, "something is there already".into()),
+        std::io::ErrorKind::NotFound => (404, "nothing is there".into()),
+        _ => (500, e.to_string()),
+    })
+}
+
+/// Delete `rel`: a folder with all that's in it, a link as itself. A file named with `If-Match` goes only while it
+/// holds what the page last saw: it's taken out of its place first and then read, so that a write meanwhile is
+/// either seen, and put back, or makes a new file that stays.
+fn remove(folder: &Path, rel: &str, h: &Head) -> Result<(), Refused> {
+    let failed = |e: std::io::Error| (500, e.to_string());
+    let at = itself(folder, rel)?;
+    let m = at.symlink_metadata().map_err(failed)?;
+    if m.is_dir() {
+        return std::fs::remove_dir_all(&at).map_err(failed);
+    }
+    let opened = opened_tag(h)?;
+    let (Some(opened), true) = (opened, m.is_file()) else {
+        return std::fs::remove_file(&at).map_err(failed);
+    };
+    let out = passing(at.parent().unwrap_or(folder));
+    std::fs::rename(&at, &out).map_err(failed)?;
+    if sha256_of_file(&out).map_err(failed)?.as_deref() == Some(opened) {
+        return std::fs::remove_file(&out).map_err(failed);
+    }
+    let changed = "not deleted: the file has changed since you opened it";
+    match rename(&out, &at, There::Refuse) {
+        Ok(()) => Err((412, changed.into())),
+        // Written anew meanwhile, so both are kept.
+        Err(_) => {
+            let kept = beside(&at);
+            std::fs::rename(&out, at.with_file_name(&kept)).map_err(failed)?;
+            Err((
+                412,
+                format!("{changed}; an older version is kept as {kept}"),
+            ))
+        }
+    }
+}
+
+/// A name in `parent` for a file on its way in or out, which no page is told of.
+fn passing(parent: &Path) -> PathBuf {
+    parent.join(format!(
+        "{}{}-{}",
+        crate::watch::PASSING,
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ))
+}
+
+/// The name for a version of `target` that's kept beside it.
+fn beside(target: &Path) -> String {
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    format!("{name}.kept-{at}")
 }
 
 /// `answer` with `digest` as its `ETag`.
@@ -890,13 +1003,31 @@ pub(crate) fn sha256_of_file(p: &Path) -> std::io::Result<Option<String>> {
     Ok(Some(hashed.digest()))
 }
 
-/// Exchange two files' names in one step, so that no moment has either missing.
-fn swap(a: &Path, b: &Path) -> std::io::Result<()> {
+/// What a rename does about something already at its new name.
+enum There {
+    /// The two exchange names, so that no moment has either missing.
+    Swap,
+    /// It's refused, with `AlreadyExists`.
+    Refuse,
+}
+
+/// Rename `a` to `b` in one step, which no other program's write can come between.
+fn rename(a: &Path, b: &Path, there: There) -> std::io::Result<()> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use std::os::unix::ffi::OsStrExt;
         let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
         let (a, b) = (c(a)?, c(b)?);
+        #[cfg(target_os = "linux")]
+        let how = match there {
+            There::Swap => libc::RENAME_EXCHANGE,
+            There::Refuse => libc::RENAME_NOREPLACE,
+        };
+        #[cfg(target_os = "macos")]
+        let how = match there {
+            There::Swap => libc::RENAME_SWAP,
+            There::Refuse => libc::RENAME_EXCL,
+        };
         // SAFETY: both are NUL-terminated paths that outlive the call, which keeps neither.
         #[cfg(target_os = "linux")]
         let done = unsafe {
@@ -906,12 +1037,12 @@ fn swap(a: &Path, b: &Path) -> std::io::Result<()> {
                 a.as_ptr(),
                 libc::AT_FDCWD,
                 b.as_ptr(),
-                libc::RENAME_EXCHANGE,
+                how,
             )
         };
         // SAFETY: as above.
         #[cfg(target_os = "macos")]
-        let done = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) };
+        let done = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), how) };
         if done == 0 {
             Ok(())
         } else {
@@ -920,7 +1051,7 @@ fn swap(a: &Path, b: &Path) -> std::io::Result<()> {
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        let _ = (a, b);
+        let _ = (a, b, there);
         Err(std::io::ErrorKind::Unsupported.into())
     }
 }
@@ -930,7 +1061,7 @@ fn swap(a: &Path, b: &Path) -> std::io::Result<()> {
 /// Other programs write here without asking githostd, so one can write between the look and the change. So
 /// the two are exchanged in one step and what came out is looked at again: if it isn't what was opened, it's
 /// put back, and if somebody wrote yet again meanwhile, that version is kept beside the file. `between` runs
-/// after the first look, for the tests.
+/// after each look and before the exchange that follows it, for the tests.
 ///
 /// What's left: a program that already had the old file open, and writes to it after that second look, writes
 /// to a file that's gone. And nothing here stops one from writing over the save afterwards.
@@ -948,7 +1079,7 @@ fn replace(
         return Ok(changed(now));
     }
     between();
-    if let Err(e) = swap(tmp, target) {
+    if let Err(e) = rename(tmp, target, There::Swap) {
         if e.kind() == std::io::ErrorKind::NotFound {
             std::fs::remove_file(tmp)?;
             return Ok(changed(None));
@@ -960,8 +1091,9 @@ fn replace(
         std::fs::remove_file(tmp)?;
         return Ok(Saved::Kept(ours.to_string()));
     }
+    between();
     // Theirs goes back. If the file was deleted since, it goes back to an empty place.
-    if let Err(e) = swap(tmp, target) {
+    if let Err(e) = rename(tmp, target, There::Swap) {
         if e.kind() != std::io::ErrorKind::NotFound {
             return Err(e);
         }
@@ -972,15 +1104,31 @@ fn replace(
         std::fs::remove_file(tmp)?;
         return Ok(changed(was));
     }
-    let name = target.file_name().unwrap_or_default().to_string_lossy();
-    let at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
-    let beside = format!("{name}.kept-{at}");
+    let beside = beside(target);
     std::fs::rename(tmp, target.with_file_name(&beside))?;
     Ok(Saved::Changed {
         now: was,
         beside: Some(beside),
+    })
+}
+
+/// The digest `If-Match` names: what the file held when the page opened it.
+fn opened_tag(h: &Head) -> Result<Option<&str>, Refused> {
+    Ok(match h.header("if-match") {
+        None => None,
+        Some(v) => Some(
+            // A proxy that touches an answer marks its tag weak; the digest in it is still the file's.
+            v.trim()
+                .trim_start_matches("W/")
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .filter(|v| sha256_of_digest(&format!("sha-256=:{v}:")).is_some())
+                .ok_or((
+                    400,
+                    "If-Match is the ETag the file was opened with: its sha-256 as base64, in quotes"
+                        .to_string(),
+                ))?,
+        ),
     })
 }
 
@@ -1015,20 +1163,7 @@ fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Resul
             "Content-Digest names no sha-256 (RFC 9530: sha-256=:<base64>:)".to_string(),
         ))?),
     };
-    let opened = match h.header("if-match") {
-        None => None,
-        Some(v) => Some(
-            v.trim()
-                .strip_prefix('"')
-                .and_then(|v| v.strip_suffix('"'))
-                .filter(|v| sha256_of_digest(&format!("sha-256=:{v}:")).is_some())
-                .ok_or((
-                    400,
-                    "If-Match is the ETag the file was opened with: its sha-256 as base64, in quotes"
-                        .to_string(),
-                ))?,
-        ),
-    };
+    let opened = opened_tag(h)?;
     let mut target = place_for(folder, rel)?;
     // Through a link that stays in the folder, so that the link is still one afterwards.
     if let Ok(real) = target.canonicalize() {
@@ -1042,14 +1177,7 @@ fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Resul
         return Err((400, "a folder is there".into()));
     }
     let parent = target.parent().unwrap_or(folder);
-    let tmp = parent.join(format!(
-        "{}{}-{}",
-        crate::watch::PASSING,
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    ));
+    let tmp = passing(parent);
     let mut hashed = Hashed::new(std::fs::File::create(&tmp).map_err(|e| (500, e.to_string()))?);
     let written = (|| -> std::io::Result<u64> {
         let n = match len {
@@ -1943,20 +2071,36 @@ mod tests {
 
     #[test]
     fn a_codespace_answers_about_itself_and_no_other_machine_does() {
+        /// A codespace with a job under way, so it can't rest yet.
+        struct Busy(PathBuf);
+        impl Machine for Busy {
+            fn folder(&self) -> Result<PathBuf, String> {
+                Ok(self.0.clone())
+            }
+            fn env(&self) -> Vec<(String, String)> {
+                Vec::new()
+            }
+            fn asked(&self, ask: OfCodespace) -> Option<Result<serde_json::Value, String>> {
+                Some(match ask {
+                    OfCodespace::State => Ok(serde_json::json!({ "resting": false })),
+                    OfCodespace::Rest => Err("a job here is still under way".into()),
+                    OfCodespace::Rise => Ok(serde_json::json!({})),
+                })
+            }
+        }
         let d = tmp("machine");
-        let (door, port) = door_on(&d);
-        assert_eq!(get(port, "/machine").0, 404);
-        door.on_machine(|a| match a {
-            Ask::State => Ok(serde_json::json!({ "resting": false })),
-            Ask::Rest => Err("a job here is still under way".into()),
-            Ask::Rise => Ok(serde_json::json!({})),
-        });
+        let (_, agents) = door_on(&d);
+        assert_eq!(get(agents, "/machine").0, 404);
+        let door = Door::new("k3y", Busy(d.clone())).unwrap();
+        let port = serve(door.clone(), 0).unwrap();
+        let before = door.last_activity();
         let (status, _, body) = get(port, "/machine");
         assert_eq!((status, &body[..]), (200, &br#"{"resting":false}"#[..]));
         let rest = "POST /machine/rest HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nx-githost-door: k3y\r\n\r\n";
         assert_eq!(ask(port, rest, b"").0, 503);
         // Only through githost, which has the key.
         assert_ne!(ask(port, &rest.replace("k3y", "no"), b"").0, 503);
+        assert_eq!(door.last_activity(), before, "githost asking isn't a visit");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -2097,10 +2241,7 @@ mod tests {
         let (s, h, body) = put("a.txt", &tag(b"two"), b"three");
         assert_eq!((s, header(&h, "etag")), (412, tag(&long).as_str()));
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert!(
-            v["message"].as_str().unwrap().contains("has changed"),
-            "{v}"
-        );
+        assert_eq!(v["type"], "changed", "{v}");
 
         std::fs::remove_file(&f).unwrap();
         let (s, h, _) = put("a.txt", &tag(b"theirs"), b"three");
@@ -2122,9 +2263,9 @@ mod tests {
         std::fs::set_permissions(d.join("run.sh"), PermissionsExt::from_mode(0o755)).unwrap();
         std::os::unix::fs::symlink("run.sh", d.join("link")).unwrap();
         let (_door, port) = door_on(&d);
-        for (extra, body) in [
-            (format!("If-Match: {}\r\n", tag(b"one")), &b"two"[..]),
-            (String::new(), b"three"),
+        for (extra, body, status) in [
+            (format!("If-Match: {}\r\n", tag(b"one")), &b"two"[..], 200),
+            (String::new(), b"three", 201),
         ] {
             let (s, _, _) = ask(
                 port,
@@ -2134,7 +2275,7 @@ mod tests {
                 ),
                 body,
             );
-            assert_eq!(s, 201);
+            assert_eq!(s, status);
             assert_eq!(std::fs::read(d.join("run.sh")).unwrap(), body);
             let m = std::fs::metadata(d.join("run.sh")).unwrap();
             assert_eq!(m.permissions().mode() & 0o777, 0o755);
@@ -2188,6 +2329,156 @@ mod tests {
             }
         );
         assert!(!f.exists() && !t.exists());
+    }
+
+    #[test]
+    fn an_open_page_hears_of_a_change_and_is_no_use_of_the_machine() {
+        let d = tmp("watch");
+        std::fs::write(d.join("a.txt"), "one").unwrap();
+        let (door, port) = door_on(&d);
+        assert_eq!(get(port, "/watch").0, 426);
+        let before = door.last_activity();
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        s.write_all(b"GET /watch HTTP/1.1\r\nx-githost-door: k3y\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n")
+            .unwrap();
+        let mut r = BufReader::new(s.try_clone().unwrap());
+        let mut line = String::new();
+        r.read_line(&mut line).unwrap();
+        assert!(line.starts_with("HTTP/1.1 101"), "{line}");
+        while line != "\r\n" {
+            line.clear();
+            r.read_line(&mut line).unwrap();
+        }
+        let list = format!(
+            r#"{{"files":[{{"path":"a.txt","etag":{}}}],"folders":[""]}}"#,
+            serde_json::Value::from(tag(b"one"))
+        );
+        s.write_all(&client_frame(1, list.as_bytes())).unwrap();
+        let mut news = || -> serde_json::Value {
+            let (op, b) = server_frame(&mut r).unwrap();
+            assert_eq!(op, 1);
+            serde_json::from_slice(&b).unwrap()
+        };
+        // It holds the file already, so only the folder is answered.
+        assert_eq!(news()["folder"], "");
+        std::fs::write(d.join("a.txt"), "two").unwrap();
+        let n = news();
+        assert_eq!(n["file"], "a.txt");
+        assert_eq!(n["etag"], tag(b"two"));
+        assert_eq!(n["seq"], 2);
+        assert_eq!(get(port, "/file?path=a.txt&auto=1").2, b"two");
+        assert_eq!(get(port, "/ls?auto=1").0, 200);
+        assert_eq!(
+            door.last_activity(),
+            before,
+            "none of that is somebody here"
+        );
+        get(port, "/file?path=a.txt");
+        assert!(door.last_activity() > before);
+        s.write_all(&client_frame(8, &1000u16.to_be_bytes()))
+            .unwrap();
+        assert_eq!(server_frame(&mut r).unwrap().0, 8);
+    }
+
+    /// Someone writes while theirs is being put back: that one's kept too, under a name of its own.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_third_version_is_kept_beside_the_file() {
+        let d = tmp("third");
+        let (f, t) = (d.join("a.txt"), d.join("tmp"));
+        std::fs::write(&f, "one").unwrap();
+        std::fs::write(&t, "ours").unwrap();
+        let sha = |b: &[u8]| sha256_of_digest(&content_digest(b)).unwrap();
+        let writes = std::cell::Cell::new(0);
+        let write = || {
+            writes.set(writes.get() + 1);
+            std::fs::write(&f, format!("theirs {}", writes.get())).unwrap();
+        };
+        let got = replace(&t, &f, &sha(b"ours"), &sha(b"one"), write).unwrap();
+        let Saved::Changed {
+            now: Some(now),
+            beside: Some(beside),
+        } = got
+        else {
+            panic!("{got:?}");
+        };
+        assert_eq!(now, sha(b"theirs 1"));
+        assert_eq!(std::fs::read(&f).unwrap(), b"theirs 1");
+        assert_eq!(std::fs::read(d.join(beside)).unwrap(), b"theirs 2");
+    }
+
+    #[test]
+    fn a_folder_is_made_and_things_are_moved_and_deleted() {
+        let d = tmp("acts");
+        let (_door, port) = door_on(&d);
+        let act = |query: &str, extra: &str| {
+            let (s, _, body) = ask(
+                port,
+                &format!(
+                    "PUT /file?{query} HTTP/1.1\r\nx-githost-door: k3y\r\n{extra}Content-Length: 0\r\n\r\n"
+                ),
+                b"",
+            );
+            let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            (s, v["type"].as_str().unwrap_or("").to_string())
+        };
+        assert_eq!(act("path=a/b&act=folder", "").0, 200);
+        assert!(d.join("a/b").is_dir());
+        assert_eq!(act("path=a/b&act=folder", ""), (412, "exists".into()));
+        std::fs::write(d.join("a/one"), "one").unwrap();
+        std::fs::write(d.join("a/two"), "two").unwrap();
+        // Never over anything, and into a folder that isn't there yet.
+        assert_eq!(
+            act("path=a/two&from=a/one&act=move", ""),
+            (412, "exists".into())
+        );
+        assert_eq!(act("path=c/one&from=a/one&act=move", "").0, 200);
+        assert_eq!(std::fs::read(d.join("c/one")).unwrap(), b"one");
+        assert_eq!(std::fs::read(d.join("a/two")).unwrap(), b"two");
+        assert_eq!(act("path=a/b/a&from=a&act=move", "").0, 400);
+        assert_eq!(act("path=x&from=none&act=move", "").0, 404);
+
+        // Deleted only as it was last seen, where the page says how that was.
+        let seen = format!("If-Match: {}\r\n", tag(b"one"));
+        std::fs::write(d.join("c/one"), "theirs").unwrap();
+        assert_eq!(act("path=c/one&act=remove", &seen), (412, "changed".into()));
+        assert_eq!(std::fs::read(d.join("c/one")).unwrap(), b"theirs");
+        std::fs::write(d.join("c/one"), "one").unwrap();
+        assert_eq!(act("path=c/one&act=remove", &seen).0, 200);
+        assert!(!d.join("c/one").exists());
+        assert_eq!(act("path=a&act=remove", "").0, 200);
+        assert!(!d.join("a").exists());
+
+        for q in ["path=&act=remove", "path=c&act=nonsense"] {
+            assert_eq!(act(q, "").0, 400, "{q}");
+        }
+        assert!(act("path=../x&act=remove", "").0 >= 400);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "only c is left");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_moved_and_deleted_as_itself() {
+        let (d, away) = (tmp("links"), tmp("links-away"));
+        std::fs::write(away.join("keep"), "keep").unwrap();
+        std::os::unix::fs::symlink(&away, d.join("out")).unwrap();
+        let (_door, port) = door_on(&d);
+        let act = |query: &str| {
+            ask(
+                port,
+                &format!(
+                    "PUT /file?{query} HTTP/1.1\r\nx-githost-door: k3y\r\nContent-Length: 0\r\n\r\n"
+                ),
+                b"",
+            )
+            .0
+        };
+        assert_eq!(act("path=out/keep&act=remove"), 403);
+        assert_eq!(act("path=moved&from=out&act=move"), 200);
+        assert_eq!(act("path=moved&act=remove"), 200);
+        assert!(away.join("keep").exists(), "what it led to stays");
+        assert!(d.join("moved").symlink_metadata().is_err());
     }
 
     #[test]
@@ -2541,13 +2832,10 @@ mod tests {
         assert!(text.contains("postgres://s3cret"), "{text}");
         assert!(text.contains(d.to_str().unwrap()), "{text}");
         // Halfway through answering a question, as someone signing in is, the page goes.
-        w.types("read -p 'Paste the code: ' c; echo \"got $c\"\r");
-        w.until("the question", |w| {
-            String::from_utf8_lossy(&w.seen)
-                .matches("Paste the code: ")
-                .count()
-                > 1
-        });
+        // The quotes keep the command's own echo from reading as the question: what's typed before it's
+        // asked shows ahead of it.
+        w.types("read -p 'Paste the c''ode: ' c; echo \"got $c\"\r");
+        w.shows("Paste the code: ");
         w.types("made-");
         w.shows("Paste the code: made-");
         drop(w);

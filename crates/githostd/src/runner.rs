@@ -1114,7 +1114,19 @@ impl crate::machine_door::Machine for OnDoor {
         self.0.door_env()
     }
     fn greeting(&self) -> Option<String> {
-        is_codespace().then(|| GREETING.into())
+        self.0.cfg.codespace().then(|| GREETING.into())
+    }
+    fn asked(&self, ask: crate::machine_door::OfCodespace) -> Option<Res<serde_json::Value>> {
+        use crate::machine_door::OfCodespace;
+        let r = &self.0;
+        r.cfg.codespace().then(|| {
+            match ask {
+                OfCodespace::State => {}
+                OfCodespace::Rest => r.rest()?,
+                OfCodespace::Rise => r.rise(),
+            }
+            Ok(r.codespace_state())
+        })
     }
     fn agent(&self, session: Option<&str>) -> Res<crate::machine_door::Agent> {
         self.0.door_agent(session)
@@ -1128,11 +1140,6 @@ claude          work with Claude here
 githost-runner  let your agents work here
 
 ";
-
-/// Whether this machine is a codespace of a person's own, and not one agent's.
-fn is_codespace() -> bool {
-    std::env::var("GITHOST_MACHINE").is_ok_and(|v| v == "codespace")
-}
 
 /// A person's sign-in to Claude in their codespace, as Claude Code last said (`look_at_sign_in`).
 #[derive(Default)]
@@ -2294,17 +2301,6 @@ impl Runner {
             record(&self.home, json!({ "warning": w }));
             self.warnings.lock().unwrap().push(w);
         }
-        if self.cfg.codespace() {
-            let me = self.clone();
-            door.on_machine(move |ask| match ask {
-                crate::machine_door::Ask::State => Ok(me.codespace_state()),
-                crate::machine_door::Ask::Rest => me.rest().map(|()| me.codespace_state()),
-                crate::machine_door::Ask::Rise => {
-                    me.rise();
-                    Ok(me.codespace_state())
-                }
-            });
-        }
         match crate::machine_door::serve(door.clone(), crate::machine_door::PORT) {
             Ok(_) => *self.machine_door.lock().unwrap() = Some(door),
             Err(e) => {
@@ -2351,7 +2347,7 @@ impl Runner {
         if let Some(s) = self.door_session() {
             return Ok(s.workdir);
         }
-        if is_codespace()
+        if self.cfg.codespace()
             && let Some(home) = std::env::var_os("HOME")
         {
             return Ok(PathBuf::from(home));

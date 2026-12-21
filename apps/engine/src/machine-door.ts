@@ -122,6 +122,8 @@ const PASSED = [
   "include",
   "ignored",
   "page",
+  "act",
+  "from",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {

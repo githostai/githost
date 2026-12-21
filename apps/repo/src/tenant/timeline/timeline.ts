@@ -175,6 +175,8 @@ interface TimelineVisit extends TimelineBase {
   readonly shell: number;
   readonly took: number;
   readonly put: number;
+  /** Whether it changed what was there: a save, a folder made, something moved or deleted. */
+  readonly changed: boolean;
 }
 
 /** A gap with nothing done that ends a visit: the design's ten minutes. */
