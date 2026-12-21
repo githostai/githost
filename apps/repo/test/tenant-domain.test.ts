@@ -7150,29 +7150,22 @@ describe("a writer bringing their own agent (githost#648)", () => {
         chain: [...chain],
       },
     ]);
-  /** Whom `id`, acting with `chain`, counts as in a required review there; null, itself. */
+  /**
+   * Whom `id`, acting with `chain`, counts as in a required review there; null, itself. Read as the role answer
+   * reads it (ReachSql.countsAt), here in the organization's Tenant: the member's own Tenant isn't in this world.
+   */
   const countedAs = async (
     id: number,
     chain: readonly number[],
-  ): Promise<number | null> =>
-    Reach.countsAsOf(
-      field(
-        await ok(
-          org(),
-          "GET",
-          "/reach/role?repoId=" +
-            String(REPOS.orgRepo) +
-            "&accountId=" +
-            String(id) +
-            "&chain=" +
-            chain.join(",") +
-            "&homeId=" +
-            String(A.member),
-          repoSvc("authorize"),
-        ),
-        "countsAs",
-      ),
-    )?.accountId ?? null;
+  ): Promise<number | null> => {
+    const accounts = [id, ...chain];
+    const at = await runInDurableObject(
+      env.TenantDomain.getByName(org()),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        ReachSql.countsAt(state.storage.sql, REPOS.orgRepo, accounts),
+    );
+    return at === 0 ? null : (accounts[at] ?? null);
+  };
 
   it("brings it at write or below, and it counts as the writer in a review, so it never approves their work", async () => {
     await known(BROUGHT);
