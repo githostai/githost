@@ -204,12 +204,7 @@ async function relay(
   // Whose terminals, unsaved words and saves: githostd shows a person only their own.
   const by = request.headers.get(BY_HEADER);
   if (by !== null) headers.set(BY_HEADER, by);
-  if (
-    op === "shell" ||
-    op === "tunnel" ||
-    op === "watch" ||
-    op === "follow"
-  ) {
+  if (op === "shell" || op === "tunnel" || op === "watch" || op === "follow") {
     headers.set("Upgrade", "websocket");
     const res = await port.fetch(url, { headers });
     const door: unknown = Reflect.get(res, "webSocket");
