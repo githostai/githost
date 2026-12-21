@@ -139,7 +139,7 @@ function agentAccount(s: Sent): Answer | undefined {
     return {
       status: 200,
       body: {
-        stopped: { at: 1_700_000_000_000, by: "mona", why: "" },
+        stopped: { at: 1_700_000_000_000, by: "mona", why: "", top: null },
         session: { id: "s-1", state: "stopping" },
       } satisfies Session.Stopped,
     };
