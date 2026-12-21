@@ -2043,6 +2043,123 @@ fn a_runner_that_lost_its_record_takes_back_asleep_sessions_from_githost() {
     assert_eq!(roster[0]["runs"], 2, "{roster}");
 }
 
+/// `login`'s session, asleep, its runner looking at its sessions every `tick` seconds.
+fn asleep_session(fake: &Fake, login: &str, session: &str, tick: u64) -> Runner {
+    fake.agent(login, "x");
+    let r = start_runner(fake, json!({ "tick_secs": tick }), json!({}));
+    let folder = r.home.join("agents").join(login);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "idleMs": 500 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(
+        json!({ "id": "begin", "kind": "start", "agent": { "login": login }, "session": session }),
+    );
+    let a = ack_of(fake, "begin", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let path = format!("/api/runner/sessions/{session}/state");
+    fake.wait_call(60, |c| c.1 == path && c.2["state"] == "asleep");
+    fake.state.0.lock().unwrap().calls.clear();
+    r
+}
+
+/// Claude Code's supervisor brings the session's process back by itself, listed as `status`: as it does
+/// for one that ended as its machine stopped, once a machine started for a visit lists its sessions.
+fn brought_back(r: &Runner, status: &str) -> std::process::Child {
+    let back = std::process::Command::new("sleep")
+        .arg("300")
+        .spawn()
+        .unwrap();
+    let roster = r.home.join("claude/fake/roster.json");
+    let mut rows = roster_of(r);
+    rows[0]["pid"] = json!(back.id());
+    rows[0]["status"] = json!(status);
+    std::fs::write(&roster, rows.to_string()).unwrap();
+    back
+}
+
+fn roster_of(r: &Runner) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(r.home.join("claude/fake/roster.json")).unwrap()).unwrap()
+}
+
+/// Its process ends within `secs`.
+fn ends(back: &mut std::process::Child, secs: u64) -> bool {
+    let began = std::time::Instant::now();
+    while began.elapsed() < std::time::Duration::from_secs(secs) {
+        if back.try_wait().unwrap().is_some() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
+}
+
+const NO_TURN: &str = "brought back by Claude Code with no turn";
+
+/// Woken, it goes on with the conversation it had: the one session, run a second time.
+fn wakes_as_itself(fake: &Fake, r: &Runner, login: &str, session: &str) {
+    fake.push_job(
+        json!({ "id": "again", "kind": "wake", "agent": { "login": login }, "session": session }),
+    );
+    let a = ack_of(fake, "again", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(a["already"].is_null(), "nothing was launched: {a}");
+    let rows = roster_of(r);
+    assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
+    assert_eq!(rows[0]["runs"], 2, "{rows}");
+}
+
+#[test]
+fn a_sleeping_session_claude_code_brings_back_with_no_turn_stays_asleep_and_wakes_as_itself() {
+    let fake = Fake::start();
+    let r = asleep_session(&fake, "gail", "s-gail-1", 1);
+    let mut back = brought_back(&r, "idle");
+    assert!(ends(&mut back, 30), "it was left running");
+    let records = std::fs::read_to_string(r.home.join("records.jsonl")).unwrap();
+    assert!(records.contains(NO_TURN), "{records}");
+    let told = fake.state.0.lock().unwrap().calls.clone();
+    assert!(
+        !told
+            .iter()
+            .any(|c| c.1.ends_with("/s-gail-1/state") && c.2["state"] == "running"),
+        "githost was told it runs: {told:?}"
+    );
+    wakes_as_itself(&fake, &r, "gail", "s-gail-1");
+}
+
+#[test]
+fn a_wake_that_comes_before_the_watch_sees_a_process_brought_back_still_starts_it() {
+    let fake = Fake::start();
+    let r = asleep_session(&fake, "hugo", "s-hugo-1", 10);
+    // Just after a look at its sessions, which said it's asleep: the wake comes well before the next.
+    let mut back = brought_back(&r, "idle");
+    wakes_as_itself(&fake, &r, "hugo", "s-hugo-1");
+    assert!(
+        ends(&mut back, 5),
+        "the process brought back is still there"
+    );
+    let records = std::fs::read_to_string(r.home.join("records.jsonl")).unwrap();
+    assert!(
+        !records.contains(NO_TURN),
+        "the watch came first: {records}"
+    );
+}
+
+#[test]
+fn a_sleeping_session_resumed_in_a_turn_runs() {
+    let fake = Fake::start();
+    let r = asleep_session(&fake, "iris", "s-iris-1", 1);
+    let mut back = brought_back(&r, "busy");
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/sessions/s-iris-1/state" && c.2["state"] == "running"
+    });
+    assert!(!ends(&mut back, 3), "a session in a turn was stopped");
+    let _ = back.kill();
+    let _ = back.wait();
+}
+
 #[test]
 fn a_running_sessions_transcript_reaches_githost_once_its_turn_goes_quiet() {
     let fake = Fake::start();
