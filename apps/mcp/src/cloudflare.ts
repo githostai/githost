@@ -40,8 +40,6 @@ interface McpEnv {
 
   /** mcp's own Ed25519 ring: the service claims it signs. */
   readonly SERVICE_KEYS: string;
-  /** The image proxy's MAC key, for when a tool renders HTML (none does yet). */
-  readonly IMAGE_PROXY_KEYS: string;
   /** auth's principal public keys. */
   readonly PRINCIPAL_PUBLIC_KEYS: string;
   /** Every issuer's service public keys: `{ issuer: { kid: jwk } }`. */

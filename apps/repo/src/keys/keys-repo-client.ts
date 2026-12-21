@@ -170,8 +170,10 @@ const ask = async (
   access: CollabAccess,
   repoId: number,
   body: unknown,
-): Promise<Keys.Ask> =>
-  (await callRepo(access, repoId, "POST", "/keys/asks", body)).json<Keys.Ask>();
+): Promise<Keys.AskAnswer> =>
+  (
+    await callRepo(access, repoId, "POST", "/keys/asks", body)
+  ).json<Keys.AskAnswer>();
 
 const asks = async (
   access: CollabAccess,
