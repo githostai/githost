@@ -373,17 +373,22 @@ async function lookup(
 /** Why an identity wasn't linked. */
 type LinkRefusal = "linked" | "linked_other" | "linked_full";
 
-/** Link an identity to a signed-in person. One subrequest. */
+/**
+ * Link an identity to a signed-in person: `madeWith` the token that opened their browser, null where they
+ * signed in themselves. One subrequest.
+ */
 async function link(
   reads: Reads,
   accountId: number,
   external: External,
+  madeWith: SignInD1.TokenLine | null,
   now: number,
 ): Promise<LinkRefusal | null> {
   return await linkAs(
     reads,
     identityOf(external, accountId, now),
-    SignInActs.byPerson(accountId, now),
+    madeWith,
+    SignInActs.byPerson(accountId, now, madeWith?.tokens[0] ?? null),
   );
 }
 
@@ -394,6 +399,7 @@ async function link(
 async function linkAs(
   reads: Reads,
   identity: SignInD1.IdentityVal,
+  madeWith: SignInD1.TokenLine | null,
   act: SignInActs.SignInAct,
 ): Promise<LinkRefusal | null> {
   try {
@@ -401,7 +407,7 @@ async function linkAs(
       SignInD1.writer(reads),
       [
         SignInD1.beginActQuery(act),
-        ...SignInD1.linkIdentityQuery(identity),
+        ...SignInD1.linkIdentityQuery(identity, madeWith),
         SignInD1.endActQuery(),
       ],
     );
@@ -427,8 +433,13 @@ async function joinIdentity(
 ): Promise<"linked" | null> {
   try {
     await SignInD1.write(SignInD1.writer(reads), [
-      SignInD1.beginActQuery(SignInActs.byPerson(accountId, now, "joined")),
-      ...SignInD1.insertIdentityQuery(identityOf(external, accountId, now)),
+      SignInD1.beginActQuery(
+        SignInActs.byPerson(accountId, now, null, "joined"),
+      ),
+      ...SignInD1.insertIdentityQuery(
+        identityOf(external, accountId, now),
+        null,
+      ),
       SignInD1.endActQuery(),
       SignInD1.deleteJoinQuery(external),
       ...(invited === null
@@ -611,6 +622,7 @@ async function unlink(
   accountId: number,
   ref: { readonly provider: string; readonly subject: string },
   enabled: readonly { readonly provider: string; readonly issuer: string }[],
+  tokenId: string | null,
   now: number,
 ): Promise<void> {
   const usable = (i: SignInD1.IdentityVal): boolean =>
@@ -632,7 +644,7 @@ async function unlink(
       message: "This is the only way to sign in to this account",
     });
   await SignInD1.write(SignInD1.writer(reads), [
-    SignInD1.beginActQuery(SignInActs.byPerson(accountId, now)),
+    SignInD1.beginActQuery(SignInActs.byPerson(accountId, now, tokenId)),
     ...SignInD1.deleteIdentityQuery(it, accountId, mine.length),
     SignInD1.endActQuery(),
   ]);
