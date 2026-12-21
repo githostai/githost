@@ -162,7 +162,6 @@ describe("agents", () => {
         name: "reader",
         displayName: null,
         budget: null,
-        mayStart: true,
         grant: {
           scopes: { contents: "read" },
           repos: [501],
@@ -267,7 +266,6 @@ describe("managing an organization's agents", () => {
       name: "builder",
       displayName: null,
       budget: null,
-      mayStart: true,
       grant: {
         scopes: { issues: "write" },
         repos: [501],
