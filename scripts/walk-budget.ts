@@ -103,7 +103,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says("it started", /Tidy the README/);
   await says(
     "it says it asked studio, and what it waits for",
-    /Asked studio to start it\. Waiting for studio to come back\. It starts by itself if studio connects within 15 minutes\./,
+    /Asked studio to start it\. Waiting for you to start studio: turn it on and run githost-runner there\. It starts by itself if studio connects within 15 minutes\./,
   );
   await four("started");
   await page.goto(`${base}/agents/mara/tender?tab=sessions`);
