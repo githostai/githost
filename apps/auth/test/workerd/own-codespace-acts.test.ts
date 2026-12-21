@@ -689,10 +689,9 @@ describe("what a codespace's machine makes ready", () => {
       {},
       await runnerSeal(runner, owner),
     );
-  const git = {
-    name: expect.any(String),
-    email: expect.stringMatching(/^\d+\+[\w-]+@noreply\./),
-  };
+  const anyName: unknown = expect.any(String);
+  const noreply: unknown = expect.stringMatching(/^\d+\+[\w-]+@noreply\./);
+  const git = { name: anyName, email: noreply };
   const setup = { devcontainer: { postCreateCommand: "pnpm install" } };
 
   it("is its repository's branch, and the setup its person said to run at the commit they saw", async () => {
@@ -725,6 +724,7 @@ describe("what a codespace's machine makes ready", () => {
   });
 
   it("is refused, saying so, once they can't read the repository; and is nobody else's to ask", async () => {
+    const cantUse: unknown = expect.stringContaining("can't use codespaces");
     await world();
     const c = await makeOne(ON_REPO);
     expect((await asked("rn-other", "person")).status).toBe(404);
@@ -732,7 +732,7 @@ describe("what a codespace's machine makes ready", () => {
     expect((await send("POST", "/codespaces/opened", {})).status).toBe(403);
     await set(repo(), { repoView: undefined });
     expect((await asked(c.id, "person")).body).toMatchObject({
-      refused: expect.stringContaining("can't use codespaces"),
+      refused: cantUse,
       devcontainer: null,
     });
   });
