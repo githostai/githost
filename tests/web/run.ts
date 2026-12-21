@@ -11200,12 +11200,13 @@ jobs:
         `decline: ${declined.status}`,
       );
       // Answered, its page sends whoever comes back to it to the keys, saying why.
-      const gone = await get(askPage);
+      const answered = await get(askPage);
       expect(
-        gone.status === 303 && (gone.location ?? "").includes("did=ask-gone"),
-        `an answered ask: ${gone.status}`,
+        answered.status === 303 &&
+          (answered.location ?? "").includes("did=ask-gone"),
+        `an answered ask: ${answered.status}`,
       );
-      const told = await get(gone.location ?? page);
+      const told = await get(answered.location ?? page);
       expect(
         text(told.html).includes("That ask isn't waiting any more."),
         "an answered ask: the keys page doesn't say why it's there",
