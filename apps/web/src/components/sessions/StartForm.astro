@@ -1,7 +1,7 @@
 ---
 /**
  * Start an agent (program design picture start-agent.html): what it should do, where it runs, and the
- * most it may spend, in that order. Where: a computer of the owner's, one that's on first, or githost's
+ * budget, in that order. Where: a computer of the owner's, one that's on first, or githost's
  * containers on its owner's Claude credential, or the one and then the other (lib/where.ts). What's
  * chosen is kept for the agent's next starts. With no credential kept, the form says where to set one, to whoever
  * may, in a tab of its own so what's typed here stays; one that isn't for this agent is named. Where a repository
@@ -19,7 +19,7 @@ import MaySentence from "../agents/MaySentence.astro";
 import RunsOnFields from "../agents/RunsOnFields.astro";
 import { repoPath, repoSettingsPath } from "../../lib/format";
 import WhereFields from "../agents/WhereFields.astro";
-import { markedIn, ON_GITHOST, noComputerWords, whereChoices, type ClaudeHere } from "../../lib/where";
+import { markedIn, ON_GITHOST, STOPS, noComputerWords, whereChoices, type ClaudeHere } from "../../lib/where";
 import type { FirstStart } from "../../lib/first-start";
 import type { RolesHere } from "../../lib/roles";
 import { withRole, type NextRunsOn } from "../../lib/runs-on";
@@ -81,7 +81,7 @@ const amountShown = values?.amount ?? amountWords(startingAt);
 const amountNow = Number.isFinite(dollars(amountShown)) ? dollars(amountShown) : startingAt;
 const label = (n: number) => `Start, up to ${amountWords(n)}`;
 const computersPage = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer";
-const spendHint = choices.find((c) => c.value === chosen)?.spend ?? "It stops there with its work saved, and you can give it more.";
+const spendHint = choices.find((c) => c.value === chosen)?.spend ?? STOPS;
 // What was sent, else the role it had.
 const role = roles === null ? "" : (values?.role ?? had ?? "");
 const next = roles === null ? runsOn : withRole(runsOnNoRole, roles.roles.find((r) => r.role === role) ?? null);
@@ -141,13 +141,13 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     )}
 
     {unset && maySet && (
-      <p class="sf-plain">To run on githost it needs {whose} Claude API key, which githost never shows to an agent. <a href={claudeKeyPath(owner)} target="_blank" rel="noopener">Set it</a> (it opens beside this page), then start {short} here. Anthropic bills {owner.mine ? "you" : owner.login} for what it uses.</p>
+      <p class="sf-plain" data-sf-githost>To run on githost it needs {whose} Claude API key, which githost never shows to an agent. <a href={claudeKeyPath(owner)} target="_blank" rel="noopener">Set it</a> (it opens beside this page), then start {short} here.</p>
     )}
     {unset && !maySet && (
-      <p class="sf-plain">{owner.mine ? "You keep" : `${owner.login} keeps`} no Claude credential yet, so {owner.mine ? "your" : "its"} agents can't run on githost. {owner.org ? <a href={`/orgs/${encodeURIComponent(owner.login)}/people`}>Ask {owner.login}'s owners</a> : <>Sign in yourself to set one; a token isn't enough.</>}</p>
+      <p class="sf-plain" data-sf-githost>{owner.mine ? "You keep" : `${owner.login} keeps`} no Claude credential yet, so {owner.mine ? "your" : "its"} agents can't run on githost. {owner.org ? <a href={`/orgs/${encodeURIComponent(owner.login)}/people`}>Ask {owner.login}'s owners</a> : <>Sign in yourself to set one; a token isn't enough.</>}</p>
     )}
     {notFor !== null && (
-      <p class="sf-plain">{short} can't run on githost yet: <code>{notFor}</code> isn't for it. {owner.mine ? <><a href={secretPath(notFor)} target="_blank" rel="noopener">Choose it under “Which of your agents”</a> (it opens beside this page), then start {short} here.</> : `${owner.login} can choose it, on that secret in their settings.`}</p>
+      <p class="sf-plain" data-sf-githost>{short} can't run on githost yet: <code>{notFor}</code> isn't for it. {owner.mine ? <><a href={secretPath(notFor)} target="_blank" rel="noopener">Choose it under “Which of your agents”</a> (it opens beside this page), then start {short} here.</> : `${owner.login} can choose it, on that secret in their settings.`}</p>
     )}
     {!canStart && !unset && notFor === null && (
       <p class="sf-plain">{owner.mine ? <>You have no computer connected yet. <a href={computersPage}>Connect one</a> to run {short}.</> : <>No computer of {owner.login}'s is readable here.</>}</p>
@@ -157,7 +157,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
 
     {canStart && (
       <div class="field">
-        <label for="start-amount">The most it may spend</label>
+        <label for="start-amount">Budget</label>
         <div class="sf-amount">
           <span aria-hidden="true">$</span>
           <input id="start-amount" name="amount" type="text" inputmode="decimal" class="mono" value={amountShown.replace(/^\$/, "")} autocomplete="off" required aria-describedby={at("amount") !== undefined ? "start-amount-why start-amount-hint" : "start-amount-hint"} aria-invalid={at("amount") !== undefined ? "true" : undefined} {...(at("amount") !== undefined ? { "data-focus-on-load": "" } : {})} />
@@ -191,6 +191,9 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       const spend = form.querySelector<HTMLInputElement>("input[name=where]:checked")?.dataset.spend;
       const said = form.querySelector<HTMLElement>("[data-sf-spend]");
       if (spend !== undefined && said !== null) said.textContent = spend;
+      // What githost needs is said while a choice that runs it there is picked, or before any is.
+      const picked = form.querySelector<HTMLInputElement>("input[name=where]:checked");
+      for (const p of form.querySelectorAll<HTMLElement>("[data-sf-githost]")) p.hidden = picked !== null && !picked.hasAttribute("data-githost");
       go.textContent = n === null || n <= 0 ? "Start" : `Start, up to ${words(n)}`;
     };
     amount.addEventListener("input", update);

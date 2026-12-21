@@ -8,6 +8,7 @@ import {
   Visits,
   allowed,
   doorUrl,
+  isFor,
   isMachineOp,
   mayOpenHolding,
   newDoorKey,
@@ -348,5 +349,25 @@ void describe("machine door", () => {
     // A record that isn't a person's id refuses everyone.
     assert.ok(!mayOpenHolding("7", "7"));
     assert.ok(!mayOpenHolding(null, "7"));
+  });
+
+  void it("opens a person's own codespace to them alone, whoever sealed the call", () => {
+    const own = { runnerId: "r", ownerId: 101, codespace: "harbor-x7" };
+    assert.ok(isFor(own, 101, "101"));
+    // Someone else sealed for, someone else asking, and nobody named.
+    for (const [acting, by] of [
+      [102, "102"],
+      [102, "101"],
+      [101, "102"],
+      [101, null],
+      [101, ""],
+      [101, "0101"],
+      [101, "101 "],
+    ] as const)
+      assert.equal(isFor(own, acting, by), false, `${String(acting)} ${by}`);
+    // An agent's is repo's to decide, who sealed it for the agent.
+    const agents = { runnerId: "r", ownerId: 101, agentId: 7 };
+    assert.ok(isFor(agents, 7, "102") && isFor(agents, 7, null));
+    assert.equal(isFor(agents, 101, "101"), false);
   });
 });

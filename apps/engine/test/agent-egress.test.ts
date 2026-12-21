@@ -25,6 +25,8 @@ const KEYS_PRIVATE_KEYS = keys.shared["KEYS_PRIVATE_KEYS"] ?? "";
 const KEYS_PUBLIC_KEYS = keys.shared["KEYS_PUBLIC_KEYS"] ?? "";
 const KEY = "sk-ant-stand-in-key";
 const MINE = { runnerId: "runner-a", ownerId: 101, agentId: 7 };
+/** A person's own codespace. */
+const OWN = { runnerId: "runner-c", ownerId: 101, codespace: "harbor-x7" };
 const OTHER = { runnerId: "runner-b", ownerId: 102, agentId: 8 };
 
 /** api's answer naming the owner's codespace secret, sealed as repo seals it. */
@@ -108,7 +110,7 @@ async function engineOf(): Promise<Miniflare> {
   const built = await builtWorker(DIR);
   const ring = keys.service.engine;
   assert.ok(ring !== undefined);
-  const egress = (of?: typeof MINE, boot = true) => ({
+  const egress = (of?: typeof MINE | typeof OWN, boot = true) => ({
     type: "worker" as const,
     worker: built.config.name,
     exportName: "ContainerEgress",
@@ -128,6 +130,7 @@ async function engineOf(): Promise<Miniflare> {
           env: {
             Mine: egress(MINE),
             Other: egress(OTHER),
+            Own: egress(OWN),
             Unnamed: egress(),
             // A container started before starts had a boot, its intercept carried over a deploy as it was.
             Older: egress(MINE, false),
@@ -227,7 +230,10 @@ async function call(
 }
 
 /** Whom a call's claim acts for, checked as auth checks it. */
-async function claimOn(seen: Seen | undefined): Promise<unknown> {
+async function claimOn(
+  seen: Seen | undefined,
+  purpose = "container",
+): Promise<unknown> {
   const opened = await getAuthClaims(
     new Request("https://auth/", {
       headers: { authorization: seen?.headers.authorization ?? "" },
@@ -237,8 +243,7 @@ async function claimOn(seen: Seen | undefined): Promise<unknown> {
       self: "auth",
     },
   );
-  return requireService(opened, { iss: ["engine"], purpose: "container" })
-    .acting;
+  return requireService(opened, { iss: ["engine"], purpose }).acting;
 }
 
 const CLAIM = { kind: "for", id: MINE.agentId };
@@ -766,5 +771,50 @@ void describe("ContainerEgress", () => {
     assert.equal(stale.status, 412);
     assert.equal((await call("GET", "/disk/manifest")).body, "two");
     await call("DELETE", "/disk/manifest");
+  });
+
+  void it("passes a person's codespace the runner protocol, as theirs, and nothing of an agent's", async () => {
+    const r = await call(
+      "POST",
+      "/api/runner/report",
+      {
+        ...SENT,
+        headers: { ...SENT.headers, "x-githost-codespace": "runner-z" },
+      },
+      "Own",
+    );
+    assert.deepEqual(r, { status: 200, body: "answer" });
+    const last = asked.at(-1);
+    assert.deepEqual(await claimOn(last, "codespace-machine"), {
+      kind: "for",
+      id: OWN.ownerId,
+    });
+    assert.equal(last?.headers["x-githost-owner"], String(OWN.ownerId));
+    assert.equal(last.headers["x-githost-codespace"], OWN.runnerId);
+    asked.length = 0;
+    for (const [method, path] of [
+      ["POST", "/claude/v1/messages"],
+      ["GET", "/disk/manifest"],
+      ["GET", "http://login.internal/claude-login"],
+      ["POST", "/api/runner/claude"],
+      ["POST", "/api/runner/secrets"],
+      ["POST", "/api/runner/ended"],
+      ["DELETE", "/api/runner"],
+      ["GET", "/api/v3/user"],
+    ] as const)
+      assert.equal(
+        (await call(method, path, {}, "Own")).status,
+        404,
+        method + " " + path,
+      );
+    assert.equal(asked.length + claude.length, 0);
+    // An agent's container names no codespace, whatever its call says.
+    await call(
+      "POST",
+      "/api/runner/report",
+      { headers: { "x-githost-codespace": OWN.runnerId } },
+      "Mine",
+    );
+    assert.equal(asked[0]?.headers["x-githost-codespace"], undefined);
   });
 });

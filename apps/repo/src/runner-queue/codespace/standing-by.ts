@@ -6,7 +6,8 @@
 // back from before a press may hold a choice its githostd never got to send. Every report's and take's
 // answer has the choice as it stands, and githostd does that.
 //
-// While it isn't standing by, or nobody is signed in to Claude there, a start or a wake waits: it isn't
+// While Claude Code's sandbox can't start there, nobody is signed in to Claude there, or it isn't standing
+// by, a start or a wake waits: it isn't
 // handed, starts no container and doesn't fail for having waited. A stop or a retire is never held.
 //
 // Apart from codespace-ops.ts, which imports the boot, since the boot and the jobs read this.
@@ -18,10 +19,14 @@ import * as CodespaceSql from "./codespace-sql.ts";
 function heldBy(context: Ctx.Context): readonly RunnerQueue.Wait[] {
   if (context.entity.kind !== "codespace") return [];
   const row = CodespaceSql.select(context.sql);
+  // The most pressing first: nothing its person does on the page lets a sandbox start.
   return [
-    ...(row?.standingBy === true ? [] : (["not-standing-by"] as const)),
+    ...(row === undefined || row.sandboxRefused === null
+      ? []
+      : (["sandbox"] as const)),
     // Not said yet is held too: its githostd says as it first comes up.
     ...(row?.signedIn === true ? [] : (["sign-in"] as const)),
+    ...(row?.standingBy === true ? [] : (["not-standing-by"] as const)),
   ];
 }
 
