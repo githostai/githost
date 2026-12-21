@@ -1,0 +1,574 @@
+// Keeping a codespace's unpushed work once its person's access to its repository ended (program#474,
+// 1296-1308): asked of its queue, with a credential only git's front takes, answered by its runner alone,
+// and the codespace kept until it's done.
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+  SELF,
+} from "cloudflare:test";
+import * as Credential from "../../src/credential/credential.ts";
+import { describe, expect, it } from "vitest";
+import * as CodespaceActor from "../../src/codespace/codespace-actor.ts";
+import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
+import * as Codespace from "../../src/codespace/codespace.ts";
+import { lookOne } from "../../src/codespace/codespace-queue.ts";
+import { ACCOUNTS } from "../fixtures/fixture.ts";
+import { SESSION_FIXTURES } from "../fixtures/session.ts";
+import {
+  construct,
+  makeWorld,
+  principalSeal,
+  sentTo,
+  serviceSeal,
+  stubOf,
+} from "./replay.ts";
+
+const REPO = 33;
+const NAME = "harbor-" + "a".repeat(16);
+const ID = "r-harbor";
+const DAY = 24 * 60 * 60_000;
+
+async function set(
+  stub: DurableObjectStub,
+  values: Readonly<Record<string, unknown>>,
+): Promise<void> {
+  await runInDurableObject(stub, async (_i, state) => {
+    for (const [key, value] of Object.entries(values))
+      if (value === undefined) await state.storage.delete(key);
+      else await state.storage.put(key, value);
+  });
+}
+const repo = () => env.RepoDomain.getByName("r" + String(REPO));
+const owner = () => env.TenantDomain.getByName("t" + String(ACCOUNTS.org));
+
+const sql = <R>(run: (sql: DurableObjectState["storage"]["sql"]) => R) =>
+  runInDurableObject(stubOf("person"), (_i, state) => run(state.storage.sql));
+
+/** The person has a codespace on REPO, which they can read and may use one on; or on no repository. */
+async function world(repoId: number | null = REPO): Promise<void> {
+  await makeWorld(SESSION_FIXTURES.start);
+  for (const other of ["stranger", "admin", "org"] as const) {
+    const made = await construct(other);
+    if (made.status !== 201 && made.status !== 409)
+      throw new Error(await made.text());
+  }
+  await set(repo(), {
+    repoView: { repo: { tenantId: ACCOUNTS.org, defaultBranch: "main" } },
+    repoDown: false,
+  });
+  await sql((s) => {
+    CodespaceSql.insert(
+      s,
+      {
+        id: ID,
+        number: Codespace.newNumber(),
+        name: NAME,
+        displayName: "harbor",
+        on:
+          repoId === null
+            ? null
+            : {
+                repoId,
+                ownerId: ACCOUNTS.org,
+                ref: "main",
+                devcontainerPath: null,
+                setupCommit: null,
+              },
+        size: "standard-1",
+        idleMinutes: 30,
+        retentionMinutes: 60,
+        standingBy: false,
+        key: null,
+      },
+      1000,
+    );
+  });
+}
+
+interface Answer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+async function at(
+  account: "person" | "stranger" | "org",
+  bearer: string,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Answer> {
+  const response = await stubOf(account).fetch("https://auth" + path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + bearer,
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: text === "" ? null : JSON.parse(text),
+  };
+}
+
+const field = (value: unknown, name: string): unknown =>
+  Reflect.get(Object(value), name);
+
+/** The codespace's own runner's seal, as api gets it on the engine's claim. */
+async function runnerSeal(): Promise<string> {
+  const { body } = await at(
+    "person",
+    await serviceSeal("engine", "codespace-machine", { for: ACCOUNTS.person }),
+    "POST",
+    "/codespaces/machine",
+    { codespace: ID },
+  );
+  return String(field(body, "seal"));
+}
+
+/** The person's queue, run until nothing's due. */
+async function settle(max = 12): Promise<void> {
+  for (let i = 0; i < max; i++) {
+    const due = await sql(
+      (s) =>
+        s
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM actor_queue WHERE scheduled <= ?",
+            Date.now(),
+          )
+          .one().n,
+    );
+    if (due === 0) return;
+    await runDurableObjectAlarm(stubOf("person"));
+  }
+}
+
+/** Whether the repository's owner lets the person use codespaces on it, then asked again. */
+async function mayUse(may: boolean): Promise<void> {
+  await set(owner(), { mayUse: may });
+  await lookOne(env, {
+    kind: "codespace-look",
+    accountId: ACCOUNTS.person,
+    codespaceId: ID,
+  });
+}
+
+/** What the codespace's queue was asked to keep, the last. */
+async function keepAsked(): Promise<Readonly<Record<string, unknown>>> {
+  const sent = (await sentTo(env.RunnerQueueDomain, "r" + ID)).filter(
+    (s) => s.method === "PUT" && s.path === "/codespace/keep",
+  );
+  const last = sent.at(-1)?.body;
+  if (typeof last !== "object" || last === null) throw new Error("none asked");
+  return Object.fromEntries(Object.entries(last));
+}
+
+/** What the raw /verify gets for it, as no front. */
+const verify = (token: string): Promise<Answer> =>
+  at("person", token, "POST", "/verify", {
+    aud: ["repo", "auth"],
+    rid: "test",
+    meter: null,
+  });
+
+/** What git's front gets for a credential, or another front's. */
+const verifyFor = async (token: string, via: string): Promise<Answer> =>
+  at(
+    "person",
+    await serviceSeal("auth", "verify", { anonymous: true }),
+    "POST",
+    "/verify/front",
+    { credential: token, aud: ["repo", "auth"], rid: "test", meter: null, via },
+  );
+
+const kept = async (
+  id: string,
+  body: unknown,
+  bearer?: string,
+): Promise<number> =>
+  (
+    await at(
+      "person",
+      bearer ?? (await runnerSeal()),
+      "POST",
+      "/codespaces/keep/" + id,
+      body,
+    )
+  ).status;
+
+const row = (id: string) =>
+  sql(
+    (s) =>
+      s
+        .exec<{ keptAt: number | null; hash: string | null }>(
+          "SELECT keptAt, hash FROM CodespaceKeep WHERE id = ?",
+          id,
+        )
+        .toArray()[0],
+  );
+
+const read = () => sql((s) => CodespaceSql.selectById(s, ID));
+
+/** The notices `account` holds under `key`. */
+const noticed = (account: "person" | "org", key: string) =>
+  runInDurableObject(stubOf(account), (_i, state) =>
+    state.storage.sql
+      .exec<{ title: string }>(
+        "SELECT title FROM Notice WHERE noticeKey = ?",
+        key,
+      )
+      .toArray(),
+  );
+
+describe("keeping its work once its person's access ended", () => {
+  it("asks its queue once, with a credential git alone takes, and keeps the codespace until it's kept", async () => {
+    await world();
+    // Asleep for days, though up lately: as its person keeps it, it would go.
+    await sql((s) => {
+      s.exec(
+        "UPDATE Codespace SET state = 'Shutdown', stateAt = 1000, upAt = ? WHERE id = ?",
+        Date.now(),
+        ID,
+      );
+    });
+    await mayUse(false);
+    const ended = (await read())?.accessEndedAt ?? 0;
+    expect(ended).toBeGreaterThan(0);
+    // Held as long as a saved disk lasts while its work isn't kept, past the hour its person keeps it for.
+    expect((await read())?.expiresAt).toBe(ended + Codespace.KEPT_MS);
+    await settle();
+    const asked = await keepAsked();
+    const id = String(asked["id"]);
+    const ref = String(asked["ref"]);
+    const login = String(field(asked["author"], "name"));
+    expect(ref).toMatch(
+      new RegExp(
+        "^refs/heads/ended/" + login + "/" + NAME + "/\\d{8}T\\d{6}Z$",
+      ),
+    );
+    const token = String(asked["token"]);
+    expect(token.startsWith("ghm_")).toBe(true);
+    // Told again, it's the same keep: nothing more is asked.
+    await mayUse(false);
+    await settle();
+    expect(await keepAsked()).toMatchObject({ id });
+    // Only git's front takes it, sealed for repo alone, for creating refs under its one ref there.
+    const front = await verifyFor(token, "git");
+    expect(front.status).toBe(200);
+    expect(field(front.body, "limits")).toEqual({
+      permissions: { contents: "write" },
+      repositories: "all",
+      refs: [ref, ref + "-*"],
+      paths: null,
+    });
+    expect(field(front.body, "seal")).toEqual(expect.any(String));
+    // git charges each later request of its push on that seal, at auth: it stands while it's good.
+    const charge = async (): Promise<number> => {
+      const response = await SELF.fetch("https://auth/service/rate/charge", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await serviceSeal("git", "rate", {
+              on: String(field(front.body, "seal")),
+            })),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          meter: { resource: "core", cost: 1, write: true, conditional: false },
+          credential: await Credential.hash(token),
+        }),
+      });
+      await response.body?.cancel();
+      return response.status;
+    };
+    expect(await charge()).toBe(200);
+    for (const via of ["api", "mcp", "web"])
+      expect((await verifyFor(token, via)).status, via).toBe(401);
+    expect((await verify(token)).status).toBe(401);
+    // Its terminal's credential stays refused meanwhile.
+    expect(
+      field(
+        (
+          await at(
+            "person",
+            await runnerSeal(),
+            "POST",
+            "/codespaces/credential",
+          )
+        ).body,
+        "token",
+      ),
+    ).toBeNull();
+    // Only its own runner answers (the route takes nothing else), and only of a ref under its own.
+    for (const bearer of [
+      await principalSeal("person", "session"),
+      await principalSeal("admin", "session"),
+    ])
+      expect(await kept(id, { clones: [] }, bearer)).toBe(403);
+    expect(await kept("k-none", { clones: [] })).toBe(404);
+    expect(
+      await kept(id, {
+        clones: [{ path: "/w", kept: { ref: "refs/heads/main", sha: "a" } }],
+      }),
+    ).toBe(422);
+    // One that failed keeps it, its disk too, and its credential is good no more. This one is of the
+    // person's own other repository: they hear it, by name and in githost's words, and the owners don't.
+    expect(
+      await kept(id, {
+        clones: [
+          {
+            path: "/workspaces/notes",
+            repository: "mona/notes",
+            failed: "http status 401 at http://127.0.0.1:1/mona/notes.git",
+          },
+        ],
+      }),
+    ).toBe(204);
+    expect(await row(id)).toEqual({ keptAt: null, hash: null });
+    expect((await verifyFor(token, "git")).status).toBe(401);
+    expect(await charge()).toBe(401);
+    expect((await read())?.expiresAt).toBe(ended + Codespace.KEPT_MS);
+    const unsaved = await noticed("person", "codespace-unsaved:" + id);
+    expect(unsaved).toHaveLength(1);
+    expect(unsaved[0]?.title).toContain("couldn't be saved to mona/notes yet");
+    expect(unsaved[0]?.title).not.toContain("401");
+    await settle();
+    expect(
+      await noticed("org", "codespace-save:" + ref + ":failed"),
+    ).toHaveLength(0);
+    // Its own repository's work not kept: the owners hear, once, of their repository alone, with no reason.
+    expect(
+      await kept(id, {
+        clones: [
+          {
+            path: "/workspaces/harbor",
+            repository: "acme/harbor",
+            own: true,
+            failed: "refused",
+          },
+          {
+            path: "/workspaces/notes",
+            repository: "mona/notes",
+            failed: "refused too",
+          },
+        ],
+      }),
+    ).toBe(204);
+    expect((await read())?.save).toEqual({ failed: "refused", unkept: [] });
+    await settle();
+    const owners = await noticed("org", "codespace-save:" + ref + ":failed");
+    expect(owners).toHaveLength(1);
+    expect(owners[0]?.title).not.toContain("refused");
+    expect(owners[0]?.title).not.toContain("mona/notes");
+    // `own` is said only beside its repository.
+    expect(
+      await kept(id, { clones: [{ path: "/w", own: true, failed: "x" }] }),
+    ).toBe(422);
+    // Nor does a job it couldn't do at all; neither is told twice.
+    expect(await kept(id, { clones: [], failed: "no token" })).toBe(204);
+    expect((await row(id))?.keptAt).toBeNull();
+    await settle();
+    expect(await noticed("person", "codespace-unsaved:" + id)).toHaveLength(1);
+    expect(
+      await noticed("org", "codespace-save:" + ref + ":failed"),
+    ).toHaveLength(1);
+    // Every clone kept, or with nothing, or another repository's: it's kept, said where, and goes in 7 days.
+    expect(
+      await kept(id, {
+        clones: [
+          {
+            path: "/workspaces/harbor",
+            repository: "acme/harbor",
+            kept: { ref, sha: "c0ffee" },
+          },
+          {
+            path: "/workspaces/a/harbor",
+            repository: "acme/harbor",
+            kept: { ref: ref + "-a", sha: "beef" },
+          },
+          {
+            path: "/workspaces/mine",
+            repository: "mona/mine",
+            kept: { ref, sha: "f00d" },
+          },
+          {
+            path: "/workspaces/b/harbor",
+            repository: "acme/harbor",
+            nothing: true,
+          },
+          {
+            path: "/workspaces/other",
+            url: "https://example.test/other.git",
+            unkept: "its remote isn't on githost",
+          },
+        ],
+      }),
+    ).toBe(204);
+    expect((await row(id))?.keptAt).toBeGreaterThan(0);
+    const after = await read();
+    expect(after?.savedAs).toBe(ref);
+    expect(after?.save?.unkept).toEqual(["https://example.test/other.git"]);
+    // Whatever its person keeps it for (an hour here): they didn't choose this.
+    expect(after?.expiresAt).toBe(ended + 7 * DAY);
+    // Told once.
+    const told = await sql((s) =>
+      s
+        .exec<{ title: string }>(
+          "SELECT title FROM Notice WHERE noticeKey = ?",
+          "codespace-kept:" + id,
+        )
+        .toArray(),
+    );
+    expect(told).toHaveLength(1);
+    expect(told[0]?.title).toContain(ref.slice("refs/heads/".length));
+    expect(told[0]?.title).toContain("acme/harbor and mona/mine");
+    expect(told[0]?.title).toContain("https://example.test/other.git");
+    expect(await kept(id, { clones: [] })).toBe(204);
+    expect(
+      await sql(
+        (s) =>
+          s
+            .exec<{ n: number }>(
+              "SELECT count(*) AS n FROM Notice WHERE noticeKey = ?",
+              "codespace-kept:" + id,
+            )
+            .one().n,
+      ),
+    ).toBe(1);
+  });
+
+  it("asks nothing once its person's access comes back, and keeps afresh when it ends again", async () => {
+    await world();
+    await mayUse(false);
+    const first = await sql((s) =>
+      s.exec<{ id: string }>("SELECT id FROM CodespaceKeep").toArray(),
+    );
+    expect(first).toHaveLength(1);
+    await mayUse(true);
+    expect((await read())?.accessEndedAt).toBeNull();
+    expect(
+      await sql(
+        (s) =>
+          s.exec<{ n: number }>("SELECT count(*) AS n FROM CodespaceKeep").one()
+            .n,
+      ),
+    ).toBe(0);
+    // Its message finds nothing more to ask.
+    const asks = async () =>
+      (await sentTo(env.RunnerQueueDomain, "r" + ID)).filter(
+        (one) => one.path === "/codespace/keep",
+      ).length;
+    const before = await asks();
+    await sql((s) => {
+      s.exec("UPDATE actor_queue SET scheduled = ?", Date.now());
+    });
+    await settle();
+    expect(await asks()).toBe(before);
+    await mayUse(false);
+    const again = await sql((s) =>
+      s.exec<{ id: string }>("SELECT id FROM CodespaceKeep").toArray(),
+    );
+    expect(again).toHaveLength(1);
+    expect(again[0]?.id).not.toBe(first[0]?.id);
+  });
+
+  it("asks again once its credential has run out with no answer, with a new one", async () => {
+    await world();
+    await mayUse(false);
+    await settle();
+    const first = await keepAsked();
+    await sql((s) => {
+      s.exec("UPDATE actor_queue SET scheduled = ?", Date.now());
+    });
+    await settle();
+    const second = await keepAsked();
+    expect(second["id"]).toBe(first["id"]);
+    expect(second["token"]).not.toBe(first["token"]);
+    expect((await verifyFor(String(first["token"]), "git")).status).toBe(401);
+    expect((await verifyFor(String(second["token"]), "git")).status).toBe(200);
+  });
+
+  it("deletes it as long as a saved disk lasts after access ended when its work was never kept, telling its person and owner first", async () => {
+    await world();
+    await mayUse(false);
+    await settle();
+    const { id, ref } = await keepAsked();
+    // Its credential runs out with no answer: it couldn't be kept, which its person and owner hear.
+    await sql((s) => {
+      s.exec(
+        "UPDATE CodespaceKeep SET tokenEndsAt = ? WHERE id = ?",
+        Date.now() - 1,
+        String(id),
+      );
+      s.exec("UPDATE actor_queue SET scheduled = ?", Date.now());
+    });
+    await settle();
+    expect(
+      await noticed("person", "codespace-unsaved:" + String(id)),
+    ).toHaveLength(1);
+    expect(
+      await noticed("org", "codespace-save:" + String(ref) + ":failed"),
+    ).toHaveLength(1);
+    // A day before it goes, both hear it again.
+    await sql((s) => {
+      s.exec(
+        "UPDATE Codespace SET accessEndedAt = ? WHERE id = ?",
+        Date.now() - Codespace.KEPT_MS + DAY,
+        ID,
+      );
+      CodespaceSql.setExpiry(s, ID);
+      CodespaceActor.queueExpiry(s);
+    });
+    await settle();
+    const soon = await sql((s) =>
+      s
+        .exec<{ title: string }>(
+          "SELECT title FROM Notice WHERE noticeKey LIKE 'codespace-ends:%'",
+        )
+        .toArray(),
+    );
+    expect(soon).toHaveLength(1);
+    expect(soon[0]?.title).toContain("still couldn't be saved");
+    expect(
+      await noticed("org", "codespace-save:" + String(ref) + ":soon"),
+    ).toHaveLength(1);
+    // Still nothing: as long as a saved disk lasts after access ended (and the grace), it goes.
+    const ended = Date.now() - Codespace.KEPT_MS - 2 * 60_000;
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = ? WHERE id = ?", ended, ID);
+      CodespaceSql.setExpiry(s, ID);
+      CodespaceActor.queueExpiry(s);
+    });
+    expect((await read())?.expiresAt).toBe(ended + Codespace.KEPT_MS);
+    await settle();
+    expect(await read()).toBeUndefined();
+    expect(
+      await noticed("org", "codespace-save:" + String(ref) + ":deleted"),
+    ).toHaveLength(1);
+    expect(await row(String(id))).toBeUndefined();
+    const told = await sql((s) =>
+      s
+        .exec<{ title: string }>(
+          "SELECT title FROM Notice WHERE noticeKey = ?",
+          "codespace-unkept:" + ID,
+        )
+        .toArray(),
+    );
+    expect(told).toHaveLength(1);
+    expect(told[0]?.title).toContain("couldn't be saved");
+    // Its keep's message finds nothing more to ask.
+    const asks = async () =>
+      (await sentTo(env.RunnerQueueDomain, "r" + ID)).filter(
+        (one) => one.path === "/codespace/keep",
+      ).length;
+    const before = await asks();
+    await sql((s) => {
+      s.exec("UPDATE actor_queue SET scheduled = ?", Date.now());
+    });
+    await settle();
+    expect(await asks()).toBe(before);
+  });
+});

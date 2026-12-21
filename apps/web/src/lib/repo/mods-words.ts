@@ -19,6 +19,15 @@ export interface LastRun {
   /** It didn't do what it was meant to: said in the row, with why. */
   readonly trouble: boolean;
   readonly why: string | null;
+  /** Set off and not finished: waiting its turn, or running now. */
+  readonly running: boolean;
+  /** It called githost for something other than a read, so it may have changed something. */
+  readonly wrote: boolean;
+}
+
+/** A run that stopped partway after asking for a change, which githost won't run again (githost#562). */
+export interface Stopped {
+  readonly at: number;
 }
 
 export interface Mod {
@@ -37,6 +46,10 @@ export interface Mod {
   readonly next: number | null;
   /** Null: no run of it is known. */
   readonly last: LastRun | null;
+  /** It may call this repository's API as it runs (its matcher's `fetch`). */
+  readonly calls: boolean;
+  /** Its latest run that stopped partway, however old: someone may need to look at what it did. */
+  readonly stopped: Stopped | null;
   /** What the agents it started have spent, as this reader may see it; null: it starts none. */
   readonly spent: RuleSpent | null;
 }
@@ -214,6 +227,9 @@ const WORDS: Readonly<Record<string, string>> = {
   pass: "ran",
   refuse: "refused a push",
   skipped: "was skipped",
+  running: "was set off",
+  // Stopped partway with nothing asked for, it's githost's own failure, read as one.
+  stopped: "stopped partway",
 };
 
 /** The first thing a run's message says, when it's about something that didn't happen. */
@@ -242,12 +258,14 @@ function lastOf(
   at: number,
   message: string | null,
   words: boolean,
-  refused: Pick<Run, "startRefused" | "refusal"> = {
+  refused: Pick<Run, "startRefused" | "refusal" | "wrote"> = {
     startRefused: false,
     refusal: null,
+    wrote: false,
   },
 ): LastRun {
-  const well = outcome === "pass" || outcome === "refuse";
+  const running = outcome === "running";
+  const well = outcome === "pass" || outcome === "refuse" || running;
   const said = undone(message);
   // Everyone is told a start was refused; why, only whoever could start that agent (githost#680).
   const unstarted =
@@ -256,10 +274,18 @@ function lastOf(
       : refused.startRefused
         ? "didn't start its agent"
         : null;
+  // A run that failed after asking for a change may have made it: everyone is told, with no words of its own.
+  const changed =
+    !well && refused.wrote && outcome !== "stopped"
+      ? "it may have changed something before it failed"
+      : null;
+  const failed = words ? failure(message) : null;
   const why = !well
-    ? words
-      ? failure(message)
-      : null
+    ? failed === null
+      ? changed
+      : changed === null
+        ? failed
+        : `${failed}. It may have changed something before it failed`
     : refused.refusal !== null
       ? unstarted
       : words
@@ -270,21 +296,35 @@ function lastOf(
     word: WORDS[outcome] ?? "failed",
     trouble: !well || said !== null || refused.startRefused,
     why,
+    running,
+    wrote: refused.wrote,
   };
 }
 
 /**
- * What a repository's mods can do there, given what register.ts declares. `permissions` is a ceiling: what a mod
- * writes is comments and notices (docs/using/mods.md "What a hook can do"), so this names no more than those.
+ * What a repository's mods can do there, given what register.ts declares and whether any of its hooks calls
+ * githost's API (`calls`). `permissions` is a ceiling: without a call, what a mod writes is comments and notices
+ * (docs/using/mods.md "What a hook can do"); with one, also what the API lets a mod do ("Call githost's API").
  */
 export function canOf(
   permissions: Readonly<Record<string, string | undefined>>,
+  calls = false,
 ): string {
-  if (permissions["issues"] === "write")
-    return "It can comment on issues and pull requests here, and notify people.";
-  if (permissions["pull_requests"] === "write")
-    return "It can comment on pull requests here, and notify people.";
-  return "It can notify people, and can't comment here.";
+  const issues = permissions["issues"] === "write";
+  const pulls = permissions["pull_requests"] === "write";
+  const base = issues
+    ? "It can comment on issues and pull requests here, and notify people."
+    : pulls
+      ? "It can comment on pull requests here, and notify people."
+      : "It can notify people, and can't comment here.";
+  if (!calls || (!issues && !pulls)) return base;
+  const what =
+    issues && pulls
+      ? "issues and pull requests here (open, close, label, assign, ask for reviews)"
+      : issues
+        ? "issues here (open, close, label, assign, set milestones)"
+        : "pull requests here (close, reopen, ask for reviews)";
+  return `${base} A mod that calls its API can also manage ${what}, but can't merge or change what anyone wrote.`;
 }
 
 /** The mods a repository's register.ts registered, in its order; `words` as lastOf has it. */
@@ -302,11 +342,13 @@ export function modsOf(
   const starts = new Map(
     (listing.landed?.starts ?? []).map((s) => [s.hook, s]),
   );
+  const stopped = new Map(listing.stopped.map((r) => [r.hook, r]));
   const mods = hooks.map((h): Mod => {
     const said =
       source === null ? { line: null, says: null } : saidOf(source, h.name);
     const line = starting.get(h.name);
     const plan = planned.get(h.name);
+    const halted = stopped.get(h.name);
     // A push that another hook refused first never reached this one, so that's no run of it.
     const run = listing.runs.find(
       (r) => r.hook === h.name && r.outcome !== "not-reached",
@@ -337,6 +379,8 @@ export function modsOf(
             null),
       next: plan?.next ?? null,
       last,
+      calls: h.fetch?.includes("githost") === true,
+      stopped: halted === undefined ? null : { at: halted.at },
       spent: h.start === undefined ? null : (line?.spent ?? null),
     };
   });

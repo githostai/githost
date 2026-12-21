@@ -33,7 +33,7 @@ const { mods, allRuns, listing } = read;
 const file = blobPath(name, ref, REGISTER_PATH);
 const landed = listing?.landed ?? null;
 const by = landed?.by ?? null;
-const can = canOf(listing?.permissions ?? {});
+const can = canOf(listing?.permissions ?? {}, mods.some((m) => m.calls));
 const groups = [
   { id: "schedule", title: "On a schedule", mods: scheduledOf(mods) },
   { id: "event", title: "When something happens", mods: mods.filter((m) => m.kind === "event") },

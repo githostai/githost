@@ -66,7 +66,7 @@ void describe("a codespace's state", () => {
 void describe("listOwnCodespaces", () => {
   void it("lists the person's agents' machines in GitHub's envelope, within its bound", async () => {
     const { deps, counts } = world(mona);
-    const page = await listOwnCodespaces(deps, {}, null);
+    const page = await listOwnCodespaces(deps, {}, null, false);
     // The one on someone else's Claude login is left out: only they may open it.
     assert.equal(page.body.total_count, 1);
     assert.equal(page.next, null);
@@ -118,7 +118,7 @@ void describe("listOwnCodespaces", () => {
         return { agents, next: null, total: null };
       },
     });
-    const page = await listOwnCodespaces(deps, {}, null);
+    const page = await listOwnCodespaces(deps, {}, null, false);
     assert.deepEqual(
       page.body.codespaces.map((c) => c.owner.login),
       ["octo-org/hers", "mona/own"],
@@ -143,7 +143,7 @@ void describe("listOwnCodespaces", () => {
       },
     });
     assert.equal(
-      (await listOwnCodespaces(orgDown.deps, {}, null)).body.total_count,
+      (await listOwnCodespaces(orgDown.deps, {}, null, false)).body.total_count,
       1,
     );
   });
@@ -154,10 +154,11 @@ void describe("listOwnCodespaces", () => {
       deps,
       {},
       { owner: "hubber", name: "web" },
+      false,
     );
     assert.equal(other.body.total_count, 0);
     const agent = world({ accountId: AGENT, ownerId: mona.accountId });
-    const none = await listOwnCodespaces(agent.deps, {}, null);
+    const none = await listOwnCodespaces(agent.deps, {}, null, false);
     assert.deepEqual(none.body, { total_count: 0, codespaces: [] });
   });
 });
