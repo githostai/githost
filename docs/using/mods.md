@@ -450,15 +450,49 @@ export function register(on) {
   that machine.
 - **A redirect to the same origin is followed,** up to three, and one to anywhere else is handed back for the
   hook to decide on.
-- **There are no mod secrets yet.** Don't put a credential in `register.ts`, where everyone who can read the
-  repository reads it. Use an address that is its own secret, such as a webhook's URL, only where the
-  repository is private.
+- **Never put a credential in `register.ts`,** where everyone who can read the repository reads it. Use a
+  secret (below).
 - **Outside calls share the run's limits** with calls to githost: 4 calls, 200 ms of CPU, 30 seconds, 10 seconds
   for each answer and 1 MiB for it. They don't count against githost's hourly API limit.
 - **A run that may call outside is never run twice.** githost can't see what it sent, so if it loses track of
   the run, the run ends `stopped`. Look at the other end, and finish it by hand.
 - No `permissions` export is needed for a hook that only calls outside, since it doesn't act as the
   repository's bot.
+
+### Send a secret
+
+A hook sends a credential without ever holding it. An administrator keeps it as one of the repository's
+Actions secrets (`gh secret set TOKEN`), then lets the mods send it, naming the only origins it may go to:
+
+```sh
+gh api -X PUT repos/{owner}/{repo}/mods/secrets/TOKEN -f 'origins[]=https://hooks.example.com'
+```
+
+The hook writes `${{ secrets.TOKEN }}` where the value goes, in a header or in a JSON or form body:
+
+```ts
+const res = await $.fetch("https://hooks.example.com/notify", {
+  method: "POST",
+  headers: { authorization: "Bearer ${{ secrets.TOKEN }}", "content-type": "application/json" },
+  body: JSON.stringify({ text: "Deployed" }),
+});
+```
+
+- **githost puts the value in on the way out, only on a request to one of its origins.** Anywhere else the call
+  is refused: another address, githost's own API (where a mod could write it into a comment), the address
+  itself, or a body that isn't JSON or a form.
+- **The hook never sees it.** If any answer in a run holds a secret the repository's mods may send, as it was
+  sent, URL-encoded or in base64, githost puts the placeholder back before the hook reads it: an echo, and
+  also what one call stored at an allowed address and another reads back. A request that carries a secret
+  follows no redirect. Part of a value, or one changed some other way, isn't caught.
+- **The origins are the administrator's.** A change to `register.ts` can't send a secret anywhere new. Who
+  granted what, and when, is in the repository's audit log.
+- **Trusting the origins means trusting the repository's writers too.** Whoever can change `register.ts` on
+  the default branch can send a granted secret to its origins in a request of their choosing, as they could
+  from an Actions workflow. Grant a secret only to origins where that's safe.
+- `GET repos/{owner}/{repo}/mods/secrets` lists what the mods may send and where, never a value, and
+  `DELETE …/mods/secrets/TOKEN` takes it back. The Actions secret stays. All three need the right to change
+  Actions secrets. A repository's mods may be given at most 20 secrets, each to at most 5 origins.
 
 ### Who it acts as
 

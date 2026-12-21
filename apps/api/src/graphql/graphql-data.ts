@@ -53,8 +53,10 @@ import { readOrder, type IssueQuery } from "@githost/rest/search-query";
 import type * as Releases from "@githost/repo/releases";
 import * as ReleasesClient from "@githost/repo/releases-client";
 import {
+  issueTypes as listIssueTypes,
   listRepos as listTenantRepos,
   type Directory,
+  type IssueTypes,
 } from "@githost/repo/tenant";
 
 /** A repository the request reads: one it opened, or one its issues link to. */
@@ -296,6 +298,7 @@ class GraphqlData {
   private readonly labelPicks = new Memo<Issues.Picker<Issues.LabelVal>>();
   private readonly milestonePages = new Memo<Repo.Page<Issues.MilestoneVal>>();
   private readonly ruleReads = new Memo<readonly Protection.Val[]>();
+  private readonly typeReads = new Memo<readonly IssueTypes.Val[]>();
   private readonly totals = new Memo<number>();
   private readonly filePages = new Memo<
     Awaited<ReturnType<typeof RestCommits.listPullFiles>>
@@ -643,6 +646,14 @@ class GraphqlData {
     return this.ruleReads.once(
       "rules " + r.dir.id,
       async () => (await readRules(this.deps.collab, r.dir.id, false)).rules,
+    );
+  }
+
+  /** `issueTypeList` source: an organization's issue types, oldest first; none for a person (1). */
+  issueTypes(ownerId: number): Promise<readonly IssueTypes.Val[]> {
+    return this.typeReads.once(
+      "types " + String(ownerId),
+      async () => await listIssueTypes(this.deps.tenant, { tenantId: ownerId }),
     );
   }
 
@@ -1455,6 +1466,11 @@ class GraphqlData {
       }),
     );
     return await failing(this.named(c, [], actorIds(c.author)));
+  }
+
+  /** `deleteIssue`: the Repo's DELETE /issues/:n (1), a repository admin's; restorable for the window. */
+  async deleteIssue(r: GraphqlRepo, number: number): Promise<void> {
+    await failing(IssuesClient.deleteIssue(this.deps.collab, r.dir.id, number));
   }
 
   /** `deleteIssueComment`: the Repo's DELETE /issues/comments/:id (1). */
