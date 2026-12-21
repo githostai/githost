@@ -138,7 +138,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "machine")],
     subrequests: 1,
     summary:
-      "A person in a container runner's agent's machine (program#394), auth having decided they may: carried to its ContainerDomain (1). A shell is a WebSocket passed through as it comes.",
+      "A person in a container runner's agent's machine (program#394), auth having decided they may: carried to its ContainerDomain (1). A shell is a WebSocket passed through as it comes. On a person's own computer, for that person alone: asked down its runner's socket and answered on the WebSocket it dials back (GET /door/:id), no subrequest; 409 `offline` when it doesn't within 10 s.",
     // No SQL of its own: the runner is the object's entity, held in memory.
     rows: { read: 10, written: 0 },
   },
@@ -149,7 +149,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "machine")],
     subrequests: 1,
     summary:
-      "A file put into a container runner's agent's machine, or unsaved words kept there: its body streamed to its ContainerDomain (1).",
+      "A file put into a container runner's agent's machine, or unsaved words kept there: its body streamed to its ContainerDomain (1), or on a person's own computer down the WebSocket its runner dials back.",
     // No SQL of its own: the runner is the object's entity, held in memory.
     rows: { read: 10, written: 0 },
   },
@@ -186,6 +186,17 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     rows: { read: 320, written: 12 },
     summary:
       "Whether a computer can take a start now: {online, room}, its socket open and heard, and how many more it runs at once. Writes nothing, unless it finds the socket silent: then it's closed, and its leaving written.",
+  },
+  {
+    aspect: "link",
+    method: "GET",
+    path: "/door/:id",
+    accepts: [runner],
+    subrequests: 0,
+    summary:
+      "A person's own computer dialing back for one call into its machine door (link/computer-door.ts): paired with the call waiting for it in this object's memory, by a 256-bit id taken once. 404 for any other id, and for a removed runner or a container's.",
+    // Nothing stored: the runner is the object's entity, and the waiting call is in memory.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "link",

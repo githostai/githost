@@ -126,12 +126,20 @@ pub fn take_key() {
     let key = std::env::var(KEY_ENV).unwrap_or_default();
     // SAFETY: called at the top of `main`, while githostd is still one thread.
     unsafe { std::env::remove_var(KEY_ENV) };
-    let _ = KEY.set(key);
+    if !key.is_empty() {
+        let _ = KEY.set(key);
+    }
 }
 
 /// The key `take_key` read: empty when none was set.
 pub fn key() -> &'static str {
     KEY.get().map_or("", String::as_str)
+}
+
+/// A person's own computer's key: githost-runner's own, made once, random, and never written anywhere. Only
+/// its own bridge to githost sends it (door_bridge.rs): nothing starts there for githost to hand one to.
+pub fn own_key() -> &'static str {
+    KEY.get_or_init(|| crate::util::hex(&crate::util::rand_bytes::<32>()))
 }
 
 /// Connections the door answers at once (shells included).

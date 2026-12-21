@@ -2617,15 +2617,17 @@ impl Runner {
         }
     }
 
-    /// Open the machine door (machine_door.rs) in a container whose start gave it a key. Without a
-    /// key it stays shut, saying nothing: githost hasn't asked for it. Failing to open is a warning.
+    /// Open the machine door (machine_door.rs): in a container whose start gave it a key, and on a person's
+    /// own computer with a key of githost-runner's own, which githost reaches through the runner's own
+    /// connection (door_bridge.rs), since nothing reaches into a computer. A container without a key keeps it
+    /// shut, saying nothing: githost hasn't asked for it. Failing to open is a warning.
     fn open_machine_door(self: &Arc<Self>) {
-        if self.cfg.container.is_none() {
-            return;
-        }
-        let Some(door) =
-            crate::machine_door::Door::new(crate::machine_door::key(), OnDoor(self.clone()))
-        else {
+        let key = if self.cfg.container.is_none() {
+            crate::machine_door::own_key()
+        } else {
+            crate::machine_door::key()
+        };
+        let Some(door) = crate::machine_door::Door::new(key, OnDoor(self.clone())) else {
             return;
         };
         // Nobody follows a session yet: what an earlier githostd said would keep its plugin writing for nobody.
@@ -2640,20 +2642,27 @@ impl Runner {
         #[cfg(unix)]
         crate::tunnel_sshd::sweep();
         #[cfg(unix)]
-        if !crate::tunnel_sshd::root().1 {
+        if self.cfg.container.is_some() && !crate::tunnel_sshd::root().1 {
             let w =
                 "no tmpfs at /dev/shm: `gh codespace ssh` sessions here get no codespace secrets"
                     .to_string();
             record(&self.home, json!({ "warning": w }));
             self.warnings.lock().unwrap().push(w);
         }
-        match crate::machine_door::serve(door.clone(), crate::machine_door::PORT) {
-            Ok(_) => *self.machine_door.lock().unwrap() = Some(door),
+        // githost reaches a container's door at its port; a computer's, through door_bridge.rs, at whichever
+        // port was free, since one computer may run several githost-runners.
+        let port = if self.cfg.container.is_none() {
+            0
+        } else {
+            crate::machine_door::PORT
+        };
+        match crate::machine_door::serve(door.clone(), port) {
+            Ok(bound) => {
+                crate::door_bridge::door_at(bound);
+                *self.machine_door.lock().unwrap() = Some(door);
+            }
             Err(e) => {
-                let w = format!(
-                    "the machine door at 127.0.0.1:{}: {e}",
-                    crate::machine_door::PORT
-                );
+                let w = format!("the machine door at 127.0.0.1:{port}: {e}");
                 record(&self.home, json!({ "warning": w }));
                 self.warnings.lock().unwrap().push(w);
             }
