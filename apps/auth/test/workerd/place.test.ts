@@ -192,6 +192,35 @@ describe("choosing where an agent runs", () => {
     });
     expect((await choose(on("computer", "rsomeone"))).status).toBe(404);
   });
+
+  it("goes to a chosen codespace of theirs that isn't standing by, with no computer joined (program#474)", async () => {
+    await world();
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      const { sql } = state.storage;
+      RunnerSql.revoke(sql, { accountId: ACCOUNTS.person, id: "r1" }, 1, "owner");
+      RunnerSql.insert(sql, {
+        accountId: ACCOUNTS.person,
+        id: "rharbor",
+        name: "harbor",
+        kind: "codespace",
+        capacity: 2,
+        hash: null,
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+        createdAt: Date.now(),
+      });
+    });
+    const chosen = on("computer", "rharbor");
+    expect((await choose(chosen)).body).toEqual({
+      chosen,
+      holds: chosen,
+      next: chosen,
+    });
+    // Chosen nowhere in particular, a computer is none of theirs: it isn't offered.
+    expect((await choose(on("computer"))).body).toMatchObject({
+      next: "no-computer",
+    });
+  });
 });
 
 describe("a start's pick, once it's chosen", () => {
