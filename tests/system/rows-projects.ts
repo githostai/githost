@@ -257,7 +257,7 @@ export async function projectActions({
       // the Project wakes (the copy, projects-sql.ts selectLiveItems; rows.json's grows says so of the
       // route, which holds it to its own ceiling), until a stored index per sortable field serves a
       // sorted page (githost#715, githost#616). Priced apart from the action's whole until then.
-      apart: (key) =>
+      apart: (key: string) =>
         key === "ProjectDomain GET /views/:viewNumber(\\d+)/items",
       act: () => tool(me, "project_view", { ...at, view: 2 }),
     },

@@ -520,7 +520,7 @@ function stillChecking(
   { checks, after }: { readonly checks: number; readonly after: string | null },
 ): string | undefined {
   const inOrder =
-    " List its items without a filter, sort or search instead: that needs no such check";
+    " List its items with no sort or search instead: that needs no such check";
   if (repos.length > Projects.MAX_STANDING_REPOS)
     return invalid(
       "This Project has items from more than " +
