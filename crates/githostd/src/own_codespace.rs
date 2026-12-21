@@ -385,8 +385,12 @@ impl OwnCodespace {
             return self.keep(&k, m.told);
         }
         if k.setup == Setup::Done && k.started_in != m.start {
-            // It's set up already, whatever this does: a start's own command that fails is in the log.
-            if let Err(why) = self.start(&mut k, m, &log) {
+            if let Some(why) = &opened.refused {
+                // Its person may no longer use codespaces on its repository, as when githost wakes it only to
+                // keep its work: nothing of theirs runs. A start once they may again runs it.
+                log.line(why);
+            } else if let Err(why) = self.start(&mut k, m, &log) {
+                // It's set up already, whatever this does: a start's own command that fails is in the log.
                 log.line(&why);
             }
         }
@@ -832,6 +836,25 @@ mod tests {
         *t.start.borrow_mut() = "two".into();
         t.open(&opened);
         assert_eq!(t.ran(), "create\npost\nagents\npost\nstart\nstart\n");
+    }
+
+    #[test]
+    fn a_start_its_person_may_no_longer_use_runs_nothing_of_theirs() {
+        let t = Try::new("refused-start");
+        let opened = harbor(Some(commands()));
+        t.open(&opened);
+        assert_eq!(t.ran(), "create\npost\nstart\n");
+        // Woken in a new container once its person's access has ended, as for a keep of its work.
+        let mut refused = opened.clone();
+        refused.refused = Some("You can't use codespaces on its repository any more".into());
+        refused.devcontainer = None;
+        *t.start.borrow_mut() = "two".into();
+        t.open(&refused);
+        assert_eq!(t.ran(), "create\npost\nstart\n");
+        // Their access back, the next start runs theirs again.
+        *t.start.borrow_mut() = "three".into();
+        t.open(&opened);
+        assert_eq!(t.ran(), "create\npost\nstart\nstart\n");
     }
 
     #[test]
