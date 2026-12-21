@@ -522,6 +522,8 @@ export interface AgentProfile {
   readonly unavailable: boolean;
   /** Why it rests with its goal unmet, for whoever reads its sessions (rest-words.ts). */
   readonly resting: RestShown | null;
+  /** A start held on its person, from its sessions' list (auth's `held`); null for none. */
+  readonly machineHeld: Session.ListHeld | null;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
   readonly retired: AgentRetired | null;
   /**
@@ -1414,6 +1416,7 @@ async function profileOf(
       const name = repo(id);
       return name !== undefined && reads(name) ? name : undefined;
     }),
+    machineHeld: list?.held ?? null,
     unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null
