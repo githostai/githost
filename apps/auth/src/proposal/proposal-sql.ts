@@ -187,7 +187,7 @@ function press(
   id: string,
   plan: Proposal.Plan,
   hold: string,
-  /** Kept from the first press while the plan is the same: what was made since then is this start's. */
+  /** Kept from the first press while the repository is the same: what was made since then is this start's. */
   pressedAt: number,
   now: number,
 ): Proposal.Val {

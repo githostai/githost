@@ -155,6 +155,7 @@ A backup records the commit the instance runs, since a restore deploys that comm
 A backup holds every repository whole, those deleted that can still be undeleted among them ([below](#deleted-repositories)), its event log from before its last 90 days included (kept in R2, and put back with every id rewritten for the new instance), every Project, every status, and the accounts: people, organizations with their members, teams and issue types, agents with their grants, plans and the limits an administrator set. It doesn't hold these, so a restored instance doesn't have them:
 
 - **Agents' goals, budgets and what they spent**, their transcripts, the messages between them, and the record of when their sessions ran.
+- **Programs somebody was about to start, or was partway through starting.** They name accounts and repositories by the ids they had there.
 - **The audit logs a repository and a Project keep of their own.** Each of their entries is copied to the owner's audit log, which comes back, so only a page that reads the repository's or Project's own log goes without it: a key's page no longer says who last lost its use.
 - **Which members made their membership of an organization public.** Every membership comes back private, and each member makes theirs public again.
 - **The number of an owner's newest Project, if it was deleted.** Project numbers go on from the highest one restored, so that number is given out again, and an old link to the deleted Project opens a different one.

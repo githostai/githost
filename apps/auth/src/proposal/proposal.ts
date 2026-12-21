@@ -82,6 +82,10 @@ interface ProposalVal extends ProposalAsk {
   readonly createdAt: number;
   readonly expiresAt: number;
   readonly plan: ProposalPlan | null;
+  /**
+   * When this repository was first pressed for: what a lost answer made is told from what was there before by
+   * being newer. So a later press that changes only the budget, say, leaves it as it was.
+   */
   readonly pressedAt: number | null;
   readonly made: ProposalMade;
   readonly doneAt: number | null;
@@ -94,6 +98,13 @@ type ProposalState = "open" | "starting" | "started" | "expired";
 interface ProposalView extends ProposalVal {
   readonly state: ProposalState;
 }
+
+/** Whether two plans name the same repository, made or not. */
+const sameRepository = (a: ProposalPlan, b: ProposalPlan): boolean =>
+  a.repository.ownerId === b.repository.ownerId &&
+  a.repository.name === b.repository.name &&
+  a.repository.visibility === b.repository.visibility &&
+  a.repository.repoId === b.repository.repoId;
 
 function stateOf(p: ProposalVal, now: number): ProposalState {
   if (p.doneAt !== null) return "started";
@@ -132,15 +143,7 @@ function frozen(
   now: ProposalPlan,
   made: ProposalMade,
 ): string | null {
-  const a = was.repository;
-  const b = now.repository;
-  if (
-    made.repoId !== undefined &&
-    (a.ownerId !== b.ownerId ||
-      a.name !== b.name ||
-      a.visibility !== b.visibility ||
-      a.repoId !== b.repoId)
-  )
+  if (made.repoId !== undefined && !sameRepository(was, now))
     return "the repository";
   if (
     (made.commit !== undefined || made.issue !== undefined) &&
@@ -183,5 +186,6 @@ export {
   KEPT_DONE,
   HOLD_MS,
   frozen,
+  sameRepository,
   stateOf,
 };

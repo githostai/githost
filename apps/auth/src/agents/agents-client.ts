@@ -77,6 +77,18 @@ async function createAgent(
   return response.json<Agents.Created>();
 }
 
+/** `POST /agents` with no first token: for a caller that starts the agent and shows nobody one. */
+async function createAgentWithoutToken(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Omit<Agents.CreateBody, "firstToken">,
+): Promise<Agents.CreatedWithoutToken> {
+  const response = await Client.callAccount(access, ref, "POST", "/agents", {
+    json: { ...body, firstToken: false },
+  });
+  return response.json<Agents.CreatedWithoutToken>();
+}
+
 /**
  * `POST /agents/placeholders`: at an organization, a placeholder agent for an identity from before
  * githost, made already retired (201), or the one there already (200). 409 names a real agent of
@@ -376,6 +388,7 @@ export {
   setMayStart,
   createAcceptanceAgent,
   createAgent,
+  createAgentWithoutToken,
   agentTree,
   listAgents,
   revokeAccount,

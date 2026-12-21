@@ -395,9 +395,7 @@ function press(
       (held.heldUntil ?? 0) > now
     )
       return { proposal: viewOf(p, now), hold: null };
-    const same =
-      p.plan !== null && JSON.stringify(p.plan) === JSON.stringify(plan);
-    if (p.plan !== null && !same) {
+    if (p.plan !== null) {
       const what = Proposal.frozen(p.plan, plan, p.made);
       if (what !== null)
         throw changed(
@@ -413,7 +411,9 @@ function press(
           id,
           plan,
           hold,
-          same ? (p.pressedAt ?? now) : now,
+          p.plan !== null && Proposal.sameRepository(p.plan, plan)
+            ? (p.pressedAt ?? now)
+            : now,
           now,
         ),
         now,

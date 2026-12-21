@@ -97,6 +97,34 @@ describe("making an agent", () => {
     expect(await placed("org", "ours")).toBeNull();
   });
 
+  it("makes it with no token where the caller asks for none, and answers none", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const made = await asPerson("POST", "/agents", {
+      name: "lead",
+      displayName: null,
+      budget: 20_000_000,
+      grant: null,
+      firstToken: false,
+    });
+    expect(made.status).toBe(201);
+    expect(Object.keys(Object(made.body))).toEqual(["agent", "chain"]);
+    const id = Number(field(made.body, "agent", "accountId"));
+    const tokens = await runInDurableObject(
+      env.AccountDomain.get(
+        env.AccountDomain.idFromName(Account.objectName({ accountId: id })),
+      ),
+      (_i, state) =>
+        state.storage.sql
+          .exec<{ n: number }>("SELECT count(*) AS n FROM Token")
+          .one().n,
+    );
+    expect(tokens).toBe(0);
+    // Left out, it's made with one, as before.
+    expect(field((await create("other")).body, "token", "token")).toEqual(
+      expect.any(String),
+    );
+  });
+
   it("numbers it from the owner's block and makes it whole: row, grant, a first token that verifies", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     const grant = {

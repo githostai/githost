@@ -232,6 +232,27 @@ describe("the press", () => {
     );
   });
 
+  it("keeps the first press's time while the repository is the same, so what it made still reads as its own", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const first = await press();
+    const pressedAt = Number(at(first.body, "proposal", "pressedAt"));
+    // The repository was made and its answer lost: nothing recorded, and only the budget changes.
+    await made(at(first.body, "hold"), {}, "stopped");
+    while (Date.now() <= pressedAt)
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    const again = await press({ ...PLAN, budget: 30_000_000 });
+    expect(at(again.body, "proposal", "pressedAt")).toBe(pressedAt);
+    await made(at(again.body, "hold"), {}, "stopped");
+    // Another repository is another press: one made before it isn't this start's.
+    const other = await press({
+      ...PLAN,
+      repository: { ...PLAN.repository, name: "lisbon-streets" },
+    });
+    expect(Number(at(other.body, "proposal", "pressedAt"))).toBeGreaterThan(
+      pressedAt,
+    );
+  });
+
   it("may change what isn't made yet, such as a name that was taken, and nothing that is", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const first = await press();
