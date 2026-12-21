@@ -4,6 +4,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0016 from "../../../migrations/views/0016-tables.sql";
+import migration0017 from "../../../migrations/views/0017-source-deleted.sql";
 import { POSTED_SQL } from "../../events/excerpt.ts";
 import type * as Feed from "../feed/feed.ts";
 import type * as Reach from "../reach/reach.ts";
@@ -11,6 +12,7 @@ import type * as Views from "./views.ts";
 
 const viewsMigrations: readonly Migration[] = [
   { aspect: "views", version: 16, name: "tables", sql: migration0016 },
+  { aspect: "views", version: 17, name: "source-deleted", sql: migration0017 },
 ];
 
 // ---- a home's sources ----
@@ -22,12 +24,11 @@ type SourceRow = {
   readonly epoch: number;
 };
 
-/** An account's sources, by id: at most `limit`. */
-/** How many sources an account has (its primary key's range). */
+/** How many sources an account reads (its primary key's range), deleted organizations left out. */
 function countSources(sql: SqlStorage, accountId: number): number {
   return sql
     .exec<{ readonly n: number }>(
-      "SELECT COUNT(*) AS n FROM sources WHERE account_id = ?",
+      "SELECT COUNT(*) AS n FROM sources WHERE account_id = ? AND deleted = 0",
       accountId,
     )
     .one().n;
@@ -44,16 +45,19 @@ function selectMemberSources(sql: SqlStorage, accountId: number): number[] {
     .map((r) => r.sourceId);
 }
 
+/** An account's sources, by id: at most `limit`, those of a deleted organization or the others. */
 function selectSources(
   sql: SqlStorage,
   accountId: number,
   limit: number,
+  deleted: boolean,
 ): SourceRow[] {
   return sql
     .exec<SourceRow>(
       "SELECT source_id AS sourceId, role, sig, epoch FROM sources WHERE account_id = ? " +
-        "ORDER BY source_id LIMIT ?",
+        "AND deleted = ? ORDER BY source_id LIMIT ?",
       accountId,
+      deleted ? 1 : 0,
       limit,
     )
     .toArray();
@@ -65,15 +69,17 @@ function putSource(
   accountId: number,
   sourceId: number,
   role: Reach.MemberRole | null,
+  deleted: boolean,
 ): void {
   sql
     .exec(
-      "INSERT INTO sources (account_id, source_id, role, sig, epoch) VALUES (?, ?, ?, NULL, 0) " +
+      "INSERT INTO sources (account_id, source_id, role, sig, epoch, deleted) VALUES (?, ?, ?, NULL, 0, ?) " +
         "ON CONFLICT (account_id, source_id) DO UPDATE SET role = excluded.role, sig = NULL, " +
-        "epoch = 0 RETURNING source_id",
+        "epoch = 0, deleted = excluded.deleted RETURNING source_id",
       accountId,
       sourceId,
       role,
+      deleted ? 1 : 0,
     )
     .toArray();
 }

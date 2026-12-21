@@ -1021,6 +1021,7 @@ function applyEvent(
       ) {
         TenantSql.bumpEpoch(sql);
         context.entity = TenantSql.select(sql) ?? context.entity;
+        ViewsOps.deletionChanged(context, Date.now());
       }
       return true;
     case "account/caps":

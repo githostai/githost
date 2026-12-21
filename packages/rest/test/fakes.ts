@@ -540,6 +540,7 @@ const sources = new Map<number, Views.SourcesAnswer>([
   [
     MONA,
     {
+      deleted: [],
       sources: [
         { sourceId: ACME, sig: "s", epoch: 1, role: "member" },
         { sourceId: ORG, sig: "s", epoch: 1, role: "owner" },
@@ -846,7 +847,7 @@ function tenantHandler(
   if (path === "GET /views/sources")
     return (
       sources.get(id) ??
-      ({ sources: [], total: 0 } satisfies Views.SourcesAnswer)
+      ({ deleted: [], sources: [], total: 0 } satisfies Views.SourcesAnswer)
     );
   throw notFound();
 }

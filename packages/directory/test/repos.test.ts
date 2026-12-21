@@ -5,6 +5,8 @@ import {
   clearOrgDeleted,
   createAccount,
   markOrgDeleted,
+  putAgent,
+  takeIdBlock,
 } from "../src/accounts.ts";
 import { Conflict, Refused, query, reads, type Writer } from "../src/d1.ts";
 import {
@@ -13,6 +15,7 @@ import {
   deletedOrgByLogin,
   deletedRepos,
   deletedReposQuery,
+  exportAccounts,
   instanceRepos,
   ownerRepos,
   isWikiNamed,
@@ -528,6 +531,11 @@ void describe("a deleted organization (githost/githost#362)", () => {
     });
     const dock = await ready(w, harbor, "dock");
     const mine = await ready(w, octo, "mine");
+    const block = await takeIdBlock(w, harbor);
+    assert.ok(block !== undefined);
+    await putAgent(w, { id: block.first, ownerId: harbor, name: "mate" });
+    const listed = async () => (await exportAccounts(w.reads)).items.length;
+    assert.equal(await listed(), 3);
     const r = w.reads;
     const mark = { at: 1_000, by: octo, until: 91_000 };
     assert.equal(await markOrgDeleted(w, harbor, mark), true);
@@ -543,7 +551,16 @@ void describe("a deleted organization (githost/githost#362)", () => {
       String(mine),
     );
     assert.deepEqual((await ownerRepos(r, harbor, "", 10)).items, []);
-    // A backup still reads it, and its id still names it.
+    // Nor does a backup list it, its repositories or its agents: each would answer it 404.
+    assert.deepEqual(
+      (await exportAccounts(r)).items.map((x) => x.login),
+      ["octo"],
+    );
+    assert.deepEqual(
+      (await instanceRepos(r, 0, 10)).items.map((x) => x.fullName),
+      ["octo/mine"],
+    );
+    // A backup already on one of its repositories still finds it, and its id still names it.
     assert.equal(
       (await query(r, repoByNameQuery("harbor", "dock", true)))[0]?.id,
       dock,
@@ -571,5 +588,7 @@ void describe("a deleted organization (githost/githost#362)", () => {
     assert.equal((await accountByLogin(r, "harbor"))?.id, harbor);
     assert.equal((await repoByName(r, "harbor", "dock"))?.id, dock);
     assert.equal(await deletedOrgByLogin(r, "harbor"), undefined);
+    assert.equal(await listed(), 3);
+    assert.equal((await instanceRepos(r, 0, 10)).items.length, 2);
   });
 });

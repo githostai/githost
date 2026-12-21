@@ -40,7 +40,8 @@ export default async function walk(w: Walk): Promise<void> {
     "harbor's working agents are being told to stop and push their work.",
   );
   const quiet = async (): Promise<boolean> => {
-    await page.goto(base + "/orgs/harbor/settings?confirm=delete#danger");
+    // A reload: going to the same address with its #danger asks the server nothing.
+    await page.reload();
     return (
       (await page
         .getByRole("button", { name: /^Stop its .*first$/ })

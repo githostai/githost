@@ -6741,6 +6741,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     await ok(org(), "POST", "/reach/invitations/1/accept", as("stranger"));
     // No drain: the acceptance delivered it before it answered.
     expect(await sources()).toEqual({
+      deleted: [],
       sources: [{ sourceId: A.org, role: "member", sig: null, epoch: 0 }],
       total: 1,
     });
@@ -6749,6 +6750,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       epoch: 4,
     });
     expect(await sources()).toEqual({
+      deleted: [],
       sources: [{ sourceId: A.org, role: "member", sig: "s1", epoch: 4 }],
       total: 1,
     });
@@ -6762,6 +6764,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     );
     // No drain: the role change delivered it before it answered.
     expect(await sources()).toEqual({
+      deleted: [],
       sources: [{ sourceId: A.org, role: "owner", sig: null, epoch: 0 }],
       total: 1,
     });
@@ -6785,7 +6788,44 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       as("person"),
     );
     // No drain: the removal delivered it itself.
-    expect(await sources()).toEqual({ sources: [], total: 0 });
+    expect(await sources()).toEqual({ deleted: [], sources: [], total: 0 });
+  });
+
+  it("tells the homes of a deleted org's people, who read it no more and still see it named, until it's restored", async () => {
+    await ok(org(), "POST", "/reach/invitations/1/accept", as("stranger"));
+    await drainOrg();
+    const marked = async (
+      seq: number,
+      mark: { at: number; by: number; until: number } | null,
+    ): Promise<void> => {
+      await deliver(org(), { kind: "account", id: A.org }, [
+        {
+          type: "account/deletion",
+          seq,
+          at: 0,
+          accountId: A.org,
+          deletion: mark,
+        },
+      ]);
+      // The walk, then what it queued for each home.
+      await drainOrg();
+      await drainOrg();
+    };
+    await marked(2, { at: 1_000, by: A.person, until: 2_000 });
+    expect(await sources()).toEqual({
+      deleted: [{ sourceId: A.org, role: "member" }],
+      sources: [],
+      total: 0,
+    });
+    expect(
+      await ok(tenantName("person"), "GET", "/views/sources", as("person")),
+    ).toMatchObject({ deleted: [{ sourceId: A.org, role: "owner" }] });
+    await marked(3, null);
+    expect(await sources()).toEqual({
+      deleted: [],
+      sources: [{ sourceId: A.org, role: "member", sig: null, epoch: 0 }],
+      total: 1,
+    });
   });
 
   it("tells the home of a withdrawn grant before the withdrawal answers", async () => {
@@ -6799,7 +6839,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       as("person"),
     );
     // No drain: the withdrawal delivered it itself (main's hideRemoved).
-    expect(await sources()).toEqual({ sources: [], total: 0 });
+    expect(await sources()).toEqual({ deleted: [], sources: [], total: 0 });
   });
 
   it("makes a direct grant a source with no role, until the last grant goes", async () => {
@@ -6810,12 +6850,13 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     });
     await drainOrg();
     expect(await sources()).toEqual({
+      deleted: [],
       sources: [{ sourceId: A.org, role: null, sig: null, epoch: 0 }],
       total: 1,
     });
     await ok(org(), "DELETE", access, as("person"));
     await drainOrg();
-    expect(await sources()).toEqual({ sources: [], total: 0 });
+    expect(await sources()).toEqual({ deleted: [], sources: [], total: 0 });
   });
 
   it("applies a sender's items once each, in order, and asks for what it missed", async () => {
@@ -6847,6 +6888,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       }),
     ).toEqual({ applied: 2 });
     expect(await sources()).toEqual({
+      deleted: [],
       sources: [{ sourceId: 77, role: "owner", sig: null, epoch: 0 }],
       total: 1,
     });
@@ -6909,7 +6951,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       },
     ]);
     await drainOrg();
-    expect(await sources()).toEqual({ sources: [], total: 0 });
+    expect(await sources()).toEqual({ deleted: [], sources: [], total: 0 });
   });
 
   it("shows an agent's received invitations at its home to its person, and to no one else", async () => {
@@ -7462,6 +7504,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       next: null,
     });
     expect(await ok(at, "GET", "/views/sources", as("agent"))).toEqual({
+      deleted: [],
       sources: [],
       total: 0,
     });

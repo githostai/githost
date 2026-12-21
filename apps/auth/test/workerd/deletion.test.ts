@@ -357,6 +357,49 @@ describe("its agents", () => {
     });
   });
 
+  it("includes one whose making began before the delete and finished after its walk had ended", async () => {
+    const owner = await signedIn("person");
+    const early = await agent(owner, "early");
+    const late = await agent(owner, "late");
+    expect((await call(org, owner, "PUT", "/deletion")).status).toBe(200);
+    await drain(org);
+    // As if `early` were only now made: it stands, and the walk that passed it is over.
+    expect(
+      (
+        await call(
+          early.id,
+          await serviceSeal("auth", "org-deleted", { for: org }),
+          "DELETE",
+          "/org-deleted",
+        )
+      ).status,
+    ).toBe(204);
+    expect((await standing(early.id)).revoked).toBe(false);
+    await runInDurableObject(stubOfId(org), async (instance, state) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
+      if (context === undefined) throw new Error("not constructed");
+      expect(DeletionSql.selectWalk(state.storage.sql, org)).toBeUndefined();
+      DeletionSql.deleteRevoked(state.storage.sql, early.id);
+      state.storage.transactionSync(() =>
+        DeletionOps.made(context, early.id, Date.now()),
+      );
+      expect(DeletionSql.selectWalk(state.storage.sql, org)).toBeDefined();
+      // The queue's own step: only a request's end arms the alarm.
+      await DeletionOps.step(context);
+    });
+    expect((await standing(early.id)).revoked).toBe(true);
+    // And a restore gives back both.
+    expect((await call(org, owner, "DELETE", "/deletion")).status).toBe(200);
+    await drain(org);
+    expect((await standing(early.id)).revoked).toBe(false);
+    expect((await standing(late.id)).revoked).toBe(false);
+  });
+
   it("all stop and are revoked, however many pages, and a restore gives back only those it took, stopped, with no old token alive again", async () => {
     const owner = await signedIn("person");
     const agents: { id: number; token: string }[] = [];

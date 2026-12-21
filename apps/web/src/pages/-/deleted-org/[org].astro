@@ -42,9 +42,9 @@ const byYou = gone.deletedBy.id === s.viewerId;
 <Layout title={`${gone.login} was deleted`}>
   <div class="do-page stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <Blankslate level={2} title={`${gone.login} was deleted`}>
-      <span class="do-mark"><IdentityMark name={gone.login} kind="Organization" size={48} /></span>
-      Deleted by {byYou ? "you" : <a href={accountPath(gone.deletedBy.login, "User")}>{gone.deletedBy.login}</a>} <Time at={gone.deletedAt} format="long" />. An owner can restore it until <Time at={gone.restorableUntil} format="long" />, with its repositories, Projects, members and agents as they were.
+    <span class="do-mark"><IdentityMark name={gone.login} kind="Organization" size={48} /></span>
+    <Blankslate bare level={2} title={`${gone.login} was deleted`}>
+      Deleted by {byYou ? "you" : <a href={accountPath(gone.deletedBy.login, "User")}>{gone.deletedBy.login}</a>} on{" "}<Time at={gone.deletedAt} format="long" />. An owner can restore it until <Time at={gone.restorableUntil} format="long" />, with its repositories, Projects, members and agents as they were.
       {gone.mayRestore && !confirming && <Button slot="action" href={`${here}?confirm=restore#restore`}>Restore {gone.login}…</Button>}
     </Blankslate>
     {confirming && (
@@ -56,5 +56,5 @@ const byYou = gone.deletedBy.id === s.viewerId;
 </Layout>
 <style>
   .do-page { max-width: 44rem; margin-inline: auto; }
-  .do-mark { display: block; margin-bottom: var(--space-parts); }
+  .do-mark { display: flex; justify-content: center; margin-top: var(--gap-section); }
 </style>

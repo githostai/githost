@@ -59,6 +59,10 @@ export interface DirectoryAccount {
   readonly loginV: number;
   /** Its ids on the instances it was restored from, oldest first (formerIdsOf). */
   readonly formerIds: readonly number[];
+  /** When an owner deleted this organization and until when it can be restored; undefined while it stands. */
+  readonly deletion:
+    | { readonly at: number; readonly restorableUntil: number }
+    | undefined;
 }
 
 interface AccountRow {
@@ -71,10 +75,12 @@ interface AccountRow {
   retired_at: number | null;
   login_v: number;
   former_ids: string | null;
+  deleted_at: number | null;
+  restorable_until: number | null;
 }
 
 const ACCOUNT_COLUMNS =
-  "a.id, a.login, a.type, a.created_at, a.creator_id, a.revoked, a.retired_at, a.login_v, a.former_ids";
+  "a.id, a.login, a.type, a.created_at, a.creator_id, a.revoked, a.retired_at, a.login_v, a.former_ids, a.deleted_at, a.restorable_until";
 
 /**
  * A row's former_ids (migrations/directory/0022): the ids it had on the instances it was restored from.
@@ -103,6 +109,10 @@ const account = (r: AccountRow): DirectoryAccount => ({
   retiredAt: r.retired_at ?? undefined,
   loginV: r.login_v,
   formerIds: formerIdsOf(r.former_ids),
+  deletion:
+    r.deleted_at === null || r.restorable_until === null
+      ? undefined
+      : { at: r.deleted_at, restorableUntil: r.restorable_until },
 });
 
 /** A lookup asked for more than MAX_LOOKUP at once. */
@@ -1071,6 +1081,7 @@ const jobAccount: NamedAccount = {
   retiredAt: undefined,
   loginV: 0,
   formerIds: [],
+  deletion: undefined,
 };
 
 const githostAccount: NamedAccount = {
@@ -1661,7 +1672,7 @@ export async function instanceRepos(
       "SELECT r.id AS id, a.login AS owner, r.name AS name, r.created_at AS created_at, " +
       "CASE r.state WHEN 'deleted' THEN r.at END AS deleted_at " +
       "FROM repos r JOIN accounts a ON a.id = r.owner_id " +
-      "WHERE r.id > ? AND r.state IN ('ready', 'deleted') ORDER BY r.id LIMIT ?",
+      "WHERE r.id > ? AND r.state IN ('ready', 'deleted') AND a.deleted_at IS NULL ORDER BY r.id LIMIT ?",
     params: [afterId, n + 1],
   };
   const [rows] = await primary(r, [page_]);
@@ -1694,7 +1705,10 @@ interface ExportRow {
 }
 
 /** An account as the accounts export lists it: a person, an organization, or an owned agent. */
-export interface ExportedAccount extends Omit<DirectoryAccount, "type"> {
+export interface ExportedAccount extends Omit<
+  DirectoryAccount,
+  "type" | "deletion"
+> {
   /** "Bot" for an owned agent, whose login is "owner/name". */
   readonly type: AccountType | "Bot";
 }
@@ -1705,6 +1719,10 @@ export interface ExportedAccount extends Omit<DirectoryAccount, "type"> {
  * every agent, and with it every agent's grant and every repository's record of what agents did
  * (sh-sysdog's drill, githost/program#366). A retired agent isn't listed: nothing can recreate it,
  * and GET /api/admin/accounts/:name doesn't serve it. Nor is one whose owner is retired.
+ *
+ * A deleted organization isn't listed, nor are its agents, here or in instanceRepos and
+ * instanceProjects: every read of it by name is a 404 until an owner restores it, so one listed
+ * would fail the whole backup.
  *
  * Account 1, the organization `acceptance`, is a row every directory starts with, which keeps its id
  * and its login from anyone else. There's an account behind it only once the acceptance interface
@@ -1717,13 +1735,13 @@ function exportQuery(after: string, limit: number): Query<ExportRow[]> {
     sql:
       "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v, former_ids FROM (" +
       "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v, former_ids " +
-      "FROM accounts WHERE login_lc > ?1 AND (id != 1 OR EXISTS " +
+      "FROM accounts WHERE login_lc > ?1 AND deleted_at IS NULL AND (id != 1 OR EXISTS " +
       "(SELECT 1 FROM accounts WHERE login_lc = 'acceptance-agents'))" +
       " UNION ALL " +
       "SELECT g.id, a.login || '/' || g.name, a.login_lc || '/' || g.name_lc, 'Bot', " +
       "COALESCE(g.created_at, 0), g.maker_id, g.revoked, NULL, 0, g.former_ids " +
       "FROM agents g JOIN accounts a ON a.id = g.owner_id " +
-      "WHERE g.retired_at IS NULL AND a.retired_at IS NULL AND a.login_lc || '/' || g.name_lc > ?1" +
+      "WHERE g.retired_at IS NULL AND a.retired_at IS NULL AND a.deleted_at IS NULL AND a.login_lc || '/' || g.name_lc > ?1" +
       ") ORDER BY login_lc, id LIMIT ?2",
     params: [after.toLowerCase(), limit],
   };
