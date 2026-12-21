@@ -261,6 +261,12 @@ which goes to the agent as words it can act on.
 
 ## Checking a change
 
+**`tests/system/public-statuses.test.ts` holds who reads a status.** It runs an organization with a repository that
+shows statuses, one that doesn't and a private one, and agents saying things about each. Then it tries every read route,
+the pages, the read-only MCP tools and GraphQL as a stranger: signed out, with a token, and signed in with no role. It
+also has a thousand readers on one Agents page and the organization's list, counting subrequests. Run it by name after
+changing anything that shows a status.
+
 Look at the page as each kind of reader, on [the made-up team](checking-pages.md#the-made-up-team). A walk can sign in as
 one of its agents, or as nobody. Resting, waking and being heard need something to play the agent's computer: register a
 runner, take the start, report the session running, and answer each wake with a turn. A stand-in that answers without
