@@ -14,6 +14,7 @@ import { MIGRATIONS, type RepoDomain } from "../src/repo/repo-domain.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as StoredSql from "../src/stored/stored-sql.ts";
+import * as UsageOps from "../src/tenant/usage/usage-ops.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { addAccount, addRepo, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -115,6 +116,14 @@ async function repository(ownerId: number): Promise<number> {
       { act: Acts.nobody, reason: "push", session: null },
       Date.now(),
       true,
+    );
+  });
+  // Its slot, as RepoService's create reserves and settles it.
+  await runInDurableObject(tenantOf(ownerId), (_i: TenantDomain, state) => {
+    UsageOps.settle(
+      state.storage.sql,
+      { repoId, id: "create:" + String(repoId), repos: 1 },
+      Date.now(),
     );
   });
   await drain(repoId, ownerId);
@@ -295,7 +304,8 @@ describe("whose storage a repository counts against", () => {
       repos: before.repos - 1,
       here: 0,
     });
-    expect(await counted(to, repoId)).toMatchObject({
+    expect(await counted(to, repoId)).toEqual({
+      repos: 1,
       storage: 1_320,
       here: 1_320,
     });
