@@ -15,7 +15,7 @@
  * name. Where the page doesn't hold those an agent started, "started N" under it leads to them.
  *
  * There, agents that aren't running and have nobody running below them fold into one line at the end
- * of their siblings ("18 not running"), where there are at least three: on a real team most have
+ * of their siblings ("18 agents not running · $27.54", with what they spent), where there are at least three: on a real team most have
  * finished, and listed one by one they push the few at work, or stopped, screens apart. Idle, waiting,
  * stopped and out-of-budget agents never fold, nor one whose agents the page doesn't hold.
  *
@@ -86,6 +86,9 @@ const still = fold ? nodes.filter(quiet) : [];
 const folded = still.length >= FOLD_AT ? still : [];
 const shown = folded.length > 0 ? nodes.filter((x) => !quiet(x)) : nodes;
 const under = count(folded) - folded.length;
+/** What the folded agents and those below them spent, as far as the reader may see it: the page's total counts it too. */
+const spentIn = (ns: readonly TeamNode[]): number => ns.reduce((n, x) => n + (x.agent.spent ?? 0) + spentIn(x.below), 0);
+const foldSpent = spentIn(folded);
 ---
 <ul class:list={["at", { "at-top": top, "at-full": full }]}>
   {shown.map(({ agent: a, below }) => {
@@ -139,7 +142,7 @@ const under = count(folded) - folded.length;
   {folded.length > 0 && (
     <li class="at-item at-fold">
       <details>
-        <summary>{plural(folded.length, "agent")} not running{under > 0 && <>, and the {plural(under, "agent")} they started</>}</summary>
+        <summary>{plural(folded.length, "agent")} not running{under > 0 && <>, and the {plural(under, "agent")} they started</>}{foldSpent > 0 && <> · <span class="sr-only">spent </span>{usdDown(foldSpent)}</>}</summary>
         <Astro.self nodes={folded} owner={owner} landed={landed} full={full} teams={teams} fold={false} />
       </details>
     </li>
