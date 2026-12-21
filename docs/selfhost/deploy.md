@@ -160,14 +160,15 @@ It needs
 neither the secrets folder nor the settings file: `--host` only finds the account. If Cloudflare
 refuses something, it says what's still there, and the same command picks up where it stopped.
 
-engine and api bind each other, and Cloudflare refuses to delete either of two Workers bound to each other.
-So before deleting anything, removal uploads engine once more without its api binding. It builds it from the
+engine and hooks bind api, which reaches both of them in turn, and Cloudflare refuses to delete either of two
+Workers bound to each other. So before deleting anything, removal uploads engine and hooks once more without
+their api binding. It builds them from the
 instance file the last deploy from the same checkout wrote, under `.cloudflare/selfhost-system/<host>/`. Without
 that file it says so and relies on the delete's own force flag, which Cloudflare says deletes a Worker even
 when others bind it.
 
-On a fresh instance the deploy does the reverse. engine goes up first without the api binding, then api, then
-engine again with it.
+On a fresh instance the deploy does the reverse. engine and hooks go up first without the api binding, then
+api, then each of them again with it.
 
 Another instance in the same account keeps everything, even one whose prefix begins with this one's
 (`gh-test` beside `gh`). Removal deletes only the names a deploy or a [trial](#a-trial-instance) makes. Any
@@ -533,7 +534,7 @@ crawlers away before they reach githost, or add to `robots.txt`, from the zone's
 ## Push hooks run in the Worker Loader
 
 A repository's [push hooks](../using/mods.md) run in a Dynamic Worker, with no network, no keys and
-50 ms of CPU for each call. Dynamic Workers need the Workers Paid plan and bill only when used
+50 ms of CPU for each call. A hook that calls githost's API has 200 ms, and is run from the `githost-mod-runs` queue. Dynamic Workers need the Workers Paid plan and bill only when used
 ([pricing](https://developers.cloudflare.com/dynamic-workers/pricing/)): requests and CPU at Workers
 rates, and $0.002 for each distinct Dynamic Worker a day, past 1,000 a month. One is a repository's
 `register.ts` at one version, however often it runs. Hook runs don't count toward plans.

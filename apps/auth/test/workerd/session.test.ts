@@ -8176,6 +8176,64 @@ describe("an agent's machine (program#394)", () => {
     return { status: answer.status, type: field(answer.body, "type") };
   };
 
+  it("says which of its person's codespaces holds a start, and why, to that person alone", async () => {
+    await world();
+    await started();
+    const made = await stubOf("person").fetch("https://auth/codespaces", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + (await principalSeal("person", "session")),
+      },
+      body: JSON.stringify({
+        displayName: "wren",
+        count: 1,
+        repoId: null,
+        ref: null,
+        devcontainerPath: null,
+        setup: false,
+        size: "standard-1",
+        idleMinutes: 30,
+        retentionMinutes: 60,
+        standingBy: false,
+        key: null,
+      }),
+    });
+    expect(made.status).toBe(201);
+    const [wren] = await made.json<readonly { id: string; name: string }[]>();
+    if (wren === undefined) throw new Error("none made");
+    const onRunner = (owner: number) =>
+      inAccount(AGENT, (c) => {
+        c.sql.exec(
+          "UPDATE Session SET runner = ?, runnerOwnerId = ? WHERE accountId = ? AND state = 'starting'",
+          wren.id,
+          owner,
+          AGENT,
+        );
+      });
+    const said = async () => {
+      const answer = await call(
+        AGENT,
+        await seal("person"),
+        "GET",
+        "/machine/ls?path=",
+        null,
+      );
+      expect(answer.status).toBe(409);
+      return field(answer.body, "codespace");
+    };
+    await onRunner(ACCOUNTS.person);
+    expect(await said()).toEqual({
+      name: wren.name,
+      displayName: "wren",
+      held: "not-standing-by",
+      why: null,
+    });
+    // Someone else's computer: whoever opens it doesn't learn its name or why.
+    await onRunner(ACCOUNTS.stranger);
+    expect(await said()).toBeUndefined();
+  });
+
   it("opens only for a person who may steer it, only while it runs, and records each arrival", async () => {
     await world();
     const id = await started();

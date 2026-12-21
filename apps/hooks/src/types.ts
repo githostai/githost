@@ -68,6 +68,34 @@ export interface RegisteredHook {
   start?: string | StartPick | undefined;
   /** A `schedule` hook's: when it runs. Absent for every other event. */
   schedule?: Schedule | undefined;
+  /**
+   * Where its `$.fetch` may call, named outside the function as `start` is: "githost", this
+   * repository's API as the mods bot. Absent: nowhere, and it runs with the event's other hooks. One
+   * that has it runs by itself, from a queue.
+   */
+  fetch?: readonly FetchTarget[] | undefined;
+}
+
+/** Where a hook may call. */
+export type FetchTarget = "githost";
+
+/**
+ * Why a matcher's `fetch` can't be registered for `event`, or null. `declares`: register.ts has a
+ * `permissions` export. Said again inside the sandbox (which ships as source); this is repo's check of
+ * what the sandbox answered.
+ */
+export function fetchProblem(
+  event: string,
+  fetch: unknown,
+  declares: boolean,
+): string | null {
+  if (event === "pre-receive")
+    return "fetch: a pre-receive hook can't call out, since the push may still be refused";
+  if (!Array.isArray(fetch) || fetch.length !== 1 || fetch[0] !== "githost")
+    return 'fetch: ["githost"] is where a hook can call: this repository\'s API';
+  return declares
+    ? null
+    : 'fetch: ["githost"] needs register.ts to say what its hooks may do, as export const permissions = { issues: "write" }';
 }
 
 /** How often a `schedule` hook runs: an hour at the shortest (program#361). */
@@ -253,7 +281,11 @@ export type Outcome =
   | "cut"
   | "timeout"
   | "skipped"
-  | "not-reached";
+  | "not-reached"
+  /** Queued or going: a hook with `fetch` has its run from before it starts. */
+  | "running"
+  /** It never finished, and had asked for a change, so it isn't run again. */
+  | "stopped";
 
 /** One hook's run on one ref update, as githost witnessed it. */
 export interface Run {
@@ -444,6 +476,19 @@ export type Effect =
       /** What the hook tells it. */
       message: string;
     };
+
+/** What `$.fetch` hands the door, as data. */
+export interface DoorAsk {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body?: string;
+}
+
+/** What the door hands back: what was answered, or why nothing was. */
+export type DoorAnswer =
+  | { status: number; headers: Record<string, string>; body: string }
+  | { error: string };
 
 /** The caps on a reaction's effects: past one, `$` throws naming it (nothing is cut). */
 export const EFFECT_CAPS = {
