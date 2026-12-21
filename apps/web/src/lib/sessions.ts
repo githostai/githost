@@ -84,6 +84,8 @@ export interface AgentSession {
   workdir: string | null;
   endedAt: number | null;
   endedWhy: string | null;
+  /** Why it isn't working, as a key of the causes table (auth's Session.stopCause); null where none was named. */
+  stopCause: string | null;
   /** Who asked it to end (stop, renew, retire), where the API says. */
   endedBy: string | null;
   /** Running, but nothing has taken its deliveries since then. */
@@ -386,8 +388,13 @@ export function endedWords(
   const you = (l: string | null): string | null =>
     l !== null && l === viewer ? "you" : l;
   const why =
-    Ending.endedOf(s.endedWhy, you(s.endedBy), you(renewedBy), s.place)?.why ??
-    "ended";
+    Ending.endedOf(
+      s.endedWhy,
+      you(s.endedBy),
+      you(renewedBy),
+      s.place,
+      s.stopCause,
+    )?.why ?? "ended";
   return why.charAt(0).toUpperCase() + why.slice(1);
 }
 
@@ -408,5 +415,8 @@ export function bytesWords(n: number): string {
 /** What its machine said of how it ended, for whoever asks; null when it said nothing more. */
 export function endedDetail(s: AgentSession): string | null {
   if (s.state !== "ended") return null;
-  return Ending.endedOf(s.endedWhy, s.endedBy, null, s.place)?.detail ?? null;
+  return (
+    Ending.endedOf(s.endedWhy, s.endedBy, null, s.place, s.stopCause)?.detail ??
+    null
+  );
 }

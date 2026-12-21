@@ -207,6 +207,7 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 **Every reason is a row of one table, `packages/lib/src/causes.ts`,** and what it implies is a property of that row: whether someone asked for it, the one act a person is offered, the run conclusion it gives, and whether it's audited. No reader keeps a list of its own. A new cause is a row there, and its words are in `apps/auth/src/session/ending.ts`, which Home, the agent's page, REST and MCP all read.
 
 - **A cause names what happened, never whose software it happened in.** A runner maps its harness's signals to causes at its own edge.
+- **A session keeps its cause beside its words.** The runner's queue stores the cause the runner named, or the one githost set for a move of its own, and tells it on `session/moved`. auth keeps it as `Session.stopCause`, set with `endedWhy` and with `wakeRefused`, and `ending.ts` reads it before the words.
 - **A cause that only waits has no conclusion,** such as `budget` or `limit`, because the agent goes on with its memory once it's gone. Calling a spent budget "failed" would be wrong.
 - **A session that runs but isn't taking its messages is `unheard`.** Ten minutes after it's marked, one account is told: the nearest above it that's hearing, else the person (`tellUnheard`).
 - **One incident is one notification.** If a lost machine leaves forty agents unheard, their person gets one thread that counts them (`foldNotice`).

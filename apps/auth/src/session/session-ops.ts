@@ -652,6 +652,7 @@ function stoppedOf(
           waitsUntil: session.waitsUntil,
           exhausted: spentAt !== null,
           by: null,
+          cause: session.stopCause,
         });
   if (ending === null && budgetId === accountId && spentAt !== null)
     return {
@@ -1442,7 +1443,7 @@ function leftBehind(
     ? SessionSql.selectLastRan(sql, accountId)
     : undefined;
   return last?.state === "ended" &&
-    Ending.endedOf(last.endedWhy, null, null, null)?.cause ===
+    Ending.endedOf(last.endedWhy, null, null, null, last.stopCause)?.cause ===
       "computer-removed"
     ? last
     : undefined;
@@ -5920,7 +5921,7 @@ function turnRan(
     at < session.since
   )
     return;
-  SessionSql.setWakeRefused(context.sql, ref, null);
+  SessionSql.setWakeRefused(context.sql, ref, null, null);
   StreamOps.record(
     context,
     {
@@ -6378,6 +6379,7 @@ async function sessionMoved(
     const toldBefore = session.momentTold;
     const after = SessionSql.move(context.sql, ref, body.state, now, {
       why: body.state === "ended" ? body.why : null,
+      cause: body.state === "ended" ? (body.cause ?? null) : null,
       nativeId: body.nativeId,
       workdir: body.workdir,
       kept: body.kept,
@@ -6389,6 +6391,7 @@ async function sessionMoved(
         seq: body.seq,
         until,
         refused: body.why,
+        refusedCause: body.cause ?? null,
         moment: says !== undefined,
       },
     });
@@ -6406,7 +6409,12 @@ async function sessionMoved(
     ) {
       SessionSql.clearWoken(context.sql, ref);
       if (body.why !== session.wakeRefused) {
-        SessionSql.setWakeRefused(context.sql, ref, body.why);
+        SessionSql.setWakeRefused(
+          context.sql,
+          ref,
+          body.why,
+          body.cause ?? null,
+        );
         caught.resaid = true;
       }
     }
@@ -6496,8 +6504,8 @@ async function sessionMoved(
       // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
       // stop's does, so nothing goes on in its name for the minute a seal is cached.
       if (
-        Ending.endedOf(after.endedWhy, null, null, null)?.cause ===
-        "computer-removed"
+        Ending.endedOf(after.endedWhy, null, null, null, after.stopCause)
+          ?.cause === "computer-removed"
       )
         AgentsOps.bumpGrantVersion(context, now);
     }
