@@ -25,7 +25,7 @@ import type {
   SqlStorageValue,
 } from "@cloudflare/workers-types";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { IssuerName, Principal } from "@githost/lib/claims";
 import { AGENT_IDS, BLOCK_SIZE, blockOf } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
@@ -38,7 +38,14 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { addAccount, addRepo, applyDirectory } from "./directory.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
-import { declared, overDeclared, rowsIn, rowsOf, type Use } from "./rows-of.ts";
+import {
+  declared,
+  overDeclared,
+  ownRowsOf,
+  rowsIn,
+  rowsOf,
+  type Use,
+} from "./rows-of.ts";
 import { OBJECT_ROWS } from "../src/routes.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
@@ -73,6 +80,7 @@ import type * as Usage from "../src/tenant/usage/usage.ts";
 import * as Stops from "../src/tenant/stops/stops.ts";
 import * as ViewsActor from "../src/tenant/views/views-actor.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
+import type * as Views from "../src/tenant/views/views.ts";
 import {
   ACCOUNTS,
   REPOS,
@@ -5540,6 +5548,13 @@ describe("lists", () => {
     const repo = String(REPOS.orgRepo);
     // An agent of another organization, as the directory has it: this Tenant holds no row for it, nor its chain.
     await addAccount(env.directory, { id: A.stranger, login: "elsewhere" });
+    // The directory is the file's: the stranger is a person again for the tests after this one.
+    onTestFinished(async () => {
+      await env.directory
+        .prepare("UPDATE accounts SET type = 'User' WHERE id = ?")
+        .bind(A.stranger)
+        .run();
+    });
     await env.directory.batch([
       env.directory
         .prepare("UPDATE accounts SET type = 'Organization' WHERE id = ?")
@@ -5618,6 +5633,7 @@ describe("lists", () => {
                 to: l.to,
                 title: l.delivery.subject.title,
                 reach: l.delivery.reach ?? null,
+                repo: l.delivery.repo?.repoId ?? null,
               })),
             }));
           },
@@ -5637,6 +5653,8 @@ describe("lists", () => {
       expect(given[0]?.lines.map((l) => [l.to, l.reach])).toEqual([
         [A.orgAgent, "now"],
       ]);
+      // It names the repository, so the Inbox shows it only to a reader who may read there (githost#674).
+      expect(given[0]?.lines[0]?.repo).toBe(REPOS.orgRepo);
       expect(given[0]?.lines[0]?.title).toMatch(
         / gave you Write in [^/]+\/[^/]+, so you can now push and merge pull requests there\.$/,
       );
@@ -5676,6 +5694,7 @@ describe("lists", () => {
         from: "admin",
         to: null,
       });
+      expect(all[0]?.lines[0]?.repo).toBeNull();
       expect(all[0]?.lines[0]?.title).toMatch(
         / took away your role in all of .+'s repositories, so you can't change anything there any more\.$/,
       );
@@ -7274,6 +7293,116 @@ describe("a writer bringing their own agent (githost#648)", () => {
     expect(await countedAs(BROUGHT + 1, [A.member])).toBe(A.member);
     // And so does an agent one of them made, whatever its maker gave it.
     expect(await countedAs(BROUGHT + 2, [BROUGHT, A.member])).toBe(A.member);
+  });
+
+  it("tells each agent a writer brought when their branches or folders narrow, in one line that wakes nobody", async () => {
+    // Kept from the drain, so each message is read as it was queued, and run here as the drain would.
+    const narrowed = ReachAgentToldOps.narrowed;
+    const spies = [
+      vi.spyOn(ReachAgentToldOps, "tell").mockResolvedValue(),
+      vi.spyOn(ReachAgentToldOps, "narrowed").mockReturnValue(),
+    ];
+    onTestFinished(() => {
+      for (const spy of spies) spy.mockRestore();
+    });
+    await deliver(org(), { kind: "account", id: A.member }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: A.member,
+        login: "member",
+        kind: "User",
+        ownerId: null,
+        name: "Member",
+      },
+    ]);
+    await known(BROUGHT);
+    await known(BROUGHT + 1);
+    expect(await said(await put("member", BROUGHT, "write"))).toEqual([
+      200,
+      "ok",
+    ]);
+    expect(await said(await put("member", BROUGHT + 1, "triage"))).toEqual([
+      200,
+      "ok",
+    ]);
+    /** What the queue holds of `type`, taken from it. */
+    const take = (sql: SqlStorage, type: string): unknown[] => {
+      const out = sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = ?",
+          type,
+        )
+        .toArray()
+        .map((r): unknown => JSON.parse(r.payload));
+      sql.exec("DELETE FROM actor_queue WHERE type = ?", type);
+      return out;
+    };
+    /** How many told/brought-limits are queued, taken. */
+    const narrowings = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(org()),
+        (_i: TenantDomain, state: DurableObjectState) =>
+          take(state.storage.sql, "told/brought-limits").length,
+      );
+    /** The lines to send, told/brought-limits run first as the drain would. */
+    const queued = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(org()),
+        (instance: TenantDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const context = instance.context;
+          if (context === undefined) throw new Error("no context");
+          for (const m of take(sql, "told/brought-limits"))
+            narrowed(context, m as ReachAgentToldOps.BroughtLimitsMessage);
+          return take(sql, "told/agent-role").flatMap((m) =>
+            ReachAgentToldOps.deliveriesOf(
+              context,
+              m as ReachAgentToldOps.AgentRoleMessage,
+            ).map((l) => ({
+              to: l.to,
+              title: l.delivery.subject.title,
+              reach: l.delivery.reach ?? null,
+              repo: l.delivery.repo?.repoId ?? null,
+            })),
+          );
+        },
+      );
+    await queued();
+    const limit = (
+      paths: readonly string[] | null,
+      refs: readonly string[] | null,
+    ) =>
+      ok(org(), "PUT", at(A.member), as("person"), {
+        role: "write",
+        refs,
+        paths,
+      });
+    // The owner narrows the member to docs/: each agent they brought hears it, and only it.
+    await limit(["docs/"], null);
+    const lines = await queued();
+    const byTo = (a: readonly unknown[], b: readonly unknown[]): number =>
+      Number(a[0]) - Number(b[0]);
+    expect(lines.map((l) => [l.to, l.reach, l.repo]).sort(byTo)).toEqual(
+      [
+        [BROUGHT, "send", REPOS.orgRepo],
+        [BROUGHT + 1, "send", REPOS.orgRepo],
+      ].sort(byTo),
+    );
+    expect(lines[0]?.title).toMatch(
+      /^member's access to \S+\/\S+ now covers only docs\/, so yours reaches no further\.$/,
+    );
+    // On a branch too, said as a person would.
+    await limit(["docs/"], ["refs/heads/main"]);
+    expect((await queued())[0]?.title).toMatch(
+      / now covers only docs\/ on main, so yours reaches no further\.$/,
+    );
+    // The same limits again, or lifted, tell nobody.
+    await limit(["docs/"], ["refs/heads/main"]);
+    expect(await narrowings()).toBe(0);
+    await limit(null, null);
+    expect(await narrowings()).toBe(0);
   });
 
   it("never brings admin, anyone else's agent, or anyone at all from somebody who only reads", async () => {
@@ -21760,5 +21889,86 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
     await deliver(t(), orgStream, [deletion(3, null)]);
     await settle();
     expect(await shown()).toEqual({ public: 1 });
+  });
+});
+
+describe("views: what a delivery and its receipt cost per item", () => {
+  beforeEach(buildWorld);
+
+  it("reads and writes a fixed amount for each item it sends and applies, at most a page", async () => {
+    const home = A.person;
+    const items = (n: number): Views.Item[] =>
+      Array.from({ length: n }, (_, i) => ({
+        kind: "source",
+        accountId: 700_000 + i,
+        role: "member",
+        deleted: false,
+      }));
+    const sent: { n: number; read: number; written: number }[] = [];
+    for (const n of [1, 10, 100])
+      sent.push({
+        n,
+        ...(await runInDurableObject(
+          env.TenantDomain.getByName(tenantName("org")),
+          async (instance: TenantDomain, state: DurableObjectState) => {
+            const context = instance.initContext(directoryReads(env.directory));
+            if (context === undefined) throw new Error("not constructed");
+            for (const item of items(n))
+              ViewsSql.append(state.storage.sql, home, item);
+            let result = "";
+            const used = await rowsIn(
+              state.storage.sql,
+              async () => {
+                result = await ViewsOps.deliver(context, home, 0, true);
+              },
+              true,
+            );
+            expect(result).toBe("done");
+            return used;
+          },
+        )),
+      });
+    const applied: { n: number; read: number; written: number }[] = [];
+    let first = 1;
+    for (const n of [1, 10, 100]) {
+      const used = await ownRowsOf(
+        env.TenantDomain.getByName(tenantName("person")),
+        () =>
+          ok(tenantName("person"), "POST", "/views/receive", repoSvc("views"), {
+            from: A.stranger,
+            first,
+            items: items(n),
+          }),
+      );
+      first += n;
+      applied.push({ n, ...used });
+    }
+    // Each item sent is read once and deleted once acked; each applied is a row and its index.
+    expect(sent.map((s) => [s.read, s.written])).toEqual([
+      [4, 1],
+      [22, 10],
+      [201, 100],
+    ]);
+    const { rows } = ViewsActor.policies["views/deliver"];
+    const route = TENANT_ROUTES.find(
+      (r) => r.method === "POST" && r.path === "/views/receive",
+    )?.rows;
+    if (route === undefined) throw new Error("no rows for /views/receive");
+    for (const s of sent) {
+      expect(s.read, "deliver " + String(s.n)).toBeLessThanOrEqual(
+        (rows?.read ?? 0) + (rows?.each?.read ?? 0) * s.n,
+      );
+      expect(s.written, "deliver " + String(s.n)).toBeLessThanOrEqual(
+        (rows?.written ?? 0) + (rows?.each?.written ?? 0) * s.n,
+      );
+    }
+    for (const a of applied) {
+      expect(a.read, "receive " + String(a.n)).toBeLessThanOrEqual(
+        route.read + (route.each?.read ?? 0) * a.n,
+      );
+      expect(a.written, "receive " + String(a.n)).toBeLessThanOrEqual(
+        route.written + (route.each?.written ?? 0) * a.n,
+      );
+    }
   });
 });

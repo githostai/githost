@@ -6,6 +6,7 @@ import { BUDGET, Budget, serverTiming, timingLine } from "./lib/budget";
 import type { Env } from "./cloudflare";
 import {
   addressKey,
+  addressLimiter,
   chargeAddress,
   identify,
   limitedLine,
@@ -20,6 +21,7 @@ import {
   type Kept,
   KEPT_AS,
   keepable,
+  onlyToCopy,
   refusalOf,
   wordsOf,
 } from "./lib/kept-words";
@@ -347,7 +349,7 @@ const handle = async (
           },
           {
             AccountDomain: env.AccountDomain,
-            AnonLimiter: env.AnonLimiter,
+            AnonLimiter: addressLimiter(env.AddressDomain, "AnonLimiter"),
             spend: () => undefined,
             now: Date.now(),
             over,
@@ -392,7 +394,7 @@ const handle = async (
           },
           {
             AccountDomain: env.AccountDomain,
-            AnonLimiter: env.AnonLimiter,
+            AnonLimiter: addressLimiter(env.AddressDomain, "AnonLimiter"),
             spend: (what) => budget.spend(what),
             now: Date.now(),
             over,
@@ -536,7 +538,7 @@ const handle = async (
     // stranger's images don't spend their page views. Archives and release downloads are bytes a
     // script fetches, not pages, so they stay on AnonLimiter.
     const raw = image || (download && /\/raw$/.test(path));
-    const limiters = await boundEnv();
+    const env = await boundEnv();
     const limiter = raw
       ? "RawLimiter"
       : download
@@ -544,7 +546,7 @@ const handle = async (
         : "PageLimiter";
     const ok = await chargeAddress(
       raw ? `raw:${addressKey(ip)}` : addressKey(ip),
-      { name: limiter, binding: limiters[limiter] },
+      { name: limiter, binding: addressLimiter(env.AddressDomain, limiter) },
       {
         spend: (what) => budget.spend(what),
         now: Date.now(),
@@ -805,12 +807,10 @@ async function keepingWords(
   const kept: Kept = {
     action: from.pathname + from.search,
     fields: words.fields,
-    // A merge or a review is of the commit its page showed (`head`): refused, it's answered from the
-    // page as it is now, since the same form would only be refused again.
     sendAs:
       lost === "another" ||
       words.secret ||
-      (lost.status === 422 && words.fields.some((f) => f.name === "head"))
+      onlyToCopy(lost.status, words.fields)
         ? null
         : writer,
     secret: words.secret,

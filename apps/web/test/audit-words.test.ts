@@ -382,6 +382,28 @@ void test("a moment in a change is kept as a moment, for the page to write in it
   });
 });
 
+void test("a codespace an owner stopped is said whose, in the organization's log and in its person's", () => {
+  const stop = (l: Partial<Audit.Entry>, viewer: string | null = null) =>
+    rowOf(
+      "geo",
+      listed(
+        { what: "codespace", who: { kind: "account", id: AGENT }, ...l },
+        { repository: "orbit" },
+      ),
+      false,
+      viewer,
+    );
+  const org = stop({ ...ORBIT, after: { op: "stop", codespace: 12 } });
+  strictEqual(org.sentence, "mona stopped geo/atlas's codespace on geo/orbit");
+  deepStrictEqual(org.changes, []);
+  strictEqual(
+    stop(
+      { on: { kind: "computer", id: "r1" }, after: { op: "stop", org: 104 } },
+      "geo/atlas",
+    ).sentence,
+    "mona stopped your codespace",
+  );
+});
 void test("a secret and who gets it are sentences that name it, with no version or value under them", () => {
   const secret = {
     name: "DEPLOY",
@@ -480,4 +502,89 @@ void test("a repository's mods say who landed them, by which commit, and what th
     { name: "Commit", before: "aaaaaaa", after: "bbbbbbb" },
     { name: "Pull request", before: "none", after: "#12" },
   ]);
+});
+
+void test("an account's own entries say it was made, suspended, restored or removed", () => {
+  const mona = { kind: "account", id: 101 } as const;
+  const self = { kind: "user", id: 101, owner: null, chain: [] } as const;
+  const say = (e: Partial<Audit.Entry>, viewer: string | null = null): string =>
+    rowOf(
+      "geo",
+      listed({ what: "account", on: mona, who: mona, ...e }),
+      false,
+      viewer,
+    ).sentence;
+  const open = { revokedAt: null, retiredAt: null };
+  strictEqual(say({ after: open }, "mona"), "You signed up");
+  strictEqual(say({ after: open }), "mona signed up");
+  strictEqual(
+    say({ by: null, after: open }, "mona"),
+    "githost made your account",
+  );
+  strictEqual(
+    say(
+      { by: null, before: open, after: { revokedAt: 5, retiredAt: null } },
+      "mona",
+    ),
+    "githost suspended your account",
+  );
+  strictEqual(
+    say({ by: null, before: { revokedAt: 5, retiredAt: null }, after: open }),
+    "githost restored mona's account",
+  );
+  strictEqual(
+    say({ by: self, before: { login: "mona" } }, "mona"),
+    "Your account was removed",
+  );
+  strictEqual(
+    say({
+      on: { kind: "organization", id: 104 },
+      who: null,
+      before: { deleted: false },
+      after: { deleted: true, restorableUntil: 9 },
+    }),
+    "mona deleted geo",
+  );
+});
+
+void test("a fine-grained token's permissions are words, and one made with a token says another", () => {
+  const me = { kind: "account", id: 101 } as const;
+  const row = rowOf(
+    "geo",
+    listed({
+      what: "token",
+      who: me,
+      on: me,
+      through: { kind: "token", id: "t0", session: null },
+      after: {
+        token: "t1",
+        full: false,
+        permissions: { contents: "read", issues: "write" },
+      },
+    }),
+    false,
+    "mona",
+  );
+  strictEqual(row.sentence, "You made a personal token");
+  strictEqual(row.through, "with another token");
+  deepStrictEqual(
+    row.changes.find((c) => c.name === "Permissions")?.after,
+    "write issues; read contents",
+  );
+});
+
+void test("a token's access is said as the Tokens page says it", () => {
+  const me = { kind: "account", id: 101 } as const;
+  const access = (full: boolean) =>
+    rowOf(
+      "geo",
+      listed({
+        what: "token",
+        who: me,
+        on: me,
+        after: { token: "t1", full, permissions: null },
+      }),
+    ).changes.find((c) => c.name === "Access")?.after;
+  strictEqual(access(true), "full access");
+  strictEqual(access(false), "fine-grained");
 });
