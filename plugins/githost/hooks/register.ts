@@ -3480,7 +3480,7 @@ export interface Own {
  * How far a session's transcript has gone. Two senders may both write it: githost checks offsets.
  *
  * A yes sends what's said from then on (githost/githost#479): what the file held when this plugin
- * first heard it, at a session's start or a turn's end, stays here, unless the person also chose to
+ * first heard it, at a session's start, as a prompt starts a turn or at a turn's end, stays here, unless the person also chose to
  * send what came before. That span is a skip: githost's copy has KEPT_BEFORE in its place, so its
  * page says the rest stayed here. A no heard later, then another yes, skips again. Once they choose
  * to send earlier conversations too, the skips go after all, in a Late block at the end of githost's
@@ -4473,6 +4473,52 @@ export class Shipper {
     );
   }
 
+  /**
+   * As a prompt is sent, before any of it is written: githost is asked, with no text, what the person's
+   * answer is now.
+   * - **A yes given since the last turn takes this prompt in,** where it `starts` a turn. What the file
+   *   holds once githost has answered was written before, and stays. No clock is compared: the yes is
+   *   timed by githost and the prompt by this computer. A prompt entering a running turn takes nothing
+   *   in: the rest of that turn may answer what was said under the no.
+   * - **A no given since is kept,** so what's said under it stays, though they say yes again before the
+   *   turn ends.
+   * Waited for only while no yes has been heard, and until `until` at most: past that the prompt goes
+   * on, a yes is too late to take it in, and the turn's end asks.
+   */
+  async hear(
+    id: string,
+    starts: boolean,
+    until: Promise<unknown>,
+  ): Promise<void> {
+    let late = false;
+    const over = until.then(() => {
+      late = true;
+    });
+    const own = await this.kept(id);
+    if (own === undefined || own.rules === "held") return;
+    const { yes, done } = await this.sent(id, own);
+    if (done || (!yes && !starts)) return;
+    const asked = this.running.then(async () => {
+      if (!yes && late) return;
+      const s = await this.sent(id, own);
+      const r = await this.dock.append(own.session, s.remote, "", false);
+      if (r === undefined) return;
+      if ("refused" in r) {
+        if (r.refused === "not-chosen" && s.yes)
+          await this.keepSent(id, s, { yes: false });
+        return;
+      }
+      if (s.yes || !("bytes" in r)) return;
+      const size = await this.dock.size(own.path);
+      // Read once the prompt had gone on, the size may take in some of it, or of what answers it.
+      if (late) return;
+      const answer: Heard = { transcripts: "githost", earlier: r.earlier };
+      await this.keepSent(id, s, await this.heard(own.path, s, answer, size));
+    });
+    this.running = asked.catch(() => undefined);
+    if (!yes) await Promise.race([this.running, over]);
+  }
+
   /** Send what's new of one session's transcript, after whatever is already being sent. */
   ship(id: string): Promise<void> {
     // Read now, not after what's being sent: the turn that just ended is vouched for at its end.
@@ -4532,8 +4578,12 @@ export class Shipper {
       // What it kept goes however old it is, once earlier conversations are chosen.
       const owed = this.owed(sent, who);
       if ((sent.done || !(idle < SHIP_DAYS * 86_400_000)) && !owed) continue;
-      // Another live session here may be sending it now.
-      if (idle < BUSY_MS || this.dock.now() - Date.parse(sent.at) < BUSY_MS)
+      // Another live session here may be sending it now. One that ended isn't, and if its last piece
+      // is still on its way, githost's offsets keep the two apart.
+      if (
+        !own.ended &&
+        (idle < BUSY_MS || this.dock.now() - Date.parse(sent.at) < BUSY_MS)
+      )
         continue;
       await this.ship(id);
     }
@@ -5221,6 +5271,8 @@ async function shipTurn($: Host): Promise<void> {
   await shipping?.shipper.ship(shipping.id);
 }
 
+/** The main conversation's turn is running: a prompt now enters it, and starts none. */
+let turning = false;
 let courier: Courier | undefined;
 /** A person's own session: their agents, read once, the first time the prompt is composed. */
 let personNamed: Promise<string | undefined> | undefined;
@@ -5280,6 +5332,8 @@ const CONNECT_MS = 4_000;
 
 /** The longest the system prompt waits for the session, where the start didn't settle it. */
 const COMPOSE_MS = 3_000;
+/** How long a prompt waits, until its person has said yes to sharing, to hear whether they have. */
+const HEAR_MS = 2_000;
 
 /** What piled up, beside a prompt: framed as the plugin's, since the engine doesn't frame context. */
 export const besideText = (text: string): string =>
@@ -5631,6 +5685,14 @@ export function register(on: On): void {
     // of the prompt is taken or written.
     if (courier?.moved === true && isObj(e) && typedHere(e))
       await comeBack($).catch(() => undefined);
+    // Asked beside the rest, and waited for before any of the prompt is written.
+    const heard = shipping?.shipper
+      .hear(shipping.id, !turning, $.clock.sleep(HEAR_MS))
+      .catch(() => undefined);
+    const go = async (x: unknown): Promise<unknown> => {
+      await heard;
+      return await next(x);
+    };
     // A person's own prompt, in their own session: their agents' words go beside it.
     if (courier?.forPerson === true && isObj(e) && byThePerson(e)) {
       desk ??= new Desk(
@@ -5639,13 +5701,13 @@ export function register(on: On): void {
         }),
       );
       const words = await desk.beside();
-      if (words === undefined) return next(e);
+      if (words === undefined) return go(e);
       const context: readonly unknown[] = Array.isArray(e.context)
         ? e.context
         : [];
       let r: unknown;
       try {
-        r = await next({ ...e, context: [...context, besideText(words)] });
+        r = await go({ ...e, context: [...context, besideText(words)] });
       } catch (err) {
         desk.drop();
         throw err;
@@ -5654,13 +5716,13 @@ export function register(on: On): void {
       return r;
     }
     const p = await courier?.beside();
-    if (p === undefined || !isObj(e)) return next(e);
+    if (p === undefined || !isObj(e)) return go(e);
     const context: readonly unknown[] = Array.isArray(e.context)
       ? e.context
       : [];
     let r: unknown;
     try {
-      r = await next({ ...e, context: [...context, besideText(p.text)] });
+      r = await go({ ...e, context: [...context, besideText(p.text)] });
     } catch (err) {
       p.release();
       throw err;
@@ -5679,6 +5741,7 @@ export function register(on: On): void {
 
   on("turn.start", async (_$, e, next) => {
     if (isMain(e)) {
+      turning = true;
       void purse?.meter.started();
       goalCheck?.turn(true);
     }
@@ -5711,6 +5774,7 @@ export function register(on: On): void {
 
   on("turn.complete", async ($, e, next) => {
     if (isMain(e)) {
+      turning = false;
       // What's new of the transcript, in the background; a headless run waits for it at its exit.
       if (open !== undefined) {
         const sent = shipTurn($).catch(() => undefined);

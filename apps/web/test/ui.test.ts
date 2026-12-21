@@ -7274,7 +7274,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       facts,
-      /Only with Keep them on githost\. That includes what was said before you answered, or while your answer was no\./,
+      /Only with Keep them on githost\. That includes what was said before you answered, or while your answer was no\. They(?:'|&#39;)re sent after your next message to the agent\./,
     );
     assert.match(
       facts,
@@ -7391,7 +7391,7 @@ void describe("server rendering", () => {
     // A yes for builder-1 alone, its earlier conversations too: said, and shown as chosen.
     assert.match(
       open,
-      /<input type="checkbox" name="earlier" value="1"[^>]*>\s*<span[^>]*>With that, also send its earlier conversations still on Ada(&#39;|')s laptop, including any from while your answer was no<\/span>/,
+      /<input type="checkbox" name="earlier" value="1"[^>]*>\s*<span[^>]*>With that, also send its earlier conversations still on Ada(&#39;|')s laptop, including any from while your answer was no\. They(?:'|&#39;)re sent after your next message to it\.<\/span>/,
     );
     const yes = await post({
       action: "transcripts",

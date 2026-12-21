@@ -1453,6 +1453,115 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     );
   });
 
+  /** Never resolved: githost answers first. */
+  const forever = new Promise<void>(() => undefined);
+
+  void test("the first message after a yes goes, whatever this computer's clock says", async () => {
+    for (const off of [0, 10 * 60_000, -10 * 60_000]) {
+      const w = world({ answer: "machine", earlier: false });
+      w.dock.now = () => Date.now() + off;
+      const ship = new Shipper(w.dock);
+      open = "n1";
+      await ship.begun(
+        { nativeId: "n1", path: PATH, size: 0, at: NOW + off },
+        RUN,
+        w.heard(),
+      );
+      await ship.hear(N1, true, forever);
+      w.write(say("under no", NOW + off));
+      await ship.ship(N1);
+      w.state.answer = "githost";
+      await ship.hear(N1, true, forever);
+      w.write(say("first after", NOW + off) + say("its answer", NOW + off));
+      await ship.ship(N1);
+      assert.equal(
+        w.githost(),
+        KEPT_BEFORE +
+          say("first after", NOW + off) +
+          say("its answer", NOW + off),
+      );
+      assert.ok(!w.sent.some((c) => c.text.includes("under no")));
+    }
+  });
+
+  void test("githost answering a yes too late, or not at all, leaves the turn on the machine", async () => {
+    for (const answers of [true, false]) {
+      const w = world({ answer: "machine", earlier: false });
+      const ship = new Shipper(w.dock);
+      await begin(w, ship, "n1", RUN);
+      w.write(say("under no"));
+      await ship.ship(N1);
+      w.state.answer = "githost";
+      const append = w.dock.append.bind(w.dock);
+      let answer = (): void => undefined;
+      const held = new Promise<void>((r) => {
+        answer = r;
+      });
+      w.dock.append = async (...a) => {
+        await held;
+        return answers ? await append(...a) : undefined;
+      };
+      await ship.hear(N1, true, Promise.resolve());
+      w.write(say("typed before the answer"));
+      w.dock.append = append;
+      answer();
+      await ship.ship(N1);
+      w.write(say("next"));
+      await ship.ship(N1);
+      assert.equal(w.githost(), KEPT_BEFORE + say("next"));
+      assert.ok(!w.sent.some((c) => c.text.includes("typed before")));
+    }
+  });
+
+  void test("a message entering a running turn takes nothing in: the turn may answer what was said under the no", async () => {
+    const w = world({ answer: "machine", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(say("under no"));
+    w.state.answer = "githost";
+    await ship.hear(N1, false, forever);
+    w.write(say("answering it"));
+    await ship.ship(N1);
+    assert.equal(w.githost(), KEPT_BEFORE);
+    assert.ok(!w.sent.some((c) => c.text !== "" && c.text !== KEPT_BEFORE));
+  });
+
+  void test("a message under a no stays, though they say yes again before its turn ends", async () => {
+    for (const starts of [true, false]) {
+      const w = world({ answer: "githost", earlier: false });
+      const ship = new Shipper(w.dock);
+      await begin(w, ship, "n1", RUN);
+      w.write(say("shared"));
+      await ship.ship(N1);
+      w.state.answer = "machine";
+      const asked = w.sent.length;
+      await ship.hear(N1, starts, forever);
+      // Not waited for, once a yes was heard: githost has it before they change it again.
+      for (let i = 0; i < 200 && w.sent.length === asked; i++)
+        await new Promise((r) => setTimeout(r, 1));
+      assert.equal(w.sent.length, asked + 1, "asked, with no text");
+      w.write(say("under no"));
+      w.state.answer = "githost";
+      await ship.ship(N1);
+      assert.equal(w.githost(), say("shared") + KEPT_BEFORE);
+      assert.ok(!w.sent.some((c) => c.text.includes("under no")));
+    }
+  });
+
+  void test("a conversation that ended just before the next session began isn't passed over", async () => {
+    const w = world({ answer: "unasked", earlier: false });
+    const first = new Shipper(w.dock);
+    await begin(w, first, "n1", RUN);
+    w.write(say("under no"));
+    await first.ship(N1);
+    await first.ended(N1);
+    w.state.answer = "githost";
+    w.state.earlier = true;
+    await new Shipper(w.dock).catchUp(N2, ADA);
+    assert.equal(w.githost(), say("under no"));
+    assert.equal(w.state.final, true);
+  });
+
   void test("a summary Claude Code makes is never sent, only that there was one", async () => {
     const w = world({ answer: "githost", earlier: false });
     const ship = new Shipper(w.dock);
