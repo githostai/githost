@@ -16,7 +16,7 @@ import { orgSettingsPath } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { readOrg } from "../../../../lib/account/orgs";
 import { billingOf, billingRedirect, machineTimeOf, planOf, setMachineLimit, switches } from "../../../../lib/account/billing";
-import { MACHINE_LIMIT_ACTION, checkoutNote, isBillingAction } from "../../../../lib/billing";
+import { MACHINE_LIMIT_ACTION, checkoutNote, isBillingAction, isConfirming, isFailing, isLapsed, mayChangePlan } from "../../../../lib/billing";
 
 const { services } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!);
@@ -44,7 +44,10 @@ const [plan, billing, machines] = await Promise.all([
   on.billing ? billingOf(services, o.id) : Promise.resolve(null),
   on.machines ? machineTimeOf(services, o.id) : Promise.resolve(null),
 ]);
-const note = flash(Astro.url) ?? checkoutNote(Astro.url);
+const note = flash(Astro.url) ?? checkoutNote(Astro.url, billing);
+/** A payment that failed comes first, and so does the plan it cost them: it's what they opened this page about. */
+const confirming = isConfirming(Astro.url, billing);
+const billingFirst = billing !== null && !confirming && (isFailing(billing) || isLapsed(billing));
 const title = on.plans ? "Billing and plans" : "Usage";
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={title} current="billing">
@@ -53,8 +56,9 @@ const title = on.plans ? "Billing and plans" : "Usage";
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
-    {plan && <PlanUsage plan={plan} level={2} id="plan" />}
-    {billing && <BillingBox billing={billing} action={here} level={2} org />}
+    {billing && billingFirst && <BillingBox billing={billing} action={here} level={2} org />}
+    {plan && <PlanUsage plan={plan} level={2} id="plan" upgrade={billing !== null && mayChangePlan(Astro.url, billing)} />}
+    {billing && !billingFirst && <BillingBox billing={billing} action={here} level={2} org confirming={confirming} />}
     {machines && <MachineTime time={machines} action={here} org />}
   </div>
 </SettingsLayout>

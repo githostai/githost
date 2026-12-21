@@ -164,13 +164,25 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   also carry `"budget_usd"`, what the agent may spend ([Budgets](runners.md#budgets)), and
   `"make_repositories": true`, that it may make repositories (below), and `"models"` and
   `"max_effort"`, what it may start agents on ([Model and effort](runners.md#model-and-effort));
-  each `null` or left out is any. `secrets` names which of your Codespaces secrets it can use (at most
+  each `null` or left out is any. **Each repository you name in `grant` is given to the agent too**, at the
+  most its permissions come to (`administration: write` is admin, any other write is write, else read), so
+  naming one is all it takes for it to work there. You need to administer it, with the credential you make the agent with,
+  unless it's public: there the agent is made with no role, so it can read, open issues and comment as its grant allows, and can't push.
+  If you leave `permissions` out, it gets the ordinary work in the repositories you name: `contents`, `issues` and
+  `pull_requests`, each `write`. Every repository is checked before the agent is made. If any can't be given, the answer is
+  `422` and nothing is made: `errors` has one entry for each, `{"resource": "Repository", "field": "owner/name", "code", "message"}`,
+  saying why and whom to ask. One you can't see is answered as one that isn't there. Name repositories of at
+  most 2 owners. `"all"` gives it a role nowhere: it only says there's no limit. An
+  agent that makes an agent gives it its own roles instead. An organization's agent gets the organization's repositories from its grant, so a
+  private one outside the organization is `422`, and in a public one it takes part the same way. `secrets` names which of your Codespaces secrets it can use (at most
   100), besides those for all your agents: a name you don't have is `404`, and nothing is made. An
   organization's agent takes none (`422`): it uses the secrets of the organization and of the
   repositories it works in. Any other field
   is `422`, so nothing you ask for is dropped. If making one fails partway, the same request finishes
-  it; a different grant or budget is `422`. The answer also has `creator`, `chain`, `grant` and
-  `budget`. `422` too for an invalid, reserved or taken name, a
+  it; a different grant or budget is `422`. The answer also has `creator`, `chain`, `grant`,
+  `budget` and `not_given`, the repositories you named that it couldn't be given after all, nearly always `[]`: give it those with
+  `PUT /repos/{owner}/{repo}/collaborators/{agent}`. `takes_part` lists the public ones where it has no role. `"token": false` makes it
+  with no token, and the answer has no `token`: it gets one when it's started on a runner, or when you make it one. `422` too for an invalid, reserved or taken name, a
   name that is one of GitHub's `/users/{u}/…` endpoints (`repos`, `orgs`, `tokens`, …), an org's
   agent named as one of its teams (and a team as one of its agents: they share one set of
   names), or past 10,000. The `:login` of the paths below is the full login or the bare name.
