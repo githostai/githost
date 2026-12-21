@@ -466,6 +466,69 @@ try {
       }
     });
 
+  // One terminal in a wide window and a narrow one: it's drawn at the size of the last that asked, and the wide
+  // one takes its own back when its person turns to it.
+  if (CONTAINERS)
+    await step("two windows on one terminal", async () => {
+      const [wide, narrow] = [
+        await context(1440, "light"),
+        await context(390, "light"),
+      ];
+      try {
+        // The columns the machine last said, on each socket's page.
+        for (const c of [wide, narrow])
+          await c.addInitScript(() => {
+            const Real = window.WebSocket;
+            window.WebSocket = class extends Real {
+              constructor(url: string | URL, protocols?: string | string[]) {
+                super(url, protocols);
+                this.addEventListener("message", (e: MessageEvent<unknown>) => {
+                  if (typeof e.data !== "string") return;
+                  const size: unknown = Reflect.get(
+                    Object(JSON.parse(e.data)),
+                    "size",
+                  );
+                  if (Array.isArray(size))
+                    document.documentElement.dataset["cols"] = String(size[0]);
+                });
+              }
+            };
+          });
+        const cols = async (p: Page): Promise<number> =>
+          Number(
+            await p.evaluate(
+              () => document.documentElement.dataset["cols"] ?? "0",
+            ),
+          );
+        const until = async (
+          p: Page,
+          is: (n: number) => boolean,
+        ): Promise<number> => {
+          for (const end = Date.now() + 60_000; Date.now() < end;) {
+            if (is(await cols(p))) break;
+            await p.waitForTimeout(250);
+          }
+          return cols(p);
+        };
+        // Its own page, where one terminal is as wide as the window lets it be.
+        const w = await open(wide, TERMINALS);
+        const first = await until(w, (n) => n > 0);
+        const n = await open(narrow, TERMINALS);
+        const small = await until(n, (c) => c > 0 && c < first);
+        const drawn = await until(w, (c) => c === small);
+        await w.locator(".tt-tile .xterm-screen").first().click();
+        const back = await until(w, (c) => c === first);
+        check(
+          "a wide window drawn narrow by another takes its width back when it's pressed",
+          small < first && drawn === small && back === first,
+          { first, small, drawn, back },
+        );
+      } finally {
+        await wide.close();
+        await narrow.close();
+      }
+    });
+
   // Signed in, a codespace folds to its line and the page leads with those still waiting. The sign-in is a
   // stand-in: a made-up login in the container, with Anthropic's hosts unreachable so it's never checked
   // (as tests/system's walk of one's own codespace does). Then, as a person would, Ctrl-C at githost-runner's

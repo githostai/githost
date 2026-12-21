@@ -4600,11 +4600,42 @@ async function openTunnel(
 }
 
 /**
- * The 409 `starting` for a machine that's starting, with `codespace` (Codespace.Held) when it waits in a
- * person's codespace: asked of the runner's owner (1), for this session's own runner alone, and only
- * when `by` is that owner, since only they may learn their codespace's name and why. Anyone else, any
- * other runner, or an answer that doesn't come, leaves it only starting. A response rather than a thrown error,
- * since a thrown one's body carries only its type and message to the page.
+ * The codespace of `by`'s own that this session's runner is, and what holds a start there: asked of the
+ * runner's owner (1), for this session's own runner alone, and only when `by` is that owner, since only
+ * they may learn their codespace's name and why. Undefined for anyone else, any other runner, or an answer
+ * that doesn't come.
+ */
+async function theirCodespace(
+  access: Account.ContextAccess,
+  by: number,
+  agent: ReturnType<typeof refreshAgent>,
+  live: Session.Val,
+): Promise<Codespace.Held | undefined> {
+  const { context } = access;
+  if (by !== live.runnerOwnerId) return undefined;
+  try {
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "codespace-held",
+      aud: ["auth"],
+      acting: { for: agent.accountId },
+      rid: access.rid,
+    });
+    return await CodespaceClient.heldIn(
+      { AccountDomain: context.env.AccountDomain, token },
+      { accountId: live.runnerOwnerId },
+      live.runner,
+    );
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    return undefined;
+  }
+}
+
+/**
+ * The 409 `starting` for a machine that's starting, with `codespace` when it waits in a codespace of
+ * `by`'s own (theirCodespace, 1). A response rather than a thrown error, since a thrown one's body carries
+ * only its type and message to the page.
  */
 async function startingIn(
   access: Account.ContextAccess,
@@ -4612,25 +4643,7 @@ async function startingIn(
   agent: ReturnType<typeof refreshAgent>,
   live: Session.Val,
 ): Promise<Response> {
-  const { context } = access;
-  let held: Codespace.Held | undefined;
-  if (by === live.runnerOwnerId)
-    try {
-      const token = await signService({
-        keys: context.env.SERVICE_KEYS,
-        purpose: "codespace-held",
-        aud: ["auth"],
-        acting: { for: agent.accountId },
-        rid: access.rid,
-      });
-      held = await CodespaceClient.heldIn(
-        { AccountDomain: context.env.AccountDomain, token },
-        { accountId: live.runnerOwnerId },
-        live.runner,
-      );
-    } catch (e) {
-      if (!(e instanceof HttpError)) throw e;
-    }
+  const held = await theirCodespace(access, by, agent, live);
   return Response.json(
     {
       type: "starting",
@@ -4691,6 +4704,24 @@ async function carryMachine(
     request,
     by,
   );
+  // A person's codespace opens only as that person's own, never through an agent working in it, so its queue
+  // answers this as a missing one. To the person whose codespace it is, that says where to open it (1 more).
+  if (res.status === 404) {
+    const theirs = await theirCodespace(access, by, agent, live);
+    if (theirs !== undefined)
+      return Response.json(
+        {
+          type: "in-codespace",
+          message: "It works in a codespace of yours, and opens there",
+          codespace: {
+            name: theirs.name,
+            displayName: theirs.displayName,
+            held: null,
+          },
+        },
+        { status: 409 },
+      );
+  }
   const record = (what: string, at: number): void => {
     AuditActs.byCaller(access, at, () => {
       AuditSql.entry(context.sql, {
