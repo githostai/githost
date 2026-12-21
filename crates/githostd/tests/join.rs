@@ -543,4 +543,3 @@ fn its_yes_joins_and_it_goes_on_running_until_ctrl_c() {
     assert!(said.contains("githost-runner leave"), "{said}");
     assert_eq!(g.calls.lock().unwrap().len(), before);
 }
-

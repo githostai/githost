@@ -6080,7 +6080,7 @@ impl Runner {
             // then: null would say the old session wasn't on this machine.
             self.check_budget(job)?;
             self.check_claude()?;
-                self.at_capacity_besides(old)?;
+            self.at_capacity_besides(old)?;
             self.check_disk()?;
             ended = self.end(old, Cause::Renewed, &why)?;
             if ended["ok"] != json!(true) {
@@ -7326,7 +7326,9 @@ impl Runner {
 
     fn conversation_file(projects: &Path, id: &str, workdir: &Path) -> Option<PathBuf> {
         let file = format!("{id}.jsonl");
-        let p = projects.join(crate::claude_code::project(workdir)).join(&file);
+        let p = projects
+            .join(crate::claude_code::project(workdir))
+            .join(&file);
         if p.exists() {
             return Some(p);
         }
@@ -7687,7 +7689,7 @@ impl Runner {
                 files_of: None,
                 plugin: false,
                 missed: 0,
-                    kit: crate::kit::Kit::default(),
+                kit: crate::kit::Kit::default(),
                 idle_timeout_minutes: None,
                 turn_from: 0,
                 remote_control_url: None,
@@ -9471,8 +9473,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_session_in_a_persons_codespace_runs_claude_code_as_it_is() {
-        let d =
-            std::env::temp_dir().join(format!("githostd-codespace-as-it-is-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!(
+            "githostd-codespace-as-it-is-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&d);
         // githostd's folder and the session's are in the person's home, as in a codespace.
         for f in ["person/.githostd", "person/work", "person/.claude"] {
@@ -9511,10 +9515,17 @@ mod tests {
         for k in ["denyRead", "allowRead", "denyWrite"] {
             assert!(sandbox["filesystem"].get(k).is_none(), "{sandbox}");
         }
-        assert_eq!(v["permissions"], json!({ "allow": ["mcp__githost"] }), "{v}");
+        assert_eq!(
+            v["permissions"],
+            json!({ "allow": ["mcp__githost"] }),
+            "{v}"
+        );
         assert!(v.get("claudeMdExcludes").is_none(), "{v}");
         let hooks = v["hooks"]["PreToolUse"].to_string();
-        assert!(hooks.contains(" alive ") && !hooks.contains(" guard "), "{hooks}");
+        assert!(
+            hooks.contains(" alive ") && !hooks.contains(" guard "),
+            "{hooks}"
+        );
         assert!(!sp.with_file_name("walls.json").exists());
         assert_eq!(r.claude.permission_mode.as_deref(), Some("auto"));
         let _ = std::fs::remove_dir_all(&d);

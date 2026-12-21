@@ -305,7 +305,11 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         json!({ "allow": ["mcp__githost"] }),
         "{settings}"
     );
-    assert!(settings["env"].get("CLAUDE_CODE_DISABLE_FILE_MENTIONS").is_none());
+    assert!(
+        settings["env"]
+            .get("CLAUDE_CODE_DISABLE_FILE_MENTIONS")
+            .is_none()
+    );
     let hooks = settings["hooks"]["PreToolUse"].as_array().unwrap();
     assert_eq!(hooks.len(), 1, "{hooks:?}");
     let hook = hooks[0]["hooks"][0]["command"].as_str().unwrap();
