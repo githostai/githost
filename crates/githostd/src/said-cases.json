@@ -201,6 +201,20 @@
           "type": "user",
           "isMeta": true,
           "hookText": true,
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "githost: STAYS, as what came with it isn't githost's."
+              },
+              { "type": "text", "text": "Stop hook feedback:\nSTAYS" }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "hookText": true,
           "message": { "content": "Stop hook feedback:\nSTAYS githost: x" }
         },
         {

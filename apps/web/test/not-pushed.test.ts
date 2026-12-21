@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   notPushedOf,
   notPushedText,
+  notPushedWhere,
   notPushedWords,
   type NotPushedFacts,
 } from "../src/lib/account/not-pushed.ts";
@@ -102,4 +103,23 @@ void test("every clone as one count, names from the agent's folder, and a cut li
     names: ["githost/a.ts", "githost/b.ts", "README.md"],
     cut: true,
   });
+});
+
+void test("where they are: its computer, the one branch they were kept on, or only there", () => {
+  const kept = (ref: string) => ({ ref, result: null });
+  const nothing = { ref: null, result: "nothing" as const };
+  // Live, what an earlier stop kept says nothing of what's there now.
+  assert.deepEqual(notPushedWhere(true, [kept("a")]), { kind: "computer" });
+  assert.deepEqual(notPushedWhere(false, null), { kind: "computer" });
+  assert.deepEqual(notPushedWhere(false, [kept("a"), nothing]), {
+    kind: "saved",
+    ref: "a",
+  });
+  assert.deepEqual(
+    notPushedWhere(false, [kept("a"), { ref: "b", result: "failed" }]),
+    { kind: "only-there" },
+  );
+  // All pushed by the end, or on branches the page lists one by one: the sentence would add nothing true.
+  assert.equal(notPushedWhere(false, [nothing]), null);
+  assert.equal(notPushedWhere(false, [kept("a"), kept("b")]), null);
 });
