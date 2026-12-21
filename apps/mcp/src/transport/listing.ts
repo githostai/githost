@@ -1,9 +1,14 @@
 // What tells a client its list of tools is older than the one it would be served now (githost#710).
-// The session id handed back at initialize begins with a short hash of that list. A later request
-// whose id names another list is answered 404, as a session githost no longer knows: the client
-// initializes again and reads the list again, then makes its call once more (Claude Code 2.1.353 does
-// all three, checked on #710). Nothing is stored for it, and only a change to what that caller can
-// call moves the hash, never a deploy by itself.
+// The session id handed back at initialize begins with a short hash of that list. Only a change to
+// what that caller can call moves the hash, never a deploy by itself, and nothing is stored for it.
+//
+// A connector's request whose id names another list is answered 404, as a session githost no longer
+// knows: its client initializes again and reads the list again (Claude Code 2.1.353 does, checked on
+// #710). An agent's is answered, and told so: under the Agent SDK, as the program's sessions run,
+// Claude Code takes a changed list only over a GET stream githost doesn't hold, and even then keeps
+// a tool it already had as it first read it (probed on #710). So a 404 would only start a session that
+// still can't see the change, and what does reach the model is the call's answer. Arguments aren't
+// checked against the client's list, so a parameter it doesn't show still works once it's named.
 
 import * as Session from "../session/session.ts";
 import { describe, toolsFor } from "../tools/tools.ts";
@@ -51,20 +56,28 @@ async function sessionIdFor(
   return (await listHash(connector)) + "." + (stored ?? Session.newSessionId());
 }
 
-/**
- * What a session id names: the stored session's id after the hash, for a connector (undefined for an
- * agent's, which nothing keeps); "stale" for one of another list, or of no form githost hands out.
- */
-async function storedOf(
-  connector: boolean,
-  id: string,
-): Promise<{ readonly stored: string | undefined } | "stale"> {
+/** What a request's session id names. */
+type Named =
+  /** A connector's stored session, of the list it's served now. */
+  | { readonly kind: "stored"; readonly stored: string }
+  /** An agent's, which nothing keeps: `olderList` when it read another list than it's served now. */
+  | { readonly kind: "agent"; readonly olderList: boolean }
+  /** A connector's of another list, or of no form githost hands out: answered 404. */
+  | { readonly kind: "stale" };
+
+/** What a session id names, for a connector or an agent. */
+async function storedOf(connector: boolean, id: string): Promise<Named> {
   const m = SESSION_ID.exec(id);
   const [, hash, rest] = m ?? [];
-  if (hash === undefined || rest === undefined) return "stale";
-  if (hash !== (await listHash(connector))) return "stale";
-  if (!connector) return { stored: undefined };
-  return Session.isSessionId(rest) ? { stored: rest } : "stale";
+  const current =
+    hash !== undefined &&
+    rest !== undefined &&
+    hash === (await listHash(connector));
+  if (!connector) return { kind: "agent", olderList: !current };
+  return current && Session.isSessionId(rest)
+    ? { kind: "stored", stored: rest }
+    : { kind: "stale" };
 }
 
+export type { Named };
 export { listHash, sessionIdFor, storedOf };
