@@ -42,10 +42,13 @@ function nextCall(messages: Message[]): Call | undefined {
   for (const m of messages.toReversed()) {
     if (m.role !== "user") continue;
     const results = blocks(m).filter((b) => b.type === "tool_result").length;
-    done += results;
     const said = textOf(m);
     const calls = [...said.matchAll(/^(?: *> )?CALL (\w+) (.+)$/gm)];
-    if (calls.length === 0 && results > 0) continue;
+    // One beside the calls answers a call from before them, stopped halfway.
+    if (calls.length === 0 && results > 0) {
+      done += results;
+      continue;
+    }
     const [, tool, input] = calls[done] ?? [];
     return tool === undefined || input === undefined
       ? undefined
