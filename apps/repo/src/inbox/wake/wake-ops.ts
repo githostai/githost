@@ -690,6 +690,14 @@ function refused(
     : undefined;
 }
 
+/**
+ * Why a message to the agent won't be taken up now, as auth last told it (githost#200): a key of the
+ * causes table, or undefined while it will be (1 R).
+ */
+function waits(context: Ctx.Kept): string | undefined {
+  return WakeSql.selectWaits(context.sql)?.cause ?? undefined;
+}
+
 /** `session` went asleep at `at` on `runner`: its credential is refused until it runs again. In a transaction. */
 function sleeps(
   context: Ctx.Kept,
@@ -758,6 +766,7 @@ export {
   UNHEARD_AFTER_MS,
   WAKE_AFTER_MS,
   asleep,
+  waits,
   handed,
   heardAgain,
   judge,

@@ -114,8 +114,13 @@ export async function writeToAgent(
   }
   if (action === "message")
     try {
-      await Inbox.message(s, { login }, text);
-      return { done: `Sent to ${short}.` };
+      const waits = await Inbox.message(s, { login }, text);
+      return {
+        done:
+          waits === undefined
+            ? `Sent to ${short}.`
+            : `Sent to ${short}, who ${waits}.`,
+      };
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return {

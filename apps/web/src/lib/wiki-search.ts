@@ -47,8 +47,8 @@ const LISTED = 3;
 /** What a line of Markdown opens with, before its words. */
 const MARKER = /^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)*/;
 
-/** A whole row of a table: its cells, between the first bar and the last. */
-const ROW = /^(\s*\|\s*)(.*?)\s*\|\s*$/;
+/** A row of a table: its cells, after the first bar and before the last, which a passage cut short leaves out. */
+const ROW = /^(\s*\|\s*)(.*?)\s*(?:\|\s*)?$/;
 
 type Span = readonly [from: number, to: number];
 
@@ -76,6 +76,22 @@ function markup(text: string, at = 0): Span[] {
 }
 
 /**
+ * Strong or code marks with no partner in `text`: what's left where a passage was cut between a mark
+ * and the one that closes it ("**Dead 5 minutes …").
+ */
+function strays(text: string): Span[] {
+  const whole = [...text.matchAll(MARKUP)].map(
+    (m): Span => m.indices?.[0] ?? [0, 0],
+  );
+  const out: Span[] = [];
+  for (const m of text.matchAll(/\*\*|`/dg)) {
+    const [from, to] = m.indices?.[0] ?? [0, 0];
+    if (!whole.some(([s, e]) => from >= s && from < e)) out.push([from, to]);
+  }
+  return out;
+}
+
+/**
  * A line without its markup, and its matches where they are then. A match that's only in the markup
  * (a link's address) is still shown: the line is left as it was written.
  */
@@ -83,7 +99,9 @@ function asWords(
   line: string,
   matches: readonly Span[],
 ): { readonly line: string; readonly matches: readonly Span[] } {
-  const all = markup(line);
+  const all = [...markup(line), ...strays(line)].toSorted(
+    (a, b) => a[0] - b[0],
+  );
   const meets = (a: Span, b: Span) => a[0] < b[1] && b[0] < a[1];
   const read = matches.some((m) => !all.some((c) => meets(m, c)));
   const cuts = read ? all : [];
