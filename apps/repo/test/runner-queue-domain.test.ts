@@ -4177,11 +4177,11 @@ describe("a person's own codespace", () => {
           on: "codespace",
           reason: "runner",
           runner: { name: "harbor-3", displayName: "harbor" },
-          at: expect.any(Number),
+          at: expect.any(Number) as unknown,
         },
       },
     ]);
-    const at = Reflect.get(Object(f.helds[0]?.ask), "at");
+    const at: unknown = Reflect.get(Object(f.helds[0]?.ask), "at");
     // Nothing changed: nothing more is told.
     await later(60_000);
     await report({ claude_signed_in: false });
@@ -4230,7 +4230,7 @@ describe("a person's own codespace", () => {
     expect(f.helds).toEqual([
       expect.objectContaining({
         agentId: 902,
-        ask: expect.objectContaining({ reason: "sandbox" }),
+        ask: expect.objectContaining({ reason: "sandbox" }) as unknown,
       }),
     ]);
     await ok(CS, "POST", "/jobs", session("session"), {
