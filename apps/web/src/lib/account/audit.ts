@@ -79,7 +79,7 @@ const WHAT: Readonly<Record<string, string>> = {
   key: "key",
   "key-use": "who may use a key",
   secret: "secret",
-  "secret-use": "who gets a secret",
+  "secret-use": "secret access",
   mods: "mods",
   "computer-use": "who may use a computer",
   codespaces: "who may use codespaces",
