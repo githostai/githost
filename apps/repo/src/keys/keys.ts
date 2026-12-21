@@ -347,6 +347,11 @@ interface Asked {
   readonly saver: number | null;
 }
 
+/** Repo's answer to an agent's ask: `reached` is the logins of those told who answer for the agent. */
+interface AskAnswer extends Omit<Ask, "told"> {
+  readonly reached: readonly string[];
+}
+
 /** PUT /asks/:id's answer: the key as given, and the ask it answered, gone now. */
 interface Answered {
   readonly key: KeyView;
@@ -672,6 +677,7 @@ export type {
   AnswerBody,
   Answered,
   Ask,
+  AskAnswer,
   AskBody,
   Asked,
   AsksAnswer,
