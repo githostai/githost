@@ -1123,6 +1123,18 @@ jobs:
           (JSON.parse(m.html) as { icons?: unknown[] }).icons?.length !== 0,
         `manifest: ${m.status}`,
       );
+      // The changelog's feed, prerendered with the page, which names it for a feed reader to find.
+      const c = await b.get("/changelog");
+      const f = await b.get("/changelog/feed.atom");
+      expect(
+        /<link rel="alternate" type="application\/atom\+xml"[^>]*href="\/changelog\/feed\.atom"/.test(
+          c.html,
+        ) &&
+          f.status === 200 &&
+          (f.html.match(/<entry>/g) ?? []).length ===
+            (c.html.match(/class="cl-entry" id=/g) ?? []).length,
+        `the changelog's feed: ${f.status}`,
+      );
       const s = await b.get("/docs/search?q=merge+queue");
       expect(
         s.status === 200 &&
@@ -10716,6 +10728,18 @@ jobs:
         ),
         "Give it opened for ada-bot doesn't choose her",
       );
+      // Who can tell her what to do, on press, with the form as it was: ada, and her tokens to end.
+      const reachAt = `${page}?give=1&to=ada%2Fada-bot&until=2031-01-02&reach=1`;
+      const reach = await get(reachAt);
+      expect(
+        text(reach.html).includes("Who can have ada/ada-bot use this key") &&
+          /href="\/settings\/tokens\?confirm=revoke&(?:amp;)?id=[^"]+#revoke"/.test(
+            reach.html,
+          ) &&
+          reach.html.includes('value="2031-01-02"'),
+        `who can have her use it: ${reach.status}`,
+      );
+      await audited(reachAt, reach.html);
       // Opened from an agent's page: Save a key says who it's for, and the save opens that key's Give it
       // with the agent filled in. Saving alone gives it to nobody.
       const forBot = await get(`${list}/new?agent=ada%2Fada-bot`);
@@ -10863,7 +10887,7 @@ jobs:
         unsaved.status === 204,
         `the agent removing the key it saved: ${unsaved.status}`,
       );
-      const give = { action: "give", agent: "ada/ada-bot", until: "" };
+      const give = { action: "give", to: "ada/ada-bot", until: "" };
       const gave = clean("a token's give", await token.post(page, give));
       expect(
         gave.status === 303 && gave.location!.includes("did=gave"),
@@ -12823,6 +12847,13 @@ jobs:
       );
       v = await audit(home, r.html);
       expect(v.length === 0, `${home} (stopped): ${v.join("\n    ")}`);
+      // The page that lists its saved keys before a start: this one has none.
+      r = await b.get(`${home}/again`);
+      v = await audit(`${home}/again`, r.html);
+      expect(
+        r.html.includes("has no saved keys.") && v.length === 0,
+        `${home}/again: ${v.join("\n    ")}`,
+      );
       const lifted = await b.post(home, { action: "again" });
       expect(
         lifted.status === 303 && (lifted.location ?? "").includes("done="),
@@ -16440,6 +16471,8 @@ jobs:
       );
       await asked(`${atlas}/blob/main/README.md`, 302);
       await asked(`${atlas}/tree/main`, 302);
+      await asked(`${atlas}/commits/main`, 302);
+      await asked(`${atlas}/blame/main/README.md`, 302);
       await asked("/organizations/new", 200);
       await asked("/orgs/guild/teams", 200, [guild]);
       await asked("/settings/repositories", 200);

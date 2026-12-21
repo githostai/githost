@@ -25,6 +25,7 @@ import {
 } from "@githost/directory/read";
 import { termsOf } from "@githost/directory/rank";
 import { issueId, nodeId } from "@githost/github-shapes/ids";
+import { ASSOCIATION } from "@githost/github-shapes/issues";
 import { repoMinimalShape } from "@githost/github-shapes/repos";
 import type { Account } from "@githost/github-shapes/users";
 import * as ReadsClient from "@githost/repo/reads";
@@ -682,6 +683,9 @@ function windowOf(
 // another location for up to a minute; a page it can't find is refused, saying to start again,
 // which a client that follows Link as it's given never meets unless it waits out the ten minutes.
 
+/** A page asked for by its number past what one read holds: the pages after it are named only by the one before. */
+const BY_LINK = `Only the first ${String(MAX_PER_PAGE)} results of a search can be asked for by page number: follow the Link header's next page for the rest`;
+
 /** A page= that names where a page resumes: 15 digits, beyond any page counted (at most 1,000). */
 const KEPT = /^[1-9]\d{14}$/;
 /** How long a next page is kept. */
@@ -1002,6 +1006,7 @@ export async function searchIssues(
         String(MAX_PER_PAGE) +
         " results of this search are available: narrow it with qualifiers",
     );
+  if (kept === null && page * per > MAX_PER_PAGE) return invalid(BY_LINK);
   const per1 = kept === null ? per : Math.min(per, MAX_RESULTS - kept.state.at);
   // A sort the read has no order for orders the window read, so the window is
   // every result there can be (MAX_PER_PAGE), not just this page's end: with per_page=1 and
@@ -1176,7 +1181,10 @@ function issueShape(
     created_at: iso(e.createdAt),
     updated_at: iso(e.updatedAt),
     closed_at: e.closedAt === null ? null : iso(e.closedAt),
-    author_association: "NONE",
+    // Left out where the index hasn't been told it: NONE would call its author a stranger.
+    ...(e.authorRelation === null
+      ? {}
+      : { author_association: ASSOCIATION[e.authorRelation] }),
     ...(pull
       ? {
           draft: e.pull?.draft ?? false,
@@ -1233,11 +1241,7 @@ export async function searchRepositories(
       "This page isn't one this search gave, or was given over ten minutes ago: start again from page 1",
     );
   if (resumable && token === null && page * per > MAX_PER_PAGE)
-    return invalid(
-      "Only the first " +
-        String(MAX_PER_PAGE) +
-        " results of this search by number are available: follow its Link header for the rest",
-    );
+    return invalid(BY_LINK);
   const kept =
     token === null ? null : await keptOf(deps, token, query, asked, order);
   if (kept !== null) {

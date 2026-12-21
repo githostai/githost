@@ -374,10 +374,6 @@ pub fn hooks(exe: &str, rules: &str) -> Value {
 /// they rest on passes over it without a word, and there'd be no wall.
 const OLDEST: [u32; 3] = [2, 1, 348];
 
-/// Why no agent starts where Claude Code's sandbox can't run, before the reason.
-const NO: &str = "no agent starts on this computer, as Claude Code's sandbox can't run here and nothing \
-                  else would keep agents to their own files";
-
 /// Why Claude Code's sandbox can't run here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoSandbox {
@@ -393,18 +389,13 @@ impl NoSandbox {
             NoSandbox::Missing(w) | NoSandbox::Fails(w) => w,
         }
     }
-
-    /// Why no agent starts here, for a computer whose person hasn't said agents may run without it.
-    pub fn refusal(&self) -> String {
-        format!("{NO}: {}", self.why())
-    }
 }
 
-/// Whether agents can start on a person's computer: `claude` is there, new enough, and its sandbox runs
-/// in `env`. If not, why, and what to do about it.
+/// Whether agents on a person's computer start in Claude Code's sandbox: `claude` is there, new enough, and
+/// its sandbox runs in `env`. If not, why.
 pub fn agents_can_start(claude: &str, env: &[(String, String)]) -> Result<(), String> {
     claude_ready(claude, env)?;
-    sandbox_runs(env).map_err(|n| n.refusal())
+    sandbox_runs(env).map_err(|n| n.why().to_string())
 }
 
 /// Whether `claude` is here and new enough for the walls to hold. If not, what to do about it.
@@ -450,13 +441,22 @@ pub fn claude_version(claude: &str, env: &[(String, String)]) -> Option<String> 
 /// auth status`). Only a plain no counts. It can be wrong (a Mac's keychain is locked to someone who came in
 /// over ssh), so this is told to the person and never stops an agent.
 pub fn signed_out(claude: &str, env: &[(String, String)]) -> bool {
+    signed_in(claude, env) == Some(false)
+}
+
+/// Whether Claude Code says somebody is signed in to it, in `env`. None: it didn't say.
+pub fn signed_in(claude: &str, env: &[(String, String)]) -> Option<bool> {
     let args = ["auth", "status"].map(str::to_string);
     let wait = std::time::Duration::from_secs(20);
     let Ok((code, out, _)) = crate::harness::run_as(claude, &args, None, env, wait, false) else {
-        return false;
+        return None;
     };
     let said: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
-    code == 1 && said["loggedIn"] == false
+    match (code, said["loggedIn"].as_bool()) {
+        (0, Some(true)) => Some(true),
+        (1, Some(false)) => Some(false),
+        _ => None,
+    }
 }
 
 /// Whether this Claude Code (`claude --version`) is one the walls are known to hold in.

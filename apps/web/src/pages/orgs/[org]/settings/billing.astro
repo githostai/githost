@@ -47,7 +47,7 @@ const title = on.plans ? "Billing and plans" : "Usage";
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={title} current="billing">
   <PageHeader title={title}>
-    <Fragment slot="description">{on.plans && "CI minutes, storage and cloud machines. This plan doesn't pay for agents' Claude usage. "}Each agent spends from its own budget, shown on its page, and what went on an issue is on the issue and on its repository's project.</Fragment>
+    <Fragment slot="description">{on.plans && "CI minutes, storage and cloud machines. This plan doesn't pay for agents' Claude usage. "}Each agent spends from its own budget, shown on its page, and what went on an issue is on the issue.</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}

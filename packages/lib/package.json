@@ -6,6 +6,8 @@
   "exports": {
     "./project-markdown": "./src/project-markdown.ts",
     "./bytes": "./src/bytes.ts",
+    "./zone-days": "./src/zone-days.ts",
+    "./image-sign": "./src/image-sign.ts",
     "./chain-since": "./src/chain-since.ts",
     "./body-changed": "./src/body-changed.ts",
     "./checked-body": "./src/checked-body.ts",

@@ -397,6 +397,16 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "reach",
     method: "GET",
+    path: "/reach/keys-by/:accountId",
+    accepts: [principal],
+    subrequests: KEY_REPOS + 1,
+    summary:
+      "The saved keys somebody saved in this organization's repositories, and the uses they gave (?after=): Reach.KeysBy, by repository, from each one's keys object (at most 8 a page), the repositories and the agents named by the directory (1). For the Tenant's owners, on a full credential. 503 rather than leave a repository out.",
+    rows: { read: 100, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
     path: "/reach/agent-keys/:accountId",
     accepts: [service(["auth", "api", "web"], "reach")],
     subrequests: 0,
@@ -1081,10 +1091,10 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "DELETE",
     path: "/reach/invitations/:inviteId",
-    accepts: [principal],
+    accepts: [principal, service(["auth"], "remove")],
     subrequests: 4,
     summary:
-      "Revoke an invitation, or decline it as the invitee or whoever answers for the invited agent: its person, or an owner of its organization (a directory read when the Tenant doesn't hold the agent, 1; the owning org's Tenant asked, 1). The invitee's home is told before the answer (1), so it's gone from their list at once.",
+      "Revoke an invitation (auth's S(auth, remove), for an account being removed, only one of its own), or decline it as the invitee or whoever answers for the invited agent: its person, or an owner of its organization (a directory read when the Tenant doesn't hold the agent, 1; the owning org's Tenant asked, 1). The invitee's home is told before the answer (1), so it's gone from their list at once.",
     // Measured 30 read and 14 written at 5 and 120 of everything: the invitation, its audit row, and the
     // invitee's home's outbox, delivered.
     rows: { read: 35, written: 18 },
@@ -1121,6 +1131,17 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Settle a reservation, or apply a counter change (repack, create, delete), once: by its reservation, else by its id.",
     rows: { read: 20, written: 11 },
+  },
+  {
+    aspect: "usage",
+    method: "POST",
+    path: "/usage/images",
+    accepts: [service(["repo"], "usage")],
+    subrequests: 0,
+    summary:
+      "The bytes of images this payer or its agents have in the comments of someone else's public repository, {repoId, bytes, reservationId?}: a total, so a repeat counts nothing twice, and 0 once they're gone.",
+    // The reservation with its index, the repository's row, the totals and the limits; and a notice queued when it crosses 80% or 100%.
+    rows: { read: 12, written: 8 },
   },
   {
     aspect: "usage",
@@ -1533,11 +1554,12 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Ordered items from another Tenant's outbox, applied once each. Answers {applied} or {resendFrom}.",
-    // Measured at 2 and 9 for one item, 7 and 30 for five.
+    // Measured at 2 and 9 for one item, 7 and 30 for five; an agent's act also dates its owner's row
+    // (acted_elsewhere and its index), 1 read and up to 3 written.
     rows: {
       read: 4,
       written: 4,
-      each: { read: 2, written: 6, most: MAX_RECEIVE_ITEMS },
+      each: { read: 3, written: 9, most: MAX_RECEIVE_ITEMS },
     },
   },
   {
@@ -1603,6 +1625,16 @@ const TENANT_ROUTES: readonly Route[] = [
     // Each kind asked (≤ MAX_ACTIVITY_KINDS, 20) reads its own range, a page (≤ 100) + 1 at most;
     // none asked reads one. From the code, not measured.
     rows: { read: 50 + 20 * 101, written: 0 },
+  },
+  {
+    aspect: "views",
+    method: "GET",
+    path: "/views/held",
+    accepts: [service(["auth"], "remove")],
+    subrequests: 0,
+    summary:
+      "At a person's home, for auth to remove an account nobody used: how many other Tenants give them a role, and the invitations waiting for them, oldest first, at most 100: {tenants, invitations: [{tenantId, inviteId}]}. 404 where it isn't their home.",
+    rows: { read: 210, written: 0 },
   },
   {
     aspect: "views",
@@ -1801,8 +1833,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
-    rows: { read: 40, written: 0 },
+      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. At its home, also `elsewhere`: the other owners it last acted in, at most 2, to be asked the same. At another owner's, only what's in repositories it reads now. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent.",
+    // At its home, 32 at most. At another owner's, each repository named is checked once, about 5 rows and a
+    // few more for the agent's person: 50 measured for the 8 mentions' alone, and 5 pull requests' besides.
+    rows: { read: 140, written: 0 },
   },
   {
     aspect: "status",

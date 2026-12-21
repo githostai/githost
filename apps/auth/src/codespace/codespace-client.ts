@@ -1,0 +1,43 @@
+// Typed calls to the codespace aspect, at a person's object as that person.
+import type * as Account from "../account/account.ts";
+import * as Client from "../client.ts";
+import * as Codespace from "./codespace.ts";
+
+/** `GET /codespaces`: a page of the person's own, last used first, with counts of all of them. */
+async function listCodespaces(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  query: Codespace.Query,
+): Promise<Codespace.Page> {
+  const params = new URLSearchParams({ limit: String(query.limit) });
+  if (query.repoId !== null) params.set("repo", String(query.repoId));
+  if (query.waiting) params.set("waiting", "1");
+  if (query.after !== null)
+    params.set("after", Codespace.cursorOf(query.after));
+  const response = await Client.callAccount(
+    access,
+    person,
+    "GET",
+    "/codespaces?" + params.toString(),
+    null,
+  );
+  return response.json<Codespace.Page>();
+}
+
+/** `GET /codespaces/:name`: one of the person's own; 404 for any other. */
+async function getCodespace(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  name: string,
+): Promise<Codespace.Val> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "GET",
+    "/codespaces/" + encodeURIComponent(name),
+    null,
+  );
+  return response.json<Codespace.Val>();
+}
+
+export { getCodespace as get, listCodespaces as list };

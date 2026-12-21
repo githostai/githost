@@ -18,6 +18,7 @@ import {
   anonymous,
   FRONTS,
   job,
+  mod,
   principal,
   service,
   type Route,
@@ -42,12 +43,17 @@ const STARTED = service(["auth"], "session");
 const read = [anonymous, principal, job, COLLAB];
 const write = [principal, job, COLLAB];
 
+/** What a mod's run may call too (`$.fetch`, docs/using/mods.md): reads of the repository's own work. */
+const readMods = [...read, mod];
+/** The writes a mod's run may make. Each row that lists it was read by whoever owns access. */
+const writeMods = [...write, mod];
+
 const ISSUES_ROUTES: readonly Route[] = [
   {
     aspect: "issues",
     method: "GET",
     path: "/issues",
-    accepts: read,
+    accepts: readMods,
     subrequests: 6,
     summary:
       "A page of issues (and pull requests with `pulls=true`), with open and closed counts under the same filters (Issues.List): state, labels, assignee, author, mentioned, milestone, since, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100).",
@@ -77,7 +83,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "POST",
     path: "/issues",
-    accepts: write,
+    accepts: writeMods,
     // can() 2, whom it assigns 1, their logins 1, the writer's 1, the people it names 2.
     subrequests: 16,
     summary:
@@ -89,7 +95,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "GET",
     path: "/issues/:number(\\d+)",
-    accepts: read,
+    accepts: readMods,
     subrequests: 4,
     summary: "An issue, or a pull request's issue part.",
     rows: { read: 20, written: 0 },
@@ -119,7 +125,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "PATCH",
     path: "/issues/:number(\\d+)",
-    accepts: write,
+    accepts: writeMods,
     subrequests: 17,
     summary:
       "Edit: title, body and state for the author or triage; labels, assignees and milestone for triage. Each changed field keeps its prior value.",
@@ -231,7 +237,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "POST",
     path: "/issues/:number(\\d+)/labels",
-    accepts: write,
+    accepts: writeMods,
     subrequests: 16,
     summary:
       "Add labels by name, creating unknown names (triage). At most 100 on an issue.",
@@ -242,7 +248,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "PUT",
     path: "/issues/:number(\\d+)/labels",
-    accepts: write,
+    accepts: writeMods,
     subrequests: 16,
     summary: "Replace the issue's labels (triage).",
     // Rows: 172 R / 29 W beside a few issues, 366 R / 29 W beside 120 with as many comments and labels (it remakes the issue's search text twice, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
@@ -252,7 +258,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "DELETE",
     path: "/issues/:number(\\d+)/labels/:name",
-    accepts: write,
+    accepts: writeMods,
     subrequests: 16,
     summary: "Take a label off the issue (triage). 404 if it isn't on it.",
     // Rows: measured at most 86 R / 15 W past the floor (rows, system and api suites, 2026-12-20: api-2 70/13, rows 86/15), and a quarter more.
@@ -262,7 +268,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "POST",
     path: "/issues/:number(\\d+)/assignees",
-    accepts: write,
+    accepts: writeMods,
     subrequests: 16,
     summary: "Add assignees by account id (triage). At most 10.",
     // Rows: measured at most 136 R / 25 W past the floor (rows, system and api suites, 2026-12-20: api-2 136/25), and a quarter more.
@@ -272,7 +278,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "DELETE",
     path: "/issues/:number(\\d+)/assignees",
-    accepts: write,
+    accepts: writeMods,
     subrequests: 16,
     summary: "Remove assignees by account id (triage).",
     // Rows: measured at most 76 R / 13 W past the floor (rows, system and api suites, 2026-12-20: api-2 76/13), and a quarter more.
@@ -498,7 +504,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "GET",
     path: "/issues/:number(\\d+)/comments",
-    accepts: read,
+    accepts: readMods,
     subrequests: 1,
     summary:
       "A page of the issue's comments, oldest first; `last` (1..100) instead: its last N, oldest first, with no next.",
@@ -508,7 +514,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "POST",
     path: "/issues/:number(\\d+)/comments",
-    accepts: write,
+    accepts: writeMods,
     subrequests: 13,
     summary:
       "Comment (issues:write; pulls:write for a pull request). A locked conversation takes comments from write access up. 201 with CommentVal.",
@@ -519,7 +525,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "GET",
     path: "/issues/:number(\\d+)/timeline",
-    accepts: read,
+    accepts: readMods,
     subrequests: 1,
     summary:
       "A page of the timeline: comments and events, in time order, from offset `after` (`limit` items, and their bodies within Issues.TIMELINE_BYTES; the first always comes). `next` is the offset to read from next. Reviews are listed by id, the pulls aspect's to read.",
@@ -529,7 +535,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "GET",
     path: "/issues/comments",
-    accepts: read,
+    accepts: readMods,
     subrequests: 2,
     summary:
       "A page of the repository's live comments on every issue and pull request, in id order (cursor, limit, since: changed at or after, epoch ms): GitHub's repository comment list (issues:read).",
@@ -539,7 +545,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "GET",
     path: "/issues/:number(\\d+)/events",
-    accepts: read,
+    accepts: readMods,
     subrequests: 3,
     summary:
       "A page of an issue's events, oldest first (cursor, limit); its comments aren't events.",
@@ -549,7 +555,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "GET",
     path: "/issues/comments/:commentId(\\d+)",
-    accepts: read,
+    accepts: readMods,
     subrequests: 1,
     summary: "A comment by id.",
     rows: { read: 10, written: 0 },
@@ -639,7 +645,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "GET",
     path: "/labels",
-    accepts: read,
+    accepts: readMods,
     subrequests: 1,
     summary:
       "A page of the repository's labels, by name, or by when each was made (?sort=name|created&direction=asc|desc); `q` narrows to names containing it (a picker past its first 100), with the total.",
@@ -649,7 +655,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "GET",
     path: "/labels/:name",
-    accepts: read,
+    accepts: readMods,
     subrequests: 1,
     summary: "A live label by its name; 404 for none.",
     rows: { read: 10, written: 0 },
@@ -682,7 +688,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "GET",
     path: "/milestones",
-    accepts: read,
+    accepts: readMods,
     subrequests: 1,
     summary:
       "A page of milestones with their open and closed counts: state, cursor, limit. With `q`, the picker instead (Issues.Picker): open milestones whose title contains it, soonest due first, the first `limit` and the total.",
@@ -692,7 +698,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "GET",
     path: "/milestones/:number(\\d+)",
-    accepts: read,
+    accepts: readMods,
     subrequests: 1,
     summary:
       "A live milestone by its number, with its open and closed counts; 404 for none.",

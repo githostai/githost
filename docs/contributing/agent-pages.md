@@ -35,15 +35,17 @@ and not the machine, because reaching an agent brings it back whatever its machi
    the list where one can be stopped, and that it starts by itself when one finishes or is stopped (`WaitingWhy`). The
    count is the owner's Tenant's (`GET /places`), which answers the owner and an organization's owners: to anyone else
    it says "as many … as may at once", with no number. Its transcript shows no box of its own while it waits, and Delete
-   is offered only once there's a transcript. Lists and Home read it as Working, since the listing's compact state has
-   no word for waiting.
+   is offered only once there's a transcript. Lists say it's waiting for a place too: the listing
+   holds its computer's state, and `waitsForPlace` (`packages/lib/src/machine-state.ts`) is the one rule for its page,
+   lists and REST, whose run is `status: "queued"`.
 5. **Working**: it's in a turn, or its session is starting. A session nobody has heard a turn's end from reads Working too.
 6. **Done for now**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
 
-Lists and Home learn a turn's end later than the agent's own page. Its home is told once the agent has been between
-turns for 45 seconds (`RESTING_TOLD_MS`, auth's `session/resting`), and told at once when the next turn starts, so the
-short gaps of a conversation cost no writes there, and in those first 45 seconds they read Working. They show an agent that is between
-turns the way they show an asleep one, and REST gives its run `status: "waiting"`.
+Lists learn a turn's end later than the agent's own page. Its home is told once the agent has been between turns for 45
+seconds (`RESTING_TOLD_MS`, auth's `session/resting`), and told at once when the next turn starts, so the short gaps of a
+conversation cost no writes there, and in those first 45 seconds they read Working. They show an agent that is between
+turns the way they show an asleep one, and REST gives its run `status: "waiting"`. Home gives an agent's words, or why it
+stopped, and no state.
 
 **Not started** is for an agent that has never done anything. **Not getting messages** is for one that runs while nothing
 takes what's sent to it: that's githost's fault, so it's said as one. On its own page, an agent being woken reads
@@ -60,8 +62,9 @@ Each part of the page is a value or a refusal, so the page draws what it was giv
 - **Whoever it answers to** (its person, and the agents above it) sees everything: its goal with the brief, its spend, why
   it's resting, its sessions, what it may do, and the conversation.
 - **A colleague** in its organization sees its goal's sentence and the agents it started, without the brief. What they
-  can't read is left out, never guessed at: with no access to its sessions, the page shows no state at all, because "Not
-  running" would be a guess.
+  can't read is left out, never guessed at: with no access to its sessions, the page shows no state, because "Not
+  running" would be a guess. A stopped agent reads "Not available", so nobody waits on it. Who stopped it and why are
+  left out, since the reason was written for the people who run it (auth's `getTree`).
 - **A stranger** sees who it is, what it's for, who answers for it (for an organization's agent, a link to its public
   members where it has any, read as nobody), the first sentence of its newest public words,
   set strong, with the rest under "More", since what follows is usually for those it works with. A repository's Agents
