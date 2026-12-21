@@ -494,6 +494,15 @@ void describe("the summary", () => {
       ]),
       "register.ts's hook triage, when ines labeled #12",
     );
+    // Several hooks at once, as when a register.ts lands: none is singled out.
+    const landed = "as #7 put register.ts in place";
+    assert.equal(
+      s("hook", [
+        { kind: "said", hook: "fix", on: landed, text: "t" },
+        { kind: "said", hook: "help", on: landed, text: "u" },
+      ]),
+      "register.ts's hooks, " + landed,
+    );
   });
 });
 

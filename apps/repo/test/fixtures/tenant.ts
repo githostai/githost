@@ -406,6 +406,7 @@ const TENANT_FIXTURES = {
           paths: null,
           limitedBy: null,
           maker: ACCOUNTS.person,
+          person: ACCOUNTS.person,
         },
       ],
       shutOut: [],

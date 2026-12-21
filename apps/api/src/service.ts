@@ -682,6 +682,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       : Promise.resolve(notAllowed());
   if (s.length === 2 && a === "admin" && b === "users")
     return await post(() => PrincipalsOps.postAdminUser(call));
+  if (s.length === 3 && a === "admin" && b === "users" && c !== undefined)
+    return routing.request.method === "DELETE"
+      ? await PrincipalsOps.deleteAdminUser(call, c)
+      : notAllowed();
   if (
     s.length === 4 &&
     a === "admin" &&
@@ -1293,6 +1297,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     if (tail[0] === "images" && tail.length === 1)
       return routing.request.method === "POST"
         ? await ImagesOps.postImage(call, b, c)
+        : notAllowed();
+    if (tail[0] === "images" && tail[1] !== undefined && tail.length === 2)
+      return routing.request.method === "DELETE"
+        ? await ImagesOps.deleteImage(call, b, c, tail[1])
         : notAllowed();
     if (tail[0] === "deployments" || tail[0] === "environments")
       return await routeDeployments(call, routing.request.method, b, c, tail);

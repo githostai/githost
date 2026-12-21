@@ -20,6 +20,7 @@ import migration0027 from "../../../migrations/reach/0027-team-places-paged.sql"
 import migration0028 from "../../../migrations/reach/0028-agent-keys-above.sql";
 import migration0029 from "../../../migrations/reach/0029-members-public.sql";
 import migration0030 from "../../../migrations/reach/0030-invitations-by-repo.sql";
+import migration0031 from "../../../migrations/reach/0031-keys-by.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -70,6 +71,13 @@ const reachMigrations: readonly Migration[] = [
     version: 30,
     name: "invitations-by-repo",
     sql: migration0030,
+  },
+  // It indexes the audit log, whose table comes before reach's own.
+  {
+    aspect: "reach",
+    version: 31,
+    name: "keys-by",
+    sql: migration0031,
   },
   // After reach's own and the audit log's: it adds to `access` and reads the log.
   {
@@ -2777,6 +2785,46 @@ function selectAgentKeys(
     .map((row) => row.repoId);
 }
 
+/** Audit entries about saved keys, by who saved or gave, then repository: audit_log_keys_by's columns and WHERE. */
+const KEY_BY =
+  "coalesce(json_extract(entry, '$.after.givenBy'), json_extract(entry, '$.after.savedBy'))";
+const KEY_REPO =
+  "CAST(substr(json_extract(entry, '$.on.id'), 2, instr(json_extract(entry, '$.on.id'), '.') - 2) AS INTEGER)";
+
+/**
+ * The repositories, past `after`, where this account saved a key or let someone use one, ever: `limit` at most.
+ * A seek of audit_log_keys_by each, however many entries a repository has.
+ */
+function selectKeyReposBy(
+  sql: SqlStorage,
+  accountId: number,
+  after: number,
+  limit: number,
+): readonly number[] {
+  const repos: number[] = [];
+  for (let last = after; repos.length < limit;) {
+    const row = sql
+      .exec<{ readonly repoId: number }>(
+        "SELECT " +
+          KEY_REPO +
+          " AS repoId FROM audit_log INDEXED BY audit_log_keys_by WHERE json_extract(entry, '$.what') IN ('key', 'key-use') AND " +
+          KEY_BY +
+          " = ? AND " +
+          KEY_REPO +
+          " > ? ORDER BY " +
+          KEY_REPO +
+          " LIMIT 1",
+        accountId,
+        last,
+      )
+      .toArray()[0];
+    if (row === undefined) break;
+    repos.push(row.repoId);
+    last = row.repoId;
+  }
+  return repos;
+}
+
 /** An agent's grant row here; undefined when none was delivered. */
 function selectGrant(sql: SqlStorage, accountId: number): GrantRow | undefined {
   const row = sql
@@ -2916,6 +2964,7 @@ export {
   deleteAgentKeys,
   insertAgentKeys,
   selectAgentKeys,
+  selectKeyReposBy,
   selectGrant,
   clearRetired,
   rewindGrant,

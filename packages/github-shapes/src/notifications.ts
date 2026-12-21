@@ -1024,9 +1024,13 @@ function whyOf(s: SummaryFacts): string {
     case "hook": {
       // The hook's, never anyone's who set it off: they didn't write it. What did is said after.
       const said = s.change.items.find((c) => c.kind === "said");
+      const several =
+        s.change.items.filter((c) => c.kind === "said").length > 1;
       const hook =
         said?.kind === "said"
-          ? "register.ts's hook " + said.hook
+          ? several
+            ? "register.ts's hooks"
+            : "register.ts's hook " + said.hook
           : "A hook in this repository";
       const on = said?.kind === "said" ? said.on : null;
       return on === null ? hook : hook + ", " + on;

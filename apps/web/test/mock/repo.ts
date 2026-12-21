@@ -2407,6 +2407,7 @@ function atlasLog() {
 export class RepoDomain {
   /** Which repository this object is: `r7` is atlas, `r8` empty-repo (no refs, no collab), `r9`
    * hopper's private diary, which refuses the viewer as a stranger's private repository does. */
+  readonly atlas: boolean;
   readonly empty: boolean;
   readonly hidden: boolean;
   readonly notes: boolean;
@@ -2415,6 +2416,7 @@ export class RepoDomain {
   /** `r11` is ada's deleted old-notes, `r12` the org's deleted retired. */
   readonly deleted: string | null;
   constructor(ctx: { id: { name?: string | undefined } }) {
+    this.atlas = ctx.id.name === "r7";
     this.empty = ctx.id.name === "r8";
     this.hidden = ctx.id.name === "r9";
     this.notes = ctx.id.name === "r10";
@@ -2443,6 +2445,79 @@ export class RepoDomain {
               },
               403,
             );
+    if (
+      this.atlas &&
+      request.method === "GET" &&
+      new URL(request.url).pathname === "/keys/2"
+    )
+      return json({
+        id: "r7.2",
+        number: 2,
+        name: "TILE_CDN_TOKEN",
+        about: "Clears the tile cache after a release.",
+        where: {
+          hosts: ["tiles.example.com"],
+          headers: [{ header: "authorization", how: "bearer" }],
+          calls: [{ method: "POST", path: "/v1/purge" }],
+        },
+        version: 1,
+        savedBy: 101,
+        savedByKind: "User",
+        savedAt: Date.now() - 86_400_000,
+        changedBy: 101,
+        changedAt: Date.now() - 86_400_000,
+        lastUsedAt: null,
+        users: [],
+        workflows: null,
+        mirror: null,
+        taken: null,
+        restored: false,
+      });
+    // What anyone saved and gave in atlas, on two pages.
+    if (
+      this.atlas &&
+      request.method === "GET" &&
+      new URL(request.url).pathname.startsWith("/keys/by/")
+    )
+      return json(
+        new URL(request.url).searchParams.get("after") === null
+          ? {
+              saved: [{ number: 2, name: "TILE_CDN_TOKEN" }],
+              uses: [
+                {
+                  number: 2,
+                  name: "TILE_CDN_TOKEN",
+                  user: BUILDER,
+                  givenAt: 0,
+                  until: null,
+                },
+              ],
+              next: "2.5",
+            }
+          : {
+              saved: [],
+              uses: [
+                {
+                  number: 3,
+                  name: "DEPLOY_KEY",
+                  user: "workflows",
+                  givenAt: 0,
+                  until: null,
+                },
+              ],
+              next: null,
+            },
+      );
+    // atlas's key taken from builder-1, and nothing else, as Start it again's list asks it.
+    if (
+      this.atlas &&
+      request.method === "POST" &&
+      new URL(request.url).pathname === "/keys/take"
+    )
+      return (await request.text()) ===
+        JSON.stringify({ uses: [{ number: 2, user: BUILDER }] })
+        ? new Response(null, { status: 204 })
+        : json({ type: "validation", message: "other uses" }, 422);
     if (this.deleted !== null)
       return new URL(request.url).pathname === "/restore" &&
         request.method === "POST"
@@ -3436,6 +3511,20 @@ export class RepoDomain {
         next: items.length === limit ? String(items.at(-1)!.seq) : null,
       });
     }
+    // The newest of its forks, and older ones past them.
+    if (request.method === "GET" && url.pathname === "/forks")
+      return json({
+        forks: [
+          {
+            repoId: 10,
+            ownerId: 101,
+            name: "notes",
+            visibility: "public",
+            createdAt: Date.now(),
+          },
+        ],
+        next: "older",
+      });
     if (url.pathname === "/refs") {
       // The branches and tags a path starts with, whole segments only.
       const leads = url.searchParams.get("leads");
@@ -4135,6 +4224,27 @@ const TENANTS: Record<
               repositories: { count: 3, more: false, names: ["atlas", "site"] },
             },
       );
+    if (method === "GET" && url.pathname.startsWith("/reach/keys-by/"))
+      return json({
+        repos: [
+          {
+            repoId: 7,
+            fullName: "acceptance/atlas",
+            saved: [{ number: 2, name: "TILE_CDN_TOKEN" }],
+            uses: [
+              {
+                number: 2,
+                name: "TILE_CDN_TOKEN",
+                user: BUILDER,
+                userLogin: "ada/builder-1",
+                givenAt: 0,
+                until: null,
+              },
+            ],
+          },
+        ],
+        next: null,
+      });
     if (method === "GET" && url.pathname === "/reach/members") {
       const after = Number(url.searchParams.get("after") ?? "0");
       const role = url.searchParams.get("role");
@@ -4336,14 +4446,15 @@ const TENANTS: Record<
             sources: [{ kind: "direct", role: "write" }],
             refs: ["refs/heads/feature/*"],
             paths: ["docs/", "AGENTS.md"],
-            // A stand-in's cap, to show the line: an owner with no role here (hopper).
-            limitedBy: { accountId: 103, role: null },
           },
           {
             accountId: LOOKOUT,
             role: "write",
             sources: [{ kind: "direct", role: "write" }],
             maker: SCOUT,
+            // Acts for someone with no role here (hopper), so it has none.
+            person: 103,
+            limitedBy: { accountId: 103, role: null },
             refs: null,
             paths: null,
           },
@@ -5622,6 +5733,15 @@ function secretsAnswer(method: string, path: string): Response {
     });
   if (name === undefined)
     return json({ totalCount: secretsKept.length, secrets: secretsKept });
+  // Anthropic takes no Claude key here, as repo says it.
+  if (method === "PUT" && name === "ANTHROPIC_API_KEY")
+    return json(
+      {
+        type: "key-refused",
+        message: "Anthropic refused this key: invalid x-api-key",
+      },
+      422,
+    );
   if (method === "PUT") return json({ created: true, secret: secretsKept[1] });
   if (method === "DELETE") return new Response(null, { status: 204 });
   const secret = secretsKept.find((x) => x.name === name);

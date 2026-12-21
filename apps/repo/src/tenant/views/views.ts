@@ -139,6 +139,17 @@ interface ReceivedAnswer {
   readonly cursor: string | null;
 }
 
+/** `GET /views/held`: what a person holds outside their own Tenant, for auth to remove an unused account. */
+interface HeldAnswer {
+  /** How many other Tenants give them a role. */
+  readonly tenants: number;
+  /** The invitations waiting for them, oldest first, at most 100. */
+  readonly invitations: readonly {
+    readonly tenantId: number;
+    readonly inviteId: number;
+  }[];
+}
+
 /**
  * `GET /views/repos`: an agent's repositories, or the Tenant's person's, at their home. An agent's
  * chain, which caps them and says who may read, is the home's own record of it (account/chain),
@@ -230,6 +241,7 @@ export type {
   SourcesAnswer,
   ReceivedInvitation,
   ReceivedAnswer,
+  HeldAnswer,
   AgentReposQuery,
   AgentRepo,
   AgentReposAnswer,

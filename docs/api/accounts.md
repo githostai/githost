@@ -6,6 +6,17 @@ order: 8
 
 # Accounts
 
+## People
+
+A site administrator makes a person's account, and removes one nobody ever used:
+
+- `POST /api/v3/admin/users` `{"login", "name"?}`: `201`, GitHub's user.
+- `DELETE /api/v3/admin/users/:username`: `204`, and the login can be taken again. `202` when part of
+  it is still being finished; githost finishes it on its own. `422` says why it stays: somebody used
+  it, githost can't tell whether anybody did, or it has something of its own (repositories, agents,
+  Projects, organizations or a role). `404` for a login nobody has, and for anyone who isn't a site
+  administrator. [What goes with it](../using/access.md#organizations-and-teams).
+
 ## Organizations and teams
 
 Organizations own repositories and have **members** (`member` or `owner`), **teams**, and a
