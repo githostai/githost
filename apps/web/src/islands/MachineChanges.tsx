@@ -12,7 +12,7 @@ import { parsePatch, type DiffLine } from "../lib/diff";
 import { machineUrl } from "../lib/machine-view";
 import { Ago } from "./Ago.tsx";
 
-interface ChangedFile {
+export interface ChangedFile {
   readonly path: string;
   readonly was: string | null;
   /** Null for one that isn't text. */
@@ -30,7 +30,7 @@ interface Commit {
   readonly subject: string;
   readonly pushed: boolean;
 }
-interface Clone {
+export interface Clone {
   readonly path: string;
   readonly branch: string | null;
   readonly against: string | null;
@@ -224,14 +224,17 @@ function Count({
 }
 
 /** One file's changed lines: read again when the file changes, the old ones staying until the new are here. */
-function Lines({
+export function Lines({
   agent,
   clone,
   file,
+  onLine,
 }: {
   agent: string;
   clone: string;
   file: ChangedFile;
+  /** Pressing a line's number, which goes to it in the file. */
+  onLine?: ((line: number) => void) | undefined;
 }): ReactNode {
   const [lines, setLines] = useState<readonly DiffLine[] | null>(null);
   const [cut, setCut] = useState(false);
@@ -283,7 +286,19 @@ function Lines({
               </tr>
             ) : (
               <tr key={i} className={`ch-${l.t}`}>
-                <td className="ch-ln">{l.new ?? l.old}</td>
+                <td className="ch-ln">
+                  {onLine === undefined || l.t === "del" || l.new === null ? (
+                    (l.new ?? l.old)
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`Edit line ${String(l.new)}`}
+                      onClick={() => onLine(l.new ?? 1)}
+                    >
+                      {l.new}
+                    </button>
+                  )}
+                </td>
                 <td>
                   <span className="ch-mk">
                     {l.t === "add" ? "+" : l.t === "del" ? "−" : " "}

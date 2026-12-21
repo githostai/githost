@@ -256,10 +256,10 @@ class ClashWidget extends WidgetType {
     const cut = this.clash.mine === "";
     const words = document.createElement("p");
     words.textContent = gone
-      ? "Somebody else took these lines out while you were changing them."
+      ? "These lines were taken out of the file while you were changing them."
       : cut
-        ? "Somebody else changed lines that you took out here. Theirs:"
-        : "Somebody else changed these lines too. Theirs:";
+        ? "Lines you took out here have changed in the file. There they say:"
+        : "These lines have changed in the file too. There they say:";
     box.setAttribute("aria-label", words.textContent);
     box.append(words);
     if (!gone) {
@@ -282,7 +282,7 @@ class ClashWidget extends WidgetType {
     };
     offer(cut ? "Leave them out" : "Keep yours", "mine");
     offer(
-      gone ? "Take them out" : cut ? "Put theirs in" : "Use theirs",
+      gone ? "Take them out" : cut ? "Put them back in" : "Use the file's",
       "theirs",
     );
     if (!gone && !cut) offer("Keep both", "both");

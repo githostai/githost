@@ -26,15 +26,19 @@ import {
   type MachineChange,
   type MachineListing,
 } from "../../lib/machine-view";
+import { draftsHere, type DraftAt } from "../../lib/workspace/drafts";
 import { fileNames, Watch } from "../../lib/workspace/files";
 import { onSignedOut } from "../../lib/edit-draft";
 import {
   clear,
+  kept,
   keepOpen,
   keptOpen,
   sweep,
   unsavedIn,
 } from "../../lib/workspace/unsaved";
+import type { Clone } from "../MachineChanges.tsx";
+import { Changes } from "./Changes.tsx";
 import type { FileState, OpenFile } from "./CodeEditor.tsx";
 import { FileView, type At } from "./FileView.tsx";
 import { FindFile } from "./FindFile.tsx";
@@ -54,6 +58,8 @@ export interface Opening {
   readonly end?: number | undefined;
   /** Following somebody: it takes the one tab kept for that, unless the file is open already. */
   readonly follow?: boolean | undefined;
+  /** Open it on what changed in it. */
+  readonly changes?: boolean | undefined;
   /** Put the keyboard in it. Otherwise it stays where it was, in the tree or a terminal. */
   readonly focus?: boolean | undefined;
 }
@@ -83,10 +89,6 @@ interface Props {
   folder: MachineListing;
   lately: readonly MachineChange[];
   now: number;
-  shown: boolean;
-  /** The terminals fill the page, with the files behind them. */
-  onlyTerminal: boolean;
-  onOnlyTerminal: (only: boolean) => void;
   beside?: Beside | undefined;
   /** The person opened or typed in something themselves. */
   onTheirOwn?: (() => void) | undefined;
@@ -102,6 +104,8 @@ interface Tab {
   readonly at: At | undefined;
   /** Counts up each time the keyboard is to go in it. */
   readonly focus: number;
+  /** Counts up each time it's to open on what changed in it. */
+  readonly toChanges: number;
 }
 
 /** A note at the foot, after a file went in. */
@@ -135,9 +139,6 @@ export default function Workspace({
   folder,
   lately,
   now,
-  shown,
-  onlyTerminal,
-  onOnlyTerminal,
   beside,
   onTheirOwn,
   ref,
@@ -152,7 +153,15 @@ export default function Workspace({
   const [states, setStates] = useState<ReadonlyMap<string, FileState>>(
     () => new Map(),
   );
-  const [side, setSide] = useState<"files" | "search">("files");
+  const [side, setSide] = useState<"files" | "search" | "changes">("files");
+  /** The terminals fill the page, with the files behind them. */
+  const [onlyTerminal, onOnlyTerminal] = useState(false);
+  const [clones, setClones] = useState<readonly Clone[] | undefined>();
+  /** Files with words this person left unsaved in another window. */
+  const [elsewhere, setElsewhere] = useState<ReadonlyMap<string, DraftAt>>(
+    () => new Map(),
+  );
+  const [clonesFailed, setClonesFailed] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
   const [finding, setFinding] = useState(false);
   const [names, setNames] = useState<
@@ -160,9 +169,10 @@ export default function Workspace({
   >();
   const [recent, setRecent] = useState<readonly string[]>([]);
   const [changes, setChanges] = useState(lately);
-  const [dock, setDock] = useState(false);
+  // Open from the start where there's room: it's what somebody who knows a codespace looks for.
+  const [dock, setDock] = useState(() => !narrow());
   const [dockTall, setDockTall] = useState(260);
-  const [everShell, setEverShell] = useState(false);
+  const [everShell, setEverShell] = useState(dock);
   const [note, setNote] = useState<Note | null>(null);
   const [naming, setNaming] = useState<string | undefined>();
   const [drag, setDrag] = useState<
@@ -197,9 +207,17 @@ export default function Workspace({
       const i = had.findIndex((t) => t.path === what.path);
       const follow = what.follow === true;
       const focus = what.focus === true ? ++count.current : undefined;
+      const toChanges = what.changes === true ? ++count.current : undefined;
       if (i >= 0)
         return had.map((t, k) =>
-          k === i ? { ...t, at: at ?? t.at, focus: focus ?? t.focus } : t,
+          k === i
+            ? {
+                ...t,
+                at: at ?? t.at,
+                focus: focus ?? t.focus,
+                toChanges: toChanges ?? t.toChanges,
+              }
+            : t,
         );
       const tab: Tab = {
         path: what.path,
@@ -207,6 +225,7 @@ export default function Workspace({
         follow,
         at,
         focus: focus ?? 0,
+        toChanges: toChanges ?? 0,
       };
       const spare = had.findIndex((t) => t.passing && t.follow === follow);
       return spare < 0
@@ -231,9 +250,9 @@ export default function Workspace({
     (what: Opening): void => {
       onTheirOwn?.();
       openFile(what);
-      if (onlyTerminal) onOnlyTerminal(false);
+      onOnlyTerminal(false);
     },
-    [openFile, onTheirOwn, onlyTerminal, onOnlyTerminal],
+    [openFile, onTheirOwn],
   );
 
   const keepTab = useCallback((path: string): void => {
@@ -281,10 +300,8 @@ export default function Workspace({
       // Somebody else's, on a computer that people share, goes before anything is read.
       sweep(sessionStorage, login);
       const were = keptOpen(sessionStorage, agent, login);
-      const left = new Set([
-        ...(were?.paths ?? []),
-        ...unsavedIn(sessionStorage, agent, login),
-      ]);
+      const mine = unsavedIn(sessionStorage, agent, login);
+      const left = new Set([...(were?.paths ?? []), ...mine]);
       arrived.current = true;
       if (left.size > 0) {
         for (const path of left) {
@@ -314,6 +331,70 @@ export default function Workspace({
     // Once, on arriving.
   }, []);
 
+  // And words they left in another window, which only the machine has: each file with some opens, and offers them.
+  useEffect(() => {
+    void (async () => {
+      const had = new Set(
+        unsavedIn(sessionStorage, agent, login).map(
+          (path) => kept(sessionStorage, agent, path, login)?.tab,
+        ),
+      );
+      // The newest of each file's. This window's own, from before a reload, it has already.
+      const drafts = new Map(
+        (await draftsHere(agent))
+          .filter((d) => !had.has(d.tab))
+          .reverse()
+          .map((d) => [d.path, d]),
+      );
+      if (drafts.size === 0) return;
+      setElsewhere(drafts);
+      for (const path of drafts.keys()) {
+        openFile({ path });
+        keepTab(path);
+      }
+    })();
+    // Once, on arriving.
+  }, []);
+
+  // What's changed: read on arriving, for how many there are, again soon after something here does, and while it's
+  // looked at. One look waits for the last one's answer, so slow ones don't pile up on the machine.
+  const looking = useRef(false);
+  const lookSoon = useRef<number | undefined>(undefined);
+  const lookAtChanges = useCallback(async (): Promise<void> => {
+    if (looking.current || document.visibilityState !== "visible") return;
+    looking.current = true;
+    const res = await fetch(machineUrl(agent, "changes"), {
+      credentials: "same-origin",
+    }).catch(() => null);
+    looking.current = false;
+    setClonesFailed(res?.ok !== true);
+    if (res?.ok === true)
+      setClones(((await res.json()) as { clones: Clone[] }).clones);
+  }, [agent]);
+  const changedHere = useCallback((): void => {
+    window.clearTimeout(lookSoon.current);
+    lookSoon.current = window.setTimeout(() => void lookAtChanges(), 1000);
+  }, [lookAtChanges]);
+  useEffect(() => {
+    void lookAtChanges();
+    if (side !== "changes") return;
+    const t = window.setInterval(() => void lookAtChanges(), 5000);
+    return () => window.clearInterval(t);
+  }, [lookAtChanges, side]);
+  const changed = useMemo(
+    () =>
+      new Map(
+        (clones ?? []).flatMap((c) =>
+          c.files.map((file) => [
+            joinPath(c.path, file.path),
+            { clone: c.path, file },
+          ]),
+        ),
+      ),
+    [clones],
+  );
+  const loose = [...changed.values()].filter((c) => !c.file.committed).length;
+
   // The same files are open after a reload.
   useEffect(() => {
     if (arrived.current)
@@ -336,6 +417,7 @@ export default function Workspace({
     const w = new Watch(
       agent,
       (news) => {
+        changedHere();
         if ("file" in news) files.current.get(news.file)?.changed(news.etag);
         else void refresh(news.folder);
       },
@@ -343,7 +425,7 @@ export default function Workspace({
     );
     watch.current = w;
     return () => w.close();
-  }, [agent, refresh]);
+  }, [agent, refresh, changedHere]);
   const watched = useMemo(
     () => ({
       files: tabs.flatMap((t) => {
@@ -366,18 +448,20 @@ export default function Workspace({
     // Where there's room for one thing at a time, it's the terminal.
     if (narrow()) onOnlyTerminal(true);
     else setDock(true);
-  }, [onOnlyTerminal]);
+  }, []);
+
+  const saveAll = useCallback(async (): Promise<void> => {
+    await Promise.all([...files.current.values()].map((f) => f.save()));
+  }, []);
 
   useImperativeHandle(
     ref,
     () => ({
       openFile,
       showTerminal,
-      saveAll: async () => {
-        await Promise.all([...files.current.values()].map((f) => f.save()));
-      },
+      saveAll,
     }),
-    [openFile, showTerminal],
+    [openFile, showTerminal, saveAll],
   );
 
   const find = useCallback((): void => {
@@ -543,12 +627,45 @@ export default function Workspace({
       ref={root}
       className={`ws${onlyTerminal ? " ws-terminal" : ""}${on === undefined ? "" : " ws-reading"}`}
       data-workspace=""
-      hidden={!shown}
       onDragLeave={(e) => {
         if (e.currentTarget === e.target) setDrag(undefined);
       }}
     >
-      <aside className="ws-side" aria-label="Files">
+      {/* On a phone one thing shows at a time, and this says which. */}
+      <div className="mc-seg ws-one" role="group" aria-label="What shows">
+        {(["files", "changes", "terminal"] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={
+              v === "terminal"
+                ? onlyTerminal
+                : !onlyTerminal && (side === "changes") === (v === "changes")
+            }
+            onClick={() => {
+              void saveAll();
+              if (v === "terminal") {
+                showTerminal();
+                return;
+              }
+              onOnlyTerminal(false);
+              setSide(v);
+              // From one to the other, to its list. Pressed while it's the one, back to its list too.
+              if (
+                !onlyTerminal ||
+                v !== (side === "changes" ? "changes" : "files")
+              )
+                setOn(undefined);
+            }}
+          >
+            {v === "files" ? "Files" : v === "changes" ? "Changes" : "Terminal"}
+            {v === "changes" && loose > 0 && (
+              <span className="ws-count">{loose}</span>
+            )}
+          </button>
+        ))}
+      </div>
+      <aside className="ws-side" aria-label="Files, search and changes">
         <div className="ws-side-h">
           <div className="mc-fseg" role="group" aria-label="What's at the side">
             <button
@@ -566,26 +683,36 @@ export default function Workspace({
             >
               Search
             </button>
-          </div>
-          <span className="ws-side-acts">
             <button
               type="button"
-              className="mc-ico"
-              aria-label="Find a file by its name"
-              title="Find a file (⌘P)"
-              onClick={find}
+              className="ws-wide"
+              aria-pressed={side === "changes"}
+              onClick={() => {
+                void saveAll();
+                setSide("changes");
+              }}
             >
+              Changes
+              {loose > 0 && (
+                <span className="ws-count">
+                  {loose}
+                  <span className="sr-only"> not committed</span>
+                </span>
+              )}
+            </button>
+          </div>
+          <span className="ws-side-acts" hidden={side !== "files"}>
+            <button type="button" className="ws-find-go" onClick={find}>
               <Ico name="search" />
+              <span>Find a file</span>
+              <kbd>⌘P</kbd>
             </button>
             <button
               type="button"
               className="mc-ico"
               aria-label="New file"
               title="New file"
-              onClick={() => {
-                setSide("files");
-                setNaming("");
-              }}
+              onClick={() => setNaming("")}
             >
               <Ico name="plus" />
             </button>
@@ -616,6 +743,13 @@ export default function Workspace({
           focus={searchFocus}
           shown={side === "search"}
           onOpen={(path, line) => opensTheirs({ path, line })}
+        />
+        <Changes
+          clones={clones}
+          failed={clonesFailed}
+          shown={side === "changes"}
+          current={on}
+          onOpen={(path) => opensTheirs({ path, changes: true })}
         />
         <nav
           className="ws-tree"
@@ -690,7 +824,7 @@ export default function Workspace({
             }}
           >
             <Ico name="chevron-left" />
-            Files
+            {side === "changes" ? "Changes" : "Files"}
           </button>
           <ul aria-label="Open files">
             {tabs.map((t) => {
@@ -788,6 +922,9 @@ export default function Workspace({
               shown={on === t.path}
               at={t.at}
               focus={t.focus}
+              elsewhere={elsewhere.get(t.path)}
+              change={changed.get(t.path)}
+              toChanges={t.toChanges}
               onState={(path, s) => {
                 setStates((had) => new Map(had).set(path, s));
                 if (s.unsaved) {
@@ -851,7 +988,7 @@ export default function Workspace({
               <MachineShell
                 agent={agent}
                 short={short}
-                shown={shown && terminalShows}
+                shown={terminalShows}
                 full={onlyTerminal}
                 onFill={() => onOnlyTerminal(true)}
                 onBeside={() => {

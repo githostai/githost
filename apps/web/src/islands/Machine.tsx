@@ -6,13 +6,7 @@
 // reaches it too; on githost's own pages a codespace is one that a person made.
 // The shell is islands/MachineShell.tsx, loaded only once someone opens one.
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { sessionsPath } from "../lib/format";
 import {
   limitedAtOf,
@@ -23,8 +17,7 @@ import {
   type MachineRefusal,
   refusalOf,
 } from "../lib/machine-view";
-import MachineChanges from "./MachineChanges.tsx";
-import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
+import Workspace from "./workspace/Workspace.tsx";
 
 interface Props {
   /** The agent, `owner/name`. */
@@ -446,21 +439,6 @@ function Open({
   limitedAt: limitedAtFirst,
 }: Props & Opened): ReactNode {
   const limit = useLimit(agent, limitedAtFirst);
-  const [view, setView] = useState<"files" | "changes" | "terminal">("files");
-  const place = useRef<WorkspaceHandle>(null);
-  const tab = (key: typeof view, name: string): ReactNode => (
-    <button
-      type="button"
-      aria-pressed={view === key}
-      onClick={() => {
-        // The changes are read from the files, so what's typed goes into them first.
-        void place.current?.saveAll();
-        setView(key);
-      }}
-    >
-      {name}
-    </button>
-  );
   return (
     <div className="mc">
       <div className="mc-strip">
@@ -484,11 +462,6 @@ function Open({
           />
           {limit?.stopped === true ? "stopped" : "running"}
         </span>
-        <div className="mc-seg" role="group" aria-label="What shows">
-          {tab("files", "Files")}
-          {tab("changes", "Changes")}
-          {tab("terminal", "Terminal")}
-        </div>
       </div>
       <div role="status">
         {limit !== null && (
@@ -502,15 +475,7 @@ function Open({
           </p>
         )}
       </div>
-      <div className="mc-changed" hidden={view !== "changes"}>
-        <MachineChanges
-          agent={agent}
-          short={short}
-          shown={view === "changes"}
-        />
-      </div>
       <Workspace
-        ref={place}
         agent={agent}
         short={short}
         back={back}
@@ -518,9 +483,6 @@ function Open({
         folder={folder}
         lately={lately}
         now={now}
-        shown={view !== "changes"}
-        onlyTerminal={view === "terminal"}
-        onOnlyTerminal={(only) => setView(only ? "terminal" : "files")}
       />
     </div>
   );

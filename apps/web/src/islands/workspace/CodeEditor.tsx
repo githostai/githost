@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { relative } from "../../lib/format";
 import { splitPath } from "../../lib/machine-view";
 import {
   editorState,
@@ -23,6 +24,13 @@ import {
   sawThem,
   unseen,
 } from "../../lib/workspace/editor";
+import {
+  DraftSender,
+  letGo,
+  readDraft,
+  thisWindow,
+  type DraftAt,
+} from "../../lib/workspace/drafts";
 import { readFile, saveFile, type Read } from "../../lib/workspace/files";
 import {
   arrived,
@@ -65,6 +73,8 @@ interface Props {
   focus: boolean;
   /** Read already, so that it isn't read twice. */
   first: Extract<Read, { kind: "text" }>;
+  /** Words this person left unsaved in it from another window. */
+  elsewhere: DraftAt | undefined;
   onState: (path: string, state: FileState) => void;
   /** The text as it is now, for a page that shows it another way. */
   onText?: ((text: string) => void) | undefined;
@@ -79,9 +89,6 @@ type Trouble =
   /** The browser wouldn't keep it either. */
   | { readonly kind: "not-kept" };
 
-const lineCount = (n: number): string =>
-  n === 1 ? "1 place" : `${String(n)} places`;
-
 export default function CodeEditor({
   agent,
   path,
@@ -90,6 +97,7 @@ export default function CodeEditor({
   at,
   focus,
   first,
+  elsewhere,
   onState,
   onText,
   ref,
@@ -104,8 +112,11 @@ export default function CodeEditor({
   const [unsaved, setUnsaved] = useState(false);
   const [choose, setChoose] = useState(0);
   const [came, setCame] = useState(0);
+  const [firstCame, setFirstCame] = useState(0);
   const [trouble, setTrouble] = useState<Trouble | undefined>();
   const [out, setOut] = useState<TakenOut | undefined>();
+  const [asked, setAsked] = useState(elsewhere);
+  useEffect(() => setAsked(elsewhere), [elsewhere]);
   const [etag, setEtag] = useState(first.etag);
   const { name } = splitPath(path);
 
@@ -123,10 +134,34 @@ export default function CodeEditor({
         login,
         file: file.current,
         text: now,
+        tab: thisWindow(),
       })
     )
       setTrouble({ kind: "not-kept" });
   }, [agent, path, login]);
+
+  /** And on the machine, soon after: once it's in the file, that copy goes. */
+  const madeSender = useRef<DraftSender | undefined>(undefined);
+  const sender = useCallback(
+    (): DraftSender => (madeSender.current ??= new DraftSender(agent, path)),
+    [agent, path],
+  );
+  const sending = useRef<number | undefined>(undefined);
+  const byHand = useRef(false);
+  const sendSoon = useCallback(
+    (typed: boolean): void => {
+      byHand.current ||= typed;
+      sending.current ??= window.setTimeout(() => {
+        sending.current = undefined;
+        const now = view.current?.state.doc.toString();
+        const { inFile, etag: tag } = file.current;
+        if (now === undefined || now === inFile) return;
+        void sender().send(tag, { base: inFile, text: now }, byHand.current);
+        byHand.current = false;
+      }, 1500);
+    },
+    [sender],
+  );
 
   const tell = useRef(onText);
   tell.current = onText;
@@ -136,7 +171,10 @@ export default function CodeEditor({
     tell.current?.(v.state.doc.toString());
     setUnsaved(v.state.doc.toString() !== file.current.inFile);
     setChoose(openClashes(v.state));
-    setCame(unseen(v.state).length);
+    const places = unseen(v.state);
+    setCame(places.length);
+    const [first_] = places;
+    setFirstCame(first_ === undefined ? 0 : v.state.doc.lineAt(first_).number);
   }, []);
 
   const bringIn = useCallback(
@@ -149,9 +187,10 @@ export default function CodeEditor({
       putIn(v, a.changes, a.clashes);
       if (a.takenOut !== undefined) setOut(a.takenOut);
       keepNow();
+      sendSoon(false);
       look();
     },
-    [keepNow, look],
+    [keepNow, look, sendSoon],
   );
 
   const save = useCallback(async (): Promise<void> => {
@@ -175,6 +214,7 @@ export default function CodeEditor({
           continue;
         }
         if (r.kind === "saved") {
+          sender().forget();
           file.current = saved(file.current, now, r.etag);
           setEtag(r.etag);
           setTrouble(undefined);
@@ -229,8 +269,10 @@ export default function CodeEditor({
               else void saveNow.current();
             },
             onUpdate: (_state, typed) => {
-              if (typed && keeping.current === undefined)
-                keeping.current = window.setTimeout(keepNow, 300);
+              if (typed) {
+                keeping.current ??= window.setTimeout(keepNow, 300);
+                sendSoon(true);
+              }
               look();
             },
           },
@@ -241,6 +283,11 @@ export default function CodeEditor({
       // What they left here, brought up to what the file is now.
       if (left !== undefined && left.file.inFile !== first.text)
         bringIn(first.text, first.etag);
+      if (left !== undefined) {
+        // The copy there from before the reload is under the name this window had then.
+        if (left.tab !== undefined) sender().takeOver(left.tab);
+        sendSoon(false);
+      }
       look();
       if (at !== undefined) goTo(v, at.line, at.end);
       if (focus) v.focus();
@@ -314,6 +361,28 @@ export default function CodeEditor({
     });
   };
 
+  /** Words from another window, put in as this person's own: an undo takes them out, and nobody else's go. */
+  const bringOwn = async (at_: DraftAt): Promise<void> => {
+    const d = await readDraft(agent, path, at_.tab);
+    const v = view.current;
+    if (v === undefined) return;
+    setAsked(undefined);
+    if (d === undefined) return;
+    const b = puttingBack(
+      { before: d.base, mine: d.text },
+      v.state.doc.toString(),
+    );
+    putBack(v, b.changes, b.clashes);
+    keepNow();
+    v.focus();
+    // The other window's copy goes only once these words are the machine's from here, or are what's in the file.
+    sender().takeOver(at_.tab);
+    const now = v.state.doc.toString();
+    const { inFile, etag: tag } = file.current;
+    if (now === inFile) sender().forget();
+    else await sender().send(tag, { base: inFile, text: now }, true);
+  };
+
   const makeAgain = async (): Promise<void> => {
     const now = text();
     const r = await saveFile(agent, path, now, ends.current, null);
@@ -341,8 +410,7 @@ export default function CodeEditor({
       {out !== undefined && (
         <div className="ws-say" role="status">
           <p>
-            <b>Something you wrote here was taken out</b> by a change from
-            somebody else.
+            <b>A change took out something you wrote here.</b>
           </p>
           <pre>{linesOf(out)}</pre>
           <div className="ws-say-acts">
@@ -367,6 +435,33 @@ export default function CodeEditor({
               onClick={() => setOut(undefined)}
             >
               Leave it out
+            </button>
+          </div>
+        </div>
+      )}
+      {asked !== undefined && (
+        <div className="ws-say" role="status">
+          <p>
+            <b>You left words here that aren't in the file,</b> in another
+            window, {relative(asked.at)}.
+          </p>
+          <div className="ws-say-acts">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void bringOwn(asked)}
+            >
+              Bring them in
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-quiet"
+              onClick={() => {
+                setAsked(undefined);
+                void letGo(agent, path, asked.tab);
+              }}
+            >
+              Let them go
             </button>
           </div>
         </div>
@@ -413,7 +508,11 @@ export default function CodeEditor({
         </span>
         {came > 0 && (
           <span className="ws-came">
-            <span role="status">Somebody else changed {lineCount(came)}.</span>{" "}
+            <span role="status">
+              {came === 1
+                ? `A change came in at line ${String(firstCame)}.`
+                : `Changes came in at ${String(came)} places.`}
+            </span>{" "}
             <button
               type="button"
               className="btn-link"

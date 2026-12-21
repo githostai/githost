@@ -86,6 +86,7 @@ export function machineUrl(
   op:
     | "ls"
     | "file"
+    | "draft"
     | "tar"
     | "lately"
     | "changes"

@@ -23,7 +23,9 @@ import {
   splitPath,
   TAIL_BYTES,
 } from "../../lib/machine-view";
+import type { DraftAt } from "../../lib/workspace/drafts";
 import { readFile, type Read } from "../../lib/workspace/files";
+import { Lines, type ChangedFile } from "../MachineChanges.tsx";
 import type { FileState, OpenFile } from "./CodeEditor.tsx";
 import { Ico } from "./Ico.tsx";
 import { reason, takeHref } from "./machine-calls.ts";
@@ -68,6 +70,11 @@ interface Props {
   login: string;
   shown: boolean;
   at: At | undefined;
+  elsewhere: DraftAt | undefined;
+  /** What's changed in it since the default branch, if anything is. */
+  change: { readonly clone: string; readonly file: ChangedFile } | undefined;
+  /** Counts up each time it's to open on what changed in it. */
+  toChanges: number;
   /** Counts up each time the keyboard is to go in it. */
   focus: number;
   onState: (path: string, state: FileState) => void;
@@ -92,6 +99,14 @@ export function FileView(p: Props): ReactNode {
   );
 }
 
+/** Its text as it's meant to be read, its text to type in, or the lines that changed since the default branch. */
+type View = "read" | "edit" | "changes";
+const VIEW_NAMES: Readonly<Record<View, string>> = {
+  read: "Read",
+  edit: "Edit",
+  changes: "What changed",
+};
+
 function TextFile({
   agent,
   path,
@@ -99,13 +114,21 @@ function TextFile({
   shown,
   at,
   focus,
+  change,
+  toChanges,
+  elsewhere,
   onState,
   ref,
 }: Props): ReactNode {
   const isMd = lookOf(path) === "markdown";
   const { name } = splitPath(path);
   const [read, setRead] = useState<Read | undefined>();
-  const [reading, setReading] = useState(isMd && at === undefined);
+  const [chosen, setView] = useState<View>(
+    toChanges > 0 ? "changes" : isMd && at === undefined ? "read" : "edit",
+  );
+  // What it was opened on can go, once the change is undone or on the default branch.
+  const view = chosen === "changes" && change === undefined ? "edit" : chosen;
+  const reading = view === "read";
   const [state, setState] = useState<FileState | undefined>();
   const [text, setText] = useState("");
   const editor = useRef<OpenFile>(null);
@@ -121,9 +144,16 @@ function TextFile({
   // Sent to a line: that's in the text, not in what's read.
   useEffect(() => {
     if (at === undefined) return;
-    setReading(false);
+    setView("edit");
     editor.current?.goTo(at.line, at.end);
   }, [at]);
+  useEffect(() => {
+    if (toChanges > 0) setView("changes");
+  }, [toChanges]);
+  // Words left in another window are offered where they'd go.
+  useEffect(() => {
+    if (elsewhere !== undefined) setView("edit");
+  }, [elsewhere]);
   useEffect(() => {
     if (focus > 0) editor.current?.focus();
   }, [focus]);
@@ -137,6 +167,11 @@ function TextFile({
     }),
     [],
   );
+  const views: readonly View[] = [
+    ...(isMd && read?.kind === "text" ? (["read"] as const) : []),
+    "edit",
+    ...(change === undefined ? [] : (["changes"] as const)),
+  ];
   const html = useMemo(
     () =>
       reading && read?.kind === "text"
@@ -148,22 +183,22 @@ function TextFile({
     <div className="ws-file" hidden={!shown}>
       <div className="ws-fhead">
         <Crumb path={path} />
-        {isMd && read?.kind === "text" && (
-          <div className="mc-fseg" role="group" aria-label="Show as">
-            <button
-              type="button"
-              aria-pressed={reading}
-              onClick={() => setReading(true)}
-            >
-              Read
-            </button>
-            <button
-              type="button"
-              aria-pressed={!reading}
-              onClick={() => setReading(false)}
-            >
-              Edit
-            </button>
+        {views.length > 1 && (
+          <div className="mc-fseg" role="group" aria-label="Show">
+            {views.map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={view === v}
+                onClick={() => {
+                  // What changed is read from the file, so what's typed goes into it first.
+                  if (v === "changes") void editor.current?.save();
+                  setView(v);
+                }}
+              >
+                {VIEW_NAMES[v]}
+              </button>
+            ))}
           </div>
         )}
         {state?.unsaved === true && (
@@ -179,6 +214,20 @@ function TextFile({
         )}
         <TakeOut agent={agent} path={path} />
       </div>
+      {view === "changes" && change !== undefined && (
+        <div className="ws-diff">
+          <Lines
+            agent={agent}
+            clone={change.clone}
+            file={change.file}
+            onLine={(line) => {
+              setView("edit");
+              editor.current?.goTo(line);
+              editor.current?.focus();
+            }}
+          />
+        </div>
+      )}
       {read === undefined && <p className="ws-note">Reading {name}…</p>}
       {read?.kind === "failed" && (
         <p className="ws-note" role="alert">
@@ -195,7 +244,7 @@ function TextFile({
           </button>
         </p>
       )}
-      {read?.kind === "gone" && (
+      {read?.kind === "gone" && view !== "changes" && (
         <p className="ws-note">{name} isn't there any more.</p>
       )}
       {read?.kind === "not-text" && (
@@ -220,7 +269,9 @@ function TextFile({
           )}
           <Suspense
             fallback={
-              reading ? null : <p className="ws-note">Opening the editor…</p>
+              view === "edit" ? (
+                <p className="ws-note">Opening the editor…</p>
+              ) : null
             }
           >
             <CodeEditor
@@ -228,10 +279,11 @@ function TextFile({
               agent={agent}
               path={path}
               login={login}
-              shown={!reading}
+              shown={view === "edit"}
               at={at}
               focus={focus > 0}
               first={read}
+              elsewhere={elsewhere}
               onState={(where, s) => {
                 setState(s);
                 onState(where, s);

@@ -72,13 +72,16 @@ export function Tree(p: TreeProps): ReactNode {
   const listing = p.listings.get(p.dir);
   const entries = useMemo(
     () =>
-      [...(listing?.entries ?? [])].sort((x, y) =>
-        (x.type === "dir") === (y.type === "dir")
-          ? x.name.localeCompare(y.name)
-          : x.type === "dir"
-            ? -1
-            : 1,
-      ),
+      // Git's own folder isn't anybody's work, and the terminal has it for whoever wants it.
+      (listing?.entries ?? [])
+        .filter((e) => e.name !== ".git")
+        .sort((x, y) =>
+          (x.type === "dir") === (y.type === "dir")
+            ? x.name.localeCompare(y.name)
+            : x.type === "dir"
+              ? -1
+              : 1,
+        ),
     [listing],
   );
   return (

@@ -39,14 +39,44 @@
   border-inline-end: 1px solid var(--border-default);
 }
 .ws-side-h {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
   gap: var(--space-inline);
   padding: var(--space-inline);
 }
+.ws-side-h .mc-fseg {
+  display: flex;
+}
+.ws-side-h .mc-fseg button {
+  flex: 1;
+  padding-inline: var(--space-inline);
+  white-space: nowrap;
+}
 .ws-side-acts {
   display: flex;
+  gap: var(--space-pair);
+}
+.ws-find-go {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  min-height: var(--control-md);
+  padding: 0 var(--space-inline);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: text;
+}
+.ws-find-go > span {
+  flex: 1;
+}
+.ws-find-go:hover {
+  color: var(--fg-default);
 }
 .ws-tree {
   flex: 1;
@@ -79,6 +109,104 @@
 }
 .ws-new input {
   font-family: var(--font-mono);
+}
+
+/* What shows, on a phone alone. */
+.ws-one {
+  display: none;
+}
+.ws-count {
+  margin-inline-start: var(--space-pair);
+  padding: 0 0.375rem; /* spacing: a count beside its word */
+  border-radius: var(--radius-full);
+  background: var(--bg-active);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* What's changed: each file with how much, and the commits nobody else has yet. */
+.ws-changes {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--space-inline) var(--space-parts);
+  font-size: var(--text-sm);
+}
+.ws-changes :is(p, h2) {
+  margin: var(--space-parts) var(--space-pair) var(--space-pair);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.ws-changes h2 {
+  font-weight: var(--fw-medium);
+  color: var(--fg-default);
+}
+.ws-changes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ws-changes button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  width: 100%;
+  min-height: 1.875rem;
+  padding: 0 var(--space-pair);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  font: inherit;
+  color: var(--fg-default);
+  text-align: start;
+  cursor: pointer;
+}
+.ws-changes button:is(:hover, [aria-current]) {
+  background: var(--bg-selected);
+}
+.ws-ch-n {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-ch-n > span {
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.ws-ch-c {
+  flex: none;
+  display: flex;
+  gap: var(--space-pair);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ws-ch-commits li {
+  padding: var(--space-pair);
+  overflow-wrap: anywhere;
+}
+.ws-diff {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.ws-diff .ch-lines {
+  border: 0;
+}
+.ws-diff .ch-ln button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.ws-diff .ch-ln button:hover {
+  color: var(--fg-accent);
+  text-decoration: underline;
 }
 
 /* Searching what's in the files. */
@@ -574,24 +702,44 @@
 /* On a phone, one thing at a time: the files, or the one open, or a terminal. */
 @media (max-width: 47.99rem) {
   .ws {
-    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .ws-one {
+    display: flex;
+    margin: var(--space-inline) var(--gap-rows);
+  }
+  .ws-one button {
+    flex: 1;
+    min-height: 2.25rem;
+  }
+  .ws-wide,
+  .ws-dockbar,
+  .ws:not(.ws-reading, .ws-terminal) .ws-main {
+    display: none;
+  }
+  /* The changes have the whole page, with nothing else at the side to go to. */
+  .ws-side:has(> .ws-changes:not([hidden])) .ws-side-h {
+    display: none;
+  }
+  .ws-changes button {
+    min-height: 2.75rem;
   }
   .ws-side {
     border: 0;
     background: none;
   }
-  .ws:not(.ws-reading, .ws-terminal) :is(.ws-tabs, .ws-view) {
-    display: none;
-  }
   .ws-reading .ws-side {
     display: none;
-  }
-  :is(.ws-reading, .ws-terminal) .ws-main {
-    grid-row: 1 / -1;
   }
   .ws-tree .mc-row-open {
     min-height: 2.75rem;
     font-size: var(--text-md);
+  }
+  .ws-find-go {
+    min-height: 2.75rem;
+  }
+  .ws-find-go kbd {
+    display: none;
   }
   .ws-side-acts .mc-ico,
   .ws-fhead .mc-take {
@@ -616,12 +764,6 @@
   .ws-tabs .ws-tab-x {
     width: 2.75rem;
     opacity: 1;
-  }
-  .ws-dockbar {
-    min-height: 2.75rem;
-  }
-  .ws-dockbar kbd {
-    display: none;
   }
   /* Safari zooms into a field whose letters are smaller than this. */
   .ws :is(.ws-new, .ws-search) input {

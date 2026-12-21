@@ -14,6 +14,8 @@ export interface Unsaved {
   /** The file as they had it, which their text is merged from when it has changed since. */
   readonly file: SharedFile;
   readonly text: string;
+  /** The window that typed it, as the machine's copy of it is named (drafts.ts). */
+  readonly tab?: string | undefined;
 }
 
 type Store = Pick<

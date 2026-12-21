@@ -25,7 +25,14 @@ function Hit({ text, hits }: FoundLine): ReactNode {
   let at = 0;
   // Its indent says nothing in a list this narrow.
   const cut = /^\s*/.exec(text)?.[0].length ?? 0;
-  at = Math.min(cut, hits[0]?.[0] ?? cut);
+  const first = hits[0]?.[0] ?? cut;
+  at = Math.min(cut, first);
+  // A long way in, it starts a little before, so that what was looked for is in sight.
+  if (first - at > 24) {
+    at = text.lastIndexOf(" ", first - 12) + 1;
+    if (at < first - 24) at = first - 12;
+    parts.push("…");
+  }
   for (const [from, to] of hits) {
     parts.push(
       text.slice(at, from),

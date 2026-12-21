@@ -16,55 +16,63 @@ const starts = (path: string, i: number): boolean => {
   );
 };
 
-/** Where the letters fall from `from` on, taking each one's first place, then drawn together from the end. */
+/** Whether the letters are there at all, in order: most paths go here, before the slower look at where they fall best. */
+function holds(low: string, letters: string): boolean {
+  let end = 0;
+  for (const c of letters) {
+    end = low.indexOf(c, end) + 1;
+    if (end === 0) return false;
+  }
+  return true;
+}
+
+/**
+ * Where the letters fall best, and how well: together, at the start of a word, and in the file's own name rather than
+ * its folders'. `best[k][i]` is the most the letters up to `k` are worth with the last of them at `i`.
+ */
 function place(
+  path: string,
   low: string,
   letters: string,
-  from: number,
-): number[] | undefined {
-  let end = from;
-  for (const c of letters) {
-    const i = low.indexOf(c, end);
-    if (i < 0) return undefined;
-    end = i + 1;
-  }
-  const at: number[] = [];
-  let i = end - 1;
-  for (let k = letters.length - 1; k >= 0; k--) {
-    i = low.lastIndexOf(letters.charAt(k), i);
-    at.unshift(i);
-    i -= 1;
-  }
-  return at;
-}
-
-/** Each word after the one before it: a space is where a folder's name ends and the next part begins. */
-function placeAll(
-  low: string,
-  words: readonly string[],
-  from: number,
-): number[] | undefined {
-  const all: number[] = [];
-  for (const w of words) {
-    const at = place(low, w, (all.at(-1) ?? from - 1) + 1);
-    if (at === undefined) return undefined;
-    all.push(...at);
-  }
-  return all;
-}
-
-function score(path: string, at: readonly number[]): number {
+): { readonly at: readonly number[]; readonly n: number } {
   const name = path.lastIndexOf("/") + 1;
-  let n = 0;
-  at.forEach((i, k) => {
-    n += 1;
-    if (i >= name) n += 4;
-    if (starts(path, i)) n += 6;
-    if (k > 0 && at[k - 1] === i - 1) n += 5;
-  });
-  // The whole name, or how it begins, over the same letters in a longer one.
-  if (at[0] === name) n += 8;
-  return n - path.length / 50;
+  const worth = Array.from(
+    { length: path.length },
+    (_, i) =>
+      1 +
+      (i >= name ? 4 : 0) +
+      (starts(path, i) ? 6 : 0) +
+      // How the name begins, over the same letters further on in another.
+      (i === name ? 8 : 0),
+  );
+  const from: number[][] = [];
+  let before: number[] = [];
+  for (let k = 0; k < letters.length; k++) {
+    const best: number[] = [];
+    const came: number[] = [];
+    let most = k === 0 ? 0 : -Infinity;
+    let where = -1;
+    for (let i = 0; i < low.length; i++) {
+      const next = before[i - 1] ?? -Infinity;
+      if (next > most) {
+        most = next;
+        where = i - 1;
+      }
+      const together = next + 5;
+      const hit = low.charAt(i) === letters.charAt(k);
+      best.push(hit ? (worth[i] ?? 0) + Math.max(most, together) : -Infinity);
+      came.push(together >= most ? i - 1 : where);
+    }
+    from.push(came);
+    before = best;
+  }
+  const n = Math.max(...before);
+  const at: number[] = [];
+  for (let k = letters.length - 1, i = before.indexOf(n); k >= 0; k--) {
+    at.unshift(i);
+    i = from[k]?.[i] ?? 0;
+  }
+  return { at, n: n - path.length / 50 };
 }
 
 /** The files that hold `asked`'s letters in order, the best `most` of them. `recent` come first among equals. */
@@ -86,18 +94,17 @@ export function findFiles(
       .slice(0, most)
       .map((path) => ({ path, at: [] }));
   }
+  const letters = words.join("");
   const found: { path: string; at: readonly number[]; n: number }[] = [];
   for (const path of files) {
     const low = path.toLowerCase();
-    const name = path.lastIndexOf("/") + 1;
-    // In its name alone where it fits there, which is what people type; else anywhere in the path.
-    const at = placeAll(low, words, name) ?? placeAll(low, words, 0);
-    if (at === undefined) continue;
+    if (!holds(low, letters)) continue;
+    const { at, n } = place(path, low, letters);
     const lately = recent.indexOf(path);
     found.push({
       path,
       at,
-      n: score(path, at) + (lately < 0 ? 0 : 3 - Math.min(lately, 5) / 2),
+      n: n + (lately < 0 ? 0 : 3 - Math.min(lately, 5) / 2),
     });
   }
   return found

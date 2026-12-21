@@ -26,6 +26,17 @@ void test("a folder's name narrows it", () => {
   assert.equal(first("web machine"), "apps/web/src/lib/machine.ts");
 });
 
+void test("a folder and a name run together find the file of that name", () => {
+  const many = [
+    "apps/web/src/components/InvitationForm.astro",
+    "apps/web/src/components/GoalForms.astro",
+    "apps/web/src/lib/format.ts",
+    "apps/web/test/format.test.ts",
+  ];
+  assert.equal(findFiles(many, "webformat")[0]?.path, many[2]);
+  assert.equal(findFiles(many, "format.ts")[0]?.path, many[2]);
+});
+
 void test("nothing typed: what was open lately, then the rest", () => {
   assert.deepEqual(
     findFiles(files, "", ["apps/web/src/lib/machine.ts", "gone.ts"], 2).map(

@@ -102,7 +102,7 @@ export function arrived(
 
 /** What putting it back would change in `text`: nothing of anybody else's, unless they changed the same lines. */
 export function puttingBack(
-  out: TakenOut,
+  out: Pick<TakenOut, "before" | "mine">,
   text: string,
 ): {
   readonly changes: readonly TextChange[];
