@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import type { CfResult } from "./cf.ts";
 import {
-  githostAt,
+  listIn,
   parents,
   refusal,
   remove,
@@ -58,21 +58,21 @@ function cloudflare(disks: Record<string, string | null>, slow: string[] = []) {
   return { run, there, asked };
 }
 
-/** githost's list, and what it's told is gone. */
+/** githost's list, and what's taken off it. */
 function listing(...ids: string[]) {
   const told: string[] = [];
   return {
     told,
     forgotten: () => Promise.resolve(ids.map((i) => ({ id: i, at: 0 }))),
-    gone: (g: string[]) => {
-      told.push(...g);
+    gone: (g: string) => {
+      told.push(g);
       return Promise.resolve();
     },
   };
 }
 
 void describe("removing forgotten disks", () => {
-  void it("removes a whole chain, newest first, and tells githost once each is gone", async () => {
+  void it("removes a whole chain, newest first, and takes each off the list once it is gone", async () => {
     const cf = cloudflare({ [A]: null, [B]: A, [C]: B, [D]: null });
     const list = listing(A, B, C);
     const ids = await toRemove(cf.run, list, SETTLE_MS);
@@ -149,29 +149,56 @@ void describe("removing forgotten disks", () => {
   });
 });
 
-void it("reads every page of githost's list, and tells it what's gone", async () => {
-  const asked: string[] = [];
-  const g = githostAt("https://h/", "t", (url, init) => {
-    const at = url instanceof Request ? url.url : url.toString();
-    asked.push(`${init?.method ?? "GET"} ${at}`);
-    if (init?.method === "POST")
-      return Promise.resolve(new Response(null, { status: 204 }));
-    return Promise.resolve(
-      Response.json(
-        at.includes("cursor")
-          ? { disks: [{ id: B, at: 2 }], next: null }
-          : { disks: [{ id: A, at: 1 }], next: "p 2" },
-      ),
-    );
+void describe("the list in its bucket", () => {
+  const key = (i: string) => `forgotten-disks/${i}`;
+  const object = (i: string) => ({
+    key: key(i),
+    last_modified: "1970-01-01T00:00:01.000Z",
   });
-  assert.deepEqual(
-    (await g.forgotten()).map((d) => d.id),
-    [A, B],
-  );
-  await g.gone([A]);
-  assert.deepEqual(asked, [
-    "GET https://h/api/admin/forgotten-disks",
-    "GET https://h/api/admin/forgotten-disks?cursor=p%202",
-    "POST https://h/api/admin/forgotten-disks/gone",
-  ]);
+
+  void it("reads on from the last key until nothing is left", async () => {
+    const asked: string[] = [];
+    const list = listIn((args) => {
+      asked.push(args.join(" "));
+      const after = args[args.indexOf("--start-after") + 1];
+      return Promise.resolve(
+        ok(
+          asked.length === 1
+            ? [object(A)]
+            : after === key(A)
+              ? [object(B)]
+              : [],
+        ),
+      );
+    }, "x-folders");
+    assert.deepEqual(await list.forgotten(), [
+      { id: A, at: 1000 },
+      { id: B, at: 1000 },
+    ]);
+    const all =
+      "r2 objects list --bucket-name x-folders --prefix forgotten-disks/";
+    assert.deepEqual(asked, [
+      all,
+      `${all} --start-after ${key(A)}`,
+      `${all} --start-after ${key(B)}`,
+    ]);
+  });
+
+  void it("stops when a page fails, and doesn't take the list for empty", async () => {
+    let n = 0;
+    const list = listIn(
+      () => Promise.resolve(n++ === 0 ? ok([object(A)]) : no("INTERNAL")),
+      "x-folders",
+    );
+    await assert.rejects(list.forgotten());
+  });
+
+  void it("takes one off, and doesn't mind that it's off already", async () => {
+    const said = (stderr: string) => () =>
+      Promise.resolve({ code: 1, stdout: "", stderr });
+    await listIn(said("│ [10007] The specified key does not exist."), "b").gone(
+      A,
+    );
+    await assert.rejects(listIn(said("│ [10006] No bucket."), "b").gone(A));
+  });
 });

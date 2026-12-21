@@ -1,12 +1,13 @@
 // Removes the saved container disks githost has forgotten from the account's Cloudflare registry:
 //
-//   GITHOST_ADMIN_TOKEN=… node scripts/selfhost/remove-disks.ts --origin https://githost.example.com
+//   CLOUDFLARE_ACCOUNT_ID=… node scripts/selfhost/remove-disks.ts --bucket <prefix>-folders
 //   … --delete
 //
 // Without --delete it says what it would remove, and removes nothing.
 //
-// When a codespace is deleted, githost forgets its disk at once and puts the disk's id on a list. githost
-// has no Cloudflare credential to delete it with, since the narrowest one reaches every container in the
+// When a codespace is deleted, githost forgets its disk at once and lists the disk's id: an object at
+// `forgotten-disks/<id>` in the instance's folders bucket (apps/engine/src/forgotten-disks.ts). githost has
+// no Cloudflare credential to delete it with, since the narrowest one reaches every container in the
 // account. So this runs beside a deploy, or on a schedule, with the operator's own sign-in. A disk nobody
 // removes goes by itself 30 days after it was saved or last started.
 //
@@ -19,16 +20,16 @@ import { jsonOf, realCf, said, type CfResult } from "./cf.ts";
 
 type Run = (args: string[]) => Promise<CfResult>;
 
-/** A disk githost has forgotten, and when, in epoch milliseconds. */
+/** A disk githost has forgotten, and when it was listed, in epoch milliseconds. */
 export interface Forgotten {
   id: string;
   at: number;
 }
 
-/** What githost is asked: the forgotten disks, whole, and to take some off its list. */
-export interface Githost {
+/** githost's list of forgotten disks: read whole, and one taken off once it's gone. */
+export interface List {
   forgotten(): Promise<Forgotten[]>;
-  gone(ids: string[]): Promise<void>;
+  gone(id: string): Promise<void>;
 }
 
 /** A disk that stays for now, and why. `on` is what's built on it that githost hasn't listed. */
@@ -39,7 +40,7 @@ export interface Held {
 }
 
 export interface Removed {
-  /** Cloudflare says these don't exist, and githost has been told. */
+  /** Cloudflare says these don't exist, and they're off the list. */
   gone: string[];
   /** Cloudflare took the deletion, and hasn't finished it. */
   going: string[];
@@ -51,8 +52,8 @@ export interface Removed {
  * Cloudflare's API, and until then it answers that it doesn't exist, as it does once it's gone.
  */
 export const SETTLE_MS = 10 * 60 * 1000;
-/** The most ids githost gives or takes in one call. */
-const PAGE = 1000;
+/** Where the list is in its bucket (apps/engine/src/forgotten-disks.ts). */
+const PREFIX = "forgotten-disks/";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Cloudflare's own reason for refusing, from what `cf` printed: `[1000] {"error": …, "details": …}`. */
@@ -129,12 +130,12 @@ export function newestFirst(
 /** The disks to remove, in order: those githost forgot at least SETTLE_MS ago. */
 export async function toRemove(
   run: Run,
-  githost: Pick<Githost, "forgotten">,
+  list: Pick<List, "forgotten">,
   now: number,
 ): Promise<string[]> {
   const ids = new Set<string>();
-  for (const { id, at } of await githost.forgotten()) {
-    if (!UUID.test(id)) throw new Error(`githost lists ${id}, which is no id`);
+  for (const { id, at } of await list.forgotten()) {
+    if (!UUID.test(id)) throw new Error(`the list has ${id}, which is no id`);
     if (now - at >= SETTLE_MS) ids.add(id);
   }
   return ids.size === 0 ? [] : newestFirst([...ids], await parents(run));
@@ -146,7 +147,7 @@ export async function toRemove(
  */
 export async function remove(
   run: Run,
-  githost: Pick<Githost, "gone">,
+  list: Pick<List, "gone">,
   ids: string[],
 ): Promise<Removed> {
   const listed = new Set(ids);
@@ -157,7 +158,7 @@ export async function remove(
   for (let moved = true; moved && left.length > 0;) {
     moved = false;
     held = [];
-    const now: string[] = [];
+    const done = new Set<string>();
     for (const id of left) {
       const r = await run([
         ...["containers", "snapshots", "delete", id, "--force"],
@@ -170,67 +171,64 @@ export async function remove(
       }
       const why = refusal(r);
       if (why?.error === "SNAPSHOT_NOT_FOUND") {
-        now.push(id);
+        await list.gone(id);
+        gone.push(id);
+        done.add(id);
         going.delete(id);
         moved = true;
         continue;
       }
+      going.delete(id);
       held.push({
         id,
         why: why?.error ?? said(r),
         on: (why?.children ?? []).filter((c) => !listed.has(c)),
       });
     }
-    for (let i = 0; i < now.length; i += PAGE)
-      await githost.gone(now.slice(i, i + PAGE));
-    gone.push(...now);
-    const done = new Set(now);
     left = left.filter((id) => !done.has(id));
   }
   return { gone, going: [...going], held };
 }
 
-/** githost at `origin`, asked as a site administrator. */
-export function githostAt(
-  origin: string,
-  token: string,
-  ask: typeof fetch = fetch,
-): Githost {
-  const base = `${origin.replace(/\/+$/, "")}/api/admin/forgotten-disks`;
-  const headers = { authorization: `Bearer ${token}` };
-  const must = async (r: Response, what: string) => {
-    if (!r.ok)
-      throw new Error(`${what}: ${String(r.status)} ${await r.text()}`);
-    return r;
-  };
+/** The list in `bucket`. */
+export function listIn(run: Run, bucket: string): List {
+  const inBucket = ["--bucket-name", bucket];
   return {
+    // cf says a page is the last by saying nothing, so this reads on from the last key until none is left.
     forgotten: async () => {
       const all: Forgotten[] = [];
-      for (let cursor: string | null = ""; cursor !== null;) {
-        const at: string =
-          cursor === "" ? "" : `?cursor=${encodeURIComponent(cursor)}`;
-        const r = await must(
-          await ask(`${base}${at}`, { headers }),
-          "githost's forgotten disks",
+      for (let after = ""; ;) {
+        const args = [
+          ...["r2", "objects", "list", ...inBucket, "--prefix", PREFIX],
+          ...(after === "" ? [] : ["--start-after", after]),
+        ];
+        const r = await run(args);
+        if (r.code !== 0) throw new Error(`cf ${args.join(" ")}: ${said(r)}`);
+        const page = jsonOf<{ key: string; last_modified: string }[]>(
+          r,
+          `cf ${args.join(" ")}`,
         );
-        const page = (await r.json()) as {
-          disks: Forgotten[];
-          next: string | null;
-        };
-        all.push(...page.disks);
-        cursor = page.next;
+        const last = page.at(-1)?.key;
+        if (last === undefined) return all;
+        if (last <= after) throw new Error(`cf lists ${bucket} out of order`);
+        after = last;
+        for (const { key, last_modified } of page) {
+          const at = Date.parse(last_modified);
+          if (Number.isNaN(at))
+            throw new Error(`cf doesn't say when ${key} was listed`);
+          all.push({ id: key.slice(PREFIX.length), at });
+        }
       }
-      return all;
     },
-    gone: async (ids) => {
-      await must(
-        await ask(`${base}/gone`, {
-          method: "POST",
-          headers: { ...headers, "content-type": "application/json" },
-          body: JSON.stringify({ gone: ids }),
-        }),
-        "telling githost which disks are gone",
-      );
+    gone: async (id) => {
+      const args = [
+        ...["r2", "objects", "delete", `${PREFIX}${id}`, ...inBucket],
+        "--force",
+      ];
+      const r = await run(args);
+      // 10007: it's off the list already.
+      if (r.code !== 0 && !said(r).includes("[10007]"))
+        throw new Error(`cf ${args.join(" ")}: ${said(r)}`);
     },
   };
 }
@@ -238,20 +236,19 @@ export function githostAt(
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
-      origin: { type: "string" },
+      bucket: { type: "string" },
       delete: { type: "boolean", default: false },
     },
   });
-  const token = process.env.GITHOST_ADMIN_TOKEN ?? "";
   const account = process.env.CLOUDFLARE_ACCOUNT_ID ?? "";
-  if (values.origin === undefined || token === "" || account === "")
+  if (values.bucket === undefined || account === "")
     throw new Error(
-      "usage: CLOUDFLARE_ACCOUNT_ID=… GITHOST_ADMIN_TOKEN=… node scripts/selfhost/remove-disks.ts --origin <url> [--delete]",
+      "usage: CLOUDFLARE_ACCOUNT_ID=… node scripts/selfhost/remove-disks.ts --bucket <prefix>-folders [--delete]",
     );
   const cf = realCf({ accountId: account });
   const run: Run = (args) => cf.run(args);
-  const githost = githostAt(values.origin, token);
-  const ids = await toRemove(run, githost, Date.now());
+  const list = listIn(run, values.bucket);
+  const ids = await toRemove(run, list, Date.now());
   if (!values.delete) {
     for (const id of ids) console.log(`would remove ${id}`);
     console.log(
@@ -261,7 +258,7 @@ async function main(): Promise<void> {
     );
     return;
   }
-  const { gone, going, held } = await remove(run, githost, ids);
+  const { gone, going, held } = await remove(run, list, ids);
   console.log(
     `${gone.length} removed, ${going.length} still being removed, ${held.length} left`,
   );
