@@ -213,7 +213,7 @@ export function saidOf(
 const WORDS: Readonly<Record<string, string>> = {
   pass: "ran",
   refuse: "refused a push",
-  skipped: "didn't run",
+  skipped: "was skipped",
 };
 
 /** The first thing a run's message says, when it's about something that didn't happen. */
