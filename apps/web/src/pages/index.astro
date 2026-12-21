@@ -264,7 +264,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
                 <li class="item-row">
                   <div class="item-main">
                     <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a>
-                    <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span>Merged in <a href={pullPath(d.repo, d.pull)}><span class="sr-only">pull request </span>#{d.pull}</a></span><span><Time at={d.at} format="words" /></span></p>
+                    <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span>Merged in <a href={pullPath(d.repo, d.pull)}>#{d.pull}<span class="sr-only">, the pull request</span></a></span><span><Time at={d.at} format="words" /></span></p>
                   </div>
                 </li>
               ))}
