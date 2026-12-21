@@ -421,6 +421,45 @@ them a minute and 500 an hour being writes, and past that the answer is 403 or 4
 [anyone's is](../api/rate-limits.md). One hook's calls don't use up another's. At most 10 of a repository's
 runs with `fetch` go at once, and the rest wait their turn.
 
+### Call a public https address
+
+A hook that says `fetch: ["https"]` can call any public https address with `$.fetch`, such as a chat's
+incoming webhook or a deploy service. Both together, `fetch: ["githost", "https"]`, is fine too.
+
+```ts
+export function register(on) {
+  // Say in the team's chat when a release is published.
+  on("release.published", { fetch: ["https"] }, async function announce($, e) {
+    const res = await $.fetch("https://chat.example.com/hooks/T0123/B0456", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: `${e.release.name} is out: ${e.release.html_url}` }),
+    });
+    if (!res.ok) throw new Error(`the chat answered ${res.status}`);
+  });
+}
+```
+
+- **It sends nothing of githost's.** The request is what the hook gave: its address, method, body, and only the
+  `accept`, `content-type`, `if-none-match`, `if-modified-since` and `authorization` headers. Its user agent is
+  `githost-mods`, and it never carries a githost credential or cookie.
+- **Only a public name on https's own port.** githost refuses `http:`, another port, an IP address, a name with
+  no dot, and names ending in `localhost`, `local`, `internal`, `arpa`, `home`, `lan`, `corp` or `intranet`.
+  githost's own addresses are called as `"githost"`. On githost.ai, and wherever githost runs on Cloudflare,
+  Cloudflare also refuses names that lead to private addresses. On your own machine, `pnpm serve` calls out from
+  that machine.
+- **A redirect to the same origin is followed,** up to three, and one to anywhere else is handed back for the
+  hook to decide on.
+- **There are no mod secrets yet.** Don't put a credential in `register.ts`, where everyone who can read the
+  repository reads it. Use an address that is its own secret, such as a webhook's URL, only where the
+  repository is private.
+- **Outside calls share the run's limits** with calls to githost: 4 calls, 200 ms of CPU, 30 seconds, 10 seconds
+  for each answer and 1 MiB for it. They don't count against githost's hourly API limit.
+- **A run that may call outside is never run twice.** githost can't see what it sent, so if it loses track of
+  the run, the run ends `stopped`. Look at the other end, and finish it by hand.
+- No `permissions` export is needed for a hook that only calls outside, since it doesn't act as the
+  repository's bot.
+
 ### Who it acts as
 
 A mod acts as its repository's own bot, `githost-mods[bot]`, as a workflow's job does as

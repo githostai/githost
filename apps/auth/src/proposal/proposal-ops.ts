@@ -1,9 +1,11 @@
-// Proposals at a person's own object: a connected chat or the page writes one, only the person signed in
+// Proposals at a person's own object: a connected chat or the page writes one, only the person
 // themselves presses it, and the request that takes a start's steps writes down each thing it made.
 //
-// The press hands out access and money, so it's requireSignedIn's: a token, a browser a token opened, a
-// connected chat and an agent are all refused. The steps themselves are asked by the page on the
+// The press hands out access and money, so it takes the person themselves (lib's actsAsPerson: signed
+// in, on their full-access token, or in a browser it opened): a fine-grained token, a connected chat
+// and an agent are refused. The steps themselves are asked by the page on the
 // person's own seal, each at the object that decides it. Nothing here acts for them.
+import { actsAsPerson } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
@@ -236,13 +238,13 @@ function requirePerson(access: Account.ContextAccess): number {
   return entity.accountId;
 }
 
-/** The person, signed in themselves: who may press. */
+/** The person themselves (actsAsPerson): who may press. */
 function requirePresser(access: Account.ContextAccess): number {
   const accountId = requirePerson(access);
   const principal = AccountOps.principalOf(access);
-  if (principal?.kind !== "user" || principal.credential.kind !== "signed-in")
+  if (principal === undefined || !actsAsPerson(principal))
     throw signInRequired(
-      "Starting a program takes you, signed in to githost: do it at New → Program.",
+      "Starting a program takes you: do it at New → Program.",
     );
   return accountId;
 }
