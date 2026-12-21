@@ -62,6 +62,7 @@ type ReachMessage =
   | AccessSetOps.MovedMessage
   | AccessSetOps.RetiredMessage
   | ReachOps.TeamGoneMessage
+  | ReachOps.BroughtEndedMessage
   | TeamRanksOps.Message
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage
@@ -126,6 +127,15 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // 307 written for a full page of a team's 120 members and 120 grants, 228 and 68 for the whole of one
     // with 5 of each (reach-rows.test.ts), the message's own dispatch included.
     rows: { read: 700, written: 400 },
+  },
+  "reach/brought-ended": {
+    kind: "must-not-be-lost",
+    why: "Queued with an organization's no to people bringing their own agents (githost#648), one page of the rows it ended a message: they stand no more from the no itself, but lost, they'd stay listed as collaborators and the agents below them would keep their rows. The page and the next message are one transaction, so a step that throws runs again.",
+    cost: 0,
+    // BROUGHT_ENDED_PAGE (20) rows a page, each with its path, its indexes and audit entry, a told message
+    // and a withdrawal mark queued for the agents below, and its views. Worked out from the code, not
+    // measured yet: about 25 read and 18 written a row.
+    rows: { read: 600, written: 450 },
   },
   "reach/team-ranks": {
     kind: "must-not-be-lost",
@@ -231,6 +241,9 @@ async function receiveReachMessage(
       return;
     case "reach/team-gone":
       ReachOps.teamGone(access.context, Date.now());
+      return;
+    case "reach/brought-ended":
+      ReachOps.broughtEnded(access.context, Date.now());
       return;
     case "reach/team-ranks":
       TeamRanksOps.step(access.context, Date.now());

@@ -2,6 +2,7 @@
 // owner's Tenant before anything is made, and given there once it is, on the person's own seal.
 import { env, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import * as Account from "../../src/account/account.ts";
 import type * as Agents from "../../src/agents/agents.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
@@ -278,6 +279,77 @@ describe("the repositories a person names as they make an agent", () => {
       { repos: [501], role: "write", agentId: null },
     ]);
     expect((await named(ACCOUNTS.org)).slice(before)).toEqual([]);
+  });
+});
+
+describe("the repositories a person names for an agent that's made", () => {
+  /** POST /grant/named at the agent's own Account, on its person's seal. */
+  const nameFor = async (
+    agentId: number,
+    repos: readonly number[],
+  ): Promise<{ readonly status: number; readonly body: unknown }> => {
+    const response = await env.AccountDomain.getByName(
+      Account.objectName({ accountId: agentId }),
+    ).fetch("https://auth/grant/named", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("person", "session")),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ repos }),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+
+  it("are checked, added to its grant and given, one owner's a request, as a making names them (githost#648)", async () => {
+    const made = await make("finder", { repos: [501] });
+    expect(made.status).toBe(201);
+    const agentId = Number(field(made.body, "agent", "accountId"));
+    const before = (await named(ACCOUNTS.org)).length;
+    // Twice: the second finds them named, and gives them again, which changes nothing there.
+    for (const _ of [1, 2]) {
+      const answer = await nameFor(agentId, [601, 602]);
+      expect([answer.status, field(answer.body, "grant", "repos")]).toEqual([
+        200,
+        [501, 601, 602],
+      ]);
+      expect(field(answer.body, "notGiven")).toEqual([]);
+      expect(field(answer.body, "takesPart")).toEqual([]);
+    }
+    expect((await named(ACCOUNTS.org)).slice(before, before + 2)).toEqual([
+      { repos: [601, 602], role: "write", agentId: null },
+      { repos: [601, 602], role: "write", agentId },
+    ]);
+    // Two owners at once is two requests.
+    const both = await nameFor(agentId, [502, 601]);
+    expect([both.status, field(both.body, "type")]).toEqual([
+      422,
+      "too-many-owners",
+    ]);
+  });
+
+  it("change nothing when one can't be given, and say each with why", async () => {
+    const made = await make("finder", { repos: [501] });
+    const agentId = Number(field(made.body, "agent", "accountId"));
+    await set(ACCOUNTS.org, "refusedNamed", [
+      { repoId: 602, why: "not-admin" },
+    ]);
+    const refused = await nameFor(agentId, [601, 602]);
+    expect([refused.status, field(refused.body, "type")]).toEqual([
+      422,
+      "repositories-not-given",
+    ]);
+    expect(field(refused.body, "errors")).toMatchObject([
+      { field: "602", code: "custom" },
+    ]);
+    const grant = await env.AccountDomain.getByName(
+      Account.objectName({ accountId: agentId }),
+    ).fetch("https://auth/grant", {
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("person", "session")),
+      },
+    });
+    expect(field(await grant.json(), "grant", "repos")).toEqual([501]);
   });
 });
 
