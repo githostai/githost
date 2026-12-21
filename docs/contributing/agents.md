@@ -123,7 +123,7 @@ A budget pays for model calls, priced at the model's list prices (`apps/auth/src
 
 ### Who hears, and who sees
 
-Spend is told to an agent's home at once when money moves, at the first spend, when it runs out and as a session ends. Otherwise it's told at most every five minutes, so no list costs a write per call. An issue's repository hears what was spent on it as often. "Running low" walks up the chain to the nearest account that can add money, and is said once for each crossing (`budget-low-ops.ts`).
+Spend is told to an agent's home at once when money moves, at the first spend, when it runs out and as a session ends. Otherwise it's told at most every five minutes, so no list costs a write per call. An issue's repository hears what was spent on it as often. "Running low" walks up the chain to the nearest account that can add money, and is said once for each crossing (`budget-low-ops.ts`). A person has one line for each agent, and it stops asking once the agent has money again, or is stopped or retired (`settleAsk`).
 
 **What an agent spent, and its budget, are read by those who can read what it says:** the agent, its chain and its organization's owners. Anyone else who sees it in a list gets `budget: null` and `spendWithheld: true`. A page must never show a withheld figure as $0.
 

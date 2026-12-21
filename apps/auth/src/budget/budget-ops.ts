@@ -397,9 +397,9 @@ async function receiveTell(
 
 /** What a budget delivery says. */
 interface BudgetNews {
-  /** Who's told: the agent's creator (exhausted), the agent itself (funded), or either (low). */
+  /** Who's told: the agent's creator (exhausted, settled), the agent itself (funded), or either (low). */
   readonly to: number;
-  readonly news: "exhausted" | "funded" | "low" | "lowered";
+  readonly news: "exhausted" | "funded" | "low" | "lowered" | "settled";
   /** Who caused it: the agent (its spend) or its funder; null: githost says so. */
   readonly by: number | null;
   readonly title: string;
@@ -411,9 +411,47 @@ interface BudgetNews {
 type TellAccess = Pick<Account.ContextAccess, "context" | "rid">;
 
 /**
+ * In the caller's transaction, when money moved or the agent was stopped or retired: the line that asks a
+ * person for money for it, if one stands, is settled once that's over (githost#730). It's over when the agent
+ * is cut off, or has money and isn't running low. One that said it was spent is over once it has any:
+ * they've just been asked, and it says so again when that's gone.
+ */
+function settleAsk(context: Account.Context): void {
+  const { sql, entity } = context;
+  if (entity.type !== "Bot") return;
+  const ask = LedgerSql.selectAsk(sql, entity.accountId);
+  if (ask === undefined) return;
+  const books = LedgerSql.booksOf(context);
+  const now = Date.now();
+  if (!isHalted(context)) {
+    if (books.exhaustedAt !== null) return;
+    const low = Budget.lowOf(Ledger.stateOf(books), Ledger.paceOf(books, now));
+    if (ask.news === "low" && (low.soon || low.day)) return;
+  }
+  LedgerSql.setAsk(sql, entity.accountId, undefined);
+  const left = Ledger.leftOf(books);
+  noteTell(context, {
+    to: ask.to,
+    news: "settled",
+    by: null,
+    title:
+      entity.login +
+      (entity.retiredAt !== null
+        ? " was retired, so it needs no more budget"
+        : isHalted(context)
+          ? " was stopped, so it needs no budget for now"
+          : left === null
+            ? " no longer has a budget of its own to run out of"
+            : " has " + Budget.usdDown(left) + " to spend again"),
+    at: now,
+  });
+}
+
+/**
  * Tell an Inbox a budget's news (1 call): to a person, an account notice; to an agent, a Session
  * subject that settles on facet `budget` (its url never collides with the goal's), which wakes an
- * asleep one. A courtesy: a failure is logged and answered false, not thrown.
+ * asleep one. A person has one line for each agent, which says the latest and is settled once it's over
+ * (settleAsk). A courtesy: a failure is logged and answered false, not thrown.
  */
 async function tell(access: TellAccess, news: BudgetNews): Promise<boolean> {
   const { context } = access;
@@ -435,7 +473,12 @@ async function tell(access: TellAccess, news: BudgetNews): Promise<boolean> {
     repo: null,
     subject: isAgentId(news.to)
       ? { type: "Session", title: news.title, url }
-      : { type: "AccountNotice", title: news.title, url },
+      : {
+          type: "AccountNotice",
+          id: "budget:" + String(entity.accountId),
+          title: news.title,
+          url,
+        },
     reason: "budget",
     involved: null,
     actor:
@@ -457,6 +500,7 @@ async function tell(access: TellAccess, news: BudgetNews): Promise<boolean> {
         }
       : null,
     look: false,
+    ...(news.news === "settled" ? { settled: true } : {}),
     admin: false,
     at: news.at,
   };
@@ -473,6 +517,16 @@ async function tell(access: TellAccess, news: BudgetNews): Promise<boolean> {
       { accountId: news.to },
       delivery,
     );
+    const said = news.news;
+    if (!isAgentId(news.to) && (said === "low" || said === "exhausted"))
+      context.storage.transactionSync(() => {
+        LedgerSql.setAsk(context.sql, entity.accountId, {
+          to: news.to,
+          news: said,
+        });
+        // Funded or stopped while they were being told.
+        settleAsk(context);
+      });
     return true;
   } catch (error) {
     console.error("budget: news for " + String(news.to) + ": " + String(error));
@@ -574,6 +628,7 @@ export {
   returnedOf,
   sealOf,
   shownState,
+  settleAsk,
   spentTitle,
   tell,
   treeOf,

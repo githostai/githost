@@ -1711,8 +1711,62 @@ describe("a budget running low", () => {
   /** What it was told of its money running low: what each fund says is the funding tests'. */
   const titles = async (id: number): Promise<unknown[]> =>
     (await deliveries(id))
+      .filter((d) => field(d, "settled") !== true)
       .map((d) => field(d, "subject", "title"))
       .filter((t) => !String(t).startsWith("Budget: funded"));
+
+  /** What settled the person's line that asked for money for the agent (githost#730). */
+  const settled = async (): Promise<unknown[]> => {
+    await runs(ACCOUNTS.agent, "budget/tell");
+    return (await deliveries(ACCOUNTS.person))
+      .filter((d) => field(d, "settled") === true)
+      .map((d) => [field(d, "subject", "id"), field(d, "subject", "title")]);
+  };
+  const LINE = "budget:" + String(ACCOUNTS.agent);
+
+  it("asks its person on one line, which is settled once it has money again (githost#730)", async () => {
+    await world();
+    await funded(10e6);
+    await spends(ACCOUNTS.agent, 7);
+    await tells(ACCOUNTS.agent);
+    // Still low: the line stands.
+    await funded(10_000);
+    expect(await settled()).toEqual([]);
+    await spends(ACCOUNTS.agent, 3.01);
+    await tells(ACCOUNTS.agent);
+    const asked = (await deliveries(ACCOUNTS.person)).map((d) =>
+      field(d, "subject", "id"),
+    );
+    expect(asked).toEqual([LINE, LINE]);
+    await funded(20e6);
+    await funded(20e6);
+    // Once, however often it's funded after.
+    expect(await settled()).toEqual([
+      [LINE, "mona/scout has $20.00 to spend again"],
+    ]);
+  });
+
+  it("asks its person no longer once somebody stops or retires it (githost#730)", async () => {
+    for (const [method, path, title] of [
+      ["PUT", "/stop", "mona/scout was stopped, so it needs no budget for now"],
+      ["POST", "/retire", "mona/scout was retired, so it needs no more budget"],
+    ] as const) {
+      await world();
+      await funded(10e6);
+      await spends(ACCOUNTS.agent, 10);
+      await tells(ACCOUNTS.agent);
+      const before = (await settled()).length;
+      const done = await call(
+        ACCOUNTS.agent,
+        await seal("person"),
+        method,
+        path,
+        method === "POST" ? { reason: null } : null,
+      );
+      expect(done.status).toBeLessThan(300);
+      expect((await settled()).slice(before)).toEqual([[LINE, title]]);
+    }
+  });
 
   it("tells its person and itself once, and again only after it's given more", async () => {
     await world();

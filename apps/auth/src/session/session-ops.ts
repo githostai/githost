@@ -73,6 +73,7 @@ import * as SecretNames from "@githost/lib/secret-names";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as Budget from "../budget/budget.ts";
+import * as BudgetOps from "../budget/budget-ops.ts";
 import * as BudgetSpendOps from "../budget/budget-spend-ops.ts";
 import * as BudgetToldOps from "../budget/budget-told-ops.ts";
 import * as Ledger from "../budget/ledger.ts";
@@ -665,6 +666,8 @@ function tellWaitsIfChanged(
   if (!always && waits === row.toldWaits) return;
   const now = Date.now();
   SessionSql.setToldWaits(context.sql, context.entity.accountId, waits);
+  // Someone stopped it: nobody is asked for money for it any more.
+  if (marked) BudgetOps.settleAsk(context);
   QueueSql.enqueue(
     context.sql,
     { type: "session/waits", waits, at: now },
