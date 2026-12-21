@@ -22,10 +22,7 @@ interface TestSeal {
 }
 
 const isSealedKind = (sub: Sub): sub is Principal | Runner =>
-  sub.kind === "user" ||
-  sub.kind === "agent" ||
-  sub.kind === "connector" ||
-  sub.kind === "runner";
+  sub.kind === "user" || sub.kind === "agent" || sub.kind === "runner";
 
 async function testSeal(s: TestSeal): Promise<string> {
   const key = await importSigningKey(s.key, {

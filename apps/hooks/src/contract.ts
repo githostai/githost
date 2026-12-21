@@ -33,6 +33,15 @@ export interface CallRequest extends EventRequest {
   readonly seal: string;
   /** Where the door lets it call: the hook's registered `fetch`, as the repository read it. */
   readonly to: readonly FetchTarget[];
+  /** What it may send outside, for a hook that may call there: never entering the isolate. */
+  readonly secrets: readonly ModSecret[];
+}
+
+/** An Actions secret an administrator let the mods send, and the origins it may go to. */
+export interface ModSecret {
+  readonly name: string;
+  readonly value: string;
+  readonly origins: readonly string[];
 }
 
 /** Why a call didn't run: the wall clock, or the Loader or runtime failing. */

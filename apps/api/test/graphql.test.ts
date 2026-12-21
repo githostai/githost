@@ -232,6 +232,20 @@ function graphqlRepo(s: Sent): Answer | undefined {
         after: null,
       },
     };
+  if (s.method === "GET" && /^\/issues\/\d+\/closing$/.test(path)) {
+    const pull = { title: "Fix it", draft: false };
+    const closing: Issues.Closing = {
+      issues: [
+        { number: 8, title: "Broken", state: "open", stateReason: null },
+      ],
+      pulls: [
+        { ...pull, number: 12, state: "open", merged: false },
+        { ...pull, number: 11, state: "closed", merged: false },
+        { ...pull, number: 10, state: "closed", merged: true },
+      ],
+    };
+    return { status: 200, body: closing };
+  }
   if (s.method === "GET" && /^\/issues\/\d+\/family$/.test(path)) {
     const link = (number: number, state: "open" | "closed", at: number) => ({
       repoId: 1,
@@ -629,6 +643,19 @@ function graphqlTenant(s: Sent): Answer | undefined {
     return {
       status: 200,
       body: { repos: [PIN_ENTRY], next: null, count: { n: 1, of: "all" } },
+    };
+  if (s.path === "/issue-types")
+    return {
+      status: 200,
+      body: ["Task", "Bug", "Feature"].map((name, i) => ({
+        typeId: i + 1,
+        name,
+        description: null,
+        color: i === 1 ? "red" : null,
+        isEnabled: true,
+        createdAt: i + 1,
+        updatedAt: i + 1,
+      })),
     };
   if (s.path === "/projects/standing")
     return { status: 200, body: { standing: "owner" } };
@@ -2662,6 +2689,28 @@ describe("labels, milestones and assignees (gh issue create and edit)", () => {
     ]);
   });
 
+  it("deletes an issue by its node id, as GitHub's deleteIssue, and answers its repository", async () => {
+    const w = world();
+    const del = await gql(
+      w,
+      'mutation($id:ID!){ deleteIssue(input:{issueId:$id,clientMutationId:"x"}){ clientMutationId repository{ nameWithOwner } } }',
+      { id: ISSUE_ID },
+    );
+    expect(answerOf(del)).toEqual({
+      data: {
+        deleteIssue: {
+          clientMutationId: "x",
+          repository: { nameWithOwner: "acceptance/pin" },
+        },
+      },
+      errors: [],
+    });
+    bounded(del);
+    expect(repoCalls(w).filter((c) => c.startsWith("DELETE"))).toEqual([
+      "DELETE /issues/" + String(ISSUE.number),
+    ]);
+  });
+
   it("locks with a reason and unlocks as gh does, the record's locked and activeLockReason after; a reason GitHub lacks is refused unwritten", async () => {
     const w = world();
     const lock = await gql(
@@ -4061,6 +4110,74 @@ describe("search, and gh pr status", () => {
     expect(asked.get("among")).toMatch(/^\[\[\d+,\d+\]/);
   });
 
+  it("gh status: what's assigned and to review across an organization, with no repository opened", async () => {
+    const when = { createdAt: 1000, updatedAt: 2000, closedAt: null };
+    const w = finding({
+      reviews: [
+        { ...entry("issue", 1), ...when, title: "Broken", state: "open" },
+        {
+          ...entry("pull", n),
+          ...when,
+          title: "Fix it",
+          state: "merged",
+          mergedAt: 2000,
+          pull: { draft: false },
+        },
+      ],
+    });
+    const r = await gql(
+      w,
+      `fragment issue on Issue { __typename updatedAt title number repository { nameWithOwner } }
+       fragment pr on PullRequest { __typename updatedAt title number repository { nameWithOwner } }
+       query AssignedSearch($searchAssigns: String!, $searchReviews: String!, $limit: Int = 25) {
+         assignments: search(first: $limit, type: ISSUE, query: $searchAssigns) { nodes { ...issue ...pr } }
+         reviewRequested: search(first: $limit, type: ISSUE, query: $searchReviews) { nodes { ...pr ... on PullRequest { state merged url } } }
+       }`,
+      {
+        searchAssigns: "assignee:@me state:open archived:false org:acceptance",
+        searchReviews:
+          "review-requested:@me state:open archived:false org:acceptance",
+      },
+    );
+    bounded(r);
+    const { data, errors } = answerOf(r);
+    expect(errors).toEqual([]);
+    const repository = { nameWithOwner: "acceptance/pin" };
+    const updatedAt = "1970-01-01T00:00:02Z";
+    expect(data).toMatchObject({
+      assignments: {
+        nodes: [
+          {
+            __typename: "Issue",
+            updatedAt,
+            title: "Broken",
+            number: 1,
+            repository,
+          },
+          {
+            __typename: "PullRequest",
+            updatedAt,
+            title: "Fix it",
+            number: n,
+            repository,
+          },
+        ],
+      },
+      reviewRequested: {
+        nodes: [{}, { state: "MERGED", merged: true, repository }],
+      },
+    });
+    const asked = reads(w, "/reads/reviews").map(
+      (p) => new URL(p, "http://x").searchParams,
+    );
+    expect(asked.map((p) => p.get("repo"))).toEqual([null, null]);
+    // The owner's name is an id by then, or the search would be of everything the caller reads.
+    for (const p of asked) expect(p.get("ownerId")).toMatch(/^\d+$/);
+    // Every repository found is named by one read, and none is opened.
+    expect(reads(w, "/reads/readable")).toHaveLength(1);
+    expect(w.sent.filter((s) => s.to === "repo")).toEqual([]);
+  });
+
   it("finds nothing for a login nobody has, with no search made", async () => {
     const w = finding();
     const r = await gql(
@@ -4086,9 +4203,14 @@ describe("search, and gh pr status", () => {
 
   it.each([
     [
-      "no repository",
-      '{ search(query: "x", type: ISSUE, first: 5){ issueCount } }',
-      "one repository",
+      "more than a search across repositories has in hand",
+      '{ search(query: "x", type: ISSUE, first: 5){ nodes{ ... on Issue{ title body } } } }',
+      "`body`",
+    ],
+    [
+      "an order across repositories it can't read in",
+      '{ search(query: "org:a sort:created", type: ISSUE, first: 5){ issueCount } }',
+      "sort:created",
     ],
     [
       "two repositories",
@@ -4240,6 +4362,30 @@ describe("projectsV2: an owner's and a repository's Projects (listedProjects)", 
     expect((await listed(w, "first: 10")).numbers).toEqual([4, 3, 2, 1]);
   });
 
+  it("answers an agent's own as none, so gh's --project goes on to the repository's and organization's (#204)", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      "{ viewer{ projectsV2(first: 100, orderBy: {field: TITLE, direction: ASC}){ totalCount nodes{ id title } pageInfo{ hasNextPage endCursor } } } }",
+      {},
+      { auth: "Bearer " + w.accounts.agent.token },
+    );
+    bounded(r);
+    expect(answerOf(r)).toEqual({
+      data: {
+        viewer: {
+          projectsV2: {
+            totalCount: 0,
+            nodes: [],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        },
+      },
+      errors: [],
+    });
+    expect(w.sent.filter((s) => s.to === "tenant")).toEqual([]);
+  });
+
   it("lists a repository's linked Projects: another owner's private one to that owner alone", async () => {
     const repoList = async (w: FakeWorld, as?: { readonly auth: string }) => {
       const r = await gql(
@@ -4279,6 +4425,144 @@ describe("an organization's rulesets (#614: gh ruleset list --org)", () => {
         },
       },
     });
+  });
+});
+
+describe("closing references (#204: gh's --json closingIssuesReferences and closedByPullRequestsReferences)", () => {
+  // What gh asks of each, as it asks it.
+  const NODES =
+    "(first: 100) { nodes { id, number, url, repository { id, name, owner { id, login } } } pageInfo{hasNextPage,endCursor} }";
+  const closingReads = (w: FakeWorld) =>
+    w.sent.filter((s) => s.to === "repo" && s.path.includes("/closing"));
+
+  it("lists the issues a pull request closes, in one read named with its repository", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      `{ repository(owner:"acceptance",name:"pin"){ pullRequest(number: ${String(PULL.issue.number)}){ closingIssuesReferences${NODES} } } }`,
+    );
+    bounded(r);
+    const { data, errors } = answerOf(r);
+    expect(errors).toEqual([]);
+    expect(data).toMatchObject({
+      repository: {
+        pullRequest: {
+          closingIssuesReferences: {
+            nodes: [
+              {
+                number: 8,
+                url: expect.stringMatching(
+                  /\/acceptance\/pin\/issues\/8$/,
+                ) as unknown,
+                repository: { name: "pin", owner: { login: "acceptance" } },
+              },
+            ],
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      },
+    });
+    expect(closingReads(w).map((s) => s.path)).toEqual([
+      `/issues/${String(PULL.issue.number)}/closing?as=acceptance%2Fpin`,
+    ]);
+  });
+
+  it("lists the pull requests that close an issue, those closed unmerged only when asked", async () => {
+    const w = world();
+    const ask = async (args: string) => {
+      const r = await gql(
+        w,
+        `{ repository(owner:"acceptance",name:"pin"){ issue(number: 1){ closedByPullRequestsReferences(first: 10${args}){ nodes { number title state url } } } } }`,
+      );
+      bounded(r);
+      expect(answerOf(r).errors).toEqual([]);
+      return (
+        answerOf(r).data as {
+          repository: {
+            issue: {
+              closedByPullRequestsReferences: {
+                nodes: { number: number; state: string; url: string }[];
+              };
+            };
+          };
+        }
+      ).repository.issue.closedByPullRequestsReferences.nodes;
+    };
+    const nodes = await ask("");
+    expect(nodes.map((p) => [p.number, p.state])).toEqual([
+      [12, "OPEN"],
+      [10, "MERGED"],
+    ]);
+    expect(nodes[0]?.url).toMatch(/\/acceptance\/pin\/pull\/12$/);
+    expect((await ask(", includeClosedPrs: true")).map((p) => p.state)).toEqual(
+      ["OPEN", "CLOSED", "MERGED"],
+    );
+    const whole = await gql(
+      w,
+      `{ repository(owner:"acceptance",name:"pin"){ issue(number: 1){ closedByPullRequestsReferences${NODES} } } }`,
+    );
+    bounded(whole);
+    expect(answerOf(whole).errors).toEqual([]);
+  });
+});
+
+describe("issue types (#614: gh issue create --type)", () => {
+  const types = (color: string, id: number, name: string) => ({
+    id: issueTypeNodeId("acceptance", id),
+    name,
+    color,
+  });
+
+  it("lists a repository's as its organization's, by the ids createIssue takes, in one call", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      'query { repository(owner:"acceptance",name:"pin") { issueTypes(first: 100) { totalCount nodes { id name color } } } }',
+    );
+    expect(answerOf(r)).toEqual({
+      data: {
+        repository: {
+          issueTypes: {
+            totalCount: 3,
+            nodes: [
+              types("GRAY", 1, "Task"),
+              types("RED", 2, "Bug"),
+              types("GRAY", 3, "Feature"),
+            ],
+          },
+        },
+      },
+      errors: [],
+    });
+    expect(w.sent.filter((s) => s.path === "/issue-types")).toHaveLength(1);
+    bounded(r);
+  });
+
+  it("lists an organization's own, by name when asked, a page at a time", async () => {
+    const w = world();
+    const q =
+      'query($after: String) { organization(login:"acceptance") { issueTypes(first: 2, after: $after, orderBy: {field: NAME, direction: ASC}) { nodes { name } pageInfo { hasNextPage endCursor } } } }';
+    const page = async (after: string | null) => {
+      const r = await gql(w, q, { after });
+      bounded(r);
+      expect(answerOf(r).errors).toEqual([]);
+      return (
+        answerOf(r).data as {
+          organization: {
+            issueTypes: {
+              nodes: { name: string }[];
+              pageInfo: { hasNextPage: boolean; endCursor: string };
+            };
+          };
+        }
+      ).organization.issueTypes;
+    };
+    const first = await page(null);
+    expect(first.nodes.map((t) => t.name)).toEqual(["Bug", "Feature"]);
+    expect(first.pageInfo.hasNextPage).toBe(true);
+    const rest = await page(first.pageInfo.endCursor);
+    expect(rest.nodes.map((t) => t.name)).toEqual(["Task"]);
+    expect(rest.pageInfo.hasNextPage).toBe(false);
   });
 });
 

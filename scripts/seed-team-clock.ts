@@ -51,6 +51,13 @@ const SKIP_TABLE =
 const SKIP_COLUMN = /lease|due|scheduled|until|expire|retry|next|alarm/i;
 const SKIP_CLASS = /^(githost-engine-|miniflare-(KV|Cache|R2))/;
 
+/** The JSON columns whose `at` is moved: table, column, and the table's key. */
+const IN_JSON: readonly (readonly [string, string, readonly string[]])[] = [
+  ["GoalRest", "rest", ["accountId", "session"]],
+  ["Goal", "claim", ["accountId"]],
+  ["Goal", "lastCall", ["accountId"]],
+];
+
 const files: string[] = [];
 const walk = (d: string) => {
   for (const e of readdirSync(d)) {
@@ -126,25 +133,26 @@ for (const f of files) {
         ).run();
     }
   }
-  // A session's rest is JSON text (Session.Rest), and its `at` is when it began to wait: what a page
-  // says an agent has waited "for" since. Its wakeAt and lookAt schedule something, and stay.
-  if (tables.some((t) => t.name === "GoalRest")) {
+  // Times kept in JSON text: a session's rest (Session.Rest), whose `at` is when it began to wait, and a goal's
+  // claim and last call, whose `at` is when its agent said it's done and when that was answered. They're what a page
+  // says an agent has waited "for" since. A rest's wakeAt and lookAt schedule something, and stay.
+  for (const [table, column, keys] of IN_JSON) {
+    if (!tables.some((t) => t.name === table)) continue;
     const rows = db
       .prepare(
-        "SELECT accountId, session, rest FROM GoalRest WHERE rest IS NOT NULL",
+        `SELECT ${keys.join(", ")}, ${column} AS json FROM ${table} WHERE ${column} IS NOT NULL`,
       )
-      .all() as { accountId: number; session: string; rest: string }[];
+      .all() as Record<string, string | number>[];
     const set = db.prepare(
-      "UPDATE GoalRest SET rest = ? WHERE accountId = ? AND session = ?",
+      `UPDATE ${table} SET ${column} = ? WHERE ${keys.map((k) => `${k} = ?`).join(" AND ")}`,
     );
     for (const r of rows) {
-      const rest = JSON.parse(r.rest) as Record<string, unknown>;
-      const at = rest["at"];
+      const value = JSON.parse(String(r["json"])) as Record<string, unknown>;
+      const at = value["at"];
       if (typeof at !== "number" || at < lo || at > hi) continue;
       set.run(
-        JSON.stringify({ ...rest, at: toStory(at) }),
-        r.accountId,
-        r.session,
+        JSON.stringify({ ...value, at: toStory(at) }),
+        ...keys.map((k) => r[k]!),
       );
       moved += 1;
     }

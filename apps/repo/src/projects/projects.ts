@@ -2057,8 +2057,8 @@ const MAX_ITEMS = 50_000;
  * The most open items a Project filters, sorts by a field, groups, sums, charts or auto-archives
  * from: those work from a copy of its open items kept in memory (projects-sql.ts selectLiveItems),
  * which at 50,000 took 3.5 s and some 60 MB. Past this, they answer `tooLarge` (or, in the
- * background, stand paused) until a stored index serves them; views in the Project's order work,
- * and so does a board by one select or iteration (projects-ops.ts boardInOrder).
+ * background, stand paused); views in the Project's order work, and so does a board by one select or
+ * iteration (projects-ops.ts boardInOrder). Why no stored index serves the rest: githost#715.
  */
 const MAX_COPIED_ITEMS = 10_000;
 
@@ -2092,7 +2092,7 @@ const tooLarge = (open: number): string =>
   open.toLocaleString("en-US") +
   " open items. Filtering, sorting by a field, grouping and sums need at most " +
   MAX_COPIED_ITEMS.toLocaleString("en-US") +
-  " for now. Views in the Project's order work.";
+  ": archive some to use them. Views in the Project's order work.";
 /** The most issues one POST /items/batch adds (GitHub's Add item from repository). */
 const MAX_BATCH_ADD = 50;
 /** The most items one POST /items/values sets. */

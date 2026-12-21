@@ -244,6 +244,48 @@ const ISSUES_ROUTES: readonly Route[] = [
   },
   {
     aspect: "issues",
+    method: "DELETE",
+    path: "/issues/:number(\\d+)",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "Delete an issue (a repository admin, githost#551): hidden at once, 410 from then on, restorable until the repository's restore window ends, then purged by the issues sweep. 422 for a pull request. 200 {number, deletedAt, deletedBy, restorableUntil, purged}.",
+    // One issue's row moved and its audit entry and event written: a fixed number of rows, however
+    // large the issue, since its comments and the rest wait for the sweep's pages.
+    rows: { read: 120, written: 40 },
+  },
+  {
+    aspect: "issues",
+    method: "GET",
+    path: "/issues/:number(\\d+)/deleted",
+    accepts: read,
+    subrequests: 1,
+    summary:
+      "A deleted issue, for whoever may read the repository's issues: {number, deletedAt, deletedBy, restorableUntil, purged}. 404 for one that isn't deleted.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "issues",
+    method: "POST",
+    path: "/issues/:number(\\d+)/restore",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "Restore a deleted issue as it was (a repository admin), while its window lasts: 200 with the issue. 410 once it's purged or being purged; 404 for one that isn't deleted.",
+    rows: { read: 150, written: 40 },
+  },
+  {
+    aspect: "issues",
+    method: "POST",
+    path: "/issues/:number(\\d+)/purge",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "Purge a deleted issue now rather than at its window's end: a repository admin who is a person (403 for an agent). The sweep clears it in pages. 200 {number, deletedAt, deletedBy, restorableUntil: null, purged}.",
+    rows: { read: 40, written: 20 },
+  },
+  {
+    aspect: "issues",
     method: "PUT",
     path: "/issues/:number(\\d+)/lock",
     accepts: write,
@@ -523,6 +565,17 @@ const ISSUES_ROUTES: readonly Route[] = [
   {
     aspect: "issues",
     method: "GET",
+    path: "/issues/:number(\\d+)/closing",
+    accepts: read,
+    subrequests: 3,
+    summary:
+      "{issues, pulls} (Issues.Closing): for a pull request into the default branch, the issues here its description closes when it merges, in the order it names them (at most 50); for an issue, the pull requests here into the default branch whose description closes it, the latest to name it first (among the latest 100 references to it). `?as=owner/name` is this repository's name, so a reference that spells it out counts. GraphQL's closingIssuesReferences and closedByPullRequestsReferences.",
+    // An issue's: 100 references, each its event by the index, the pull's issue row and its pull row.
+    rows: { read: 420, written: 0 },
+  },
+  {
+    aspect: "issues",
+    method: "GET",
     path: "/issues/:number(\\d+)/parent",
     accepts: read,
     subrequests: 4,
@@ -683,6 +736,28 @@ const ISSUES_ROUTES: readonly Route[] = [
   {
     aspect: "issues",
     method: "GET",
+    path: "/issues/deleted/labels",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "The labels deleted and still restorable, newest deleted first (triage): `limit` (1–100, default 20), and `more` when there are more.",
+    // Rows: 22 for a page of 20: one each, and one past the page, the same beside 25 deleted or 60 (collab-http.test.ts).
+    rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 101 } },
+  },
+  {
+    aspect: "issues",
+    method: "GET",
+    path: "/issues/deleted/milestones",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "The milestones deleted and still restorable, newest deleted first (triage): `limit` (1–100, default 20), and `more` when there are more.",
+    // Rows: 64 for a page of 20: three each with its counts, and one past the page, the same beside 25 deleted or 60 (collab-http.test.ts).
+    rows: { read: 10, written: 0, each: { read: 4, written: 0, most: 101 } },
+  },
+  {
+    aspect: "issues",
+    method: "GET",
     path: "/labels/:name",
     accepts: readMods,
     subrequests: 1,
@@ -796,7 +871,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB],
     subrequests: 1,
     summary:
-      "A thing's prior versions, newest first (`thing`, e.g. issue/12/body or comment/40; `before`, `limit`): the ⋯ menu's history. Shown to whoever may read the thing.",
+      "A thing's prior versions, newest first (`thing`, e.g. issue/12/body or comment/40; `before`, `limit`): the ⋯ menu's history. Shown to whoever may make the change; 404 for anyone else.",
     // Rows: 4 R / 0 W beside a few issues, 4 R / 0 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
     rows: { read: 10, written: 0 },
   },

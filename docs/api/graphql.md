@@ -53,7 +53,7 @@ A pull request's `commits(last: 1)` is its head commit, from the view, as `gh pr
 `userContentEdits` on an issue, a pull request and a comment is its body's history, as GitHub lists it: newest first, each edit with its `editor`, `editedAt` and the text it left (`diff`), and last the text the body was created with, by its author. It's one read of the history and one of the names it holds (2), so it's refused under a list. githost keeps what each edit replaced for 90 days, and a version deleted from a history is gone, not listed as deleted, so the created text is there only while the first edit is. It's null for a reader who may not see the history: who may make the change does (docs/contributing/issues.md).
 
 **Also served:** `Repository.rulesets`, the repository's own, as REST lists them (a ruleset's `databaseId` is REST's
-`id`, a number that can pass 32 bits), and `Organization.rulesets`, an empty list, since rules are each repository's (`gh ruleset list --org`); `Repository.labels` (by name) and `milestones`, a page
+`id`, a number that can pass 32 bits), and `Organization.rulesets`, an empty list, since rules are each repository's (`gh ruleset list --org`); `Repository.issueTypes` and `Organization.issueTypes`, the organization's issue types, oldest first or by name, in one call (`gh issue create --type`; a person's repositories have none); `Repository.labels` (by name) and `milestones`, a page
 each in one call, with `totalCount` from one more call only when the page isn't the whole list;
 `Repository.refs`, a repository's branches (`refPrefix: "refs/heads/"`) or tags (`"refs/tags/"`) by name either way up, `query` keeping those whose name past the prefix holds it, ignoring case, the same way: each ref's `target` is its commit, or an annotated tag's `Tag`, whose `target` is the commit it tags (`orderBy: {field: TAG_COMMIT_DATE}` is refused);
 `assignedActors` on issues and pull requests; `Issue.parent`, `subIssues`, `subIssuesSummary`, `blockedBy` and
@@ -62,6 +62,11 @@ other repositories are read there as the caller, together for the whole request:
 at most 9 calls, which a query with any of these fields plans for. One the caller can't open is left out of `nodes`;
 `blockedBy` and `blocking` still count it in `totalCount`, and `subIssues` doesn't. One past what the request reads is left
 out of `nodes` and counted in every `totalCount`, so a total above the nodes says there's more; a `parent` past it is null with an error of its own;
+`search(type: ISSUE)` in one repository (`repo:owner/name`), or across all the caller reads (`org:`, `user:` or neither), where each result
+answers its number, title, URL, state, dates and repository, and anything more is asked with `node(id:)` (`gh status`);
+`PullRequest.closingIssuesReferences`, the issues its description closes when it merges into the default branch ("Fixes #3"), and
+`Issue.closedByPullRequestsReferences`, the pull requests that close it so (those closed unmerged with `includeClosedPrs`): each one read of
+its own, so for one issue or pull request at a time, and in the same repository, as a merge closes only its own repository's issues;
 `Issue.issueType` with the issue, and `issueTypeId` on `createIssue` and `updateIssue`, and
 `updateIssueIssueType` (an `IssueType` id names its organization and the type there, so another
 owner's is NOT_FOUND); and `updateIssue`, `updateIssueComment`,

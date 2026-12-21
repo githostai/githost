@@ -501,6 +501,49 @@ describe("issues over HTTP", () => {
       (await call(stub, OWNER, "POST", "/issues/versions/delete", revision))
         .status,
     ).toBe(404);
+    // What was deleted and can be restored, newest first, for triage (githost#735).
+    for (const name of ["stale", "staler"]) {
+      expect(
+        (await call(stub, OWNER, "PUT", "/labels/" + name, { color: "ededed" }))
+          .status,
+      ).toBe(200);
+      expect(
+        (await call(stub, OWNER, "DELETE", "/labels/" + name)).status,
+      ).toBe(204);
+      // Two deletes in one millisecond would have no order.
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    const made = await call(stub, OWNER, "POST", "/milestones", {
+      title: "Gone",
+    });
+    const gone = (made.body as { number: number }).number;
+    expect(
+      (await call(stub, OWNER, "DELETE", "/milestones/" + String(gone))).status,
+    ).toBe(204);
+    const labelsGone = await call(stub, OWNER, "GET", "/issues/deleted/labels");
+    expect(labelsGone.status).toBe(200);
+    expect(labelsGone.body).toMatchObject({
+      items: [{ name: "staler" }, { name: "stale" }],
+      more: false,
+    });
+    // Each says when it was deleted.
+    const [later, earlier] = (
+      labelsGone.body as { items: { deletedAt: number }[] }
+    ).items;
+    expect(later?.deletedAt).toBeGreaterThan(earlier?.deletedAt ?? Infinity);
+    expect(
+      (await call(stub, OWNER, "GET", "/issues/deleted/labels?limit=1")).body,
+    ).toMatchObject({ items: [{ name: "staler" }], more: true });
+    expect(
+      (await call(stub, OWNER, "GET", "/issues/deleted/milestones")).body,
+    ).toMatchObject({
+      items: [{ number: gone, title: "Gone" }],
+      more: false,
+    });
+    for (const what of ["labels", "milestones"])
+      expect(
+        (await call(stub, OTHER, "GET", "/issues/deleted/" + what)).status,
+      ).toBe(403);
     expect((await call(stub, OWNER, "GET", "/issues/abc")).status).toBe(404);
     expect(
       (await call(stub, OWNER, "POST", "/issues", { title: 3 })).status,
@@ -543,6 +586,140 @@ describe("issues over HTTP", () => {
       "/issues/link-facts?numbers=1,2",
     );
     expect(facts.body).toEqual({ issues: [{ number: 1, pull: false }] });
+  });
+});
+
+describe("deleting an issue (githost#551)", () => {
+  it("hides it from an admin's delete, restores it as it was, and purges it for good, its number kept", async () => {
+    const f = fakes(new Map([[MEMBER, "write"]]));
+    const { stub } = await repo("public", f);
+    await call(stub, OWNER, "POST", "/issues", {
+      title: "A secret in the title",
+      body: "And a token in the body.",
+      labels: ["bug"],
+    });
+    await call(stub, OWNER, "POST", "/issues", { title: "Another" });
+    const commented = await call(stub, MEMBER, "POST", "/issues/1/comments", {
+      body: "Quoting the token.",
+    });
+    const comment = (commented.body as Issues.CommentVal).commentId;
+    const count = (sql: string) =>
+      runInDurableObject(
+        stub,
+        (_i, state) => state.storage.sql.exec<{ n: number }>(sql).one().n,
+      );
+
+    // Only an admin deletes, and never a pull request's issue part.
+    expect((await call(stub, MEMBER, "DELETE", "/issues/1")).status).toBe(403);
+    const deleted = await call(stub, OWNER, "DELETE", "/issues/1");
+    expect(deleted.status).toBe(200);
+    expect(deleted.body).toMatchObject({
+      number: 1,
+      deletedBy: OWNER,
+      purged: false,
+    });
+
+    // Gone from every read at once: 410 for it, out of the list and the repository's comments,
+    // its comment unread, and a write to it refused.
+    const gone = await call(stub, OTHER, "GET", "/issues/1");
+    expect(gone).toMatchObject({
+      status: 410,
+      body: { message: "This issue was deleted" },
+    });
+    expect(
+      (await call(stub, OWNER, "PATCH", "/issues/1", { title: "x" })).status,
+    ).toBe(410);
+    const listed = (await call(stub, OWNER, "GET", "/issues?state=all"))
+      .body as {
+      readonly items: readonly Issues.Val[];
+    };
+    expect(listed.items.map((i) => i.number)).toEqual([2]);
+    expect(
+      (await call(stub, OWNER, "GET", "/issues/comments/" + String(comment)))
+        .status,
+    ).toBe(404);
+    expect(
+      JSON.stringify((await call(stub, OWNER, "GET", "/issues/comments")).body),
+    ).not.toContain("Quoting");
+    // Its number is never given again.
+    expect(
+      (
+        (await call(stub, OWNER, "POST", "/issues", { title: "Next" }))
+          .body as Issues.Val
+      ).number,
+    ).toBe(3);
+
+    // An admin brings it back as it was, comment and label too.
+    const restored = await call(stub, OWNER, "POST", "/issues/1/restore");
+    expect(restored.status).toBe(200);
+    expect(restored.body).toMatchObject({
+      number: 1,
+      title: "A secret in the title",
+      comments: 1,
+    });
+    expect(
+      (
+        (await call(stub, OTHER, "GET", "/issues/1")).body as Issues.Val
+      ).labels.map((l) => l.name),
+    ).toEqual(["bug"]);
+    expect(
+      (await call(stub, OWNER, "GET", "/issues/comments/" + String(comment)))
+        .status,
+    ).toBe(200);
+
+    // Deleted again, a person purges it now: the sweep takes its text, and it stays deleted for good.
+    await call(stub, OWNER, "DELETE", "/issues/1");
+    expect((await call(stub, MEMBER, "POST", "/issues/1/purge")).status).toBe(
+      403,
+    );
+    expect((await call(stub, OWNER, "POST", "/issues/1/purge")).status).toBe(
+      200,
+    );
+    // Final the moment it's asked: nobody restores it while the sweep has yet to run.
+    expect((await call(stub, OWNER, "POST", "/issues/1/restore")).status).toBe(
+      410,
+    );
+    await drained(stub);
+    expect(
+      await count("SELECT COUNT(*) AS n FROM issue_comments WHERE number = 1"),
+    ).toBe(0);
+    expect(
+      await count("SELECT COUNT(*) AS n FROM issue_events WHERE number = 1"),
+    ).toBe(0);
+    expect(
+      await count("SELECT COUNT(*) AS n FROM issue_labels WHERE number = 1"),
+    ).toBe(0);
+    expect(
+      await count(
+        "SELECT COUNT(*) AS n FROM issues_versions WHERE thing_id LIKE 'issue/1/%' OR thing_id = 'comment/" +
+          String(comment) +
+          "'",
+      ),
+    ).toBe(0);
+    expect(
+      await count(
+        "SELECT COUNT(*) AS n FROM issues_hidden WHERE number = 1 AND row IS NULL",
+      ),
+    ).toBe(1);
+    expect(
+      (await call(stub, OWNER, "GET", "/issues/1/deleted")).body,
+    ).toMatchObject({ purged: true, restorableUntil: null });
+    expect((await call(stub, OWNER, "POST", "/issues/1/restore")).status).toBe(
+      410,
+    );
+    expect((await call(stub, OTHER, "GET", "/issues/1")).status).toBe(410);
+
+    // The audit log says who did each, and never what it said.
+    const audited = await runInDurableObject(stub, (_i, state) =>
+      state.storage.sql
+        .exec<{ entry: string }>(
+          "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'issue' ORDER BY seq",
+        )
+        .toArray()
+        .map((r) => r.entry),
+    );
+    expect(audited).toHaveLength(4);
+    expect(audited.join("")).not.toContain("secret");
   });
 });
 
@@ -4094,6 +4271,51 @@ describe("labels and milestones in rows, beside few issues and many", () => {
     await at("DELETE /labels/:name", "DELETE", "/labels/defect");
     return out;
   }
+
+  it("reads a page of the deleted ones for its size, however many were deleted (githost#735)", async () => {
+    const { stub } = await repo("public", fakes());
+    const figures: string[] = [];
+    const seen = new Map<string, number>();
+    let made = 0;
+    for (const many of [25, 60]) {
+      for (; made < many; made++) {
+        const label = "/labels/l" + String(made);
+        await call(stub, OWNER, "PUT", label, { color: "ededed" });
+        await call(stub, OWNER, "DELETE", label);
+        const m = await call(stub, OWNER, "POST", "/milestones", {
+          title: "M" + String(made),
+        });
+        const { number } = m.body as { number: number };
+        await call(stub, OWNER, "DELETE", "/milestones/" + String(number));
+      }
+      await drained(stub);
+      for (const what of ["labels", "milestones"])
+        for (const limit of [1, 20]) {
+          const path = "/issues/deleted/" + what;
+          const used = await rowsOf(stub, async () => {
+            const r = await call(
+              stub,
+              OWNER,
+              "GET",
+              path + "?limit=" + String(limit),
+            );
+            expect(r.body).toMatchObject({ more: true });
+          });
+          const rows = OBJECT_ROUTES.RepoDomain?.find(
+            (r) => r.method === "GET" && r.path === path,
+          )?.rows;
+          if (rows === undefined) throw new Error(path + " declares no rows");
+          const key = what + " " + String(limit);
+          figures.push(key + " of " + String(many) + ": " + String(used.read));
+          expect(used.read, key).toBeLessThanOrEqual(
+            rows.read + (limit + 1) * (rows.each?.read ?? 0),
+          );
+          expect(used.read, key).toBe(seen.get(key) ?? used.read);
+          seen.set(key, used.read);
+        }
+    }
+    console.info(figures.join("\n"));
+  });
 
   it("holds each to its rows, the same at 3 issues and at 60", async () => {
     const small = await measured(3);

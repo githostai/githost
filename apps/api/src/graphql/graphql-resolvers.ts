@@ -34,7 +34,8 @@ import type * as Pulls from "@githost/repo/pulls";
 import type * as Releases from "@githost/repo/releases";
 import type * as Repo from "@githost/repo/repo";
 import type * as Refs from "@githost/repo/refs";
-import type { Directory } from "@githost/repo/tenant";
+import type { ReviewsAnswer } from "@githost/repo/reads";
+import type { Directory, IssueTypes } from "@githost/repo/tenant";
 import type { Names } from "@githost/rest/names";
 import type { RepoCreate } from "@githost/rest/repos";
 import {
@@ -345,6 +346,48 @@ function assigneeIdOf(id: string): number {
   return Number(n);
 }
 
+/** An issue type of `owner`'s. */
+function issueTypeOf(
+  owner: string,
+  t: Omit<IssueTypes.Val, "color" | "createdAt" | "updatedAt"> & {
+    readonly color: string | null;
+  },
+) {
+  return {
+    id: issueTypeNodeId(owner, t.typeId),
+    name: t.name,
+    description: t.description,
+    // GitHub's IssueTypeColor: one of its eight, upper case.
+    color: (t.color ?? "gray").toUpperCase(),
+    isEnabled: t.isEnabled,
+  };
+}
+
+interface IssueTypesArgs extends PageArgs {
+  readonly orderBy: {
+    readonly field: "CREATED_AT" | "NAME";
+    readonly direction: "ASC" | "DESC";
+  } | null;
+}
+
+/** A page of `owner`'s issue types (`issueTypeList`), oldest first unless `orderBy` says. */
+async function issueTypesOf(
+  ctx: GraphqlContext,
+  ownerId: number,
+  owner: string,
+  a: IssueTypesArgs,
+) {
+  // The Tenant answers them oldest first.
+  const types = [...(await ctx.data.issueTypes(ownerId))];
+  if (a.orderBy?.field === "NAME")
+    types.sort((x, y) => x.name.localeCompare(y.name, "en"));
+  if (a.orderBy?.direction === "DESC") types.reverse();
+  return sliceConnection(
+    types.map((t) => issueTypeOf(owner, t)),
+    a,
+  );
+}
+
 // ---- accounts ----
 
 /** An Actor (User, Bot or Organization) as the directory names it. */
@@ -374,6 +417,10 @@ class ActorNode {
   rulesets(a: PageArgs): Connection<never> {
     return sliceConnection([], a);
   }
+  /** An organization's issue types (`issueTypeList`). */
+  issueTypes(a: IssueTypesArgs) {
+    return issueTypesOf(this.ctx, this.a.id, this.a.login, a);
+  }
   name(): string | null {
     const n = this.a.name;
     return n === undefined || n === null || n === "" ? null : n;
@@ -393,9 +440,11 @@ class ActorNode {
   }
   /**
    * Its Projects, open and closed, those the caller may see, in `orderBy`'s order (newest number
-   * first by default): its Tenant, then the directory's page.
+   * first by default): its Tenant, then the directory's page. An agent owns none, and `gh issue
+   * create --project` asks the caller for its own before it looks at the repository's.
    */
-  projectsV2(a: GraphqlProjects.ProjectsArgs) {
+  async projectsV2(a: GraphqlProjects.ProjectsArgs) {
+    if (this.a.type === "Bot") return emptyConnection<never>();
     return GraphqlProjects.ownerProjects(this.ctx, this.a.id, a);
   }
   /**
@@ -1254,6 +1303,11 @@ class RepositoryNode {
       a,
     );
   }
+  /** Its owner's issue types, which its issues may carry (`issueTypeList`): gh issue create --type. */
+  issueTypes(a: IssueTypesArgs) {
+    const { ownerId, owner } = this.opened().dir;
+    return issueTypesOf(this.ctx, ownerId, owner, a);
+  }
   /** The repository's milestones in `states` (both when none or both): a page (`milestoneList`). */
   async milestones(a: MilestonesArgs) {
     const r = this.opened();
@@ -1907,16 +1961,7 @@ class IssueNode extends Conversation {
   /** Its issue type, as this repository holds its owner's types (issues-types.ts). */
   async issueType() {
     const t = (await this.shared()).value.type;
-    return t === null
-      ? null
-      : {
-          id: issueTypeNodeId(this.scope.dir.owner, t.typeId),
-          name: t.name,
-          description: t.description,
-          // GitHub's IssueTypeColor: one of its eight, upper case.
-          color: (t.color ?? "gray").toUpperCase(),
-          isEnabled: t.isEnabled,
-        };
+    return t === null ? null : issueTypeOf(this.scope.dir.owner, t);
   }
   /** This issue, as a link to it from another repository names it. */
   private key(): Issues.Elsewhere {
@@ -2002,6 +2047,20 @@ class IssueNode extends Conversation {
   ): Promise<Connection<IssueNode>> {
     const f = await this.family();
     return await this.linked(a, f.blockedBy, f.away?.blockedBy ?? []);
+  }
+  /** The pull requests here that close it (issueClosing), the latest to name it first. */
+  async closedByPullRequestsReferences(
+    a: PageArgs & { readonly includeClosedPrs: boolean | null },
+  ): Promise<Connection<PullRequestNode>> {
+    const { pulls } = await this.ctx.data.closing(this.scope, this.number);
+    return sliceConnection(
+      pulls
+        .filter(
+          (p) => p.merged || p.state === "open" || a.includeClosedPrs === true,
+        )
+        .map((p) => new ClosingPullNode(this.ctx, this.scope, p)),
+      a,
+    );
   }
   /** What it blocks, the same way. */
   async blocking(
@@ -2113,6 +2172,14 @@ class PullRequestNode extends Conversation {
       rollupCursorOf(this.ctx.plan.contextsAfter),
     );
     return this.loadedView;
+  }
+  /** The issues here its description closes when it merges (issueClosing), as it names them. */
+  async closingIssuesReferences(a: PageArgs): Promise<Connection<IssueNode>> {
+    const { issues } = await this.ctx.data.closing(this.scope, this.number);
+    return sliceConnection(
+      issues.map((h) => headNode(this.ctx, this.scope, h)),
+      a,
+    );
   }
   private async pull(): Promise<Named<Pulls.Stored>> {
     if (this.base !== undefined) return this.base;
@@ -2523,6 +2590,89 @@ class PullRequestNode extends Conversation {
   async headChecks(): Promise<Ci.Rollup | undefined> {
     if (this.status !== undefined) return this.status.value.rollup ?? undefined;
     return (await this.view()).value.rollup ?? undefined;
+  }
+}
+
+/** A pull request as the issue it closes shows it: its title and state are in hand (linkedPull). */
+class ClosingPullNode extends PullRequestNode {
+  private readonly link: Issues.ClosingPull;
+  constructor(
+    ctx: GraphqlContext,
+    scope: GraphqlRepo,
+    link: Issues.ClosingPull,
+  ) {
+    super(ctx, scope, link.number, {});
+    this.link = link;
+  }
+  override title(): Promise<string> {
+    return Promise.resolve(this.link.title);
+  }
+  override closed(): Promise<boolean> {
+    return Promise.resolve(this.link.state === "closed");
+  }
+  override state(): Promise<string> {
+    const { merged, state } = this.link;
+    return Promise.resolve(
+      merged ? "MERGED" : state === "closed" ? "CLOSED" : "OPEN",
+    );
+  }
+  override merged(): Promise<boolean> {
+    return Promise.resolve(this.link.merged);
+  }
+  override isDraft(): Promise<boolean> {
+    return Promise.resolve(this.link.draft);
+  }
+}
+
+type Found = ReviewsAnswer["reviews"][number];
+
+/** An issue a search across repositories found: what the search has of it (graphql-sources FOUND_FIELDS). */
+class FoundIssueNode extends IssueNode {
+  private readonly entry: Found;
+  constructor(ctx: GraphqlContext, scope: GraphqlRepo, entry: Found) {
+    super(ctx, scope, entry.number, undefined, {
+      number: entry.number,
+      title: entry.title,
+      state: entry.state === "open" ? "open" : "closed",
+      stateReason: null,
+    });
+    this.entry = entry;
+  }
+  override createdAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.createdAt));
+  }
+  override updatedAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.updatedAt));
+  }
+  override closedAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.closedAt));
+  }
+}
+
+/** A pull request a search across repositories found, the same way. */
+class FoundPullNode extends ClosingPullNode {
+  private readonly entry: Found;
+  constructor(ctx: GraphqlContext, scope: GraphqlRepo, entry: Found) {
+    super(ctx, scope, {
+      number: entry.number,
+      title: entry.title,
+      state: entry.state === "open" ? "open" : "closed",
+      merged: entry.state === "merged",
+      draft: entry.pull?.draft ?? false,
+    });
+    this.entry = entry;
+  }
+  override createdAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.createdAt));
+  }
+  override updatedAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.updatedAt));
+  }
+  override closedAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.closedAt));
+  }
+  override mergedAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.mergedAt));
   }
 }
 
@@ -3697,21 +3847,27 @@ const rootValue = {
     const page = pages.get(searchKey(asked));
     if (ask === undefined || page === undefined)
       throw new Error("graphql: a search the plan didn't hold");
-    const scope = ctx.scopes.byName.get(nameKey(ask.owner, ask.name));
-    const nodes =
-      scope === undefined
-        ? []
-        : page.items.map((f) =>
-            f.kind === "issue"
-              ? new IssueNode(ctx, scope, f.issue.number, {
-                  value: f.issue,
-                  names,
-                })
-              : new PullRequestNode(ctx, scope, f.pull.issue.number, {
-                  base: { value: f.pull, names },
-                  status: ask.first > 1 ? f.pull.status : undefined,
-                }),
-          );
+    const scope =
+      ask.repo === null
+        ? undefined
+        : ctx.scopes.byName.get(nameKey(ask.repo.owner, ask.repo.name));
+    const nodes = page.items.flatMap((f): (IssueNode | PullRequestNode)[] => {
+      if (f.kind === "across")
+        return [
+          f.entry.kind === "issue"
+            ? new FoundIssueNode(ctx, f.scope, f.entry)
+            : new FoundPullNode(ctx, f.scope, f.entry),
+        ];
+      if (scope === undefined) return [];
+      return [
+        f.kind === "issue"
+          ? new IssueNode(ctx, scope, f.issue.number, { value: f.issue, names })
+          : new PullRequestNode(ctx, scope, f.pull.issue.number, {
+              base: { value: f.pull, names },
+              status: ask.first > 1 ? f.pull.status : undefined,
+            }),
+      ];
+    });
     const end =
       page.next === null ? null : "S" + String(page.total) + ":" + page.next;
     return {
@@ -4145,6 +4301,20 @@ const rootValue = {
       .deleteComment(scope, commentId)
       .catch(mutationFail("delete the comment"));
     return { clientMutationId: mutationId(i) };
+  },
+  /** GitHub's deleteIssue: an admin's, the issue hidden at once and restorable on githost for a while. */
+  async deleteIssue(
+    { input: i }: Input<{ readonly issueId: string }>,
+    ctx: GraphqlContext,
+  ) {
+    const s = conversationOf(ctx, i.issueId, ["Issue"]);
+    await ctx.data
+      .deleteIssue(s.scope, s.number)
+      .catch(mutationFail("delete the issue"));
+    return {
+      clientMutationId: mutationId(i),
+      repository: new RepositoryNode(ctx, s.scope, factsOf(s.scope)),
+    };
   },
   /** GitHub's lockLockable: the issue or pull request locked, with a reason or none. */
   async lockLockable(

@@ -80,7 +80,7 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
 - `user(login)`, `organization(login)` and `viewer` each have `projectV2(number)` and `projectsV2`.
   So does `repository` (its linked projects). `projectsV2` lists open and closed projects together,
   in `orderBy`'s order (`NUMBER`, `TITLE`, `CREATED_AT` or `UPDATED_AT`), newest number first by
-  default. `node(id)` takes a project's id or one of its parts'.
+  default. An agent owns none, so its own list is empty. `node(id)` takes a project's id or one of its parts'.
   A repository's list shows a private project linked there to the project's owner's people, and,
   when another account owns it, only to that account itself.
   `resource(url)` takes an issue's or a pull request's URL.
@@ -149,7 +149,8 @@ Where githost differs:
   kept in memory. Auto-archive stands paused, saying so on the project's Workflows page. Views in the
   project's own order work at any size, and so does a board in that order whose columns are a
   single-select or iteration field, for someone who can read every repository with an item on the
-  project. For anyone else, that board answers 422 too.
+  project. For anyone else, that board answers 422 too. A view with a filter and no sort still lists its items
+  (`GET …/views/:n/items`) at any size, a page at a time.
 - An issue's or pull request's `projectItems` (what `gh issue view` and `gh pr view` show) comes from
   its repository, which keeps the projects it's in and each item's Status. So it answers each item's
   `id`, its `project` (as a list shows one) and `fieldValueByName(name: "Status")`. The rest of an item
