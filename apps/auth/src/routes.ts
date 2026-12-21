@@ -994,16 +994,6 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner",
-    method: "PUT",
-    path: "/runners/:id/capacity",
-    accepts: [principal],
-    subrequests: 1,
-    summary: "Size a runner (1 to 64 sessions).",
-    // The runner and its new capacity: 5 R, 1 W beside one or 100 (runner-rows.test.ts).
-    rows: { read: 10, written: 3 },
-  },
-  {
-    aspect: "runner",
     method: "DELETE",
     path: "/runners/:id",
     accepts: [principal],
