@@ -16,7 +16,9 @@
 // - `lately?within`: what changed within that many seconds, newest first.
 // - `changes`: what the agent changed in each clone there since it left the default branch, and its commits.
 // - `diff?path&file`: one changed file of the clone at `path`, `{diff, truncated}`.
-// - `ports`: what listens in the machine, githost's own left out: `{ports:[{port,program,since}]}`.
+// - `ports`: what listens in the machine, githost's own left out: `{ports:[{port,program,since}]}`. The page is
+//   answered `MachinePorts` (portsCall): each with its address where this githost serves apps, and the
+//   machine's name for `gh codespace ports forward`.
 //   The whole file's answer has its `ETag`, its sha-256 as base64 in quotes.
 // - `watch`: a WebSocket that tells a page when what it has open changes (crates/githostd/src/watch.rs).
 // - `names?ignored`: every file's path, sorted: `{files:[path], truncated}`. For a list that was `truncated`, the
@@ -55,6 +57,10 @@
 import * as SessionClient from "@githost/auth/session-client";
 import type { Services } from "./services/request";
 import { agentNamed } from "./account/sessions";
+import type { MachinePort, MachinePorts } from "./machine-view";
+import { appOrigin, appsApart } from "@githost/lib/app-address";
+import type { DirectoryAgent } from "@githost/directory/read";
+import { codespaceName } from "@githost/rest/codespaces";
 import { withoutAuthor } from "./machine-author";
 
 /** The ops the door serves, and the method each takes. */
@@ -112,7 +118,44 @@ export async function machineCall(
   op: string,
   request: Request,
 ): Promise<Response> {
+  return await carry(s, await agentNamed(s, login), op, request);
+}
+
+/** The door's `ports`, each with its address where there is one, and the machine's name for `gh`. */
+export async function portsCall(
+  s: Services,
+  login: string,
+  request: Request,
+): Promise<Response> {
   const agent = await agentNamed(s, login);
+  const res = await carry(s, agent, "ports", request);
+  if (!res.ok) return res;
+  const door = (await res.json()) as {
+    readonly ports: readonly Omit<MachinePort, "address">[];
+  };
+  const env = await s.env();
+  const apps = appsApart(env.APPS_DOMAIN, env.PUBLIC_ORIGIN);
+  const answer: MachinePorts = {
+    ports: door.ports.map((p) => ({
+      port: p.port,
+      program: p.program,
+      since: p.since,
+      address:
+        apps === ""
+          ? null
+          : appOrigin({ agentId: agent.id, port: p.port }, apps),
+    })),
+    codespace: codespaceName(agent),
+  };
+  return Response.json(answer);
+}
+
+async function carry(
+  s: Services,
+  agent: DirectoryAgent,
+  op: string,
+  request: Request,
+): Promise<Response> {
   return await s.withSeal(async (on) => {
     if (on === null)
       return new Response(JSON.stringify({ message: "Sign in first" }), {

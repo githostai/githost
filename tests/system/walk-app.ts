@@ -1,7 +1,7 @@
 // A walk, not a test: a person opens an app running in their agent's machine in their own browser, at the app's own
 // address (program#474, docs/contributing/ports.md). Chrome and WebKit, each: a Vite app with its live
 // updates, a form, a second app beside it trying what a page isn't allowed, an app that isn't up yet, and
-// a machine that's asleep, and signing out. Prints what a page costs in requests, bytes and time.
+// a machine that's asleep, and signing out; and the machine's page listing the app and opening it. Prints what a page costs in requests, bytes and time.
 // WALK_PICTURES=1 prints each of githost's own pages on the way as pictures too, in Chromium, 390 and 1440 wide, light
 // and dark, in base64, since a run elsewhere brings back nothing but its log: `picture <name> <part>/<parts> <base64>`.
 //
@@ -102,6 +102,33 @@ APP`,
     const browser = await engine.launch();
     try {
       const page = await signedIn(browser);
+
+      // The machine's page lists what listens there, and opens it.
+      await page.goto(`${base}/agents/${w.agent}/codespace`);
+      const row = page.locator(".mc-ports li", { hasText: "5173" });
+      const listed = await row.waitFor({ timeout: 60_000 }).then(
+        () => true,
+        () => false,
+      );
+      const asked: unknown = await page.evaluate(
+        `fetch("/-/machine/ports?agent=${encodeURIComponent(w.agent)}").then((r) => r.json())`,
+      );
+      await picture(page, "machine-ports");
+      const opened = listed
+        ? await Promise.all([
+            page.context().waitForEvent("page"),
+            row.getByRole("link", { name: "Open port 5173" }).click(),
+          ]).then(([tab]) => tab)
+        : undefined;
+      await opened?.waitForLoadState("networkidle");
+      says(
+        `${name}: the machine's page lists port 5173, says its name to gh, and opens it`,
+        { listed, asked, opened: opened?.url() },
+        listed &&
+          field(asked, "codespace") === w.codespace &&
+          opened?.url() === at(5173),
+      );
+      await opened?.close();
       const seen: { url: string; status: number; bytes: number }[] = [];
       const counting: Promise<unknown>[] = [];
       page.on("response", (res) => {

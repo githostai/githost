@@ -35,6 +35,7 @@ import {
   type MachineChange,
   type MachineEntry,
   type MachineListing,
+  type MachinePorts,
   type MachineRefusal,
   contentDigest,
   readChecked,
@@ -584,6 +585,7 @@ function Open({
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const [shown, setShown] = useState<Shown>({ kind: "lately" });
   const [changes, setChanges] = useState(lately);
+  const [ports, setPorts] = useState<MachinePorts | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [noteAt, setNoteAt] = useState<string | undefined>(undefined);
   // A notice sits just above the shell's bar or the docked shell, so it never covers them.
@@ -786,6 +788,20 @@ function Open({
       setChanges(((await res.json()) as { entries: MachineChange[] }).entries);
   }, [agent]);
 
+  // What listens in it: asked with what changed, and by the page itself, so neither is a visit.
+  const refreshPorts = useCallback(async () => {
+    const res = await fetch(machineUrl(agent, "ports"), {
+      credentials: "same-origin",
+    });
+    if (res.ok) setPorts((await res.json()) as MachinePorts);
+  }, [agent]);
+  useEffect(() => {
+    void refreshPorts();
+  }, [refreshPorts]);
+  const refreshAll = useCallback(async () => {
+    await Promise.all([refreshLately(), refreshPorts()]);
+  }, [refreshLately, refreshPorts]);
+
   const showFile = (path: string) => {
     setShown({ kind: "file", path });
     setView("files");
@@ -972,9 +988,10 @@ function Open({
                 agent={agent}
                 short={short}
                 changes={changes}
+                ports={ports}
                 now={now}
                 onOpen={showFile}
-                onRefresh={refreshLately}
+                onRefresh={refreshAll}
               />
             ) : (
               <FileView
@@ -1183,6 +1200,7 @@ function Lately(p: {
   agent: string;
   short: string;
   changes: readonly MachineChange[];
+  ports: MachinePorts | null;
   now: number;
   onOpen: (path: string) => void;
   onRefresh: () => Promise<void>;
@@ -1254,6 +1272,7 @@ function Lately(p: {
           </ul>
         </>
       )}
+      {p.ports !== null && <Ports short={p.short} ports={p.ports} at={at} />}
       <h2 className="mc-h2">About its machine</h2>
       <dl className="mc-facts">
         <div>
@@ -1270,6 +1289,93 @@ function Lately(p: {
         </div>
       </dl>
     </section>
+  );
+}
+
+/**
+ * What listens in the machine (docs/contributing/ports.md): each port opens at its own address where this
+ * githost serves apps, and otherwise `gh` forwards it to the person's own computer.
+ */
+function Ports({
+  short,
+  ports: { ports, codespace },
+  at,
+}: {
+  short: string;
+  ports: MachinePorts;
+  at: number;
+}): ReactNode {
+  const [copied, setCopied] = useState(false);
+  const forwarded = ports.find((x) => x.address === null);
+  const command =
+    forwarded === undefined
+      ? ""
+      : `gh codespace ports forward ${String(forwarded.port)}:${String(forwarded.port)} -c ${codespace}`;
+  return (
+    <>
+      <h2 className="mc-h2">Running in its machine</h2>
+      {ports.length === 0 ? (
+        <p className="mc-lede">
+          Nothing in {short}'s machine is listening on a port. An app it starts
+          shows here.
+        </p>
+      ) : (
+        <>
+          <ul className="mc-sheet mc-ports">
+            {ports.map((x) => (
+              <li key={x.port}>
+                <Ico name="globe" />
+                <span className="mc-port mono">{x.port}</span>
+                <span className="mc-prog">{x.program ?? "a program"}</span>
+                <span className="mc-when">
+                  {x.since === null ? "" : `started ${relative(x.since, at)}`}
+                </span>
+                {x.address === null ? (
+                  <span />
+                ) : (
+                  <a
+                    className="btn btn-sm"
+                    href={x.address}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open port ${String(x.port)}`}
+                  >
+                    <Ico name="link-external" />
+                    Open
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+          {forwarded !== undefined && (
+            <>
+              <p className="mc-lede">
+                To see it in your browser, forward it to your own computer with{" "}
+                <code>gh</code>, then open{" "}
+                <span className="mono">localhost:{String(forwarded.port)}</span>
+                .
+              </p>
+              <div className="mc-cmd">
+                <code>{command}</code>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(command).then(
+                      () => setCopied(true),
+                      () => setCopied(false),
+                    );
+                  }}
+                >
+                  <Ico name={copied ? "check" : "copy"} />
+                  {copied ? "Copied" : "Copy"}
+                </button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </>
   );
 }
 

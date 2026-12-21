@@ -8,6 +8,7 @@ import type { APIRoute } from "astro";
 import {
   isMachineCall,
   machineCall,
+  portsCall,
   sameOrigin,
   tunnelCall,
   wakeMachine,
@@ -77,7 +78,10 @@ const handle: APIRoute = async ({ params, url, request, locals }) => {
   if (!/^[^/\s]+\/[^/\s]+$/.test(agent))
     return refuse(400, "agent is <owner>/<name>");
   try {
-    const res = await machineCall(locals.services, agent, op, request);
+    const res =
+      op === "ports"
+        ? await portsCall(locals.services, agent, request)
+        : await machineCall(locals.services, agent, op, request);
     // workerd's Response carries the socket; lib.dom's type doesn't name it.
     const webSocket: unknown = Reflect.get(res, "webSocket");
     if (res.status === 101 && webSocket !== null && webSocket !== undefined)
