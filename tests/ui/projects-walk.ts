@@ -3298,9 +3298,11 @@ try {
               .locator(`input[name=type][value="${typeName}"]`)
               .first()
               .isChecked(),
-      milestone: (await page.locator("#new-milestone").innerText()).includes(
-        ms.title,
-      ),
+      milestone: (
+        await page
+          .locator("[data-side-choice]:has(#new-milestone) .side-chosen")
+          .innerText()
+      ).includes(ms.title),
       line: (await page.locator(".from-project").innerText()).trim(),
       ticked: (await onForm()).ticked,
     };
