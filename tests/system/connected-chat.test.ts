@@ -363,6 +363,7 @@ void describe("a connected chat on serve:system", () => {
 
   void it("proposes it in a repository they have, and the page opens on it", async () => {
     const said = await tool(chat, "propose_program", {
+      repo: undefined,
       words: "Add a page of our teapots to the shop.",
       repository: "ines/shop",
     });
