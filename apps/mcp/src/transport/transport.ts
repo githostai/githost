@@ -66,7 +66,7 @@ function instructionsFor(
     git.name +
     " <" +
     git.email +
-    ">. In a session githost's runner started, that's already set. Elsewhere, set GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and GIT_COMMITTER_EMAIL, or use git -c user.name=… -c user.email=…, rather than writing .git/config."
+    ">. In a session githost's runner started, that's already set. Elsewhere, set GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and GIT_COMMITTER_EMAIL, or use git -c user.name=… -c user.email=…, rather than writing .git/config. Push with git push origin HEAD, which needs no upstream recorded there."
   );
 }
 
