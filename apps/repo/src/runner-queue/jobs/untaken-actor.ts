@@ -40,13 +40,14 @@ function queueDeadline(context: Ctx.Context, job: string, now: number): void {
   );
 }
 
-/** Words for when the computer was last in touch, as the agent's maker reads them. */
+/**
+ * Words for whether the computer was ever in touch, as the agent's maker reads them. No time: the
+ * text is read later and anywhere, and a time belongs in its reader's zone, which the page has.
+ */
 function lastInTouch(seenAt: number | null): string {
   return seenAt === null
     ? "has never been in touch with githost"
-    : "hasn't been in touch with githost since " +
-        new Date(seenAt).toISOString().slice(0, 16).replace("T", " ") +
-        " UTC";
+    : "was offline";
 }
 
 function receiveUntakenMessage(

@@ -628,7 +628,11 @@ async function add(
     }
   } else {
     made = await onProject(s, "project draft add", (a) =>
-      ProjectsClient.addDraft(a, projectId, { title: what.draft, body: "" }),
+      ProjectsClient.addDraft(a, projectId, {
+        title: what.draft,
+        body: "",
+        assignees: [],
+      }),
     );
   }
   return withValues(s, projectId, made.item, v.sets, form.field);
