@@ -8,6 +8,7 @@ use crate::config::Config;
 use crate::harness::{Begun, Claude, Launch, Native, RemoteSeen};
 use crate::memory::Memory;
 use crate::socket::Reach;
+use crate::util::Real;
 use crate::util::{now, record, stamp};
 use crate::{disk, ended, sweep};
 use serde::{Deserialize, Serialize};
@@ -902,7 +903,7 @@ fn quote(s: &str) -> String {
 /// checked so a login can't name a path outside the root.
 /// The person's home, where Claude Code keeps its sign-in.
 fn person_home() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+    crate::util::person_home()
 }
 
 /// The lease on the owner's Claude login this container holds (claude_login.rs).
@@ -1012,6 +1013,35 @@ fn adopt_login(home: &Path, person: &Path) -> Login {
     }
 }
 
+/// What Windows' own programs need of the environment to start at all (`SystemRoot`: networking and
+/// cryptography; `PATHEXT` and `ComSpec`: finding and running commands), where the person's things are
+/// (`USERPROFILE`, `APPDATA`, `LOCALAPPDATA`), and where Claude Code finds Git Bash, if the person said.
+pub const WINDOWS_ENV: &[&str] = &[
+    "SystemRoot",
+    "windir",
+    "SystemDrive",
+    "ComSpec",
+    "PATHEXT",
+    "OS",
+    "PROCESSOR_ARCHITECTURE",
+    "NUMBER_OF_PROCESSORS",
+    "USERPROFILE",
+    "USERNAME",
+    "USERDOMAIN",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "ProgramW6432",
+    "CommonProgramFiles",
+    "TEMP",
+    "TMP",
+    "CLAUDE_CODE_GIT_BASH_PATH",
+];
+
 /// What a session's `claude` has of the environment the runner was started in, with what `pass_env`
 /// names. The machine door's key is githostd's alone, whatever that names.
 pub fn env_kept(pass_env: &[String]) -> Vec<(String, String)> {
@@ -1026,7 +1056,9 @@ pub fn env_kept(pass_env: &[String]) -> Vec<(String, String)> {
         "TMPDIR",
         "CLAUDE_CONFIG_DIR",
     ];
+    let windows: &[&str] = if cfg!(windows) { WINDOWS_ENV } else { &[] };
     keys.into_iter()
+        .chain(windows.iter().copied())
         .chain(pass_env.iter().map(String::as_str))
         .filter(|k| *k != crate::machine_door::KEY_ENV)
         .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v)))
@@ -1107,7 +1139,7 @@ pub fn remote_control_denies(
     githostd: &Path,
     doors: &[&str],
 ) -> Vec<String> {
-    let abs = |p: &Path| format!("/{}", p.display());
+    let abs = |p: &Path| format!("/{}", crate::walls::rule_path(p));
     let login = abs(&crate::claude_login::file(person));
     let work = abs(workdir);
     let mut rules = vec![
@@ -1279,9 +1311,7 @@ fn claude_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".claude")
-        })
+        .unwrap_or_else(|| crate::util::person_home().join(".claude"))
 }
 
 /// The agents' folders, from githostd's state as it was saved. None where it can't be read.
@@ -1458,10 +1488,9 @@ const SHM: &str = "/dev/shm";
 fn shm_root(home: &Path) -> PathBuf {
     // FNV-1a over the path's bytes: stable across Rust releases, so an upgraded githostd still
     // finds (and removes) the folders it made before.
-    use std::os::unix::ffi::OsStrExt;
     let h = home
         .as_os_str()
-        .as_bytes()
+        .as_encoded_bytes()
         .iter()
         .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
             (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
@@ -1473,6 +1502,13 @@ fn shm_root(home: &Path) -> PathBuf {
 /// only if it's a real folder (never a link), ours, and 0700, since /dev/shm is anyone's to write
 /// and `root`'s name can be guessed (#138). `name` is made new: anything there is
 /// removed first. None when any of that doesn't hold; the caller falls back to its own folder.
+#[cfg(windows)]
+fn private_dir_in(_: &Path, _: &str) -> Option<PathBuf> {
+    // Only for /dev/shm, which Windows hasn't got (`on_tmpfs`).
+    None
+}
+
+#[cfg(unix)]
 fn private_dir_in(root: &Path, name: &str) -> Option<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
     match std::fs::DirBuilder::new().mode(0o700).create(root) {
@@ -2133,7 +2169,9 @@ impl Runner {
             return;
         };
         // What an earlier githostd's tunnels left (tunnel_sshd.rs): their sshds died with it.
+        #[cfg(unix)]
         crate::tunnel_sshd::sweep();
+        #[cfg(unix)]
         if !crate::tunnel_sshd::root().1 {
             let w =
                 "no tmpfs at /dev/shm: `gh codespace ssh` sessions here get no codespace secrets"
@@ -2497,7 +2535,7 @@ impl Runner {
             // shell both ways, so no agent plants there for another (walls.rs `shared_tmp`).
             // Not one that holds githostd's folder or the session's own, as it might where someone
             // keeps githostd under /tmp: that would hide the agent's folder from it.
-            let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+            let real = |p: &Path| p.real().unwrap_or_else(|_| p.to_path_buf());
             let ours = [real(&self.home), real(&s.workdir), real(&tmp)];
             let shared_tmp: Vec<String> = crate::walls::shared_tmp()
                 .into_iter()
@@ -2759,7 +2797,7 @@ impl Runner {
         // worktree.
         if let Err(e) = std::fs::create_dir_all(&s.workdir)
             .map_err(|e| e.to_string())
-            .and_then(|()| s.workdir.canonicalize().map_err(|e| e.to_string()))
+            .and_then(|()| s.workdir.real().map_err(|e| e.to_string()))
             .and_then(|dir| {
                 if dir.join(".git").symlink_metadata().is_ok() {
                     crate::trust::trust(&crate::trust::state_file(), &dir).map(|_| ())
@@ -3756,7 +3794,7 @@ impl Runner {
         self.check_disk()?;
         let workdir = folder_for(&self.root(), &job.agent.login)?;
         std::fs::create_dir_all(&workdir).map_err(|e| format!("{}: {e}", workdir.display()))?;
-        let workdir = workdir.canonicalize().map_err(|e| e.to_string())?;
+        let workdir = workdir.real().map_err(|e| e.to_string())?;
         let s = Session {
             session: session.clone(),
             agent: job.agent.clone(),
@@ -4624,7 +4662,7 @@ impl Runner {
             return fresh("no native id on the job".into());
         };
         let folder = folder_for(&self.root(), &job.agent.login)?;
-        let Ok(workdir) = folder.canonicalize() else {
+        let Ok(workdir) = folder.real() else {
             return fresh("its folder was reclaimed".into());
         };
         self.check_budget(job)?;
@@ -5332,8 +5370,8 @@ impl Runner {
                     Err(e) => e.clone(),
                 });
             }
-            if let Some(pid) = row.pid.filter(|p| *p > 1) {
-                unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+            if let Some(pid) = row.pid {
+                crate::sys::kill(pid);
             }
             std::thread::sleep(Duration::from_millis(200));
         }
@@ -5756,7 +5794,7 @@ impl Runner {
             }
             *at = now();
         }
-        let root = self.root().canonicalize().unwrap_or_else(|_| self.root());
+        let root = self.root().real().unwrap_or_else(|_| self.root());
         if crate::trust::trusted(&crate::trust::state_file(), &root) {
             self.conditions
                 .lock()
@@ -6246,7 +6284,7 @@ impl Runner {
                 continue;
             };
             let Ok(workdir) = folder_for(&self.root(), &k.agent)
-                .and_then(|p| p.canonicalize().map_err(|e| e.to_string()))
+                .and_then(|p| p.real().map_err(|e| e.to_string()))
             else {
                 self.unresumable(
                     &k.session,
@@ -6510,7 +6548,7 @@ impl Runner {
             &self.home,
             json!({ "started": self.cfg.host(), "capacity": self.cfg.capacity, "sessions": self.sessions().len() }),
         );
-        let root = self.root().canonicalize().unwrap_or_else(|_| self.root());
+        let root = self.root().real().unwrap_or_else(|_| self.root());
         if !crate::trust::trusted(&crate::trust::state_file(), &root) {
             let w = format!(
                 "{NOT_TRUSTED} {} yet, so `claude --bg` will refuse to start sessions there: run `githost-runner trust`",
@@ -7195,6 +7233,7 @@ mod tests {
     /// In a container the agent's folder and its temporary one are inside githostd's: githostd's own
     /// entries are kept from the session's tools, never those two (a deny on the whole of githostd's
     /// folder left the first live session unable to write anywhere).
+    #[cfg(unix)]
     #[test]
     fn a_remote_control_session_writes_its_folders_inside_githostds() {
         let d = std::env::temp_dir().join(format!("githostd-own-{}", std::process::id()));
@@ -7210,7 +7249,7 @@ mod tests {
         std::fs::create_dir_all(&other).unwrap();
         std::fs::create_dir_all(home.join("tmp").join("s0")).unwrap();
         let deny = remote_control_denies(&d, &work, &tmp, &home, &[]);
-        let abs = |p: &Path| format!("/{}", p.display());
+        let abs = |p: &Path| format!("/{}", crate::walls::rule_path(p));
         let (h, w, t) = (abs(&home), abs(&work), abs(&tmp));
         for rule in [
             format!("Edit({h}/state.json)"),
@@ -7261,6 +7300,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_remote_control_session_keeps_the_login_and_the_doors_from_its_tools() {
         let person = Path::new("/srv/person");
@@ -7452,6 +7492,7 @@ mod tests {
     /// and everything outside its home gone, as a sleep leaves it: its setup runs again, so what
     /// onCreateCommand installed is there. A setup a container's end cut short is finished, and one
     /// that failed on a later wake is tried again at the next, without keeping the session from starting.
+    #[cfg(unix)]
     #[test]
     fn a_codespace_in_a_new_container_is_set_up_again() {
         let d = std::env::temp_dir().join(format!("githostd-rebuild-{}", std::process::id()));
@@ -7712,6 +7753,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_secrets_folder_is_made_only_in_a_root_that_is_ours() {
         use std::os::unix::fs::PermissionsExt;
@@ -7746,6 +7788,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    #[cfg(unix)]
     #[test]
     fn secrets_go_to_processes_never_to_settings_and_sign_in_ones_only_to_the_env_file() {
         let d = std::env::temp_dir().join(format!("githostd-secrets-{}", std::process::id()));
