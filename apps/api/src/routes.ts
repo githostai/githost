@@ -14,15 +14,15 @@ import {
 import { FOUND_RETRIES } from "@githost/directory/read";
 
 /**
- * An authenticated caller's fixed calls before its route's own: the limiter (two when a cached seal
- * no longer opens: its credential's bucket, then its address's), then auth's verify on a cache miss,
- * which charges the account's rate, or auth's POST /rate/charge on a hit; and both, with the one
- * limiter, when an agent's grant changed since its seal was cached. A conditional
+ * An authenticated caller's fixed calls before its route's own: its address's limiter and auth's
+ * verify on a cache miss, which charges the account's rate, or auth's POST /rate/charge on a hit
+ * (no limiter: auth counts it exactly); and both of auth's, with no limiter, when an agent's grant
+ * changed since its seal was cached. A conditional
  * read (If-None-Match, If-Modified-Since) that doesn't answer 304 makes one more, past its route's
  * number: its late charge, auth's POST /rate/late (rate-http.ts settleRate). And found()'s one
  * primary retry for the directory, the one database a request reads through it (d1.ts FOUND_RETRIES).
  */
-const CALLER_CALLS = 2 + 1 + FOUND_RETRIES;
+const CALLER_CALLS = 1 + 1 + FOUND_RETRIES;
 
 /**
  * What a refusal under a repository's path costs past its route's number (rest/unseen.ts): the
@@ -909,6 +909,33 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "POST",
+    path: "/api/v3/user/codespaces",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "GitHub's create, of one of the caller's own codespaces (program#474): {repository_id | pull_request: {repository_id}, ref, machine, devcontainer_path, display_name, idle_timeout_minutes, retention_period_minutes}. The repository by id and as the caller sees it (2: 404 for one they can't, or a visitor's), their Account's POST /codespaces, which decides and refuses (1), their name (1). 201 and the codespace, Queued; 404 for an agent. rest createOwnCodespace.",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/codespaces",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "GitHub's create on this repository, as POST /api/v3/user/codespaces with the repository by name (2). rest createOwnCodespace.",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/user/codespaces/:codespace_name",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 1,
+    summary:
+      "GitHub's delete, of one of the caller's own codespaces, with everything on its disk: their Account's POST /codespaces/delete (1). 202; 404 for any other; 422 for an agent's machine, which goes with its agent. rest deleteOwnCodespace.",
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/codespaces/machines",
     accepts: [raw, anonymous],
@@ -1170,7 +1197,7 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/orgs/:org/agents/now",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 6,
     summary:
       "What an organization's agents are doing, the same for anyone: the newest each said in the last day about its public repositories that show their statuses, newest first. ?page=, ?per_page= (30, at most 100), of at most 100 agents. Signed out, charged to the address's own limit for this (NowLimiter). The organization (1), the copy everyone shares, up to 5 seconds old (1), and on a miss its Tenant's GET /statuses/shown (1), the names (1) and keeping it (1).",
   },

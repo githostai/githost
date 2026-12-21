@@ -61,6 +61,7 @@ import {
   recordRate,
   refuseRate,
 } from "./rate-http.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** What a REST call needs: the bindings, the request and its URL. */
 interface RestCall {
@@ -153,7 +154,7 @@ async function strangerWatching(call: RestCall): Promise<boolean> {
   if (request.headers.has("authorization")) return false;
   const now = Date.now();
   const ok = await chargeNow(
-    env.NowLimiter,
+    limitOn(env.LimitDomain, "NowLimiter"),
     request.headers.get("cf-connecting-ip"),
   );
   enforceRate(
@@ -207,7 +208,7 @@ async function resolveCaller(
   if (malformedAuthorization(authorization)) throw badCredentials();
   const credential = bearerOf(authorization);
   if (credential === undefined) {
-    const ok = await chargeAddress(env.AnonLimiter, ip);
+    const ok = await chargeAddress(limitOn(env.LimitDomain, "AnonLimiter"), ip);
     enforceRate(request, { kind: "anonymous" }, anonymousRate(ok, now));
     return { seal: undefined, principal: undefined, rid, now };
   }
@@ -347,6 +348,10 @@ function refuseFineGrainedWrite(
   if (token === null || request.method === "GET" || request.method === "HEAD")
     return;
   const path = url.pathname;
+  // Making a codespace spends its person's machine time, and no Repo decides it: githost has no codespaces
+  // permission to give a token, so a repository's path is refused as /user/codespaces is.
+  if (/^\/api\/v3\/repos\/[^/]+\/[^/]+\/codespaces\/?$/.test(path))
+    throw accountWrite();
   // A deleted repository is one still, by its id: its Repo decides, as for a live one.
   if (/^\/api\/v3\/(repos|repositories|deleted-repos)\//.test(path)) return;
   if (/^\/api\/v3\/notifications(\/|$)/.test(path)) return;
@@ -381,13 +386,17 @@ function refuseFineGrainedWrite(
     refuseNarrowCreate(principal);
     return;
   }
-  throw new HttpError({
+  throw accountWrite();
+}
+
+/** What a fine-grained token gets for a write of an account's own. */
+const accountWrite = (): HttpError =>
+  new HttpError({
     status: 403,
     type: "forbidden",
     message:
       "this token can't change accounts or organizations: sign in on the web, or use a full-access token from Settings › Tokens",
   });
-}
 
 /** 403 for a fine-grained token that can't create a repository: it needs every one, and administration: write. */
 function refuseNarrowCreate(principal: Principal): void {

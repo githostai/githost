@@ -113,8 +113,8 @@ const list = {
   caller: { kind: "seal", as: "person", token: "session" },
   body: null,
   status: 200,
-  answer: { runners: [runnerView], removed: [] },
-  match: ["runners", "removed"],
+  answer: { runners: [runnerView], removed: [], codespaces: [] },
+  match: ["runners", "removed", "codespaces"],
 } satisfies Fixture<null, Runner.List>;
 
 const get = {
