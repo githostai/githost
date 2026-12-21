@@ -1,7 +1,7 @@
 ---
 title: "Assign a draft in a Project"
 date: "2026-12-21"
-order: 3
+order: 6
 docs:
   label: "Add work"
   href: "/docs/using/projects#add-work"
