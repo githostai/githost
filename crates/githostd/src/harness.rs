@@ -1076,6 +1076,8 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
         Cause::ProviderAway
     } else if matches!(status, Some(401 | 403))
         || last["apiErrorType"] == json!("authentication_error")
+        // Its own words, with no status, once a sign-in has expired and couldn't be renewed.
+        || text.contains("run /login")
     {
         Cause::Credential
     } else if status == Some(404) {
@@ -1567,6 +1569,7 @@ mod tests {
                 Cause::Credential,
             ),
             (404, "API Error: 404 not_found_error", Cause::NoModel),
+            (0, "Login expired · Please run /login", Cause::Credential),
         ] {
             let record = json!({"type": "assistant", "isApiErrorMessage": true,
                 "apiErrorStatus": status, "message": {"content": [{"type": "text", "text": text}]}});

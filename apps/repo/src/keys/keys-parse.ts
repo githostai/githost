@@ -90,6 +90,7 @@ const parseOwner = (body: Body): Keys.Owner => ({
 
 const parseMoved = (body: Body): Keys.MovedBody => ({
   ...parseOwner(body),
+  from: idOf(body.from, "from"),
   cause: Audit.parseCause(body.cause),
 });
 

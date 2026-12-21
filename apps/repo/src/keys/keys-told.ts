@@ -16,17 +16,17 @@ const accessOf = async (context: Repo.Context): Promise<KeysClient.Access> => ({
   }),
 });
 
-/** Whose the repository is now: every use given before its last transfer ends. */
+/** Whose the repository is now, and whose it was (`from`): every use given before its last transfer ends. */
 async function tellMoved(
   context: Repo.Context,
+  from: number,
   cause: Audit.Cause | null,
 ): Promise<void> {
   const { repoId, tenantId, generation } = context.entity;
   await KeysClient.moved(
     await accessOf(context),
     { repoId },
-    { tenantId, generation },
-    cause,
+    { tenantId, generation, from, cause },
   );
 }
 

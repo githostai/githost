@@ -109,6 +109,8 @@ const WHY: Readonly<Record<string, string>> = {
   "maker-left": "as its maker left the organization",
   "maker-demoted": "as its maker is no longer an owner of the organization",
   "adopted-above": "as an agent above it was adopted",
+  "stopped-above": "with everyone it works with",
+  "started-above": "with everyone it works with",
   "team-deleted": "as its team was deleted",
   retired: "as the agent was retired",
   "agent-retired": "as the agent was retired",
