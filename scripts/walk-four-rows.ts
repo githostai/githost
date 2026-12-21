@@ -20,13 +20,15 @@ const ROWS: readonly (readonly [string, string, RegExp])[] = [
   ["finished", "harbor-notes", /Asked for .* It's done\./],
   ["stopped", "keys-door", /Suspended|Stopped/],
 ];
-/** repo's deadline on a start no computer takes, and a minute for its alarm and the Account to hear. */
-const UNTAKEN_MS = 16 * 60_000;
+/** repo's deadline on a start no computer takes (untaken-actor.ts DEADLINE_MS). */
+const UNTAKEN_MS = 15 * 60_000;
+/** How much longer it may take: a runner queue that has just started puts the deadline off once, by 5 minutes. */
+const PUT_OFF_MS = 7 * 60_000;
 const SIZES = [1440, 390] as const;
 const SCHEMES = ["light", "dark"] as const;
 
 /** Longer than look.ts's usual ten: "Didn't start" needs the runner's real 15 minutes to pass. */
-export const minutes = 30;
+export const minutes = 40;
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
@@ -81,7 +83,11 @@ export default async function walk(w: Walk): Promise<void> {
 
   // harbor-notes started again on the organization's laptop, which never connects.
   const laptop = seed.laptop;
-  check("the seed joined the organization's laptop", laptop !== undefined, laptop);
+  check(
+    "the seed joined the organization's laptop",
+    laptop !== undefined,
+    laptop,
+  );
   if (laptop === undefined) return;
   const started = await fetch(
     `${base}/api/v3/users/harbor%2Fharbor-notes/sessions`,
@@ -117,6 +123,20 @@ export default async function walk(w: Walk): Promise<void> {
       await shot(`held-${where}`);
     }
   await page.waitForTimeout(Math.max(0, sentAt + UNTAKEN_MS - Date.now()));
+  // Then look each minute until it says so, or the deadline can't have been put off any longer.
+  let gaveUp = false;
+  while (!gaveUp && Date.now() < sentAt + UNTAKEN_MS + PUT_OFF_MS) {
+    await page.goto(`${base}/agents/harbor/harbor-notes`);
+    gaveUp = /Didn't start/.test(
+      await page.locator("main").first().innerText(),
+    );
+    if (!gaveUp) await page.waitForTimeout(60_000);
+  }
+  check(
+    "the start on the laptop gave up within its deadline",
+    gaveUp,
+    `${String(Math.round((Date.now() - sentAt) / 60_000))} minutes`,
+  );
   for (const width of SIZES)
     for (const scheme of SCHEMES) {
       const where = at(width, scheme);

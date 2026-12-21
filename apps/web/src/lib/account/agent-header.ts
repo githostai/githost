@@ -334,9 +334,9 @@ export interface HeldShown {
 
 /**
  * Whether its start waits on a computer that's off or full, from the runners the page already read
- * (githost#666): its live session queued on one of its person's computers. Or whether its last start gave
- * up, never taken (repo's runner queue, `never-taken`). A codespace's held start is its person's ask, said
- * where asks are.
+ * (githost#666): its live session starting, not yet taken, on one of its owner's computers. Or whether its last
+ * start gave up, never taken (repo's runner queue, `never-taken`). A codespace's held start comes from its
+ * person's ask instead (askedOf).
  */
 export function heldOf(
   live: AgentSession | undefined,
@@ -345,7 +345,8 @@ export function heldOf(
   viewer: string,
 ): HeldShown | null {
   if (live !== undefined) {
-    if (!live.queued) return null;
+    // Starting, not taken yet: `queued` is another wait, for a place among its owner's agents.
+    if (live.state !== "starting") return null;
     const r = runners.find((x) => x.id === live.runner);
     if (r === undefined || r.kind !== "local") return null;
     const mine = r.owner === viewer;
