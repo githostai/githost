@@ -3696,7 +3696,7 @@ describe("its items follow their issues", () => {
     );
     /** What the card says, once the repository's queue has run. */
     const card = async () => {
-      while (await runDurableObjectAlarm(R));
+      for (let i = 0; i < 10 && (await runDurableObjectAlarm(R)); i++);
       const { item: now } = await ok(
         call<Projects.FramedItem>(
           projectOf(p.id),
@@ -3722,6 +3722,105 @@ describe("its items follow their issues", () => {
       call(R, owner, "DELETE", "/milestones/" + String(milestone.number)),
     );
     expect(await card()).toEqual({ labels: [], milestone: null });
+  });
+
+  it("shows a repository's address as it is now, renamed or transferred, in its cards, filters and groups (githost#654)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Moves");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    const add = async (title: string) => {
+      const { number } = await ok(
+        call<{ number: number }>(R, owner, "POST", "/issues", {
+          title,
+          body: "",
+        }),
+      );
+      const { item } = await ok(
+        call<Projects.FramedItem>(P, owner, "POST", "/items", {
+          repoId: repo.id,
+          owner: "p4801",
+          repo: repo.name,
+          number,
+        }),
+      );
+      return { number, itemId: item.itemId };
+    };
+    const quiet = await add("Untouched since");
+    const busy = await add("Changed since");
+    await ok(
+      call(P, owner, "POST", "/workflows/auto-add", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        filter: "is:issue launch",
+        enabled: true,
+      }),
+    );
+    const { fields } = await ok(
+      call<Projects.Framed>(P, owner, "GET", "/fields"),
+    );
+    const byRepository = fields.find((f) => f.name === "Repository")?.fieldId;
+    /** The Project's reads of the repository, all of which must say `address`. */
+    const says = async (address: string) => {
+      const { item } = await ok(
+        call<Projects.FramedItem>(
+          P,
+          owner,
+          "GET",
+          "/items/" + String(quiet.itemId),
+        ),
+      );
+      const facts = Projects.contentFacts(item.content);
+      const g = await ok(
+        call<Projects.Grid>(
+          P,
+          owner,
+          "GET",
+          "/views/1/grid?groupBy=" +
+            String(byRepository) +
+            "&filter=" +
+            encodeURIComponent("repo:" + address),
+        ),
+      );
+      const { autoAdds } = await ok(
+        call<Projects.FramedWorkflows>(P, owner, "GET", "/workflows"),
+      );
+      return {
+        card: `${String(facts?.owner)}/${String(facts?.repo)}`,
+        groups: g.groups.map((x) => [x.name, x.count]),
+        autoAdds: autoAdds.map((a) => `${a.owner}/${a.repo}`),
+      };
+    };
+    const all = (address: string) => ({
+      card: address,
+      groups: [[address, 2]],
+      autoAdds: [address],
+    });
+    const was = "p4801/" + repo.name;
+    expect(await says(was)).toEqual(all(was));
+
+    const name = repo.name + "-renamed";
+    await ok(call(R, owner, "PATCH", "/", { name }));
+    // One issue changes after it, so its copy here has the new name and the other's the old.
+    await ok(
+      call(R, owner, "PATCH", "/issues/" + String(busy.number), {
+        title: "Changed after",
+      }),
+    );
+    for (let i = 0; i < 10 && (await runDurableObjectAlarm(R)); i++);
+    expect(await says("p4801/" + name)).toEqual(all("p4801/" + name));
+
+    await ok(
+      call(R, owner, "POST", "/transfer", {
+        from: OWNER,
+        to: ORG,
+        toTenant: ORG,
+        reason: "user",
+      }),
+    );
+    for (let i = 0; i < 10 && (await runDurableObjectAlarm(R)); i++);
+    expect(await says("projorg/" + name)).toEqual(all("projorg/" + name));
   });
 
   it("records the membership at the add, and a change reaches the item through the Repo's queue, closed → Done", async () => {

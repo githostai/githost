@@ -17,7 +17,8 @@
 // Project is unreachable, as long as the queue's retries (Queue.QUEUE_RETRY, about a minute).
 // A label's or a milestone's change is sent to the Projects of every issue carrying it, a page a
 // message (project-items/carried), and a parent's new title to its sub-issues' Projects at once. A
-// person's new login, or the repository's new owner or name, reaches an item at the issue's next change.
+// person's new login reaches an item at the issue's next change. The repository's owner and name need no
+// telling: a Project puts the current ones on each item it answers (projects-ops.ts seen).
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";

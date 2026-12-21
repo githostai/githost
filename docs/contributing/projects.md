@@ -136,6 +136,10 @@ as a change of its own. A page ends at `CARRIED_PAGE` issues or `CARRIED_ITEMS` 
 issue's Projects if need be. So the edit and each page cost the same however many issues carry it and however many
 Projects they're in, and no view reads anything more.
 
+A repository's owner and name change without any of its issues changing, so a Project doesn't rely on its copy. Every
+read asks the directory whose each repository is, and `seen` puts the owner and name from that same row on the item,
+before a view filters or groups. A rename or a transfer costs no message, and no view reads anything more.
+
 A team's role on an organization's Project lives in the Project (`team_collaborators`, ≤ `MAX_TEAM_COLLABORATORS`),
 where its admin is checked. Membership is the Tenant's: the standing call the Project makes on every request already
 carries the Project's team ids, and the Tenant answers which of them the caller is in (`ReachSql.teamsAmong`, joined

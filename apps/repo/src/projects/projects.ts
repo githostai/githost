@@ -102,12 +102,20 @@ interface OwnersChecked {
  */
 type OwnersAsk = "read" | "inOrder" | "whole" | "check";
 
+/** A repository's address as it is now: its owner's login and its name. */
+interface RepoAddress {
+  readonly owner: string;
+  readonly repo: string;
+}
+
 /**
  * What a standing call says of its owners: how many other owners these repositories have (`owners`),
- * and how many of them it neither remembered nor had room to ask (`left`).
+ * and how many of them it neither remembered nor had room to ask (`left`). And each repository's
+ * address, by its id, from the directory rows that said whose it is.
  */
 interface OwnersAsked extends OwnersChecked {
   readonly owners: number;
+  readonly addresses: ReadonlyMap<number, RepoAddress>;
 }
 
 /**
@@ -2145,6 +2153,7 @@ export type {
   FramedViewItems,
   ItemAdd,
   ItemContent,
+  RepoAddress,
   StandingAnswer,
   OwnersChecked,
   OwnersAsk,
