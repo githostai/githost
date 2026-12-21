@@ -3891,9 +3891,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/search/code",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "GitHub's code search over the repositories `q` names with repo: (at most 5): each one's code index read on the caller's claim, one call a repository (rest searchCode), merged by score; text_matches with the text-match media type. A repository the caller can't read is GitHub's 422, or 404 to a stranger; `unindexed` names those whose code isn't indexed yet.",
+      "GitHub's code search over the repositories `q` names with repo:, and those of the owner org: or user: names that the caller reads, the most recently pushed first (one reads call), 5 in all, `incomplete_results` when the owner has more: each one's code index read on the caller's claim, one call a repository (rest searchCode), merged by score; text_matches with the text-match media type. A repository the caller can't read is GitHub's 422, or 404 to a stranger; `unindexed` names those whose code isn't indexed yet.",
   },
   {
     aspect: "rest",
@@ -3909,9 +3909,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/search/commits",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "GitHub's commit search over the repositories `q` names with repo: (at most 5): each one's commit index of its default branch read on the caller's claim, one call a repository (rest searchCommits), merged best first or by author-date or committer-date; words and GitHub's commit qualifiers. A repository the caller can't read is GitHub's 422, or 404 to a stranger; `incomplete_results` while a history is still being indexed.",
+      "GitHub's commit search over the repositories `q` names with repo:, and those of the owner org: or user: names that the caller reads, the most recently pushed first (one reads call), 5 in all, `incomplete_results` when the owner has more: each one's commit index of its default branch read on the caller's claim, one call a repository (rest searchCommits), merged best first or by author-date or committer-date; words and GitHub's commit qualifiers. A repository the caller can't read is GitHub's 422, or 404 to a stranger; `incomplete_results` while a history is still being indexed.",
   },
   {
     aspect: "rest",

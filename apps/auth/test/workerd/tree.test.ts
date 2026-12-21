@@ -956,10 +956,12 @@ describe("retiring an agent", () => {
       (await sentTo(env.RepoDomain, "r" + String(repoId)))
         .filter((t) => t.path === "/hand-back")
         .map((t) => t.body);
+    // Whoever retired it is named as who handed its work on (#723).
     const handBack = {
       agentId: lead.id,
       ownerId: person,
       to: { accountId: person, ownerId: null, chain: [] },
+      by: { accountId: person, ownerId: null },
     };
     expect(await visits(21)).toEqual([handBack, handBack]);
     expect(await visits(22)).toEqual([handBack, handBack]);
@@ -1086,6 +1088,7 @@ describe("retiring an agent", () => {
       ownerId: person,
       to: { accountId: lead.id, ownerId: person, chain: [person] },
       above: person,
+      by: { accountId: person, ownerId: null },
     });
     const told = async (id: number): Promise<string[]> =>
       (await sentTo(env.InboxDomain, "i" + String(id)))

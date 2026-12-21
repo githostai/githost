@@ -1871,8 +1871,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     // mayRun (2), the budget it spends from (7), and the wake (1), or in its place a move's: who
     // started it (1), whether they still may (≤ 2), the owner's runner pick (1), the gone computer's
-    // queue asked (1), and githost's container (1).
-    subrequests: 15,
+    // queue asked (1), githost's container (1), and its person told (1).
+    subrequests: 16,
     // Measured in auth's own tests (rows-from-units.ts), a move to another computer among them: at most
     // 15 read and 0 written past the floor.
     rows: { read: 30, written: 0 },
@@ -2061,8 +2061,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/wake-check",
     accepts: [service(["auth"], "inbox/wake")],
     // The budget it spends from (≤ 6). One canceled: who started it (1), whether they still may (an
-    // organization's people 1, an agent's grant 1), and the owner's runner pick (1).
-    subrequests: 10,
+    // organization's people 1, an agent's grant 1), and the owner's runner pick (1). One asleep on a
+    // computer that's gone, moved (startElsewhere): who started it (1), whether they still may (≤ 2), the
+    // owner's runner pick (1), the gone computer's queue (1), githost's container (1), its person told (1).
+    subrequests: 13,
     summary:
       "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may.",
     // Asleep and woken: 12 R, 1 W. Canceled, with nothing addressed to it since: none. Canceled and started
