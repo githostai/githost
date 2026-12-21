@@ -3,6 +3,11 @@
 // agent's Sessions tab offer the same choices. Reading and keeping one: lib/account/place.ts.
 
 import type * as Place from "@githost/auth/place";
+import {
+  IN_CODESPACES_LABEL,
+  inCodespacesWords,
+  type InCodespaces,
+} from "@githost/lib/held-words";
 import type { MachineState } from "@githost/lib/machine-state";
 
 /** A computer, as far as this needs it (lib/sessions.ts Runner). */
@@ -60,124 +65,26 @@ const anyOf = (whose: string, computers: number, standing: number): string =>
       ? `any of ${whose} codespaces standing by`
       : `any of ${whose} computers and codespaces standing by`;
 
-/**
- * Why a start waits where it was sent: a computer offline or running as many as it may, or a person's own codespace
- * that's waking, can't start Claude Code's sandbox (with the sandbox's own reason: nothing typed there fixes it, so
- * it's said first), isn't standing by (nobody has typed `githost-runner` there, or pressed for it), or has nobody
- * signed in to Claude. `name` is the place's name, or
- * "its computer" where the page doesn't know it; `running` and `capacity` say how full, where known.
- */
-export type Held =
-  | {
-      readonly on: "computer";
-      readonly name: string;
-      readonly waits: "offline" | "full";
-      /** The viewer's own computer: offline, it waits for them, said as "Waiting for you…". */
-      readonly mine?: boolean | undefined;
-      readonly running?: number | undefined;
-      readonly capacity?: number | undefined;
-    }
-  | {
-      readonly on: "codespace";
-      readonly name: string;
-      readonly waking: boolean;
-      readonly standingBy: boolean;
-      readonly signedIn: boolean;
-    };
-
-/** What a held start waits for, said once for every page: `head` for a header's state ("Waiting for studio"), `line`
- * for the sentence beside it, with what to do where the person can do something, and that it starts by itself. */
-export interface HeldWords {
-  readonly head: string;
-  readonly line: string;
-}
-
-/**
- * A held start that gave up, for the page that said it was waiting: a start on a computer that never took it ends
- * after 15 minutes out of touch (repo's runner queue, `never-taken`). It didn't run, so it says so and what to do,
- * never what the computer "said": the computer said nothing.
- */
-export function didntStartWords(name: string, mine: boolean): HeldWords {
-  return {
-    head: "Didn't start",
-    line: `It didn't start: ${name} wasn't on within 15 minutes. Start it again once ${mine ? `you've turned ${name} on` : `${name} is back`}.`,
-  };
-}
-
-/** Whether a never-started session's detail is repo's "no runner took it", the end of a held start. */
-export const neverTaken = (detail: string | null): boolean =>
-  detail !== null && /^never started: no runner took it/i.test(detail);
-
-export function heldWords(h: Held): HeldWords {
-  const n = h.name;
-  if (h.on === "computer" && h.waits === "offline" && h.mine === true)
-    return {
-      head: `Waiting for you to start ${n}`,
-      line: `Waiting for you to start ${n}: turn it on and run githost-runner there. It starts by itself if ${n} connects within 15 minutes.`,
-    };
-  if (h.on === "computer")
-    return h.waits === "offline"
-      ? {
-          head: `Waiting for ${n}`,
-          line: `Waiting for ${n} to come back. It starts by itself if ${n} connects within 15 minutes.`,
-        }
-      : {
-          head: `Waiting for room on ${n}`,
-          line: `Waiting for room on ${n}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes.`,
-        };
-  if (h.waking)
-    return {
-      head: `Waking ${n}`,
-      line: `Waking ${n}. It starts by itself then.`,
-    };
-  if (!h.standingBy)
-    return {
-      head: `Waiting for you to run githost-runner in ${n}`,
-      line: `Waiting for you to run githost-runner in ${n}. Type githost-runner in its terminal, or press Let agents work here on its page. It starts by itself then.`,
-    };
-  if (!h.signedIn)
-    return {
-      head: `Waiting for you to sign in to Claude in ${n}`,
-      line: `Waiting for you to sign in to Claude in ${n}. Type githost-runner in its terminal, which opens the sign-in. It starts by itself then.`,
-    };
-  return { head: `Starting in ${n}`, line: `Starting in ${n}.` };
-}
-
-/**
- * What a start in any of a person's own codespaces would do now, as auth picks one (program#474): go to one
- * (`wakes`: asleep, so it's woken first), or wait, and at which.
- */
-export type InCodespaces =
-  | { readonly state: "ready"; readonly wakes: boolean; readonly at: At }
-  | {
-      readonly state: "full" | "sign-in" | "not-standing-by";
-      readonly at: At;
-    }
-  | { readonly state: "none" };
-
-/** The codespace a start would go to, or wait at. */
-interface At {
-  readonly id: string;
-  readonly displayName: string;
-}
-
-/**
- * The line for any of a person's own codespaces; null with none, which leaves nothing to choose. A ready one isn't
- * named: another start may take its place first.
- */
+/** The line for any of a person's own codespaces; null with none, which leaves nothing to choose. */
 function inCodespacesChoice(now: InCodespaces): WhereChoice | null {
   if (now.state === "none") return null;
-  const n = now.at.displayName;
-  const does = {
-    ready: `A start goes to one with room${now.state === "ready" && now.wakes ? ", and wakes it first" : ""}.`,
-    full: `All of them are full now, so a start waits for room in ${n}.`,
-    "sign-in": `Nobody is signed in to Claude there, so a start waits for you to sign in from ${n}'s terminal.`,
-    "not-standing-by": `Agents can't work in any of them yet: press Let agents work here on ${n}'s page first.`,
-  }[now.state];
+  const open = (name: string): string =>
+    `/codespaces/${encodeURIComponent(name)}`;
+  const letIn =
+    now.left ?? (now.state === "not-standing-by" ? now.at : undefined);
   return {
     value: IN_CODESPACES,
-    label: "In your codespaces",
-    detail: `${does} Only there: never on your own computer, or in a container of githost's.`,
+    label: IN_CODESPACES_LABEL,
+    detail: `${inCodespacesWords(now)} Only there: never on your own computer, or in a container of githost's.`,
+    link:
+      letIn !== undefined
+        ? {
+            href: open(letIn.name),
+            label: `Let agents work in ${letIn.displayName}`,
+          }
+        : now.state === "sign-in"
+          ? { href: open(now.at.name), label: `Open ${now.at.displayName}` }
+          : null,
     spend: STOPS,
     onlyNamed: false,
   };
@@ -208,6 +115,8 @@ export interface WhereChoice {
   readonly value: string;
   readonly label: string;
   readonly detail: string;
+  /** Where the person goes to change what the detail says; null where there's nothing to change. */
+  readonly link: { readonly href: string; readonly label: string } | null;
   readonly spend: string;
   /** A codespace that isn't standing by: a start goes there only when it's the one chosen. */
   readonly onlyNamed: boolean;
@@ -245,6 +154,7 @@ export function codespaceChoice(c: WhereCodespace): WhereChoice {
     value: c.id,
     label: `On ${c.displayName}, your codespace`,
     detail: `${now} ${CODESPACE_NAMES}`,
+    link: null,
     spend: STOPS,
     onlyNamed: !c.standingBy,
   };
@@ -298,6 +208,7 @@ export function whereChoices(of: {
             label: `On ${any}`,
             detail:
               "The one its last conversation is on, else one that's standing by. With the Claude Code signed in there.",
+            link: null,
             spend: STOPS,
             onlyNamed: false,
           },
@@ -312,6 +223,7 @@ export function whereChoices(of: {
               missing === null
                 ? `With ${whose} saved Claude credential. No computer to keep on.`
                 : `Once ${missing}${below}. No computer to keep on.`,
+            link: null,
             spend: credit,
             onlyNamed: false,
           },
@@ -323,6 +235,7 @@ export function whereChoices(of: {
             value: one === undefined ? EITHER : `${EITHER}:${one.id}`,
             label: `On ${on}, or on githost when ${one === undefined ? "they're" : "it's"} off or full`,
             detail: `Decided at each start. A start on githost is a new conversation${missing === null ? "" : `, once ${missing}${below}`}.`,
+            link: null,
             spend: `${STOPS} On githost,${bills}`,
             onlyNamed: false,
           },
@@ -339,6 +252,7 @@ export function whereChoices(of: {
             : starting
               ? `Offline. It starts if ${r.name} connects within 15 minutes.`
               : "Offline now.",
+      link: null,
       spend: STOPS,
       onlyNamed: false,
     })),

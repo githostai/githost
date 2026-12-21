@@ -71,8 +71,8 @@ export default async function walk(w: Walk): Promise<void> {
   );
 
   // The start form offers the codespace after her computers, with what a start does there and that agents there act as themselves.
-  const choice = page.locator("label.wf-choice", {
-    hasText: /your codespace/,
+  const choice = page.locator(".wf-choice", {
+    hasText: /, your codespace/,
   });
   check("the codespace is a choice", (await choice.count()) === 1);
   await choice.locator("input").check();
@@ -90,7 +90,7 @@ export default async function walk(w: Walk): Promise<void> {
 
   // 3. Chosen on the Sessions tab, its place says it by name.
   await page.goto(`${base}/agents/mara/tern?tab=sessions&where=1`);
-  const there = page.locator("label.wf-choice", { hasText: /your codespace/ });
+  const there = page.locator(".wf-choice", { hasText: /, your codespace/ });
   check("the Sessions tab offers it too", (await there.count()) === 1);
   await there.locator("input").check();
   await four("choose-where");

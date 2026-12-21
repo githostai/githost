@@ -2,7 +2,7 @@
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
 import { statusWords } from "../status-html.ts";
 import { whoDid } from "../format.ts";
-import { heldWords, type Held } from "../where.ts";
+import { heldWords, type Held } from "@githost/lib/held-words";
 
 /** The issue or pull request a status is indexed by. */
 export interface SpokeIssue {
@@ -112,6 +112,7 @@ export function heldAsk(asks: Spoke["asks"]): {
     waking: false,
     standingBy: r.standingBy ?? true,
     signedIn: r.signedIn ?? true,
+    full: false,
   });
   const held: Held | null =
     asks.on === "computer" && asks.thing === "offline"

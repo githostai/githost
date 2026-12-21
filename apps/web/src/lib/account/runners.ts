@@ -28,7 +28,8 @@ import { repoByName } from "@githost/directory/read";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import { onRepo } from "../repo/collab";
 import type { Runner } from "../sessions";
-import type { InCodespaces, WhereCodespace } from "../where";
+import type { InCodespaces } from "@githost/lib/held-words";
+import type { WhereCodespace } from "../where";
 import type { Services } from "../services/request";
 import { makeJoin, type JoinMade } from "./join";
 
@@ -233,7 +234,11 @@ export async function runnersAndRemoved(
       state: c.state,
       signedIn: c.signedIn,
     })),
-    inCodespaces: null,
+    // Of an agent that never ran in one; an agent that did is said by its own place read.
+    inCodespaces:
+      list.inCodespaces === null
+        ? null
+        : { ...list.inCodespaces, back: false, left: null },
   };
 }
 

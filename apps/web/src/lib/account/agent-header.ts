@@ -10,7 +10,7 @@ import {
   heldWords,
   neverTaken,
   type HeldWords,
-} from "../where.ts";
+} from "@githost/lib/held-words";
 import {
   agentState,
   offOf,
@@ -457,6 +457,7 @@ export function askedOf(
           waking: false,
           standingBy: held.reason !== "runner",
           signedIn: held.reason !== "sign-in",
+          full: false,
         });
   return {
     words,

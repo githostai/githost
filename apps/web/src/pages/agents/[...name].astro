@@ -483,7 +483,6 @@ const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name },
 const canAct = head?.canAct === true;
 const runners = a?.runners ?? [];
 const codespaces = a?.codespaces ?? [];
-const inCodespaces = a?.inCodespaces ?? null;
 const owner = a?.agent.owner ?? null;
 const runnerName = (id: string) => runners.find((r) => r.id === id)?.name ?? null;
 // Its budget; with none, nothing shows. Its ledger only on the Sessions tab.
@@ -551,6 +550,8 @@ const signedIn = me.kind === "user" && me.signedIn === true;
 const maySet = startOwner !== null && signedIn && (startClaude?.credential?.state === "none" || startClaude?.credential?.state === "not-chosen") && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
 // Where it runs, read on the Sessions tab for whoever may start it (1).
 const place = tab === "sessions" && canAct && startOwner !== null && a?.revoked !== true ? await placeOf(s, startOwner.id, a!.agent.id) : null;
+// Its own answer where there is one: it goes back to the codespace its conversation is in, or says why not.
+const inCodespaces = place?.codespaces ?? a?.inCodespaces ?? null;
 // Choosing where it runs, said on the Sessions tab above Budget: Budget then needs only a short line.
 const placeElsewhere = place !== null && sessionForm === null && confirm === null && !ownPress && me.kind === "user" && (startOwner?.mine === true || startOwner?.org === true);
 const whose = startOwner?.mine === true ? "your" : `${owner}'s`;

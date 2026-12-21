@@ -68,7 +68,8 @@ import type { Services } from "../services/request";
 import type { AccountRepo } from "../users";
 import { orgRepos } from "./orgs";
 import { listPlaces } from "./runners";
-import type { InCodespaces, WhereCodespace } from "../where";
+import type { InCodespaces } from "@githost/lib/held-words";
+import type { WhereCodespace } from "../where";
 import { goalOfKey } from "../sessions";
 import type { WriteTo } from "./write-to";
 import {
@@ -1788,6 +1789,8 @@ export interface Acted {
   readonly place: "computer" | "codespace" | null;
   readonly overflowed: "offline" | "full" | "removed" | null;
   readonly waits: Session.StartWaits | null;
+  /** The computer or codespace it went to; null where auth doesn't say. */
+  readonly on: Session.On | null;
 }
 
 /**
@@ -1938,6 +1941,7 @@ export async function agentAct(
     place: null,
     overflowed: null,
     waits: null,
+    on: null,
   };
   switch (act.kind) {
     case "fund": {
@@ -1992,6 +1996,7 @@ export async function agentAct(
         place: started.place,
         overflowed: started.overflowed ?? null,
         waits: started.waits ?? null,
+        on: started.on ?? null,
       };
     }
     case "carry":

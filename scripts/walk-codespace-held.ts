@@ -37,7 +37,7 @@ export default async function walk(w: Walk): Promise<void> {
     .catch(() => undefined);
   await page.goto(`${base}/agents/mara/tern?tab=sessions&where=1`);
   await page
-    .locator("label.wf-choice", { hasText: /your codespace/ })
+    .locator(".wf-choice", { hasText: /, your codespace/ })
     .locator("input")
     .check();
   await page.getByRole("button", { name: /^Save$/ }).click();

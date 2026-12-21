@@ -274,7 +274,7 @@ export async function programPage(
   // The name an earlier press asked for may be held by this start's own lead: the press itself tells which.
   const mayBeOurs =
     plan !== null && plan.lead === name && plan.repository.ownerId === owner.id;
-  const [{ claude, runners }, nameTaken] = await Promise.all([
+  const [{ claude, runners, inCodespaces }, nameTaken] = await Promise.all([
     programPlaces(s, owner),
     mayBeOurs || !LEAD_NAME.test(name)
       ? false
@@ -283,9 +283,9 @@ export async function programPage(
   const choices = whereChoices({
     runners,
     // A program's lead is an organization's or a person's agent; its start form offers the computers it may use, and
-    // a person's own codespace is chosen on its lead's page once it's made.
+    // a person's own codespaces, any of them: one alone is chosen on its lead's page once it's made.
     codespaces: [],
-    inCodespaces: null,
+    inCodespaces,
     claude,
     maySet: true,
     whose: owner.org ? `${owner.login}'s` : "your",

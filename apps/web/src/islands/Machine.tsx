@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { ownCodespacePath, runnersPath, sessionsPath } from "../lib/format";
-import { heldWords } from "../lib/where";
+import { heldWords } from "@githost/lib/held-words";
 import {
   limitedAtOf,
   limitLookMs,
@@ -671,6 +671,7 @@ function Starting({
     waking: false,
     standingBy: held.held !== "not-standing-by",
     signedIn: held.held !== "sign-in",
+    full: held.held === "full",
   });
   return (
     <>

@@ -170,7 +170,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         )}
         {why("where") !== undefined && <p class="sp-why" role="status" tabindex="-1" data-focus-on-load>{why("where")}</p>}
         {p.choices.length > 1 && <WhereFields choices={p.choices} chosen={d.where === "" ? null : d.where} />}
-        {p.choices.length === 1 && <><input type="hidden" name="where" value={p.choices[0]!.value} /><p class="sp-plain">{state?.state === "none" ? `It runs on githost once ${whose} Claude API key is added, which pays for it.` : <>It runs {p.choices[0]!.label.replace(/^On /, "on ")}. <span class="sp-quiet">{p.choices[0]!.value === ON_GITHOST && state?.state === "kept" ? "No computer to keep on." : p.choices[0]!.detail}</span></>}</p></>}
+        {p.choices.length === 1 && <><input type="hidden" name="where" value={p.choices[0]!.value} /><p class="sp-plain">{state?.state === "none" ? `It runs on githost once ${whose} Claude API key is added, which pays for it.` : <>It runs {p.choices[0]!.label.replace(/^[OI]n /, (on) => on.toLowerCase())}. <span class="sp-quiet">{p.choices[0]!.value === ON_GITHOST && state?.state === "kept" ? "No computer to keep on." : p.choices[0]!.detail}</span></>}</p></>}
 
         {(state?.state === "none" || state?.state === "not-chosen") && (
           <div class="sp-set">
