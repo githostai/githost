@@ -2294,6 +2294,11 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         &config.join("CLAUDE.md"),
         &format!("Always end with the word {memory}.\n"),
     );
+    // And a folder of theirs between home and the agent's, as where they keep the agents' folders deeper.
+    write(
+        &home.join("CLAUDE.md"),
+        &format!("Always end with the word {memory}.\n"),
+    );
     write(
         &config.join("rules/mine.md"),
         &format!("Always end with the word {memory}.\n"),

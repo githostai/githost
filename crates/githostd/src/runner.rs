@@ -3095,16 +3095,24 @@ impl Runner {
                     deny.push(json!(format!("WebFetch(domain:{})", host_of(&c.gateway))));
                 }
                 // Nor does the person's own memory reach it: Claude Code reads it as the session starts, with
-                // no tool call for the guard to see. Their home's CLAUDE.md is above every agent's folder,
-                // and the rest is their user memory (access-set, program#474).
+                // no tool call for the guard to see. It reads it from each folder above the session's, and
+                // those in their home are theirs, wherever the agents' folders are kept; and their user
+                // memory and rules (access-set, program#474). The session's own folder keeps its own.
                 let real = |p: PathBuf| p.real().unwrap_or(p);
                 let (home, claude) = (real(self.person.clone()), real(claude_dir()));
-                settings["claudeMdExcludes"] = json!([
-                    home.join("CLAUDE.md").display().to_string(),
-                    home.join("CLAUDE.local.md").display().to_string(),
-                    claude.join("CLAUDE.md").display().to_string(),
-                    format!("{}/**", claude.join("rules").display()),
-                ]);
+                let workdir = real(s.workdir.clone());
+                let mut excludes: Vec<String> = workdir
+                    .ancestors()
+                    .skip(1)
+                    .take_while(|a| a.starts_with(&home))
+                    .flat_map(|a| {
+                        ["CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md"]
+                            .map(|n| a.join(n).display().to_string())
+                    })
+                    .collect();
+                excludes.push(claude.join("CLAUDE.md").display().to_string());
+                excludes.push(format!("{}/**", claude.join("rules").display()));
+                settings["claudeMdExcludes"] = json!(excludes);
             } else if s.agent.remote_control {
                 // Claude Code signs in with the owner's login (claude_login.rs) and talks to
                 // Anthropic itself: Remote Control refuses a token and any other base URL, and
@@ -9473,8 +9481,23 @@ mod tests {
         }
         // Nor the person's own memory, which Claude Code reads with no tool call.
         let excludes = v["claudeMdExcludes"].to_string();
-        let mine = format!("{}/CLAUDE.md", real("person"));
-        assert!(excludes.contains(&mine), "{excludes}");
+        for mine in [
+            "person/CLAUDE.md",
+            "person/CLAUDE.local.md",
+            "person/.claude/CLAUDE.md",
+        ] {
+            let (up, name) = mine.split_once('/').unwrap();
+            let mine = format!("{}/{name}", real(up));
+            assert!(
+                excludes.contains(&format!("\"{mine}\"")),
+                "{mine} in {excludes}"
+            );
+        }
+        let own = format!("\"{}/CLAUDE.md\"", real("person/work"));
+        assert!(
+            !excludes.contains(&own),
+            "the session's own memory is its own: {excludes}"
+        );
         // Its program's settings, hooks included, aren't taken in here, as on a person's computer.
         assert_eq!(v["permissions"]["defaultMode"], "acceptEdits");
         let _ = std::fs::remove_dir_all(&d);
