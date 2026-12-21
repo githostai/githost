@@ -144,7 +144,7 @@ try {
   let firstAfter: Row | undefined;
   for (let i = 0; i < 20; i++) {
     await sleep(1_000);
-    const r = rowOf(name);
+    const r = rowOf("crashed");
     firstAfter ??= r;
     const s = shown(r);
     if (seen.at(-1) !== s) {
