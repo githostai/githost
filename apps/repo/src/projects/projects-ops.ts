@@ -3566,7 +3566,7 @@ function copied(ctx: ProjectContext): Projects.ItemVal[] {
 
 /**
  * Whether a table read is in the Project's own order and nothing more: no filter, sort, grouping,
- * slice or sums, saved or asked. Its page is then read down items_open, not cut from the copy.
+ * slice or summed field, saved or asked (Count only shows the counts the page already has). Its page is then read down items_open, not cut from the copy.
  */
 function inOrderOnly(view: Projects.ViewVal, q: Projects.GridQuery): boolean {
   const sums = q.fieldSums ?? view.fieldSums;
@@ -3576,7 +3576,6 @@ function inOrderOnly(view: Projects.ViewVal, q: Projects.GridQuery): boolean {
     (q.sortBy ?? view.sortBy).length === 0 &&
     (q.groupBy ?? view.groupBy).length === 0 &&
     (q.sliceBy === null ? view.sliceBy : q.sliceBy.field) === null &&
-    !sums.count &&
     sums.fields.length === 0
   );
 }
@@ -3652,7 +3651,6 @@ function pagedColumns(
     applied.groupBy.length > 0 ||
     second !== undefined ||
     (q.sliceBy === null ? view.sliceBy : q.sliceBy.field) !== null ||
-    sums.count ||
     sums.fields.length > 0 ||
     // A cursor the copy gave counts from the column's start: the copy goes on from it.
     ("cell" in q.page && Projects.parseItemCursor(q.page.cell.after) === null)
@@ -4085,6 +4083,7 @@ function defaultChart(
       0,
     groupField: null,
     sumField: null,
+    measure: "sum",
     filter: null,
   };
 }
@@ -4208,6 +4207,7 @@ async function insights(
     xField: q.xField ?? base.xField,
     groupField: q.groupField === null ? base.groupField : q.groupField.field,
     sumField: q.sumField === null ? base.sumField : q.sumField.field,
+    measure: q.measure ?? base.measure,
     filter: q.filter === null ? base.filter : q.filter === "" ? null : q.filter,
   };
   // With the iterations the drawn filter names by title (an older sprint's).

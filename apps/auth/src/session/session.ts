@@ -878,9 +878,13 @@ type TranscriptRefusal =
   /** A person deleted it for good: nothing more of it is taken. */
   | "deleted";
 
-/** PUT's answer: go ahead, or the bytes already held. */
+/**
+ * PUT's answer: go ahead, or the bytes already held. Going ahead with the agent's own session on a
+ * person's machine, `earlier` says whether what was said there before the person's yes may go too
+ * (githost/githost#479); a runner's sends all of it, and has none.
+ */
 type TranscriptCheck =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly earlier?: boolean | undefined }
   | { readonly have: number }
   | { readonly refused: TranscriptRefusal };
 
@@ -1349,6 +1353,8 @@ type SessionStateRow = {
   readonly stopped: string | null;
   /** Since when a spent budget keeps it from waking for what waits for it. */
   readonly heldAt: number | null;
+  /** Since when its home was told its running session is between turns (session/resting). */
+  readonly restingSince: number | null;
 };
 
 /**
@@ -1398,6 +1404,13 @@ function mayBrowse(
  * until "session/unheard: cleared" (session-sql.ts logUnheard) has measured how long these last.
  */
 const UNHEARD_TOLD_MS = 10 * 60_000;
+
+/**
+ * How long a running session is between turns before its home is told (session/resting), so lists say
+ * it's done for now: the short gaps of a conversation tell nobody, and the turn after one told is told
+ * at once. Its own page says it as the turn ends, from the session itself.
+ */
+const RESTING_TOLD_MS = 45_000;
 
 /** The wait before a session/listed push's next try, after `attempt` failures before this one. */
 function listedRetryMs(attempt: number): number {
@@ -1529,6 +1542,7 @@ export {
   isSessionState as isState,
   listedRetryMs,
   UNHEARD_TOLD_MS,
+  RESTING_TOLD_MS,
   readGoal,
   viewOfSession as viewOf,
   GOALS_TOP,

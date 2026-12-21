@@ -2696,6 +2696,68 @@ describe("usage notices", () => {
     expect(await state()).toEqual({ waits: [], queued: [] });
   });
 
+  it("admits a container and records engine time within their rows, beside few machines running and many (#220)", async () => {
+    const tenant = env.TenantDomain.getByName(t());
+    const limit = async (limitMicros: number | null) => {
+      const res = await call(
+        t(),
+        "PUT",
+        "/usage/machines",
+        { kind: "service", iss: "api", purpose: "places", for: null },
+        { limitMicros },
+      );
+      await res.text();
+    };
+    const running = (n: number) =>
+      runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) => {
+        for (let i = 0; i < n; i++)
+          s.storage.sql.exec(
+            "INSERT OR REPLACE INTO places (kind, holder, name, until) VALUES ('session', ?, ?, ?)",
+            "runner-" + String(i),
+            "p" + String(i),
+            Date.now() + 3_600_000,
+          );
+      });
+    const admit = declared(TENANT_ROUTES, "POST", "/usage/minutes/admit");
+    const engine = declared(TENANT_ROUTES, "POST", "/usage/engine");
+    let pushes = 0;
+    for (const machines of [1, 20]) {
+      await running(machines);
+      // Refused at a limit, which reads what each machine running has cost and keeps the wait; and
+      // admitted with none.
+      for (const limitMicros of [0, null]) {
+        await limit(limitMicros);
+        const used = await rowsOf(tenant, async () => {
+          const res = await call(
+            t(),
+            "POST",
+            "/usage/minutes/admit",
+            repoSvc("admit"),
+            { runnerId: "admitted-" + String(machines) },
+          );
+          expect(res.status).toBe(limitMicros === null ? 200 : 403);
+          await res.text();
+        });
+        expect(used.read, "admit " + String(machines)).toBeLessThanOrEqual(
+          admit.read + 10,
+        );
+        expect(used.written, "admit " + String(machines)).toBeLessThanOrEqual(
+          admit.written + 1,
+        );
+      }
+      const used = await rowsOf(tenant, async () => {
+        const res = await call(t(), "POST", "/usage/engine", repoSvc("usage"), {
+          id: "push-" + String((pushes += 1)),
+          seconds: 3,
+        });
+        expect(res.status).toBe(204);
+        await res.text();
+      });
+      expect(used.read).toBeLessThanOrEqual(engine.read + 10);
+      expect(used.written).toBeLessThanOrEqual(engine.written + 1);
+    }
+  });
+
   it("answers what cloud machines cost only to the person, or an organization's owners", async () => {
     const asked = async (tenant: Account, who: Caller) => {
       const res = await call(tenantName(tenant), "GET", "/usage/machines", who);
@@ -13405,6 +13467,110 @@ describe("the feed and reviews, as a reader sees them", () => {
       expect(out[`6000 ${where} common`]?.most).toBe(
         out[`1500 ${where} common`]?.most,
       );
+  });
+
+  it("finds a person's few entries for author: and involves: on the first page, however large the repository (#580)", async () => {
+    const out = await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext(directoryReads(env.directory));
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        const exec = sql.exec.bind(sql);
+        const lines: Record<
+          string,
+          { most: number; found: number; total?: Reviews.Total | undefined }
+        > = {};
+        for (const size of [1500, 6000]) {
+          sql.exec("DELETE FROM reviews");
+          sql.exec("DELETE FROM review_people");
+          // Account 1 wrote every entry but the five oldest, which account 7 wrote; account 7 is also
+          // assigned the three newest.
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+              "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ?) " +
+              "SELECT ?, x, CASE x % 4 WHEN 0 THEN 'pull' ELSE 'issue' END, 'open', 'Entry', " +
+              "CASE WHEN x <= 5 THEN 7 ELSE 1 END, '[]', ? + x FROM c",
+            size,
+            REPOS.orgRepo,
+            T0,
+          );
+          for (const number of [size, size - 1, size - 2])
+            sql.exec(
+              "INSERT INTO review_people (repo_id, number, account_id, roles) VALUES (?, ?, 7, 1)",
+              REPOS.orgRepo,
+              number,
+            );
+          for (const [where, repoId] of [
+            ["one", REPOS.orgRepo],
+            ["across", null],
+          ] as const)
+            for (const [who, narrow] of [
+              ["author", { authorId: 7 }],
+              ["involves", { involvesId: 7 }],
+            ] as const) {
+              const counted: ReturnType<SqlStorage["exec"]>[] = [];
+              Object.defineProperty(sql, "exec", {
+                configurable: true,
+                value: (q: string, ...b: unknown[]) => {
+                  const c = exec(q, ...b);
+                  counted.push(c);
+                  return c;
+                },
+              });
+              let a: Reviews.ReviewsAnswer;
+              try {
+                a = ReviewsOps.list(
+                  context,
+                  { kind: "all" },
+                  {
+                    filter: "all",
+                    state: "all",
+                    repoId,
+                    kind: null,
+                    q: "",
+                    cursor: null,
+                    limit: 30,
+                    narrow: { ...narrow, count: true },
+                  },
+                  Date.now(),
+                );
+              } finally {
+                Reflect.deleteProperty(sql, "exec");
+              }
+              lines[`${String(size)} ${where} ${who}`] = {
+                most: counted.reduce((n, c) => n + c.rowsRead, 0),
+                found: a.reviews.length,
+                total: a.total,
+              };
+            }
+        }
+        return lines;
+      },
+    );
+    for (const size of [1500, 6000])
+      for (const where of ["one", "across"]) {
+        // Found whole on the first page, and counted exactly.
+        expect(out[`${String(size)} ${where} author`]).toMatchObject({
+          found: 5,
+          total: { count: 5, capped: false },
+        });
+        expect(out[`${String(size)} ${where} involves`]).toMatchObject({
+          found: 8,
+          total: { count: 8, capped: false },
+        });
+      }
+    // The walk comes back short, and the person's own entries say the rest: within GET /reviews' ceiling,
+    // and the same in a repository four times the size.
+    for (const key of [
+      "one author",
+      "one involves",
+      "across author",
+      "across involves",
+    ]) {
+      expect(out[`1500 ${key}`]?.most).toBeLessThan(6200);
+      expect(out[`6000 ${key}`]?.most).toBe(out[`1500 ${key}`]?.most);
+    }
   });
 
   it("pages issues and pull requests across repositories in one order, either way, where they tie on the update time too", async () => {

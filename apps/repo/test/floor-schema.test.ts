@@ -469,6 +469,9 @@ describe("a Project's charts, made again so one may be over time (projects/24)",
         const before = stored();
         applyAspectMigrations(state.storage, upTo(24));
         expect(stored()).toEqual(before);
+        // Read as today's code reads them, every migration since applied (a chart's measure is
+        // projects/29's, a sum for each kept).
+        applyAspectMigrations(state.storage, ProjectsSql.migrations);
         expect(ProjectsSql.selectCharts(sql)).toEqual(
           before.map((r) => ({
             kind: "field",
@@ -478,6 +481,7 @@ describe("a Project's charts, made again so one may be over time (projects/24)",
             xField: r["x_field"],
             groupField: r["group_field"],
             sumField: r["sum_field"],
+            measure: "sum",
             filter: r["filter"],
           })),
         );

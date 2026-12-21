@@ -1,10 +1,3 @@
 [
-  "RepoDomain GET /spend",
-  "RepoDomain GET /spend/rules",
-  "RepoDomain POST /spend/goal",
-  "RepoDomain POST /spend/rule",
-  "RepoDomain POST /spend/spent",
-  "RepoDomain message packs/check",
-  "TenantDomain POST /usage/engine",
-  "TenantDomain POST /usage/minutes/admit"
+  "RepoDomain message packs/check"
 ]

@@ -573,16 +573,20 @@ function recompact(context: Account.Context): void {
     before.since !== next.since ||
     before.session !== next.session;
   const told = moved || said !== row.stopped;
+  // Between turns is said of the session as it was: a move of its state is past it.
+  const resting = moved ? null : row.restingSince;
   const listed =
     moved &&
     context.entity.type === "Bot" &&
     computerAt(context, before) !== computerAt(context, next);
   if (said !== row.stopped || heldAt !== row.heldAt || listed)
     SessionSql.writeState(sql, accountId, { stopped: said, heldAt, listed });
+  if (moved && row.restingSince !== null)
+    SessionSql.setResting(sql, accountId, null);
   if (listed && row.listedDirty === 0) queueListed(context);
   if (!told) return;
   if (moved && next.state === "none") BudgetToldOps.ended(context);
-  recordRun(context, next, stopped);
+  recordRun(context, next, stopped, resting);
 }
 
 /**
@@ -737,6 +741,7 @@ function recordRun(
   context: Account.Context,
   compact: Session.Compact,
   stopped: Ingest.AgentStopped | null,
+  resting: number | null,
 ): void {
   const agent = context.entity;
   if (agent.type !== "Bot") return;
@@ -750,6 +755,7 @@ function recordRun(
       state: compact.state,
       since: compact.since,
       session: compact.session,
+      resting: compact.state === "running" ? resting : null,
       goal:
         live === undefined || live.goal === null
           ? null
@@ -772,7 +778,7 @@ function restop(context: Account.Context): void {
   const said = stopped === null ? null : JSON.stringify(stopped);
   if (said === row.stopped) return;
   SessionSql.setStopped(context.sql, accountId, said);
-  recordRun(context, compactNow(context), stopped);
+  recordRun(context, compactNow(context), stopped, row.restingSince);
 }
 
 /** Tell the agent's home its run as it stands, changed or not. */
@@ -785,7 +791,80 @@ function recordNow(context: Account.Context): void {
     accountId,
     stopped === null ? null : JSON.stringify(stopped),
   );
-  recordRun(context, compactNow(context), stopped);
+  recordRun(context, compactNow(context), stopped, row.restingSince);
+}
+
+/**
+ * Its session's activity moved, as the plugin or a call said (usage-ops.ts noteTurn), `now` its since:
+ * a turn's end is told its home once it has lasted RESTING_TOLD_MS (session/resting), and a turn's
+ * start at once if its home was told of the rest before it. One check waits for each agent's session at
+ * most, so a conversation's many short turns queue nothing more than the first's. Call it in the
+ * transaction of the change.
+ */
+function activityMoved(
+  context: Account.Context,
+  ref: Session.Ref,
+  activity: Session.Activity,
+  now: number,
+): void {
+  if (activity === "idle") {
+    QueueSql.ensure(
+      context.sql,
+      { type: "session/resting", session: ref.id },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: now + Session.RESTING_TOLD_MS,
+      },
+    );
+    return;
+  }
+  const row = SessionSql.selectState(context.sql, ref.accountId);
+  if (row === undefined || row.restingSince === null) return;
+  SessionSql.setResting(context.sql, ref.accountId, null);
+  recordNow(context);
+}
+
+/**
+ * The check after a turn's end (session/resting): if the session is still between turns and has been
+ * for RESTING_TOLD_MS by `now`, its home is told so, and lists say it's done for now. The session's own
+ * page said so already. Between turns for less, the check waits again until that's lasted; in a turn,
+ * or past it in its state, it's nothing.
+ */
+function tellResting(
+  context: Account.Context,
+  message: { readonly session: string },
+  now: number,
+): void {
+  context.storage.transactionSync(() => {
+    const { accountId } = context.entity;
+    const row = SessionSql.selectState(context.sql, accountId);
+    const compact = compactNow(context);
+    const open = SessionSql.selectOpen(context.sql, accountId);
+    if (
+      row === undefined ||
+      row.restingSince !== null ||
+      compact.state !== "running" ||
+      compact.session !== message.session ||
+      open === undefined ||
+      open.id !== message.session ||
+      open.doing === null ||
+      open.doing.activity !== "idle" ||
+      open.doing.activitySince < open.since
+    )
+      return;
+    const since = open.doing.activitySince;
+    const due = since + Session.RESTING_TOLD_MS;
+    if (now < due) {
+      QueueSql.ensure(
+        context.sql,
+        { type: "session/resting", session: message.session },
+        { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
+      );
+      return;
+    }
+    SessionSql.setResting(context.sql, accountId, since);
+    recordNow(context);
+  });
 }
 
 /**
@@ -7083,7 +7162,7 @@ async function beginOnMachine(
       ? MachineSql.selectSessionMachine(context.sql, asked.accountId, open.id)
           ?.askedId
       : undefined) ?? MachineOps.askedOf(access, asked);
-  const transcripts = await MachineOps.askPerson(
+  const { answer: transcripts, earlier } = await MachineOps.askPerson(
     access,
     asked,
     askedId,
@@ -7154,7 +7233,7 @@ async function beginOnMachine(
     recompact(context);
     return { session: ref.id, again: false };
   });
-  return { ...begun, transcripts };
+  return { ...begun, transcripts, earlier };
 }
 
 /**
@@ -7270,6 +7349,8 @@ export {
   tellListing,
   undoStart,
   wakeCheck,
+  activityMoved,
+  tellResting,
   covered,
   wakeSession,
   smallModelOf,

@@ -39,6 +39,12 @@ const MAX_INVITATIONS = 1_000;
 const SEARCH_ROWS = 8 * 1_000 + 1_000 + 100;
 /** Most items one receive carries. */
 const MAX_RECEIVE_ITEMS = 100;
+/**
+ * A page of reviews, however it's asked (GET /reviews, GET /feed/pull): its measured worst, 5,167 R
+ * (tenant-domain.test.ts, a common word across repositories with its count), and a fifth (#489).
+ */
+const REVIEWS_PAGE_READ = 6_200;
+
 const TENANT_ROUTES: readonly Route[] = [
   // tenant
   {
@@ -1112,6 +1118,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "May an agent's container start, {runnerId}: 403 machine-limit once the month's limit on what cloud machines cost is reached, and the runner is told when it's raised or the month turns; 403 over-limit past the period's minutes, which it shares with CI. Reads two rows for each machine running, and only where a limit is set.",
+    // Who holds a place, a row each, and at a limit what each machine running has cost (2 more): which
+    // the places bound (20 unless the operator raised it). 69 R at a limit beside 20, 29 R with none;
+    // a refusal keeps the wait and queues the tell (tenant-domain.test.ts).
+    rows: { read: 70, written: 5 },
   },
   {
     aspect: "usage",
@@ -1158,6 +1168,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "usage")],
     subrequests: 0,
     summary: "Record engine time per push (for the operator; never limited).",
+    // The push's id kept once, and the period's seconds: 7 R, 5 W.
+    rows: { read: 10, written: 5 },
   },
   {
     aspect: "usage",
@@ -1325,7 +1337,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One page ranked for the reader (?kind=&cursor=&limit=), scanning ≤2,000 rows, with the reader's (sig, epoch).",
-    rows: { read: 60, written: 0 },
+    // Its costliest kind is reviews (and waiting), the same ReviewsOps.list as GET /reviews, so the
+    // same ceiling, measured there at two sizes. Events read as GET /feed/events does (1,500), and
+    // repositories as the directory's own routes do.
+    rows: { read: REVIEWS_PAGE_READ, written: 0 },
   },
   {
     aspect: "feed",
@@ -1485,7 +1500,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // Most 5,167 R measured (tenant-domain.test.ts, a common word across repositories with its count),
     // and a fifth. A page walks at most MAX_SCAN entries of its order, a search whose own index names
     // at most FEW entries reads only those, and the count stops at MAX_COUNT: none of it grows (#489).
-    rows: { read: 6200, written: 0 },
+    rows: { read: REVIEWS_PAGE_READ, written: 0 },
   },
   // views
   {
