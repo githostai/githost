@@ -4962,7 +4962,6 @@ jobs:
       await api("POST", "/acceptance/repos", {
         body: {
           name: "modded",
-          admins: ["keeper"],
           writers: ["builder"],
           readers: ["critic"],
         },
@@ -4986,16 +4985,14 @@ jobs:
         none.status === 200 && none.html.includes("No mods here"),
         `with no register.ts: ${String(none.status)}`,
       );
-      await put(
-        ".githost/register.ts",
-        `export function register(on) {
+      const mods = `export function register(on) {
   // Each day, whoever watches the tables hears what's late.
   on("schedule", { every: "day", at: "07:00" }, function lateTables($, e) {});
   on("issues.opened", function whichTable($, e) { throw new Error("no table named"); });
   on("pre-receive", { paths: ["data/**"] }, function wholeRows($, e, next) { return next(e); });
 }
-`,
-      );
+`;
+      await put(".githost/register.ts", mods);
       const listed = await api<{ schedules: { next_run_at: string }[] }>(
         "GET",
         `${V}/push-hooks`,
@@ -5045,15 +5042,25 @@ jobs:
         !out.html.includes("lateTables"),
         "a stranger sees a private repository's mods",
       );
-      await api("PATCH", V, {
-        auth: `Bearer ${keeper.token}`,
-        body: { visibility: "public" },
+      // An acceptance repository is always private, so a stranger looks at one of ada's.
+      const P = "/ada/modded";
+      const asAda = `Bearer ${ada.token}`;
+      await api("POST", "/api/v3/user/repos", {
+        auth: asAda,
+        body: { name: "modded", private: false, auto_init: true },
       });
-      shown((await browser().get(`${M}/mods`)).html, "a stranger");
+      await api("PUT", `/api/v3/repos${P}/contents/.githost/register.ts`, {
+        auth: asAda,
+        body: {
+          message: "Add mods",
+          content: Buffer.from(mods).toString("base64"),
+        },
+      });
+      shown((await browser().get(`${P}/mods`)).html, "a stranger");
       // Signed out no island answers, so the Overview draws the short form itself.
-      const home = await browser().get(M);
+      const home = await browser().get(P);
       expect(
-        home.html.includes(`href="${M}/mods"`) &&
+        home.html.includes(`href="${P}/mods"`) &&
           home.html.includes("lateTables"),
         "a stranger's Overview doesn't lead to the mods",
       );
