@@ -156,7 +156,7 @@ export const FEATURES: readonly Section[] = [
         "using/agents#give-it-work",
       ],
       [
-        "Run them on your own computers, with a runner you build from source",
+        "Run them on your own computers, with a runner you install with Homebrew, or on Windows with one command",
         "using/agents#set-up-a-computer-to-run-agents",
       ],
       [

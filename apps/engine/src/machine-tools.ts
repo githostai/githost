@@ -183,7 +183,18 @@ const startCommand = (
   readonly entrypoint: string[];
   readonly env: Readonly<Record<string, string>>;
 } => ({
-  entrypoint: ["/usr/bin/tini", "--", "/bin/sh", "-c", START, "githost-start"],
+  // Capabilities cleared before anything runs, as the image's own entrypoint does (crates/githostd/Dockerfile).
+  entrypoint: [
+    "/usr/bin/tini",
+    "--",
+    "/usr/bin/setpriv",
+    "--ambient-caps=-all",
+    "--inh-caps=-all",
+    "/bin/sh",
+    "-c",
+    START,
+    "githost-start",
+  ],
   env:
     tools === undefined
       ? {}
