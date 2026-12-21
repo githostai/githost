@@ -323,7 +323,8 @@ async function startSecretsOf(
     "/codespaces/start-secrets",
     { json: { codespace } },
   );
-  return response.json<Codespace.StartSecrets>();
+  const { start } = await response.json<{ start: Codespace.StartSecrets }>();
+  return start;
 }
 
 /** `POST /codespaces/org-secrets`, on the engine's claim: keep that it's given these; whether they may be. */

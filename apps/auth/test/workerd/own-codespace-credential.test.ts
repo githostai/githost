@@ -446,7 +446,7 @@ describe("a codespace's secrets", () => {
     await world();
     expect(await post("start-secrets", {})).toEqual({
       status: 200,
-      body: { personId: ACCOUNTS.person, repoId: REPO },
+      body: { start: { personId: ACCOUNTS.person, repoId: REPO } },
     });
     expect((await post("start-secrets", {}, "rn-other")).status).toBe(401);
     // Not known isn't a no, and isn't a yes.
@@ -455,15 +455,14 @@ describe("a codespace's secrets", () => {
     await set(owner(), { useDown: false, mayUse: false });
     expect(await post("start-secrets", {})).toEqual({
       status: 200,
-      body: null,
+      body: { start: null },
     });
   });
 
   it("are its person's alone with no repository", async () => {
     await world(null);
     expect((await post("start-secrets", {})).body).toEqual({
-      personId: ACCOUNTS.person,
-      repoId: null,
+      start: { personId: ACCOUNTS.person, repoId: null },
     });
     expect((await post("org-secrets", { names: ["ORG"] })).body).toEqual({
       given: false,

@@ -102,7 +102,7 @@ const codespaceWorld = (start: unknown, given = true, mayWrite = true) =>
       s.authorization !== CLAIM
         ? { status: 401, body: { type: "claims-invalid", message: "No" } }
         : s.path === "/codespaces/start-secrets"
-          ? { status: 200, body: start }
+          ? { status: 200, body: { start } }
           : s.path === "/codespaces/org-secrets"
             ? { status: 200, body: { given } }
             : undefined,
@@ -153,7 +153,10 @@ describe("a person's own codespace's secrets", () => {
       "CLAUDE_CODE_OAUTH_TOKEN",
     ];
     const w = fakeWorld({
-      account: () => ({ status: 200, body: { personId: 101, repoId: null } }),
+      account: () => ({
+        status: 200,
+        body: { start: { personId: 101, repoId: null } },
+      }),
       keys: () => ({
         status: 200,
         body: {

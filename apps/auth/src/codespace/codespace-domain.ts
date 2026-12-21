@@ -311,7 +311,9 @@ async function postStartSecrets(
   request: Request,
 ): Promise<Response> {
   const { codespace } = await machineBody(request);
-  return AccountOps.json(await CodespaceSecretsOps.forStart(access, codespace));
+  return AccountOps.json({
+    start: await CodespaceSecretsOps.forStart(access, codespace),
+  });
 }
 
 /** POST /codespaces/org-secrets {codespace, names}. */
