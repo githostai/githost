@@ -23,9 +23,11 @@ const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
   <div class="stack-lg kept" data-kept>
     <h1>Not saved</h1>
     <Flash variant="danger" title="Not done." focus>{kept.why}</Flash>
-    {kept.signedOut && sends ? <p>What you wrote is below. <a href="/signin" target="_blank">Sign in in a new tab</a> with the same account, then come back here and send it.</p>
+    {/* Shown in place of the next line when this tab still holds every word (the script below). */}
+    {kept.signedOut && <p hidden data-kept-here={new URL(kept.back, Astro.url).pathname}>What you wrote is below. <a href={signIn}>Sign in</a> with the same account, and you'll be back at the form with it filled in.</p>}
+    {kept.signedOut && sends ? <p data-kept-there>What you wrote is below. <a href="/signin" target="_blank">Sign in in a new tab</a> with the same account, then come back here and send it.</p>
       : sends ? <p>What you wrote is below, to change and send again, or to copy.</p>
-      : <p>What you wrote is below. Copy it, then {kept.signedOut ? <a href={signIn} target="_blank">sign in in a new tab</a> : <a href={kept.back} target="_blank">open the page in a new tab</a>} to use it there.{kept.secret && " The secret you typed isn't kept, so you'll need to type that again."}</p>}
+      : <p data-kept-there>What you wrote is below. Copy it, then {kept.signedOut ? <a href={signIn} target="_blank">sign in in a new tab</a> : <a href={kept.back} target="_blank">open the page in a new tab</a>} to use it there.{kept.secret && " The secret you typed isn't kept, so you'll need to type that again."}</p>}
     <form method="post" action={kept.action} class="stack">
       {sends && <input type="hidden" name={KEPT_AS} value={kept.sendAs} />}
       {sends && typed.length > 0 && <input type="hidden" name={TYPED} value={JSON.stringify(typed)} />}
@@ -40,6 +42,23 @@ const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
     </form>
   </div>
 </Layout>
+
+<script>
+  // A box that keeps its text (lib/box-draft.ts) still has it when a session ended by itself: signing in
+  // from this tab brings it back. Signing out empties them, on purpose, so then the words are only here.
+  import * as Box from "../../lib/box-draft";
+  const here = document.querySelector<HTMLElement>("[data-kept-here]");
+  if (here !== null)
+    try {
+      const typed = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(".kept :is(textarea, input:not([type=hidden]))")].map((f) => f.value);
+      if (Box.holdsAll(sessionStorage, here.dataset["keptHere"] ?? "", typed)) {
+        here.hidden = false;
+        for (const p of document.querySelectorAll<HTMLElement>("[data-kept-there]")) p.hidden = true;
+      }
+    } catch {
+      // Storage refused: nothing was kept.
+    }
+</script>
 
 <style>
   .kept { max-width: 46rem; }
