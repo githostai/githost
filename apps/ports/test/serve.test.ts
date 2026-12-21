@@ -2,6 +2,7 @@
 // sent to githost, who is refused, and what an app and a browser each get to see.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { formatAppMachine } from "@githost/lib/app-address";
 import { HttpError } from "@githost/lib/http-error";
 import { Grants, type PortsDeps, serve } from "../src/serve.ts";
 
@@ -22,6 +23,10 @@ const OWN = {
   "sec-fetch-mode": "cors",
   "sec-fetch-dest": "empty",
 };
+
+/** The machine as the stand-ins write it: an agent's id, or a codespace's name. */
+const machineOf = (at: Parameters<typeof formatAppMachine>[0]): string =>
+  "agentId" in at ? String(at.agentId) : formatAppMachine(at);
 
 const refusedBy = (status: number): never => {
   throw new HttpError({ status, message: "no" });
@@ -53,13 +58,11 @@ function world(over: Partial<PortsDeps> = {}): World {
         return true;
       },
       takePass: async (at, code, state) => {
-        asked.push(
-          `pass ${String(at.agentId)} ${String(at.port)} ${code} ${state}`,
-        );
+        asked.push(`pass ${machineOf(at)} ${String(at.port)} ${code} ${state}`);
         return { pass: "p1", path: "/a?b=1", expiresAt: NOW + 3_600_000 };
       },
       grant: async (at, pass) => {
-        asked.push(`grant ${String(at.agentId)} ${String(at.port)} ${pass}`);
+        asked.push(`grant ${machineOf(at)} ${String(at.port)} ${pass}`);
         return { grant: "g1", runnerId: "r1", exp: NOW + 60_000 };
       },
       machine: async (_, request) => {
@@ -466,5 +469,34 @@ void describe("passes and codes nobody here holds", () => {
     await ask(w, "/", { ...PAGE, ...withPass });
     await ask(w, "/", { ...PAGE, ...withPass }, {}, NOW + 60_000);
     assert.equal(w.charged.length, 2);
+  });
+});
+
+void describe("a codespace of a person's own", () => {
+  const OWN_HERE = "https://harbor-0123456789abcdef-3000.apps.example";
+  const at = (w: World, path: string, headers: Record<string, string>) =>
+    serve(new Request(OWN_HERE + path, { headers }), w.deps, w.grants, NOW);
+
+  void it("is sent to githost by its own name, and asks for its grant by it", async () => {
+    const w = world();
+    const res = await at(w, "/", PAGE);
+    const to = new URL(res.headers.get("location") ?? "");
+    assert.equal(to.searchParams.get("at"), "harbor-0123456789abcdef-3000");
+    assert.equal((await at(w, "/x.js", { ...OWN, ...withPass })).status, 200);
+    assert.deepEqual(w.asked, ["grant harbor-0123456789abcdef 3000 p1"]);
+    assert.equal(
+      new URL(w.machine[0]?.url ?? "").href,
+      OWN_HERE + "/port/x.js",
+    );
+  });
+
+  void it("never uses a grant kept for another address, the same pass or not", async () => {
+    const w = world();
+    await ask(w, "/x.js", { ...OWN, ...withPass });
+    await at(w, "/x.js", { ...OWN, ...withPass });
+    assert.deepEqual(w.asked, [
+      "grant " + String(Number.parseInt("9ix", 36)) + " 5173 p1",
+      "grant harbor-0123456789abcdef 3000 p1",
+    ]);
   });
 });

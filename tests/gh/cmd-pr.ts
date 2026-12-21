@@ -813,6 +813,13 @@ export default async function pr(t: GhCtx) {
   await check(
     "gh pr update-branch (also --rebase): main's new commits into the head; a conflict is refused",
     async () => {
+      // main moves by a direct push here, which the rule auto-merge set would hold (its required
+      // check, as on GitHub): this check works on an unprotected main.
+      await repoAdmin(
+        boss,
+        "DELETE",
+        `/api/v3/repos/${full}/branches/main/protection`,
+      );
       const open = async (b: string, file: string, text: string) => {
         branch(b, file, text);
         const r = await gina.gh([

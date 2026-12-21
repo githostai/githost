@@ -436,11 +436,12 @@ describe("a role taken from an agent with agents below it", () => {
     let read = 0;
     let written = 0;
     for (;;) {
-      let stepped = false;
+      // Held on an object: set inside the callback, which a plain `let` hides from the lint.
+      const step = { stepped: false };
       const rows = await ownRowsOf(stub(), async () => {
-        stepped = await stepOnce();
+        step.stepped = await stepOnce();
       });
-      if (!stepped) break;
+      if (!step.stepped) break;
       read = Math.max(read, rows.read);
       written = Math.max(written, rows.written);
     }
@@ -455,6 +456,50 @@ describe("a role taken from an agent with agents below it", () => {
     return { read, written, told };
   }
 
+  it("audits a page as one entry naming every agent, and leaves the triggers to audit the next write (githost#686)", async () => {
+    const lead = AGENTS + 300;
+    await cascade(lead, 3);
+    const entries = (
+      what: string,
+    ): Promise<readonly Record<string, unknown>[]> =>
+      runInDurableObject(stub(), (_: TenantDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ entry: string }>(
+            "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = ? ORDER BY seq",
+            what,
+          )
+          .toArray()
+          .map((r) => JSON.parse(r.entry) as Record<string, unknown>),
+      );
+    const page = (await entries("role-below")).at(-1);
+    expect(page).toMatchObject({
+      who: { kind: "account", id: lead },
+      on: { kind: "repository", id: R1 },
+      before: { accounts: below(lead, 3) },
+      after: null,
+    });
+    // Nothing per row for the agents below: neither their roles nor their being kept out.
+    const perRow = async (): Promise<number> =>
+      (await entries("role")).filter(
+        (e) =>
+          e["after"] === null &&
+          below(lead, 3).includes(Number((e["who"] as { id: number }).id)),
+      ).length +
+      (await entries("shut-out")).filter((e) =>
+        below(lead, 3).includes(Number((e["who"] as { id: number }).id)),
+      ).length;
+    expect(await perRow()).toBe(0);
+    // The marker went with the page; the next write is audited row by row as ever.
+    expect(await count("SELECT COUNT(*) AS n FROM audit_quiet")).toBe(0);
+    const [first] = below(lead, 3);
+    await put(
+      `INSERT INTO access (repo_id, account_id, role, creator_path, given_at) VALUES (${String(R1)}, ${String(first)}, 'read', NULL, 5)`,
+      `DELETE FROM access WHERE repo_id = ${String(R1)} AND account_id = ${String(first)}`,
+    );
+    // Its delete is audited as its own row again.
+    expect(await perRow()).toBe(1);
+  });
+
   it("tells each agent below in the step that deletes its row, a few rows written for each (githost#686)", async () => {
     const few = await cascade(AGENTS, 5);
     const many = await cascade(AGENTS + 100, 50);
@@ -464,10 +509,10 @@ describe("a role taken from an agent with agents below it", () => {
     console.log(
       `withdrawn step: ${String(few.read)}/${String(few.written)} at 5, ${String(many.read)}/${String(many.written)} at 50, a full page: ${String(each)} written an agent`,
     );
-    // MECHANISMS.md §2 designs ≤ 4 written an agent below. Measured 19 (2026-12-21): its row's delete and
-    // the shut_out that keeps it out, each with an audit entry, and its line (githost#686). One audit entry
-    // and one told message a page bring it down; until then this holds it where it is.
-    expect(each).toBeLessThanOrEqual(20);
+    // MECHANISMS.md §2 designs ≤ 4 written an agent below. Measured 19 with an audit entry for each row
+    // and each agent kept out, 7 with one a page (2026-12-21): its row's delete with its logins count, the
+    // shut_out that keeps it out, and its line (githost#686).
+    expect(each).toBeLessThanOrEqual(8);
   });
 });
 

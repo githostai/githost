@@ -9,11 +9,14 @@ import {
 
 /**
  * Most times one live connection, or one answer that goes on, asks for its grant again (socket.ts, watch.ts):
- * every five minutes, for the 12 hours its pass can last. A constant, however much passes on it.
+ * every minute, for the 12 hours its pass can last. A constant, however much passes on it.
  */
-const MAX_CHECKS = 144;
-/** How often one asks again. */
-const CHECK_MS = 5 * 60_000;
+const MAX_CHECKS = 720;
+/**
+ * How often one asks again: a grant's life (lib's port-grant.ts), so someone who may no longer open the machine
+ * stops seeing it within the minute, whether by page, stream or socket (program#474, 1350).
+ */
+const CHECK_MS = 60_000;
 
 const app = (method: Route["method"]): Route => ({
   aspect: "app",
@@ -22,7 +25,7 @@ const app = (method: Route["method"]): Route => ({
   accepts: [raw],
   subrequests: 3 + MAX_CHECKS,
   summary:
-    "A page's request, carried to what listens on that port in the machine: its grant at the agent's Account, at most once a minute (1) and charged to the address first (1, VerifyLimiter), the machine's object (1), and the grant again every five minutes while the answer or live connection goes on (at most MAX_CHECKS).",
+    "A page's request, carried to what listens on that port in the machine: its grant at the machine's Account, at most once a minute (1) and charged to the address first (1, VerifyLimiter), the machine's object (1), and the grant again every minute while the answer or live connection goes on (at most MAX_CHECKS).",
 });
 
 const ROUTES: readonly Route[] = [

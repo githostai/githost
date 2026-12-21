@@ -93,6 +93,8 @@ A figure that moves with the code stays beside the code or the test that holds i
 
 - **Locally, on Cloudflare's own runtime:** `wrangler dev` and Vitest's Workers pool run `workerd`. Rust is the stable
   toolchain with the `wasm32-unknown-unknown` target. In development, the Containers' code runs as a native process.
+- **githost is pre-release development software, and its owner is deliberately its only user.** What's built is
+  there to be used, by us on githost.ai, so that what's wrong with it shows.
 - **githost.ai is the deployed instance,** deployed whenever `main` is ready. It holds real accounts and work, so stored data
   survives every change. A migration may fill what it adds from its own object's rows, since that's part of making the
   new column or table true, and on a new object it does nothing; so may one that changes what a column means. Moving

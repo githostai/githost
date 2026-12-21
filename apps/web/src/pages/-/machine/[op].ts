@@ -13,9 +13,11 @@ import {
   machineCall,
   portsCall,
   sameOrigin,
+  startCodespace,
   tunnelCall,
   wakeMachine,
 } from "../../../lib/machine";
+import { isOwnName } from "@githost/rest/own-codespaces";
 
 const refuse = (status: number, message: string, type?: string): Response =>
   new Response(JSON.stringify({ message, type }), {
@@ -27,7 +29,7 @@ const refuse = (status: number, message: string, type?: string): Response =>
   });
 
 /**
- * `GET /-/machine/tunnel?agent=`: `gh codespace ssh` and `cp`'s Dev Tunnels relay (the codespace's
+ * `GET /-/machine/tunnel?agent=` or `?codespace=`: `gh codespace ssh` and `cp`'s Dev Tunnels relay (the codespace's
  * `clientRelayUri`), a WebSocket whose only credential is the `connect` tunnel token in
  * `Authorization: Tunnel …`. Not a page's call: no session, and so no same-origin check, which guards a
  * cookie this never reads. Bounds: 2, as the page's calls.
@@ -46,12 +48,24 @@ async function relay(
     request.headers.get("authorization") ?? ""
   ).split(" ");
   if (scheme !== "Tunnel" || token === "") return refuse(401, "Not authorized");
+  // An agent's machine by its agent's name, or a person's own codespace by its own.
+  const codespace = url.searchParams.get("codespace");
   const agent = url.searchParams.get("agent") ?? "";
-  if (!/^[^/\s]+\/[^/\s]+$/.test(agent))
-    return refuse(400, "agent is <owner>/<name>");
+  const which = codespace ?? agent;
+  if (
+    codespace !== null
+      ? !isOwnName(codespace)
+      : !/^[^/\s]+\/[^/\s]+$/.test(agent)
+  )
+    return refuse(400, "agent is <owner>/<name>, or codespace its name");
+  // Nothing else records how a relay was answered, so a refused one and one never dialed look alike (#683).
+  const said = (status: number, why: string): void => {
+    console.log("machine/tunnel:", which, status, why);
+  };
   try {
-    const res = await tunnelCall(locals.services, agent, token);
+    const res = await tunnelCall(locals.services, which, token);
     const webSocket: unknown = Reflect.get(res, "webSocket");
+    said(res.status, webSocket === null ? "no socket" : "");
     if (res.status === 101 && webSocket !== null && webSocket !== undefined) {
       const protocol = res.headers.get("sec-websocket-protocol");
       return new Response(null, {
@@ -64,6 +78,10 @@ async function relay(
     }
     return refuse(res.status === 101 ? 502 : res.status, "Not available");
   } catch (e) {
+    said(
+      e instanceof HttpError ? e.status : 500,
+      e instanceof HttpError ? (e.type ?? e.message) : String(e),
+    );
     if (e instanceof HttpError && e.status < 500)
       return refuse(e.status, e.message);
     throw e;
@@ -134,17 +152,24 @@ const handle: APIRoute = async ({ params, url, request, locals }) => {
 export const GET = handle;
 export const PUT = handle;
 
-/** `POST /-/machine/wake?agent=`: its machine up for a visit, the agent left asleep. 202. */
+/**
+ * `POST /-/machine/wake?agent=`: its machine up for a visit, the agent left asleep. `?codespace=`: the viewer's own
+ * codespace started, as opening it does. 202.
+ */
 export const POST: APIRoute = async ({ params, url, request, locals }) => {
   if (params.op !== "wake") return refuse(404, "Not found");
   if (!sameOrigin(request, url.origin))
     return refuse(403, "Only githost's own pages wake a machine");
   if (locals.me === null) return refuse(401, "Sign in first");
+  const codespace = url.searchParams.get("codespace");
   const agent = url.searchParams.get("agent") ?? "";
-  if (!/^[^/\s]+\/[^/\s]+$/.test(agent))
+  if (codespace === null && !/^[^/\s]+\/[^/\s]+$/.test(agent))
     return refuse(400, "agent is <owner>/<name>");
+  if (codespace !== null && !/^[^/\s]+$/.test(codespace))
+    return refuse(400, "codespace is its name");
   try {
-    await wakeMachine(locals.services, agent);
+    if (codespace === null) await wakeMachine(locals.services, agent);
+    else await startCodespace(locals.services, codespace);
     return new Response(null, {
       status: 202,
       headers: { "cache-control": "no-store" },

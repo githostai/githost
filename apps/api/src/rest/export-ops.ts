@@ -272,6 +272,10 @@ async function digested(res: Response): Promise<Response> {
   return new Response(bytes, { status: res.status, headers });
 }
 
+/** A manifest (201 for a start), or 202 for an export still preparing: as the repository answered. */
+const answered = (m: ExportClient.Started, ready = 200): Response =>
+  json(m, "preparing" in m ? 202 : ready);
+
 /** `rest`: the segments after `export`. */
 async function exportRoute(
   call: RestCall,
@@ -293,11 +297,14 @@ async function answerExport(
   const [id, what, table] = rest;
   if (id === undefined) {
     if (method !== "POST") throw notAllowed();
-    return json(await ExportClient.start(await access(call), owner, name), 201);
+    return answered(
+      await ExportClient.start(await access(call), owner, name),
+      201,
+    );
   }
   if (what === undefined) {
     if (method === "GET")
-      return json(
+      return answered(
         await ExportClient.manifest(await access(call), owner, name, id),
       );
     if (method === "DELETE") {
