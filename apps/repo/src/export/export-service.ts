@@ -75,6 +75,14 @@ async function routeExportService(
     if (request.method !== "GET" || !isPathEnd(afterWhat)) return notFound();
     const res = await forward("/" + id);
     if (!res.ok) throw await fromHttpErrorResponse(res);
+    // Still preparing (202): its objects wait for its manifest, as its pages do.
+    if (res.status === 202)
+      throw new HttpError({
+        status: 409,
+        type: "conflict",
+        message:
+          "the export is still being prepared: read its manifest until it's ready",
+      });
     const m = await res.json<Manifest>();
     return what === "objects"
       ? json(await listObjects(env, m, repoId, url))

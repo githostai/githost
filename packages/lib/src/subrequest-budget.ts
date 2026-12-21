@@ -32,13 +32,21 @@ class SubrequestBudgetExceeded extends Error {
 class Budget {
   used = 0;
   readonly limit: number;
+  /** Each binding's share of `used`, by its name in env: what a log line says the request cost. */
+  readonly byBinding = new Map<string, number>();
   constructor(limit: number) {
     this.limit = limit;
   }
   spend(what: string): void {
     this.used++;
+    const binding = what.split(".", 1)[0] ?? what;
+    this.byBinding.set(binding, (this.byBinding.get(binding) ?? 0) + 1);
     if (this.used > this.limit)
       throw new SubrequestBudgetExceeded(this.used, this.limit, what);
+  }
+  /** What was spent, by binding, for a log line: a Durable Object namespace, D1, or a service. */
+  spent(): Record<string, number> {
+    return Object.fromEntries(this.byBinding);
   }
 }
 

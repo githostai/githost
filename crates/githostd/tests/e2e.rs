@@ -2875,18 +2875,14 @@ fn a_session_on_a_persons_computer_runs_in_accept_edits_whatever_the_mode_says()
     .unwrap();
     assert_eq!(settings["permissions"]["defaultMode"], "acceptEdits");
     assert_eq!(settings["permissions"]["denyInsteadOfPrompting"], true);
-    // Claude Code's own file-writing tools are off, so every write goes through the sandboxed
-    // shell, and the agent is told so in its first prompt.
+    // Claude Code's own file-writing tools are on, as Claude Code has them, and the first prompt
+    // says nothing of them.
     let deny = settings["permissions"]["deny"].as_array().unwrap();
     for t in ["Write", "Edit", "MultiEdit", "NotebookEdit"] {
-        assert!(deny.iter().any(|d| d == t), "{t} in {deny:?}");
+        assert!(!deny.iter().any(|d| d == t), "{t} in {deny:?}");
     }
     let prompt = row["prompt"].as_str().unwrap();
-    assert!(
-        prompt.contains("Write, Edit and NotebookEdit tools are turned off")
-            && prompt.contains("with your shell"),
-        "{prompt}"
-    );
+    assert!(!prompt.contains("turned off"), "{prompt}");
 }
 
 /// Nobody signed in to Claude Code is said in every report, so githost can say it wherever the computer is

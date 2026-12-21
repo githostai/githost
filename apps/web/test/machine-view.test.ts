@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  computerOf,
   heldInOf,
   limitedAtOf,
   limitLookMs,
@@ -71,27 +72,14 @@ void test("a start held in a person's codespace says which, and why, as auth wri
     message: "m",
     codespace,
   });
-  const wren = {
-    name: "wren-x1",
-    displayName: "wren",
-    held: "sign-in",
-    why: null,
-  };
-  assert.deepEqual(heldInOf(body(wren)), {
-    name: "wren-x1",
-    displayName: "wren",
-    held: "sign-in",
-    why: undefined,
-  });
-  assert.deepEqual(
-    heldInOf(body({ ...wren, held: "sandbox", why: "no user namespaces" })),
-    {
-      name: "wren-x1",
-      displayName: "wren",
-      held: "sandbox",
-      why: "no user namespaces",
-    },
+  const wren = { name: "wren-x1", displayName: "wren", held: "sign-in" };
+  assert.deepEqual(heldInOf(body(wren)), wren);
+  assert.equal(
+    heldInOf(body({ ...wren, held: "not-standing-by" }))?.held,
+    "not-standing-by",
   );
+  // A start no longer waits for Claude Code's sandbox: that's no reason auth gives.
+  assert.equal(heldInOf(body({ ...wren, held: "sandbox" })), undefined);
   // Nothing holds it: only starting.
   assert.equal(heldInOf(body({ ...wren, held: null }))?.held, null);
   // No display name: its address stands in.
@@ -104,8 +92,28 @@ void test("a start held in a person's codespace says which, and why, as auth wri
   assert.equal(heldInOf(body({ ...wren, held: "asleep" })), undefined);
   assert.equal(heldInOf(body({ ...wren, name: "" })), undefined);
   assert.equal(heldInOf(null), undefined);
-  const r = refusalOf(409, "starting", "m", heldInOf(body(wren)));
+  const r = refusalOf(409, "starting", "m", body(wren));
   assert.equal(r.kind === "starting" ? r.in?.displayName : "", "wren");
   const plain = refusalOf(409, "starting", "m");
   assert.equal(plain.kind === "starting" ? plain.in : "", undefined);
+});
+
+void test("a computer that's offline is named, for its person, as auth writes it", () => {
+  const body = (computer: unknown) => ({
+    type: "offline",
+    message: "m",
+    computer,
+  });
+  const laptop = { id: "rn_7", name: "ada's laptop" };
+  assert.deepEqual(computerOf(body(laptop)), laptop);
+  const r = refusalOf(409, "offline", "m", body(laptop));
+  assert.deepEqual(r, { kind: "offline", computer: laptop });
+  // None, or not as auth writes it: the page says "its computer", and still offers nothing to press.
+  assert.deepEqual(refusalOf(409, "offline", "m"), {
+    kind: "offline",
+    computer: undefined,
+  });
+  assert.equal(computerOf(body({ id: "", name: "x" })), undefined);
+  assert.equal(computerOf(body({ id: "rn_7" })), undefined);
+  assert.equal(computerOf(null), undefined);
 });
