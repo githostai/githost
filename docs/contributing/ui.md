@@ -232,7 +232,8 @@ says what two things are to each other.
 - `--space-pair`: an icon and its own word.
 - `--space-inline`: things in a line.
 - `--space-parts`: the parts of one thing, such as a row's lead, words and side, or a form's fields.
-- `--gap-rows`: items in a stack, and a page's head or row of tabs over its content.
+- `--gap-rows`: items in a stack, and a page's head or row of tabs over its content. A head over a section's heading
+  takes `--gap-section`, as the sections after it do.
 - `--gap-columns`: columns, a page's or a row's.
 - `--gap-section`: sections, and the blocks of a page.
 - `--pad-row` and `--pad-sheet`: inside a row, and inside a sheet's head, body and foot. They share one inset,
@@ -334,6 +335,11 @@ see:
   file doesn't already reach it. The padding widens where it can be clicked, not how the row looks. Links inside a
   sentence are left as they are.
 - **A link and the control that folds it stay two controls,** side by side, never one inside the other.
+- **A long run of like links is one Tab stop,** with the arrow keys moving inside it, as a diff's line numbers do
+  (`collab/FileDiff.astro`), and something in view says so while it has the focus. Otherwise what follows it is a hundred
+  presses away. They stay links in a table, never a `grid`: a screen reader's own keys still read the lines.
+- **After a post, focus lands where the reader is looking:** on the outcome (`Flash` with `focus`), or on what was made
+  when the address names it and the outcome is out of view. Layout's script does it.
 - **A control's name starts with the words it shows,** so someone speaking it can say what they see.
 - **One `<main>`,** and each `<nav>` and search has its own `aria-label`. An icon on its own needs a name.
 

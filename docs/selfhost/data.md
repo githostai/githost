@@ -8,7 +8,7 @@ order: 5
 
 This page is for whoever runs an instance: where its data is, what keeps it safe, how to take a copy of a repository, and what to do on a bad day.
 
-**Cloudflare keeps your data, and githost makes no other copy of it.** If the whole Cloudflare account is lost, everything on the instance goes with it. So keep a clone or an [export](#export-one-repository), somewhere outside the account, of anything you couldn't do without.
+**Cloudflare keeps your data, and githost makes no backup of its own.** If the whole Cloudflare account is lost, everything on the instance goes with it. So keep a clone or an [export](#export-one-repository), somewhere outside the account, of anything you couldn't do without.
 
 ## Where the data lives
 
@@ -75,6 +75,31 @@ An export is one moment in the repository's history, even though it's read out o
 3. **The bytes.** Packs are immutable, so the packs the snapshot lists hold exactly the objects its refs had. The snapshot pins them: a repack after it can retire them, but they aren't deleted until the export finishes or its 30-minute hold runs out with no read. An export that has started can therefore finish however slow the link is, as long as it reads something at least every 30 minutes: a client in one download longer than that reads the manifest meanwhile, since a pack unpinned after its grace is deleted from R2 at once and the download could break partway. The client still downloads packs first, so the pins are short-lived. Release assets and CI logs are listed when the client reaches them. An asset added after the snapshot may come along with no row pointing at it, which is harmless. An object deleted after it was listed, such as a CI log past its window ([Data retention](retention.md)) or an asset someone removed, is recorded in `contents.json` under `gone`, and the export carries on.
    Fixing the moment counts each table's rows, reads them for the accounts they name, and copies the tables without row ids. So it grows with how many rows a repository has, all in one request, though not with the size of its packs. Paging out costs one bounded page per request.
 4. **Clean-up.** The triggers, shadow tables and pins are dropped when the export finishes, or 30 minutes after the client last read it if it never comes back (a client that died frees the repository by itself). Every read of the manifest or a page holds it for another 30 minutes, and every object download starts with a manifest read. A repository holds one export snapshot at a time, and a new export replaces an older one that is still being read, so run one export of a repository at a time.
+
+## Make the search index again
+
+Each repository keeps its own issues, pull requests, labels and milestones. Its owner's lists and search read a copy, made from what the repository tells them. Make the copy again when it's missing something or has it wrong: search doesn't find an issue the repository's own list shows, say, or an upgrade taught search a new field, which is empty until then. It adds what's missing and corrects what's there, and removes nothing.
+
+This asks every repository to tell its owner's search everything again, one at a time, with an administrator's token:
+
+```sh
+auth="Authorization: Bearer $GITHOST_TOKEN"
+next="/api/admin/repos?limit=100"
+: > repos
+while [ -n "$next" ]; do
+  curl -fsS -D headers -H "$auth" "$GITHOST_URL$next" -o page || { echo "the list stopped at $next"; break; }
+  jq -r '.[] | select(.deletedAt == null) | .full_name | @uri' page >> repos
+  next=$(tr -d '\r' < headers | sed -n 's/^[Ll]ink: <\([^>]*\)>; rel="next".*/\1/p')
+done
+while read -r repo; do
+  curl -fsS -X POST -H "$auth" "$GITHOST_URL/api/admin/repos/$repo/retell" > /dev/null \
+    || { echo "not asked: $repo"; continue; }
+  until curl -fsS -H "$auth" "$GITHOST_URL/api/admin/repos/$repo/retell" | grep -q '"telling":false'; do sleep 2; done
+  echo "done: $repo"
+done < repos
+```
+
+It's finished when every line of `repos` has a `done:`. Ask again for any that says `not asked:`. For one repository, make the two calls in the second loop with its name, such as `acme%2Fweb`. Each repository does the work from its queue, a page at a time. Nobody is notified and no issue's dates change, so asking twice does no harm.
 
 ## On a bad day
 

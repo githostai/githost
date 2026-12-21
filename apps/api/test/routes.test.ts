@@ -61,6 +61,7 @@ import {
   CALLER_CALLS,
   GRAPHQL_SUBREQUESTS,
   REST_ROUTES,
+  REFUSAL_CALLS,
   apiMaxSubrequests,
 } from "../src/routes.ts";
 import {
@@ -74,7 +75,7 @@ import {
   update,
   type FakeWorld,
 } from "./fakes.ts";
-import { ADMIN_AUTH, ORIGIN, call } from "./http.ts";
+import { ADMIN_AUTH, ORIGIN, call, lastStatus } from "./http.ts";
 import { SESSION, sessionAccount } from "./session-fakes.ts";
 import { TOKEN_ID, tokenAccount } from "./token-fakes.ts";
 
@@ -3177,6 +3178,32 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "POST",
+    route: "/api/admin/repos/:repo/retell",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/admin/repos/pin/retell", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/admin/repos/:repo/retell",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "GET", "/api/admin/repos/pin/retell", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
     method: "GET",
     route: "/api/admin/repos/:repo/reclaim",
     name: "a site administrator not yet verified",
@@ -5296,7 +5323,11 @@ describe("each route's subrequest bound", () => {
   for (const c of CASES)
     it(c.method + " " + c.route + ": " + c.name, async () => {
       const w = await c.run();
-      const bound = boundOf(c.method, c.route);
+      // A refusal under a repository's path is checked once more on its way out.
+      const refused =
+        /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(c.route) &&
+        lastStatus(w) >= 400;
+      const bound = boundOf(c.method, c.route) + (refused ? REFUSAL_CALLS : 0);
       if (c.exact) expect(w.subrequests()).toBe(bound);
       else expect(w.subrequests()).toBeLessThanOrEqual(bound);
     });
@@ -6036,6 +6067,8 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/repos": 6 + FOUND_RETRIES,
       "GET /api/admin/export/accounts": 6 + FOUND_RETRIES,
       "POST /api/admin/repos/:repo/kept/expire": 6 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/retell": 6 + FOUND_RETRIES,
+      "GET /api/admin/repos/:repo/retell": 6 + FOUND_RETRIES,
       "GET /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
       "POST /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
       "GET /api/admin/repos/:repo/check": 6 + FOUND_RETRIES,

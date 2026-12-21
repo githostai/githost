@@ -822,7 +822,7 @@ pub struct Runner {
     /// What a start, resume or wake left to do once its session runs, by session: clones to make
     /// and clones to put back (`finish_behind`).
     behind: Mutex<HashMap<String, Behind>>,
-    /// In a codespace, whether its person is signed in to Claude.
+    /// Whether somebody is signed in to Claude here, unless this is an agent's own container.
     sign_in: Mutex<SignIn>,
     /// In a codespace, whether its person has it standing by for their agents (standing_by.rs), and
     /// whether githost has said which it is since this container started: no agent is taken before.
@@ -1148,7 +1148,8 @@ githost-runner  let your agents work here
 
 ";
 
-/// A person's sign-in to Claude in their codespace, as Claude Code last said (`look_at_sign_in`).
+/// A person's sign-in to Claude on their computer or in their codespace, as Claude Code last said
+/// (`look_at_sign_in`).
 #[derive(Default)]
 struct SignIn {
     /// None: not known, since it hasn't answered.
@@ -1744,6 +1745,13 @@ const LAUNCH_SECS: i64 = 5;
 
 /// How a condition that Claude Code doesn't trust the agents' folder begins.
 const NOT_TRUSTED: &str = "Claude Code doesn't trust";
+
+/// What a computer's page says while Claude Code says nobody is signed in to it there. It may be wrong (a Mac's
+/// keychain is locked to whoever came in over ssh), and nothing here waits for it, so it says no more than that.
+const NO_SIGN_IN: &str = "Couldn't find a Claude Code sign-in on this computer: if agents don't work here, run \
+                          `claude auth login` there. A key set only in a shell doesn't count, since agents \
+                          don't get it";
+
 /// How often, at most, a standing trust condition is looked at again.
 const TRUST_RECHECK_SECS: i64 = 5;
 
@@ -3228,11 +3236,12 @@ impl Runner {
         spent || others
     }
 
-    /// Each tick, in a codespace: whether its person is signed in to Claude, for githost to hold what would
-    /// start here until they are. Claude Code is asked, when its files changed or now and then. The sign-in
-    /// is never read: only when its file changed.
+    /// Each tick: whether somebody is signed in to Claude here, for githost to hold what would start in a
+    /// codespace until they are, and to say it of any other computer. Claude Code is asked, when its files
+    /// changed or now and then. The sign-in is never read: only when its file changed. Not in an agent's own
+    /// container, whose sign-in is githost's to give.
     fn look_at_sign_in(&self) {
-        if !self.cfg.codespace() {
+        if !self.tells_sign_in() {
             return;
         }
         let changed = |p: PathBuf| p.metadata().and_then(|m| m.modified()).ok();
@@ -3240,12 +3249,14 @@ impl Runner {
         {
             let was = self.sign_in.lock().unwrap();
             // Signed in, its state file changes with every turn and says nothing new; signed out, it's where
-            // a Console account's sign-in shows.
+            // a Console account's sign-in shows, or one kept elsewhere (a Mac's is in its keychain).
             let same = match was.signed_in {
                 Some(true) => files[0] == was.files[0],
                 _ => files == was.files,
             };
-            if same && now() - was.asked < SIGN_IN_AGAIN_SECS && was.signed_in.is_some() {
+            // A codespace's agents wait for the answer, so there it's asked until there is one.
+            let answered = was.signed_in.is_some() || !self.cfg.codespace();
+            if same && now() - was.asked < SIGN_IN_AGAIN_SECS && answered {
                 return;
             }
         }
@@ -3258,6 +3269,11 @@ impl Runner {
             said
         };
         (s.files, s.asked) = (files, now());
+    }
+
+    /// Whether githost is told who's signed in here: anywhere but an agent's own container.
+    fn tells_sign_in(&self) -> bool {
+        self.cfg.codespace() || self.cfg.container.is_none()
     }
 
     /// In a codespace, Claude refused a turn for want of a sign-in it takes: nobody is signed in, as far
@@ -6351,16 +6367,24 @@ impl Runner {
             })
             .collect();
         let (mstate, since) = *self.machine.lock().unwrap();
+        let signed_in = self.sign_in.lock().unwrap().signed_in;
+        let mut conditions = self.conditions.lock().unwrap().clone();
+        // A codespace says it in its own way, and holds its agents until somebody signs in.
+        if signed_in == Some(false) && !self.cfg.codespace() {
+            conditions.push(NO_SIGN_IN.into());
+        }
         let mut said = json!({
             "sessions": sessions,
             "machine": { "state": mstate, "since": since * 1000, "idle_timeout_minutes": self.idle_timeout_minutes() },
             "capacity": self.cfg.capacity,
             "budgets": self.budget_plugin().is_ok(),
-            "conditions": self.conditions.lock().unwrap().clone(),
+            "conditions": conditions,
             "versions": self.versions.lock().unwrap().0,
         });
+        if self.tells_sign_in() {
+            said["claude_signed_in"] = json!(signed_in);
+        }
         if self.cfg.codespace() {
-            said["claude_signed_in"] = json!(self.sign_in.lock().unwrap().signed_in);
             // Not until it's known: a report must never undo what githost has.
             if self.chosen.load(Ordering::SeqCst) {
                 said["standing_by"] = json!(self.standing_by.load(Ordering::SeqCst));
