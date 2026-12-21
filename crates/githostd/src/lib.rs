@@ -33,6 +33,8 @@ pub mod own_codespace;
 pub mod plugin;
 // The machine door's `ports`, and the tunnel's: only githost's containers serve either.
 #[cfg(unix)]
+pub mod first_shell;
+#[cfg(unix)]
 pub mod ports;
 pub mod runner;
 #[cfg(unix)]
@@ -41,8 +43,6 @@ pub mod secrets;
 pub mod session_env;
 pub mod sign_in;
 pub mod socket;
-#[cfg(unix)]
-pub mod first_shell;
 #[cfg(unix)]
 pub mod standing_by;
 pub mod sweep;
