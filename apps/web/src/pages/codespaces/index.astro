@@ -3,11 +3,18 @@
 // used first, each with whether an agent can start there. Opening one wakes it. Several waiting for a sign-in are
 // counted at the top, with the way to all their terminals; one says so on its own row.
 //
-// Calls: a page of them and their repositories (3, lib/account/codespaces.ts), beside the shell's.
+// `?select=1` puts a box beside each, for one act on several. What takes something away asks first, on this same
+// page (`?ask=`, `?name=`): deleting always, and stopping where agents are at work.
+//
+// Calls: a page of them and their repositories (3, lib/account/codespaces.ts), beside the shell's; a press 1 or
+// 2, then a redirect.
+import { HttpError } from "@githost/lib/http-error";
 import * as Codespace from "@githost/auth/codespace";
 import Blankslate from "../../components/Blankslate.astro";
 import Button from "../../components/Button.astro";
+import Confirm from "../../components/Confirm.astro";
 import CodespaceFactsLine from "../../components/codespaces/CodespaceFactsLine.astro";
+import DeleteCodespaces from "../../components/codespaces/DeleteCodespaces.astro";
 import Flash from "../../components/Flash.astro";
 import Icon from "../../components/Icon.astro";
 import Menu from "../../components/Menu.astro";
@@ -15,8 +22,9 @@ import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import Layout from "../../layouts/Layout.astro";
-import { ownCodespaces } from "../../lib/account/codespaces";
-import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, terminalsPath } from "../../lib/format";
+import { actOnOwn, ownCodespaces, type CodespaceAct } from "../../lib/account/codespaces";
+import { formText } from "../../lib/form";
+import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
 import { keyAt, keyLinks } from "../../lib/paging";
 
@@ -25,10 +33,51 @@ if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(codesp
 // Only a person has codespaces of their own.
 if (me.kind !== "user") return Astro.rewrite("/404");
 const here = codespacesPath();
+/** What each press did, said of one or of several. */
+const SAID: Record<CodespaceAct, (what: string, n: number) => string> = {
+  start: (what, n) => `${what} ${n === 1 ? "is" : "are"} starting.`,
+  stop: (what, n) => `${what} ${n === 1 ? "is" : "are"} going to sleep.`,
+  delete: (what, n) => `${what} ${n === 1 ? "is" : "are"} deleted.`,
+  "stand-by": (what, n) => `Agents may work in ${what} now${n === 1 ? "" : ", once you've signed in to Claude there"}.`,
+  "stop-agents": (what) => `No agent starts in ${what} until you let them again.`,
+};
+const isAct = (v: string): v is CodespaceAct => v in SAID;
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const back = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q).toString()}`, 303);
+  const act = formText(form, "action");
+  const names = form.getAll("name").filter((n) => typeof n === "string");
+  if (!isAct(act)) return back({ failed: "That isn't something this page does." });
+  if (names.length === 0) return back({ failed: "Choose at least one codespace.", select: "1" });
+  try {
+    const done = await actOnOwn(services, act, names);
+    if (done === 0) return back({ failed: names.length === 1 ? "That codespace is gone already." : "Those codespaces are gone already." });
+    const what = names.length === 1 ? formText(form, "said", "The codespace") : plural(done, "codespace");
+    return back({ done: SAID[act](what, done) });
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    return back({ failed: `${e.message}.` });
+  }
+}
 const at = keyAt(Astro.url, (k) => Codespace.parseCursor(k) !== undefined);
 const page = await ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) });
 const links = keyLinks(Astro.url, at, page.next);
 const note = flash(Astro.url);
+const q = Astro.url.searchParams;
+const selecting = q.get("select") === "1";
+/** What's asked about first, and of which: only those this page shows. */
+const ask = q.get("ask");
+const of = ask === null ? [] : page.rows.filter((c) => q.getAll("name").includes(c.name));
+const [only] = of;
+const busy = of.reduce((n, c) => n + c.agents, 0);
+const asking = (what: string, name: string): string => {
+  const u = new URL(Astro.url);
+  for (const k of ["done", "failed", "select", "name"]) u.searchParams.delete(k);
+  u.searchParams.set("ask", what);
+  u.searchParams.set("name", name);
+  return u.pathname + u.search;
+};
+const theirs = busy === 1 ? "The agent working there stops now, and its conversation is kept. It can carry on" : `The ${String(busy)} agents working there stop now, and their conversations are kept. They can carry on`;
 const said = (c: Codespace.Count): string => `${String(c.count)}${c.more ? "+" : ""}`;
 const waiting = page.waiting.count;
 /** How many stand by when none waits and none is at work, where this page has them all: what's next is an agent. */
@@ -40,6 +89,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
     {page.all.count > 0 && <Fragment slot="description">Computers of yours on githost, for you and your agents. Only you can open them.</Fragment>}
     {page.all.count > 0 && (
       <Fragment slot="actions">
+        {page.rows.length > 1 && !selecting && <Button href={`${here}?select=1`} variant="invisible">Select</Button>}
         <Button href={terminalsPath()} icon="terminal">All terminals</Button>
         <Button href={newCodespacePath()} variant="primary" icon="plus">New codespace</Button>
       </Fragment>
@@ -47,6 +97,16 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
   </PageHeader>
   <div class="stack">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
+    {ask === "delete" && of.length > 0 && <DeleteCodespaces of={of} action={here} cancel={here} />}
+    {(ask === "stop" || ask === "stop-agents") && only !== undefined && (
+      <Confirm neutral title={ask === "stop" ? `Put ${of.length === 1 ? only.displayName : `${String(of.length)} codespaces`} to sleep?` : `Stop agents in ${only.displayName}?`} action={here} value={ask} confirm={ask === "stop" ? "Put to sleep" : "Stop agents here"} cancel={here}>
+        {busy > 0 && <>{theirs} when {ask === "stop" ? "you message them, or start them again" : "you let agents work here again"}.{" "}</>}{ask === "stop" && "Every file stays as it is."}
+        <Fragment slot="fields">
+          {of.map((c) => <input type="hidden" name="name" value={c.name} />)}
+          <input type="hidden" name="said" value={only.displayName} />
+        </Fragment>
+      </Confirm>
+    )}
     {page.all.count === 0 ? (
       <Blankslate icon="terminal" title="Your agents can work while your laptop is closed" level={2}>
         A codespace is a computer of yours on githost, for you and your agents. Sign in to Claude there with the plan you already have, and they keep working after you close your laptop, each under its own name. Only you can open it.
@@ -63,40 +123,55 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
         <section aria-labelledby="cs-h">
           <h2 id="cs-h" class="sr-only">Codespaces</h2>
           <Pagination label="Codespaces pages" newest={at.trail.length > 0 ? here : undefined} newer={links.previous} older={links.next}>
+            {selecting && (
+              <form method="post" action={here} id="cs-many" class="cs-many" data-cs-many>
+                <label class="cs-all" hidden><input type="checkbox" data-cs-all /> All on this page</label>
+                <Button type="submit" size="sm" name="action" value="start">Start</Button>
+                <Button type="submit" size="sm" name="action" value="stand-by">Let agents work there</Button>
+                <button class="btn btn-sm" formmethod="get" name="ask" value="stop">Put to sleep…</button>
+                <button class="btn btn-sm btn-outline-danger" formmethod="get" name="ask" value="delete">Delete…</button>
+                <Button href={here} size="sm" variant="invisible">Cancel</Button>
+              </form>
+            )}
             <ul class="set-sheet set-rows">
               {page.rows.map((c) => (
                   <li class="set-row cs-row">
+                    {selecting && <input type="checkbox" name="name" value={c.name} form="cs-many" class="cs-pick" aria-label={c.displayName} />}
                     <div class="set-row-main cs-main">
                       <p class="cs-title"><a href={ownCodespacePath(c.name)} class="cs-name">{c.displayName}</a> <StateLabel kind="codespace" state={c.standing} size="sm" /></p>
                       <CodespaceFactsLine c={c} />
                     </div>
-                    <div class="cs-acts">
+                    {!selecting && <div class="cs-acts">
                       {c.state === "Failed" && (
                         <form method="post" action={here}>
                           <input type="hidden" name="name" value={c.name} />
+                          <input type="hidden" name="said" value={c.displayName} />
                           <Button type="submit" size="sm" name="action" value="start" aria-label={`Start ${c.displayName} again`}>Start again</Button>
                         </form>
                       )}
                       {!c.standingBy && c.state !== "Failed" && (
                         <form method="post" action={here}>
                           <input type="hidden" name="name" value={c.name} />
+                          <input type="hidden" name="said" value={c.displayName} />
                           <Button type="submit" size="sm" variant="invisible" name="action" value="stand-by" aria-label={`Let agents work in ${c.displayName}`}>Let agents work here</Button>
                         </form>
                       )}
                       {c.state !== "Failed" && <Button href={ownCodespacePath(c.name)} size="sm" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}
                       <Menu label={`More for ${c.displayName}`} icon="kebab-horizontal" align="end" summaryClass="icon-btn">
                         <ul class="menu-list">
-                          {c.standingBy && (
-                            <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><button name="action" value="stop-agents"><Icon name="skip" />Stop agents here</button></form></li>
+                          {c.state === "Shutdown" && (
+                            <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button name="action" value="start"><Icon name="play" />Start</button></form></li>
                           )}
-                          {c.state === "Available" && (
-                            <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><button name="action" value="stop"><Icon name="moon" />Put to sleep</button></form></li>
-                          )}
+                          {([["stop-agents", c.standingBy, "skip", "Stop agents here"], ["stop", c.state === "Available", "moon", "Put to sleep"]] as const).map(([act, there, icon, words]) => there && (
+                            c.agents > 0
+                              ? <li><a href={asking(act, c.name)}><Icon name={icon} />{words}…</a></li>
+                              : <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button name="action" value={act}><Icon name={icon} />{words}</button></form></li>
+                          ))}
                           <li><a href={codespaceSettingsPath(c.name)}><Icon name="gear" />Settings</a></li>
-                          <li><a href={`${codespaceSettingsPath(c.name)}?confirm=delete`}><Icon name="trash" />Delete…</a></li>
+                          <li><a href={asking("delete", c.name)}><Icon name="trash" />Delete…</a></li>
                         </ul>
                       </Menu>
-                    </div>
+                    </div>}
                   </li>
               ))}
             </ul>
@@ -106,7 +181,18 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
     )}
   </div>
 </Layout>
+<script>
+  // One box for the page's, where there's a script to tick them.
+  const all = document.querySelector<HTMLInputElement>("[data-cs-all]");
+  all?.closest("label")?.removeAttribute("hidden");
+  all?.addEventListener("change", () => {
+    for (const box of document.querySelectorAll<HTMLInputElement>(".cs-pick")) box.checked = all.checked;
+  });
+</script>
 <style>
+  .cs-many { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-inline); margin-bottom: var(--space-parts); }
+  .cs-all { display: inline-flex; align-items: center; gap: var(--space-pair); font-size: var(--text-sm); }
+  .cs-all[hidden] { display: none; }
   .cs-next { margin: 0; color: var(--fg-muted); }
   .cs-row { align-items: center; }
   .cs-main { flex: 1; gap: var(--space-pair); }
@@ -114,6 +200,6 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
   .cs-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
   .cs-acts { display: flex; align-items: center; gap: var(--space-inline); }
   @media (max-width: 40rem) {
-    .cs-row { flex-direction: column; align-items: stretch; }
+    .cs-row:not(:has(.cs-pick)) { flex-direction: column; align-items: stretch; }
   }
 </style>

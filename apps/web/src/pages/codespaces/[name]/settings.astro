@@ -2,19 +2,26 @@
 // One of your codespaces' settings (githost/program#474): its name, its size, when it sleeps and how long
 // it's kept, and deleting it, which says first what goes with it.
 //
-// Calls: the codespace and its repository (3, lib/account/codespaces.ts), beside the shell's.
-import { AGENT_SIZES, AGENT_SIZE_WORDS } from "@githost/lib/agent-size";
+// Keeping it for less time than it has been asleep deletes it at once, so that's asked first, with the rest of
+// what they changed kept in the question.
+//
+// Calls: the codespace and its repository (3, lib/account/codespaces.ts), beside the shell's; a press 1 more.
+import { HttpError } from "@githost/lib/http-error";
+import { AGENT_SIZES, AGENT_SIZE_WORDS, isAgentSize } from "@githost/lib/agent-size";
 import { IDLE_MINUTES, MAX_DISPLAY_NAME, RETENTION_MINUTES } from "@githost/auth/codespace";
 import { machineOf } from "@githost/lib/codespace-machines";
 import Button from "../../../components/Button.astro";
 import CodespaceFactsLine from "../../../components/codespaces/CodespaceFactsLine.astro";
-import DeleteCodespace from "../../../components/codespaces/DeleteCodespace.astro";
+import DeleteCodespaces from "../../../components/codespaces/DeleteCodespaces.astro";
+import Confirm from "../../../components/Confirm.astro";
+import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import StateLabel from "../../../components/StateLabel.astro";
 import Layout from "../../../layouts/Layout.astro";
-import { ownCodespace } from "../../../lib/account/codespaces";
+import { actOnOwn, changeOwn, ownCodespace } from "../../../lib/account/codespaces";
+import { formText } from "../../../lib/form";
 import { codespaceSettingsPath, codespacesPath, ownCodespacePath } from "../../../lib/format";
-import { load } from "../../../lib/page";
+import { flash, load } from "../../../lib/page";
 
 const { services, me } = Astro.locals;
 if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
@@ -24,6 +31,41 @@ if (c instanceof Response) return c;
 const here = codespaceSettingsPath(c.name);
 const asking = Astro.url.searchParams.get("confirm") === "delete";
 const DAY = 24 * 60;
+const days = Math.round(c.retentionMinutes / DAY);
+/** The change that would delete it now, asked about before it's made. */
+let due: FormData | null = null;
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const back = (q: Record<string, string>, to = here) => Astro.redirect(`${to}?${new URLSearchParams(q).toString()}`, 303);
+  try {
+    switch (formText(form, "action")) {
+      case "save": {
+        const size = formText(form, "size");
+        const kept = Number(formText(form, "retentionDays"));
+        await changeOwn(services, c.name, {
+          displayName: formText(form, "displayName").trim(),
+          ...(isAgentSize(size) ? { size } : {}),
+          idleMinutes: Number(formText(form, "idleMinutes")),
+          // A time that isn't whole days, set elsewhere, stays as it is unless they change the days.
+          ...(kept === days ? {} : { retentionMinutes: kept * DAY }),
+          evenIfDue: form.has("evenIfDue"),
+        });
+        return form.has("evenIfDue") ? back({ done: `${c.displayName} is deleted.` }, codespacesPath()) : back({ done: "Saved." });
+      }
+      case "delete":
+        await actOnOwn(services, "delete", [c.name]);
+        return back({ done: `${c.displayName} is deleted.` }, codespacesPath());
+      default:
+        return back({ failed: "That isn't something this page does." });
+    }
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    if (e.type !== "deletes-now") return back({ failed: `${e.message}.` });
+    due = form;
+    Astro.response.status = 409;
+  }
+}
+const note = flash(Astro.url);
 ---
 <Layout title={`Settings · ${c.displayName}`} crumbs={[{ label: "Your codespaces", href: codespacesPath() }]}>
   <PageHeader title={c.displayName}>
@@ -32,7 +74,17 @@ const DAY = 24 * 60;
   </PageHeader>
   <div class="stack cst">
     <CodespaceFactsLine c={c} />
-    {asking && <DeleteCodespace c={c} action={here} cancel={here} />}
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
+    {asking && due === null && <DeleteCodespaces of={[c]} action={here} cancel={here} />}
+    {due !== null && (
+      <Confirm title={`Delete ${c.displayName} now?`} action={here} value="save" confirm={`Save, and delete ${c.displayName}`} cancel={here}>
+        It has been asleep for longer than {formText(due, "retentionDays")} days, so keeping it that long deletes it as you save, with everything on its disk. It can't be brought back.
+        <Fragment slot="fields">
+          {["displayName", "size", "idleMinutes", "retentionDays"].map((name) => <input type="hidden" name={name} value={due === null ? "" : formText(due, name)} />)}
+          <input type="hidden" name="evenIfDue" value="1" />
+        </Fragment>
+      </Confirm>
+    )}
     <section class="set-sec" aria-labelledby="cst-h">
       <h2 id="cst-h">Settings</h2>
       <form method="post" action={here} class="set-sheet">
@@ -55,7 +107,7 @@ const DAY = 24 * 60;
             </div>
             <div class="field">
               <label for="cst-kept">Deleted after</label>
-              <span class="cst-unit"><input id="cst-kept" name="retentionDays" type="number" min="0" max={RETENTION_MINUTES.max / DAY} value={Math.round(c.retentionMinutes / DAY)} inputmode="numeric" /> days asleep</span>
+              <span class="cst-unit"><input id="cst-kept" name="retentionDays" type="number" min="0" max={RETENTION_MINUTES.max / DAY} value={days} inputmode="numeric" /> days asleep</span>
             </div>
           </div>
         </div>

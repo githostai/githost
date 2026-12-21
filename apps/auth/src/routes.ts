@@ -7,6 +7,7 @@
 // issuer for a purpose; runner claims; a raw credential (the exchange routes only); or anonymous.
 
 import type { IssuerName } from "@githost/lib/claims";
+import { CODESPACE_STOP } from "@githost/lib/codespace-stop";
 import {
   FRONTS,
   anonymous,
@@ -1194,6 +1195,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 12, written: 4 },
     summary:
       "Whether this person may still use codespaces on one's repository, asked again and kept (`accessEndedAt`), since something it rests on changed (the githost-member-left consumer): the repository, as them (1), then its owner's rule, GET /codespaces/use (1). 204; 404 for one that's gone; a failure when it can't be asked, and nothing kept changes.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/owner-stop",
+    accepts: [service(["repo"], CODESPACE_STOP)],
+    subrequests: 0,
+    rows: { read: 40, written: 25 },
+    summary:
+      "An organization's owner stops the one codespace the claim names (its Tenant's POST /codespaces/list/:id/stop): it saves its disk and shuts, by its queue after, and is in the person's audit log. {state, stateAt}, as it then is. 404 unless it's this person's and on a repository of that organization.",
   },
   {
     aspect: "place",

@@ -2131,6 +2131,13 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       OrgCodespacesList.BOUNDS.list,
     ],
     [
+      "POST",
+      "/api/v3/orgs/:org/members/:username/codespaces/:codespace_name/stop",
+      "/api/v3/orgs/acceptance/members/mona/codespaces/codespace-12/stop",
+      undefined,
+      OrgCodespacesList.BOUNDS.stop,
+    ],
+    [
       "GET",
       "/api/v3/orgs/:org/codespaces/access",
       "/api/v3/orgs/acceptance/codespaces/access",

@@ -75,6 +75,7 @@ const WHAT: Readonly<Record<string, string>> = {
   "key-use": "who may use a key",
   "computer-use": "who may use a computer",
   codespaces: "who may use codespaces",
+  codespace: "codespace",
   computer: "computer",
   rule: "branch rule",
   bypass: "branch rule skipped",
@@ -412,6 +413,11 @@ function sentenceOf(
       if (gone)
         return `${by} took ${who} off the people ${r.on} lets use codespaces`;
       return `${by} changed who may use codespaces on ${r.on}'s private repositories to ${codespacesWord(after)}`;
+    case "codespace":
+      // The person's own log has it on the computer, which has no name to say.
+      return typeof after?.["org"] === "number"
+        ? `${by} stopped ${whose} codespace`
+        : `${by} stopped ${whose} codespace on ${r.on}`;
     case "repository":
       return made
         ? `${by} made ${typeof after?.["visibility"] === "string" ? `the ${after["visibility"]} repository ` : ""}${r.on}`
@@ -559,7 +565,9 @@ export function rowOf(
         viewer,
       ),
     ),
-    changes: changesOf(e.what, e.before, e.after, named),
+    // Its sentence says all of it.
+    changes:
+      e.what === "codespace" ? [] : changesOf(e.what, e.before, e.after, named),
   };
 }
 

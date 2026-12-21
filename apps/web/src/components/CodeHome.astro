@@ -19,7 +19,7 @@ import RepoStart from "./repo/RepoStart.astro";
 import NoDefault from "./repo/NoDefault.astro";
 import Layout from "../layouts/Layout.astro";
 import { missingDefault, type CodeHomeData } from "../lib/code-home";
-import { archivePath, branchesPath, branchShown, cloneUrl, newBranchPath, refName, shortRef, tagsPath } from "../lib/format";
+import { archivePath, branchesPath, branchOr, cloneUrl, newBranchPath, refName, shortRef, tagsPath } from "../lib/format";
 import { viewerCan } from "../lib/can";
 import { recentPushes } from "../lib/propose";
 import { proposedTips } from "../lib/repo/ref-log";
@@ -61,7 +61,7 @@ const note = flash(Astro.url);
           <RecentPushes repo={name} base={repo.defaultBranch} parent={fork?.parent} pushes={pushes} />
           <RefBar create={canAdd ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={ref} branches={branches.map((b) => refName(b.name))} tags={tags.map((t) => shortRef(t.name))} defaultBranch={repo.defaultBranch} href={(r) => `${Astro.url.pathname}?${new URLSearchParams({ ref: r })}`} all={branchesPath(name)} allTags={tagsPath(name)} capped={capped}>
             {canAdd && <AddFileMenu repo={name} branch={refName(current)} dir="" />}
-            <CodeMenu repo={name} branch={branchShown(current, repo.defaultBranch)} url={url} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
+            <CodeMenu repo={name} branch={branchOr(current, repo.defaultBranch)} url={url} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
           </RefBar>
           <FileList repo={name} ref={ref} entries={tree.entries} latest={latest} commits={entryCommits} />
           {readme && <RepoReadme name={name} ref={ref} readme={readme} />}

@@ -8,7 +8,8 @@
  *
  * The codespaces the viewer already has here are read when the menu is about to open
  * (pages/[owner]/[repo]/codespaces/menu.astro), so a code page costs nothing more for them. They come
- * last, so nothing moves under the pointer as they arrive.
+ * last, so nothing moves under the pointer as they arrive. When its owner has said no to codespaces here, the
+ * same read says who decided, in New codespace's place.
  *
  * @example <CodeMenu repo={name} branch="main" url={cloneUrl(repo.url, Astro.url.origin)} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
  */
@@ -19,7 +20,7 @@ import Menu from "./Menu.astro";
 interface Props {
   /** The repository, `owner/name`. */
   repo: string;
-  /** The branch shown, for a new codespace to open on; undefined on a tag, a commit or the default branch. */
+  /** The branch a new codespace opens on: the one shown, or the default branch on a tag or a commit; undefined in an empty repository. */
   branch?: string | undefined;
   url: string;
   tarGz: string;
@@ -51,7 +52,7 @@ const offered = me === null || me.kind === "user";
         <p class="hint">A computer of yours on githost with this code on it, for you and your agents.</p>
       </div>
       <ul class="menu-list" aria-label="Codespaces">
-        <li><a href={newCodespacePath(repoPath(repo).slice(1), branch)}><Icon name="plus" />New codespace{branch !== undefined && <span class="code-space-on">on {branch}</span>}</a></li>
+        <li data-codespaces-new><a href={newCodespacePath(repoPath(repo).slice(1), branch)}><Icon name="plus" /><span class="code-space-on">New codespace{branch !== undefined && <> on <code>{branch}</code></>}</span></a></li>
       </ul>
       {me !== null && <div data-codespaces-here={codespacesMenuPath(repo)} aria-live="polite" />}
     </div>
@@ -70,7 +71,10 @@ const offered = me === null || me.kind === "user";
       asked = true;
       try {
         const res = await fetch(from, { headers: { accept: "text/html" } });
-        if (res.ok) place.innerHTML = await res.text();
+        if (!res.ok) return;
+        place.innerHTML = await res.text();
+        const no = place.querySelector("[data-codespaces-no]");
+        if (no !== null) menu.querySelector("[data-codespaces-new]")?.replaceChildren(no);
       } catch {
         asked = false;
       }
@@ -86,5 +90,6 @@ const offered = me === null || me.kind === "user";
   .code-space-h { display: flex; flex-direction: column; gap: var(--space-line); padding: 0 var(--gap-rows) var(--space-pair); }
   .code-space-h p { margin: 0; }
   .code-space :global(.code-mine-name) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* global: the fetched list */
-  .code-space-on { color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .code-space-on { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .code-space :global(.code-space-no) { margin: 0; padding: var(--space-pair) var(--gap-rows); font-size: var(--text-sm); } /* global: the fetched no */
 </style>

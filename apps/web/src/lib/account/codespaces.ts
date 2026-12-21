@@ -3,9 +3,11 @@
 // viewer's seal; auth answers them to their person alone, so these are always the viewer's.
 //
 // Bounds, in subrequests: ownCodespaces 3 (the Account's page, then its repositories' names and which of
-// them the viewer still reads, together); ownCodespace 3, the same for one; codespacesOn 1.
+// them the viewer still reads, together); ownCodespace 3, the same for one; codespacesOn 1; mayUseOn 2;
+// makeOwn and changeOwn 1; actOnOwn 2 (20 at a time, a page at most).
 import * as CodespaceClient from "@githost/auth/codespace-client";
-import type * as Codespace from "@githost/auth/codespace";
+import * as Codespace from "@githost/auth/codespace";
+import { accountsByIds } from "@githost/directory/read";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
 import { reposWith } from "@githost/rest/codespaces";
@@ -193,5 +195,114 @@ export async function ownCodespace(
     const [one] = await shown(s, on, [c]);
     if (one === undefined) throw new Error("a codespace read and not shown");
     return one;
+  });
+}
+
+/** Whether the viewer may make a codespace on a repository now; a no in words, saying who decided. */
+export type MayUse =
+  | { readonly may: true }
+  | {
+      readonly may: false;
+      readonly said: string;
+      /** The organization whose owners decided it, when the viewer is one and so can change it. */
+      readonly mine: string | null;
+    };
+
+/** Asked before they press, so nobody fills a form in for a no (1 call at auth, and 1 for the name in a no). */
+export async function mayUseOn(s: Services, repoId: number): Promise<MayUse> {
+  const use = await s.withSeal(async (on) => {
+    s.budget.spend("auth codespaces use");
+    return CodespaceClient.mayUse(await access(s, on), viewerRef(s), repoId);
+  });
+  if (use.may) return use;
+  if (!("by" in use))
+    return {
+      may: false,
+      said:
+        use.why === "original"
+          ? "This is a private fork of a repository you can't open any more, so you can't use a codespace on it."
+          : "You can't open this repository.",
+      mine: null,
+    };
+  s.budget.spend("directory accounts by id");
+  const org = (await accountsByIds(await s.directory(), [use.by])).get(use.by);
+  const who = org?.login ?? "Its organization";
+  const said =
+    use.why === "off"
+      ? `${who} has turned off codespaces on its private repositories.`
+      : `${who} chooses who may use codespaces on its private repositories, and you aren't on the list.`;
+  return {
+    may: false,
+    said: use.owner ? said : `${said} An owner can change that.`,
+    mine: use.owner ? (org?.login ?? null) : null,
+  };
+}
+
+/** Makes them, in order; the same `key` again answers the ones it made (1 call). */
+export function makeOwn(
+  s: Services,
+  body: Codespace.Make,
+): Promise<readonly Codespace.Val[]> {
+  return s.withSeal(async (on) => {
+    s.budget.spend("auth codespaces make");
+    return CodespaceClient.make(await access(s, on), viewerRef(s), body);
+  });
+}
+
+/** What a press on some of them asks. */
+export type CodespaceAct =
+  | "start"
+  | "stop"
+  | "delete"
+  | "stand-by"
+  | "stop-agents";
+
+const chunks = (names: readonly string[]): readonly (readonly string[])[] => {
+  const all = [...new Set(names)].slice(0, CODESPACES_PAGE);
+  return all.length <= Codespace.MAX_AT_ONCE
+    ? [all]
+    : [all.slice(0, Codespace.MAX_AT_ONCE), all.slice(Codespace.MAX_AT_ONCE)];
+};
+
+/** Does `act` to each named, a page of them at most, and answers how many were there (1 call; 2 past 20). */
+export function actOnOwn(
+  s: Services,
+  act: CodespaceAct,
+  names: readonly string[],
+): Promise<number> {
+  return s.withSeal(async (on) => {
+    const at = await access(s, on);
+    let done = 0;
+    for (const some of chunks(names)) {
+      s.budget.spend("auth codespaces act");
+      const each =
+        act === "stand-by" || act === "stop-agents"
+          ? await CodespaceClient.stand(
+              at,
+              viewerRef(s),
+              some,
+              act === "stand-by",
+            )
+          : await CodespaceClient.act(at, viewerRef(s), act, some);
+      done += each.filter((a) => a.done).length;
+    }
+    return done;
+  });
+}
+
+/** Changes one's settings; 409 `deletes-now` when it has been asleep longer than they'd keep it (1 call). */
+export function changeOwn(
+  s: Services,
+  name: string,
+  body: Codespace.Change,
+): Promise<Codespace.Val> {
+  return s.withSeal(async (on) => {
+    s.budget.spend("auth codespace change");
+    return CodespaceClient.change(
+      await access(s, on),
+      viewerRef(s),
+      name,
+      body,
+    );
   });
 }

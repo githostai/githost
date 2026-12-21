@@ -1182,6 +1182,15 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         OrgCodespacesList.getOrgCodespaces(call, b, username),
       );
     }
+    if (
+      s.length === 7 &&
+      c === "members" &&
+      s[4] === "codespaces" &&
+      s[6] === "stop"
+    )
+      return method === "POST"
+        ? await OrgCodespacesList.postStop(call, b, s[3] ?? "", s[5] ?? "")
+        : notAllowed();
     if (c === "codespaces" && s[3] === "access") {
       if (s.length === 4)
         return method === "PUT"

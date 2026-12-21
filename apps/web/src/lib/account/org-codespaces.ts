@@ -4,8 +4,12 @@
 //
 // Bounds, in subrequests: codespacesAccess 2 (the setting with a page of the people chosen, then their
 // names; 1 when there are none); setVisibility 1; choose 2 (the directory's id for a login, then the
-// Tenant); unchoose 1.
-import { accountsByIds } from "@githost/directory/read";
+// Tenant); unchoose 1. orgCodespaces 2 (the Tenant's page, then its people's and repositories' names
+// together; 1 when there are none); stopCodespace 2 (the Tenant, which checks the owner and signs for that one alone,
+// then its person's Account, which takes that and nothing else).
+import * as CodespaceClient from "@githost/auth/codespace-client";
+import { accountsByIds, namedByIdsWithRepos } from "@githost/directory/read";
+import type { MachineState } from "@githost/lib/machine-state";
 import * as Tenant from "@githost/repo/tenant";
 import type { Services } from "../services/request";
 import { accountIdOf } from "./org-settings";
@@ -97,3 +101,87 @@ export const unchoose = (s: Services, org: OrgRef, id: number): Promise<void> =>
   onTenant(s, "tenant codespaces access unchoose", (t) =>
     Tenant.changeCodespacesUsers(t, { tenantId: org.id }, "remove", [id]),
   );
+
+/** Codespaces a page of the owners' list shows. */
+export const ORG_CODESPACES_PAGE = 30;
+
+/** Where a page of it starts: a codespace's last start and its number (the Tenant's cursor). */
+export const spaceKey = (k: string): boolean => /^\d{1,16}\.\d{1,15}$/.test(k);
+
+/** One on the organization's repositories, as its owners see it: whose, where and how it stands, never what's in it. */
+export interface OrgCodespace {
+  readonly id: number;
+  readonly accountId: number;
+  /** Null for an account that's gone. */
+  readonly login: string | null;
+  /** `owner/name`; null for a repository that's gone. */
+  readonly repo: string | null;
+  readonly state: MachineState;
+  /** Since when it has been in that state. */
+  readonly stateAt: number;
+  readonly git: Tenant.OrgCodespacesList.Entry["git"];
+  readonly secrets: readonly string[];
+  /** Whether its person may still use codespaces on that repository. */
+  readonly access: boolean;
+}
+
+/** A page of them, last started first. */
+export async function orgCodespaces(
+  s: Services,
+  org: OrgRef,
+  cursor: string | null,
+): Promise<{
+  readonly rows: readonly OrgCodespace[];
+  readonly total: number;
+  readonly next: string | null;
+}> {
+  const page = await onTenant(s, "tenant codespaces list", (t) =>
+    Tenant.codespacesList(
+      t,
+      { tenantId: org.id },
+      { accountId: null, cursor, limit: ORG_CODESPACES_PAGE },
+    ),
+  );
+  const of = page.codespaces;
+  if (of.length === 0) return { rows: [], total: page.total, next: null };
+  s.budget.spend("directory names and repositories by id");
+  const named = await namedByIdsWithRepos(
+    await s.directory(),
+    of.map((c) => c.accountId),
+    of.map((c) => c.repoId),
+  );
+  return {
+    rows: of.map((c) => {
+      const repo = named.repos.get(c.repoId);
+      return {
+        id: c.id,
+        accountId: c.accountId,
+        login: named.accounts.get(c.accountId)?.login ?? null,
+        repo: repo === undefined ? null : `${repo.owner}/${repo.name}`,
+        state: c.state,
+        stateAt: c.stateAt,
+        git: c.git,
+        secrets: c.secrets,
+        access: c.access,
+      };
+    }),
+    total: page.total,
+    next: page.next,
+  };
+}
+
+/** Stops one, as its person's own Stop does. */
+export async function stopCodespace(
+  s: Services,
+  org: OrgRef,
+  one: { readonly id: number; readonly accountId: number },
+): Promise<void> {
+  const stop = await onTenant(s, "tenant codespace stop", (t) =>
+    Tenant.codespaceStop(t, { tenantId: org.id }, one.id, one.accountId),
+  );
+  s.budget.spend("auth codespace owner stop");
+  await CodespaceClient.ownerStop(
+    { AccountDomain: (await s.env()).AccountDomain, token: stop.claim },
+    { accountId: stop.accountId },
+  );
+}

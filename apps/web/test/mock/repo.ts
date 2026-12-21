@@ -3949,6 +3949,38 @@ const SPOKEN: readonly Listing.Listed[] = [
  * Who may use codespaces on the acceptance org's private repositories: people chosen, grace among them and
  * ada not. A change is kept, as the Tenant keeps it; somebody with nothing to do with the org is refused.
  */
+/** Codespaces on the acceptance org's private repositories: ada's up, grace's asleep past her access, and one never looked in. */
+const orgSpaces = () => {
+  const now = Date.now();
+  const HOUR = 3_600_000;
+  const one = (id: number, accountId: number, of: Record<string, unknown>) => ({
+    id,
+    accountId,
+    repoId: 7,
+    size: "standard-1",
+    state: "Available",
+    stateAt: now - 2 * HOUR,
+    madeAt: now - 200 * HOUR,
+    usedAt: now - 2 * HOUR,
+    git: null,
+    secrets: [],
+    access: true,
+    ...of,
+  });
+  return [
+    one(31, 101, {
+      git: { ahead: 0, uncommitted: false, at: now - HOUR },
+      secrets: ["NPM_TOKEN"],
+    }),
+    one(32, 102, {
+      state: "Shutdown",
+      stateAt: now - 70 * HOUR,
+      git: { ahead: 2, uncommitted: true, at: now - 70 * HOUR },
+      access: false,
+    }),
+    one(33, 103, { repoId: 13, state: "Shutdown", stateAt: now - 500 * HOUR }),
+  ];
+};
 const codespacesSetting = { visibility: "selected_members", chosen: [102] };
 function codespacesAccess(
   method: string,
@@ -3966,6 +3998,21 @@ function codespacesAccess(
   if (url.pathname === "/codespaces/access" && method === "PUT") {
     at.visibility = (body as { visibility: string }).visibility;
     return new Response(null, { status: 204 });
+  }
+  if (url.pathname === "/codespaces/list")
+    return json({ codespaces: orgSpaces(), total: 3, next: null });
+  const stop = /^\/codespaces\/list\/(\d+)\/stop$/.exec(url.pathname);
+  if (stop !== null) {
+    const { accountId } = body as { accountId: number };
+    const one = orgSpaces().find((c) => c.id === Number(stop[1]));
+    return one?.accountId === accountId
+      ? json({
+          accountId,
+          codespaceId: `r${String(one.id)}`,
+          claim: "stop-claim",
+          codespace: one,
+        })
+      : json({ type: "not-found", message: "Not Found" }, 404);
   }
   if (url.pathname !== "/codespaces/access/users") return undefined;
   const { ids } = body as { ids: number[] };

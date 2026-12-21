@@ -5203,6 +5203,25 @@ void describe("server rendering", () => {
       await post(C, { action: "who", who: "selected_members" }),
       /Only the people chosen/,
     );
+    // The codespaces on them: whose, where, and what an owner would look for. Stop asks first, and only what's up has it.
+    assert.match(kept, /No longer has access to it/);
+    assert.match(
+      kept,
+      /Never pushed: 2 commits, and changes that aren(?:'|&#39;)t committed/,
+    );
+    assert.match(kept, /Nobody has looked for work that was never pushed/);
+    assert.match(kept, /Given <code[^>]*>NPM_TOKEN<\/code>/);
+    assert.match(kept, /stop=31/);
+    assert.doesNotMatch(kept, /stop=3[23]/);
+    assert.match(await get(`${C}?stop=31`), /Stop ada(?:'|&#39;)s codespace\?/);
+    await done(
+      await post(C, { action: "stop", id: "31", of: "101", who: "ada" }),
+      /ada's codespace is stopping/,
+    );
+    await done(
+      await post(C, { action: "stop", id: "31", of: "102", who: "ada" }),
+      /That didn't work/,
+    );
     // The audit log: everyone and every team by name, and only what moved, in words. ada reads it,
     // so what she did is what "You" did.
     const log = await get("/orgs/acceptance/settings/audit-log");
@@ -7468,8 +7487,12 @@ void describe("server rendering", () => {
     const page = await (await get("/acceptance/atlas/tree", SESSION)).text();
     assert.match(page, /aria-label="Code"/);
     assert.match(page, /Download ZIP/);
-    // On the default branch the link leaves the branch to be found; another is named.
-    assert.match(page, /href="\/codespaces\/new\?repo=acceptance%2Fatlas"/);
+    // It says which branch, the default one too.
+    assert.match(
+      page,
+      /href="\/codespaces\/new\?repo=acceptance%2Fatlas&(?:amp;|#38;)?ref=main"/,
+    );
+    assert.match(page, /New codespace on <code[^>]*>main<\/code>/);
     assert.match(
       page,
       /data-codespaces-here="\/acceptance\/atlas\/codespaces\/menu"/,
@@ -7489,6 +7512,13 @@ void describe("server rendering", () => {
     assert.match(rows, /href="\/codespaces\/week-numbers-3333333333333333"/);
     assert.match(rows, /All your codespaces/);
     assert.doesNotMatch(rows, /scratch|ledger|<html/);
+    assert.doesNotMatch(rows, /data-codespaces-no/);
+    // Where its owner has said no, who decided; its own owner is led to where it's changed.
+    const no = await (
+      await get("/acceptance/empty-repo/codespaces/menu", SESSION)
+    ).text();
+    assert.match(no, /data-codespaces-no[^>]*>acceptance chooses who may use/);
+    assert.match(no, /href="\/orgs\/acceptance\/settings\/codespaces"/);
     // An agent has no codespaces of its own, and nobody signed out is answered.
     assert.equal((await get(menu, AGENT_SESSION)).status, 404);
     assert.equal((await get(menu)).status, 401);
@@ -7496,6 +7526,163 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/tree", AGENT_SESSION)
     ).text();
     assert.doesNotMatch(agents, /New codespace/);
+  });
+
+  void test("a person makes codespaces, acts on one or several, and hears what a delete takes first", async () => {
+    const send = (
+      path: string,
+      form?: readonly (readonly [string, string])[],
+    ) =>
+      fetch(base + path, {
+        ...(form === undefined
+          ? {}
+          : {
+              method: "POST",
+              body: new URLSearchParams(form.map(([k, v]) => [k, v])),
+            }),
+        headers: { cookie: `githost_session=${SESSION}`, origin: base },
+        redirect: "manual",
+      });
+    const text = async (r: Promise<Response>) =>
+      (await (await r).text()).replaceAll("&#39;", "'");
+    const to = async (r: Promise<Response>) => {
+      const res = await r;
+      assert.equal(res.status, 303, await res.text());
+      return decodeURIComponent(
+        (res.headers.get("location") ?? "").replaceAll("+", " "),
+      );
+    };
+    const NEW = "/codespaces/new";
+    const filled = await text(
+      send(`${NEW}?repo=acceptance/atlas&ref=main&next=/ada`),
+    );
+    assert.match(filled, /name="repo"[^>]*value="acceptance\/atlas"/);
+    assert.match(filled, /name="ref"[^>]*value="main"/);
+    const make = (over: Record<string, string>) =>
+      send(
+        NEW,
+        Object.entries({
+          repo: "acceptance/atlas",
+          ref: "main",
+          setupFor: "acceptance/atlas",
+          size: "standard-2",
+          count: "1",
+          key: "one-press",
+          ...over,
+        }),
+      );
+    // One opens; several made for agents open on their terminals; others, on the list.
+    assert.equal(
+      await to(make({ next: "/ada" })),
+      "/codespaces/atlas-9999999999999999?next=/ada",
+    );
+    assert.equal(
+      await to(make({ key: "k2", count: "3", standingBy: "on" })),
+      "/codespaces/terminals",
+    );
+    assert.match(
+      await to(make({ key: "k3", count: "2", repo: "", ref: "" })),
+      /^\/codespaces\?done=2 codespaces made\./,
+    );
+    // Refused, the form comes back as it was, saying why.
+    const wrong = await make({ key: "k4", ref: "gone", name: "kept" });
+    assert.equal(wrong.status, 422);
+    const again = await wrong.text();
+    assert.match(again, /The repository has no branch gone\./);
+    assert.match(again, /name="name"[^>]*value="kept"/);
+    assert.match(again, /name="key" value="k4"/);
+    assert.match(again, /value="standard-2" checked/);
+    for (const [repo, said] of [
+      ["atlas", /Name the repository as owner\/name/],
+      ["acceptance/none", /There's no repository acceptance\/none/],
+      [
+        "acceptance/old-atlas",
+        /acceptance\/old-atlas is now acceptance\/atlas/,
+      ],
+    ] as const)
+      assert.match(await text(make({ key: "k5", repo })), said);
+    // Whoever may not hears so before they fill it in.
+    assert.match(
+      await text(send(`${NEW}?repo=acceptance/empty-repo`)),
+      /acceptance chooses who may use codespaces/,
+    );
+
+    const C = "/codespaces";
+    const HARBOR = "harbor-2222222222222222";
+    const WEEKS = "week-numbers-3333333333333333";
+    const list = await text(send(C));
+    // Agents are at work in harbor, so stopping it asks; nobody is in docs, so it doesn't.
+    assert.match(list, new RegExp(`ask=stop&(?:amp;|#38;)?name=${HARBOR}`));
+    assert.doesNotMatch(list, /ask=stop&(?:amp;|#38;)?name=docs/);
+    assert.match(
+      await text(send(`${C}?ask=stop&name=${HARBOR}`)),
+      /The 2 agents working there stop now, and their conversations are kept/,
+    );
+    const press = (...form: (readonly [string, string])[]) => to(send(C, form));
+    assert.match(
+      await press(
+        ["action", "start"],
+        ["name", WEEKS],
+        ["said", "week-numbers"],
+      ),
+      /done=week-numbers is starting\./,
+    );
+    assert.match(
+      await press(["action", "stop"], ["name", HARBOR], ["name", "gone-1"]),
+      /done=1 codespace is going to sleep\./,
+    );
+    assert.match(
+      await press(["action", "delete"], ["name", "gone-1"]),
+      /failed=That codespace is gone already\./,
+    );
+    assert.match(
+      await press(["action", "start"]),
+      /failed=Choose at least one/,
+    );
+    // Several at once: a box beside each, and what a delete takes from each before it's done.
+    const many = await text(send(`${C}?select=1`));
+    assert.match(
+      many,
+      new RegExp(`type="checkbox" name="name" value="${WEEKS}"`),
+    );
+    const both = await text(
+      send(`${C}?ask=delete&name=${WEEKS}&name=${HARBOR}`),
+    );
+    assert.match(both, /Delete 2 codespaces\?/);
+    assert.match(
+      both,
+      /3 commits on week-numbers, and changes that aren't committed/,
+    );
+    assert.match(both, /2 agents at work stop now/);
+
+    const S = `${C}/${WEEKS}/settings`;
+    const save = (over: Record<string, string>) =>
+      send(
+        S,
+        Object.entries({
+          action: "save",
+          displayName: "weeks",
+          size: "standard-3",
+          idleMinutes: "60",
+          retentionDays: "30",
+          ...over,
+        }),
+      );
+    assert.match(await to(save({})), /settings\?done=Saved\./);
+    // Kept for less time than it has slept, it would go now, so that's asked, with the rest kept.
+    const due = await save({ retentionDays: "1" });
+    assert.equal(due.status, 409);
+    const asked = await due.text();
+    assert.match(asked, /Delete week-numbers now\?/);
+    assert.match(asked, /type="hidden" name="displayName" value="weeks"/);
+    assert.match(
+      await to(save({ retentionDays: "1", evenIfDue: "1" })),
+      /^\/codespaces\?done=week-numbers is deleted\./,
+    );
+    assert.match(
+      await to(send(S, [["action", "delete"]])),
+      /^\/codespaces\?done=week-numbers is deleted\./,
+    );
   });
 
   void test("an administrator names an owner of an organization nobody can run", async () => {

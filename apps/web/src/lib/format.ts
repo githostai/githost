@@ -10,14 +10,14 @@ export const isZero = (oid: string | null | undefined) =>
 export const shortRef = (ref: string) =>
   ref.replace(/^refs\/(heads|tags)\//, "");
 
-/** The branch a full ref names, when it isn't the default (a full ref too): what a link has to say. */
-export const branchShown = (
+/** The branch a full ref names, or the default (a full ref too) on a tag or a commit; undefined with neither. */
+export const branchOr = (
   ref: string,
   byDefault: string | null,
-): string | undefined => {
-  const branch = ref.startsWith("refs/heads/") ? ref.slice(11) : undefined;
-  return ref === byDefault ? undefined : branch;
-};
+): string | undefined =>
+  [ref, byDefault ?? ""]
+    .find((r) => r.startsWith("refs/heads/"))
+    ?.slice("refs/heads/".length);
 
 /** `refs/heads/main` → `main`; tags and other refs keep enough to stay unambiguous. */
 export function refName(ref: string): string {

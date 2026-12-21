@@ -4,20 +4,29 @@
 // members, people chosen by name, or nobody. The people chosen are kept when the setting doesn't count them, so they're
 // shown before an owner goes back to choosing.
 //
-// Calls: the org (3), then the setting and its people's names (2); a change is 1 or 2, then a redirect.
+// Then the codespaces on them, last started first: whose, where, how each stands, and what an owner would look
+// for, access that has ended, work that was never pushed and the organization's secrets it was given. An owner can stop
+// one (`?stop=` asks first) and can't open any.
+//
+// Calls: the org (3), then the setting and its people's names (2) beside the codespaces and their names (2); a
+// change is 1 or 2, then a redirect.
 import { HttpError } from "@githost/lib/http-error";
 import Button from "../../../../components/Button.astro";
+import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import Pagination from "../../../../components/Pagination.astro";
+import StateLabel from "../../../../components/StateLabel.astro";
+import Time from "../../../../components/Time.astro";
 import Who from "../../../../components/Who.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
-import { choose, codespacesAccess, setVisibility, unchoose, type Visibility } from "../../../../lib/account/org-codespaces";
+import { choose, codespacesAccess, orgCodespaces, setVisibility, spaceKey, stopCodespace, unchoose, type OrgCodespace, type Visibility } from "../../../../lib/account/org-codespaces";
 import { readOrg } from "../../../../lib/account/orgs";
+import { codespaceStanding } from "../../../../lib/codespace-words";
 import { formText } from "../../../../lib/form";
-import { orgSettingsPath, plural } from "../../../../lib/format";
+import { orgSettingsPath, plural, repoPath } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
-import { idKey, keyAt, keyLinks } from "../../../../lib/paging";
+import { idKey, keyAt, keyLinks, withParam } from "../../../../lib/paging";
 
 const { services, me } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!);
@@ -53,6 +62,12 @@ if (Astro.request.method === "POST") {
         await unchoose(services, o, Number(id));
         return back({ done: "They're off the list." });
       }
+      case "stop": {
+        const [id, accountId] = [formText(form, "id"), formText(form, "of")];
+        if (!idKey(id) || !idKey(accountId)) return back({ failed: "That codespace isn't on the list." });
+        await stopCodespace(services, o, { id: Number(id), accountId: Number(accountId) });
+        return back({ done: `${formText(form, "who", "The")}'s codespace is stopping.` });
+      }
       default:
         return back({ failed: "That isn't something this page does." });
     }
@@ -63,12 +78,23 @@ if (Astro.request.method === "POST") {
 }
 
 const at = keyAt(Astro.url, idKey);
-const a = await codespacesAccess(services, o, at.after);
+const spaceAt = keyAt(Astro.url, spaceKey, "space");
+const [a, spaces] = await Promise.all([codespacesAccess(services, o, at.after), orgCodespaces(services, o, spaceAt.after)]);
 const links = keyLinks(Astro.url, at, a.next);
 const choosing = a.visibility === "selected_members";
 /** An owner who isn't chosen is refused like anyone else: said where the whole list is on this page. */
 const leftOut = choosing && me !== null && at.after === null && a.next === null && !a.chosen.some((c) => c.login === me.name);
 const note = flash(Astro.url);
+const spaceLinks = keyLinks(Astro.url, spaceAt, spaces.next, "space");
+const isUp = (c: OrgCodespace): boolean => c.state === "Available" || c.state === "Starting" || c.state === "Queued";
+const stopping = spaces.rows.find((c) => isUp(c) && String(c.id) === Astro.url.searchParams.get("stop"));
+const nameOf = (c: OrgCodespace): string => c.login ?? "Somebody whose account is gone";
+/** Nothing to lose is said only when somebody looked. */
+function unpushed({ git }: OrgCodespace): string | null {
+  if (git === null) return "Nobody has looked for work that was never pushed";
+  const said = [git.ahead > 0 ? plural(git.ahead, "commit") : "", git.uncommitted ? "changes that aren't committed" : ""].filter((w) => w !== "");
+  return said.length === 0 ? null : `Never pushed: ${said.join(", and ")}`;
+}
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="Codespaces" current="codespaces">
   <PageHeader title="Codespaces">
@@ -141,6 +167,45 @@ const note = flash(Astro.url);
         )}
       </section>
     )}
+
+    <section class="set-sec" aria-labelledby="spaces-h">
+      <div class="set-head"><h2 id="spaces-h">Codespaces on them now</h2><p class="set-count">{spaces.total}</p></div>
+      <p class="set-sub">On {o.login}'s private and internal repositories, and any given one of its secrets. Only the person whose codespace it is can open it. You can stop one.</p>
+      {stopping !== undefined && (
+        <Confirm neutral id="stop-codespace" title={`Stop ${stopping.login ?? "this person"}'s codespace?`} action={here} value="stop" confirm="Stop it" cancel={withParam(Astro.url, "stop", null, "spaces-h")}>
+          Anything running in it stops, agents included. The files are kept, and {stopping.login ?? "its person"} can open it again.
+          <Fragment slot="fields">
+            <input type="hidden" name="id" value={String(stopping.id)} />
+            <input type="hidden" name="of" value={String(stopping.accountId)} />
+            <input type="hidden" name="who" value={stopping.login ?? "Their"} />
+          </Fragment>
+        </Confirm>
+      )}
+      <div class="set-sheet">
+        {spaces.rows.length === 0 ? (
+          <p class="set-empty">There are none.</p>
+        ) : (
+          <Pagination label="Codespaces pages" newest={spaceAt.trail.length > 0 ? here : undefined} newer={spaceLinks.previous} older={spaceLinks.next}>
+            <ul class="set-rows" aria-labelledby="spaces-h">
+              {spaces.rows.map((c) => (
+                <li class="set-row">
+                  <div class="set-row-main oc-space">
+                    <p class="oc-line">{c.login !== null ? <Who name={c.login} kind="user" link /> : nameOf(c)}<span>in {c.repo === null ? "a repository that's gone" : <a href={repoPath(c.repo)}>{c.repo}</a>}</span></p>
+                    {!c.access && <p class="oc-lost">No longer has access to it.</p>}
+                    <p class="oc-facts">
+                      <span><StateLabel kind="codespace" state={codespaceStanding({ state: c.state, signedIn: null, standingBy: false, agents: 0 })} size="sm" pill={false} />{" "}<Time at={c.stateAt} format="lasting" /></span>
+                      {unpushed(c) !== null && <span>{unpushed(c)}</span>}
+                      {c.secrets.length > 0 && <span>Given {c.secrets.map((s, i) => <>{i > 0 && ", "}<code>{s}</code></>)}</span>}
+                    </p>
+                  </div>
+                  {isUp(c) && <Button href={withParam(Astro.url, "stop", c.id, "stop-codespace")} size="sm" class="set-row-side" aria-label={`Stop ${nameOf(c)}'s codespace${c.repo === null ? "" : ` in ${c.repo}`}`}>Stop…</Button>}
+                </li>
+              ))}
+            </ul>
+          </Pagination>
+        )}
+      </div>
+    </section>
   </div>
 </SettingsLayout>
 <style>
@@ -148,4 +213,8 @@ const note = flash(Astro.url);
   .oc-label { display: block; font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .oc-me { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-inline); margin-top: var(--space-parts); padding-inline: var(--head-inset); font-size: var(--text-sm); }
   .oc-me p { margin: 0; }
+  .oc-space { gap: var(--space-pair); }
+  .oc-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-line) var(--space-inline); margin: 0; overflow-wrap: anywhere; }
+  .oc-lost { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .oc-facts { display: flex; flex-wrap: wrap; gap: var(--space-line) var(--gap-rows); margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
 </style>

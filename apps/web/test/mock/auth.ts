@@ -173,6 +173,69 @@ function ownCodespaces(url: URL, none: boolean): Response | undefined {
     : json(JSON.stringify(found));
 }
 
+/** Whether ada may use codespaces on a repository, by its id: on every other, she may. */
+const USE: Readonly<Record<string, unknown>> = {
+  "8": { may: false, why: "not-chosen", by: 1, owner: true },
+  "14": { may: false, why: "off", by: 1, owner: false },
+};
+
+/** The keys of presses that made some already, with what they made. */
+const pressed = new Map<string, unknown>();
+
+/**
+ * What a press on ada's codespaces answers: makes them, one press once, refusing a branch named "gone" as auth
+ * does; acts on those named, one named "gone" not being there; and changes one,
+ * asking first where it's asleep longer than she'd keep it.
+ */
+async function codespacePress(
+  request: Request,
+  path: string,
+): Promise<Response | undefined> {
+  if (!path.startsWith("/codespaces") || path === "/codespaces/claim")
+    return undefined;
+  const body = (await request.clone().json()) as Record<string, unknown>;
+  const refuse = (status: number, type: string, message: string): Response =>
+    json(JSON.stringify({ type, message }), status);
+  if (path === "/codespaces") {
+    if (body["ref"] === "gone")
+      return refuse(422, "no-branch", "The repository has no branch gone");
+    const key = String(body["key"]);
+    const base = String(body["displayName"]);
+    const count = Number(body["count"]);
+    const made =
+      pressed.get(key) ??
+      Array.from({ length: count }, (_, i) => {
+        const displayName = count === 1 ? base : `${base}-${String(i + 1)}`;
+        return {
+          ...body,
+          displayName,
+          name: `${displayName}-${"9".repeat(16)}`,
+        };
+      });
+    pressed.set(key, made);
+    return json(JSON.stringify(made), 201);
+  }
+  if (request.method === "PATCH")
+    return Number(body["retentionMinutes"] ?? 43_200) < 1440 * 2 &&
+      body["evenIfDue"] !== true
+      ? refuse(
+          409,
+          "deletes-now",
+          "It has been asleep longer than that, so it would be deleted now, with everything on its disk",
+        )
+      : json(JSON.stringify(body));
+  const names = body["names"] as string[];
+  return json(
+    JSON.stringify(
+      names.map((name) =>
+        name.startsWith("gone-")
+          ? { name, done: false, why: "not-found" }
+          : { name, done: true },
+      ),
+    ),
+  );
+}
+
 /** An Account: POST /verify answers every session with the one fixture Verified (builder-1's, as the
  * agent); POST /sessions
  * opens a session for TOKEN and refuses any other. */
@@ -201,10 +264,22 @@ export class AccountDomain {
         },
       );
     if (request.method === "GET" && this.name === "a101") {
-      const answer = ownCodespaces(
-        new URL(request.url),
-        this.env.CODESPACES === "none",
-      );
+      const url = new URL(request.url);
+      if (url.pathname === "/codespaces/use")
+        return json(
+          JSON.stringify(
+            USE[url.searchParams.get("repo") ?? ""] ?? { may: true },
+          ),
+        );
+      const answer = ownCodespaces(url, this.env.CODESPACES === "none");
+      if (answer !== undefined) return answer;
+    }
+    if (path === "/codespaces/owner-stop")
+      return request.headers.get("authorization") === "Bearer stop-claim"
+        ? json(JSON.stringify({ state: "ShuttingDown", stateAt: Date.now() }))
+        : json(JSON.stringify({ type: "claims-invalid", message: "" }), 401);
+    if (this.name === "a101" && request.method !== "GET") {
+      const answer = await codespacePress(request, path);
       if (answer !== undefined) return answer;
     }
     // ada decides on her own secrets and the acceptance org's.

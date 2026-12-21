@@ -1,15 +1,16 @@
 ---
 /**
  * The viewer's codespaces on this repository, last used first, for the Code menu to show in place
- * (components/CodeMenu.astro), fetched as it opens. Each opens its own codespace. Nothing at all when
- * they have none here.
+ * (components/CodeMenu.astro), fetched as it opens. Each opens its own codespace. When they may not make
+ * one here, it says who decided, for the menu to put in New codespace's place. Nothing at all when there's
+ * neither.
  *
- * Subrequests: the repository (1), the viewer's codespaces on it (1).
+ * Subrequests: the repository (2), then the viewer's codespaces on it (1) and whether they may make one (2).
  */
 import Icon from "../../../../components/Icon.astro";
 import StateLabel from "../../../../components/StateLabel.astro";
-import { codespacesOn } from "../../../../lib/account/codespaces";
-import { codespacesPath, ownCodespacePath, repoParam } from "../../../../lib/format";
+import { codespacesOn, mayUseOn } from "../../../../lib/account/codespaces";
+import { codespacesPath, orgSettingsPath, ownCodespacePath, repoParam } from "../../../../lib/format";
 import { readRepo } from "../../../../lib/repo/read";
 
 export const partial = true;
@@ -20,9 +21,10 @@ if (me === null) return nothing(401);
 if (me.kind !== "user") return nothing(404);
 const repo = await readRepo(services, repoParam(Astro.params));
 if (repo.moved) return nothing(404);
-const { rows, more } = await codespacesOn(services, repo.repoId);
+const [{ rows, more }, use] = await Promise.all([codespacesOn(services, repo.repoId), mayUseOn(services, repo.repoId)]);
 Astro.response.headers.set("cache-control", "private, no-store");
 ---
+{!use.may && <p class="code-space-no" data-codespaces-no>{use.said}{use.mine !== null && <>{" "}<a href={`${orgSettingsPath(use.mine)}/codespaces`}>Change it</a></>}</p>}
 {rows.length > 0 && (
   <ul class="menu-list" aria-label="Your codespaces here">
     {rows.map((c) => (

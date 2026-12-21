@@ -7,9 +7,14 @@
 // came from (starting a program, an agent waiting for a place), and is where the codespace leads back to; `?agents=1`
 // ticks "Let agents work here" for whoever comes for that.
 //
-// Calls: the month's machine time (1) and the viewer's repositories to offer (2), beside the shell's.
-import { AGENT_SIZES, AGENT_SIZE_WORDS, DEFAULT_AGENT_SIZE } from "@githost/lib/agent-size";
-import { MAX_AT_ONCE, MAX_DISPLAY_NAME } from "@githost/auth/codespace";
+// A form that's refused comes back as it was filled in, saying why. `key` names the press, so the same one sent
+// twice makes the codespaces once. A stranger's repository's setup, or a fork's, runs only for somebody who ticks it.
+//
+// Calls: the month's machine time (1) and the viewer's repositories to offer (2), then the one filled in (2) and
+// whether they may use codespaces on it (2), beside the shell's. A press: the repository (2), then auth (1).
+import { HttpError } from "@githost/lib/http-error";
+import { AGENT_SIZES, AGENT_SIZE_WORDS, DEFAULT_AGENT_SIZE, isAgentSize } from "@githost/lib/agent-size";
+import { IDLE_MINUTES, MAX_AT_ONCE, MAX_DISPLAY_NAME, RETENTION_MINUTES } from "@githost/auth/codespace";
 import { machineOf } from "@githost/lib/codespace-machines";
 import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
@@ -17,19 +22,94 @@ import PageHeader from "../../components/PageHeader.astro";
 import Time from "../../components/Time.astro";
 import Layout from "../../layouts/Layout.astro";
 import { machineTimeOf } from "../../lib/account/billing";
+import { makeOwn, mayUseOn, type MayUse } from "../../lib/account/codespaces";
 import { myRepos } from "../../lib/account/repos";
 import { viewerRef } from "../../lib/account/read";
-import { newCodespacePath } from "../../lib/format";
+import { formText } from "../../lib/form";
+import { codespacesPath, newCodespacePath, orgSettingsPath, ownCodespacePath, terminalsPath } from "../../lib/format";
 import { usdDown, usdExact } from "../../lib/money";
 import { safeNext } from "../../lib/next";
+import { readRepo, type RepoRead } from "../../lib/repo/read";
 
 const { services, me } = Astro.locals;
 if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`, 303);
 if (me.kind !== "user") return Astro.rewrite("/404");
 const q = Astro.url.searchParams;
-const repo = q.get("repo") ?? "";
-const next = safeNext(q.get("next"));
-const [time, mine] = await Promise.all([machineTimeOf(services, viewerRef(services).accountId), myRepos(services, null)]);
+type Found = Extract<RepoRead, { moved: false }>;
+/** The repository a form names, as the viewer reads it; what to say of the name otherwise. */
+async function named(repo: string): Promise<Found | string> {
+  if (!/^[^/\s]+\/[^/\s]+$/.test(repo)) return "Name the repository as owner/name.";
+  try {
+    const found = await readRepo(services, repo);
+    return found.moved ? `${repo} is now ${found.fullName}.` : found;
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) return `There's no repository ${repo} that you can open.`;
+    throw e;
+  }
+}
+/** Whether its setup is somebody else's to write: theirs to run only when they say so. */
+const strange = (r: Found): boolean => !r.view.inside || r.view.repo.parentId !== null;
+
+const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
+const field = (name: string, otherwise = ""): string => (form === null ? otherwise : formText(form, name).trim());
+const repo = field("repo", q.get("repo") ?? "");
+const ref = field("ref", q.get("ref") ?? "");
+const next = safeNext(field("next", q.get("next") ?? ""));
+const key = field("key", crypto.randomUUID());
+const asked = field("size");
+const size = isAgentSize(asked) ? asked : DEFAULT_AGENT_SIZE;
+const count = Math.min(MAX_AT_ONCE, Math.max(1, Math.trunc(Number(field("count", "1"))) || 1));
+const name = field("name");
+const standingBy = form === null ? q.get("agents") === "1" : form.has("standingBy");
+let setup = form === null || form.has("setup");
+/** The repository whose setup the box was drawn for: any other's is asked about before it runs. */
+let setupFor = field("setupFor");
+let refused: string | null = null;
+
+if (form !== null) {
+  const on = repo === "" ? null : await named(repo);
+  if (typeof on === "string") refused = on;
+  else if (on !== null && setup && setupFor !== on.detail.name && strange(on)) {
+    refused = `${on.detail.name} ${on.view.repo.parentId === null ? "is somebody else's" : "is a fork"}, so its setup runs only if you say so. Tick it below, or create the codespace without it.`;
+    setup = false;
+    setupFor = on.detail.name;
+  } else
+    try {
+      const made = await makeOwn(services, {
+        displayName: name === "" ? (on === null ? "codespace" : (on.detail.name.split("/")[1] ?? "codespace").slice(0, MAX_DISPLAY_NAME)) : name,
+        count,
+        repoId: on?.repoId ?? null,
+        ref: on === null || ref === "" ? null : ref,
+        devcontainerPath: null,
+        setup: on !== null && setup,
+        size,
+        idleMinutes: IDLE_MINUTES.default,
+        retentionMinutes: RETENTION_MINUTES.default,
+        standingBy,
+        key,
+      });
+      const [one] = made;
+      const back = next === "/" ? "" : `?${new URLSearchParams({ next }).toString()}`;
+      if (made.length === 1 && one !== undefined) return Astro.redirect(ownCodespacePath(one.name) + back, 303);
+      if (standingBy) return Astro.redirect(terminalsPath() + back, 303);
+      return Astro.redirect(`${codespacesPath()}?${new URLSearchParams({ done: `${String(made.length)} codespaces made.` }).toString()}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      refused = `${e.message}.`;
+    }
+  Astro.response.status = 422;
+}
+
+const [time, mine, use] = await Promise.all([machineTimeOf(services, viewerRef(services).accountId), myRepos(services, null), form === null ? useOf() : null]);
+/** Of the repository a link filled in: whether they may, and whose setup it is. */
+async function useOf(): Promise<MayUse | null> {
+  if (repo === "") return null;
+  const on = await named(repo);
+  if (typeof on === "string") return { may: false, said: on, mine: null };
+  setupFor = on.detail.name;
+  setup = !strange(on);
+  return mayUseOn(services, on.repoId);
+}
 /** To the cent, as a price is read. */
 const hour = (micros: number): string => usdExact(Math.round(micros / 1e4) / 100);
 const left = time === null || time.limitMicros === null ? null : Math.max(0, time.limitMicros - time.usedMicros);
@@ -39,9 +119,13 @@ const over = left === 0;
   <PageHeader title="New codespace">
     <Fragment slot="description">A computer of yours on githost, for you and your agents. Only you can open it.</Fragment>
   </PageHeader>
+  {refused !== null && <Flash variant="danger" title="Not made." focus>{refused}</Flash>}
+  {use?.may === false && <Flash variant="attention" live={false}>{use.said}{use.mine !== null && <>{" "}<a href={`${orgSettingsPath(use.mine)}/codespaces`}>Change it</a></>}</Flash>}
   <div class="cn">
     <form method="post" action={newCodespacePath()} class="cn-sheet" data-cn>
       <input type="hidden" name="next" value={next} />
+      <input type="hidden" name="key" value={key} />
+      <input type="hidden" name="setupFor" value={setupFor} />
       {over && time !== null && (
         <Flash variant="attention" title="This month's machine time is used up." live={false}>New codespaces can start again <Time at={time.endsAt} format="moment" />.</Flash>
       )}
@@ -53,21 +137,21 @@ const over = left === 0;
         </div>
         <div class="field">
           <label for="cn-ref">Branch</label>
-          <input id="cn-ref" name="ref" type="text" value={q.get("ref") ?? ""} autocomplete="off" spellcheck="false" placeholder="Its default branch" class="mono" />
+          <input id="cn-ref" name="ref" type="text" value={ref} autocomplete="off" spellcheck="false" placeholder="Its default branch" class="mono" />
         </div>
       </div>
       <label class="cn-check">
-        <input type="checkbox" name="setup" checked />
+        <input type="checkbox" name="setup" checked={setup} />
         <span><span class="cn-h">Run the repository's setup</span><span class="cn-d">If it has a <code>devcontainer.json</code>, its commands run once, when the codespace is made.</span></span>
       </label>
       <fieldset class="cn-size-set">
         <legend>Size</legend>
         <div class="cn-sizes">
-        {AGENT_SIZES.map((size) => (
+        {AGENT_SIZES.map((s) => (
           <label class="cn-size">
-            <input type="radio" name="size" value={size} checked={size === DEFAULT_AGENT_SIZE} data-micros={time === null ? undefined : String(time.rates[size])} />
-            <span><span class="cn-h">{machineOf(size).display_name.split(",")[0]}</span><span class="cn-d">{AGENT_SIZE_WORDS[size].split(", ").slice(1).join(", ")}</span></span>
-            {time !== null && <span class="cn-rate">{hour(time.rates[size])} an hour</span>}
+            <input type="radio" name="size" value={s} checked={s === size} data-micros={time === null ? undefined : String(time.rates[s])} />
+            <span><span class="cn-h">{machineOf(s).display_name.split(",")[0]}</span><span class="cn-d">{AGENT_SIZE_WORDS[s].split(", ").slice(1).join(", ")}</span></span>
+            {time !== null && <span class="cn-rate">{hour(time.rates[s])} an hour</span>}
           </label>
         ))}
         </div>
@@ -75,22 +159,22 @@ const over = left === 0;
       <div class="cn-two">
         <div class="field">
           <label for="cn-name">Name <span class="hint">(optional)</span></label>
-          <input id="cn-name" name="name" type="text" maxlength={MAX_DISPLAY_NAME} autocomplete="off" placeholder="The repository's name" />
+          <input id="cn-name" name="name" type="text" maxlength={MAX_DISPLAY_NAME} value={name} autocomplete="off" placeholder="The repository's name" />
         </div>
         <div class="field">
           <label for="cn-count">How many</label>
-          <input id="cn-count" name="count" type="number" min="1" max={MAX_AT_ONCE} value="1" inputmode="numeric" aria-describedby="cn-count-hint" />
+          <input id="cn-count" name="count" type="number" min="1" max={MAX_AT_ONCE} value={count} inputmode="numeric" aria-describedby="cn-count-hint" />
           <span class="hint" id="cn-count-hint">Several agents can work in one.</span>
         </div>
       </div>
       <label class="cn-check">
-        <input type="checkbox" name="standingBy" checked={q.get("agents") === "1"} />
+        <input type="checkbox" name="standingBy" checked={standingBy} />
         <span><span class="cn-h">Let agents work here</span><span class="cn-d">It opens at Claude's sign-in, and stands by for your agents once you've signed in. You can do this later too, by running <code>githost-runner</code> there.</span></span>
       </label>
       <div class="cn-foot">
         {time !== null && (
           <p class="cn-cost" data-cn-cost aria-live="polite">
-            <strong><span data-cn-hour>{hour(time.rates[DEFAULT_AGENT_SIZE])}</span> for each hour it's awake.</strong> Nothing while it sleeps.
+            <strong><span data-cn-hour>{hour(time.rates[size])}</span> for each hour it's awake.</strong> Nothing while it sleeps.
             {left !== null && time.limitMicros !== null ? <>{" "}It comes out of your monthly machine time, not your card: {usdDown(left / 1e6)} of {usdExact(time.limitMicros / 1e6)} is left.</> : <>{" "}It counts as machine time, and nobody charges you for it.</>}
           </p>
         )}
