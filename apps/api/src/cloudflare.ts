@@ -50,7 +50,7 @@ interface ApiEnv {
   readonly SERVICE_KEYS: string;
   /** The acceptance interface's administrator token; unset or empty, the interface isn't served. */
   readonly ACCEPTANCE_TOKEN: string;
-  /** The image proxy's MAC key, for what api renders (nothing yet). */
+  /** The image proxy's MAC keys: api signs the images in the HTML it answers (`body_html`, a README). */
   readonly IMAGE_PROXY_KEYS: string;
   /** auth's principal public keys. */
   readonly PRINCIPAL_PUBLIC_KEYS: string;
@@ -106,6 +106,8 @@ interface ApiBindings {
   readonly VerifyLimiter: ApiLimiter;
   readonly NowLimiter: ApiLimiter;
   readonly SERVICE_KEYS: string;
+  /** The image proxy's MAC keys (ApiEnv says what for). */
+  readonly IMAGE_PROXY_KEYS: string;
   /** Optional in the type: an instance without the acceptance interface doesn't set it. */
   readonly ACCEPTANCE_TOKEN?: string | undefined;
   readonly PRINCIPAL_PUBLIC_KEYS: string;

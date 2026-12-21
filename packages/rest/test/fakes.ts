@@ -885,6 +885,8 @@ const review = (
   state: kind === "pull" ? "merged" : "open",
   title,
   authorId,
+  // Mona owns what she wrote; her agent's standing is one its repository hasn't said.
+  authorRelation: authorId === MONA ? "owner" : null,
   involved: [],
   labels: [{ name: "bug", color: "d73a4a" }],
   createdAt: Date.UTC(2026, 0, day),
@@ -2141,6 +2143,7 @@ export function world(viewer?: Viewer, options?: WorldOptions): World {
   seedDirectory(d1);
   const deps: Deps = {
     origin: ORIGIN,
+    wholeImages: (html) => Promise.resolve(html),
     directory: reads(
       countedD1(d1, () => {
         counts.d1++;
