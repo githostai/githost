@@ -2677,7 +2677,7 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         .flatten()
         .filter_map(|p| std::fs::read(p.path().join("cmdline")).ok())
         .any(|c| String::from_utf8_lossy(&c).contains("http.server\u{0}5173"));
-    let reached = std::net::TcpStream::connect_timeout(
+    let from_outside = std::net::TcpStream::connect_timeout(
         &"127.0.0.1:5173".parse().unwrap(),
         Duration::from_secs(3),
     )
@@ -2689,7 +2689,11 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         } else {
             "gone with"
         },
-        if reached { "reached" } else { "not reached" }
+        if from_outside {
+            "reached"
+        } else {
+            "not reached"
+        }
     );
     // The person's own terminal: git, and gh through it, sign in to githost as them, at githostd's own
     // address. The port sandboxed sessions' git asks at gives nothing for their key.
