@@ -36,7 +36,7 @@ import * as AccountSql from "../account/account-sql.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
-import * as CodespaceActor from "../codespace/codespace-actor.ts";
+import * as CodespaceActOps from "../codespace/codespace-act-ops.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Credential from "../credential/credential.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
@@ -1222,22 +1222,14 @@ async function pickRunner(
 /**
  * Its person named their own codespace for a start: it comes up and stands by, as their "Let agents work
  * here" would, and the start waits there meanwhile (program#474). Naming it is saying so, even after they
- * stopped it. Their month's limit is the codespace queue's to refuse (codespace-act-ops `hear`). A few rows.
+ * stopped it. It's brought up as their Start does (codespace-act-ops `askUp`), its month's limit the queue's to refuse (`hear`). A few rows.
  */
 function offer(context: Account.Context, id: string, now: number): void {
   const { sql, storage } = context;
   storage.transactionSync(() => {
     const c = CodespaceSql.selectById(sql, id);
     if (c === undefined || c.standingBy) return;
-    if (c.state === "Shutdown" || c.state === "Failed")
-      CodespaceSql.setState(sql, id, {
-        state: "Queued",
-        at: now,
-        why: null,
-        stoppedBy: null,
-        limited: false,
-      });
-    CodespaceActor.ask(sql, id, { up: true, standing: true }, now);
+    CodespaceActOps.askUp(sql, c, { standing: true }, now);
   });
 }
 
