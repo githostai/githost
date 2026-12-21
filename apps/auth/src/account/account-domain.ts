@@ -587,6 +587,20 @@ class AccountDomain extends DurableObject<Env> {
         return await CodespaceDomain.act(access, key, request);
       case "POST /codespaces/told":
         return await CodespaceDomain.postTold(access, request);
+      case "GET /codespaces/:name/machine/:op":
+        return await CodespaceDomain.machine(
+          access,
+          params["name"] ?? "",
+          params["op"] ?? "",
+          request,
+        );
+      case "PUT /codespaces/:name/machine/file":
+        return await CodespaceDomain.machine(
+          access,
+          params["name"] ?? "",
+          "file",
+          request,
+        );
       case "POST /codespaces/machine":
         return await CodespaceDomain.postMachine(access, request);
       case "POST /codespaces/:id/look":

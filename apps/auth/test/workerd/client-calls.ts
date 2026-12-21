@@ -803,6 +803,22 @@ const CALLS = {
     return SessionClient.setSessionRole(access, ref, f.body);
   },
   // A machine call passes its Request on as it came, and its answer back as it is (a WebSocket's too).
+  "GET /codespaces/:name/machine/:op": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.machine(
+      machineAccount(f, sent),
+      refOf(f),
+      arg(f, 0),
+      arg(f, 1),
+      new Request("https://web" + f.path),
+    ),
+  "PUT /codespaces/:name/machine/file": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.machine(
+      machineAccount(f, sent),
+      refOf(f),
+      arg(f, 0),
+      "file",
+      new Request("https://web" + f.path, { method: "PUT", body: "x" }),
+    ),
   "GET /machine/:op": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.machine(
       machineAccount(f, sent),

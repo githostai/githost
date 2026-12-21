@@ -7451,6 +7451,7 @@ function endOnMachine(
 }
 
 export {
+  relayShell,
   chainOf,
   enqueueLine,
   enqueueRestedWake,

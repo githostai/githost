@@ -1107,6 +1107,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/:name/machine/:op",
+    accepts: [principal, service(FRONTS, "machine")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "Its person in one of their own codespaces' machine, from its page: the door's op carried through its queue (1), which is told them by their own seal and name, and the answer returned as it is. A shell is a WebSocket relayed here, which ends once the codespace is deleted or their account ends. `down` and `tunnel` aren't a page's. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
+  },
+  {
+    aspect: "codespace",
+    method: "PUT",
+    path: "/codespaces/:name/machine/file",
+    accepts: [principal, service(FRONTS, "machine")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "A file written in one of their own codespaces, by its person: as GET /codespaces/:name/machine/:op, its body passed through. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
     method: "PATCH",
     path: "/codespaces/:name",
     accepts: [principal],
