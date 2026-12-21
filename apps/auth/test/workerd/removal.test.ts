@@ -6,15 +6,22 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { reads } from "@githost/directory/d1";
+import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as RemovalOps from "../../src/removal/removal-ops.ts";
+import * as RemovalSql from "../../src/removal/removal-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import {
   ACCOUNTS,
   type Account as FixtureAccount,
 } from "../fixtures/fixture.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 import {
+  WORLD,
   construct,
   makeWorld,
   principalSeal,
+  rawToken,
   sentTo,
   serviceSeal,
   stubOf,
@@ -204,6 +211,84 @@ describe("removing a person nobody ever used", () => {
     expect(await inDirectory()).toBe(1);
   });
 
+  it("refuses one a restore made, which may have been used before, though it has no former id", async () => {
+    // The world's account again, as a restore makes it: with the time the backup says.
+    await runInDurableObject(stubOf("stranger"), async (instance, state) => {
+      await state.storage.deleteAll();
+      if (instance instanceof AccountDomain) {
+        instance.context = undefined;
+        instance.schema.forget();
+      }
+    });
+    const made = await stubOf("stranger").fetch("https://auth/", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " + (await serviceSeal("auth", "create", { for: ID })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ ...WORLD.stranger, createdAt: 1_600_000_000_000 }),
+    });
+    expect(made.status).toBe(201);
+    const refused = await removeAs("admin");
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({
+      message: expect.stringContaining("can't tell") as unknown,
+    });
+    expect(await inDirectory()).toBe(1);
+  });
+
+  it("clears a sign-in linked while it was being removed", async () => {
+    expect((await removeAs("admin")).status).toBe(200);
+    await env.signin
+      .prepare(
+        "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) VALUES ('github', 'https://github.com', '9', ?, NULL, 0)",
+      )
+      .bind(ID)
+      .run();
+    await drain();
+    expect(await waysIn()).toBe(0);
+  });
+
+  it("stays gone when one run of the first step gives it back as another takes it from the directory", async () => {
+    // As a run that found something would leave it, once the directory's delete has begun.
+    await env.directory
+      .prepare(
+        "CREATE TRIGGER down BEFORE DELETE ON accounts BEGIN SELECT RAISE(ABORT, 'down'); END",
+      )
+      .run();
+    expect((await removeAs("admin")).status).toBe(202);
+    await env.directory.prepare("DROP TRIGGER down").run();
+    await runInDurableObject(stubOf("stranger"), async (instance) => {
+      if (!(instance instanceof AccountDomain)) throw new Error("no account");
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
+      if (context === undefined) throw new Error("no account");
+      const act = RemovalSql.select(context.sql, ID)?.cause.act ?? "";
+      // Two runs together: the second's answer from its home comes after the first has the directory's.
+      const running = RemovalOps.step(context, {
+        type: "removal/step",
+        act,
+        attempt: 0,
+      });
+      for (;;) {
+        const left = await env.directory
+          .prepare("SELECT count(*) AS n FROM accounts WHERE id = ?")
+          .bind(ID)
+          .first<{ n: number }>();
+        if (left?.n === 0) break;
+      }
+      RemovalOps.giveBack(context, act);
+      await running;
+    });
+    expect((await signIn()).status).toBe(403);
+    await drain();
+    expect(await waysIn()).toBe(0);
+    expect(await logged("admin")).toHaveLength(1);
+  });
+
   it("gives back one with a role elsewhere, or that the directory says holds something, and it works as before", async () => {
     await store(home(), "held", { tenants: 1, invitations: [] });
     expect((await removeAs("admin")).status).toBe(422);
@@ -293,4 +378,25 @@ describe("a removal that fails partway", () => {
         expect((await signIn()).status).toBe(403);
       },
     );
+});
+
+describe("the rows of a sign-in and of a removal", () => {
+  it("stay within what their routes declare", async () => {
+    const at = await countRowsAt("stranger");
+    const administrator = await countRowsAt("admin");
+    expect((await removeAs("admin")).status).toBe(200);
+    expectWithinRoute("DELETE /", at());
+    // The administrator's Account says they are one, then hears of it.
+    expectWithinRoute("POST /removed", administrator());
+  });
+
+  it("a sign-in's include its entry in the log, and the copy for its home", async () => {
+    const at = await countRowsAt("stranger");
+    expect((await signIn()).status).toBe(201);
+    expectWithinRoute("POST /sessions/oidc", at());
+    const token = await rawToken("person", "personal", null);
+    const person = await countRowsAt("person");
+    expect((await call("person", token, "POST", "/sessions")).status).toBe(201);
+    expectWithinRoute("POST /sessions", person());
+  });
 });

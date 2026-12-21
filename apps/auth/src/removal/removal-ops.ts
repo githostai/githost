@@ -9,7 +9,8 @@
 //                (1). Holding anything, it's given back: the mark comes off, and nothing else changed.
 //   signin       its identities, sign-in link and used invitation (1).
 //   record       the administrator's own audit log (their Account, 1).
-//   invitations  those waiting for it, withdrawn at whoever sent them (its home, 1, and 1 each).
+//   invitations  those waiting for it, withdrawn at whoever sent them (its home, 1, and 1 each); then
+//                its ways to sign in once more (1), for a sign-up that was still linking one.
 //
 // "Never used" is proved, not inferred: every way of opening a session or making a token writes an
 // entry in the audit log, which can't be changed, so a log that begins with the account being made and
@@ -45,7 +46,7 @@ interface RemovalMessage {
   readonly attempt: number;
 }
 
-/** How long the request has before the queue takes the steps over. */
+/** How long the request has before the queue takes the steps over, and a sign-up under way to finish. */
 const REQUEST_MS = 60_000;
 const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 3_600_000;
@@ -53,8 +54,8 @@ const RETRY_CAP_MS = 3_600_000;
 const WITHDRAWN_AT_ONCE = 8;
 /** A Tenant that won't have an invitation withdrawn after this many tries (about a day) is left with it. */
 const GIVE_UP_ATTEMPTS = 34;
-/** The most subrequests one step makes: the home, then an invitation each. */
-const STEP_COST = 1 + WITHDRAWN_AT_ONCE;
+/** The most subrequests one step makes: the home, an invitation each, then sign-in. */
+const STEP_COST = 2 + WITHDRAWN_AT_ONCE;
 /** Entries read back to tell whether it was used: an unused account has a few. */
 const LOG_READ = 50;
 
@@ -143,7 +144,13 @@ function mark(access: Account.ContextAccess, now: number): string {
         AccountOps.endAccountIn(context, { revokedAt: now }, now);
       const cause = AuditSql.currentCause(context.sql);
       if (cause === null) throw new Error("removal: no act in force");
-      RemovalSql.insert(context.sql, context.entity.accountId, cause, now);
+      RemovalSql.insert(
+        context.sql,
+        context.entity.accountId,
+        "directory",
+        cause,
+        now,
+      );
       queue(context, cause.act, now + REQUEST_MS, 0);
       return cause.act;
     },
@@ -169,12 +176,10 @@ async function runNow(context: Account.Context, act: string): Promise<boolean> {
   try {
     for (;;) {
       const step = stepOf(context, act);
-      if (step === undefined || step === "done") return true;
-      if (step === "invitations") {
-        queue(context, act, Date.now(), 0);
+      // The last step is the queue's, by the message the mark left.
+      if (step === undefined || step === "done" || step === "invitations")
         return true;
-      }
-      await runStep(context, act, step);
+      await runStep(context, act, step, 0);
     }
   } catch (error) {
     // What it holds is the answer; anything else, the queue takes from where it stopped.
@@ -204,23 +209,21 @@ async function step(
   const at = stepOf(context, act);
   if (at === undefined || at === "done") return;
   try {
-    await runStep(context, act, at);
+    await runStep(context, act, at, attempt);
   } catch (error) {
     if (error instanceof HttpError && error.type === "account_in_use") return;
     console.error(
       `removal/step a${String(context.entity.accountId)} ${at} (attempt ${String(attempt + 1)}):`,
       error,
     );
-    if (at === "invitations" && attempt >= GIVE_UP_ATTEMPTS) {
-      RemovalSql.advance(context.sql, context.entity.accountId, at, "done");
-      return;
-    }
     const wait = Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** attempt);
     queue(context, act, Date.now() + wait, attempt + 1);
     return;
   }
   const next = stepOf(context, act);
-  if (next !== undefined && next !== "done") queue(context, act, Date.now(), 0);
+  if (next === undefined || next === "done") return;
+  const wait = next === "invitations" && at !== next ? REQUEST_MS : 0;
+  queue(context, act, Date.now() + wait, 0);
 }
 
 /** One step, each safe to run again, or beside another run of itself. */
@@ -228,6 +231,7 @@ async function runStep(
   context: Account.Context,
   act: string,
   at: Exclude<Removal.Step, "done">,
+  attempt: number,
 ): Promise<void> {
   const { accountId } = context.entity;
   switch (at) {
@@ -243,8 +247,10 @@ async function runStep(
       RemovalSql.advance(context.sql, accountId, at, "invitations");
       return;
     case "invitations":
-      if (await withdrawInvitations(context))
-        RemovalSql.advance(context.sql, accountId, at, "done");
+      if (!(await withdrawInvitations(context, attempt >= GIVE_UP_ATTEMPTS)))
+        return;
+      await SignInOps.forget(context.signin, accountId);
+      RemovalSql.advance(context.sql, accountId, at, "done");
       return;
   }
 }
@@ -275,9 +281,10 @@ async function leaveDirectory(
   const { tenants } = await TenantClient.held(await tenantAccess(context), {
     tenantId: accountId,
   });
-  if (stepOf(context, act) !== "directory") return;
+  const cause = RemovalSql.select(context.sql, accountId)?.cause;
+  if (cause === undefined || stepOf(context, act) !== "directory") return;
   if (tenants > 0) {
-    giveBack(context, act);
+    if (!giveBack(context, act)) return;
     throw refused(
       "This account has a role in an organization or a repository, and githost removes only one that has nothing.",
     );
@@ -287,38 +294,73 @@ async function leaveDirectory(
     accountId,
   );
   if (held !== undefined) {
-    giveBack(context, act);
+    if (!giveBack(context, act)) return;
     throw heldRefusal(held);
   }
-  RemovalSql.advance(context.sql, accountId, "directory", "signin");
+  if (RemovalSql.select(context.sql, accountId) === undefined)
+    markGone(context, cause);
+  else RemovalSql.advance(context.sql, accountId, "directory", "signin");
 }
 
-/** It holds something: the mark comes off, unless an administrator had revoked it, or has since. */
-function giveBack(context: Account.Context, act: string): void {
-  const { sql, entity } = context;
-  const removal = RemovalSql.select(sql, entity.accountId);
-  if (removal?.cause.act !== act || removal.step !== "directory") return;
-  const { cause } = removal;
+/**
+ * The directory has let it go, though another run of the same step gave it back meanwhile: marked
+ * again, past the step that could, and what somebody opened in between ends.
+ */
+function markGone(context: Account.Context, cause: Audit.Cause): void {
+  const now = Date.now();
+  underCause(context, cause, now, () => {
+    if (context.entity.revokedAt === null)
+      AccountOps.endAccountIn(context, { revokedAt: now }, now);
+    RemovalSql.insert(
+      context.sql,
+      context.entity.accountId,
+      "signin",
+      cause,
+      now,
+    );
+    queue(context, cause.act, now + REQUEST_MS, 0);
+  });
+}
+
+/** Run `change` in one transaction, as part of the administrator's act. */
+function underCause(
+  context: Account.Context,
+  cause: Audit.Cause,
+  now: number,
+  change: () => void,
+): void {
   AuditActs.act(
     context,
     {
       actor: { by: cause.by, through: cause.through, login: null },
-      now: Date.now(),
+      now,
       admin: cause.admin,
       act: cause.act,
     },
-    () => {
-      RemovalSql.remove(sql, entity.accountId);
-      if (!TreeSql.selectState(sql).revokedByAdmin)
-        context.entity = AccountOps.recordEnd(
-          context,
-          AccountSql.update(sql, {
-            accountId: entity.accountId,
-            revokedAt: null,
-          }),
-        );
-    },
+    change,
   );
+}
+
+/**
+ * It holds something: the mark comes off, unless an administrator had revoked it, or has since. False
+ * when another run has settled it already.
+ */
+function giveBack(context: Account.Context, act: string): boolean {
+  const { sql, entity } = context;
+  const removal = RemovalSql.select(sql, entity.accountId);
+  if (removal?.cause.act !== act || removal.step !== "directory") return false;
+  underCause(context, removal.cause, Date.now(), () => {
+    RemovalSql.remove(sql, entity.accountId);
+    if (!TreeSql.selectState(sql).revokedByAdmin)
+      context.entity = AccountOps.recordEnd(
+        context,
+        AccountSql.update(sql, {
+          accountId: entity.accountId,
+          revokedAt: null,
+        }),
+      );
+  });
+  return true;
 }
 
 /** The administrator's own Account hears what they removed, by the act it was done in (1). */
@@ -342,8 +384,24 @@ async function tellAdministrator(context: Account.Context): Promise<void> {
   );
 }
 
-/** Whether none is left. Those its home still lists, withdrawn at the Tenant that sent each. */
-async function withdrawInvitations(context: Account.Context): Promise<boolean> {
+/**
+ * Whether none is left. Those its home still lists, withdrawn at the Tenant that sent each; `giveUp`
+ * leaves what still can't be.
+ */
+async function withdrawInvitations(
+  context: Account.Context,
+  giveUp: boolean,
+): Promise<boolean> {
+  try {
+    return await withdrawSome(context);
+  } catch (error) {
+    if (!giveUp) throw error;
+    console.error("removal: its last invitations are left waiting", error);
+    return true;
+  }
+}
+
+async function withdrawSome(context: Account.Context): Promise<boolean> {
   const access = await tenantAccess(context);
   const { invitations } = await TenantClient.held(access, {
     tenantId: context.entity.accountId,
@@ -367,25 +425,17 @@ function record(
   const { cause, accountId, login } = removed;
   const on: Audit.On = { kind: "account", id: accountId };
   if (AuditSql.lastEnded(context.sql, on, "account") !== undefined) return;
-  AuditActs.act(
-    context,
-    {
-      actor: { by: cause.by, through: cause.through, login: null },
-      now,
-      admin: cause.admin,
-      act: cause.act,
-    },
-    () =>
-      AuditSql.entry(context.sql, {
-        what: "account",
-        who: { kind: "account", id: accountId },
-        on,
-        // The login with the id: nothing else says whose it was once the account is gone.
-        before: { login },
-        after: null,
-      }),
-  );
+  underCause(context, cause, now, () => {
+    AuditSql.entry(context.sql, {
+      what: "account",
+      who: { kind: "account", id: accountId },
+      on,
+      // The login with the id: nothing else says whose it was once the account is gone.
+      before: { login },
+      after: null,
+    });
+  });
 }
 
 export type { RemovalMessage as Message };
-export { STEP_COST, record, remove, step };
+export { STEP_COST, giveBack, record, remove, step };

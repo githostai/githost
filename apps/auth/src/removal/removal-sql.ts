@@ -29,12 +29,14 @@ function selectRemoval(
 function insertRemoval(
   sql: SqlStorage,
   accountId: number,
+  step: Removal.Step,
   cause: Audit.Cause,
   now: number,
 ): void {
   sql.exec(
-    "INSERT INTO Removal (accountId, step, act, cause, startedAt) VALUES (?, 'directory', ?, ?, ?)",
+    "INSERT INTO Removal (accountId, step, act, cause, startedAt) VALUES (?, ?, ?, ?, ?)",
     accountId,
+    step,
     cause.act,
     JSON.stringify(cause),
     now,

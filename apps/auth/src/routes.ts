@@ -175,8 +175,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/sessions",
     accepts: [raw],
     subrequests: 0,
-    // Measured in auth's own tests (rows-from-units.ts): at most 8 read and 7 written past the floor.
-    rows: { read: 20, written: 11 },
+    // The session, and its entry in the audit log with the copy for its home (removal.test.ts).
+    rows: { read: 30, written: 22 },
     summary: "Sign in with a full personal token: a web session.",
   },
   {
@@ -187,7 +187,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A web session for an account auth's sign-in resolved (GitHub, Google, OIDC).",
-    rows: { read: 10, written: 10 },
+    // As POST /sessions: 16 read and 16 written in all (removal.test.ts).
+    rows: { read: 20, written: 20 },
   },
   {
     aspect: "credential",

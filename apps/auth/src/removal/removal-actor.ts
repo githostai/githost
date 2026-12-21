@@ -1,5 +1,5 @@
 // The removal aspect's queued work: what's left of taking away an account nobody ever used.
-import * as Queue from "@githost/lib/queue";
+import type * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as RemovalOps from "./removal-ops.ts";
 

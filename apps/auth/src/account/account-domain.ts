@@ -913,8 +913,9 @@ class AccountDomain extends DurableObject<Env> {
     // A payer's limits follow, so its Tenant admits against them from the first push.
     PlanOps.recordLimits(context, now);
     // A person's making begins their audit log, so whether they were ever used can be told from it
-    // (removal-ops.ts).
-    if (body.type === "User")
+    // (removal-ops.ts). One a restore makes was somebody's before, on the githost it was backed up
+    // from: nothing here says it began now, so it can't be told.
+    if (body.type === "User" && body.createdAt === undefined)
       AuditActs.act(
         context,
         {
