@@ -447,7 +447,7 @@
 .ws-tabs ul {
   display: flex;
   min-width: 0;
-  margin: 0 0 -1px;
+  margin: 0 0 -1px; /* spacing: the open tab covers the line under the tabs */
   padding: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -653,7 +653,7 @@
 .ws-split {
   flex: none;
   height: 7px;
-  margin-block: -3px;
+  margin-block: -3px; /* spacing: a wider handle than the line it drags, over its neighbors */
   z-index: 3;
   cursor: row-resize;
   touch-action: none;
@@ -705,7 +705,7 @@
 .ws-find {
   width: min(38rem, calc(100vw - 2rem));
   max-height: min(30rem, 70dvh);
-  margin: 12dvh auto auto;
+  margin: 12dvh auto auto; /* spacing: where on the screen it stands, as a palette does */
   padding: 0;
   overflow: hidden;
   color: var(--fg-default);

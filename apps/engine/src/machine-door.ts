@@ -48,6 +48,7 @@ const OPS = new Set([
   "search",
   "ports",
   "watch",
+  "follow",
   "draft",
   "commit",
   "health",
@@ -65,6 +66,7 @@ type MachineOp =
   | "search"
   | "ports"
   | "watch"
+  | "follow"
   | "draft"
   | "commit"
   | "health";
@@ -72,7 +74,8 @@ type MachineOp =
 /**
  * What a page left open asks by itself (what changed lately, to hear of
  * the month's limit; the agent's changes; what's listening; the files' names), and its terminal joined
- * again when a connection drops, and hearing when what it has open changes: that's nobody in it.
+ * again when a connection drops, and hearing when what it has open changes or what an agent is doing:
+ * that's nobody in it.
  */
 const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
   "lately",
@@ -81,6 +84,7 @@ const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
   "names",
   "shell",
   "watch",
+  "follow",
 ]);
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
@@ -126,6 +130,8 @@ const PASSED = [
   "cols",
   "rows",
   "auto",
+  // Whose work `follow` tells of: the session's id (crates/githostd/src/follow.rs).
+  "session",
   // How `names` and `search` look (crates/githostd/src/find.rs); what for is a header (relay).
   "case",
   "word",
@@ -244,7 +250,7 @@ async function relay(
   // Whose terminals, unsaved words and saves: githostd shows a person only their own.
   const by = request.headers.get(BY_HEADER);
   if (by !== null) headers.set(BY_HEADER, by);
-  if (op === "shell" || op === "tunnel" || op === "watch") {
+  if (op === "shell" || op === "tunnel" || op === "watch" || op === "follow") {
     headers.set("Upgrade", "websocket");
     const res = await port.fetch(url, { headers });
     const door: unknown = Reflect.get(res, "webSocket");

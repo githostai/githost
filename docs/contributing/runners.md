@@ -165,6 +165,17 @@ A terminal there belongs to the machine, not to the page showing it (`terminals.
 - **Someone using it keeps it awake, and an open page doesn't.** The machine keeps two times: when a person last clearly did something (typed, opened a terminal, saved a file, connected over SSH, or pressed for a file, which the page says with `asked=1`), and when there was last any sign of use (something printed, a page's own reads, bytes over SSH). `GET /used` answers both, and what puts the machine to sleep decides from them, so a forgotten `tail -f` can be told from somebody at work. A new size is neither, nor what a program prints to draw itself again. An agent isn't put to sleep while someone has its session open and typed in it lately, and its machine stays up under a person's shell when the agent sleeps. A person's shell doesn't carry the session's mark (`GITHOST_SESSION`), or the sweep at that sleep would end it.
 - **A page says how much it has drawn.** One too far behind is sent nothing more until it catches up, and then the screen as it is. Without that, a flood of output would pile up in the Workers between.
 
+### Following an agent there
+
+A page that follows an agent hears what it does within a moment of its doing it: its words, its commands, and each file as it changes (`follow.rs`, which opens with what the page is told; `GET /follow` on the machine door).
+
+- **What it did comes from Claude Code's own file of the conversation, and what it's doing from githost's plugin.** Claude Code writes a command there only with its result, so by itself that file shows a test run once it's over. The plugin keeps `now.json` in the session's folder (`GITHOST_NOW`): what's running, and whether it's thinking or waiting for its model.
+- **An agent nobody follows pays nothing for it.** The plugin writes that file only while `now.json.wanted` is beside it, which is there while a page follows, and it looks for that only as a request to the model goes out and as a call starts. Somebody who arrives in the middle of a command sees it from Claude Code's own file, about 3 s after it began.
+- **A changed file comes from the kernel (inotify), whatever changed it.** Agents change files with commands more than with the editing tool, and a command doesn't say which. Watches are kept only while a page follows. Running at the same time isn't having done it, so the page is told whose a change is only when an edit names that very file, or one running command has its name. A save through a page is said to be that.
+- **It opens for whoever may open the machine's terminals, and nobody else.** Nothing is masked: keys are in it as they are on a terminal's screen. Before it's ever opened to people who can only read a session, keys have to be taken out first, a whole line at a time.
+- **githost keeps none of it.** It passes from the machine to the page. The transcript is what's kept, with its masking and its person's answer about sharing.
+- **Agents on people's own computers are left out.** The machine door isn't open there, and somebody who said no to sharing should be asked before this becomes another way out.
+
 ## A person's own codespace
 
 A codespace is a person's computer that githost runs (githost/program#474). The same program runs in its container, told which it is by `GITHOST_MACHINE=codespace`. **githost can't make one yet:** `tests/system/walk-own-codespace.ts` starts one by hand, with Claude Code itself on a made-up sign-in and model.

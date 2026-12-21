@@ -77,8 +77,7 @@
    Overview's "Agent activity": the mark in a gutter, the name and whom it acts for, the act
    as a sentence at UI size, what someone wrote at reading color, then the commit and session. */
 .feed {
-  border: 1px solid var(--border-surface);
-  border-radius: var(--radius-container);
+  border: 1px solid var(--border-surface); border-radius: var(--radius-container);
   background: var(--bg-canvas);
   box-shadow: var(--shadow-card);
   min-width: 0;
@@ -88,8 +87,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-parts);
-  padding: var(--space-inline) var(--space-parts) var(--space-inline)
-    var(--pad-inline);
+  padding: var(--space-inline) var(--space-parts) var(--space-inline) var(--pad-inline);
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border-default);
   font-size: var(--text-meta);
@@ -99,9 +97,7 @@
   display: inline-flex;
   align-items: baseline;
 }
-.feed-status > .dot {
-  align-self: center;
-} /* a box among words: centered on them */
+.feed-status > .dot { align-self: center; } /* a box among words: centered on them */
 .feed-head .btn-invisible {
   color: var(--fg-muted);
 }
@@ -338,59 +334,19 @@ pre.cmd {
 }
 /* A changed file's head (Diff and collab's FileDiff): the path in mono, its directory muted and its
    name in ink; the status; +/− and GitHub's five blocks at the right. */
-.file > header .fd-path,
-.file > .fd > .fd-head .fd-path {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-weight: var(--fw-normal);
-  overflow-wrap: anywhere;
-}
+.file > header .fd-path, .file > .fd > .fd-head .fd-path { margin: 0; font-family: var(--font-mono); font-size: var(--text-xs); font-weight: var(--fw-normal); overflow-wrap: anywhere; }
 /* A fold's path stays beside its chevron: a path wider than the head would otherwise wrap onto a
    line of its own and leave the chevron alone above it. The rest is the chevron's width and gap. */
-.file > .fd > .fd-head .fd-path {
-  min-width: 0;
-  max-width: calc(100% - 1.5em - var(--space-parts));
-}
-.fd-dir {
-  color: var(--fg-muted);
-}
-.fd-name {
-  color: var(--fg-default);
-  font-weight: var(--fw-semibold);
-}
-.fd-stat {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--space-pair);
-  margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-.fd-stat > .fd-bar {
-  align-self: center;
-} /* a box among words: centered on them */
-.fd-stat .adds,
-.fd-stat .dels {
-  font-weight: var(--fw-medium);
-}
-.fd-bar {
-  display: inline-flex;
-  gap: 2px;
-  margin-left: var(--space-pair);
-} /* spacing: parts of one drawn control */
-.fd-b {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px; /* spacing: a data mark (a diff-stat block), not a corner */
-  background: var(--bg-neutral);
-}
-.fd-a {
-  background: var(--bg-success-emphasis);
-}
-.fd-d {
-  background: var(--bg-danger-emphasis);
-}
+.file > .fd > .fd-head .fd-path { min-width: 0; max-width: calc(100% - 1.5em - var(--space-parts)); }
+.fd-dir { color: var(--fg-muted); }
+.fd-name { color: var(--fg-default); font-weight: var(--fw-semibold); }
+.fd-stat { display: inline-flex; align-items: baseline; gap: var(--space-pair); margin-left: auto; font-family: var(--font-mono); font-size: var(--text-xs); }
+.fd-stat > .fd-bar { align-self: center; } /* a box among words: centered on them */
+.fd-stat .adds, .fd-stat .dels { font-weight: var(--fw-medium); }
+.fd-bar { display: inline-flex; gap: 2px; margin-left: var(--space-pair); } /* spacing: parts of one drawn control */
+.fd-b { width: 8px; height: 8px; border-radius: 2px; /* spacing: a data mark (a diff-stat block), not a corner */ background: var(--bg-neutral); }
+.fd-a { background: var(--bg-success-emphasis); }
+.fd-d { background: var(--bg-danger-emphasis); }
 .file .body {
   overflow-x: auto;
   position: relative; /* contains its absolutely placed sr-only text, so that can't widen the page */
@@ -405,12 +361,8 @@ pre.cmd {
   initial-value: 0px;
 }
 @keyframes more-r {
-  from {
-    --more-r: 2.5rem;
-  }
-  to {
-    --more-r: 0px;
-  }
+  from { --more-r: 2.5rem; }
+  to { --more-r: 0px; }
 }
 @supports (animation-timeline: scroll()) {
   .file .body,
@@ -463,14 +415,8 @@ table.code td.mk {
 /* A diff row's marker, drawn rather than sent: two spans a row were a large diff's weight. The
    generated text has its own alternative for screen readers ("added", "removed"); the first
    declaration stands where that syntax isn't known. A marker cell with content (FileDiff) keeps it. */
-table.code tr.add > td.mk:empty::before {
-  content: "+";
-  content: "+" / "added";
-}
-table.code tr.del > td.mk:empty::before {
-  content: "−";
-  content: "−" / "removed";
-}
+table.code tr.add > td.mk:empty::before { content: "+"; content: "+" / "added"; }
+table.code tr.del > td.mk:empty::before { content: "−"; content: "−" / "removed"; }
 table.code tr.add {
   background: var(--diff-add-bg);
 }
@@ -492,31 +438,20 @@ table.code tr.hunk td {
 .file .body table.code :is(tr.add, tr.del, tr.ctx, tr.hunk) > td:last-child {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  padding-left: calc(
-    var(--space-inline) + var(--ind, 0ch) + 2ch
-  ); /* spacing: in characters, to the code's own indent */
+  padding-left: calc(var(--space-inline) + var(--ind, 0ch) + 2ch); /* spacing: in characters, to the code's own indent */
   text-indent: calc(-1 * (var(--ind, 0ch) + 2ch));
 }
 .file .body table.code tr.hunk > td:last-child {
-  padding-left: calc(
-    var(--gap-rows) + 2ch
-  ); /* spacing: in characters, to the code's own indent */
+  padding-left: calc(var(--gap-rows) + 2ch); /* spacing: in characters, to the code's own indent */
 }
 /* On phones (below 640px), one line-number column (the new line's; a removed line's old one),
    narrower, so the code has the width. */
 @media (max-width: 39.99rem) {
-  .file .body table.code :is(tr.add, tr.del, tr.ctx) > td.ln {
-    min-width: 2rem;
-    padding-inline: var(--space-pair);
-  }
+  .file .body table.code :is(tr.add, tr.del, tr.ctx) > td.ln { min-width: 2rem; padding-inline: var(--space-pair); }
   .file .body table.code :is(tr.add, tr.ctx) > td.ln:first-child,
-  .file .body table.code tr.del > td.ln:nth-child(2) {
-    display: none;
-  }
+  .file .body table.code tr.del > td.ln:nth-child(2) { display: none; }
   /* An added file has no old lines: its empty old-number column gives its width to the code. */
-  .file .body table.code.only-new :is(td.ln:first-child, th:first-child) {
-    display: none;
-  }
+  .file .body table.code.only-new :is(td.ln:first-child, th:first-child) { display: none; }
 }
 /* A file and its blame on a phone (below 640px) wrap as a diff does, hanging from each line's own
    indentation (--ind), rather than hiding most of every line off the edge. Its number stays on the
@@ -526,138 +461,62 @@ table.code tr.hunk td {
   .file .body table.code.blame td.src {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    padding-left: calc(
-      var(--space-inline) + var(--ind, 0ch) + 2ch
-    ); /* spacing: in characters, to the code's own indent */
+    padding-left: calc(var(--space-inline) + var(--ind, 0ch) + 2ch); /* spacing: in characters, to the code's own indent */
     text-indent: calc(-1 * (var(--ind, 0ch) + 2ch));
   }
-  .file .body table.code.lines td.ln {
-    min-width: 2rem;
-    padding-inline: var(--space-pair);
-  }
+  .file .body table.code.lines td.ln { min-width: 2rem; padding-inline: var(--space-pair); }
 }
 /* Split (githost/githost#294): old beside new, each row a pair (lib/diff.ts splitRows). Each side's
    cells carry its change, so the colors and markers are per cell, not per row; a side with nothing
    (`none`) is quiet. Both halves wrap their code as a unified row does. */
-table.code.split {
-  table-layout: fixed;
-}
-table.code.split col.ln {
-  width: 3.5rem;
-}
-table.code.split col.mk {
-  width: 1.5rem;
-}
-table.code.split td.add {
-  background: var(--diff-add-bg);
-}
-table.code.split td.del {
-  background: var(--diff-del-bg);
-}
-table.code.split td.none {
-  background: var(--bg-subtle);
-}
-table.code.split td.mk.add:empty::before {
-  content: "+";
-  content: "+" / "added";
-}
-table.code.split td.mk.del:empty::before {
-  content: "−";
-  content: "−" / "removed";
-}
-table.code.split td.ln {
-  min-width: 0;
-}
-table.code.split td.ln.r {
-  border-left: 1px solid var(--border-muted);
-}
+table.code.split { table-layout: fixed; }
+table.code.split col.ln { width: 3.5rem; }
+table.code.split col.mk { width: 1.5rem; }
+table.code.split td.add { background: var(--diff-add-bg); }
+table.code.split td.del { background: var(--diff-del-bg); }
+table.code.split td.none { background: var(--bg-subtle); }
+table.code.split td.mk.add:empty::before { content: "+"; content: "+" / "added"; }
+table.code.split td.mk.del:empty::before { content: "−"; content: "−" / "removed"; }
+table.code.split td.ln { min-width: 0; }
+table.code.split td.ln.r { border-left: 1px solid var(--border-muted); }
 /* What's on a line sits under its own side, as on GitHub: a comment on an old line under the left. */
-table.code.split tr.note.sides > td {
-  vertical-align: top;
-}
-table.code.split tr.note.sides > td.r {
-  border-left: 1px solid var(--border-muted);
-}
+table.code.split tr.note.sides > td { vertical-align: top; }
+table.code.split tr.note.sides > td.r { border-left: 1px solid var(--border-muted); }
 .file .body table.code.split tr.pair > td.code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  padding-left: calc(
-    var(--space-inline) + var(--ind, 0ch) + 2ch
-  ); /* spacing: in characters, to the code's own indent */
+  padding-left: calc(var(--space-inline) + var(--ind, 0ch) + 2ch); /* spacing: in characters, to the code's own indent */
   text-indent: calc(-1 * (var(--ind, 0ch) + 2ch));
 }
 /* On phones there's no room for two halves: each pair stacks, the old line over the new, an unchanged
    line once, and a side with nothing not at all, so it reads as the unified view does. */
 @media (max-width: 39.99rem) {
   .file .body table.code.split,
-  .file .body table.code.split tbody {
-    display: block;
-  }
-  .file .body table.code.split colgroup {
-    display: none;
-  }
-  .file .body table.code.split tr.pair {
-    display: grid;
-    grid-template-columns: 2.5rem 1.25rem minmax(0, 1fr);
-  }
-  .file .body table.code.split tr:not(.pair) {
-    display: block;
-  }
-  .file .body table.code.split tr:not(.pair) > td {
-    display: block;
-  }
+  .file .body table.code.split tbody { display: block; }
+  .file .body table.code.split colgroup { display: none; }
+  .file .body table.code.split tr.pair { display: grid; grid-template-columns: 2.5rem 1.25rem minmax(0, 1fr); }
+  .file .body table.code.split tr:not(.pair) { display: block; }
+  .file .body table.code.split tr:not(.pair) > td { display: block; }
   /* Each cell fills its grid column: td.ln's table width (1%) would shrink it, and a bare number then sat
      further left than a linked one. */
-  .file .body table.code.split tr.pair > td {
-    display: block;
-    width: auto;
-  }
+  .file .body table.code.split tr.pair > td { display: block; width: auto; }
   .file .body table.code.split tr.pair.same > td.r,
-  .file .body table.code.split tr.pair > td.none {
-    display: none;
-  }
-  .file .body table.code.split td.ln.r {
-    border-left: 0;
-  }
-  .file .body table.code.split tr.note.sides > td.r {
-    border-left: 0;
-  }
-  .file .body table.code.split tr.note.sides > td.empty {
-    display: none;
-  }
+  .file .body table.code.split tr.pair > td.none { display: none; }
+  .file .body table.code.split td.ln.r { border-left: 0; }
+  .file .body table.code.split tr.note.sides > td.r { border-left: 0; }
+  .file .body table.code.split tr.note.sides > td.empty { display: none; }
 }
 /* Token classes from the engine's highlighter (crates/engine/src/highlight.rs), on file, blame
    and diff tables with class "hl". */
-:is(.hl, .markdown pre) .t-c {
-  color: var(--syntax-comment);
-}
-:is(.hl, .markdown pre) .t-k {
-  color: var(--syntax-keyword);
-}
-:is(.hl, .markdown pre) .t-s {
-  color: var(--syntax-string);
-}
-:is(.hl, .markdown pre) .t-n,
-:is(.hl, .markdown pre) .t-a,
-:is(.hl, .markdown pre) .t-h {
-  color: var(--syntax-constant);
-}
-:is(.hl, .markdown pre) .t-f {
-  color: var(--syntax-function);
-}
-:is(.hl, .markdown pre) .t-t {
-  color: var(--syntax-type);
-}
-:is(.hl, .markdown pre) .t-g,
-:is(.hl, .markdown pre) .t-i {
-  color: var(--syntax-tag);
-}
-:is(.hl, .markdown pre) .t-d {
-  color: var(--syntax-deleted);
-}
-:is(.hl, .markdown pre) .t-h {
-  font-weight: 500;
-}
+:is(.hl, .markdown pre) .t-c { color: var(--syntax-comment); }
+:is(.hl, .markdown pre) .t-k { color: var(--syntax-keyword); }
+:is(.hl, .markdown pre) .t-s { color: var(--syntax-string); }
+:is(.hl, .markdown pre) .t-n, :is(.hl, .markdown pre) .t-a, :is(.hl, .markdown pre) .t-h { color: var(--syntax-constant); }
+:is(.hl, .markdown pre) .t-f { color: var(--syntax-function); }
+:is(.hl, .markdown pre) .t-t { color: var(--syntax-type); }
+:is(.hl, .markdown pre) .t-g, :is(.hl, .markdown pre) .t-i { color: var(--syntax-tag); }
+:is(.hl, .markdown pre) .t-d { color: var(--syntax-deleted); }
+:is(.hl, .markdown pre) .t-h { font-weight: 500; }
 /* Keep a line comment in view while the code scrolls sideways under it. */
 table.code tr.note td > div {
   position: sticky;
@@ -814,10 +673,7 @@ table.code tr.note td {
     padding: 0;
   }
   .cards table.data tbody tr:has(> td.corner) th {
-    padding-inline-end: var(
-      --corner-room,
-      4rem
-    ); /* spacing: computed from what it's drawn beside */
+    padding-inline-end: var(--corner-room, 4rem); /* spacing: computed from what it's drawn beside */
   }
 }
 
@@ -850,68 +706,29 @@ table.code tr.note td {
   line-height: var(--lh-tight);
   scroll-margin-top: var(--space-8);
 }
-.markdown h1 {
-  font-size: 2em;
-  padding-bottom: 0.3em;
-  border-bottom: 1px solid var(--border-muted);
-} /* spacing: scales with its text */
-.markdown h2 {
-  font-size: 1.5em;
-  padding-bottom: 0.3em;
-  border-bottom: 1px solid var(--border-muted);
-} /* spacing: scales with its text */
-.markdown h3 {
-  font-size: 1.25em;
-}
-.markdown h4 {
-  font-size: 1em;
-}
-.markdown h5 {
-  font-size: 0.875em;
-}
-.markdown h6 {
-  font-size: 0.85em;
-  color: var(--fg-muted);
-}
+.markdown h1 { font-size: 2em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border-muted); } /* spacing: scales with its text */
+.markdown h2 { font-size: 1.5em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border-muted); } /* spacing: scales with its text */
+.markdown h3 { font-size: 1.25em; }
+.markdown h4 { font-size: 1em; }
+.markdown h5 { font-size: 0.875em; }
+.markdown h6 { font-size: 0.85em; color: var(--fg-muted); }
 /* Notes: Markdown that is one part of a card under its own title (a release's notes). Its
    headings step down so none outranks the title it's under (a notes "## Highlights" at 24px stood
    above its release's 20px name); h1 and h2 keep their rule, as they're still sections. */
-.markdown.notes h1 {
-  font-size: 1.25em;
-}
-.markdown.notes h2 {
-  font-size: 1.125em;
-}
-.markdown.notes h3 {
-  font-size: 1em;
-}
-.markdown.notes h4 {
-  font-size: 0.875em;
-}
-.markdown :is(ul, ol) {
-  padding-left: 2em;
-} /* spacing: scales with its text */
+.markdown.notes h1 { font-size: 1.25em; }
+.markdown.notes h2 { font-size: 1.125em; }
+.markdown.notes h3 { font-size: 1em; }
+.markdown.notes h4 { font-size: 0.875em; }
+.markdown :is(ul, ol) { padding-left: 2em; } /* spacing: scales with its text */
 /* A list's bullets go by its depth in the text, not by the page's own lists around it (a timeline, the releases). */
-:where(.markdown) ul {
-  list-style-type: disc;
-}
-:where(.markdown) :is(ul, ol) ul {
-  list-style-type: circle;
-}
-:where(.markdown) :is(ul, ol) :is(ul, ol) ul {
-  list-style-type: square;
-}
-.markdown li + li {
-  margin-top: 0.25em;
-} /* spacing: scales with its text */
-.markdown li > :is(ul, ol) {
-  margin: 0.25em 0 0;
-} /* spacing: scales with its text */
+:where(.markdown) ul { list-style-type: disc; }
+:where(.markdown) :is(ul, ol) ul { list-style-type: circle; }
+:where(.markdown) :is(ul, ol) :is(ul, ol) ul { list-style-type: square; }
+.markdown li + li { margin-top: 0.25em; } /* spacing: scales with its text */
+.markdown li > :is(ul, ol) { margin: 0.25em 0 0; } /* spacing: scales with its text */
 /* GFM task lists: li > label > input[type=checkbox][disabled] + the item text, so the box has
    an accessible name (a bare li > input fails axe "label"). */
-.markdown li:has(> input[type="checkbox"], > label > input[type="checkbox"]) {
-  list-style: none;
-}
+.markdown li:has(> input[type="checkbox"], > label > input[type="checkbox"]) { list-style: none; }
 /* Pulled left by its own 1rem, its gap and the space written after it, so the item's first line starts
    where its wrapped lines do. */
 .markdown li :is(input[type="checkbox"]) {
@@ -919,10 +736,7 @@ table.code tr.note td {
   vertical-align: -0.15em;
 }
 /* A task list's box is read-only, not unavailable: it keeps full strength. */
-.markdown li :is(input[type="checkbox"]):disabled {
-  opacity: 1;
-  cursor: default;
-}
+.markdown li :is(input[type="checkbox"]):disabled { opacity: 1; cursor: default; }
 .markdown blockquote {
   padding: 0 1em; /* spacing: scales with its text */
   color: var(--fg-muted);
@@ -990,57 +804,28 @@ table.code tr.note td {
 @media (max-width: 39.99rem) {
   .markdown td.prose:not(:first-child) { min-width: 17em; }
 }
+.markdown th { font-weight: var(--fw-semibold); background: var(--bg-subtle); text-align: start; } /* as GitHub: left unless the column asks (:---: writes align="center", below) */
+.markdown tr:nth-child(2n) td { background: var(--bg-subtle); }
+.markdown img { max-width: 100%; height: auto; box-sizing: content-box; }
 .markdown hr {
   height: 0.25em;
   padding: 0;
   background: var(--border-default);
   border: 0;
 }
-.markdown del {
-  color: var(--fg-muted);
-}
+.markdown del { color: var(--fg-muted); }
 /* A status (StatusText, AgentStatus): a comment's Markdown in the size of what holds it. */
-.status-md {
-  font-size: inherit;
-  line-height: inherit;
-}
-.markdown.status-md :is(p, ul, ol, blockquote, pre, table, hr) {
-  margin-bottom: var(--space-inline);
-}
-.markdown.status-md :last-child {
-  margin-bottom: 0;
-}
-.markdown.status-md :is(ul, ol) {
-  padding-left: 1.5em;
-} /* spacing: scales with its text */
+.status-md { font-size: inherit; line-height: inherit; }
+.markdown.status-md :is(p, ul, ol, blockquote, pre, table, hr) { margin-bottom: var(--space-inline); }
+.markdown.status-md :last-child { margin-bottom: 0; }
+.markdown.status-md :is(ul, ol) { padding-left: 1.5em; } /* spacing: scales with its text */
 /* A page's list of statuses is a list itself: one in a status still starts with a solid dot. */
-.markdown.status-md > ul {
-  list-style-type: disc;
-}
-.markdown.status-md > :is(ul, ol) > li > ul {
-  list-style-type: circle;
-}
-.markdown.status-md pre {
-  padding: var(--space-parts);
-}
+.markdown.status-md > ul { list-style-type: disc; }
+.markdown.status-md > :is(ul, ol) > li > ul { list-style-type: circle; }
+.markdown.status-md pre { padding: var(--space-parts); }
 /* The same status as one run: in a dense list's row, or folded until its Show all (the next
    element) is open. Blocks follow one another in the line, with a dot between list items and table rows. */
-.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open])))
-  :is(
-    p,
-    ul,
-    ol,
-    li,
-    blockquote,
-    pre,
-    pre code,
-    table,
-    thead,
-    tbody,
-    tr,
-    th,
-    td
-  ) {
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) :is(p, ul, ol, li, blockquote, pre, pre code, table, thead, tbody, tr, th, td) {
   display: inline;
   margin: 0;
   padding: 0;
@@ -1053,44 +838,20 @@ table.code tr.note td {
   overflow-wrap: anywhere;
 }
 /* The dots: after an item, held to its last word, so a line never begins with one. */
-.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open])))
-  :is(
-    li:not(:last-child),
-    :is(ul, ol, table, pre):not(:last-child),
-    thead,
-    tbody tr:not(:last-child)
-  )::after {
-  content: "\a0·";
-}
-.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open])))
-  li
-  > :is(ul, ol)::before {
-  content: "\a0· ";
-}
-.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) hr {
-  display: none;
-}
-.status-run {
-  display: inline;
-}
-.markdown sup.footnote-reference {
-  font-size: 75%;
-}
-.markdown sup.footnote-reference a {
-  text-decoration: none;
-}
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) :is(li:not(:last-child), :is(ul, ol, table, pre):not(:last-child), thead, tbody tr:not(:last-child))::after { content: "\a0·"; }
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) li > :is(ul, ol)::before { content: "\a0· "; }
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) hr { display: none; }
+.status-run { display: inline; }
+.markdown sup.footnote-reference { font-size: 75%; }
+.markdown sup.footnote-reference a { text-decoration: none; }
 .markdown .footnote-definition {
   font-size: var(--text-sm);
   color: var(--fg-muted);
   display: flex;
   gap: var(--space-inline);
 }
-.markdown .footnote-definition > sup {
-  flex-shrink: 0;
-}
-.markdown .footnote-definition > p {
-  margin: 0;
-}
+.markdown .footnote-definition > sup { flex-shrink: 0; }
+.markdown .footnote-definition > p { margin: 0; }
 
 /* Alerts (> [!NOTE] and the four others), GitHub's shape in our tones: a square-cornered block
    with a quarter-em rule in the alert's color, its title in that color after its Octicon (Primer
@@ -1101,9 +862,7 @@ table.code tr.note td {
   border-left: 0.25em solid var(--alert-color);
   border-radius: 0;
 }
-.markdown .markdown-alert > :last-child {
-  margin-bottom: 0;
-}
+.markdown .markdown-alert > :last-child { margin-bottom: 0; }
 .markdown .markdown-alert-title {
   display: flex;
   align-items: center;
@@ -1121,36 +880,15 @@ table.code tr.note td {
   background: currentColor;
   mask: var(--alert-icon) center / contain no-repeat;
 }
-.markdown .markdown-alert-note {
-  --alert-color: var(--fg-accent);
-  --alert-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM6.5 7.75A.75.75 0 0 1 7.25 7h1a.75.75 0 0 1 .75.75v2.75h.25a.75.75 0 0 1 0 1.5h-2a.75.75 0 0 1 0-1.5h.25v-2h-.25a.75.75 0 0 1-.75-.75ZM8 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z%22%3E%3C/path%3E%3C/svg%3E");
-}
-.markdown .markdown-alert-tip {
-  --alert-color: var(--fg-success);
-  --alert-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M8 1.5c-2.363 0-4 1.69-4 3.75 0 .984.424 1.625.984 2.304l.214.253c.223.264.47.556.673.848.284.411.537.896.621 1.49a.75.75 0 0 1-1.484.211c-.04-.282-.163-.547-.37-.847a8.456 8.456 0 0 0-.542-.68c-.084-.1-.173-.205-.268-.32C3.201 7.75 2.5 6.766 2.5 5.25 2.5 2.31 4.863 0 8 0s5.5 2.31 5.5 5.25c0 1.516-.701 2.5-1.328 3.259-.095.115-.184.22-.268.319-.207.245-.383.453-.541.681-.208.3-.33.565-.37.847a.751.751 0 0 1-1.485-.212c.084-.593.337-1.078.621-1.489.203-.292.45-.584.673-.848.075-.088.147-.173.213-.253.561-.679.985-1.32.985-2.304 0-2.06-1.637-3.75-4-3.75ZM5.75 12h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM6 15.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5a.75.75 0 0 1-.75-.75Z%22%3E%3C/path%3E%3C/svg%3E");
-}
-.markdown .markdown-alert-important {
-  --alert-color: var(--fg-done);
-  --alert-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M0 1.75C0 .784.784 0 1.75 0h12.5C15.216 0 16 .784 16 1.75v9.5A1.75 1.75 0 0 1 14.25 13H8.06l-2.573 2.573A1.458 1.458 0 0 1 3 14.543V13H1.75A1.75 1.75 0 0 1 0 11.25Zm1.75-.25a.25.25 0 0 0-.25.25v9.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h6.5a.25.25 0 0 0 .25-.25v-9.5a.25.25 0 0 0-.25-.25Zm7 2.25v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 9a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z%22%3E%3C/path%3E%3C/svg%3E");
-}
-.markdown .markdown-alert-warning {
-  --alert-color: var(--fg-attention);
-  --alert-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z%22%3E%3C/path%3E%3C/svg%3E");
-}
-.markdown .markdown-alert-caution {
-  --alert-color: var(--fg-danger);
-  --alert-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M4.47.22A.749.749 0 0 1 5 0h6c.199 0 .389.079.53.22l4.25 4.25c.141.14.22.331.22.53v6a.749.749 0 0 1-.22.53l-4.25 4.25A.749.749 0 0 1 11 16H5a.749.749 0 0 1-.53-.22L.22 11.53A.749.749 0 0 1 0 11V5c0-.199.079-.389.22-.53Zm.84 1.28L1.5 5.31v5.38l3.81 3.81h5.38l3.81-3.81V5.31L10.69 1.5ZM8 4a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 4Zm0 8a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z%22%3E%3C/path%3E%3C/svg%3E");
-}
+.markdown .markdown-alert-note { --alert-color: var(--fg-accent); --alert-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM6.5 7.75A.75.75 0 0 1 7.25 7h1a.75.75 0 0 1 .75.75v2.75h.25a.75.75 0 0 1 0 1.5h-2a.75.75 0 0 1 0-1.5h.25v-2h-.25a.75.75 0 0 1-.75-.75ZM8 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z%22%3E%3C/path%3E%3C/svg%3E"); }
+.markdown .markdown-alert-tip { --alert-color: var(--fg-success); --alert-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M8 1.5c-2.363 0-4 1.69-4 3.75 0 .984.424 1.625.984 2.304l.214.253c.223.264.47.556.673.848.284.411.537.896.621 1.49a.75.75 0 0 1-1.484.211c-.04-.282-.163-.547-.37-.847a8.456 8.456 0 0 0-.542-.68c-.084-.1-.173-.205-.268-.32C3.201 7.75 2.5 6.766 2.5 5.25 2.5 2.31 4.863 0 8 0s5.5 2.31 5.5 5.25c0 1.516-.701 2.5-1.328 3.259-.095.115-.184.22-.268.319-.207.245-.383.453-.541.681-.208.3-.33.565-.37.847a.751.751 0 0 1-1.485-.212c.084-.593.337-1.078.621-1.489.203-.292.45-.584.673-.848.075-.088.147-.173.213-.253.561-.679.985-1.32.985-2.304 0-2.06-1.637-3.75-4-3.75ZM5.75 12h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM6 15.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5a.75.75 0 0 1-.75-.75Z%22%3E%3C/path%3E%3C/svg%3E"); }
+.markdown .markdown-alert-important { --alert-color: var(--fg-done); --alert-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M0 1.75C0 .784.784 0 1.75 0h12.5C15.216 0 16 .784 16 1.75v9.5A1.75 1.75 0 0 1 14.25 13H8.06l-2.573 2.573A1.458 1.458 0 0 1 3 14.543V13H1.75A1.75 1.75 0 0 1 0 11.25Zm1.75-.25a.25.25 0 0 0-.25.25v9.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h6.5a.25.25 0 0 0 .25-.25v-9.5a.25.25 0 0 0-.25-.25Zm7 2.25v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 9a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z%22%3E%3C/path%3E%3C/svg%3E"); }
+.markdown .markdown-alert-warning { --alert-color: var(--fg-attention); --alert-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z%22%3E%3C/path%3E%3C/svg%3E"); }
+.markdown .markdown-alert-caution { --alert-color: var(--fg-danger); --alert-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M4.47.22A.749.749 0 0 1 5 0h6c.199 0 .389.079.53.22l4.25 4.25c.141.14.22.331.22.53v6a.749.749 0 0 1-.22.53l-4.25 4.25A.749.749 0 0 1 11 16H5a.749.749 0 0 1-.53-.22L.22 11.53A.749.749 0 0 1 0 11V5c0-.199.079-.389.22-.53Zm.84 1.28L1.5 5.31v5.38l3.81 3.81h5.38l3.81-3.81V5.31L10.69 1.5ZM8 4a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 4Zm0 8a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z%22%3E%3C/path%3E%3C/svg%3E"); }
 /* Table cells as GitHub aligns them: the renderer writes align="…" (no style attribute). */
-.markdown :is(th, td)[align="center"] {
-  text-align: center;
-}
-.markdown :is(th, td)[align="right"] {
-  text-align: right;
-}
-.markdown :is(th, td)[align="left"] {
-  text-align: left;
-}
+.markdown :is(th, td)[align="center"] { text-align: center; }
+.markdown :is(th, td)[align="right"] { text-align: right; }
+.markdown :is(th, td)[align="left"] { text-align: left; }
 /* Math: MathML from the renderer. A display equation is a block that scrolls in its own frame. */
 .markdown math[display="block"] {
   display: block math;
@@ -1172,16 +910,11 @@ table.code tr.note td {
   overflow-y: hidden;
   vertical-align: middle;
 }
-.markdown code.math-error {
-  color: var(--fg-danger);
-}
+.markdown code.math-error { color: var(--fg-danger); }
 
 /* The box around the text sets the space at its ends, so the first and last blocks add none. Kept
    after the blocks' own margins: those rules are as specific (their lists name a class), so the
    later one wins. */
-.markdown > :first-child {
-  margin-top: 0;
-}
-.markdown > :last-child {
-  margin-bottom: 0;
-}
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+

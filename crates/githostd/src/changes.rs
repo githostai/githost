@@ -257,9 +257,6 @@ fn now(
 
 /// Both sides as text, for a diff: what git has, and what's on disk now. None where either is too big or isn't text.
 fn texts(c: &Clone, was: Option<ObjectId>, is: Option<&Path>) -> Option<(String, String)> {
-    let text = |b: Vec<u8>| {
-        (!b.iter().take(8000).any(|x| *x == 0)).then(|| String::from_utf8_lossy(&b).into_owned())
-    };
     let was = match was {
         None => vec![],
         Some(id) if c.repo.find_header(id).ok()?.size() <= MAX_READ => {
@@ -527,7 +524,13 @@ pub fn diff(folder: &Path, clone: &str, file: &str) -> Option<(Vec<u8>, bool)> {
     let Some((a, b)) = texts(&c, c.base.get(file).copied(), is) else {
         return Some((vec![], false));
     };
-    let input = InternedInput::new(a.as_str(), b.as_str());
+    let (out, cut) = unified(&a, &b);
+    Some((out.into_bytes(), cut))
+}
+
+/// From `a` to `b` as a unified diff's hunks, and whether it was cut.
+pub(crate) fn unified(a: &str, b: &str) -> (String, bool) {
+    let input = InternedInput::new(a, b);
     let mut d = Diff::compute(Algorithm::Histogram, &input);
     d.postprocess_lines(&input);
     let mut out = d
@@ -542,7 +545,170 @@ pub fn diff(folder: &Path, clone: &str, file: &str) -> Option<(Vec<u8>, bool)> {
         let end = out.floor_char_boundary(MAX_DIFF);
         out.truncate(out[..end].rfind('\n').map_or(0, |i| i + 1));
     }
-    Some((out.into_bytes(), cut))
+    (out, cut)
+}
+
+/// A clone followed while its agent works (follow.rs): which of its files count, and what git has of them.
+pub(crate) struct Watched {
+    dir: std::path::PathBuf,
+    clone: Clone,
+}
+
+/// Of a file whose lines are followed, at most.
+const MAX_FOLLOWED: u64 = 1 << 20;
+
+impl Watched {
+    /// The clones in the agent's folder.
+    pub fn all(folder: &Path) -> Vec<Watched> {
+        let Ok(root) = folder.canonicalize() else {
+            return vec![];
+        };
+        find_repos(&root)
+            .into_iter()
+            .take(MAX_CLONES)
+            .filter_map(|dir| {
+                let clone = opened(&root, &dir).ok()?;
+                Some(Watched { dir, clone })
+            })
+            .collect()
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// A path in the clone as one in the agent's folder.
+    pub fn path_in(&self, folder: &Path, path: &str) -> String {
+        let root = folder.canonicalize().unwrap_or_else(|_| folder.into());
+        let at = self.dir.join(path);
+        at.strip_prefix(&root)
+            .unwrap_or(&at)
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// `f` with a way to tell whether git is told to ignore a path, which holds only for paths it doesn't have.
+    fn with_ignored<T>(&self, f: impl FnOnce(&mut dyn FnMut(&str, bool) -> bool) -> T) -> Res<T> {
+        let index = self.clone.repo.index_or_empty().map_err(e)?;
+        let mut ignored = self
+            .clone
+            .repo
+            .excludes(
+                &index,
+                None,
+                gix::worktree::stack::state::ignore::Source::WorktreeThenIdMappingIfNotSkipped,
+            )
+            .map_err(e)?;
+        Ok(f(&mut |path, folder| {
+            let mode = folder.then_some(gix::index::entry::Mode::DIR);
+            path == RUNNERS_OWN
+                || path.split('/').any(|p| p == ".git")
+                || ignored.at_entry(path, mode).is_ok_and(|p| p.is_excluded())
+        }))
+    }
+
+    /// The folder `at` and those in it that git isn't told to ignore, each ending in `/` (none for the clone's own).
+    /// An ignored folder that holds something git has is left out.
+    #[cfg(target_os = "linux")]
+    pub fn folders(&self, at: &str) -> Vec<String> {
+        self.walk(at).0
+    }
+
+    pub fn files_under(&self, at: &str) -> Vec<String> {
+        self.walk(at).1
+    }
+
+    fn walk(&self, at: &str) -> (Vec<String>, Vec<String>) {
+        self.with_ignored(|ignored| {
+            let (mut folders, mut files) = (vec![], vec![]);
+            let mut stack = vec![at.to_string()];
+            if !at.is_empty() && ignored(at.trim_end_matches('/'), true) {
+                return (folders, files);
+            }
+            while let Some(at) = stack.pop() {
+                for x in std::fs::read_dir(self.dir.join(&at))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                {
+                    let path = format!("{at}{}", x.file_name().to_string_lossy());
+                    let Ok(t) = x.file_type() else { continue };
+                    if !t.is_dir() {
+                        files.push(path);
+                    } else if !ignored(&path, true)
+                        // A clone inside a clone is its own.
+                        && std::fs::symlink_metadata(x.path().join(".git")).is_err()
+                    {
+                        stack.push(format!("{path}/"));
+                    }
+                }
+                folders.push(at);
+            }
+            (folders, files)
+        })
+        .unwrap_or_default()
+    }
+
+    /// Whether a file is one the agent's work is in: git has it, or isn't told to ignore it.
+    pub fn counts(&self, path: &str) -> bool {
+        self.blob(path).is_some()
+            || self
+                .with_ignored(|ignored| !ignored(path, false))
+                .unwrap_or(false)
+    }
+
+    fn blob(&self, path: &str) -> Option<ObjectId> {
+        let index = self.clone.repo.index_or_empty().ok()?;
+        index.entry_by_path(path.into()).map(|en| en.id)
+    }
+
+    /// What a file holds. None when it's gone, and `Some(None)` when that isn't text, or is too long to follow.
+    pub fn on_disk(&self, path: &str) -> Option<Option<String>> {
+        // A folder on the way that's a link would read somewhere else.
+        if !within(&self.dir, path, &mut HashMap::new()) {
+            return None;
+        }
+        Some(
+            read(&self.dir.join(path), MAX_FOLLOWED)?
+                .ok()
+                .and_then(text),
+        )
+    }
+
+    /// What git has of it: nothing for a file it hasn't heard of. None when that isn't text, or is too long.
+    pub fn in_git(&self, path: &str) -> Option<String> {
+        let Some(id) = self.blob(path) else {
+            return Some(String::new());
+        };
+        let repo = &self.clone.repo;
+        if repo.find_header(id).ok()?.size() > MAX_FOLLOWED {
+            return None;
+        }
+        text(repo.find_object(id).ok()?.data.clone())
+    }
+
+    /// The files that hold something git doesn't have, and what.
+    pub fn differing(&self) -> Vec<(String, Option<String>)> {
+        let mut new = HashSet::new();
+        let mut reader = Reader {
+            left: MAX_LOOK,
+            cut: false,
+        };
+        now(&self.clone, &self.dir, &mut new, &mut reader)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(path, held)| self.blob(path) != *held || held.is_none())
+            .map(|(path, _)| {
+                let is = self.on_disk(&path).flatten();
+                (path, is)
+            })
+            .collect()
+    }
+}
+
+/// None when it isn't text.
+fn text(b: Vec<u8>) -> Option<String> {
+    (!b.iter().take(8000).any(|x| *x == 0)).then(|| String::from_utf8_lossy(&b).into_owned())
 }
 
 #[cfg(test)]
