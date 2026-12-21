@@ -789,7 +789,9 @@ function recordNow(context: Account.Context): void {
 /**
  * Its session's activity moved, as the plugin or a call said (usage-ops.ts noteTurn), `now` its since:
  * a turn's end is told its home once it has lasted RESTING_TOLD_MS (session/resting), and a turn's
- * start at once if its home was told of the rest before it. Call it in the transaction of the change.
+ * start at once if its home was told of the rest before it. One check waits for each agent's session at
+ * most, so a conversation's many short turns queue nothing more than the first's. Call it in the
+ * transaction of the change.
  */
 function activityMoved(
   context: Account.Context,
@@ -798,9 +800,9 @@ function activityMoved(
   now: number,
 ): void {
   if (activity === "idle") {
-    QueueSql.enqueue(
+    QueueSql.ensure(
       context.sql,
-      { type: "session/resting", session: ref.id, since: now },
+      { type: "session/resting", session: ref.id },
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: now + Session.RESTING_TOLD_MS,
@@ -815,13 +817,15 @@ function activityMoved(
 }
 
 /**
- * A turn's end has lasted RESTING_TOLD_MS (session/resting): its home is told the session is between
- * turns, so lists say it's done for now, if nothing has moved since. The session's own page said so
- * already. A later turn, or a move of its state, makes this nothing.
+ * The check after a turn's end (session/resting): if the session is still between turns and has been
+ * for RESTING_TOLD_MS by `now`, its home is told so, and lists say it's done for now. The session's own
+ * page said so already. Between turns for less, the check waits again until that's lasted; in a turn,
+ * or past it in its state, it's nothing.
  */
 function tellResting(
   context: Account.Context,
-  message: { readonly session: string; readonly since: number },
+  message: { readonly session: string },
+  now: number,
 ): void {
   context.storage.transactionSync(() => {
     const { accountId } = context.entity;
@@ -837,11 +841,20 @@ function tellResting(
       open.id !== message.session ||
       open.doing === null ||
       open.doing.activity !== "idle" ||
-      open.doing.activitySince !== message.since ||
       open.doing.activitySince < open.since
     )
       return;
-    SessionSql.setResting(context.sql, accountId, message.since);
+    const since = open.doing.activitySince;
+    const due = since + Session.RESTING_TOLD_MS;
+    if (now < due) {
+      QueueSql.ensure(
+        context.sql,
+        { type: "session/resting", session: message.session },
+        { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
+      );
+      return;
+    }
+    SessionSql.setResting(context.sql, accountId, since);
     recordNow(context);
   });
 }
@@ -5141,6 +5154,74 @@ async function removeFolder(
 }
 
 /**
+ * POST /session/back: a computer whose going offline stopped the agent is back (repo's link-actor.ts
+ * link/back). The line its maker got for that incident (lostFold) says so now, and leaves their list: one
+ * delivery, which changes only a line that's there. Each agent the computer stopped is told, so every
+ * maker who got the line hears, whether or not they own the computer (githost#229). A maker that's an
+ * agent got a line of its own, which doesn't fold, so there's nothing to settle. The computer's owner's
+ * login, for its page, from the directory (1).
+ */
+async function runnerBack(
+  access: Account.ContextAccess,
+  body: Inbound.RunnerBackMessage,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  if (context.entity.type !== "Bot") return;
+  const to = AgentsSql.selectTree(
+    context.sql,
+    context.entity.accountId,
+  )?.creatorId;
+  if (to === undefined || isAgentId(to)) return;
+  // The computer's page: its owner's, or its organization's, which its members can read too.
+  const owner = (await accountsByIds(context.directory, [body.ownerId])).get(
+    body.ownerId,
+  );
+  const page =
+    owner === undefined
+      ? AGENTS_PAGE
+      : (owner.type === "Organization"
+          ? "/orgs/" + encodeURIComponent(owner.login)
+          : "") +
+        "/settings/runners/" +
+        encodeURIComponent(body.runner);
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "deliver",
+    aud: ["repo"],
+    acting: { for: to },
+    rid: access.rid,
+  });
+  await InboxClient.deliver(
+    { InboxDomain: context.env.InboxDomain, token },
+    { accountId: to },
+    {
+      event: "runner-back:" + body.runner + ":" + String(body.at),
+      repo: null,
+      subject: {
+        type: "AccountNotice",
+        id: "runner-lost:" + body.runner + ":" + String(body.leftAt),
+        title: body.name + " is back online",
+        url: page,
+      },
+      reason: "account",
+      involved: null,
+      actor: null,
+      retiredMentionId: null,
+      watch: null,
+      state: null,
+      look: false,
+      settled: true,
+      admin: false,
+      reach: null,
+      at: body.at,
+    },
+  );
+}
+
+/**
  * POST /session/removed: a remove job's answer (repo's answer-actor.ts). Whoever asked hears how it
  * went (1), and the agent (1), whose folder it was.
  */
@@ -7286,6 +7367,7 @@ export {
   noteMachine,
   runnerMachine,
   runnerRemoved,
+  runnerBack,
   machineLimited,
   sessionMoved,
   reachOf,

@@ -263,6 +263,8 @@ fn system() -> String {
     };
     let os = if cfg!(target_os = "macos") {
         said("sw_vers", &["-productVersion"]).map(|v| format!("macOS {v}"))
+    } else if cfg!(windows) {
+        said("cmd", &["/c", "ver"]).and_then(|v| windows_name(&v))
     } else {
         std::fs::read_to_string("/etc/os-release")
             .ok()
@@ -270,6 +272,19 @@ fn system() -> String {
     };
     let os = os.unwrap_or_else(|| std::env::consts::OS.to_string());
     format!("{os} ({arch})")
+}
+
+/// "Windows 11 (build 26100)" from `ver`'s "Microsoft Windows [Version 10.0.26100.4652]": Windows
+/// 11 still calls itself 10, and is told apart by its build.
+fn windows_name(ver: &str) -> Option<String> {
+    let v = ver.split("Version ").nth(1)?.trim_end_matches(']').trim();
+    let build: u32 = v.split('.').nth(2)?.parse().ok()?;
+    let name = if build >= 22000 {
+        "Windows 11"
+    } else {
+        "Windows 10"
+    };
+    Some(format!("{name} (build {build})"))
 }
 
 fn pretty_name(os_release: &str) -> Option<String> {
@@ -333,5 +348,14 @@ mod tests {
         let file = "NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\nID=ubuntu\n";
         assert_eq!(pretty_name(file).as_deref(), Some("Ubuntu 24.04.3 LTS"));
         assert_eq!(pretty_name("ID=x\n"), None);
+        let ver = "\r\nMicrosoft Windows [Version 10.0.26100.4652]\r\n";
+        assert_eq!(
+            windows_name(ver).as_deref(),
+            Some("Windows 11 (build 26100)")
+        );
+        assert_eq!(
+            windows_name("Microsoft Windows [Version 10.0.19045.5737]").as_deref(),
+            Some("Windows 10 (build 19045)")
+        );
     }
 }

@@ -35,7 +35,8 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { addAccount, addRepo, applyDirectory } from "./directory.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
-import { declared, rowsOf } from "./rows-of.ts";
+import { declared, overDeclared, rowsOf, type Use } from "./rows-of.ts";
+import { OBJECT_ROWS } from "../src/routes.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
 import type * as Waiting from "../src/tenant/waiting/waiting.ts";
@@ -2693,6 +2694,68 @@ describe("usage notices", () => {
     await limit(null);
     await drain();
     expect(await state()).toEqual({ waits: [], queued: [] });
+  });
+
+  it("admits a container and records engine time within their rows, beside few machines running and many (#220)", async () => {
+    const tenant = env.TenantDomain.getByName(t());
+    const limit = async (limitMicros: number | null) => {
+      const res = await call(
+        t(),
+        "PUT",
+        "/usage/machines",
+        { kind: "service", iss: "api", purpose: "places", for: null },
+        { limitMicros },
+      );
+      await res.text();
+    };
+    const running = (n: number) =>
+      runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) => {
+        for (let i = 0; i < n; i++)
+          s.storage.sql.exec(
+            "INSERT OR REPLACE INTO places (kind, holder, name, until) VALUES ('session', ?, ?, ?)",
+            "runner-" + String(i),
+            "p" + String(i),
+            Date.now() + 3_600_000,
+          );
+      });
+    const admit = declared(TENANT_ROUTES, "POST", "/usage/minutes/admit");
+    const engine = declared(TENANT_ROUTES, "POST", "/usage/engine");
+    let pushes = 0;
+    for (const machines of [1, 20]) {
+      await running(machines);
+      // Refused at a limit, which reads what each machine running has cost and keeps the wait; and
+      // admitted with none.
+      for (const limitMicros of [0, null]) {
+        await limit(limitMicros);
+        const used = await rowsOf(tenant, async () => {
+          const res = await call(
+            t(),
+            "POST",
+            "/usage/minutes/admit",
+            repoSvc("admit"),
+            { runnerId: "admitted-" + String(machines) },
+          );
+          expect(res.status).toBe(limitMicros === null ? 200 : 403);
+          await res.text();
+        });
+        expect(used.read, "admit " + String(machines)).toBeLessThanOrEqual(
+          admit.read + 10,
+        );
+        expect(used.written, "admit " + String(machines)).toBeLessThanOrEqual(
+          admit.written + 1,
+        );
+      }
+      const used = await rowsOf(tenant, async () => {
+        const res = await call(t(), "POST", "/usage/engine", repoSvc("usage"), {
+          id: "push-" + String((pushes += 1)),
+          seconds: 3,
+        });
+        expect(res.status).toBe(204);
+        await res.text();
+      });
+      expect(used.read).toBeLessThanOrEqual(engine.read + 10);
+      expect(used.written).toBeLessThanOrEqual(engine.written + 1);
+    }
   });
 
   it("answers what cloud machines cost only to the person, or an organization's owners", async () => {
@@ -13406,6 +13469,110 @@ describe("the feed and reviews, as a reader sees them", () => {
       );
   });
 
+  it("finds a person's few entries for author: and involves: on the first page, however large the repository (#580)", async () => {
+    const out = await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext(directoryReads(env.directory));
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        const exec = sql.exec.bind(sql);
+        const lines: Record<
+          string,
+          { most: number; found: number; total?: Reviews.Total | undefined }
+        > = {};
+        for (const size of [1500, 6000]) {
+          sql.exec("DELETE FROM reviews");
+          sql.exec("DELETE FROM review_people");
+          // Account 1 wrote every entry but the five oldest, which account 7 wrote; account 7 is also
+          // assigned the three newest.
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+              "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ?) " +
+              "SELECT ?, x, CASE x % 4 WHEN 0 THEN 'pull' ELSE 'issue' END, 'open', 'Entry', " +
+              "CASE WHEN x <= 5 THEN 7 ELSE 1 END, '[]', ? + x FROM c",
+            size,
+            REPOS.orgRepo,
+            T0,
+          );
+          for (const number of [size, size - 1, size - 2])
+            sql.exec(
+              "INSERT INTO review_people (repo_id, number, account_id, roles) VALUES (?, ?, 7, 1)",
+              REPOS.orgRepo,
+              number,
+            );
+          for (const [where, repoId] of [
+            ["one", REPOS.orgRepo],
+            ["across", null],
+          ] as const)
+            for (const [who, narrow] of [
+              ["author", { authorId: 7 }],
+              ["involves", { involvesId: 7 }],
+            ] as const) {
+              const counted: ReturnType<SqlStorage["exec"]>[] = [];
+              Object.defineProperty(sql, "exec", {
+                configurable: true,
+                value: (q: string, ...b: unknown[]) => {
+                  const c = exec(q, ...b);
+                  counted.push(c);
+                  return c;
+                },
+              });
+              let a: Reviews.ReviewsAnswer;
+              try {
+                a = ReviewsOps.list(
+                  context,
+                  { kind: "all" },
+                  {
+                    filter: "all",
+                    state: "all",
+                    repoId,
+                    kind: null,
+                    q: "",
+                    cursor: null,
+                    limit: 30,
+                    narrow: { ...narrow, count: true },
+                  },
+                  Date.now(),
+                );
+              } finally {
+                Reflect.deleteProperty(sql, "exec");
+              }
+              lines[`${String(size)} ${where} ${who}`] = {
+                most: counted.reduce((n, c) => n + c.rowsRead, 0),
+                found: a.reviews.length,
+                total: a.total,
+              };
+            }
+        }
+        return lines;
+      },
+    );
+    for (const size of [1500, 6000])
+      for (const where of ["one", "across"]) {
+        // Found whole on the first page, and counted exactly.
+        expect(out[`${String(size)} ${where} author`]).toMatchObject({
+          found: 5,
+          total: { count: 5, capped: false },
+        });
+        expect(out[`${String(size)} ${where} involves`]).toMatchObject({
+          found: 8,
+          total: { count: 8, capped: false },
+        });
+      }
+    // The walk comes back short, and the person's own entries say the rest: within GET /reviews' ceiling,
+    // and the same in a repository four times the size.
+    for (const key of [
+      "one author",
+      "one involves",
+      "across author",
+      "across involves",
+    ]) {
+      expect(out[`1500 ${key}`]?.most).toBeLessThan(6200);
+      expect(out[`6000 ${key}`]?.most).toBe(out[`1500 ${key}`]?.most);
+    }
+  });
+
   it("pages issues and pull requests across repositories in one order, either way, where they tie on the update time too", async () => {
     const other = REPOS.orgRepo + 1;
     const pages = await runInDurableObject(
@@ -18679,5 +18846,252 @@ describe("an owner's audit log in the instance's backup", () => {
         name: "left-out",
       }),
     );
+  });
+});
+
+describe("what the directory's, issue types' and ingest's routes cost", () => {
+  beforeEach(buildWorld);
+
+  /** Raw rows in the Tenant, under an act as its own writes are (audit triggers need one). */
+  const write = (object: string, fn: (sql: SqlStorage) => void) =>
+    runInDurableObject(
+      env.TenantDomain.getByName(object),
+      (_d: TenantDomain, state: DurableObjectState) => {
+        seeded(state, () => {
+          fn(state.storage.sql);
+        });
+      },
+    );
+
+  /**
+   * Each use at `size`: `size` events refused, `size` ids asked, `size` more of the org's
+   * repositories, and a repository going with `size` grants and `size` invitations beside `size`
+   * lapsed invitations of others'.
+   */
+  async function measured(
+    size: number,
+    seq: { n: number; refused: number },
+  ): Promise<Map<string, Use>> {
+    const out = new Map<string, Use>();
+    const at = async (
+      name: string,
+      route: string,
+      items: number,
+      object: string,
+      method: string,
+      path: string,
+      caller: Caller,
+      body: unknown = null,
+    ) => {
+      let status = 0;
+      const used = await rowsOf(
+        env.TenantDomain.getByName(object),
+        async () => {
+          const res = await call(object, method, path, caller, body);
+          status = res.status;
+          await res.text();
+        },
+      );
+      out.set(name, { route, items, status, ...used });
+    };
+    const person = tenantName("person");
+    const org = tenantName("org");
+    const stream = { kind: "repo" as const, id: REPOS.personRepo };
+
+    // Refused: renames the repository's row won't take.
+    await write(person, (sql) =>
+      sql.exec(
+        "CREATE TRIGGER IF NOT EXISTS refuse_bad BEFORE UPDATE OF name ON repos WHEN NEW.name = 'bad' " +
+          "BEGIN SELECT RAISE(ABORT, 'no bad names'); END",
+      ),
+    );
+    const first = seq.n + 1;
+    for (let i = 0; i < size; i += 100)
+      await deliver(
+        person,
+        stream,
+        Array.from({ length: Math.min(100, size - i) }, () => ({
+          type: "repo/renamed" as const,
+          seq: ++seq.n,
+          at: 0,
+          repoId: REPOS.personRepo,
+          name: "bad",
+        })),
+      );
+    await at(
+      "refused",
+      "GET /ingest/refused",
+      Math.min(100, (seq.refused += size)),
+      person,
+      "GET",
+      "/ingest/refused?limit=100",
+      ADMIN,
+    );
+    await write(person, (sql) => sql.exec("DROP TRIGGER refuse_bad"));
+    seq.refused -= 1;
+    await at(
+      "replayed",
+      "POST /ingest/replay",
+      0,
+      person,
+      "POST",
+      "/ingest/replay",
+      ADMIN,
+      {
+        stream,
+        seq: first,
+      },
+    );
+
+    // Ids asked of the directory: the org's repositories, and accounts.
+    const ids = Array.from({ length: size }, (_, i) => REPOS.orgRepo + i);
+    await at(
+      "shown",
+      "GET /directory/repos/shown",
+      size,
+      org,
+      "GET",
+      "/directory/repos/shown?ids=" + ids.join(","),
+      repoSvc("shown"),
+    );
+    await at(
+      "which",
+      "POST /directory/accounts/which",
+      size,
+      org,
+      "POST",
+      "/directory/accounts/which",
+      repoSvc("accounts"),
+      { ids: Array.from({ length: size }, (_, i) => A.person + i) },
+    );
+
+    // Search, over the org's repositories, `size` more of them.
+    await write(org, (sql) => {
+      for (let i = 0; i < size; i++)
+        DirectorySql.putRepo(sql, {
+          repoId: 70_000 + size * 1000 + i,
+          name: "spread-" + String(size) + "-" + String(i),
+          ownerId: A.org,
+          visibility: "private",
+          createdAt: 1,
+        });
+    });
+    await at(
+      "search",
+      "GET /directory/search",
+      0,
+      org,
+      "GET",
+      "/directory/search?q=spread&limit=10",
+      as("person"),
+    );
+
+    // A repository going, with its grants and invitations, beside others' lapsed invitations.
+    const going = 80_000 + size;
+    await write(org, (sql) => {
+      DirectorySql.putRepo(sql, {
+        repoId: going,
+        name: "going-" + String(size),
+        ownerId: A.org,
+        visibility: "private",
+        createdAt: 1,
+      });
+      for (let i = 0; i < size; i++) {
+        const who = 2 ** 41 + size * 1000 + i;
+        sql.exec(
+          "INSERT INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES (?, ?, 'User', '', NULL, NULL)",
+          who,
+          "u" + String(size) + "-" + String(i),
+        );
+        sql.exec(
+          "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'write')",
+          going,
+          who,
+        );
+        for (const [repo, expires] of [
+          [going, 2 ** 50],
+          [90_000 + size, 1],
+        ] as const)
+          sql.exec(
+            "INSERT INTO invitations (invite_id, kind, repo_id, invitee_id, role, invited_by, created_at, expires_at) " +
+              "VALUES ((SELECT COALESCE(MAX(invite_id), 0) + 1 FROM invitations), 'repo', ?, ?, 'read', ?, 1, ?)",
+            repo,
+            who,
+            A.person,
+            expires,
+          );
+      }
+    });
+    await at(
+      "unlisted",
+      "DELETE /directory/repos/:repoId",
+      2 * size,
+      org,
+      "DELETE",
+      "/directory/repos/" + String(going),
+      repoSvc("unlist"),
+      { cause: null },
+    );
+
+    // Issue types: one made, renamed and deleted, beside the org's three.
+    await at(
+      "type made",
+      "POST /issue-types",
+      0,
+      org,
+      "POST",
+      "/issue-types",
+      as("person"),
+      {
+        name: "Epic" + String(size),
+        is_enabled: true,
+      },
+    );
+    const made = (
+      (await ok(org, "GET", "/issue-types", as("person"))) as {
+        readonly typeId: number;
+        readonly name: string;
+      }[]
+    ).find((x) => x.name === "Epic" + String(size));
+    const typePath = "/issue-types/" + String(made?.typeId ?? 0);
+    await at(
+      "type renamed",
+      "PUT /issue-types/:typeId",
+      0,
+      org,
+      "PUT",
+      typePath,
+      as("person"),
+      {
+        name: "Spike" + String(size),
+        is_enabled: false,
+      },
+    );
+    await at(
+      "type deleted",
+      "DELETE /issue-types/:typeId",
+      0,
+      org,
+      "DELETE",
+      typePath,
+      as("person"),
+    );
+    return out;
+  }
+
+  it("holds each within what it declares, and growing only by the items it counts", async () => {
+    const seq = { n: 1, refused: 0 };
+    const small = await measured(3, seq);
+    const large = await measured(60, seq);
+    expect(
+      overDeclared(
+        TENANT_ROUTES,
+        OBJECT_ROWS["TenantDomain"]?.request ?? { read: 0, written: 0 },
+        small,
+        large,
+        // Search reads every repository the Tenant holds, at most its cap (MAX_SEARCHED_REPOS).
+        { search: declared(TENANT_ROUTES, "GET", "/directory/search") },
+      ),
+    ).toEqual([]);
   });
 });

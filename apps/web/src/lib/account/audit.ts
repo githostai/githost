@@ -12,7 +12,7 @@ import { modelLabel } from "@githost/lib/agent-model";
 import { RESTORED_ORIGIN } from "@githost/lib/audit";
 import type * as Audit from "@githost/lib/audit";
 import * as Tenant from "@githost/repo/tenant";
-import { moment } from "../format.ts";
+import { whoDid } from "../format.ts";
 import { branch, ruleWords } from "./rule-words.ts";
 import type { Services } from "../services/request";
 
@@ -50,9 +50,12 @@ export interface AuditRow {
 /** One field that moved: its name and both sides in words ("—" where it wasn't there). */
 export interface AuditChange {
   readonly name: string;
-  readonly before: string;
-  readonly after: string;
+  readonly before: AuditValue;
+  readonly after: AuditValue;
 }
+
+/** A value in words, or a moment the page writes with Time, in its reader's zone. */
+export type AuditValue = string | { readonly at: number };
 
 /** Each kind of change in words; one not listed reads as its word. */
 const WHAT: Readonly<Record<string, string>> = {
@@ -209,7 +212,7 @@ function valueWords(
   v: unknown,
   named: (id: number) => string,
   what = "",
-): string {
+): AuditValue {
   // What a grant lets its agent start agents on: any, left out; models by their names.
   if (what === "grant" && (k === "models" || k === "effort")) {
     if (v === undefined || v === null) return "any";
@@ -230,9 +233,9 @@ function valueWords(
   if (k === "grant" && v === null) return "none of its own";
   if (v === null) return k === "refs" || k === "paths" ? "all" : "none";
   if (typeof v === "boolean") return v ? "yes" : "no";
-  // In the reader's zone.
+  // A moment: the page writes it in the reader's zone.
   if (typeof v === "number" && (k.endsWith("At") || k === "until"))
-    return moment(v);
+    return { at: v };
   // Who gave or saved what stood (a key's `givenBy`): an account.
   if (typeof v === "number" && k.endsWith("By")) return named(v);
   if (typeof v === "number" && k === "allotted")
@@ -309,7 +312,9 @@ function changesOf(
             ? reposMoved(before?.[k], after[k])
             : valueWords(k, after[k], named, what),
       }))
-      .filter((c) => !whole || !NO_LIMIT.has(c.after))
+      .filter(
+        (c) => !whole || typeof c.after !== "string" || !NO_LIMIT.has(c.after),
+      )
   );
 }
 
@@ -326,9 +331,18 @@ function sentenceOf(
   named: (id: number) => string,
   /** The account that did it. */
   byId: number | null,
+  /** Who reads it: they're "you" in it. */
+  viewer: string | null,
 ): string {
-  const by = r.by ?? "githost";
-  const who = r.who ?? r.on;
+  const me = (name: string | null): boolean =>
+    name !== null && whoDid(name, viewer) === "you";
+  const by = r.by === null ? "githost" : whoDid(r.by, viewer);
+  const whom = r.who ?? r.on;
+  /** Whose access, after a verb: "yourself" where the reader did it to themselves. */
+  const who = me(whom) ? (me(r.by) ? "yourself" : "you") : whom;
+  /** Whose access, leading a sentence. */
+  const they = me(whom) ? "you" : whom;
+  const whose = me(whom) ? "your" : `${whom}'s`;
   const role = (st: Audit.State | null): string | undefined =>
     roleWord(st?.["role"] ?? st?.["base"]);
   const lower = (st: Audit.State | null, or: string): string =>
@@ -344,33 +358,33 @@ function sentenceOf(
   switch (r.what) {
     case "role":
       if (made && accepted)
-        return `${who} got ${role(after) ?? "a role"} on ${r.on} by accepting an invitation`;
+        return `${they} got ${role(after) ?? "a role"} on ${r.on} by accepting an invitation`;
       if (made && r.by !== null && r.by === r.who)
-        return `${by} gave themselves ${role(after) ?? "a role"} on ${r.on}`;
+        return `${by} gave ${me(r.by) ? "yourself" : "themselves"} ${role(after) ?? "a role"} on ${r.on}`;
       if (made)
         return `${by} gave ${who} ${role(after) ?? "a role"} on ${r.on}`;
       if (gone)
-        return `${by} took ${who}'s ${role(before) ?? "role"} on ${r.on} away`;
+        return `${by} took ${whose} ${role(before) ?? "role"} on ${r.on} away`;
       return role(before) !== role(after)
-        ? `${by} changed ${who}'s role on ${r.on} from ${role(before) ?? "none"} to ${role(after) ?? "none"}`
-        : `${by} changed what ${who}'s ${role(after) ?? "role"} on ${r.on} reaches`;
+        ? `${by} changed ${whose} role on ${r.on} from ${role(before) ?? "none"} to ${role(after) ?? "none"}`
+        : `${by} changed what ${whose} ${role(after) ?? "role"} on ${r.on} reaches`;
     case "member":
       if (made && accepted)
-        return `${who} joined ${r.on} as ${a(after, "member")} by accepting an invitation`;
+        return `${they} joined ${r.on} as ${a(after, "member")} by accepting an invitation`;
       if (made) return `${by} added ${who} to ${r.on} as ${a(after, "member")}`;
       if (gone) return `${by} removed ${who} from ${r.on}`;
       return `${by} made ${who} ${a(after, "member")} of ${r.on}`;
     case "invitation":
       if (made)
         return `${by} invited ${who} to ${r.on} as ${a(after, "member")}`;
-      if (gone && accepted) return `${who} accepted an invitation to ${r.on}`;
+      if (gone && accepted) return `${they} accepted an invitation to ${r.on}`;
       // Who ended it: the one invited declined it; anyone else canceled it; nobody, it lapsed.
       if (gone && r.by !== null && r.by === r.who)
-        return `${who} declined an invitation to ${r.on}`;
+        return `${they} declined an invitation to ${r.on}`;
       if (gone && r.by !== null)
-        return `${by} canceled ${who}'s invitation to ${r.on}`;
-      if (gone) return `${who}'s invitation to ${r.on} ended`;
-      return `${by} changed ${who}'s invitation to ${r.on}`;
+        return `${by} canceled ${whose} invitation to ${r.on}`;
+      if (gone) return `${whose} invitation to ${r.on} ended`;
+      return `${by} changed ${whose} invitation to ${r.on}`;
     case "base-role":
       return made
         ? `${by} set what everyone in ${r.on} gets to ${role(after) ?? "none"}`
@@ -434,7 +448,7 @@ function sentenceOf(
         ? `${by} added ${who} to ${r.on}`
         : gone
           ? `${by} removed ${who} from ${r.on}`
-          : `${by} changed ${who}'s place in ${r.on}`;
+          : `${by} changed ${whose} place in ${r.on}`;
     default: {
       const thing = `${r.whatWords}${r.who !== null ? ` for ${r.who}` : ""} on ${r.on}`;
       return made
@@ -445,6 +459,10 @@ function sentenceOf(
     }
   }
 }
+
+/** A sentence that starts with "you" or "your" starts with a capital. */
+const capitalized = (t: string): string =>
+  /^you\b|^your\b/.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 
 /** A Project by its title, quoted since a title has spaces; by its number only when it's gone. */
 function projectNamed(l: Audit.Listed, id: number | string): string {
@@ -462,6 +480,7 @@ export function rowOf(
   org: string,
   l: Audit.Listed,
   accepted = false,
+  viewer: string | null = null,
 ): AuditRow {
   const { entry: e } = l;
   const named = (id: number | string): string =>
@@ -506,13 +525,16 @@ export function rowOf(
   };
   return {
     ...row,
-    sentence: sentenceOf(
-      row,
-      e.before,
-      e.after,
-      accepted,
-      named,
-      e.by === null ? null : Number(e.by.id),
+    sentence: capitalized(
+      sentenceOf(
+        row,
+        e.before,
+        e.after,
+        accepted,
+        named,
+        e.by === null ? null : Number(e.by.id),
+        viewer,
+      ),
     ),
     changes: changesOf(e.what, e.before, e.after, named),
   };
@@ -555,6 +577,8 @@ export async function auditOf(
   org: string,
   tenantId: number,
   q: { before: number | null; what: string | null; why: string | null },
+  /** Who reads it, by login: they're "you" in its sentences. */
+  viewer: string | null,
 ): Promise<{ items: AuditRow[]; next: string | null }> {
   const page = await s.withSeal(async (on) => {
     s.budget.spend("tenant audit log");
@@ -566,7 +590,9 @@ export async function auditOf(
   });
   const accepted = acceptedActs(page.entries);
   return {
-    items: page.entries.map((l) => rowOf(org, l, accepted.has(l.entry.act))),
+    items: page.entries.map((l) =>
+      rowOf(org, l, accepted.has(l.entry.act), viewer),
+    ),
     next: page.next === null ? null : String(page.next),
   };
 }

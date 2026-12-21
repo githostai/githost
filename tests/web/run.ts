@@ -2575,8 +2575,8 @@ jobs:
             await its.tick();
           expect(
             porter.transcript.length === 1 &&
-              // ada sends through her token, so the message names it (githost#112), and when she did.
-              /Message from ada via first administrator \(a program, for your person\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
+              // ada sends with a token, so the message names it (githost#112), and when it was sent.
+              /Message from ada \(your person, with the token "first administrator"\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
                 porter.transcript[0]!,
               ),
             `the organization's agent heard ${JSON.stringify(porter.transcript)}`,
@@ -9748,8 +9748,9 @@ jobs:
         list.html.includes("e2e-reader") && !list.html.includes(tok),
         "the token isn't listed, or its secret is shown again",
       );
+      // Its row's first Revoke after its name: the row names it again (its Change… and Renew…).
       const id = /confirm=revoke&amp;id=([^"&]+)/.exec(
-        list.html.split("e2e-reader")[1] ?? "",
+        list.html.slice(list.html.indexOf("e2e-reader")),
       )?.[1];
       expect(id !== undefined, "no Revoke for the token");
       const c = await b.get(`/settings/tokens?confirm=revoke&id=${id}`);

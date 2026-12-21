@@ -294,6 +294,24 @@ interface InboundRunnerLinkMessage {
 }
 
 /**
+ * A computer gone past its grace is back (RunnerQueue's link/back): to each agent its going stopped,
+ * whose maker's line for the incident (`runner-lost:<runner>:<leftAt>`) now says it's back online.
+ */
+interface InboundRunnerBackMessage {
+  readonly kind: "runner/back";
+  readonly agentId: number;
+  readonly runner: string;
+  /** Whose computer it is: its page is theirs. */
+  readonly ownerId: number;
+  /** The computer's name, as the line said it. */
+  readonly name: string;
+  /** When it left: the incident's key. */
+  readonly leftAt: number;
+  /** When it connected again. */
+  readonly at: number;
+}
+
+/**
  * A remove job's answer (RunnerQueue's answer-actor.ts): a folder in the agent's home removed, or
  * not. Account tells whoever asked (`by`) and the agent.
  */
@@ -682,6 +700,20 @@ function isRunnerLinkMessage(v: unknown): v is InboundRunnerLinkMessage {
   );
 }
 
+/** Is `v` a computer's being back, to an agent it stopped, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerBackMessage(v: unknown): v is InboundRunnerBackMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/back" &&
+    isId(v["agentId"]) &&
+    typeof v["runner"] === "string" &&
+    isId(v["ownerId"]) &&
+    typeof v["name"] === "string" &&
+    isBytes(v["leftAt"]) &&
+    isBytes(v["at"])
+  );
+}
+
 /** Is `v` a remove job's answer, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerRemovedMessage(v: unknown): v is InboundRunnerRemovedMessage {
   return (
@@ -794,6 +826,7 @@ export type {
   InboundRunnerDiskMessage as RunnerDiskMessage,
   InboundRunnerMachineMessage as RunnerMachineMessage,
   InboundRunnerLinkMessage as RunnerLinkMessage,
+  InboundRunnerBackMessage as RunnerBackMessage,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
   InboundMemberLeftMessage as MemberLeftMessage,
@@ -831,6 +864,7 @@ export {
   isRunnerDiskMessage,
   isRunnerMachineMessage,
   isRunnerLinkMessage,
+  isRunnerBackMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,
   isMemberLeftMessage,
