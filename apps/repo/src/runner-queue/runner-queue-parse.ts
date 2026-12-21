@@ -29,6 +29,7 @@ import {
   isRemoteControlUrl,
   type StandingBy,
   type CodespaceBody,
+  type KeepBody,
   type ContainerDef,
   type Def,
   type EnqueueBody,
@@ -126,6 +127,29 @@ function parseCodespace(body: Json): CodespaceBody {
     start: body.start,
     standing: standingOf(body.standing),
     press: optBool(body.press, "press"),
+  };
+}
+
+/** `PUT /codespace/keep`: auth's alone, for the codespace's person. Its ref is always under ended/. */
+function parseKeep(body: Json): KeepBody {
+  if (!upTo(MAX_ID)(body.id) || body.id === "")
+    return contract("id must be a string");
+  if (!upTo(MAX_PATH)(body.ref) || !body.ref.startsWith("refs/heads/ended/"))
+    return contract("ref must be a ref under refs/heads/ended/");
+  if (!upTo(MAX_ID)(body.token) || body.token === "")
+    return contract("token must be a string");
+  const author = body.author;
+  if (
+    !isObject(author) ||
+    !upTo(MAX_ID)(author.name) ||
+    !upTo(MAX_ID)(author.email)
+  )
+    return contract("author must be {name, email}");
+  return {
+    id: body.id,
+    ref: body.ref,
+    token: body.token,
+    author: { name: author.name, email: author.email },
   };
 }
 
@@ -629,6 +653,7 @@ export {
   parseDef,
   parseEnded,
   parseEnqueue,
+  parseKeep,
   parseReport,
   parseResult,
   parseState,

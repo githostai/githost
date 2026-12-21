@@ -26,8 +26,12 @@ interface AuditThrough {
     | "session"
     | "browser"
     | "connector"
-    | "instance-restore";
-  /** A token's id; a restore's (instance-restore), so what a restore wrote can be found by its run. */
+    | "instance-restore"
+    | "keep";
+  /**
+   * A token's id; a restore's (instance-restore), so what a restore wrote can be found by its run; a keep's
+   * codespace (keep), so what was kept of it can be.
+   */
   readonly id: string | null;
   readonly session: string | null;
 }
@@ -152,6 +156,7 @@ const THROUGH_KINDS: readonly AuditThrough["kind"][] = [
   "browser",
   "connector",
   "instance-restore",
+  "keep",
 ];
 const isId = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v);
@@ -423,7 +428,9 @@ function actorOfClaims(outer: Claims | undefined): AuditActor {
           ? c.credential.id
           : c.credential.kind === "instance-restore"
             ? c.credential.restore
-            : null,
+            : c.credential.kind === "keep"
+              ? c.credential.codespace
+              : null,
       session: c.session,
     },
     login: c.login,

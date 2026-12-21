@@ -6,6 +6,7 @@ import migration0001 from "../../../migrations/runner-queue/codespace/0001-table
 import migration0002 from "../../../migrations/runner-queue/codespace/0002-standing-by.sql";
 import migration0003 from "../../../migrations/runner-queue/codespace/0003-sandbox.sql";
 import migration0004 from "../../../migrations/runner-queue/codespace/0004-setup.sql";
+import migration0005 from "../../../migrations/runner-queue/codespace/0005-keep.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import type * as RunnerQueue from "../runner-queue.ts";
 
@@ -14,6 +15,7 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 2, name: "standing-by", sql: migration0002 },
   { aspect: "codespace", version: 3, name: "sandbox", sql: migration0003 },
   { aspect: "codespace", version: 4, name: "setup", sql: migration0004 },
+  { aspect: "codespace", version: 5, name: "keep", sql: migration0005 },
 ];
 
 interface CodespaceVal {
@@ -106,12 +108,55 @@ function setSandboxRefused(sql: SqlStorage, why: string | null): void {
   sql.exec("UPDATE codespace SET sandbox_refused = ? WHERE k = 1", why);
 }
 
+/** What it's to keep, as its githostd takes it; undefined: nothing (1 R). */
+function selectKeep(sql: SqlStorage): RunnerQueue.KeepJob | undefined {
+  const row = sql
+    .exec<{ readonly keep: string | null }>(
+      "SELECT keep FROM codespace WHERE k = 1",
+    )
+    .toArray()[0];
+  return row === undefined || row.keep === null
+    ? undefined
+    : keepJobOf(JSON.parse(row.keep));
+}
+
+/** A stored keep, read back: what PUT /codespace/keep took, so only its own fields. */
+function keepJobOf(value: unknown): RunnerQueue.KeepJob | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const id: unknown = Reflect.get(value, "id");
+  const ref: unknown = Reflect.get(value, "ref");
+  const token: unknown = Reflect.get(value, "token");
+  const author: unknown = Reflect.get(value, "author");
+  if (
+    typeof id !== "string" ||
+    typeof ref !== "string" ||
+    typeof token !== "string" ||
+    typeof author !== "object" ||
+    author === null
+  )
+    return undefined;
+  const name: unknown = Reflect.get(author, "name");
+  const email: unknown = Reflect.get(author, "email");
+  if (typeof name !== "string" || typeof email !== "string") return undefined;
+  return { id, kind: "keep", ref, token, author: { name, email } };
+}
+
+/** What to keep now, replacing what was; null once it's handed (1 W). */
+function setKeep(sql: SqlStorage, keep: RunnerQueue.KeepJob | null): void {
+  sql.exec(
+    "UPDATE codespace SET keep = ? WHERE k = 1",
+    keep === null ? null : JSON.stringify(keep),
+  );
+}
+
 export type { CodespaceVal as Val };
 export {
   codespaceMigrations as migrations,
   putSettings,
   selectCodespace as select,
   setSetup,
+  selectKeep,
+  setKeep,
   setSandboxRefused,
   setSignedIn,
   setStanding,

@@ -717,6 +717,10 @@ const CALLS = {
   ) => CodespaceClient.told(account(f, sent), refOf(f), f.body),
   "POST /codespaces/credential": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.credential(account(f, sent), refOf(f)),
+  "POST /codespaces/keep/:id": (
+    f: Fixture<Codespace.KeepAnswer, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.kept(account(f, sent), refOf(f), arg(f, 0), f.body),
   "POST /codespaces/machine": (
     f: Fixture<{ readonly codespace: string }, unknown>,
     sent: Sent[],

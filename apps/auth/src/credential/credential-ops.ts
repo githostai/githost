@@ -516,6 +516,10 @@ async function verifyCodespaceToken(
   const hash = await Credential.hash(params.credential);
   const entity = refreshEntity(context);
   const found = CodespaceSql.selectToken(context.sql, hash);
+  if (found === undefined) {
+    const keep = CodespaceSql.selectKeepToken(context.sql, hash);
+    if (keep !== undefined) return await verifyKeepToken(context, params, keep);
+  }
   if (
     entity.type !== "User" ||
     entity.revokedAt !== null ||
@@ -585,6 +589,81 @@ async function verifyCodespaceToken(
     expiresAt,
   );
   return { seal, ...answer };
+}
+
+/**
+ * Verify what keeps a codespace's work once its person's access to its repository ended (codespace-keep-ops.ts):
+ * while that keep isn't answered and its 15 minutes last, its person live. Only git's front asks for it, and its
+ * seal is repo's alone, so no route of auth's, api's or mcp's takes it; repo's can.ts lets it create refs under
+ * the keep's ref in the codespace's one repository and refuses it everything else, reads included. Its end is
+ * checked here, as a push is let in: one let in finishes (git checks a seal once, at the start).
+ */
+async function verifyKeepToken(
+  context: Account.Context,
+  params: CredentialVerifyParams,
+  found: NonNullable<ReturnType<typeof CodespaceSql.selectKeepToken>>,
+): Promise<Credential.Verified> {
+  const entity = context.entity;
+  const { keep, codespace } = found;
+  if (
+    params.via !== "git" ||
+    !params.aud.includes("repo") ||
+    entity.type !== "User" ||
+    entity.revokedAt !== null ||
+    entity.retiredAt !== null ||
+    keep.tokenEndsAt === null ||
+    keep.tokenEndsAt <= params.now ||
+    codespace.on === null
+  )
+    throw badCredentials();
+  const expiresAt = keep.tokenEndsAt;
+  const refs = [keep.ref, keep.ref + "-*"];
+  const limits: Credential.Limits = {
+    permissions: { contents: "write" },
+    repositories: [codespace.on.repoId],
+    refs,
+    paths: null,
+  };
+  const id = "keep:" + keep.id;
+  const seal = await signPrincipal(
+    context,
+    {
+      kind: "user",
+      id: entity.accountId,
+      login: entity.login,
+      owner: null,
+      chain: [],
+      grantVersion: null,
+      token: {
+        id,
+        scopes: limits.permissions,
+        repos: limits.repositories,
+        refs,
+        paths: null,
+        expiresAt,
+        agentsOrg: null,
+      },
+      credential: { kind: "keep", codespace: codespace.id },
+      session: null,
+    },
+    { ...params, aud: ["repo"] },
+    expiresAt,
+  );
+  return {
+    seal,
+    principal: {
+      accountId: entity.accountId,
+      login: entity.login,
+      type: entity.type,
+      ownerId: entity.ownerId,
+    },
+    kind: "m",
+    limits,
+    scopes: null,
+    expiresAt,
+    rate: null,
+    viewer: null,
+  };
 }
 
 // ---- An agent's session in its browser (docs/api/runners.md)

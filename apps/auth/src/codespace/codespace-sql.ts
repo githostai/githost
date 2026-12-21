@@ -27,7 +27,7 @@ const migrations: readonly Migration[] = [
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup, sandboxRefused";
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup, sandboxRefused, savedAs";
 
 const one = (rows: readonly Codespace.Row[]): Codespace.Val | undefined =>
   rows[0] === undefined ? undefined : Codespace.fromRow(rows[0]);
@@ -180,15 +180,27 @@ function insert(
  * which is as long as its saved disk lasts. Null unless it's down.
  */
 function setExpiry(sql: SqlStorage, id: string): void {
+  // Once its person's access ended, which they didn't choose, it's kept ENDED_KEPT_MS from then whatever they
+  // keep it for, as long as its saved disk lasts; and never deleted before what wasn't pushed is kept
+  // (CodespaceKeep's keptAt).
   sql.exec(
-    "UPDATE Codespace SET expiresAt = CASE WHEN state IN ('Shutdown', 'Failed') THEN min(stateAt + " +
-      "max(retentionMinutes * 60000, CASE WHEN state = 'Failed' OR stoppedBy IS NOT NULL OR limited = 1 " +
-      "OR stateAt - wantedAt < idleMinutes * 60000 THEN ? ELSE 0 END), upAt + ?) END WHERE id = ?",
+    "UPDATE Codespace SET expiresAt = CASE " +
+      "WHEN accessEndedAt IS NOT NULL THEN CASE WHEN (SELECT keptAt FROM CodespaceKeep WHERE codespaceId = Codespace.id) IS NULL " +
+      "THEN NULL ELSE min(accessEndedAt + ?3, upAt + ?2) END ELSE " +
+      ASLEEP_EXPIRY +
+      " END WHERE id = ?4",
     Codespace.KEPT_LEAST_MS,
     Codespace.KEPT_MS,
+    Codespace.ENDED_KEPT_MS,
     id,
   );
 }
+
+/** When one asleep goes, as its person keeps it ([?1, ?2]: KEPT_LEAST_MS, KEPT_MS); null while it's up. */
+const ASLEEP_EXPIRY =
+  "CASE WHEN state IN ('Shutdown', 'Failed') THEN min(stateAt + " +
+  "max(retentionMinutes * 60000, CASE WHEN state = 'Failed' OR stoppedBy IS NOT NULL OR limited = 1 " +
+  "OR stateAt - wantedAt < idleMinutes * 60000 THEN ?1 ELSE 0 END), upAt + ?2) END";
 
 /** What its person changed. One asleep goes when the new time says, counted from when it fell asleep. */
 function setSettings(
@@ -367,6 +379,7 @@ function setAccess(
     now,
     id,
   );
+  setExpiry(sql, id);
 }
 
 /** It has been given these of its repository's organization's secrets too, by name. */
@@ -539,6 +552,108 @@ function insertToken(
   );
 }
 
+/** A keep, as CodespaceKeep has it. */
+type Keep = {
+  readonly id: string;
+  readonly codespaceId: string;
+  readonly ref: string;
+  readonly tokenEndsAt: number | null;
+  readonly keptAt: number | null;
+};
+
+const KEEP_COLUMNS = "id, codespaceId, ref, tokenEndsAt, keptAt";
+
+/** One to keep codespace `codespaceId`'s work at `ref`, unless it has one; whether this made it. */
+function openKeep(
+  sql: SqlStorage,
+  keep: {
+    readonly id: string;
+    readonly codespaceId: string;
+    readonly ref: string;
+  },
+): boolean {
+  return (
+    sql
+      .exec(
+        "INSERT INTO CodespaceKeep (id, codespaceId, ref) VALUES (?, ?, ?) " +
+          "ON CONFLICT (codespaceId) DO NOTHING RETURNING id",
+        keep.id,
+        keep.codespaceId,
+        keep.ref,
+      )
+      .toArray().length > 0
+  );
+}
+
+function selectKeep(sql: SqlStorage, id: string): Keep | undefined {
+  return sql
+    .exec<Keep>(
+      "SELECT " + KEEP_COLUMNS + " FROM CodespaceKeep WHERE id = ?",
+      id,
+    )
+    .toArray()[0];
+}
+
+/** Its person's access came back: nothing is to be kept, and where it was is still said (savedAs). */
+function dropKeep(sql: SqlStorage, codespaceId: string): void {
+  sql.exec("DELETE FROM CodespaceKeep WHERE codespaceId = ?", codespaceId);
+}
+
+/** Its credential now: one given replaces the last. */
+function setKeepToken(
+  sql: SqlStorage,
+  id: string,
+  hash: string,
+  endsAt: number,
+): void {
+  sql.exec(
+    "UPDATE CodespaceKeep SET hash = ?, tokenEndsAt = ? WHERE id = ? AND keptAt IS NULL",
+    hash,
+    endsAt,
+    id,
+  );
+}
+
+/** Its githostd answered: no credential of it is good after; `kept` when every clone was kept or had nothing. */
+function answerKeep(
+  sql: SqlStorage,
+  id: string,
+  clones: string,
+  keptAt: number | null,
+): void {
+  sql.exec(
+    "UPDATE CodespaceKeep SET hash = NULL, tokenEndsAt = NULL, clones = ?, keptAt = ? WHERE id = ? AND keptAt IS NULL",
+    clones,
+    keptAt,
+    id,
+  );
+}
+
+/** Where its work was kept, as its person and its page are told. */
+function setSavedAs(sql: SqlStorage, id: string, ref: string | null): void {
+  sql.exec("UPDATE Codespace SET savedAs = ? WHERE id = ?", ref, id);
+}
+
+/** The keep a credential is for, while it's good, and its codespace; undefined when none has this hash. */
+function selectKeepToken(
+  sql: SqlStorage,
+  hash: string,
+): { readonly keep: Keep; readonly codespace: Codespace.Val } | undefined {
+  const keep = sql
+    .exec<Keep>(
+      "SELECT " +
+        KEEP_COLUMNS +
+        " FROM CodespaceKeep WHERE hash = ? AND keptAt IS NULL",
+      hash,
+    )
+    .toArray()[0];
+  const codespace =
+    keep === undefined ? undefined : selectById(sql, keep.codespaceId);
+  return keep === undefined || codespace === undefined
+    ? undefined
+    : { keep, codespace };
+}
+
 /** When a credential ends and the codespace it's for, live or not; undefined when none has this hash. */
 function selectToken(
   sql: SqlStorage,
@@ -568,9 +683,16 @@ function removeToken(sql: SqlStorage, hash: string): boolean {
   );
 }
 
-export type { Untold };
+export type { Keep, Untold };
 export {
   addOrgSecrets,
+  answerKeep,
+  dropKeep,
+  openKeep,
+  selectKeep,
+  selectKeepToken,
+  setKeepToken,
+  setSavedAs,
   ask,
   count,
   countTo,
@@ -592,6 +714,7 @@ export {
   selectToken,
   selectUntold,
   setAccess,
+  setExpiry,
   setGit,
   setSettings,
   setSetup,

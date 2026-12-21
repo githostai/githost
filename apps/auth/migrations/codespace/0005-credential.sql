@@ -11,3 +11,26 @@ CREATE INDEX CodespaceTokenOf ON CodespaceToken (codespaceId, expiresAt);
 CREATE TRIGGER CodespaceTokenDelete AFTER DELETE ON Codespace BEGIN
   DELETE FROM CodespaceToken WHERE codespaceId = old.id;
 END;
+
+-- When its person's access to its repository ends, what wasn't pushed there is kept: its githostd is woken
+-- once to push it to `ref` (`refs/heads/ended/<login>/<codespace>/<time>`), with a credential that does
+-- that alone (program#474, 1302-1307). One a codespace, made as access ends; it's never deleted while
+-- that isn't done, and goes with its codespace.
+CREATE TABLE CodespaceKeep (
+  id TEXT PRIMARY KEY NOT NULL,
+  codespaceId TEXT NOT NULL UNIQUE,
+  ref TEXT NOT NULL,
+  -- Its credential: the SHA-256 of its text, hex, and when it ends; null before one is given and once it's
+  -- answered. A new one replaces the last, so one at most is good.
+  hash TEXT UNIQUE,
+  tokenEndsAt INTEGER,
+  -- When every clone said it was kept, or had nothing to keep; null until then.
+  keptAt INTEGER,
+  -- What its githostd last answered, each clone's, as JSON; null before an answer.
+  clones TEXT
+) STRICT;
+CREATE TRIGGER CodespaceKeepDelete AFTER DELETE ON Codespace BEGIN
+  DELETE FROM CodespaceKeep WHERE codespaceId = old.id;
+END;
+-- Where its unpushed work was kept, the first clone's ref; null when nothing was, or before.
+ALTER TABLE Codespace ADD COLUMN savedAs TEXT;

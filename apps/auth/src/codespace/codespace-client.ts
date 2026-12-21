@@ -135,6 +135,22 @@ async function codespaceCredential(
   return response.json<Codespace.Credential>();
 }
 
+/** `POST /codespaces/keep/:id`, on its runner's seal: its githostd's answer to keep `id`. */
+async function codespaceKept(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  id: string,
+  answer: Codespace.KeepAnswer,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/keep/" + encodeURIComponent(id),
+    { json: answer },
+  );
+}
+
 /** `POST /codespaces/machine`: the engine's claim (`access.token`) for the person's codespace to runner claims. */
 async function verifyMachine(
   access: Client.AccountAccess,
@@ -185,6 +201,7 @@ export {
   actOnCodespaces as act,
   changeCodespace as change,
   codespaceCredential as credential,
+  codespaceKept as kept,
   getCodespace as get,
   listCodespaces as list,
   lookAgain as look,

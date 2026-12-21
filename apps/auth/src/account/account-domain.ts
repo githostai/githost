@@ -61,6 +61,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as JoinDomain from "../join/join-domain.ts";
 import * as JoinSql from "../join/join-sql.ts";
 import * as CodespaceActor from "../codespace/codespace-actor.ts";
+import * as CodespaceKeepOps from "../codespace/codespace-keep-ops.ts";
 import * as CodespaceCredentialOps from "../codespace/codespace-credential-ops.ts";
 import * as CodespaceDomain from "../codespace/codespace-domain.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
@@ -590,6 +591,13 @@ class AccountDomain extends DurableObject<Env> {
         return await CodespaceDomain.postTold(access, request);
       case "POST /codespaces/credential":
         return AccountOps.json(await CodespaceCredentialOps.give(access));
+      case "POST /codespaces/keep/:id":
+        CodespaceKeepOps.answer(
+          access,
+          params["id"] ?? "",
+          await AccountOps.readJson(request),
+        );
+        return new Response(null, { status: 204 });
       case "POST /codespaces/machine":
         return await CodespaceDomain.postMachine(access, request);
       case "POST /codespaces/opened":

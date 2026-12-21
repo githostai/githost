@@ -62,6 +62,17 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     rows: { read: 21, written: 8 },
   },
   {
+    aspect: "codespace",
+    method: "PUT",
+    path: "/codespace/keep",
+    accepts: [service(["auth"], "codespace")],
+    subrequests: 0,
+    summary:
+      "What a person's own codespace is to keep once their access to its repository ended (program#474, 1307), auth acting for them: the job its githostd takes next, before any other, replacing one not taken yet; its container is asked for, as for an end, needing no minutes and no place. 404 for another person's, or one that isn't a codespace; 409 `revoked` once deleted.",
+    // Read from the code: the row, its codespace row, and the boot's mark and message.
+    rows: { read: 10, written: 6 },
+  },
+  {
     aspect: "runner-queue",
     method: "PUT",
     path: "/capacity",

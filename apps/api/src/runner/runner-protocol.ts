@@ -8,7 +8,7 @@
 //   GET  /api/runner/codespace               → {codespace}: what a person's codespace is opened on, for its githostd as it comes up
 //   DELETE /api/runner                       → 204: the computer removes itself (githostd's `leave`); then its credential is the one 401
 //   GET  /api/runner/channel (WebSocket)     → a computer's jobs pushed down it, {"kind":"job","job"}; "ping" → "pong"
-//   POST /api/runner/jobs/take {wait}        → {job} or {job: null} after waiting ≤ 50 s; leased (a container's)
+//   POST /api/runner/jobs/take {wait, only?}  → {job} or {job: null} after waiting ≤ 50 s; leased (a container's)
 //                                                 a codespace's has standing_by {on, choice} too, and comes back when that changes
 //   POST /api/runner/jobs/:id/ack {ok, …}    → {job}
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
@@ -18,6 +18,8 @@
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   POST /api/runner/credential              → a codespace's: {token, expires_at (unix s), login}, its person's for its one
 //        repository; or {token: null, why: no-repository | no-access | standing-by | not-allowed, by: login or null}; 503 when it can't be asked
+//   POST /api/runner/keep/:id {clones: [{path, kept: {ref, sha}} | {path, nothing} | {path, elsewhere} | {path, failed}], failed?}
+//        a codespace's answer to its keep, once its person's access ended → 204 (program#474)
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
@@ -843,9 +845,11 @@ async function take(call: ProtocolCall, who: Verified): Promise<Response> {
   // The container's size, as githostd says it (GITHOST_SIZE): passed on as it is, and judged there.
   const said = b["size"];
   const size = typeof said === "string" && said.length <= 32 ? said : undefined;
+  // A codespace's githostd that takes only its keep (program#474, 1307): nothing else is handed it.
+  const only = b["only"] === "keep" ? "keep" : undefined;
   const access = queueAccess(call, who);
   const ref = { runnerId: who.runnerId };
-  const first = await RunnerQueueClient.take(access, ref, size);
+  const first = await RunnerQueueClient.take(access, ref, size, only);
   if (first.job !== null || wait === 0) return answer(first);
   const until = Date.now() + Math.min(wait, WAIT_MAX_S) * 1000;
   const socket: { current: WebSocket | null } = { current: null };
@@ -854,7 +858,7 @@ async function take(call: ProtocolCall, who: Verified): Promise<Response> {
       const left = until - Date.now();
       if (left <= 0) break;
       if (!(await readyWithin(call, who, left, socket))) break;
-      const next = await RunnerQueueClient.take(access, ref, size);
+      const next = await RunnerQueueClient.take(access, ref, size, only);
       // Its page was pressed meanwhile: githostd hears it now, not at its next report.
       if (
         next.job !== null ||
@@ -1155,6 +1159,45 @@ async function credential(
   return answer({ token: null, why: given.why, by });
 }
 
+/**
+ * POST /api/runner/keep/:id: a codespace's githostd's answer to its keep (program#474, 1307), passed to its
+ * person's Account as it came, which reads it. 404 for a runner that isn't that codespace, or another keep.
+ */
+async function kept(
+  call: ProtocolCall,
+  who: Verified,
+  id: string,
+): Promise<Response> {
+  const body = await bodyOf(call.request);
+  const clones = body["clones"];
+  const failed = body["failed"];
+  if (
+    !Array.isArray(clones) ||
+    (failed !== undefined && typeof failed !== "string")
+  )
+    throw refuse(422, "the answer is {clones, failed?}");
+  await CodespaceClient.kept(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: who.ownerId },
+    id,
+    // auth reads each clone, and refuses what isn't one (422), which is answered as it came.
+    {
+      clones: clones.filter(isCloneShaped),
+      ...(failed === undefined ? {} : { failed }),
+    },
+  );
+  return new Response(null, { status: 204 });
+}
+
+/** Whether `v` has a clone's shape, for auth to read: an object with a path. */
+function isCloneShaped(v: unknown): v is Codespace.KeepClone {
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    typeof Reflect.get(v, "path") === "string"
+  );
+}
+
 /** The request's bytes, at most MAX_PIECE: 413 past it, by Content-Length or as they arrive. */
 async function bytesOf(request: Request): Promise<Uint8Array> {
   const declared = request.headers.get("content-length");
@@ -1328,6 +1371,8 @@ async function dispatch(
   if (parts.length === 1 && p0 === "report") return await report(call, who);
   if (parts.length === 1 && p0 === "credential")
     return await credential(call, who);
+  if (parts.length === 2 && p0 === "keep" && p1 !== undefined)
+    return await kept(call, who, p1);
   throw refuse(404, "Not Found");
 }
 

@@ -536,7 +536,14 @@ type ClaimsCredential =
    * (apps/api/src/admin/instance-restore.ts). It never leaves api's call, and nothing but the restore's
    * own requests (RESTORE_CALLS) is served on it.
    */
-  | { readonly kind: "instance-restore"; readonly restore: string };
+  | { readonly kind: "instance-restore"; readonly restore: string }
+  /**
+   * What keeps a person's codespace's unpushed work once their access to its repository ended
+   * (program#474, auth's codespace-keep-ops.ts), `codespace` naming it: a push that creates refs under
+   * the seal's token's refs, in its one repository, and nothing else anywhere (repo's can.ts checkKeep).
+   * Sealed for repo alone, and only through git's front.
+   */
+  | { readonly kind: "keep"; readonly codespace: string };
 
 /**
  * A principal with an account: who, and the credential's own ceiling, never what they may do. No
@@ -1162,6 +1169,10 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
     case "instance-restore":
       return hasOnly(value, ["kind", "restore"]) && isName(value.restore)
         ? { kind: "instance-restore", restore: value.restore }
+        : undefined;
+    case "keep":
+      return hasOnly(value, ["kind", "codespace"]) && isName(value.codespace)
+        ? { kind: "keep", codespace: value.codespace }
         : undefined;
     case "token":
       return hasOnly(value, [

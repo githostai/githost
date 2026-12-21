@@ -293,8 +293,26 @@ interface StopSessionsAnswer {
 }
 
 /** `POST /jobs/take`: the next job, leased, or null. No wait: the channel says when to take. */
+/**
+ * A codespace's own job, once its person's access to its repository ended (program#474, 1307): githostd
+ * pushes whatever wasn't pushed, of its person's workspace and each agent's folder, to `ref` (the first
+ * clone of a repository) or `<ref>-<folder>` (each after), with `token`, which pushes nothing else and lasts
+ * 15 minutes; then answers POST /api/runner/keep/:id. It needs no sign-in and starts no agent. `token` is
+ * kept in githostd's memory alone, never logged or handed to a terminal or an agent.
+ */
+interface KeepJob {
+  readonly id: string;
+  readonly kind: "keep";
+  readonly ref: string;
+  readonly token: string;
+  readonly author: { readonly name: string; readonly email: string };
+}
+
+/** `PUT /codespace/keep`: auth's, for the codespace's person. */
+type KeepBody = Omit<KeepJob, "kind">;
+
 interface TakeAnswer {
-  readonly job: Job | null;
+  readonly job: Job | KeepJob | null;
   /** A codespace's, as it stands: a press on its page reaches a githostd that's waiting for work. */
   readonly standing_by?: StandingBy | undefined;
 }
@@ -568,6 +586,8 @@ function isOnline(
 }
 
 export type {
+  KeepBody,
+  KeepJob,
   Placement,
   RunnerQueueDomainAccess as DomainAccess,
   RunnerQueueRef as Ref,

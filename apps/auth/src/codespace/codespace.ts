@@ -33,6 +33,28 @@ const KEPT_MS = 29.5 * 24 * 60 * 60_000;
  */
 const KEPT_LEAST_MS = 7 * 24 * 60 * 60_000;
 
+/** One clone's answer to a keep (codespace-keep-ops.ts): kept at its ref, nothing to keep, or why it couldn't be. */
+type CodespaceKeepClone =
+  | {
+      readonly path: string;
+      readonly kept: { readonly ref: string; readonly sha: string };
+    }
+  | { readonly path: string; readonly nothing: true }
+  /** A clone of another repository than the codespace's, which its keep can't push to: it goes with the disk. */
+  | { readonly path: string; readonly elsewhere: true }
+  | { readonly path: string; readonly failed: string };
+
+/** POST /codespaces/keep/:id: its githostd's answer, each clone's; `failed` when it couldn't do the job at all. */
+interface CodespaceKeepAnswer {
+  readonly clones: readonly CodespaceKeepClone[];
+  readonly failed?: string | undefined;
+}
+
+/** How long it's kept once its person's access to its repository ended, as GitHub keeps one: after its work is saved. */
+const ENDED_KEPT_MS = 7 * 24 * 60 * 60_000;
+/** How long the credential that saves its work then lasts: one wake's push. */
+const KEEP_TOKEN_MS = 15 * 60_000;
+
 /** How long a credential for its terminal lasts, as an agent's session's does. */
 const TOKEN_MS = 60 * 60_000;
 /** How many of them one codespace keeps, live or not: githostd asks for another only as one ends. */
@@ -133,6 +155,8 @@ interface CodespaceVal extends CodespaceSettings {
   readonly seq: number;
   /** Since when its person may not use codespaces on its repository; null while they may. */
   readonly accessEndedAt: number | null;
+  /** Where its unpushed work was kept once its person's access ended (CodespaceKeep); null: nowhere, or not yet. */
+  readonly savedAs: string | null;
   /** The names of the repository's organization's secrets it has been given. */
   readonly orgSecrets: readonly string[];
   /** How its setup stands; null: its machine hasn't said. */
@@ -290,6 +314,7 @@ type CodespaceRow = {
   readonly gitAt: number | null;
   readonly seq: number;
   readonly accessEndedAt: number | null;
+  readonly savedAs: string | null;
   readonly orgSecrets: string;
   readonly setup: string | null;
 };
@@ -336,6 +361,7 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     agents: row.agents,
     seq: row.seq,
     accessEndedAt: row.accessEndedAt,
+    savedAs: row.savedAs,
     orgSecrets: JSON.parse(row.orgSecrets) as string[],
     setup:
       row.setup === null
@@ -423,6 +449,8 @@ export type {
   CodespaceGit as Git,
   CodespaceOn as On,
   CodespaceOpened as Opened,
+  CodespaceKeepAnswer as KeepAnswer,
+  CodespaceKeepClone as KeepClone,
   CodespacePage as Page,
   CodespaceQuery as Query,
   CodespaceRow as Row,
@@ -432,9 +460,11 @@ export type {
 };
 export {
   COUNTED,
+  ENDED_KEPT_MS,
   EXPIRE_GRACE_MS,
   FIRST_NUMBER,
   IDLE_MINUTES,
+  KEEP_TOKEN_MS,
   KEPT_LEAST_MS,
   KEPT_MS,
   MAX_AT_ONCE,

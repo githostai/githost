@@ -6570,6 +6570,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner",
+    method: "POST",
+    path: "/api/runner/keep/:id",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "A codespace's answer to its keep, once its person's access to its repository ended (program#474, 1307): {clones: [{path, kept: {ref, sha}} | {path, nothing: true} | {path, elsewhere: true} | {path, failed}], failed?}: verify (1), then its person's POST /codespaces/keep/:id (1). 204; 404 for another runner or keep; 422 for what isn't an answer.",
+  },
+  {
+    aspect: "runner",
     method: "PUT",
     path: "/api/runner/sessions/:id/transcript",
     accepts: [raw],

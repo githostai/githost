@@ -4,6 +4,8 @@
 //   tell are CodespaceTold's, which triggers keep, so whatever changes a codespace needn't say so: the
 //   object looks as each request ends (queueTell).
 // - codespace/ask: asking one codespace's queue for what its person did (CodespaceAsk), a message each.
+// - codespace/keep: keeping one's work once its person's access to its repository ended
+//   (codespace-keep-ops.ts), asked again until it's kept.
 // - codespace/expire: deleting the next one asleep past the time it's kept, and telling its person two
 //   days before.
 import * as Queue from "@githost/lib/queue";
@@ -12,6 +14,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Account from "../account/account.ts";
 import * as Runner from "../runner/runner.ts";
 import * as CodespaceActOps from "./codespace-act-ops.ts";
+import * as CodespaceKeepOps from "./codespace-keep-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
 
@@ -26,6 +29,13 @@ interface CodespaceAskMessage {
   readonly attempt?: number | undefined;
 }
 
+/** Ask keep `id`'s codespace to keep its work, or look whether it has; `attempt`: asks before it. */
+interface CodespaceKeepMessage {
+  readonly type: "codespace/keep";
+  readonly id: string;
+  readonly attempt?: number | undefined;
+}
+
 /** Delete the next codespace asleep past the time it's kept, and tell of the next that's soon to be. */
 interface CodespaceExpireMessage {
   readonly type: "codespace/expire";
@@ -34,6 +44,7 @@ interface CodespaceExpireMessage {
 type CodespaceMessage =
   | CodespaceTellMessage
   | CodespaceAskMessage
+  | CodespaceKeepMessage
   | CodespaceExpireMessage;
 
 const codespacePolicies: Queue.Policies<CodespaceMessage> = {
@@ -50,6 +61,13 @@ const codespacePolicies: Queue.Policies<CodespaceMessage> = {
     // The codespace's queue: its settings and a start, then again without it where the month's limit refused.
     cost: 2,
     rows: { read: 20, written: 16 },
+  },
+  "codespace/keep": {
+    kind: "must-not-be-lost",
+    why: "Queued as a person's access to a codespace's repository ends: what they hadn't pushed goes back to the repository only through this, and the codespace isn't deleted until it has. What's to keep is in CodespaceKeep, which is cleared only when it's kept. The receiver never throws: one that can't be asked queues its own successor with backoff, and each ask queues a look for when its credential runs out, which asks again if no answer came.",
+    // The codespace's queue.
+    cost: 1,
+    rows: { read: 10, written: 4 },
   },
   "codespace/expire": {
     kind: "must-not-be-lost",
@@ -84,6 +102,27 @@ function queueAsk(
       ...(attempt === undefined ? {} : { attempt }),
     },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled },
+  );
+}
+
+/** How long past its credential's end an answer may still come, before it's asked again. */
+const KEEP_GRACE_MS = 60_000;
+
+/** Ask keep `id`'s codespace to keep its work at `scheduled`. */
+function queueKeep(
+  sql: SqlStorage,
+  id: string,
+  scheduled: number,
+  attempt?: number,
+): void {
+  QueueSql.enqueue<CodespaceMessage>(
+    sql,
+    {
+      type: "codespace/keep",
+      id,
+      ...(attempt === undefined ? {} : { attempt }),
+    },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled },
   );
 }
 
@@ -132,6 +171,24 @@ async function receiveCodespaceMessage(
       );
       return;
     }
+    case "codespace/keep": {
+      const attempt = message.attempt ?? 0;
+      const now = Date.now();
+      let next: number;
+      try {
+        const endsAt = await CodespaceKeepOps.ask(context, message.id, now);
+        if (endsAt === undefined) return;
+        next = Math.max(
+          endsAt + KEEP_GRACE_MS,
+          now + Runner.removedRetryMs(attempt),
+        );
+      } catch (error) {
+        console.error("codespace/keep: asking", message.id, error);
+        next = now + Runner.removedRetryMs(attempt);
+      }
+      queueKeep(context.sql, message.id, next, attempt + 1);
+      return;
+    }
     case "codespace/expire":
       CodespaceActOps.expire(context, Date.now());
   }
@@ -143,6 +200,7 @@ export {
   codespacePolicies as policies,
   queueAsk,
   queueExpiry,
+  queueKeep,
   queueTell,
   receiveCodespaceMessage as receive,
 };

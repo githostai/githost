@@ -335,6 +335,25 @@ class RunnerQueueDomain extends DurableObject<Env> {
         });
         return noContent();
       }
+      case "PUT /codespace/keep": {
+        if (
+          context.entity.kind !== "codespace" ||
+          !this.actsForOwner(opened, context.entity)
+        )
+          return notFound();
+        if (context.entity.revokedAt !== null)
+          throw new HttpError({
+            status: 409,
+            type: "revoked",
+            message: "This codespace was deleted",
+          });
+        const keep = Parse.parseKeep(await readObject(request));
+        storage.transactionSync(() => {
+          CodespaceSql.setKeep(context.sql, { ...keep, kind: "keep" });
+          BootActor.queueAsk(context, now);
+        });
+        return noContent();
+      }
       case "PUT /capacity": {
         const capacity = Parse.parseCapacity(await readObject(request));
         const entity = storage.transactionSync(() =>
@@ -426,11 +445,14 @@ class RunnerQueueDomain extends DurableObject<Env> {
       case "POST /jobs/take": {
         // The size of the container asking, when it says (GITHOST_SIZE): a start asking another waits
         // for one of its size (jobs-ops.ts `resizing`).
-        const asked: unknown =
+        const body: unknown =
           request.headers.get("Content-Type")?.includes("json") === true
-            ? Reflect.get(Object(await readObject(request)), "size")
+            ? await readObject(request)
             : undefined;
+        const asked: unknown = Reflect.get(Object(body), "size");
         const size = isAgentSize(asked) ? asked : undefined;
+        // A codespace's githostd not standing by takes only its keep, in its first minutes up.
+        const onlyKeep = Reflect.get(Object(body), "only") === "keep";
         RunnerSql.asked(context.sql, now);
         this.askedAt = now;
         // A githostd asking for work is a container that's up: one whose boot's answer was lost, and whose
@@ -444,7 +466,15 @@ class RunnerQueueDomain extends DurableObject<Env> {
             // It asked for work, so its container is up: the boot is settled.
             BootSql.settle(context.sql);
             unwant(context);
-            const taken = JobsOps.take(context, now, connected, size);
+            // What its person's Account asked it to keep goes first, and once: it's cleared as it's handed.
+            const keep = CodespaceSql.selectKeep(context.sql);
+            if (keep !== undefined) CodespaceSql.setKeep(context.sql, null);
+            const taken =
+              keep !== undefined
+                ? { job: keep }
+                : onlyKeep
+                  ? { job: null }
+                  : JobsOps.take(context, now, connected, size);
             const standing = StandingBy.standing(context);
             return standing === undefined
               ? taken

@@ -5,6 +5,8 @@ import type { OrgCodespaces } from "@githost/repo/tenant";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import { signService } from "../sign.ts";
+import * as CodespaceActor from "./codespace-actor.ts";
+import * as CodespaceKeepOps from "./codespace-keep-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import type * as Codespace from "./codespace.ts";
@@ -117,12 +119,17 @@ async function askUse(
           { tenantId: ownerId },
           repoId,
         );
-  CodespaceSql.setAccess(
-    context.sql,
-    c.id,
-    { may: use.may, ownerId },
-    Date.now(),
-  );
+  const { sql } = context;
+  const now = Date.now();
+  // Ended, what wasn't pushed is to be kept (codespace-keep-ops.ts); back, nothing is, and the next end keeps afresh.
+  context.storage.transactionSync(() => {
+    CodespaceSql.setAccess(sql, c.id, { may: use.may, ownerId }, now);
+    if (use.may) CodespaceSql.dropKeep(sql, c.id);
+    else {
+      const keep = CodespaceKeepOps.open(context, c, now);
+      if (keep !== undefined) CodespaceActor.queueKeep(sql, keep, now);
+    }
+  });
   return use;
 }
 
