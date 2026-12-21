@@ -2,7 +2,9 @@
 // repository's own index: repo's code reads (RepoService /code/search and /code/searchCommits), one call a
 // repository, each deciding the caller's access and reading the index in the same call.
 //
-// A search names its repositories with repo: (at most MAX_REPO_QUALIFIERS). A stranger naming one they can't read is
+// A search names its repositories with repo:, and with org: or user: those of one owner the caller reads, the most
+// recently pushed first (repo's reads search, one call): MAX_REPO_QUALIFIERS in all, and incomplete_results when
+// the owner has more. A stranger naming one they can't read is
 // told what its pages tell them, 404; a signed-in caller, GitHub's 422. Each repository answers its own first results
 // and they're merged by score. With one repository that's exactly its page; with several, each is asked for the
 // merged page's end, so a page past the first MAX_PER_PAGE results across several repositories is refused (422)
@@ -62,12 +64,13 @@ export const MAX_RESULTS = 1000;
 export const PER_PAGE = 30;
 export const MAX_PER_PAGE = 100;
 /**
- * Subrequests at most: one code read a named repository; an issue search's are its names, each
+ * Subrequests at most: one code read a repository searched, and org:'s or user:'s list; an issue search's are its names, each
  * named repository's access and its reviews, and who and where the results are.
  */
 export const BOUNDS = {
-  searchCode: MAX_REPO_QUALIFIERS,
-  searchCommits: MAX_REPO_QUALIFIERS,
+  // The owner's repositories, and one code read a repository.
+  searchCode: 1 + MAX_REPO_QUALIFIERS,
+  searchCommits: 1 + MAX_REPO_QUALIFIERS,
   // The names, each repository's access and reviews, the people and repositories listed, and the
   // kept page read and the next one kept, and what blocked-by: and blocking: name.
   searchIssues: 1 + 2 * MAX_ISSUE_REPOS + 2 + 2 + LINKED_CALLS,
@@ -136,32 +139,51 @@ export const TERM = /(?:[^\s"]|"[^"]*"?)+/g;
 
 /**
  * The words, the repositories repo: names (`owner/name`, each once whatever its case; null for a
+ * malformed one), the owners org: and user: name (each once whatever its case; null for a
  * malformed one), and fork:'s value (null without one).
  */
 function parse(q: string): {
   readonly text: string;
   readonly repos: readonly (string | null)[];
+  readonly owners: readonly (string | null)[];
   readonly fork: string | null;
 } {
   const repos = new Map<string | null, string | null>();
+  const owners = new Map<string | null, string | null>();
   let fork: string | null = null;
   const text = q.replace(TERM, (t) => {
-    const m = /^(repo|fork):(.*)$/i.exec(t);
+    const m = /^(repo|fork|org|user):(.*)$/i.exec(t);
     if (m === null) return t;
     const v = (m[2] ?? "").replaceAll('"', "");
-    if (m[1]?.toLowerCase() === "fork") fork = v.toLowerCase();
-    else {
+    const k = m[1]?.toLowerCase();
+    if (k === "fork") fork = v.toLowerCase();
+    else if (k === "org" || k === "user") {
+      const login = OWNER_LOGIN.test(v) ? v : null;
+      const key = login?.toLowerCase() ?? null;
+      if (!owners.has(key)) owners.set(key, login);
+    } else {
       const name = /^[\w.-]+\/[\w.-]+$/.test(v) ? v : null;
       const key = name?.toLowerCase() ?? null;
       if (!repos.has(key)) repos.set(key, name);
     }
     return "";
   });
-  return { text: text.trim(), repos: [...repos.values()], fork };
+  return {
+    text: text.trim(),
+    repos: [...repos.values()],
+    owners: [...owners.values()],
+    fork,
+  };
 }
+
+/** An account's login, as org: and user: name one. */
+const OWNER_LOGIN = /^[a-z\d](?:[a-z\d-]*[a-z\d])?$/i;
 
 /** How many repositories a search's repo: qualifiers name. */
 export const reposNamed = (q: string): number => parse(q).repos.length;
+
+/** Whether a search names an owner with org: or user:, whose repositories it reads as well. */
+const ownerNamed = (q: string): boolean => parse(q).owners.length > 0;
 
 /**
  * How many of a search's results its pages of `per` can reach, for the Link header's `last`. Code
@@ -176,15 +198,18 @@ export function reachableOf(
   per: number,
 ): number {
   if (what === "ranked") return MAX_RESULTS;
-  if (what !== "meta" && reposNamed(q) <= 1) return MAX_RESULTS;
+  if (what !== "meta" && reposNamed(q) <= 1 && !ownerNamed(q))
+    return MAX_RESULTS;
   return Math.floor(MAX_PER_PAGE / per) * per;
 }
 
 /**
  * What a search costs the caller's rate: one a distinct repository it names (main charged each
- * repo:), at least 1 and at most MAX_REPO_QUALIFIERS, since a search naming more is refused.
+ * repo:), at least 1 and at most MAX_REPO_QUALIFIERS, since a search naming more is refused; an
+ * owner's, as many as it may read.
  */
 export function chargeOf(q: string): number {
+  if (ownerNamed(q)) return MAX_REPO_QUALIFIERS;
   const n = reposNamed(q);
   return Math.min(Math.max(n, 1), MAX_REPO_QUALIFIERS);
 }
@@ -192,15 +217,19 @@ export function chargeOf(q: string): number {
 type SearchAnswer = CodeActions["search"]["answer"];
 
 /** What a code or commit search reads with: api's Deps, or a page's own. */
-export type CodeSearchDeps = Pick<Deps, "origin" | "code" | "viewer">;
+export type CodeSearchDeps = Pick<Deps, "origin" | "code" | "viewer" | "reads">;
 
 /** What a search's `repo:` scope and paging come to, once checked. */
 interface Scope {
   readonly page: number;
   readonly per: number;
-  /** `q` less its repo: and fork: qualifiers. */
+  /** `q` less its repo:, org:, user: and fork: qualifiers. */
   readonly text: string;
   readonly named: readonly string[];
+  /** The owner org: or user: names, whose repositories are read besides; null for none. */
+  readonly owner: string | null;
+  /** fork:'s value: true or only reads the owner's forks as well, or only them; null leaves them out. */
+  readonly fork: "true" | "only" | null;
   /** fork:only: each repository that isn't a fork answers nothing (repo's `fork` param). */
   readonly forks: { readonly fork?: "only" };
   /** More than one repository: each is asked for the merged page's end. */
@@ -232,7 +261,7 @@ function scope(
     return invalid(
       "Only the first " + String(MAX_RESULTS) + " search results are available",
     );
-  const { text, repos, fork } = parse(query.q);
+  const { text, repos, owners, fork } = parse(query.q);
   if (text === "")
     return failed(
       "missing",
@@ -240,14 +269,16 @@ function scope(
         ? "A search term is required besides qualifiers."
         : "A search term or a qualifier besides repo: is required.",
     );
-  if (repos.length === 0)
+  if (repos.length === 0 && owners.length === 0)
     return failed(
       "missing",
       (what === "code" ? "Code" : "Commit") +
-        " search needs a repository: add repo:owner/name (up to " +
+        " search needs repositories: add repo:owner/name (up to " +
         String(MAX_REPO_QUALIFIERS) +
-        ").",
+        "), or org: or user: and an owner.",
     );
+  if (owners.length > 1)
+    return failed("invalid", "A search takes one org: or user:.");
   if (fork !== null && fork !== "true" && fork !== "only")
     return failed("invalid", "fork: is true or only.");
   if (repos.length > MAX_REPO_QUALIFIERS)
@@ -269,15 +300,70 @@ function scope(
     if (n === null) return cannot();
     named.push(n);
   }
-  const several = named.length > 1;
+  const [o] = owners;
+  if (o === null) return cannot();
+  const owner = o ?? null;
+  const several = named.length > 1 || owner !== null;
   if (several && page * per > MAX_PER_PAGE)
     return invalid(
-      "With more than one repo:, only the first " +
+      "With more than one repo:, or org: or user:, only the first " +
         String(MAX_PER_PAGE) +
         " results are available",
     );
   const forks: Scope["forks"] = fork === "only" ? { fork: "only" } : {};
-  return { page, per, text, named, forks, several, cannot };
+  return {
+    page,
+    per,
+    text,
+    named,
+    owner,
+    fork: fork === "true" || fork === "only" ? fork : null,
+    forks,
+    several,
+    cannot,
+  };
+}
+
+/**
+ * Owner's repositories one search reads at most, before those it leaves out for being forks: the
+ * reads search answers them in one call however many it lists.
+ */
+const OWNER_READ = 4 * MAX_REPO_QUALIFIERS;
+
+/**
+ * The repositories a search reads: those repo: names, then the owner's the caller reads, the most
+ * recently pushed first, in all at most MAX_REPO_QUALIFIERS; `more` when the owner has others.
+ * Forks of the owner's are read only with fork:true or fork:only, as GitHub's code search does.
+ */
+async function searched(
+  deps: CodeSearchDeps,
+  s: Scope,
+): Promise<{ readonly repos: readonly string[]; readonly more: boolean }> {
+  if (s.owner === null) return { repos: s.named, more: false };
+  const answer = await ReadsClient.search(deps.reads, {
+    q: "",
+    narrow: { owner: s.owner },
+    cursor: null,
+    limit: OWNER_READ,
+    rank: "bm25",
+    sort: "updated",
+  });
+  const repos = [...s.named];
+  const seen = new Set(repos.map((n) => n.toLowerCase()));
+  let more = answer.cursor !== null || (answer.omitted ?? 0) > 0;
+  for (const r of answer.repos) {
+    const fork = r.parentId !== null;
+    if (s.fork === null ? fork : s.fork === "only" && !fork) continue;
+    const full = r.ownerLogin + "/" + r.name;
+    if (seen.has(full.toLowerCase())) continue;
+    if (repos.length === MAX_REPO_QUALIFIERS) {
+      more = true;
+      break;
+    }
+    seen.add(full.toLowerCase());
+    repos.push(full);
+  }
+  return { repos, more };
 }
 
 /** `owner/name` as a code read names it. */
@@ -314,9 +400,12 @@ export async function searchCode(
   client: Pick<CodeClient, "read"> = codeClient,
 ): Promise<CodeSearchBody> {
   const s = scope(deps, query, "code");
-  const access = await deps.code();
+  const [access, { repos, more }] = await Promise.all([
+    deps.code(),
+    searched(deps, s),
+  ]);
   const answers = await Promise.all(
-    s.named.map(async (full) => ({
+    repos.map(async (full) => ({
       full,
       r: await client.read(access, {
         repo: repoOf(full),
@@ -358,7 +447,7 @@ export async function searchCode(
       found.reduce((n, { a }) => n + a.total_count, 0),
       MAX_RESULTS,
     ),
-    incomplete_results: found.some(({ a }) => a.incomplete_results),
+    incomplete_results: more || found.some(({ a }) => a.incomplete_results),
     ...(unindexed.length > 0 ? { unindexed } : {}),
     // Ours: files among those searched whose content isn't, only their path.
     ...(pathOnly > 0 ? { path_only_files: pathOnly } : {}),
@@ -411,9 +500,12 @@ export async function searchCommits(
         ? query.order
         : invalid("order must be asc or desc");
   const s = scope(deps, query, "commit");
-  const access = await deps.code();
+  const [access, { repos, more }] = await Promise.all([
+    deps.code(),
+    searched(deps, s),
+  ]);
   const answers = await Promise.all(
-    s.named.map(async (full) => ({
+    repos.map(async (full) => ({
       full,
       r: await client.read(access, {
         repo: repoOf(full),
@@ -454,7 +546,7 @@ export async function searchCommits(
       found.reduce((n, { a }) => n + a.total_count, 0),
       MAX_RESULTS,
     ),
-    incomplete_results: found.some(({ a }) => a.incomplete_results),
+    incomplete_results: more || found.some(({ a }) => a.incomplete_results),
     items: listed.map(({ full, it }) => commitShape(deps.origin, full, it)),
   };
 }
