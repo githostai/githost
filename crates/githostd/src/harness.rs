@@ -1151,8 +1151,6 @@ mod tests {
 
     /// Three commands that failed in a row, read from the conversation: Claude Code's sandbox that
     /// couldn't start says so, a write its sandbox refused doesn't, and anything run since starts again.
-    /// Three commands that failed in a row, read from the conversation: Claude Code's sandbox that
-    /// couldn't start says so, a write its sandbox refused doesn't, and anything run since starts again.
     #[test]
     fn commands_that_all_failed_are_told_apart_from_a_sandbox_that_cant_start() {
         let p = std::env::temp_dir().join(format!("githostd-sandbox-{}.jsonl", std::process::id()));

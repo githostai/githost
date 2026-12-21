@@ -4570,7 +4570,7 @@ impl Runner {
         })
     }
 
-    /// Whether a session can start here: a Claude Code new enough, signed in. Not asked in a
+    /// Whether a session can start here: Claude Code is there, and new enough. Not asked in a
     /// container, where githost made it so.
     fn check_claude(&self) -> Res<()> {
         if !self.cfg.persons() {

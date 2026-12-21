@@ -1735,7 +1735,7 @@ async function main(): Promise<void> {
         "/api/v3/user/agents",
         person.token,
         {
-          name: `walled-${R}`,
+          name: `sandboxed-${R}`,
           grant: {
             permissions: { metadata: "read" },
             repositories: [repo.full_name],
