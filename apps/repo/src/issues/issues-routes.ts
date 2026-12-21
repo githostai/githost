@@ -146,8 +146,10 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 17,
     summary:
       "Edit: title, body and state for the author or triage; labels, assignees and milestone for triage. Each changed field keeps its prior value.",
-    // Rows: measured at most 189 R / 34 W past the floor (rows, system and api suites, 2026-12-20: api-1 83/17, api-2 189/34, api-3 70/23, rows 90/19, system 74/22), and a quarter more.
-    rows: { read: 250, written: 45 },
+    // Rows: measured at most 189 R / 34 W past the floor (rows, system and api suites, 2026-12-20: api-1 83/17, api-2 189/34, api-3 70/23, rows 90/19, system 74/22). Closing an issue that blocks
+    // Issues.MAX_DEPENDENCIES others costs more, for the count it moves on each: 520 R / 67 W, and 521 / 69 when that
+    // unblocks them all, which queues one issues/unblocked (issue-deps.test.ts, 2026-12-21). That, and a quarter more.
+    rows: { read: 660, written: 87 },
   },
   {
     aspect: "issues",

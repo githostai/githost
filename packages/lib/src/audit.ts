@@ -65,6 +65,8 @@ type AuditWhy =
   | "repository-transferred"
   /** A deleted repository's window ended; `act` is the deletion's. */
   | "window-ended"
+  /** A person's codespace, asleep for as long as they keep one; it's deleted. */
+  | "codespace-kept"
   /** A wiki following the repository it belongs to, whose own log says who changed it. */
   | "with-repository"
   | "key-deleted"
@@ -250,7 +252,10 @@ type AuditWhat =
   | "codespaces"
   /** Whether people who write to an organization's private repositories may bring their own agents there (githost#648): its setting (everyone). */
   | "writers-bring"
-  /** A person's codespace on an organization's repository, `on` the repository: `{op: "stop"}`, by one of its owners, and which, by the number they know it by. */
+  /**
+   * A person's codespace on an organization's repository, stopped by one of its owners. In the organization's log, `on` the
+   * repository: `{op: "stop", codespace}`, the number they know it by. In the person's, `on` the computer: `{op: "stop", org}`.
+   */
   | "codespace"
   /**
    * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own

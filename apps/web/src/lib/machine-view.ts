@@ -99,12 +99,23 @@ export interface MachinePorts {
   readonly codespace: string;
 }
 
-/** A call to the agent's machine, from the page: `/-/machine/<op>?agent=…&…`. */
+/** A call to a machine, from the page: `/-/machine/<op>?agent=…&…`, or `?codespace=…` for a person's own. */
+/** Whose machine a page reaches: an agent's, by its `owner/name`, or a person's own codespace, by its name. */
+export type Whose =
+  | { readonly agent: string; readonly codespace?: never }
+  | { readonly codespace: string; readonly agent?: never };
+
+/** One string for each machine, for what a page keeps of it in the browser. */
+export const whoseKey = (whose: Whose): string =>
+  whose.agent ?? `codespace:${whose.codespace}`;
+
 export function machineUrl(
-  agent: string,
+  whose: Whose,
   op:
     | "ls"
     | "file"
+    | "draft"
+    | "commit"
     | "tar"
     | "lately"
     | "ports"
@@ -112,11 +123,13 @@ export function machineUrl(
     | "diff"
     | "names"
     | "search"
+    | "watch"
+    | "follow"
     | "shell"
     | "wake",
   query: Readonly<Record<string, string>> = {},
 ): string {
-  return `/-/machine/${op}?${new URLSearchParams({ agent, ...query }).toString()}`;
+  return `/-/machine/${op}?${new URLSearchParams({ ...whose, ...query }).toString()}`;
 }
 
 /**

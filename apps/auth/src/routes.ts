@@ -7,6 +7,7 @@
 // issuer for a purpose; runner claims; a raw credential (the exchange routes only); or anonymous.
 
 import type { IssuerName } from "@githost/lib/claims";
+import { CODESPACE_STOP } from "@githost/lib/codespace-stop";
 import {
   FRONTS,
   anonymous,
@@ -823,6 +824,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "agents",
+    method: "POST",
+    path: "/grant/named",
+    accepts: [principal],
+    // Its Tenant and their token's Account (whoever sets its grant), the directory, the owner's Tenant to check,
+    // the token recorded, its home Tenant, and the owner's Tenant to give.
+    subrequests: 7,
+    summary:
+      "{repos}: one owner's repositories named for an agent that's made, as a making names them (githost#648): each checked on its owner's side on the caller's seal (422 `repositories-not-given` naming each that can't be, nothing changed; 422 `too-many-owners` past one owner), added to its grant's list and its person's choice as POST /grant/repositories adds one, then given. A person's agent gets a role where its person administers or writes; an organization's takes part in others' public ones only. Whoever sets its grant, never an agent. Safe to repeat. 200 {grant, version, notGiven, takesPart}.",
+    rows: { read: 18, written: 10 },
+  },
+  {
+    aspect: "agents",
     method: "PUT",
     path: "/may-start",
     accepts: [principal],
@@ -1201,12 +1214,114 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "codespace",
     method: "POST",
+    path: "/codespaces",
+    accepts: [principal],
+    subrequests: 4,
+    // Twenty at once, each a runner, a record, its audit entry and its first start; the count reads as many
+    // as the person may have (Caps' ceiling), twice.
+    rows: { read: 2300, written: 900 },
+    summary:
+      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), and the branch (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `codespaces-closed` where the instance hasn't opened them to people (PEOPLES_CODESPACES), `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
+  },
+  {
+    aspect: "codespace",
+    method: "PATCH",
+    path: "/codespaces/:name",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 25, written: 12 },
+    summary:
+      "Change one's display name, size, idle minutes or how long it's kept asleep, whichever are given; size and idle time from its next start. 409 `deletes-now` when it has been asleep longer than the new time, unless `evenIfDue`. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/start",
+    accepts: [principal],
+    subrequests: 1,
+    rows: { read: 200, written: 260 },
+    summary:
+      "{names}, to 20: start each, by its queue after (codespace/ask). A result each, in order: {name, done} or `not-found`. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/stop",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 200, written: 260 },
+    summary:
+      "{names}, to 20: each that's up saves its disk and shuts, by its queue after. A result each, as for start. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/standing",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 200, written: 120 },
+    summary:
+      "{names, on}, to 20: whether the person's agents may work in each, by its queue after, which counts each press. A result each, as for start. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/delete",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 400, written: 700 },
+    summary:
+      "{names}, to 20: delete each with everything on its disk; its queue closes after (runner/removed). In the person's audit log. A result each, as for start. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/told",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 0,
+    rows: { read: 25, written: 16 },
+    summary:
+      "One of this person's codespaces changed (githost-session-moved's runner/codespace): its state, sign-in and whether it stands by, each kept unless what's kept is newer. 204, for one that's gone too.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/machine",
+    accepts: [service(["engine"], "codespace-machine")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{codespace}: the engine's claim for one of this person's own codespaces, signed for this call, to runner claims for its RunnerQueue. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/opened",
+    accepts: [runner],
+    subrequests: 3,
+    rows: { read: 12, written: 4 },
+    summary:
+      "What the codespace whose runner asks was opened on: {name, git: {name, email}, on: {repoId, ref}, refused, devcontainer}. Whether its person may still use codespaces there (the repository as them, 1; its owner's GET /codespaces/use, 1), then the setup they said to run, at the commit they saw (the Repo's GET /starts/setup as them, 1). 404 for a runner that's no codespace of theirs.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
     path: "/codespaces/:id/look",
     accepts: [service(["auth"], "codespace-look")],
     subrequests: 2,
     rows: { read: 12, written: 4 },
     summary:
       "Whether this person may still use codespaces on one's repository, asked again and kept (`accessEndedAt`), since something it rests on changed (the githost-member-left consumer): the repository, as them (1), then its owner's rule, GET /codespaces/use (1). 204; 404 for one that's gone; a failure when it can't be asked, and nothing kept changes.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/owner-stop",
+    accepts: [service(["repo"], CODESPACE_STOP)],
+    subrequests: 0,
+    rows: { read: 40, written: 25 },
+    summary:
+      "An organization's owner stops the one codespace the claim names (its Tenant's POST /codespaces/list/:id/stop): it saves its disk and shuts, by its queue after, and is in the person's audit log. {state, stateAt}, as it then is. 404 unless it's this person's and on a repository of that organization.",
   },
   {
     aspect: "place",
@@ -2882,7 +2997,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["web", "api"], "sign-in")],
     subrequests: 1,
     summary:
-      "What the sign-in page shows: the instance's name, the join mode, the providers.",
+      "What the sign-in page shows: the instance's name, the join mode, the providers; and what pages offer: machines, and codespaces of people's own (PEOPLES_CODESPACES).",
   },
   {
     aspect: "signin",

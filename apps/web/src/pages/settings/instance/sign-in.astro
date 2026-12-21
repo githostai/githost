@@ -22,6 +22,7 @@ import PageHeader from "../../../components/PageHeader.astro";
 import Time from "../../../components/Time.astro";
 import SettingsLayout from "../../../layouts/SettingsLayout.astro";
 import { box, unsent } from "../../../lib/form-fields";
+import { staleLine, untouched } from "../../../lib/edit-conflict";
 import { flash } from "../../../lib/page";
 import { whoDid } from "../../../lib/format";
 
@@ -63,6 +64,15 @@ if (Astro.request.method === "POST") {
     if (action === "name") {
       const gone = unsent(form, { name: "name" });
       if (gone !== null) return back("failed", gone);
+      if (untouched(form, "name")) return back("done", "Nothing changed.");
+      // Another administrator renamed it since this form opened: both names, and nothing saved until one is chosen.
+      services.budget.spend("auth sign-in settings");
+      const stored = (await ServiceClient.getSignInSettings(await access())).name;
+      const stale = staleLine(form, { name: "name", label: "Instance name", stored, required: true }, { noun: "instance name", action: "name", anchor: "instance-name" });
+      if (stale !== null) {
+        Astro.locals.editConflict = { ...stale, here };
+        return Astro.rewrite(new Request(new URL("/-/edit-conflict", Astro.url), { headers: { cookie: Astro.request.headers.get("cookie") ?? "" } }));
+      }
       services.budget.spend("auth instance name");
       await ServiceClient.setInstanceName(await access(), { name: String(form.get("name") ?? "") });
       return back("done", "Saved. Pages show the new name from now on.");
@@ -140,6 +150,7 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
           <div class="field">
             <label for="instance-name">Instance name</label>
             <input id="instance-name" name="name" type="text" required maxlength="60" value={s.name} autocomplete="off" aria-describedby="instance-name-hint" />
+            <input type="hidden" name="name_was" value={s.name} />
             <span class="hint" id="instance-name-hint">What this instance calls itself on its pages and on the sign-in page, such as your company's name.</span>
           </div>
         </div>

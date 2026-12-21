@@ -13,6 +13,7 @@
 // It joins a terminal that githostd keeps (terminals.rs), so its end isn't the terminal's, and a page left
 // open with nobody using it is nobody in the machine: only what's typed or printed counts.
 
+import * as AgentGithost from "./agent-githost.ts";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 
 /** The door's port in the container (machine_door.rs). */
@@ -21,6 +22,19 @@ const DOOR_PORT = 7703;
 const DOOR_HEADER = "x-githost-door";
 /** Who a machine call is by: the person auth let in, carried by repo beside its seal for the agent. */
 const BY_HEADER = "x-githost-by";
+
+/**
+ * Whether a call sealed for `acting`, asked by `by` (BY_HEADER), is for whose container this is: an agent's by
+ * the seal alone, since repo decided who may; a person's own codespace only when the seal acts for them and
+ * they're who asked. Nobody named is nobody.
+ */
+const isFor = (
+  of: AgentGithost.MachineOf,
+  acting: number,
+  by: string | null,
+): boolean =>
+  acting === AgentGithost.accountOf(of) &&
+  ("agentId" in of || by === String(of.ownerId));
 
 /**
  * Whether a call `by` (BY_HEADER's value) may open a machine whose start opened `holds`'s own codespace
@@ -50,6 +64,7 @@ const OPS = new Set([
   "search",
   "ports",
   "watch",
+  "follow",
   "draft",
   "commit",
   "health",
@@ -67,6 +82,7 @@ type MachineOp =
   | "search"
   | "ports"
   | "watch"
+  | "follow"
   | "draft"
   | "commit"
   | "health";
@@ -74,7 +90,8 @@ type MachineOp =
 /**
  * What a page left open asks by itself (what changed lately, to hear of
  * the month's limit; the agent's changes; what's listening; the files' names), and its terminal joined
- * again when a connection drops, and hearing when what it has open changes: that's nobody in it.
+ * again when a connection drops, and hearing when what it has open changes or what an agent is doing:
+ * that's nobody in it.
  */
 const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
   "lately",
@@ -83,6 +100,7 @@ const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
   "names",
   "shell",
   "watch",
+  "follow",
 ]);
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
@@ -129,13 +147,8 @@ const PASSED = [
   "cols",
   "rows",
   "auto",
-  "act",
-  "from",
-  "tab",
-  "saved",
-  "author_name",
-  "author_email",
-  "asked",
+  // Whose work `follow` tells of: the session's id (crates/githostd/src/follow.rs).
+  "session",
   // How `names` and `search` look (crates/githostd/src/find.rs); what for is a header (relay).
   "case",
   "word",
@@ -143,6 +156,13 @@ const PASSED = [
   "include",
   "ignored",
   "page",
+  "act",
+  "from",
+  "tab",
+  "saved",
+  "author_name",
+  "author_email",
+  "asked",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {
@@ -247,7 +267,7 @@ async function relay(
   // Whose terminals, unsaved words and saves: githostd shows a person only their own.
   const by = request.headers.get(BY_HEADER);
   if (by !== null) headers.set(BY_HEADER, by);
-  if (op === "shell" || op === "tunnel" || op === "watch") {
+  if (op === "shell" || op === "tunnel" || op === "watch" || op === "follow") {
     headers.set("Upgrade", "websocket");
     const res = await port.fetch(url, { headers });
     const door: unknown = Reflect.get(res, "webSocket");
@@ -388,6 +408,7 @@ export {
   relayApp,
   VISIT_HEADER,
   BY_HEADER,
+  isFor,
   mayOpenHolding,
   DOOR_HEADER,
   DOOR_PORT,
