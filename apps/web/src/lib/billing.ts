@@ -94,6 +94,24 @@ export const offersOf = (b: BillingView): BillingView["plans"] =>
 export const isFailing = (b: BillingView): boolean =>
   b.subscription !== null && b.subscription.status === "past_due";
 
-/** Whether it has another plan to go to: one to buy, or its subscription to change in Stripe. */
-export const mayChangePlan = (b: BillingView): boolean =>
-  isPaying(b) || offersOf(b).length > 0;
+/**
+ * Whether it has another plan to go to: one to buy, or its subscription to change in Stripe. Not
+ * while Stripe has a payment to confirm, when the page offers nothing.
+ */
+export const mayChangePlan = (url: URL, b: BillingView): boolean =>
+  !isConfirming(url, b) && (isPaying(b) || offersOf(b).length > 0);
+
+/** How a subscription that no longer holds came to that, from Stripe's status for it. */
+export function endedWords(status: string): string {
+  switch (status) {
+    case "unpaid":
+      return "The subscription ended because its payments failed";
+    case "incomplete":
+    case "incomplete_expired":
+      return "The first payment didn't go through";
+    case "paused":
+      return "The subscription is paused";
+    default:
+      return "The subscription has ended";
+  }
+}

@@ -57,7 +57,7 @@ const title = on.plans ? "Billing" : "Usage";
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
     {billing && failing && <BillingBox billing={billing} action={here} />}
-    {plan && <PlanUsage plan={plan} upgrade={billing !== null && mayChangePlan(billing)} />}
+    {plan && <PlanUsage plan={plan} upgrade={billing !== null && mayChangePlan(Astro.url, billing)} />}
     {billing && !failing && <BillingBox billing={billing} action={here} confirming={isConfirming(Astro.url, billing)} />}
     {machines && <MachineTime time={machines} />}
     {/* Journey 7, "know what it cost": the plan above is githost's; what agents cost is spent elsewhere, and a

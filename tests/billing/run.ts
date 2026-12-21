@@ -1037,12 +1037,18 @@ await check("unpaid lapses to the free plan, deleting nothing", async () => {
     "queued",
   );
   const v = await until(alice, (v) => v.plan === "free", "plan free");
-  eq([v.ended, v.hasCustomer], ["unpaid", true], "the record stays");
+  eq(
+    [v.ended, v.hasCustomer],
+    ["ended because its payments failed", true],
+    "the record stays",
+  );
   await noticesOf(
     alice,
     (n) =>
       n.some((t) =>
-        /has ended \(unpaid\), so the account is on Free/.test(t.subject.title),
+        /ended because its payments failed, so the account is on Free/.test(
+          t.subject.title,
+        ),
       ),
     "a lapse notice",
   );
@@ -1110,7 +1116,7 @@ await check(
       await sleep(100);
     await sleep(300);
     const v = await viewOf(alice);
-    eq([v.plan, v.ended], ["free", "canceled"], "still canceled");
+    eq([v.plan, v.ended], ["free", "has ended"], "still canceled");
   },
 );
 

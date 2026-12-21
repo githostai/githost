@@ -39,6 +39,7 @@ const view = (on: string, status: string | null): BillingView => ({
         },
   paymentFailedAt: null,
 });
+const plain = new URL("http://127.0.0.1/settings/billing");
 const names = (b: BillingView) => offersOf(b).map((p) => p.name);
 
 void test("an account that pays for nothing is offered what's sold, but not the plan it's on", () => {
@@ -51,19 +52,21 @@ void test("one that pays, or whose card is being tried again, changes plan in St
   for (const status of ["active", "trialing", "past_due"]) {
     assert.ok(isPaying(view("paid", status)), status);
     assert.deepEqual(names(view("paid", status)), [], status);
-    assert.ok(mayChangePlan(view("paid", status)), status);
+    assert.ok(mayChangePlan(plain, view("paid", status)), status);
   }
 });
 
 void test("with nothing sold, there's no other plan to point to", () => {
   const b = { ...view("free", null), plans: [plan("free", false)] };
-  assert.ok(!mayChangePlan(b));
+  assert.ok(!mayChangePlan(plain, b));
 });
 
 void test("back from paying, it waits for Stripe's word and then says the plan is in force", () => {
   const done = new URL("http://127.0.0.1/settings/billing?checkout=done");
   const paidNotYet = { ...view("free", null), hasCustomer: true };
   assert.ok(isConfirming(done, paidNotYet));
+  assert.ok(!mayChangePlan(done, paidNotYet), "no plan offered meanwhile");
+  assert.ok(mayChangePlan(plain, paidNotYet));
   assert.match(checkoutNote(done, paidNotYet)?.text ?? "", /as soon as Stripe/);
   assert.ok(!isConfirming(done, view("paid", "active")));
   assert.match(
@@ -72,6 +75,5 @@ void test("back from paying, it waits for Stripe's word and then says the plan i
   );
   // Never been to Stripe: a typed address says nothing.
   assert.equal(checkoutNote(done, view("free", null)), null);
-  const plain = new URL("http://127.0.0.1/settings/billing");
   assert.ok(!isConfirming(plain, paidNotYet));
 });

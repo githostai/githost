@@ -83,7 +83,7 @@ const hid = `${id ?? "plan"}-h`;
     </div>
   </dl>
   <p class="plan-note">
-    A CI minute is a minute of one job running, rounded up per job. An agent's time on a cloud machine uses them too.
+    A CI minute is a minute of one job running, rounded up per job. An agent's time on a cloud machine uses them too.{" "}
     {limited && <>Past 80% and 100% of what the plan includes, githost says so here, in your notifications and on every push. </>}
     {p.ci_minutes.refused_at !== null && <>From {num(p.ci_minutes.refused_at)} minutes, new CI runs are refused and agents on cloud machines wait until the month turns; jobs already running always finish. </>}
     {p.storage.refused_at_bytes !== null && <>From {bytes(p.storage.refused_at_bytes)} stored, pushes and uploads are refused. </>}

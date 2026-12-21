@@ -13,7 +13,7 @@ import Button from "./Button.astro";
 import Flash from "./Flash.astro";
 import Time from "./Time.astro";
 import type { BillingView } from "../lib/api";
-import { isFailing, isPaying, offersOf } from "../lib/billing";
+import { endedWords, isFailing, isPaying, offersOf } from "../lib/billing";
 import { limitsPhrase } from "../lib/plans";
 
 interface Props {
@@ -62,7 +62,7 @@ const H = `h${level}` as "h2" | "h3";
       ) : confirming ? (
         <p>Waiting for Stripe to confirm the payment. If this hasn't changed in a few minutes, Manage billing shows what Stripe has.</p>
       ) : s ? (
-        <p>The subscription has ended ({s.status.replace(/_/g, " ")}), so {is} on {labelOf(b.plan)}. Nothing was deleted: what's over {labelOf(b.plan)}'s limits stays, and adding more is refused until there's room or {who} upgrade{org ? "s" : ""}.</p>
+        <p>{endedWords(s.status)}, so {is} on {labelOf(b.plan)}. Nothing was deleted: what's over {labelOf(b.plan)}'s limits stays, and adding more is refused until there's room or {who} upgrade{org ? "s" : ""}.</p>
       ) : (
         <p>{org ? "This organization is" : "You're"} on <strong>{labelOf(b.plan)}</strong>.{offers.length > 0 && " Upgrading takes you to Stripe to pay; you come back here after."}</p>
       )}

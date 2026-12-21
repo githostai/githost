@@ -363,9 +363,10 @@ async function applyEvent(
       key,
       "The subscription to " +
         label(before) +
-        " has ended (" +
-        sub.status.replace(/_/g, " ") +
-        "), so the account is on " +
+        (sub.status === "unpaid"
+          ? " ended because its payments failed"
+          : " has ended") +
+        ", so the account is on " +
         label(plan) +
         ". Nothing was deleted.",
       null,
