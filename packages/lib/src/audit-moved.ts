@@ -49,6 +49,7 @@ const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   "secret-use": NONE,
   mods: NONE,
   "computer-use": NONE,
+  "computer-workflows": NONE,
   codespaces: NONE,
   "writers-bring": NONE,
   codespace: NONE,

@@ -79,10 +79,11 @@ const WHAT: Readonly<Record<string, string>> = {
   key: "key",
   "key-use": "who may use a key",
   secret: "secret",
-  "secret-use": "who gets a secret",
+  "secret-use": "secret access",
   mods: "mods",
   "computer-use": "who may use a computer",
   codespaces: "who may use codespaces",
+  codespace: "codespace",
   "writers-bring": "whether people may bring their own agents",
   computer: "computer",
   rule: "branch rule",
@@ -213,7 +214,7 @@ const FIELD: Readonly<Record<string, string>> = {
   mayStart: "May start agents",
   makesRepos: "Can make repositories",
   repositories: "Repositories",
-  full: "Full access",
+  full: "Access",
   allotted: "Budget",
   shutOut: "Shut out",
   givenBy: "Given by",
@@ -353,12 +354,20 @@ function valueWords(
     if (k === "commit" && typeof v === "string") return v.slice(0, 7);
     if (k === "pull") return typeof v === "number" ? `#${String(v)}` : "none";
   }
+  // A personal token's reach, in the Tokens page's words: everything its person can do, or what's listed.
+  if (what === "token" && k === "full" && typeof v === "boolean")
+    return v ? "full access" : "fine-grained";
   if (k === "rule") return ruleWords(v);
   if ((k === "pattern" || k === "refs") && typeof v === "string")
     return branch(v);
   if (k === "refs" && Array.isArray(v) && v.every((x) => typeof x === "string"))
     return v.length === 0 ? "none" : v.map(branch).join(", ");
-  if (k === "scopes" && typeof v === "object" && v !== null)
+  // A grant's scopes, and a fine-grained token's permissions: "write issues; read contents".
+  if (
+    (k === "scopes" || k === "permissions") &&
+    typeof v === "object" &&
+    v !== null
+  )
     return scopeWords(v);
   if (k === "repos") return Array.isArray(v) ? reposWords(v) : "every one";
   if (k === "grant" && v === null) return "none of its own";
@@ -563,6 +572,11 @@ function sentenceOf(
       if (gone)
         return `${by} took ${who} off the people ${r.on} lets use codespaces`;
       return `${by} changed who may use codespaces on ${r.on}'s private repositories to ${codespacesWord(after)}`;
+    case "codespace":
+      // The person's own log has it on the computer, which has no name to say.
+      return typeof after?.["org"] === "number"
+        ? `${by} stopped ${whose} codespace`
+        : `${by} stopped ${whose} codespace on ${r.on}`;
     case "writers-bring":
       return after?.["allowed"] === false
         ? `${by} stopped people bringing their own agents to ${r.on}'s private repositories`
@@ -706,6 +720,32 @@ function sentenceOf(
           ? `${by} retired ${r.on}`
           : `${by} changed ${r.on}`;
     }
+    case "account": {
+      // Made (by itself, as it signed up, or by whoever made it), removed, an organization deleted or
+      // brought back, or suspended, retired or restored.
+      const its = me(r.on) ? "your account" : `${r.on}'s account`;
+      const deleted = after?.["deleted"];
+      if (
+        !made &&
+        typeof deleted === "boolean" &&
+        before["deleted"] !== deleted
+      )
+        return deleted ? `${by} deleted ${r.on}` : `${by} restored ${r.on}`;
+      const end = ENDINGS.find(
+        (e) => !made && !gone && before[e.field] !== after[e.field],
+      );
+      if (end !== undefined)
+        return typeof after?.[end.field] === "number"
+          ? `${by} ${end.ended === "revoked" ? "suspended" : end.ended} ${its}`
+          : `${by} restored ${its}`;
+      if (made)
+        return r.by === r.on
+          ? `${me(r.on) ? "You" : r.on} signed up`
+          : `${by} made ${its}`;
+      return gone
+        ? `${its[0]?.toUpperCase()}${its.slice(1)} was removed`
+        : `${by} changed ${its}`;
+    }
     case "team-member":
       return made
         ? `${by} added ${who} to ${r.on}`
@@ -803,7 +843,9 @@ export function rowOf(
       e.by?.kind !== "user" || e.through === null
         ? null
         : e.through.kind === "token"
-          ? "with a token"
+          ? e.what === "token"
+            ? "with another token"
+            : "with a token"
           : e.through.kind === "connector"
             ? "through a connected app"
             : null,
@@ -849,7 +891,9 @@ export function rowOf(
         l.signIn,
       ),
     ),
-    changes: changesOf(e.what, e.before, e.after, named),
+    // Its sentence says all of it.
+    changes:
+      e.what === "codespace" ? [] : changesOf(e.what, e.before, e.after, named),
   };
 }
 

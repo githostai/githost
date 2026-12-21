@@ -12,6 +12,8 @@
 //!     that job. It runs as `runner`, who may `sudo`, as on GitHub's machines.
 //!   - GITHOST_RUNNER_ALLOW_UNISOLATED=1: the process group, rlimits and the clean environment
 //!     are all there is, and every job's log says that it isn't isolated.
+//! - A person's own computer (githostd's workflows.rs) sandboxes nothing: a job there is the person's
+//!   own toolchain, keychain and home folder at work, which is what they offered it for.
 
 use std::io;
 use std::os::unix::process::CommandExt;
@@ -26,6 +28,9 @@ pub enum Kind {
     /// A container that is one job's own (GITHOST_RUNNER_ISOLATION=job): the job is `runner`, who can
     /// become root. Whatever is in the container, it may take.
     Own,
+    /// A person's own computer, offered for its repositories' jobs (githost#463), and their home folder:
+    /// steps run as the person, with that home and whatever limits githost-runner itself has.
+    Person(PathBuf),
     /// No OS sandbox, and why; jobs are refused.
     Refused(String),
     SandboxExec,
@@ -144,6 +149,11 @@ impl Sandbox {
         Sandbox { kind: Kind::Own, allow_read: vec![], allow_write: vec![], deny_read: vec![], network: true }
     }
 
+    /// The person's own computer: jobs run as them, in their `home`.
+    pub fn person(home: PathBuf) -> Sandbox {
+        Sandbox { kind: Kind::Person(home), allow_read: vec![], allow_write: vec![], deny_read: vec![], network: true }
+    }
+
     /// The user a job runs as, where that isn't the runner's own.
     pub fn job_uid(&self) -> Option<u32> {
         matches!(self.kind, Kind::Own).then_some(RUNNER_UID)
@@ -175,6 +185,7 @@ impl Sandbox {
             ),
             Kind::Refused(why) => format!("none ({why}): this runner refuses jobs"),
             Kind::Own => "this container is the job's own: steps run as `runner`, who can use sudo".into(),
+            Kind::Person(_) => "none: steps run as the person whose computer this is, in their home folder".into(),
             Kind::SandboxExec => format!(
                 "macOS sandbox-exec: writes only inside the job directory{}, no reads of home directories or runner data, network {}",
                 self.shared(),
@@ -234,7 +245,7 @@ impl Sandbox {
         let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let root_s = root.to_string_lossy().to_string();
         match &self.kind {
-            Kind::None(_) | Kind::Own => argv,
+            Kind::None(_) | Kind::Own | Kind::Person(_) => argv,
             // Never runs a job (it's refused first); if anything asked, it fails.
             Kind::Refused(_) => vec!["/bin/sh".into(), "-c".into(), "echo 'githost-job-runner: no sandbox; jobs are refused' >&2; exit 1".into()],
             Kind::SandboxExec => {
@@ -351,24 +362,26 @@ fn drop_to(uid: u32) -> io::Result<()> {
 }
 
 /// Start `argv` in `cwd` with exactly `env`, in a new process group, stdout and stderr piped;
-/// with `uid`, as that user (and group), with no supplementary groups.
-pub fn spawn(argv: &[String], cwd: &Path, env: &[(String, String)], limits: Limits, uid: Option<u32>) -> io::Result<Child> {
+/// with `uid`, as that user (and group), with no supplementary groups. Without `limits`, the
+/// runner's own hold.
+pub fn spawn(argv: &[String], cwd: &Path, env: &[(String, String)], limits: Option<Limits>, uid: Option<u32>) -> io::Result<Child> {
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]).current_dir(cwd).env_clear().envs(env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
-    let l = limits;
     unsafe {
         cmd.pre_exec(move || {
-            set_limit(libc::RLIMIT_CORE as _, 0);
-            set_limit(libc::RLIMIT_CPU as _, l.cpu_secs);
-            set_limit(libc::RLIMIT_FSIZE as _, l.file_bytes);
-            set_limit(libc::RLIMIT_NOFILE as _, l.open_files);
-            #[cfg(target_os = "linux")]
-            {
-                if let Some(a) = l.address_space {
-                    set_limit(libc::RLIMIT_AS as _, a);
-                }
-                if let Some(p) = l.processes {
-                    set_limit(libc::RLIMIT_NPROC as _, p);
+            if let Some(l) = limits {
+                set_limit(libc::RLIMIT_CORE as _, 0);
+                set_limit(libc::RLIMIT_CPU as _, l.cpu_secs);
+                set_limit(libc::RLIMIT_FSIZE as _, l.file_bytes);
+                set_limit(libc::RLIMIT_NOFILE as _, l.open_files);
+                #[cfg(target_os = "linux")]
+                {
+                    if let Some(a) = l.address_space {
+                        set_limit(libc::RLIMIT_AS as _, a);
+                    }
+                    if let Some(p) = l.processes {
+                        set_limit(libc::RLIMIT_NPROC as _, p);
+                    }
                 }
             }
             match uid {
@@ -413,7 +426,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("runner-exec-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string()), ("ONLY".to_string(), "this".to_string())];
-        let mut c = spawn(&["/bin/sh".into(), "-c".into(), "echo $ONLY $HOME; ulimit -c".into()], &dir, &env, Limits::default(), None).unwrap();
+        let mut c = spawn(&["/bin/sh".into(), "-c".into(), "echo $ONLY $HOME; ulimit -c".into()], &dir, &env, Some(Limits::default()), None).unwrap();
         let mut out = String::new();
         c.stdout.take().unwrap().read_to_string(&mut out).unwrap();
         assert!(c.wait().unwrap().success());
@@ -422,7 +435,7 @@ mod tests {
         // A background grandchild dies with the group.
         let marker = dir.join("survived");
         let script = format!("(sleep 2; touch {}) & sleep 30", marker.display());
-        let mut c = spawn(&["/bin/sh".into(), "-c".into(), script], &dir, &env, Limits::default(), None).unwrap();
+        let mut c = spawn(&["/bin/sh".into(), "-c".into(), script], &dir, &env, Some(Limits::default()), None).unwrap();
         std::thread::sleep(Duration::from_millis(200));
         let t = Instant::now();
         kill_group(&mut c, Duration::from_secs(2));
@@ -438,7 +451,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
         let limits = Limits { file_bytes: 4096, ..Default::default() };
-        let mut c = spawn(&["/bin/sh".into(), "-c".into(), "trap '' XFSZ; head -c 100000 /dev/zero > big; echo $?".into()], &dir, &env, limits, None).unwrap();
+        let mut c = spawn(&["/bin/sh".into(), "-c".into(), "trap '' XFSZ; head -c 100000 /dev/zero > big; echo $?".into()], &dir, &env, Some(limits), None).unwrap();
         c.wait().unwrap();
         assert!(std::fs::metadata(dir.join("big")).unwrap().len() <= 4096);
         std::fs::remove_dir_all(&dir).ok();
