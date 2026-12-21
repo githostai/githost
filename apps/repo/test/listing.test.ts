@@ -2147,6 +2147,45 @@ describe("the owner's listing row", () => {
     expect((await row())?.asks).toBeNull();
   });
 
+  it("counts what deleting it stops from a listing built before the counts, the revoked left out", async () => {
+    await within((sql) => {
+      sql.exec("DROP TABLE agent_listing_counts");
+      sql.exec("DELETE FROM _migrations WHERE aspect = 'listing-counts'");
+      sql.exec("DELETE FROM agent_listing");
+      const insert = (
+        id: number,
+        run: string,
+        revokedAt: number | null,
+        budget: number | null,
+        spent: number | null,
+      ) =>
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, path, changed_at, revoked_at, run_state, budget, spent) " +
+            "VALUES (?, ?, '', '', 0, ?, ?, ?, ?)",
+          id,
+          "mona/a" + String(id),
+          revokedAt,
+          run,
+          budget,
+          spent,
+        );
+      insert(AGENT, "running", null, 40, 15);
+      insert(AGENT + 1, "stopping", null, 10, null);
+      insert(AGENT + 2, "asleep", 5, 70, 0);
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        applyAspectMigrations(state.storage, ListingSql.migrations),
+    );
+    expect(await within((sql) => ListingSql.deletionCounts(sql))).toEqual({
+      agents: 2,
+      working: 1,
+      stopping: 1,
+      budgetLeft: 35,
+    });
+  });
+
   it("adds whom it asks to a listing built before it, its rows read as asking nobody until their next run", async () => {
     await within((sql) => {
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks");

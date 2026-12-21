@@ -159,6 +159,7 @@ const TENANT_TABLES: OwnerTables = {
       "which of its repositories' wikis the fact store holds, and how far each is sent",
     wiki_out: "wiki pages in flight to the fact store",
     agent_listing: "derived: what each agent's account and its statuses say",
+    agent_listing_counts: "derived, with agent_listing",
     agent_retired:
       "derived: the retired agents by when each last spoke, from their statuses",
     agent_incident: "derived: the agents stopped now, by cause",

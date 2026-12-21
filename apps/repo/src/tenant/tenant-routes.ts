@@ -1287,9 +1287,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "What deleting the organization stops, for its owners' confirmation (githost/githost#362): its repositories, its live agents and those working, their budget not yet spent, and a paid plan's name. One pass over its agents' listing rows.",
-    // The listing's rows, one each, at most the agents cap (500 by default, 10,000 raised), and the plan's.
-    rows: { read: 10_100 + 20, written: 20 },
+      "What deleting the organization stops, for its owners' confirmation (githost/githost#362): its repositories, its live agents and those working, their budget not yet spent, and a paid plan's name.",
+    // The repositories' count, the agents' counts as one row, and GET /usage's limits and meters
+    // (up to RELEASE (10) expired reservations released, usage/expired queued past them).
+    rows: { read: 40, written: 20 },
   },
   // projects (GitHub's Projects: src/projects)
   {
