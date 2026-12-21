@@ -4129,6 +4129,8 @@ const SPOKEN: readonly Listing.Listed[] = [
       on: "message",
       repoId: null,
       thing: null,
+      machine: null,
+      machineName: null,
     },
     // What it asked her: what it needs to go on.
     withMe: {
@@ -4160,6 +4162,8 @@ const SPOKEN: readonly Listing.Listed[] = [
       on: "mention",
       repoId: 7,
       thing: "issue/3",
+      machine: null,
+      machineName: null,
     },
   }),
 ];

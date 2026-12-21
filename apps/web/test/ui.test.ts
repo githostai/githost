@@ -8460,6 +8460,10 @@ void describe("server rendering", () => {
       /3 commits on week-numbers, and changes that aren't committed/,
     );
     assert.match(both, /2 agents at work stop now/);
+    assert.match(
+      both,
+      /Their repositories, and everything pushed there, stay as they are\./,
+    );
     // One that couldn't start doesn't open, so deleting it offers no opening first.
     const failed = await text(
       send(`${C}?ask=delete&name=notes-${"4".repeat(16)}`),
