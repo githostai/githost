@@ -120,6 +120,7 @@ const WHY: Readonly<Record<string, string>> = {
   "repository-purged": "as the repository was purged",
   "repository-transferred": "with a transfer",
   "window-ended": "as a deleted repository's 90 days ended",
+  "codespace-kept": "as it had been asleep for as long as its person keeps one",
   "with-repository": "with the repository it belongs to",
   "maker-shut-out": "as its maker was shut out",
   "maker-left": "as its maker left the organization",

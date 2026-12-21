@@ -3308,6 +3308,20 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "POST",
+    route: "/api/v3/agents/:owner/:name/grant/repositories",
+    name: "an owner names one owner's repositories for an agent that's made",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/v3/agents/acceptance/w/grant/repositories", {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { repositories: ["acceptance/pin"] },
+      });
+      return w;
+    },
+  },
+  {
     method: "PUT",
     route: "/api/v3/agents/:owner/:name/may_start",
     name: "an owner turns an agent's switch off",

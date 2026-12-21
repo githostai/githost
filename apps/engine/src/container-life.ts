@@ -1,4 +1,4 @@
-// An agent's container through its life (container-domain.ts is the Durable Object around this): started
+// An agent's container through its life, or a person's own codespace's (container-domain.ts is the Durable Object around this): started
 // when its agent has work, kept up while there's any, ended when there's none, and its end told to
 // githost however it came. Apart from the object so a test can hold the container, the clock and
 // githost in its hands.
@@ -74,7 +74,7 @@ const SILENT = "githostd stopped reporting, and its container was ended";
 
 /** What's kept between starts: whose it is, and the container up or last up. */
 interface LifeRecord {
-  readonly of: AgentGithost.Of;
+  readonly of: AgentGithost.MachineOf;
   /** The number of this start. */
   readonly start: number;
   /** A container was started and githost hasn't been told it ended. */
@@ -107,6 +107,11 @@ interface LifeRecord {
   readonly limitTold?: number | undefined;
 }
 
+/** What's started: an agent's container, with what pays for Claude; or a codespace, whose person signs in there. */
+type LifeStart =
+  | { readonly of: AgentGithost.Of; readonly claude: "key" | "token" }
+  | { readonly of: AgentGithost.CodespaceOf };
+
 /** What it needs of the Durable Object and the platform. */
 interface LifePorts {
   readonly container: {
@@ -116,11 +121,8 @@ interface LifePorts {
     monitor(): Promise<void>;
     setInactivityTimeout(ms: number): Promise<void>;
   };
-  /** Start it for `of` (container-start.ts), returning once the platform has taken the start. */
-  readonly start: (
-    of: AgentGithost.Of,
-    claude: "key" | "token",
-  ) => Promise<void>;
+  /** Start it (container-start.ts), returning once the platform has taken the start. */
+  readonly start: (what: LifeStart) => Promise<void>;
   /** It's gone: the next start starts another (StartOnce.forget). */
   readonly forget: () => void;
   readonly read: () => LifeRecord | undefined;
@@ -132,6 +134,8 @@ interface LifePorts {
   readonly githost: AgentGithost.Githost;
   /** Whether someone is in the machine now (machine-door.ts): that's work, so it isn't stopped as idle. */
   readonly visiting?: () => boolean;
+  /** Checks finding no work before it's asked to stop, when its person chose them: a codespace's idle minutes. */
+  readonly idleChecks?: () => number | undefined;
 }
 
 /** How a boot went: up, with how the one before it failed; or not, and whether asking again may help. */
@@ -188,6 +192,12 @@ function overdue(view: LifeView, at: number, now: number): string | undefined {
 const limited = (view: LifeView, now: number): boolean =>
   view.limitedAt !== null && view.limitedAt <= now;
 
+/** What pays for an agent's Claude, which its boot asked for. */
+function claudeOf(spend: AgentGithost.Spend | undefined): "key" | "token" {
+  if (spend?.may !== true) throw new Error("container boot: no Claude key");
+  return spend.kind;
+}
+
 const textOf = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).slice(0, 200);
 
@@ -210,14 +220,14 @@ class ContainerLife {
   }
 
   /** Have the container up for `of`. One boot at a time: asks meanwhile share its answer. */
-  boot(of: AgentGithost.Of): Promise<LifeBooted> {
+  boot(of: AgentGithost.MachineOf): Promise<LifeBooted> {
     this.#booting ??= this.#boot(of).finally(() => {
       this.#booting = null;
     });
     return this.#booting;
   }
 
-  async #boot(of: AgentGithost.Of): Promise<LifeBooted> {
+  async #boot(of: AgentGithost.MachineOf): Promise<LifeBooted> {
     const ports = this.#ports;
     const before = ports.read();
     if (ports.container.running && before?.up === true)
@@ -228,7 +238,7 @@ class ContainerLife {
         message: "githost didn't hear that the last container ended",
       };
     const [asked, seen] = await Promise.allSettled([
-      AgentGithost.spendOf(ports.githost, of),
+      "agentId" in of ? AgentGithost.spendOf(ports.githost, of) : undefined,
       this.#view(of),
     ]);
     const view = seen.status === "fulfilled" ? seen.value : undefined;
@@ -256,18 +266,22 @@ class ContainerLife {
     if (asked.status === "rejected" || view === undefined) {
       console.error(
         "container boot: may it run",
-        of.agentId,
+        AgentGithost.accountOf(of),
         asked.status === "rejected" ? asked.reason : undefined,
         seen.status === "rejected" ? seen.reason : undefined,
       );
       return {
         kind: "retry",
-        message: "githost couldn't check this agent's Claude key and budget",
+        message:
+          "agentId" in of
+            ? "githost couldn't check this agent's Claude key and budget"
+            : "githost couldn't check whether this codespace may start",
       };
     }
     const spend = asked.value;
     // Nothing it does would work, so it isn't started, and the person is told why.
-    if (!spend.may) return { kind: "refused", message: spend.message };
+    if (spend?.may === false)
+      return { kind: "refused", message: spend.message };
     // Asked here, where every container starts, because a new one has SPENT_MS of its own: whatever
     // asked for it, such as a job taken and never answered, would otherwise get past the budget. One
     // that's stopping or retiring is started to keep its work, and has MACHINE_FINISH_MS.
@@ -281,7 +295,10 @@ class ContainerLife {
             "its account's cloud machines reached their limit for the month",
         };
     }
-    const refusedKey = await AgentGithost.keyRefused(ports.githost, spend);
+    const refusedKey =
+      spend === undefined
+        ? undefined
+        : await AgentGithost.keyRefused(ports.githost, spend);
     if (refusedKey !== undefined)
       return { kind: "refused", message: refusedKey };
     const failed = before?.failed ?? null;
@@ -300,7 +317,9 @@ class ContainerLife {
     ports.write(record);
     await ports.alarmAt(ports.now() + CHECK_MS);
     try {
-      await ports.start(of, spend.kind);
+      await ports.start(
+        "agentId" in of ? { of, claude: claudeOf(spend) } : { of },
+      );
       await ports.container.setInactivityTimeout(INACTIVE_MS);
     } catch (error) {
       ports.forget();
@@ -409,7 +428,11 @@ class ContainerLife {
       // Refused for good, there's nobody to tell.
       heard = response?.ok === true || refused >= REFUSED_CALLS;
     } catch (error) {
-      console.error("container end: telling githost", record.of.agentId, error);
+      console.error(
+        "container end: telling githost",
+        AgentGithost.accountOf(record.of),
+        error,
+      );
     }
     const now = ports.read();
     if (now === undefined || now.start !== record.start) return heard;
@@ -438,7 +461,11 @@ class ContainerLife {
       await response.body?.cancel();
       if (!response.ok) return;
     } catch (error) {
-      console.error("container minutes", record.of.agentId, error);
+      console.error(
+        "container minutes",
+        AgentGithost.accountOf(record.of),
+        error,
+      );
       return;
     }
     const after = ports.read();
@@ -464,7 +491,11 @@ class ContainerLife {
       await response.body?.cancel();
       if (!response.ok) return;
     } catch (error) {
-      console.error("container limit", record.of.agentId, error);
+      console.error(
+        "container limit",
+        AgentGithost.accountOf(record.of),
+        error,
+      );
       return;
     }
     const after = ports.read();
@@ -478,6 +509,9 @@ class ContainerLife {
    * there. "busy" when githost says its runner has a job open or a session that isn't asleep, or
    * doesn't answer (a stop never ends work: the agent's own stop does that); "down" when it isn't up.
    * A session started after that check is cut, and repo wakes it (#tell). One call.
+   *
+   * A codespace is its person's to stop whatever runs there: its agents' conversations are kept and they sleep,
+   * so it's asked at once, and nothing is cut.
    */
   async askStop(why: string): Promise<"stopping" | "busy" | "down"> {
     const ports = this.#ports;
@@ -493,8 +527,16 @@ class ContainerLife {
     const before = up();
     if (before === undefined) return "down";
     if (before.stopping !== null) return "stopping";
+    if (!("agentId" in before.of)) {
+      this.#signalStop(before, why, {});
+      return "stopping";
+    }
     const view = await this.#view(before.of).catch((error: unknown) => {
-      console.error("container stop: githost's view", before.of.agentId, error);
+      console.error(
+        "container stop: githost's view",
+        AgentGithost.accountOf(before.of),
+        error,
+      );
       return undefined;
     });
     if (view === undefined || view === "refused" || view.busy) return "busy";
@@ -502,16 +544,25 @@ class ContainerLife {
     const record = up();
     if (record === undefined || record.start !== before.start) return "down";
     if (record.stopping !== null) return "stopping";
-    ports.write({ ...record, stopping: 0, visitStop: true });
+    this.#signalStop(record, why, { visitStop: true });
+    return "stopping";
+  }
+
+  /** Ask githostd to save and exit, and keep that it was asked. */
+  #signalStop(
+    record: LifeRecord,
+    why: string,
+    how: Pick<LifeRecord, "visitStop">,
+  ): void {
+    this.#ports.write({ ...record, stopping: 0, ...how });
     console.log(
       JSON.stringify({
         event: "container-stop",
-        agent: record.of.agentId,
+        ...AgentGithost.saidOf(record.of),
         why,
       }),
     );
-    ports.container.signal(SIGTERM);
-    return "stopping";
+    this.#ports.container.signal(SIGTERM);
   }
 
   async check(): Promise<void> {
@@ -528,7 +579,11 @@ class ContainerLife {
       return;
     }
     const seen = await this.#view(record.of).catch((error: unknown) => {
-      console.error("container check", record.of.agentId, error);
+      console.error(
+        "container check",
+        AgentGithost.accountOf(record.of),
+        error,
+      );
       return undefined;
     });
     const read = ports.read();
@@ -558,12 +613,19 @@ class ContainerLife {
           since(seen.askedAt) >= SILENT_BUSY_MS))
     ) {
       console.log(
-        JSON.stringify({ event: "container-silent", agent: now.of.agentId }),
+        JSON.stringify({
+          event: "container-silent",
+          ...AgentGithost.saidOf(now.of),
+        }),
       );
       const last = { ...now, failed: SILENT, endedAt: ports.now() };
       ports.write(last);
       await ports.container.destroy().catch((error: unknown) => {
-        console.error("container silent: ending it", now.of.agentId, error);
+        console.error(
+          "container silent: ending it",
+          AgentGithost.accountOf(now.of),
+          error,
+        );
       });
       await this.#tellEnd(last, SILENT);
       return;
@@ -581,7 +643,7 @@ class ContainerLife {
       overdue(view, now.at, ports.now()) ??
       (ports.now() - now.at >= ports.maxMs
         ? "ran-its-longest"
-        : idle >= IDLE_CHECKS
+        : idle >= (ports.idleChecks?.() ?? IDLE_CHECKS)
           ? "idle"
           : undefined);
     // Once asked to stop it isn't asked again, nor let off: githostd is on its way out.
@@ -602,7 +664,7 @@ class ContainerLife {
       console.log(
         JSON.stringify({
           event: "container-stop",
-          agent: now.of.agentId,
+          ...AgentGithost.saidOf(now.of),
           why,
         }),
       );
@@ -618,7 +680,7 @@ class ContainerLife {
    * Whether the runner has a job open or a session up, and since when its agent shouldn't be running. "refused" is a
    * 401: the owner's account is closed, or looks it for a moment (REFUSED_CALLS). Throws when githost doesn't answer.
    */
-  async #view(of: AgentGithost.Of): Promise<LifeView | "refused"> {
+  async #view(of: AgentGithost.MachineOf): Promise<LifeView | "refused"> {
     const response = await AgentGithost.callAs(
       this.#ports.githost,
       of,
@@ -663,7 +725,12 @@ class ContainerLife {
   }
 }
 
-export type { LifeBooted as Booted, LifePorts as Ports, LifeRecord as Record };
+export type {
+  LifeBooted as Booted,
+  LifePorts as Ports,
+  LifeRecord as Record,
+  LifeStart as Start,
+};
 export {
   CHARGE_MS,
   CHECK_MS,

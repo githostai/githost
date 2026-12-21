@@ -229,4 +229,79 @@ describe("the engine's call for a container", () => {
     expect(w.verify.keys).toHaveLength(2);
     expect(w.sent.filter((s) => s.to === "runner-queue")).toEqual([]);
   });
+
+  it("is a person's own codespace's when it names one, and ends with the month's time alone", async () => {
+    const limitedAt = 600_000;
+    const w = fakeWorld({
+      account: (s) =>
+        s.path !== "/codespaces/machine"
+          ? undefined
+          : s.authorization === CLAIM
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-c", ownerId: OWNER },
+              }
+            : {
+                status: 401,
+                body: { type: "bad_credentials", message: "No" },
+              },
+      runnerQueue: (s) =>
+        s.method === "GET"
+          ? {
+              status: 200,
+              body: {
+                runner: {
+                  runnerId: "rn-c",
+                  name: "harbor",
+                  kind: "codespace",
+                  agentId: null,
+                  ownerId: OWNER,
+                  ownerType: "User",
+                  capacity: 3,
+                  seenAt: 5,
+                  leftAt: null,
+                  leftHow: null,
+                },
+                sessions: [],
+                openJobs: 0,
+                askedAt: 5,
+                online: false,
+                limitedAt,
+              },
+            }
+          : undefined,
+    });
+    const headers = {
+      "x-githost-owner": String(OWNER),
+      "x-githost-codespace": "rn-c",
+    };
+    const r = await call(w, "GET", "/api/runner", { auth: CLAIM, headers });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({
+      kind: "codespace",
+      ends: { limited_at: limitedAt },
+    });
+    expect(
+      w.sent
+        .filter((s) => s.to === "account")
+        .map((s) => [s.name, s.path, s.body]),
+    ).toEqual([["a9", "/codespaces/machine", { codespace: "rn-c" }]]);
+    // Its page says when its time runs out: no agent is told as if it were theirs.
+    const n = w.sent.length;
+    const limited = await call(w, "POST", "/api/runner/limited", {
+      auth: CLAIM,
+      headers,
+      body: { ends_at: limitedAt },
+    });
+    expect(limited.status).toBe(200);
+    expect(
+      w.sent.slice(n).filter((s) => s.path.startsWith("/session")),
+    ).toEqual([]);
+    const forged = await call(w, "GET", "/api/runner", {
+      auth: "Bearer v2.forged.signature",
+      headers,
+    });
+    expect(forged.status).toBe(401);
+    expect(w.verify.keys).toHaveLength(1);
+  });
 });
