@@ -186,6 +186,21 @@ async function verifyMachine(
   return response.json<Runner.Verified>();
 }
 
+/** `POST /codespaces/owner-stop` (S(repo, codespace-stop/…), `access.token`): the one its claim names. */
+async function ownerStop(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+): Promise<Codespace.Stopped> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/owner-stop",
+    null,
+  );
+  return response.json<Codespace.Stopped>();
+}
+
 /** `POST /codespaces/opened`: what the codespace whose runner's seal this is was opened on. */
 async function openedOn(
   access: Client.AccountAccess,
@@ -224,6 +239,7 @@ export {
   machine,
   lookAgain as look,
   makeCodespaces as make,
+  ownerStop,
   openedOn as opened,
   standCodespaces as stand,
   toldOfCodespace as told,

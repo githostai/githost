@@ -33,7 +33,7 @@ interface Item {
 }
 interface Thread {
   reason: string;
-  subject: { url: string };
+  subject: { url: string | null };
   retired_mention?: unknown;
 }
 /** Who a call is made as: a token (and a name, where a git remote is made). */
@@ -468,13 +468,13 @@ export async function run(t: Helpers) {
         () => ok<Thread[]>("GET", "/api/v3/notifications?all=true", as(plead)),
         (ts) =>
           [mine.number, theirs.number, issue.number].every((n) =>
-            ts.some((x) => x.subject.url.endsWith(`/${n}`)),
+            ts.some((x) => x.subject.url?.endsWith(`/${n}`) === true),
           ),
         `the project lead's notifications (want #${String(mine.number)}, #${String(theirs.number)}, #${String(issue.number)})`,
         (ts) => ts.map((x) => [x.subject.url, x.reason]),
       );
       const reason = (n: number) =>
-        threads.find((x) => x.subject.url.endsWith(`/${n}`))?.reason;
+        threads.find((x) => x.subject.url?.endsWith(`/${n}`) === true)?.reason;
       eq(
         [reason(mine.number), reason(theirs.number), reason(issue.number)],
         ["assign", "review_requested", "assign"],
@@ -513,10 +513,13 @@ export async function run(t: Helpers) {
       });
       const ts = await poll(
         () => ok<Thread[]>("GET", "/api/v3/notifications?all=true", as(plead)),
-        (xs) => xs.some((x) => x.subject.url.endsWith(`/${later.number}`)),
+        (xs) =>
+          xs.some((x) => x.subject.url?.endsWith(`/${later.number}`) === true),
         "the mention",
       );
-      const th = ts.find((x) => x.subject.url.endsWith(`/${later.number}`));
+      const th = ts.find(
+        (x) => x.subject.url?.endsWith(`/${later.number}`) === true,
+      );
       eq(
         [th!.reason, th!.retired_mention],
         ["mention", { login: workerLogin }],
