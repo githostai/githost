@@ -24,6 +24,33 @@ export default async function walk(w: Walk): Promise<void> {
     await page.emulateMedia({ colorScheme: "light" });
   };
 
+  // One of its repositories is public, and a stranger opens it every way there is just before the delete:
+  // a front that kept what its name stood for would go on answering after it.
+  const token = { Authorization: "Bearer " + seed.token };
+  const opened = await fetch(base + "/api/v3/repos/harbor/trials", {
+    method: "PATCH",
+    headers: { ...token, "content-type": "application/json" },
+    body: JSON.stringify({ private: false }),
+  });
+  check("harbor/trials is made public", opened.ok, opened.status);
+  const stranger = async (when: string, want: number): Promise<void> => {
+    for (const [what, path] of [
+      ["its page", "/harbor/trials"],
+      ["REST", "/api/v3/repos/harbor/trials"],
+      ["its files, over REST", "/api/v3/repos/harbor/trials/contents"],
+      ["git", "/harbor/trials.git/info/refs?service=git-upload-pack"],
+    ] as const) {
+      const got = await fetch(base + path, { redirect: "manual" });
+      check(
+        `a public repository, signed out, ${when}: ${what} answers ${String(want)}`,
+        // git asks who's there before it says a repository isn't.
+        got.status === want || (want === 404 && got.status === 401),
+        got.status,
+      );
+    }
+  };
+  await stranger("before", 200);
+
   await page.goto(base + "/orgs/harbor/settings");
   await page.getByRole("link", { name: "Delete harbor…" }).click();
   await says(
@@ -70,11 +97,11 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(base + "/orgs/harbor/settings?confirm=delete#danger");
   await page.fill("#verify", "harbor");
   await page.getByRole("button", { name: "Delete harbor" }).click();
+  await stranger("at once after", 404);
   await says("it lands on Your organizations", "harbor is deleted.");
   await four("org-deleted-list");
 
   // Nothing of it is found: over REST, git and the web, by its owner or by anyone, nor made in it.
-  const token = { Authorization: "Bearer " + seed.token };
   const git = {
     Authorization:
       "Basic " + Buffer.from("mara:" + seed.token).toString("base64"),
@@ -124,6 +151,7 @@ export default async function walk(w: Walk): Promise<void> {
   await four("org-restore-confirm");
   await page.getByRole("button", { name: "Restore harbor" }).click();
   await says("it's restored", "harbor is restored.");
+  await stranger("once restored", 200);
   for (const [what, path, headers] of [
     ["its repository, over REST", "/api/v3/repos/harbor/host", token],
     ["its repository, over git", refs, git],
