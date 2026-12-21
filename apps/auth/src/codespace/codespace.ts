@@ -33,21 +33,75 @@ const KEPT_MS = 29.5 * 24 * 60 * 60_000;
  */
 const KEPT_LEAST_MS = 7 * 24 * 60 * 60_000;
 
-/** One clone's answer to a keep (codespace-keep-ops.ts): kept at its ref, nothing to keep, or why it couldn't be. */
-type CodespaceKeepClone =
-  | {
-      readonly path: string;
-      readonly kept: { readonly ref: string; readonly sha: string };
-    }
-  | { readonly path: string; readonly nothing: true }
-  /** A clone of another repository than the codespace's, which its keep can't push to: it goes with the disk. */
-  | { readonly path: string; readonly elsewhere: true }
-  | { readonly path: string; readonly failed: string };
+/** Where a clone's remote is: `repository` "owner/name" on githost, else `url`, the remote without credentials. */
+type CodespaceKeepWhere =
+  | { readonly repository: string }
+  | { readonly url: string }
+  | Record<never, never>;
+
+/**
+ * One clone's answer to a keep (codespace-keep-ops.ts): kept at its ref; nothing unpushed; `failed`, a push
+ * githost should have taken that didn't go, which holds its disk; or `unkept`, unpushed work githost can't
+ * take (a repository its person can't push to, or a remote elsewhere), which is named to them and holds nothing.
+ */
+type CodespaceKeepClone = { readonly path: string } & CodespaceKeepWhere &
+  (
+    | { readonly kept: { readonly ref: string; readonly sha: string } }
+    | { readonly nothing: true }
+    | { readonly failed: string }
+    | { readonly unkept: string }
+  );
 
 /** POST /codespaces/keep/:id: its githostd's answer, each clone's; `failed` when it couldn't do the job at all. */
 interface CodespaceKeepAnswer {
   readonly clones: readonly CodespaceKeepClone[];
   readonly failed?: string | undefined;
+}
+
+/** What its repository's owners are told of a codespace whose work couldn't be kept: as it first couldn't, soon before it goes, as it goes. */
+type CodespaceSaveKind = "failed" | "soon" | "deleted";
+
+/** POST /notices/codespace-save at the repository's owner: whose work, where it was to go, why not, and when its disk goes. */
+interface CodespaceSaveNotice {
+  readonly kind: CodespaceSaveKind;
+  /** The codespace's person. */
+  readonly login: string;
+  /** Where it's kept, `refs/heads/ended/…`. */
+  readonly ref: string;
+  readonly why: string;
+  /** When it's deleted, with that work; for "deleted", when it was. */
+  readonly at: number;
+}
+
+const SAVE_KINDS: readonly CodespaceSaveKind[] = ["failed", "soon", "deleted"];
+
+/** The longest a reason given to owners is, in their notice. */
+const SAVE_WHY_MAX = 300;
+
+/** A notice's body as it came, or undefined. */
+function saveNoticeOf(body: unknown): CodespaceSaveNotice | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const kind: unknown = Reflect.get(body, "kind");
+  const login: unknown = Reflect.get(body, "login");
+  const ref: unknown = Reflect.get(body, "ref");
+  const why: unknown = Reflect.get(body, "why");
+  const at: unknown = Reflect.get(body, "at");
+  const known = SAVE_KINDS.find((k) => k === kind);
+  if (
+    known === undefined ||
+    typeof login !== "string" ||
+    login === "" ||
+    login.length > 64 ||
+    typeof ref !== "string" ||
+    !ref.startsWith("refs/heads/ended/") ||
+    ref.length > 512 ||
+    typeof why !== "string" ||
+    why.length > SAVE_WHY_MAX ||
+    typeof at !== "number" ||
+    !Number.isSafeInteger(at)
+  )
+    return undefined;
+  return { kind: known, login, ref, why, at };
 }
 
 /** How long it's kept once its person's access to its repository ended, as GitHub keeps one: after its work is saved. */
@@ -455,6 +509,9 @@ export type {
   CodespaceOpened as Opened,
   CodespaceKeepAnswer as KeepAnswer,
   CodespaceKeepClone as KeepClone,
+  CodespaceKeepWhere as KeepWhere,
+  CodespaceSaveKind as SaveKind,
+  CodespaceSaveNotice as SaveNotice,
   CodespacePage as Page,
   CodespaceQuery as Query,
   CodespaceRow as Row,
@@ -463,6 +520,8 @@ export type {
   CodespaceVal as Val,
 };
 export {
+  SAVE_WHY_MAX,
+  saveNoticeOf,
   COUNTED,
   ENDED_KEPT_MS,
   EXPIRE_GRACE_MS,

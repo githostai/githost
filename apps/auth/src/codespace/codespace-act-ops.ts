@@ -11,6 +11,7 @@ import * as NoticeOps from "../notice/notice-ops.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
 import { signService } from "../sign.ts";
 import * as CodespaceActor from "./codespace-actor.ts";
+import * as CodespaceKeepOps from "./codespace-keep-ops.ts";
 import * as CodespaceMakeOps from "./codespace-make-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
@@ -344,7 +345,8 @@ function unpushed(c: Codespace.Val): string {
 
 /**
  * Deleting `c` once its person's access ended and its work couldn't be kept in all that time
- * (codespace-keep-ops.ts): its person is told it wasn't, since nothing else will.
+ * (codespace-keep-ops.ts): its person and its repository's owners are told it wasn't, since nothing
+ * else will.
  */
 function unkept(context: Account.Context, c: Codespace.Val, now: number): void {
   if (c.accessEndedAt === null) return;
@@ -355,11 +357,13 @@ function unkept(context: Account.Context, c: Codespace.Val, now: number): void {
     "codespace-unkept:" + c.id,
     "Your access to the repository of your codespace " +
       c.displayName +
-      " ended, and what you hadn't pushed couldn't be saved to the repository in the 7 days since. " +
+      " ended, and what you hadn't pushed couldn't be saved to the repository. " +
       "The codespace is deleted now, with everything on its disk.",
     "/codespaces",
     now,
   );
+  if (keep !== undefined)
+    CodespaceKeepOps.tellOwners(context, c, keep, "deleted", now, now);
 }
 
 /**
@@ -389,6 +393,12 @@ function expire(context: Account.Context, now: number): void {
         " will be deleted in about " +
         (days === 1 ? "a day" : String(days) + " days") +
         ", with everything on its disk";
+      // Its person's access ended and its work isn't kept: they hear it, and so do the repository's owners.
+      const keep =
+        soon.accessEndedAt === null
+          ? undefined
+          : CodespaceSql.selectKeepOf(context.sql, soon.id);
+      const unsaved = keep !== undefined && keep.keptAt === null;
       NoticeOps.record(
         context,
         "codespace-ends:" + soon.id + ":" + String(soon.stateAt),
@@ -403,10 +413,21 @@ function expire(context: Account.Context, now: number): void {
               soon.displayName +
               " ended, and it" +
               inDays +
-              ", unless your access comes back before then.",
+              (unsaved
+                ? ". What you hadn't pushed still couldn't be saved to the repository, and githost tries again until then."
+                : ", unless your access comes back before then."),
         "/codespaces/" + soon.name,
         now,
       );
+      if (unsaved)
+        CodespaceKeepOps.tellOwners(
+          context,
+          soon,
+          keep,
+          "soon",
+          soon.expiresAt,
+          now,
+        );
     }
     CodespaceActor.queueExpiry(context.sql);
   });

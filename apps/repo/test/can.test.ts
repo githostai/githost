@@ -706,7 +706,11 @@ describe("can: ref scopes", () => {
 describe("can: a codespace's keep, once its person's access ended", () => {
   const REF = "refs/heads/ended/u22/harbor-3/20261221T000000Z";
   /** The seal auth's keep credential gets through git's front (credential-ops.ts verifyKeepToken). */
-  const keep = (repos: readonly number[] = [1]): ClaimsPrincipal => ({
+  const keep = (
+    repos: readonly number[] | "all" = "all",
+    /** Its codespace's repository: this one (1), or another. */
+    repo = 1,
+  ): ClaimsPrincipal => ({
     kind: "user",
     id: PERSON,
     login: "u" + String(PERSON),
@@ -722,17 +726,20 @@ describe("can: a codespace's keep, once its person's access ended", () => {
       agentsOrg: null,
     },
     grantVersion: null,
-    credential: { kind: "keep", codespace: "cs-1" },
+    credential: { kind: "keep", codespace: "cs-1", repo },
     session: null,
   });
   const at = (
     action: Action,
     params: Params,
     claims: Claims = keep(),
+    reach?: Partial<Reach.RoleAnswer>,
   ): Promise<Outcome> =>
-    decideCounted({ claims, action, params }, "can", "private").then(
-      (c) => c.outcome,
-    );
+    decideCounted(
+      { claims, action, params, ...(reach === undefined ? {} : { reach }) },
+      "can",
+      "private",
+    ).then((c) => c.outcome);
 
   it("creates refs under its one ref in its repository, with no role there", async () => {
     expect(await at("contents:write", push(REF, { create: true }))).toEqual({
@@ -768,10 +775,38 @@ describe("can: a codespace's keep, once its person's access ended", () => {
       "metadata:read",
     ] as const)
       expect(await at(action, {}), action).toMatchObject({ ok: false });
-    // Another repository's, whatever the ref.
+    // A token held to another repository, whatever the ref.
     expect(
       await at("contents:write", push(REF, { create: true }), keep([999])),
     ).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it("creates them in another repository a clone of which its codespace held, only where its person may still write", async () => {
+    const other = keep("all", 2);
+    expect(
+      await at("contents:write", push(REF, { create: true }), other, writer),
+    ).toMatchObject({ ok: true, role: "write" });
+    expect(await at("contents:write", {}, other, writer)).toMatchObject({
+      ok: true,
+    });
+    // Reading it, or only reading: nothing.
+    expect(
+      await at("contents:write", push(REF, { create: true }), other, {
+        role: "read",
+      }),
+    ).toMatchObject({ ok: false });
+    expect(
+      await at("contents:write", push(REF, { create: true }), other),
+    ).toMatchObject({ ok: false });
+    // Even writing there, no more than in its own.
+    for (const params of [push(REF), push("refs/heads/main", { create: true })])
+      expect(
+        await at("contents:write", params, other, writer),
+        JSON.stringify(params),
+      ).toMatchObject({ ok: false });
+    expect(await at("contents:read", {}, other, writer)).toMatchObject({
+      ok: false,
+    });
   });
 });
 

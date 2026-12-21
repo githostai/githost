@@ -4877,7 +4877,7 @@ describe("a stopped agent's push", () => {
         expiresAt: null,
         agentsOrg: null,
       },
-      credential: { kind: "keep", codespace: "cs-1" },
+      credential: { kind: "keep", codespace: "cs-1", repo: r.repoId },
     };
     expect(
       await push(

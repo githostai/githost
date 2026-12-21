@@ -1351,7 +1351,7 @@ void describe("a principal seal carries no authority", () => {
   void it("reads a codespace's keep as what it is, naming its codespace", async () => {
     at(T0);
     const auth = await principalKey();
-    const keep = { kind: "keep", codespace: "cs-1" } as const;
+    const keep = { kind: "keep", codespace: "cs-1", repo: 33 } as const;
     const read = await open(await sign(auth, { ...user, credential: keep }));
     assert.deepEqual(Reflect.get(Object(read), "credential"), keep);
   });
@@ -1490,6 +1490,8 @@ void describe("a principal seal carries no authority", () => {
       // refuses it (as "password" above).
       { ...user, credential: { kind: "keep" } },
       { ...user, credential: { kind: "keep", codespace: "" } },
+      { ...user, credential: { kind: "keep", codespace: "cs-1" } },
+      { ...user, credential: { kind: "keep", codespace: "cs-1", repo: 0 } },
     ])
       assert.deepEqual(
         await refusalOf(open(await signRaw(auth, payloadOf(auth, sub)))),

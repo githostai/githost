@@ -12,11 +12,13 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Account from "../account/account.ts";
+import { HttpError } from "@githost/lib/http-error";
 import * as Runner from "../runner/runner.ts";
 import * as CodespaceActOps from "./codespace-act-ops.ts";
 import * as CodespaceKeepOps from "./codespace-keep-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
+import type * as Codespace from "./codespace.ts";
 
 interface CodespaceTellMessage {
   readonly type: "codespace/tell";
@@ -41,11 +43,20 @@ interface CodespaceExpireMessage {
   readonly type: "codespace/expire";
 }
 
+/** Tell the repository's owner `ownerId` of a codespace whose work couldn't be kept; `attempt`: failures before it. */
+interface CodespaceSaveNoticeMessage {
+  readonly type: "codespace/save-notice";
+  readonly ownerId: number;
+  readonly notice: Codespace.SaveNotice;
+  readonly attempt?: number | undefined;
+}
+
 type CodespaceMessage =
   | CodespaceTellMessage
   | CodespaceAskMessage
   | CodespaceKeepMessage
-  | CodespaceExpireMessage;
+  | CodespaceExpireMessage
+  | CodespaceSaveNoticeMessage;
 
 const codespacePolicies: Queue.Policies<CodespaceMessage> = {
   "codespace/tell": {
@@ -68,6 +79,13 @@ const codespacePolicies: Queue.Policies<CodespaceMessage> = {
     // The codespace's queue.
     cost: 1,
     rows: { read: 10, written: 4 },
+  },
+  "codespace/save-notice": {
+    kind: "must-not-be-lost",
+    why: "Queued as a codespace's work couldn't be kept in its repository, two days before it goes, and as it goes: how the repository's owners hear of it, who can act while its disk is there. The message carries the whole notice, since a deleted codespace's rows are gone. The receiver never throws: a call that fails queues its own successor with backoff, and an owner that's gone or refuses it ends it.",
+    // The owner's Account.
+    cost: 1,
+    rows: { read: 5, written: 4 },
   },
   "codespace/expire": {
     kind: "must-not-be-lost",
@@ -120,6 +138,26 @@ function queueKeep(
     {
       type: "codespace/keep",
       id,
+      ...(attempt === undefined ? {} : { attempt }),
+    },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled },
+  );
+}
+
+/** Tell owner `ownerId` of `notice`, in the caller's transaction. */
+function queueSaveNotice(
+  sql: SqlStorage,
+  ownerId: number,
+  notice: Codespace.SaveNotice,
+  scheduled: number,
+  attempt?: number,
+): void {
+  QueueSql.enqueue<CodespaceMessage>(
+    sql,
+    {
+      type: "codespace/save-notice",
+      ownerId,
+      notice,
       ...(attempt === undefined ? {} : { attempt }),
     },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled },
@@ -189,6 +227,38 @@ async function receiveCodespaceMessage(
       queueKeep(context.sql, message.id, next, attempt + 1);
       return;
     }
+    case "codespace/save-notice": {
+      try {
+        await CodespaceKeepOps.tellOwner(
+          context,
+          message.ownerId,
+          message.notice,
+        );
+      } catch (error) {
+        // One gone, or refusing what this says, isn't asked again.
+        if (
+          error instanceof HttpError &&
+          error.status >= 400 &&
+          error.status < 500 &&
+          error.status !== 408 &&
+          error.status !== 429
+        ) {
+          console.error("codespace/save-notice: refused", error.status);
+          return;
+        }
+        console.error("codespace/save-notice: telling", error);
+        const attempt = message.attempt ?? 0;
+        const now = Date.now();
+        queueSaveNotice(
+          context.sql,
+          message.ownerId,
+          message.notice,
+          now + Runner.removedRetryMs(attempt),
+          attempt + 1,
+        );
+      }
+      return;
+    }
     case "codespace/expire":
       CodespaceActOps.expire(context, Date.now());
   }
@@ -201,6 +271,7 @@ export {
   queueAsk,
   queueExpiry,
   queueKeep,
+  queueSaveNotice,
   queueTell,
   receiveCodespaceMessage as receive,
 };

@@ -181,12 +181,14 @@ function insert(
  */
 function setExpiry(sql: SqlStorage, id: string): void {
   // Once its person's access ended, which they didn't choose, it's kept ENDED_KEPT_MS from then whatever they
-  // keep it for. Kept (CodespaceKeep's keptAt), it goes sooner if its saved disk does; not kept, its disk is
-  // held all that time for its work to be kept, and then it goes, kept or not (codespace-act-ops.ts expire).
+  // keep it for, when its work is kept (CodespaceKeep's keptAt), and sooner if its saved disk goes sooner. Not
+  // kept, its disk is held KEPT_MS from then, the longest any saved disk lasts, while its work is asked for
+  // again, and then it goes, kept or not; its person and its repository's owners are told as it couldn't be,
+  // two days before, and as it goes (codespace-keep-ops.ts).
   sql.exec(
     "UPDATE Codespace SET expiresAt = CASE " +
       "WHEN accessEndedAt IS NOT NULL THEN CASE WHEN (SELECT keptAt FROM CodespaceKeep WHERE codespaceId = Codespace.id) IS NULL " +
-      "THEN accessEndedAt + ?3 ELSE min(accessEndedAt + ?3, upAt + ?2) END ELSE " +
+      "THEN accessEndedAt + ?2 ELSE min(accessEndedAt + ?3, upAt + ?2) END ELSE " +
       ASLEEP_EXPIRY +
       " END WHERE id = ?4",
     Codespace.KEPT_LEAST_MS,
@@ -559,9 +561,12 @@ type Keep = {
   readonly ref: string;
   readonly tokenEndsAt: number | null;
   readonly keptAt: number | null;
+  readonly failed: string | null;
+  readonly failedAt: number | null;
 };
 
-const KEEP_COLUMNS = "id, codespaceId, ref, tokenEndsAt, keptAt";
+const KEEP_COLUMNS =
+  "id, codespaceId, ref, tokenEndsAt, keptAt, failed, failedAt";
 
 /** Codespace `codespaceId`'s keep, if it has one. */
 function selectKeepOf(sql: SqlStorage, codespaceId: string): Keep | undefined {
@@ -624,17 +629,27 @@ function setKeepToken(
   );
 }
 
-/** Its githostd answered: no credential of it is good after; `kept` when every clone was kept or had nothing. */
+/** Its githostd answered: no credential of it is good after; `keptAt` when every clone was kept or had nothing. */
 function answerKeep(
   sql: SqlStorage,
   id: string,
   clones: string,
-  keptAt: number | null,
+  keptAt?: number,
 ): void {
   sql.exec(
     "UPDATE CodespaceKeep SET hash = NULL, tokenEndsAt = NULL, clones = ?, keptAt = ? WHERE id = ? AND keptAt IS NULL",
     clones,
-    keptAt,
+    keptAt ?? null,
+    id,
+  );
+}
+
+/** It couldn't be kept, `why`; when it first couldn't stays. */
+function failKeep(sql: SqlStorage, id: string, why: string, now: number): void {
+  sql.exec(
+    "UPDATE CodespaceKeep SET failed = ?, failedAt = coalesce(failedAt, ?) WHERE id = ? AND keptAt IS NULL",
+    why,
+    now,
     id,
   );
 }
@@ -698,6 +713,7 @@ export {
   addOrgSecrets,
   answerKeep,
   dropKeep,
+  failKeep,
   openKeep,
   selectKeep,
   selectKeepOf,

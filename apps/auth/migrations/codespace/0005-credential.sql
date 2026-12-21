@@ -14,8 +14,8 @@ END;
 
 -- When its person's access to its repository ends, what wasn't pushed there is kept: its githostd is woken
 -- once to push it to `ref` (`refs/heads/ended/<login>/<codespace>/<time>`), with a credential that does
--- that alone (program#474, 1302-1307). One a codespace, made as access ends; it's never deleted while
--- that isn't done, and goes with its codespace.
+-- that alone (program#474, 1302-1307). One a codespace, made as access ends, and asked again until it's
+-- done or its codespace is deleted, KEPT_MS after access ended (codespace-sql.ts setExpiry); it goes with it.
 CREATE TABLE CodespaceKeep (
   id TEXT PRIMARY KEY NOT NULL,
   codespaceId TEXT NOT NULL UNIQUE,
@@ -27,7 +27,10 @@ CREATE TABLE CodespaceKeep (
   -- When every clone said it was kept, or had nothing to keep; null until then.
   keptAt INTEGER,
   -- What its githostd last answered, each clone's, as JSON; null before an answer.
-  clones TEXT
+  clones TEXT,
+  -- Why it last couldn't be kept, in its githostd's words, and when it first couldn't; null before then.
+  failed TEXT,
+  failedAt INTEGER
 ) STRICT;
 CREATE TRIGGER CodespaceKeepDelete AFTER DELETE ON Codespace BEGIN
   DELETE FROM CodespaceKeep WHERE codespaceId = old.id;

@@ -65,6 +65,7 @@ import * as CodespaceKeepOps from "../codespace/codespace-keep-ops.ts";
 import * as CodespaceCredentialOps from "../codespace/codespace-credential-ops.ts";
 import * as CodespaceDomain from "../codespace/codespace-domain.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
+import * as Codespace from "../codespace/codespace.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -900,6 +901,17 @@ class AccountDomain extends DurableObject<Env> {
             message: "a usage notice of this account's own Tenant",
           });
         NoticeOps.usage(context, body, Date.now());
+        return new Response(null, { status: 204 });
+      }
+      case "POST /notices/codespace-save": {
+        const body = Codespace.saveNoticeOf(await AccountOps.readJson(request));
+        if (body === undefined)
+          throw new HttpError({
+            status: 422,
+            type: "invalid",
+            message: "a codespace's save, as auth tells it",
+          });
+        NoticeOps.codespaceSave(context, body, Date.now());
         return new Response(null, { status: 204 });
       }
       case "GET /whoami":

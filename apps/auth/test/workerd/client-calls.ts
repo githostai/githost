@@ -319,6 +319,14 @@ const CALLS = {
     const ref = refOf(f);
     return NoticeClient.usageNotice(access, ref, f.body);
   },
+  "POST /notices/codespace-save": (
+    f: Fixture<Codespace.SaveNotice, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return NoticeClient.codespaceSaveNotice(access, ref, f.body);
+  },
   "POST /agents/member-left": (
     f: Fixture<Agents.MemberLeftBody, unknown>,
     sent: Sent[],

@@ -2252,6 +2252,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "At the payer: it crossed 80% or 100% of its plan's CI minutes (the githost-usage-notice consumer). Recorded once per metric, level and period; its queue delivers it to the account's people.",
   },
   {
+    aspect: "notice",
+    method: "POST",
+    path: "/notices/codespace-save",
+    accepts: [service(["auth"], "codespace-save")],
+    subrequests: 0,
+    rows: { read: 20, written: 9 },
+    summary:
+      "At a repository's owner, from a person's Account: a codespace on one of its repositories, whose person's access ended, couldn't have its unpushed work saved there (codespace/save-notice). {kind: failed | soon | deleted, login, ref, why, at}. Recorded once per save and kind; its queue delivers it to the account's people.",
+  },
+  {
     aspect: "agents",
     method: "POST",
     path: "/agents/member-left",

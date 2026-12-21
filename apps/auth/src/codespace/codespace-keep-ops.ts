@@ -3,16 +3,20 @@
 // back to the repository for its owners: its githostd is woken once, as a job of its own (`keep`), and pushes
 // to `refs/heads/ended/<login>/<codespace>/<time>` with a credential that does that alone and lasts half
 // an hour (credential-ops.ts verifyCodespaceToken). It's asked again until every clone says it was kept or had
-// nothing to keep, and the codespace is deleted ENDED_KEPT_MS after access ended (codespace-sql.ts setExpiry):
-// its disk is held that long for it, and no longer, whatever stops it being kept. Its person is told once,
-// as it's kept or as it's deleted unkept. Access back before then, it's theirs as it was, and nothing is kept.
+// nothing to keep. Kept, the codespace goes ENDED_KEPT_MS after access ended; not kept, its disk is held KEPT_MS
+// from then, the longest any saved disk lasts, and no longer (codespace-sql.ts setExpiry). Its person and its
+// repository's owners are told as it first couldn't be kept (a refusal, or no answer by its credential's end),
+// two days before it goes (codespace-act-ops.ts expire), and as it goes; its person once more as it's kept.
+// Access back before then, it's theirs as it was, and nothing is kept.
 import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
 import * as Credential from "../credential/credential.ts";
+import * as NoticeClient from "../notice/notice-client.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
 import { signService } from "../sign.ts";
+import * as CodespaceActor from "./codespace-actor.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as Codespace from "./codespace.ts";
@@ -68,6 +72,11 @@ async function ask(
     person === undefined
   )
     return undefined;
+  // Its last credential ran out with no answer: that's a failure to keep it, told as one.
+  if (keep.tokenEndsAt !== null && keep.tokenEndsAt <= now)
+    context.storage.transactionSync(() => {
+      failed(context, keep, c, "its codespace didn't answer", now);
+    });
   const token = Credential.mint("m", entity.accountId);
   const hash = await Credential.hash(token);
   const endsAt = now + Codespace.KEEP_TOKEN_MS;
@@ -96,6 +105,88 @@ async function ask(
   return endsAt;
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+
+/** "in about 3 days", "in about a day". */
+function inDays(at: number, now: number): string {
+  const days = Math.max(1, Math.round((at - now) / DAY_MS));
+  return "in about " + (days === 1 ? "a day" : String(days) + " days");
+}
+
+/**
+ * In the caller's transaction: `keep` of `c` couldn't be kept, `why`. Kept with it; the first time, its
+ * person and its repository's owners are told, while its disk is there to keep.
+ */
+function failed(
+  context: Account.Context,
+  keep: CodespaceSql.Keep,
+  c: Codespace.Val,
+  why: string,
+  now: number,
+): void {
+  const { sql } = context;
+  const reason = why.slice(0, Codespace.SAVE_WHY_MAX);
+  CodespaceSql.failKeep(sql, keep.id, reason, now);
+  if (keep.failedAt !== null) return;
+  const at = c.expiresAt ?? now;
+  NoticeOps.record(
+    context,
+    "codespace-unsaved:" + keep.id,
+    "Your access to the repository of your codespace " +
+      c.displayName +
+      " ended, and what you hadn't pushed couldn't be saved to the repository yet (" +
+      reason +
+      "). githost tries again until the codespace is deleted, " +
+      inDays(at, now) +
+      ", and the repository's owners have been told.",
+    "/codespaces",
+    now,
+  );
+  tellOwners(context, c, { ...keep, failed: reason }, "failed", at, now);
+}
+
+/** In the caller's transaction: its repository's owner is told of `keep` (a message, 1 call). */
+function tellOwners(
+  context: Account.Context,
+  c: Codespace.Val,
+  keep: Pick<CodespaceSql.Keep, "ref" | "failed">,
+  kind: Codespace.SaveKind,
+  at: number,
+  now: number,
+): void {
+  const { entity } = context;
+  if (c.on === null || c.on.ownerId === entity.accountId) return;
+  CodespaceActor.queueSaveNotice(
+    context.sql,
+    c.on.ownerId,
+    { kind, login: entity.login, ref: keep.ref, why: keep.failed ?? "", at },
+    now,
+  );
+}
+
+/** POST /notices/codespace-save at owner `ownerId` (1 call). Throws as it fails. */
+async function tellOwner(
+  context: Account.Context,
+  ownerId: number,
+  notice: Codespace.SaveNotice,
+): Promise<void> {
+  const { env } = context;
+  await NoticeClient.codespaceSaveNotice(
+    {
+      AccountDomain: env.AccountDomain,
+      token: await signService({
+        keys: env.SERVICE_KEYS,
+        purpose: "codespace-save",
+        aud: ["auth"],
+        acting: { for: ownerId },
+        rid: crypto.randomUUID(),
+      }),
+    },
+    { accountId: ownerId },
+    notice,
+  );
+}
+
 type Clone = Codespace.KeepClone;
 
 const MAX_CLONES = 64;
@@ -106,6 +197,26 @@ const invalid = (message: string): HttpError =>
 
 const isField = (v: unknown): v is string =>
   typeof v === "string" && v !== "" && v.length <= MAX_FIELD;
+
+const isRepository = (v: unknown): v is string =>
+  typeof v === "string" &&
+  /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(v);
+
+/** A clone's remote, for its person: "owner/name", or its URL; "a clone at <path>" with neither. */
+const nameOf = (one: Clone): string =>
+  "repository" in one
+    ? one.repository
+    : "url" in one
+      ? one.url
+      : "a clone at " + one.path;
+
+/** "a", "a and b", "a, b and c". */
+function listed(names: readonly string[]): string {
+  const last = names.at(-1) ?? "";
+  return names.length < 2
+    ? last
+    : names.slice(0, -1).join(", ") + " and " + last;
+}
 
 /** The body of POST /codespaces/keep/:id, each kept ref being `ref` or `<ref>-<folder>`. */
 function answerOf(body: unknown, ref: string): Codespace.KeepAnswer {
@@ -127,6 +238,18 @@ function clonesOf(clones: unknown, ref: string): readonly Clone[] {
     if (!isField(path)) throw invalid("each clone needs its path");
     const kept: unknown = Reflect.get(one, "kept");
     const failed: unknown = Reflect.get(one, "failed");
+    const unkept: unknown = Reflect.get(one, "unkept");
+    const repository: unknown = Reflect.get(one, "repository");
+    const url: unknown = Reflect.get(one, "url");
+    if (repository !== undefined && !isRepository(repository))
+      throw invalid("repository is owner/name");
+    if (url !== undefined && (!isField(url) || repository !== undefined))
+      throw invalid("url is a remote's, without a repository");
+    const where: Codespace.KeepWhere = isRepository(repository)
+      ? { repository }
+      : isField(url)
+        ? { url }
+        : {};
     if (typeof kept === "object" && kept !== null) {
       const at: unknown = Reflect.get(kept, "ref");
       const sha: unknown = Reflect.get(kept, "sha");
@@ -138,13 +261,13 @@ function clonesOf(clones: unknown, ref: string): readonly Clone[] {
         throw invalid(
           "kept must be {ref, sha}, at the keep's ref or one beginning with it and -",
         );
-      return { path, kept: { ref: at, sha } };
+      return { path, ...where, kept: { ref: at, sha } };
     }
-    if (Reflect.get(one, "nothing") === true) return { path, nothing: true };
-    if (Reflect.get(one, "elsewhere") === true)
-      return { path, elsewhere: true };
-    if (isField(failed)) return { path, failed };
-    throw invalid("each clone is kept, nothing, elsewhere or failed");
+    if (Reflect.get(one, "nothing") === true)
+      return { path, ...where, nothing: true };
+    if (isField(failed)) return { path, ...where, failed };
+    if (isField(unkept)) return { path, ...where, unkept };
+    throw invalid("each clone is kept, nothing, failed or unkept");
   });
 }
 
@@ -177,18 +300,26 @@ function answer(
   const { clones } = said;
   if (keep.keptAt !== null) return;
   const now = Date.now();
-  // A clone that failed holds it: nothing of its repository's goes unsaved. Another repository's can't be
-  // saved there, and goes with its disk, as on GitHub, where all of it does.
-  const kept =
-    said.failed === undefined && clones.every((one) => !("failed" in one));
+  // A clone that failed holds it: nothing githost can take goes unsaved. One it can't take (unkept) is
+  // named to its person as it's kept, and goes with its disk.
+  const why =
+    said.failed ??
+    clones.flatMap((one) => ("failed" in one ? [one.failed] : []))[0];
   const savedAs =
     clones.flatMap((one) => ("kept" in one ? [one.kept.ref] : []))[0] ?? null;
+  const unkept = [
+    ...new Set(clones.flatMap((one) => ("unkept" in one ? [nameOf(one)] : []))),
+  ];
   context.storage.transactionSync(() => {
-    CodespaceSql.answerKeep(sql, id, JSON.stringify(said), kept ? now : null);
-    if (!kept) return;
+    const c = CodespaceSql.selectById(sql, keep.codespaceId);
+    if (why !== undefined) {
+      CodespaceSql.answerKeep(sql, id, JSON.stringify(said));
+      if (c !== undefined) failed(context, keep, c, why, now);
+      return;
+    }
+    CodespaceSql.answerKeep(sql, id, JSON.stringify(said), now);
     CodespaceSql.setSavedAs(sql, keep.codespaceId, savedAs);
     CodespaceSql.setExpiry(sql, keep.codespaceId);
-    const c = CodespaceSql.selectById(sql, keep.codespaceId);
     if (c === undefined) return;
     NoticeOps.record(
       context,
@@ -197,10 +328,21 @@ function answer(
         c.displayName +
         " ended, so it closed. " +
         (savedAs === null
-          ? "It held nothing you hadn't pushed."
-          : "What you hadn't pushed was saved to the repository, for its owners, at " +
+          ? "It held nothing you hadn't pushed there."
+          : "What you hadn't pushed was saved at " +
             savedAs.slice("refs/heads/".length) +
+            " in " +
+            listed([
+              ...new Set(
+                clones.flatMap((one) => ("kept" in one ? [nameOf(one)] : [])),
+              ),
+            ]) +
             ".") +
+        (unkept.length === 0
+          ? ""
+          : " Work you hadn't pushed in " +
+            listed(unkept) +
+            " couldn't be saved to githost, and goes with the codespace.") +
         " If your access comes back within 7 days, you'll find it as you left it.",
       "/codespaces",
       now,
@@ -208,4 +350,4 @@ function answer(
   });
 }
 
-export { answer, ask, open };
+export { answer, ask, inDays, open, tellOwner, tellOwners };

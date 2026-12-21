@@ -209,6 +209,17 @@ const row = (id: string) =>
 
 const read = () => sql((s) => CodespaceSql.selectById(s, ID));
 
+/** The notices `account` holds under `key`. */
+const noticed = (account: "person" | "org", key: string) =>
+  runInDurableObject(stubOf(account), (_i, state) =>
+    state.storage.sql
+      .exec<{ title: string }>(
+        "SELECT title FROM Notice WHERE noticeKey = ?",
+        key,
+      )
+      .toArray(),
+  );
+
 describe("keeping its work once its person's access ended", () => {
   it("asks its queue once, with a credential git alone takes, and keeps the codespace until it's kept", async () => {
     await world();
@@ -223,8 +234,8 @@ describe("keeping its work once its person's access ended", () => {
     await mayUse(false);
     const ended = (await read())?.accessEndedAt ?? 0;
     expect(ended).toBeGreaterThan(0);
-    // Held 7 days for its work to be kept, past the hour its person keeps it for.
-    expect((await read())?.expiresAt).toBe(ended + 7 * DAY);
+    // Held as long as a saved disk lasts while its work isn't kept, past the hour its person keeps it for.
+    expect((await read())?.expiresAt).toBe(ended + Codespace.KEPT_MS);
     await settle();
     const asked = await keepAsked();
     const id = String(asked["id"]);
@@ -246,7 +257,7 @@ describe("keeping its work once its person's access ended", () => {
     expect(front.status).toBe(200);
     expect(field(front.body, "limits")).toEqual({
       permissions: { contents: "write" },
-      repositories: [REPO],
+      repositories: "all",
       refs: [ref, ref + "-*"],
       paths: null,
     });
@@ -286,21 +297,50 @@ describe("keeping its work once its person's access ended", () => {
     ).toBe(204);
     expect(await row(id)).toEqual({ keptAt: null, hash: null });
     expect((await verifyFor(token, "git")).status).toBe(401);
-    expect((await read())?.expiresAt).toBe(ended + 7 * DAY);
-    // Nor does a job it couldn't do at all.
+    expect((await read())?.expiresAt).toBe(ended + Codespace.KEPT_MS);
+    // Its person hears it couldn't be kept yet, once, and so does the repository's owner.
+    expect(await noticed("person", "codespace-unsaved:" + id)).toHaveLength(1);
+    await settle();
+    const owners = await noticed("org", "codespace-save:" + ref + ":failed");
+    expect(owners).toHaveLength(1);
+    expect(owners[0]?.title).toContain("refused");
+    // Nor does a job it couldn't do at all; neither is told twice.
     expect(await kept(id, { clones: [], failed: "no token" })).toBe(204);
     expect((await row(id))?.keptAt).toBeNull();
+    await settle();
+    expect(await noticed("person", "codespace-unsaved:" + id)).toHaveLength(1);
+    expect(
+      await noticed("org", "codespace-save:" + ref + ":failed"),
+    ).toHaveLength(1);
     // Every clone kept, or with nothing, or another repository's: it's kept, said where, and goes in 7 days.
     expect(
       await kept(id, {
         clones: [
-          { path: "/workspaces/harbor", kept: { ref, sha: "c0ffee" } },
+          {
+            path: "/workspaces/harbor",
+            repository: "acme/harbor",
+            kept: { ref, sha: "c0ffee" },
+          },
           {
             path: "/home/agents/a/harbor",
+            repository: "acme/harbor",
             kept: { ref: ref + "-a", sha: "beef" },
           },
-          { path: "/home/agents/b/harbor", nothing: true },
-          { path: "/home/other", elsewhere: true },
+          {
+            path: "/home/mine",
+            repository: "mona/mine",
+            kept: { ref, sha: "f00d" },
+          },
+          {
+            path: "/home/agents/b/harbor",
+            repository: "acme/harbor",
+            nothing: true,
+          },
+          {
+            path: "/home/other",
+            url: "https://example.test/other.git",
+            unkept: "its remote isn't on githost",
+          },
         ],
       }),
     ).toBe(204);
@@ -320,6 +360,8 @@ describe("keeping its work once its person's access ended", () => {
     );
     expect(told).toHaveLength(1);
     expect(told[0]?.title).toContain(ref.slice("refs/heads/".length));
+    expect(told[0]?.title).toContain("acme/harbor and mona/mine");
+    expect(told[0]?.title).toContain("https://example.test/other.git");
     expect(await kept(id, { clones: [] })).toBe(204);
     expect(
       await sql(
@@ -385,21 +427,63 @@ describe("keeping its work once its person's access ended", () => {
     expect((await verifyFor(String(second["token"]), "git")).status).toBe(200);
   });
 
-  it("deletes it 7 days after access ended when its work was never kept, and says so", async () => {
+  it("deletes it as long as a saved disk lasts after access ended when its work was never kept, telling its person and owner first", async () => {
     await world();
     await mayUse(false);
     await settle();
-    const { id } = await keepAsked();
-    // It never answers: 7 days after access ended (and the grace), it goes.
-    const ended = Date.now() - 7 * DAY - 2 * 60_000;
+    const { id, ref } = await keepAsked();
+    // Its credential runs out with no answer: it couldn't be kept, which its person and owner hear.
+    await sql((s) => {
+      s.exec(
+        "UPDATE CodespaceKeep SET tokenEndsAt = ? WHERE id = ?",
+        Date.now() - 1,
+        String(id),
+      );
+      s.exec("UPDATE actor_queue SET scheduled = ?", Date.now());
+    });
+    await settle();
+    expect(
+      await noticed("person", "codespace-unsaved:" + String(id)),
+    ).toHaveLength(1);
+    expect(
+      await noticed("org", "codespace-save:" + String(ref) + ":failed"),
+    ).toHaveLength(1);
+    // A day before it goes, both hear it again.
+    await sql((s) => {
+      s.exec(
+        "UPDATE Codespace SET accessEndedAt = ? WHERE id = ?",
+        Date.now() - Codespace.KEPT_MS + DAY,
+        ID,
+      );
+      CodespaceSql.setExpiry(s, ID);
+      CodespaceActor.queueExpiry(s);
+    });
+    await settle();
+    const soon = await sql((s) =>
+      s
+        .exec<{ title: string }>(
+          "SELECT title FROM Notice WHERE noticeKey LIKE 'codespace-ends:%'",
+        )
+        .toArray(),
+    );
+    expect(soon).toHaveLength(1);
+    expect(soon[0]?.title).toContain("still couldn't be saved");
+    expect(
+      await noticed("org", "codespace-save:" + String(ref) + ":soon"),
+    ).toHaveLength(1);
+    // Still nothing: as long as a saved disk lasts after access ended (and the grace), it goes.
+    const ended = Date.now() - Codespace.KEPT_MS - 2 * 60_000;
     await sql((s) => {
       s.exec("UPDATE Codespace SET accessEndedAt = ? WHERE id = ?", ended, ID);
       CodespaceSql.setExpiry(s, ID);
       CodespaceActor.queueExpiry(s);
     });
-    expect((await read())?.expiresAt).toBe(ended + 7 * DAY);
+    expect((await read())?.expiresAt).toBe(ended + Codespace.KEPT_MS);
     await settle();
     expect(await read()).toBeUndefined();
+    expect(
+      await noticed("org", "codespace-save:" + String(ref) + ":deleted"),
+    ).toHaveLength(1);
     expect(await row(String(id))).toBeUndefined();
     const told = await sql((s) =>
       s

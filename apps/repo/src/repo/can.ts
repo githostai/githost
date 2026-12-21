@@ -219,10 +219,10 @@ interface CanFacts {
    */
   readonly sealed: boolean;
   /**
-   * The codespace a keep's seal is for (claims' credential "keep"), or null: what keeps a person's codespace's
-   * work once their access to its repository ended, and does nothing else (checkKeep).
+   * The codespace a keep's seal is for, and its repository (claims' credential "keep"), or null: what keeps a
+   * person's codespace's work once their access to its repository ended, and does nothing else (keepRole).
    */
-  readonly keep: string | null;
+  readonly keep: { readonly codespace: string; readonly repo: number } | null;
 }
 
 type CanFactsBase = Omit<CanFacts, "role" | "reach" | "grant" | "latest">;
@@ -356,7 +356,10 @@ async function factsOf(
     sealed: principal !== undefined,
     keep:
       principal?.credential.kind === "keep"
-        ? principal.credential.codespace
+        ? {
+            codespace: principal.credential.codespace,
+            repo: principal.credential.repo,
+          }
         : null,
   };
   // The repository's mods hold write here, within what register.ts declares (lacking).
@@ -882,18 +885,27 @@ function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
 
 /**
  * What a keep's seal may do here (program#474, 1302-1307): create refs under its token's one ref, `ref` or
- * `<ref>-<folder>`, which is always under ended/ (auth's codespace-keep-ops.ts), in the one repository its
- * token names (outsideOf), and nothing else, reads included. Where it may, it pushes as one who may write,
- * whatever its person's role now: their access ended, and the work goes back to the repository's owners.
+ * `<ref>-<folder>`, which is always under ended/ (auth's codespace-keep-ops.ts), and nothing else, reads
+ * included. In its codespace's repository it pushes as one who may write, whatever its person's role now:
+ * their access ended, and the work goes back to the repository's owners. In another, a clone of which the
+ * codespace held, only where its person may still write: their own work, going back where they reach.
  * Protection rules, an archived repository and its token's own refs still hold. Without a ref it's
  * receive-pack's coarse check, which names each ref next. Answers the role it pushes with.
  */
-function keepRole(f: CanFacts, action: Action, params: CanParams): Role {
+function keepRole(
+  f: CanFacts,
+  keep: NonNullable<CanFacts["keep"]>,
+  repoId: number,
+  action: Action,
+  params: CanParams,
+): Role {
   const at = f.token?.refs?.[0];
   const ref =
     params.ref === undefined ? undefined : normalizePattern(params.ref);
   if (
     action === "contents:write" &&
+    (repoId === keep.repo ||
+      (f.role !== null && rank(f.role) >= rank("write"))) &&
     at !== undefined &&
     at.startsWith(ENDED) &&
     (ref === undefined
@@ -1659,7 +1671,8 @@ async function canAs(
         "its creator makes a new agent",
       );
   }
-  const role = f.keep !== null ? keepRole(f, action, params) : f.role;
+  const role =
+    f.keep !== null ? keepRole(f, f.keep, repo.repoId, action, params) : f.role;
   const outside = outsideOf(
     f,
     decidingClaims(access.claims),

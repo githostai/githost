@@ -620,7 +620,8 @@ async function verifyKeepToken(
   const refs = [keep.ref, keep.ref + "-*"];
   const limits: Credential.Limits = {
     permissions: { contents: "write" },
-    repositories: [codespace.on.repoId],
+    // Its own repository, and any other its person may still push to (repo's can.ts keepRole).
+    repositories: "all",
     refs,
     paths: null,
   };
@@ -643,7 +644,11 @@ async function verifyKeepToken(
         expiresAt,
         agentsOrg: null,
       },
-      credential: { kind: "keep", codespace: codespace.id },
+      credential: {
+        kind: "keep",
+        codespace: codespace.id,
+        repo: codespace.on.repoId,
+      },
       session: null,
     },
     { ...params, aud: ["repo"] },
