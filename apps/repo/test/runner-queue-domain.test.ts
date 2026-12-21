@@ -2281,8 +2281,9 @@ describe("who may call", () => {
     await ok(RN1, "POST", "/revoke", runnerSeal);
     const taken = await call(RN1, "POST", "/jobs/take", runnerSeal);
     expect(taken.status).toBe(403);
+    // auth's removal may reach the queue before githostd's own leave does: the same 204.
     const again = await call(RN1, "POST", "/revoke", runnerSeal);
-    expect(again.status).toBe(403);
+    expect(again.status).toBe(204);
   });
 
   it("is constructed by auth for the owner it names, and lets the owner and an owner of the owning org in, never an agent", async () => {
