@@ -97,7 +97,7 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
         <div class="set-body">
           <div class="field">
             <label for="org-description">What {o.login} is, in a line</label>
-            <input id="org-description" name="description" type="text" maxlength="160" value={o.description ?? ""} autocomplete="off" aria-describedby="org-description-hint" />
+            <input id="org-description" name="description" data-keep="description" type="text" maxlength="160" value={o.description ?? ""} autocomplete="off" aria-describedby="org-description-hint" />
             <input type="hidden" name="description_was" value={o.description ?? ""} />
             <span class="hint" id="org-description-hint">Shown on its page. At most 160 characters. Leave it empty to show none.</span>
           </div>
