@@ -82,6 +82,8 @@ const nOpen = data.page.counts.open;
 const nClosed = data.page.counts.closed;
 const at = (s: string, sort = sortParam) => repoPullsPath(name, { state: s === "open" ? undefined : s, sort });
 const paging = cursorLinks(pageAt, data.page.next, (c, t) => withCursor(at(state), c, t));
+// The rest of a list this page looked through only part of, and found none in.
+const further = data.page.next !== null && list.length === 0 ? (paging.older ?? null) : null;
 const canReview = viewerCan(repo, "pulls:review");
 // Branches whose merge queue has a pull request on this page in it (no extra call: the list carries
 // each one's place), to link their queue pages from the head.
@@ -118,8 +120,9 @@ const caption = `${state === "all" ? "All" : state === "open" ? "Open" : "Closed
             </ul>
           </Menu>
         </div>
-        <Blankslate slot="empty" level={2} icon="git-pull-request" title={data.page.next !== null ? "None so far" : state === "open" ? "No open pull requests" : "No closed pull requests"}>
-          {data.page.next !== null ? "None of what was looked through for this page is here. Older has more to look through." : state === "open" ? "Every pull request here is merged or closed." : "Nothing has been merged or closed yet."}
+        <Blankslate slot="empty" level={2} icon="git-pull-request" title={further !== null ? "None found yet" : state === "open" ? "No open pull requests" : "No closed pull requests"}>
+          {further !== null ? "This page has looked through only part of the list, so there may be some further on." : state === "open" ? "Every pull request here is merged or closed." : "Nothing has been merged or closed yet."}
+          {further !== null && <Button slot="action" href={further}>Look further</Button>}
         </Blankslate>
         {list.map((p) => (
           <PullRow

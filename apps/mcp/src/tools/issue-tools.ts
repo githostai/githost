@@ -433,7 +433,7 @@ const issues: Tool = {
   name: "issues",
   title: "List issues",
   description:
-    "Issues in a repository, open ones by default, newest first, with open and closed counts (`atLeast` names one that's a lower bound). Pull requests are left out. In a large repository a filtered page may come back short, or empty, with a `next`: there's more to look through. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one.",
+    "Issues in a repository, open ones by default, newest first, with open and closed counts (`atLeast` names one that's a lower bound). Pull requests are left out. In a large repository a filtered page may cover only part of the list, and says so in `partial`: more may match. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -530,6 +530,13 @@ const issues: Tool = {
       ),
       counts: list.counts,
       next: list.next,
+      // Read as the whole answer, a page like this says there's no such issue.
+      ...(list.next !== null && list.items.length < (limit ?? 30)
+        ? {
+            partial:
+              "Only part of the list has been looked through, so more issues may match. Pass `next` as `cursor` to look further.",
+          }
+        : {}),
     });
   },
 };

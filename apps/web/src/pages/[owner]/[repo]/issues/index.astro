@@ -185,6 +185,8 @@ const hrefOf = (i: (typeof list.rows)[number]) => issuePath(name, i.number);
 // A control's link: the list's filter changed, or, for a query, its qualifier rewritten.
 const at = (g: Partial<ListFilter>, r: Requalify) => (q === undefined ? repoIssuesPath(name, { ...f, ...g }) : repoIssuesPath(name, { q: requalify(q, r) }));
 const paging = cursorLinks(pageAt, list.next, (c, t) => withCursor(q === undefined ? repoIssuesPath(name, f) : repoIssuesPath(name, { q }), c, t));
+// The rest of a list this page looked through only part of (a page that isn't full, with more after it).
+const further = search === undefined && list.next !== null && list.rows.length < PER ? (paging.older ?? null) : null;
 const filtered = !!(f.label || f.assignee || f.milestone || f.author) || (parsed !== undefined && (parsed.words !== null || parsed.labels.length > 0 || parsed.noLabel || parsed.notLabels.length > 0));
 // A query's milestone is its title already.
 const milestoneTitle = (n?: string) => (n === "none" ? "No milestone" : q !== undefined ? n : milestones.items.find((m) => String(m.number) === n)?.title ?? `#${n}`);
@@ -223,7 +225,7 @@ const pickOf = (n: number) => (picks ? { form: "pick", value: String(n) } : unde
 const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Closed"} issues${desc ? ` ${desc}` : ""}, ${order.caption}`;
 // New issue is offered once: in the empty list when nothing has been opened, else at the top.
 const canOpen = Astro.locals.me !== null && viewerCan(repo, "issues:write");
-const startsHere = canOpen && list.rows.length === 0 && !filtered && f.state !== "closed";
+const startsHere = canOpen && list.rows.length === 0 && further === null && !filtered && f.state !== "closed";
 ---
 <Layout title={`Issues · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
@@ -241,6 +243,7 @@ const startsHere = canOpen && list.rows.length === 0 && !filtered && f.state !==
     <p id="issues-q-hint" class="sr-only">Words to find in titles and bodies, and qualifiers such as is:open, label:bug, assignee:mara, author:mara, milestone:"v1", no:assignee and sort:updated-desc.</p>
     {ignored.length > 0 && <p class="small">This list can't use {ignored.join(", ")}, so it leaves {ignored.length === 1 ? "that" : "those"} out.</p>}
     {(filtered || q !== undefined) && <p class="small">{foundCount !== undefined && <>{foundCount === 1 ? "1 issue" : `${foundCount} issues`}. </>}{desc !== "" && <>Showing issues {desc}. </>}<a href={q === undefined ? repoIssuesPath(name, { state: f.state, sort: f.sort }) : repoIssuesPath(name)}>Clear filters</a></p>}
+    {further !== null && list.rows.length > 0 && <p class="small">This page has looked through only part of the list. <a href={further}>Look further</a></p>}
     <Pagination label="Issue pages" newest={paging.newest} newer={paging.newer} older={paging.older}>
       <ListSheet caption={caption} empty={list.rows.length === 0} picks={picks}>
         {picks && <PickBar slot="pick" id="pick" action={`${projectsPath(name)}/add`} back={Astro.url.pathname + Astro.url.search} noun="issues" />}
@@ -284,8 +287,9 @@ const startsHere = canOpen && list.rows.length === 0 && !filtered && f.state !==
             </ul>
           </Menu>
         </div>
-        <Blankslate slot="empty" level={2} icon="issue-opened" title={list.next !== null ? "None so far" : filtered ? "No issues match these filters" : f.state === "closed" ? "No closed issues" : "No open issues"}>
-          {list.next !== null ? "None of the issues looked through for this page match. Older has more to look through." : unknown.length > 0 ? `No one is named ${unknown.join(" or ")}. An agent's name has its owner, as in owner/name.` : bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
+        <Blankslate slot="empty" level={2} icon="issue-opened" title={further !== null ? "No matches yet" : filtered ? "No issues match these filters" : f.state === "closed" ? "No closed issues" : "No open issues"}>
+          {further !== null ? "This page has looked through only part of the list, so there may be some further on." : unknown.length > 0 ? `No one is named ${unknown.join(" or ")}. An agent's name has its owner, as in owner/name.` : bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
+          {further !== null && <Button slot="action" href={further}>Look further</Button>}
           {startsHere && <Button slot="action" variant="primary" href={newIssuePath(name)}>New issue</Button>}
         </Blankslate>
         {list.rows.map((i) => (
