@@ -67,6 +67,14 @@ Judging fails closed, so a hook that breaks refuses pushes. Keep these working, 
 
 githost's bots have ids below zero and no account. Code that treats such an id as nobody drops what they did, so ask `isBuiltinBot`.
 
+## Where people see them
+
+The Overview's **Mods** box (`ModsHere.astro`) and the Mods page (`mods.astro`) are the short and the long form of one reading (`apps/web/src/lib/repo/mods-here.ts`), so they can't say different things. A mod acts with nobody at the keyboard, and whoever answers for it can't answer for what they can't see. So what acts alone comes first: schedules, then starts.
+
+- **The sentence is the author's and the facts are githost's.** `saidOf` in `mods-words.ts` finds a mod's comment by reading `register.ts`, not running it. It gives up rather than guess, since one mod with another's words is worse than one with none.
+- **A schedule's day and hour are never written as `register.ts` has them.** They're in UTC, where a Monday is some readers' Sunday. The page says "every week" and gives the next run as a moment.
+- **"Hasn't run yet" is said only when every run the repository keeps was read.** Otherwise the page says nothing of its last run.
+
 ## Calling out
 
 **Being built ([#562](https://githost.ai/githost/githost/issues/562)).** The repository and the API know a mod's call when they see one, as below. Nothing makes one yet, so no hook can call anything.
@@ -110,7 +118,7 @@ The answer is the agent's home's, from `POST /agents/startable` (`startable-ops.
 
 - **Only a credential that could start an agent asks** (`readerOf`): signed in, an agent's session, or a full-access token. A fine-grained token or a connected app is asked about as nobody. A credential reaches what it was given, and an agent's state isn't the repository's. This is the line `requireFullCredential` draws.
 
-- **The reader must stand over the agent,** as they would to start it by hand. Otherwise the answer is `unseen`, the same as for an id that isn't an agent at all. The repository answers `unseen` for a name the directory doesn't know. Whoever put the file in place hears one wording for both ("if there's such an agent"). Anyone else hears nothing.
+- **The reader must stand over the agent,** as they would to start it by hand. Otherwise the answer is `unseen`, the same as for an id that isn't an agent at all. The repository answers `unseen` for a name the directory doesn't know. Whoever put the file in place hears one wording for both ("there's no agent of that name that you can start"). Anyone else hears nothing.
 - **The lander's own trouble is one state, `lander`, and it's told only to a reader who stands over the agent.** It means the lander couldn't start the agent by hand. Whether an agent lander may start agents at all (its switch, kept at auth, githost#530) isn't judged here: the Tenant keeps no copy of it, and `modStart` asks it when a hook runs. Asking auth for it as the file lands would be one more call on every such push, to say early what the run says anyway.
 
 Calls are fixed however many hooks or agents the file names: the directory once, for the agents' and owners' ids, and each owner's home once, for at most `MAX_HOMES` (3) owners. Those are the first three owners as named, chosen before anything is resolved. An agent of any other owner is left unchecked and isn't looked up, so it reads the same whether it exists or not, and the line says so. Choosing only among agents that resolve would let a lander probe for one. A `{assignee}` or `{reviewer}` start names nobody in advance, so nothing is asked for it.

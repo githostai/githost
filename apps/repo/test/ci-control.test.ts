@@ -473,11 +473,11 @@ describe("runs of code that isn't the repository's own", () => {
   });
 
   const withSecret = (w: World) =>
-    withAccess(w, async ({ context }) =>
+    withAccess(w, async (access) =>
       CiSecretsOps.putSecret(
-        context,
+        access,
         "token",
-        await CiSecretsOps.sealedFor(context, "s3cr3t"),
+        await CiSecretsOps.sealedFor(access.context, "s3cr3t"),
         1,
       ),
     );
@@ -1088,11 +1088,11 @@ describe("a job and the agent that set its run going", () => {
         },
       }),
     ];
-    await withAccess(w, async ({ context }) => {
+    await withAccess(w, async (access) => {
       await CiSecretsOps.putSecret(
-        context,
+        access,
         "ONE",
-        await CiSecretsOps.sealedFor(context, "first"),
+        await CiSecretsOps.sealedFor(access.context, "first"),
         1,
       );
     });

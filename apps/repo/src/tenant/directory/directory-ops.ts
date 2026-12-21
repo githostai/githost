@@ -505,6 +505,16 @@ const chainOf = (
   DirectorySql.selectChain(context.sql, accountId) ??
   MadeOps.of(context, accountId)?.chain;
 
+/** Whether one agent has, as agentsWithRole judges it. */
+function hasRole(context: Tenant.Context, repoId: number, id: number): boolean {
+  const chain = chainOf(context, id);
+  return (
+    (chain === undefined
+      ? MadeOps.rankOn(context, repoId, id, { public: false, direct: true })
+      : ReachOps.judgedRank(context, repoId, [id, ...chain])) > 0
+  );
+}
+
 /**
  * `GET /directory/repos/:repoId/agents`: which of `?ids=` have a role there, judged as their requests are
  * (reach-ops.ts judgedRank): no more than anyone in its chain has, so an agent whose person has lost the repository
@@ -515,17 +525,7 @@ function agentsWithRole(
   repoId: number,
   params: URLSearchParams,
 ): Directory.WithRoleAnswer {
-  const options = { public: false, direct: true } as const;
-  return {
-    agents: idsIn(params).filter((id) => {
-      const chain = chainOf(context, id);
-      return (
-        (chain === undefined
-          ? MadeOps.rankOn(context, repoId, id, options)
-          : ReachOps.judgedRank(context, repoId, [id, ...chain])) > 0
-      );
-    }),
-  };
+  return { agents: idsIn(params).filter((id) => hasRole(context, repoId, id)) };
 }
 
 /**
@@ -711,6 +711,7 @@ export {
   accounts,
   byName,
   agentsWithRole,
+  hasRole,
   shownRepos,
   standing,
   grantedIds as readerGrants,

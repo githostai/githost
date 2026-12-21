@@ -1,18 +1,91 @@
 // The codespaces aspect's DO SQL (migrations/codespaces). Only codespaces-ops writes it, but for deleteAll,
 // which keys' settling calls when the repository moves to a new payer.
 // A value here is always a box sealed to the engine's keys ring; nothing here opens it.
-import type { SqlStorage } from "@cloudflare/workers-types";
+import type {
+  DurableObjectStorage,
+  SqlStorage,
+} from "@cloudflare/workers-types";
 import * as KeyPlace from "@githost/lib/key-place";
 import type { Migration } from "@githost/lib/migrate";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import migration0003 from "../../migrations/codespaces/0003-tables.sql";
 import migration0004 from "../../migrations/codespaces/0004-givers.sql";
+import migration0005 from "../../migrations/codespaces/0005-audit.sql";
 import * as Codespaces from "./codespaces.ts";
 
-/** Append only. */
-const migrations: readonly Migration[] = [
+/**
+ * Append only. `scope`: this object's own, by its name, for the last: its triggers' entries say whose the
+ * secrets are, and what stands already is in the log before its first change. A repository's owner is known
+ * here once it has saved a key or moved; otherwise only from Repo's next word, so its secrets' entries wait for
+ * that (keys-ops.ts meet).
+ */
+const migrations = (scope: () => Codespaces.Scope): readonly Migration[] => [
   { aspect: "codespaces", version: 3, name: "tables", sql: migration0003 },
   { aspect: "codespaces", version: 4, name: "givers", sql: migration0004 },
+  { aspect: "codespaces", version: 5, name: "audit", sql: migration0005 },
+  {
+    aspect: "codespaces",
+    version: 6,
+    name: "audit-start",
+    run: (storage) => {
+      const at = scope();
+      storage.sql.exec(
+        "INSERT INTO codespaces_level (one, kind, id, used_for) VALUES (1, ?, ?, ?)",
+        at.kind,
+        at.kind === "repository" ? at.repoId : at.accountId,
+        at.kind === "account" && at.actions === true ? "actions" : "codespaces",
+      );
+      const home =
+        at.kind === "account" ? at.accountId : selectOwnerHeard(storage.sql);
+      if (home !== undefined) startAudit(storage, home, Date.now());
+    },
+  },
 ];
+
+/** Who answers for the repository, where its keys' tables have heard: a repository's object builds those first. */
+const selectOwnerHeard = (sql: SqlStorage): number | undefined =>
+  sql
+    .exec<{ tenantId: number }>("SELECT tenant_id AS tenantId FROM keys_home")
+    .toArray()[0]?.tenantId;
+
+/**
+ * An entry for each secret here and each selection, by nobody, `already-there`: what stood when recording began,
+ * with copies for the Tenant `home`.
+ */
+function startAudit(
+  storage: DurableObjectStorage,
+  home: number,
+  now: number,
+): void {
+  const { sql } = storage;
+  AuditSql.act(
+    storage,
+    {
+      actor: Audit.NOBODY,
+      now,
+      from: { act: null, why: "already-there" },
+      homes: [home],
+    },
+    () => {
+      sql.exec(
+        `INSERT INTO audit_entry SELECT 'secret', NULL, NULL, l.kind, l.id, NULL,
+           json_object('name', s.name, 'for', l.used_for, 'version', s.version, 'visibility', s.visibility,
+             'agents', s.agents, 'where', json(s.place))
+         FROM codespaces_secrets s, codespaces_level l ORDER BY s.created_at`,
+      );
+      sql.exec(
+        `INSERT INTO audit_entry SELECT 'secret-use', 'repository', c.repo_id, l.kind, l.id, NULL,
+           json_object('name', c.name, 'for', l.used_for) FROM codespaces_selected c, codespaces_level l`,
+      );
+      sql.exec(
+        `INSERT INTO audit_entry SELECT 'secret-use', 'account', a.agent_id, l.kind, l.id, NULL,
+           json_object('name', a.name, 'for', l.used_for)
+         FROM (SELECT DISTINCT name, agent_id FROM codespaces_agent_givings) a, codespaces_level l`,
+      );
+    },
+  );
+}
 
 type Row = {
   readonly name: string;
@@ -161,31 +234,28 @@ function writeBack(
   );
 }
 
-/** Whether there was one; its selections go with it. */
+/** Whether there was one; its selections go with it, after it, so its own entry stands for theirs. */
 function deleteSecret(sql: SqlStorage, name: string): boolean {
+  const gone =
+    sql
+      .exec(
+        "DELETE FROM codespaces_secrets WHERE name = ? RETURNING name",
+        name,
+      )
+      .toArray().length > 0;
   sql.exec("DELETE FROM codespaces_selected WHERE name = ?", name);
   sql.exec("DELETE FROM codespaces_agent_givings WHERE name = ?", name);
-  return (
-    sql.exec("DELETE FROM codespaces_secrets WHERE name = ?", name)
-      .rowsWritten > 0
-  );
+  return gone;
 }
 
 /**
- * Every secret here and its selections: the repository moved to a new payer, whose people set their own.
- * Keys' settling calls it, so the tables may not be here: a keys object builds them at its first codespaces
- * request, and one that never had any has nothing to delete.
+ * Every secret here and its selections: the repository moved to a new payer, whose people set their own, or
+ * it's purged.
  */
 function deleteAll(sql: SqlStorage): void {
-  const built = sql
-    .exec<{ n: number }>(
-      "SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'codespaces_secrets'",
-    )
-    .one().n;
-  if (built === 0) return;
+  sql.exec("DELETE FROM codespaces_secrets");
   sql.exec("DELETE FROM codespaces_selected");
   sql.exec("DELETE FROM codespaces_agent_givings");
-  sql.exec("DELETE FROM codespaces_secrets");
 }
 
 function selectSelected(
@@ -212,13 +282,23 @@ const countSelected = (sql: SqlStorage, name: string): number =>
     }>("SELECT COUNT(*) AS n FROM codespaces_selected WHERE name = ?", name)
     .one().n;
 
+/** Exactly these: only what differs is written, so each repository added or removed has its own entry. */
 function setSelected(
   sql: SqlStorage,
   name: string,
   repoIds: readonly number[],
 ): void {
-  sql.exec("DELETE FROM codespaces_selected WHERE name = ?", name);
-  for (const id of new Set(repoIds)) addSelected(sql, name, id);
+  const ids = JSON.stringify(repoIds);
+  sql.exec(
+    "DELETE FROM codespaces_selected WHERE name = ? AND repo_id NOT IN (SELECT value FROM json_each(?))",
+    name,
+    ids,
+  );
+  sql.exec(
+    "INSERT INTO codespaces_selected (name, repo_id) SELECT ?, value FROM json_each(?) WHERE true ON CONFLICT DO NOTHING",
+    name,
+    ids,
+  );
 }
 
 function addSelected(sql: SqlStorage, name: string, repoId: number): void {
@@ -328,8 +408,11 @@ function putRestored(
   sealedAs: string,
 ): void {
   sql.exec(
-    `INSERT OR REPLACE INTO codespaces_secrets (name, box, version, place, visibility, agents, shape, created_at, updated_at, updated_by, sealed_as)
-     VALUES (?, ?, ?, ?, 'all', 'all', ?, ?, ?, ?, ?)`,
+    `INSERT INTO codespaces_secrets (name, box, version, place, visibility, agents, shape, created_at, updated_at, updated_by, sealed_as)
+     VALUES (?, ?, ?, ?, 'all', 'all', ?, ?, ?, ?, ?)
+     ON CONFLICT (name) DO UPDATE SET box = excluded.box, version = excluded.version, place = excluded.place,
+       shape = excluded.shape, created_at = excluded.created_at, updated_at = excluded.updated_at,
+       updated_by = excluded.updated_by, sealed_as = excluded.sealed_as`,
     s.name,
     s.box,
     s.version,
@@ -466,7 +549,8 @@ function takeAll(sql: SqlStorage, agentId: number): void {
 
 /**
  * Exactly these agents. One listed keeps it by whoever gave it, while that one is listed too; one left with
- * nobody who gave it is listed by the person, so it's given by them.
+ * nobody who gave it is listed by the person, so it's given by them. That's written before the rest go, so it's
+ * never seen to lose it.
  */
 function setSelectedAgents(
   sql: SqlStorage,
@@ -475,20 +559,22 @@ function setSelectedAgents(
 ): void {
   const listed = JSON.stringify([...new Set(agentIds)]);
   sql.exec(
+    "INSERT INTO codespaces_agent_givings (name, agent_id, giver_id) " +
+      "SELECT ?, j.value, 0 FROM json_each(?) j WHERE NOT EXISTS (" +
+      "SELECT 1 FROM codespaces_agent_givings a WHERE a.name = ? AND a.agent_id = j.value AND " +
+      "(a.giver_id = 0 OR a.giver_id IN (SELECT value FROM json_each(?))))",
+    name,
+    listed,
+    name,
+    listed,
+  );
+  sql.exec(
     "DELETE FROM codespaces_agent_givings WHERE name = ? AND (" +
       "agent_id NOT IN (SELECT value FROM json_each(?)) OR " +
       "(giver_id <> 0 AND giver_id NOT IN (SELECT value FROM json_each(?))))",
     name,
     listed,
     listed,
-  );
-  sql.exec(
-    "INSERT INTO codespaces_agent_givings (name, agent_id, giver_id) " +
-      "SELECT ?, j.value, 0 FROM json_each(?) j WHERE NOT EXISTS (" +
-      "SELECT 1 FROM codespaces_agent_givings a WHERE a.name = ? AND a.agent_id = j.value)",
-    name,
-    listed,
-    name,
   );
 }
 
@@ -635,6 +721,7 @@ export {
   selectForAgent,
   selectSelectedAgents,
   setSelectedAgents,
+  startAudit,
   useSelectedAgents,
   countSecrets,
   countSelected,

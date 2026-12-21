@@ -23,6 +23,12 @@
   "-/read/pick.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/read/agent.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
+  "-/read/where.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "-/read/reach.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -267,6 +273,9 @@
     "page /acceptance/atlas/issues/new renders real data and is axe-clean",
     "projects v2: an org's Project as a table and a board, a filter mistake named, Load more, each axe-clean and in budget",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
+  ],
+  "[owner]/[repo]/mods.astro": [
+    "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; only who can write there reads why one failed; the Overview opens the page; axe-clean"
   ],
   "[owner]/[repo]/people.astro": [
     "people: a reader sees everyone with a role on the repository, grouped Admin / Write / Read, each with its source; the code page links it; axe-clean",

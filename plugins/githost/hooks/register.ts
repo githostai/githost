@@ -121,6 +121,11 @@ export interface Line {
   said: Written[];
   /** When the latest of it happened; undefined where githost doesn't say. */
   at: number | undefined;
+  /**
+   * When a session of this agent's ended that was handed it first and took it in (githost's
+   * `handed_to_ended_session`, githost#279); undefined when none was.
+   */
+  endedFirst: number | undefined;
 }
 
 /**
@@ -284,6 +289,9 @@ function parseLine(x: unknown): Line | undefined {
     tier: tierOf(x, reason),
     said: parseSaid(x.said),
     at: timeOf(x, "updated_at"),
+    endedFirst: isObj(x.handed_to_ended_session)
+      ? timeOf(x.handed_to_ended_session, "ended_at")
+      : undefined,
   };
 }
 
@@ -486,6 +494,13 @@ function unbroken(line: string): string {
 const MAX_ANSWER = 900;
 
 export function renderLine(l: Line, now = Date.now()): string {
+  const line = lineOf(l, now);
+  return l.endedFirst === undefined
+    ? line
+    : `${line}\n  (This went first to a session of yours that ended ${dated(l.endedFirst, now)}, which took it in. Check whether anything was done about it before you act.)`;
+}
+
+function lineOf(l: Line, now: number): string {
   const when = l.at === undefined ? "" : dated(l.at, now);
   if (l.message !== undefined)
     return renderMessage(l.message, l.meantFor, when);

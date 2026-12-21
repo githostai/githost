@@ -10,6 +10,8 @@
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
+import * as RunnerQueue from "../runner-queue.ts";
+import { userOf } from "../codespace/wanted.ts";
 
 interface ForgetMessage {
   readonly type: "boot/forget";
@@ -19,13 +21,16 @@ interface ForgetMessage {
 const KEEP_MS = 30 * 24 * 60 * 60_000;
 const AGAIN_MS = 10 * 60_000;
 
-/** In the caller's transaction: the agent's retire job is done, its work kept or not. */
+/**
+ * In the caller's transaction: the agent's retire job is done, its work kept or not; or a person deleted
+ * their codespace, whose disk goes with it (`workKept`: they said so).
+ */
 function queueForget(
   context: Ctx.Context,
   workKept: boolean,
   now: number,
 ): void {
-  if (context.entity.kind !== "container") return;
+  if (!RunnerQueue.isCloud(context.entity.kind)) return;
   QueueSql.enqueue<ForgetMessage>(
     context.sql,
     { type: "boot/forget" },
@@ -41,9 +46,10 @@ async function receiveForgetMessage(
   _message: ForgetMessage,
 ): Promise<void> {
   const { context } = access;
-  const { agentId, ownerId, runnerId } = context.entity;
-  if (agentId === null) return;
-  if (await context.ports.forget({ runnerId, ownerId, agentId })) return;
+  const { ownerId, runnerId } = context.entity;
+  const user = userOf(context);
+  if (user === undefined) return;
+  if (await context.ports.forget({ runnerId, ownerId, ...user })) return;
   QueueSql.enqueue<ForgetMessage>(
     context.sql,
     { type: "boot/forget" },

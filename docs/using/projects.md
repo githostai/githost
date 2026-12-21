@@ -63,9 +63,9 @@ qualifier naming one value of one of the Project's own fields fills it. A negati
 list (`status:Todo,Done`), a range or a comparison says what an item may be, not what it is, and fills
 nothing. A field the column or group already gives keeps the column's value.
 
-Click a draft to edit its title and text beside the view. When it's ready to be worked on,
-**Convert to issue** opens it as an issue in the repository you choose. Someone who can only read the Project sees a draft's
-text formatted, its lists, tables and links as written.
+Click a draft to read it beside the view, its text formatted as an issue's is, with its lists, tables and links. Its
+title's `code` reads as code wherever the Project shows it. **Edit title and body** opens what was typed, to change it.
+When it's ready to be worked on, **Convert to issue** opens it as an issue in the repository you choose.
 
 Click an issue or pull request to work on it beside the view: read its description and its last ten
 comments, add a comment, edit its title and description, and set the Project's own fields, saved together.
@@ -268,6 +268,11 @@ The filter box takes words, which match where a word starts in a title or a text
 Compare iterations with `<`, `>`, `<=` and `>=`, or give a range with `..`. A `*` stands for any
 letters in a name or text, and as one end of a range of numbers or dates it means no limit
 (`estimate:*..5`).
+
+`@today` and `@current` are your own day, where you are: in the evening in Chicago, `updated:@today` still
+means this afternoon, and on a sprint's last evening `sprint:@current` is still that sprint. A date is
+yours too, from your midnight. A workflow's filter and an automatic archive run for nobody, so theirs
+are UTC's day.
 
 **Nothing you change here affects anyone else until you save it.** The view says **Unsaved changes**.
 **Save** keeps them for everyone, **Discard** drops them, and **Save changes to new view…** in

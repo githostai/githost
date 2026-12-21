@@ -119,7 +119,7 @@ const status: Record<Removal.State["state"], string> = {
     )}
 
     {r.state === "refused" && <Flash variant="danger" title="Not removed.">{r.reason}. Check the id: it's the commit's full id, as <code>git log</code> shows it. <a href={removalsPath(name)}>Ask again</a></Flash>}
-    {r.state === "failed" && <Flash variant="danger" title="It didn't finish.">{r.error}. The commit may still be here. You can <a href={removalsPath(name) + (commit === null ? "" : `?commit=${commit}`)}>ask again</a>.</Flash>}
+    {r.state === "failed" && <Flash variant="danger" title={`It didn't finish: ${r.error}.`}>{r.confirmed ? <>{r.letGo > 0 && `${n(r.letGo, "saved copy or pull request", "saved copies and pull requests")} had already lost it, and ${r.letGo === 1 ? "stays" : "stay"} that way. `}The commit may still be stored here.</> : "Nothing was changed, and the commit is still here."} <a href={removalsPath(name) + (commit === null ? "" : `?commit=${commit}`)}>Ask again</a>{r.confirmed && " to finish"}.</Flash>}
 
     {r.state === "shown" && (
       <section aria-labelledby="rm-way-h" class="rm-sec">

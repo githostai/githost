@@ -253,6 +253,14 @@ interface AccountRunEvent extends StreamEventBase {
   readonly session: string | null;
   /** Since when its running session has been between turns, as Listing.Run's `resting`; null otherwise. */
   readonly resting: number | null;
+  /** Whom its live session's rest says it can't go on without (`send`'s asks), by account id; null for nobody. */
+  readonly asks: number | null;
+  /** Since when it has asked; null with `asks`. */
+  readonly asksAt: number | null;
+  /** What it asked on (message, mention, review…), and where: a repository and `issue/12` or `pull/7`. Null with `asks`. */
+  readonly asksOn: string | null;
+  readonly asksRepo: number | null;
+  readonly asksThing: string | null;
   /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */
@@ -503,8 +511,8 @@ interface FeedEvent extends StreamEventBase {
   readonly payload: Readonly<Record<string, unknown>>;
   /** Accounts the event names directly (mentioned, assigned, requested), for notify. */
   readonly involved: readonly number[];
-  /** What the event is about; null from a Repo that didn't send it. */
-  readonly subject: FeedSubject | null;
+  /** What the event is about: every repo event has one. */
+  readonly subject: FeedSubject;
   /** An issue's or a pull request's title at the event; null otherwise. */
   readonly title: string | null;
 }

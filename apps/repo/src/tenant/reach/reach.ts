@@ -398,12 +398,40 @@ interface NamedBody {
 
 /**
  * Those that can't be given, or weren't: `not-found` where the person can't read it, as for one that isn't
- * here at all; `not-admin` where they read it, on this credential, and don't administer it.
+ * here at all; `not-admin` where they read it, on this credential, and neither administer it nor write there
+ * (githost#648); `removed` where an administrator took this agent off it; `too-many` where they've brought as
+ * many agents there as one person may; `org-no` where it's an organization's private repository and the
+ * organization doesn't let people bring their own agents.
  */
+/** Why a named repository isn't given (NamedAnswer). */
+type NamedRefusal =
+  | "not-found"
+  | "not-admin"
+  | "removed"
+  | "too-many"
+  | "org-no";
+
+/**
+ * Whether an organization lets people who can write to its private repositories bring their own agents there
+ * (githost#648), with how many such agents it has now: `count` up to the bound, `more` past it, and `people`
+ * saying whose they are, so an owner sees what saying no would end.
+ */
+interface WritersBringAnswer {
+  readonly allowed: boolean;
+  readonly brought: {
+    readonly count: number;
+    readonly more: boolean;
+    readonly people: readonly {
+      readonly accountId: number;
+      readonly agents: number;
+    }[];
+  };
+}
+
 interface NamedAnswer {
   readonly refused: readonly {
     readonly repoId: number;
-    readonly why: "not-found" | "not-admin";
+    readonly why: NamedRefusal;
   }[];
   /**
    * Those the person reads that are public, whether or not they may give them. An agent with no role still
@@ -1091,6 +1119,8 @@ export type {
   MentionedAnswer,
   BulkAccessBody,
   NamedAnswer,
+  NamedRefusal,
+  WritersBringAnswer,
   NamedBody,
   MemberPut,
   Member,

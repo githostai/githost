@@ -1,5 +1,6 @@
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
+import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Status from "../status/status.ts";
 
 // The listing aspect's contract (docs/contributing/agents.md#the-row-every-list-reads): one row per agent
@@ -92,10 +93,12 @@ interface ListingSpending {
   }[];
 }
 
-/** GET /agents/home's answer: both of Home's totals, in one call. */
+/** GET /agents/home's answer: both of Home's totals, and what a merge got done since, in one call. */
 interface ListingHome {
   readonly incidents: ListingIncidents;
   readonly spend: ListingSpending;
+  /** The issues a merge closed since `since`, the newest the caller may read (outcomes-ops.ts). */
+  readonly done: Outcomes.Done;
 }
 
 /** GET /agents/said's answer: the agents' newest words, and the agents the caller leads, in one call. */
@@ -206,6 +209,18 @@ interface ListingStatus {
   readonly at: number;
 }
 
+/** Whom an agent asks, since when, and on what. */
+interface ListingAsks {
+  readonly account: number;
+  readonly at: number;
+  /** message, mention, review…, as its rest said; null where it didn't say. */
+  readonly on: string | null;
+  /** The repository it asked in, by id; null for a message. */
+  readonly repoId: number | null;
+  /** `issue/12` or `pull/7` in that repository; null for a message. */
+  readonly thing: string | null;
+}
+
 /** One agent as its owner's listing keeps it. */
 interface ListingRow {
   readonly accountId: number;
@@ -227,6 +242,11 @@ interface ListingRow {
   /** When it retired: status order alone lists those, with their last words. Null for a live one. */
   readonly retiredAt: number | null;
   readonly run: ListingRun;
+  /**
+   * Whom it can't go on without, by account id, and since when: its rest said so (`send`'s asks), and it's
+   * between turns or asleep. Null otherwise; withheld, like its stop, from whoever isn't told why it waits.
+   */
+  readonly asks: ListingAsks | null;
   /** What its live session is on (`owner/name#12`), or null. */
   readonly goal: string | null;
   /** The goal it was set, with its claim and last call; null when none ever was. */
@@ -273,6 +293,11 @@ interface ListingWithMe {
     | null;
   /** The first message it sent the reader after that one. Nothing says it's an answer to it. */
   readonly next: ListingMessage | null;
+  /**
+   * Where it's waiting for the reader (`asks`), the newest message it sent them: what it asked. Null
+   * where it isn't waiting for them, or sent them nothing.
+   */
+  readonly asked: ListingMessage | null;
 }
 
 /** GET /agents/listing's question. */
@@ -413,6 +438,7 @@ function isHeld(
 export { isHeld, RUN_WITHHELD };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
+  ListingAsks as Asks,
   ListingChoice as Choice,
   ListingIncident as Incident,
   ListingIncidents as Incidents,

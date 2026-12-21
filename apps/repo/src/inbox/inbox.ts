@@ -291,6 +291,11 @@ interface Delivery {
   readonly admin: boolean;
   /** How the comment that mentions the recipient asked to be heard; absent or null: no choice. */
   readonly reach?: ReachChoice | null | undefined;
+  /**
+   * A message's: whose the recipient is, as the directory says (its root). Before its agent has
+   * ever called, and so before this Inbox knows its chain, its own person still asks (addressedBy).
+   */
+  readonly home?: number | undefined;
   readonly at: number;
 }
 
@@ -353,6 +358,12 @@ interface Thread {
   readonly change: NetChange | null;
   /** A message's whole text. */
   readonly text: string | null;
+  /**
+   * In a delivery only: it was handed to a session of the agent's that had ended, which took it in, and
+   * is offered again (githost#279). `endedAt`: when that session ended. Whoever takes it may check
+   * whether anything was done about it.
+   */
+  readonly handedToEnded?: { readonly endedAt: number } | undefined;
   /**
    * A review was asked of them, and it isn't their move: the pull request waits on its author, or they
    * gave it, or it was withdrawn or closed. Absent on every other thread.

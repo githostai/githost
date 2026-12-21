@@ -3007,7 +3007,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
       });
       expect(lines).toEqual([
         "register.ts's hook fix won't start octo/fixer now: octo/fixer is stopped, and a mod doesn't lift a stop: whoever could start it by hand can",
-        "register.ts's hook haunt won't start octo/ghost now: you can't start octo/ghost by hand, if there's such an agent, and a mod starts only an agent that whoever put it in place could",
+        "register.ts's hook haunt won't start octo/ghost now: there's no agent of that name that you can start, and a mod can only start agents that the person who put it in place can",
       ]);
       // One home, both agents of it at once; the one there's no such agent of isn't asked about.
       expect(asked).toEqual([
@@ -3191,17 +3191,15 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
         subject: {
           type: "Hook",
           title:
-            "fix won't start octo/fixer: octo/fixer is stopped; haunt won't start octo/ghost: you can't start octo/ghost by hand, if there's such an agent",
-          url: expect.stringMatching(
-            /^\/repos\/\d+\/blob\?ref=main&path=\.githost%2Fregister\.ts$/,
-          ) as unknown,
+            "fix won't start octo/fixer: octo/fixer is stopped; haunt won't start octo/ghost: there's no agent of that name that you can start",
+          url: expect.stringMatching(/^\/repos\/\d+\/mods$/) as unknown,
         },
         state: {
           now: {
             "said:fix":
               "as #7 put register.ts in place\nwon't start octo/fixer now: octo/fixer is stopped, and a mod doesn't lift a stop: whoever could start it by hand can",
             "said:haunt": expect.stringContaining(
-              "if there's such an agent",
+              "there's no agent of that name that you can start",
             ) as unknown,
           },
         },

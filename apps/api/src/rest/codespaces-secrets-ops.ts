@@ -262,6 +262,7 @@ async function accountRoute(
     },
   );
   const keys = { KeysDomain: call.env.KeysDomain, token: claimed.token };
+  const by: Codespaces.Write = { actor: claimed.actor, home: null };
   const scope: Codespaces.Scope =
     kind === "actions"
       ? { kind: "account", accountId: o.accountId, actions: true }
@@ -302,7 +303,7 @@ async function accountRoute(
         ),
       );
     if (method === "DELETE") {
-      await CodespacesClient.remove(keys, scope, n);
+      await CodespacesClient.remove(keys, scope, n, by);
       return noContent();
     }
     if (method !== "PUT") return notAllowed();
@@ -343,26 +344,33 @@ async function accountRoute(
       selectedAgents ?? [],
     );
     const held = placeIn(body, n);
-    const done = await CodespacesClient.put(keys, scope, n, {
-      by: claimed.by,
-      ...(value === undefined ? {} : { value }),
-      // A user's secret applies only where it's selected, as on GitHub: none selected, no machine has it.
-      ...(owner.kind === "user"
-        ? { visibility: "selected" as const }
-        : visibility === undefined
+    const done = await CodespacesClient.put(
+      keys,
+      scope,
+      n,
+      {
+        ...(value === undefined ? {} : { value }),
+        // A user's secret applies only where it's selected, as on GitHub: none selected, no machine has it.
+        ...(owner.kind === "user"
+          ? { visibility: "selected" as const }
+          : visibility === undefined
+            ? {}
+            : { visibility: visibility as Codespaces.Visibility }),
+        ...(selected === undefined ? {} : { selected }),
+        ...(agents === undefined
           ? {}
-          : { visibility: visibility as Codespaces.Visibility }),
-      ...(selected === undefined ? {} : { selected }),
-      ...(agents === undefined ? {} : { agents: agents as Codespaces.Agents }),
-      ...(selectedAgents === undefined ? {} : { selectedAgents }),
-      ...("place" in held
-        ? { place: held.place as Codespaces.SecretVal["place"] }
-        : {}),
-    });
+          : { agents: agents as Codespaces.Agents }),
+        ...(selectedAgents === undefined ? {} : { selectedAgents }),
+        ...("place" in held
+          ? { place: held.place as Codespaces.SecretVal["place"] }
+          : {}),
+      },
+      by,
+    );
     return done.created ? json({}, 201) : noContent();
   }
   if (sub === "agents")
-    return await agentsRoute(call, o, readable, keys, scope, n, repoIdText);
+    return await agentsRoute(call, o, readable, keys, scope, by, n, repoIdText);
   if (repoIdText === undefined) {
     if (method === "GET") {
       const p = pageOf(call);
@@ -379,18 +387,18 @@ async function accountRoute(
     const body = await bodyOf(call.request);
     const ids = idsOf(body["selected_repository_ids"]);
     await checkSelections(call.directory, readable, o, ids, []);
-    await CodespacesClient.setSelected(keys, scope, n, ids);
+    await CodespacesClient.setSelected(keys, scope, n, ids, by);
     return noContent();
   }
   const repoId = Number(repoIdText);
   if (!isId(repoId)) return notFound();
   if (method === "PUT") {
     await checkSelections(call.directory, readable, o, [repoId], []);
-    await CodespacesClient.addSelected(keys, scope, n, repoId);
+    await CodespacesClient.addSelected(keys, scope, n, repoId, by);
     return noContent();
   }
   if (method === "DELETE") {
-    await CodespacesClient.removeSelected(keys, scope, n, repoId);
+    await CodespacesClient.removeSelected(keys, scope, n, repoId, by);
     return noContent();
   }
   return notAllowed();
@@ -410,6 +418,7 @@ async function agentsRoute(
   readable: ReadableIds,
   keys: CodespacesClient.Access,
   scope: Codespaces.Scope,
+  by: Codespaces.Write,
   n: string,
   agentIdText: string | undefined,
 ): Promise<Response> {
@@ -437,18 +446,18 @@ async function agentsRoute(
     const body = await bodyOf(call.request);
     const ids = agentIdsOf(body["selected_agent_ids"]);
     await checkSelections(call.directory, readable, o, [], ids);
-    await CodespacesClient.setSelectedAgents(keys, scope, n, ids);
+    await CodespacesClient.setSelectedAgents(keys, scope, n, ids, by);
     return noContent();
   }
   const agentId = Number(agentIdText);
   if (!isId(agentId) || !isAgentId(agentId)) return notFound();
   if (method === "PUT") {
     await checkSelections(call.directory, readable, o, [], [agentId]);
-    await CodespacesClient.addSelectedAgent(keys, scope, n, agentId);
+    await CodespacesClient.addSelectedAgent(keys, scope, n, agentId, by);
     return noContent();
   }
   if (method === "DELETE") {
-    await CodespacesClient.removeSelectedAgent(keys, scope, n, agentId);
+    await CodespacesClient.removeSelectedAgent(keys, scope, n, agentId, by);
     return noContent();
   }
   return notAllowed();

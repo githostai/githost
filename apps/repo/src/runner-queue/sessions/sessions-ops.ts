@@ -353,11 +353,11 @@ function noteHeard(
     SaidActor.queueSaid(context, now);
     storedDiskFree = diskFree;
   }
-  // A person's computer is sized by its own config file: what it says it runs at once is its capacity
-  // (1 W, only when that changes), and its owner hears.
+  // A person's computer, or their codespace, is sized by its own config file: what it says it runs at once
+  // is its capacity (1 W, only when that changes), and its owner hears. An agent's own container is githost's.
   const capacity = report.capacity;
   if (
-    context.entity.kind === "local" &&
+    context.entity.kind !== "container" &&
     capacity !== undefined &&
     capacity !== context.entity.capacity
   ) {

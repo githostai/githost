@@ -292,6 +292,11 @@ export function shots(s: Seed): Shot[] {
       path: "/geo/atlas/settings/access",
     },
     {
+      id: "mods",
+      title: "A repository's mods: what runs there, and when each next runs",
+      path: "/geo/atlas/mods",
+    },
+    {
       id: "people",
       title: "A repository's Members: everyone with a role, from every source",
       path: "/geo/atlas/people",

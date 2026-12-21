@@ -282,6 +282,24 @@ function selectLastFrom(
     .toArray()[0];
 }
 
+/** The newest message agent `accountId` sent `other`, its text cut to `max`: one index seek. */
+function selectLastTo(
+  sql: SqlStorage,
+  accountId: number,
+  other: number,
+  max: number,
+): WithRow | undefined {
+  return sql
+    .exec<WithRow>(
+      WITH_COLUMNS + "'sent' ORDER BY at DESC, seq DESC LIMIT 1",
+      max,
+      max,
+      accountId,
+      other,
+    )
+    .toArray()[0];
+}
+
 /** The first message agent `accountId` sent `other` after `since` (at, seq), cut the same: one index seek. */
 function selectFirstTo(
   sql: SqlStorage,
@@ -325,6 +343,7 @@ export {
   selectAgentNow,
   selectFirstTo,
   selectLastFrom,
+  selectLastTo,
   selectSessions,
   selectActsOf,
   selectMessages,

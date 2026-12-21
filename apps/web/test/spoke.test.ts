@@ -21,6 +21,7 @@ const spoke = (
   working: false,
   waiting: false,
   asleep: false,
+  asks: null,
   retired: false,
   trouble: null,
   goal: null,

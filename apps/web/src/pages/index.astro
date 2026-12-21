@@ -25,7 +25,7 @@ import { backOf, sinceWhen } from "../lib/home/back";
 import { firstRunOf, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
 import { moveWords, onCard, orderShared, sharedWords, stillDays, type CardFacts, type OrderCard } from "../lib/home/order";
-import { accountPath, agentShown, currentZone, plural, projectsPath, repoPath } from "../lib/format";
+import { accountPath, agentShown, currentZone, issuePath, plural, projectsPath, pullPath, repoPath } from "../lib/format";
 import { flash } from "../lib/page";
 
 const { me, services } = Astro.locals;
@@ -34,7 +34,7 @@ const note = flash(Astro.url);
 // lib/home/read.ts: the open pull requests across every repository the viewer reads, held to
 // lib/ready-list.ts's rule; what the agents they answer for said last, what stopped them and what they
 // spent; the top of the order; and the people and repositories these name.
-const home = await readHome(services, Astro.locals.me?.name ?? null, Astro.locals.me?.admin === true);
+const home = await readHome(services, Astro.locals.me?.name ?? null, Astro.locals.me?.admin === true, backOf(Astro.url.searchParams.get("since")));
 
 // Ready for you: what someone asked of them by name, from their Inbox (lib/home/ready.ts, githost#386).
 // A few; the rest are on Notifications, one press away, never counted. With nothing waiting the section
@@ -51,6 +51,8 @@ const seenRead = home.seen !== UNREAD;
 const far = backOf(Astro.url.searchParams.get("since"));
 const lastVisit = home.seen === UNREAD ? undefined : home.seen;
 const seen = sinceWhen(far, lastVisit, currentZone(), Date.now());
+// What a merge closed since then, newest first (githost#218): as far back as the owners' Tenants keep it, 9 days.
+const doneHeading = far === "today" ? "Done today" : far === "week" ? "Done in the last 7 days" : lastVisit === undefined ? "Done lately" : "Done since you last looked";
 const views = [
   { label: lastVisit === undefined ? "Latest" : "Since you last looked", href: "/", current: far === null },
   { label: "Today", href: "/?since=today", current: far === "today" },
@@ -260,6 +262,22 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
 
       </div>
       <div class="hm-col">
+      {home.done.length > 0 && (
+        <section aria-labelledby="done-h" class="hm-sec">
+          <div class="sec-head"><h2 id="done-h">{doneHeading}</h2>{home.doneMore && <a class="see-all" href="/activity">All activity</a>}</div>
+          <ul class="sheet hm-done">
+              {home.done.map((d) => (
+                <li class="item-row">
+                  <div class="item-main">
+                    <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a>
+                    <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span>Merged in <a href={pullPath(d.repo, d.pull)}>#{d.pull}<span class="sr-only">, the pull request</span></a></span><span><Time at={d.at} format="words" /></span></p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+        </section>
+      )}
+
       {totals !== null && <Spend spend={totals.spend} />}
 
       {!goalsFirst && (
@@ -311,6 +329,8 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-start-lede { margin: 0 0 var(--space-parts); color: var(--fg-muted); font-size: var(--text-sm); }
   /* What's ready: each with its one act at the row's end. */
   .hm-ask.item-row { grid-template-columns: minmax(0, 1fr) auto; }
+  /* What got done: the issue and its facts, nothing to press but the links. */
+  .hm-done .item-row { grid-template-columns: minmax(0, 1fr); }
   /* What an agent said to them: its own words, under what they're about. */
   .hm-quote { margin: var(--space-line) 0 0; padding: 0; border: 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */

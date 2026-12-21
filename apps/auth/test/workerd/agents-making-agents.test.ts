@@ -2374,6 +2374,25 @@ describe("the secrets an agent is given as it's made", () => {
     );
   const selectOf = (id: number): string =>
     "/codespaces/agents/" + String(id) + "/select";
+  /** Who each giving says acts, for its audit entry: the person signed in, or the lead on its own token. */
+  const PERSON = {
+    by: { kind: "user", id: ACCOUNTS.person, owner: null, chain: [] },
+    through: { kind: "signed-in", id: null, session: null },
+    login: "mona",
+  };
+  const asLead = (id: number) => {
+    const anyString: unknown = expect.any(String);
+    return {
+      by: {
+        kind: "agent",
+        id,
+        owner: ACCOUNTS.person,
+        chain: [ACCOUNTS.person],
+      },
+      through: { kind: "token", id: anyString, session: null },
+      login: "mona/lead",
+    };
+  };
 
   it("are those a person names, by the person", async () => {
     await world();
@@ -2385,7 +2404,10 @@ describe("the secrets an agent is given as it's made", () => {
       }),
     );
     expect(await given()).toEqual([
-      { path: selectOf(made.id), body: { names: ["DEPLOY"], makerId: null } },
+      {
+        path: selectOf(made.id),
+        body: { actor: PERSON, home: null, names: ["DEPLOY"], makerId: null },
+      },
     ]);
   });
 
@@ -2397,7 +2419,12 @@ describe("the secrets an agent is given as it's made", () => {
     expect(await given()).toEqual([
       {
         path: selectOf(worker.id),
-        body: { names: ["DEPLOY"], makerId: maker.id },
+        body: {
+          actor: asLead(maker.id),
+          home: null,
+          names: ["DEPLOY"],
+          makerId: maker.id,
+        },
       },
     ]);
     await refuse();
@@ -2447,7 +2474,12 @@ describe("the secrets an agent is given as it's made", () => {
       expect((await given()).slice(before)).toEqual(
         [["DEPLOY", "NPM"], ["DEPLOY"], []].map((names) => ({
           path: selectOf(made.id),
-          body: { names, makerId: by },
+          body: {
+            actor: by === null ? PERSON : asLead(by),
+            home: null,
+            names,
+            makerId: by,
+          },
         })),
       );
     }

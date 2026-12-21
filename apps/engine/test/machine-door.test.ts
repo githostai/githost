@@ -8,6 +8,7 @@ import {
   Visits,
   allowed,
   doorUrl,
+  isFor,
   isMachineOp,
   mayOpenHolding,
   newDoorKey,
@@ -28,6 +29,8 @@ void describe("machine door", () => {
     assert.ok(!isMachineOp("rm") && !isMachineOp("../ls"));
     assert.ok(
       allowed("file", "PUT") &&
+        allowed("commit", "PUT") &&
+        !allowed("commit", "GET") &&
         !allowed("ls", "PUT") &&
         !allowed("file", "DELETE"),
     );
@@ -183,6 +186,33 @@ void describe("machine door", () => {
     assert.ok(visits.under(VISIT_IDLE_MS));
   });
 
+  void it("counts a commit as use until git ends, whether or not the page is still there", async () => {
+    for (const stays of [true, false]) {
+      const visits = new Visits();
+      let git: ReadableStreamDefaultController<Uint8Array> | undefined;
+      const printed = new ReadableStream<Uint8Array>({
+        start: (c) => {
+          git = c;
+        },
+      });
+      const res = await relay(
+        { fetch: async () => new Response(printed) },
+        "k",
+        "commit",
+        new Request("https://container/machine/commit", { method: "PUT" }),
+        visits,
+        () => 0,
+        () => new Response(null, { status: 500 }),
+      );
+      const said = stays ? res.text() : res.body?.cancel();
+      assert.ok(visits.under(VISIT_IDLE_MS * 2), "a quiet hook, long after");
+      git?.enqueue(new TextEncoder().encode("done"));
+      git?.close();
+      assert.equal(await said, stays ? "done" : undefined);
+      assert.ok(!visits.under(VISIT_IDLE_MS * 2));
+    }
+  });
+
   void it("says whose terminal it is, and counts what's typed or printed but no page left open", async () => {
     const visits = new Visits();
     let sent: Headers | undefined;
@@ -319,5 +349,25 @@ void describe("machine door", () => {
     // A record that isn't a person's id refuses everyone.
     assert.ok(!mayOpenHolding("7", "7"));
     assert.ok(!mayOpenHolding(null, "7"));
+  });
+
+  void it("opens a person's own codespace to them alone, whoever sealed the call", () => {
+    const own = { runnerId: "r", ownerId: 101, codespace: "harbor-x7" };
+    assert.ok(isFor(own, 101, "101"));
+    // Someone else sealed for, someone else asking, and nobody named.
+    for (const [acting, by] of [
+      [102, "102"],
+      [102, "101"],
+      [101, "102"],
+      [101, null],
+      [101, ""],
+      [101, "0101"],
+      [101, "101 "],
+    ] as const)
+      assert.equal(isFor(own, acting, by), false, `${String(acting)} ${by}`);
+    // An agent's is repo's to decide, who sealed it for the agent.
+    const agents = { runnerId: "r", ownerId: 101, agentId: 7 };
+    assert.ok(isFor(agents, 7, "102") && isFor(agents, 7, null));
+    assert.equal(isFor(agents, 101, "101"), false);
   });
 });

@@ -27,7 +27,7 @@ interface Named {
   readonly takesPart: readonly number[];
 }
 
-/** What was named and not given: `notGiven` can be given again, `takesPart` needs somebody who administers it. */
+/** What was named and not given: `notGiven` can be given again, `takesPart` needs somebody who can write there. */
 type Left = Pick<Agents.Created, "notGiven" | "takesPart">;
 
 /** The most a grant's permissions come to on a repository, as repo's grantRank ranks an organization's agent's. */
@@ -71,21 +71,42 @@ const missing = (repoId: number, where: string): FieldError => ({
 function said(
   repoId: number,
   repo: DirectoryRepo | undefined,
-  why: "not-found" | "not-admin",
+  why: TenantClient.Reach.NamedRefusal,
 ): FieldError {
   if (repo === undefined || why === "not-found")
     return missing(repoId, "that you can see");
   const name = repo.owner + "/" + repo.name;
+  const admin =
+    (repo.ownerType === "Organization" ? "an owner of " : "") + repo.owner;
+  const message = {
+    "not-admin":
+      "You can't write to " +
+      name +
+      ", so you can't give an agent access to it. Ask " +
+      admin,
+    removed:
+      "An administrator of " +
+      name +
+      " took this agent off it, so only they can give it a role again. Ask " +
+      admin,
+    "too-many":
+      "You've brought as many agents to " +
+      name +
+      " as one person may. Ask " +
+      admin +
+      " to give this one a role",
+    "org-no":
+      repo.owner +
+      " doesn't let people bring their own agents to its private repositories, so only " +
+      admin +
+      " can give this one access to " +
+      name,
+  }[why];
   return {
     resource: "Repository",
     field: String(repoId),
     code: "custom",
-    message:
-      "You don't administer " +
-      name +
-      ", so you can't give an agent access to it. Ask " +
-      (repo.ownerType === "Organization" ? "an owner of " : "") +
-      repo.owner,
+    message,
   };
 }
 
@@ -101,9 +122,32 @@ function refuse(errors: readonly FieldError[]): never {
   });
 }
 
-/** Each owner's repositories among `repos`, by owner: 422 past what one making may ask. */
+/** How many owners one request may name, and what it says past them. */
+interface OwnersAsked {
+  readonly most: number;
+  readonly refusal: string;
+}
+
+/** A making: MAX_NAMED_OWNERS owners, the rest added afterwards. */
+const MAKING: OwnersAsked = {
+  most: Agents.MAX_NAMED_OWNERS,
+  refusal:
+    "Name repositories of at most " +
+    String(Agents.MAX_NAMED_OWNERS) +
+    " owners as you make an agent, and add the others afterwards",
+};
+
+/** Naming more for an agent that's made: one owner's a request. */
+const ONE_OWNER: OwnersAsked = {
+  most: 1,
+  refusal:
+    "Name one owner's repositories at a time for an agent that's made: send another for each owner",
+};
+
+/** Each owner's repositories among `repos`, by owner: 422 past what one request may ask. */
 function byOwnerOf(
   repos: Iterable<DirectoryRepo>,
+  asked: OwnersAsked = MAKING,
 ): ReadonlyMap<number, readonly number[]> {
   const byOwner = new Map<number, number[]>();
   for (const { id, ownerId } of repos) {
@@ -111,17 +155,23 @@ function byOwnerOf(
     if (theirs === undefined) byOwner.set(ownerId, [id]);
     else theirs.push(id);
   }
-  if (byOwner.size > Agents.MAX_NAMED_OWNERS)
+  if (byOwner.size > asked.most)
     throw new HttpError({
       status: 422,
       type: "too-many-owners",
-      message:
-        "Name repositories of at most " +
-        String(Agents.MAX_NAMED_OWNERS) +
-        " owners as you make an agent, and add the others afterwards",
+      message: asked.refusal,
     });
   return byOwner;
 }
+
+/** Whose agent it is, for what's asked: a person's, or an organization's (its id, and how to name it). */
+type AgentOf =
+  | { readonly kind: "person" }
+  | {
+      readonly kind: "organization";
+      readonly id: number;
+      readonly where: string;
+    };
 
 /**
  * The repositories `grant` names one by one, each checked before anything is made: 422 naming every one that
@@ -133,20 +183,50 @@ async function requireNamed(
   access: Account.ContextAccess,
   grant: Agents.Grant | null,
 ): Promise<Named | null> {
-  const { context, caller } = access;
-  const { entity } = context;
+  const { entity } = access.context;
   if (grant === null || grant.repos === "all" || grant.repos.length === 0)
     return null;
-  const ids = [...new Set(grant.repos)];
+  return await checkNamed(
+    access,
+    grant.repos,
+    roleOf(grant),
+    entity.type === "Organization"
+      ? {
+          kind: "organization",
+          id: entity.accountId,
+          where: "in " + entity.login,
+        }
+      : { kind: "person" },
+    MAKING,
+  );
+}
+
+/**
+ * `ids` checked on their owners' side, on the caller's own seal, at `role`: 422 naming every one that can't be
+ * given (a public one is taken part in instead). For an organization's agent, its own are left to its grant
+ * and the others only taken part in. The directory once (1), and each owner's Tenant once.
+ */
+async function checkNamed(
+  access: Account.ContextAccess,
+  named: readonly number[],
+  role: Named["role"],
+  of: AgentOf,
+  owners: OwnersAsked,
+): Promise<Named> {
+  const { context, caller } = access;
+  const ids = [...new Set(named)];
   const repos = await reposByIds(context.directory, ids);
-  const ofOrg = entity.type === "Organization";
+  const ofOrg = of.kind === "organization";
   const asked = ofOrg
-    ? ids.filter((id) => repos.get(id)?.ownerId !== entity.accountId)
+    ? ids.filter((id) => repos.get(id)?.ownerId !== of.id)
     : ids;
   if (caller.kind !== "claims" || caller.seal === undefined)
-    throw new Error("a person makes an agent on their own seal");
-  const byOwner = byOwnerOf(asked.flatMap((id) => repos.get(id) ?? []));
-  const checking = { seal: caller.seal, role: roleOf(grant) };
+    throw new Error("a person names repositories on their own seal");
+  const byOwner = byOwnerOf(
+    asked.flatMap((id) => repos.get(id) ?? []),
+    owners,
+  );
+  const checking = { seal: caller.seal, role };
   const answers = await Promise.all(
     [...byOwner].map(([ownerId, theirs]) =>
       ask(access, checking, ownerId, theirs, null),
@@ -159,7 +239,7 @@ async function requireNamed(
   const wrong = asked.flatMap((id) => {
     if (open.has(id)) return [];
     // An organization's agent gets nothing in another's private one, whoever makes it: whose it is isn't said.
-    if (ofOrg) return [missing(id, "in " + entity.login)];
+    if (ofOrg) return [missing(id, of.where)];
     const repo = repos.get(id);
     const reason = repo === undefined ? "not-found" : why.get(id);
     return reason === undefined ? [] : [said(id, repo, reason)];
@@ -171,7 +251,10 @@ async function requireNamed(
   const given = new Set(ofOrg ? [] : ids.filter((id) => !why.has(id)));
   return {
     ...checking,
-    byOwner: byOwnerOf([...repos.values()].filter((r) => given.has(r.id))),
+    byOwner: byOwnerOf(
+      [...repos.values()].filter((r) => given.has(r.id)),
+      owners,
+    ),
     takesPart,
   };
 }
@@ -208,5 +291,5 @@ async function giveNamed(
   };
 }
 
-export type { Named };
-export { giveNamed, requireNamed };
+export type { AgentOf, Named };
+export { checkNamed, giveNamed, ONE_OWNER, requireNamed, roleOf };

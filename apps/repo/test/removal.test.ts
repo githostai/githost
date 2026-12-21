@@ -393,6 +393,9 @@ describe("removing a commit for good: the look", () => {
         id: down,
         state: "failed",
         error: "not started: engine unreachable",
+        commit: oid(5),
+        confirmed: false,
+        letGo: 0,
       });
       expect(PacksSql.selectJobRunning(c.sql)).toBe(false);
       expect(RemovalOps.state(c.sql, 999)).toBeUndefined();
@@ -502,6 +505,9 @@ describe("removing a commit for good: the count", () => {
         state: "failed",
         error:
           "the commit was gone by the count: No commit with that id is stored in this repository",
+        commit: oid(8),
+        confirmed: false,
+        letGo: 0,
       });
     });
   });

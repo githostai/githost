@@ -54,6 +54,7 @@ describe("propose_program", () => {
             owner: "mona",
             name: nameFrom(WORDS),
             visibility: "private",
+            exists: false,
           },
           lead: "lead",
           budget: Number(AMOUNT) * 1_000_000,

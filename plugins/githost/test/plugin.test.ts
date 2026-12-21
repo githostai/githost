@@ -48,6 +48,7 @@ import {
   port,
   register,
   render,
+  renderLine,
   renderMessage,
   keeper,
   asSet,
@@ -220,7 +221,18 @@ void describe("the message", () => {
     tier: "in_it",
     said: [],
     at: undefined,
+    endedFirst: undefined,
   };
+
+  void test("says when a line went first to a session that ended, so the agent checks what was done (githost#279)", () => {
+    const now = Date.parse("2026-12-21T08:00:00Z");
+    const text = renderLine({ ...line, endedFirst: now - 5 * 60_000 }, now);
+    assert.match(
+      text,
+      /\n {2}\(This went first to a session of yours that ended 5 minutes ago \(.*\), which took it in\. Check whether anything was done about it before you act\.\)$/,
+    );
+    assert.doesNotMatch(renderLine(line, now), /session of yours that ended/);
+  });
 
   /** githost's line for a message (notify-core's Inbox): the sender, the text whole. */
   const said = (

@@ -10,12 +10,12 @@
 // tag and are never purged; their max-age only bounds how fresh a public page is.
 
 /**
- * How long a tier keeps a stranger's copy of a public repository's page (seconds). Freshness only: the
- * beacon is asked before every copy, so a repository made private is gone at once whatever this is. A
- * minute, since a longer one gains almost nothing: a page many people open is already made once a minute,
- * and a crawler asks for each address once. It's also how long a comment somebody deleted may still be read.
+ * How long a tier keeps a stranger's copy of a public repository's page (seconds). The beacon is asked
+ * before every copy, so a repository made private is gone at once whatever this is. Nothing else clears
+ * a copy: a commit removed for good, or a comment deleted, may still be read by a stranger for this long,
+ * each address on its own clock. So it stays short until a removal clears the copies too.
  */
-export const STRANGER_TTL_S = 60;
+export const STRANGER_TTL_S = 5;
 
 /**
  * How long the named cache keeps a stranger's copy of a profile (seconds). It lists repositories, and

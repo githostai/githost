@@ -9,6 +9,8 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as FeedSql from "../feed/feed-sql.ts";
 import * as IngestSql from "../ingest/ingest-sql.ts";
+import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
+import * as OutcomesSql from "../outcomes/outcomes-sql.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as ViewsSql from "../views/views-sql.ts";
 import * as WaitingOps from "../waiting/waiting-ops.ts";
@@ -71,13 +73,16 @@ function prune(
       IngestSql.pruneRejected(sql, cutoff, PRUNE_PAGE),
       ViewsSql.pruneActed(sql, cutoff, PRUNE_PAGE),
       WaitingOps.prune(context, now, PRUNE_PAGE),
+      // Kept 9 days, not KEEP_MS: what a merge got done, for Home (githost#218).
+      OutcomesOps.prune(context, now, PRUNE_PAGE),
     ].some((n) => n === PRUNE_PAGE);
     if (full || reviews !== null) arm(context, now, reviews);
     else if (
       FeedSql.anyEvents(sql) ||
       ReviewsSql.anyClosed(sql) ||
       IngestSql.anyRejected(sql) ||
-      ViewsSql.anyActed(sql)
+      ViewsSql.anyActed(sql) ||
+      OutcomesSql.any(sql)
     )
       arm(context, now + PRUNE_EVERY_MS);
   });

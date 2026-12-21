@@ -95,6 +95,7 @@ const parseMoved = (body: Body): Keys.MovedBody => ({
 });
 
 const parsePurge = (body: Body): Keys.PurgeBody => ({
+  tenantId: idOf(body.tenantId, "tenantId"),
   cause: Audit.parseCause(body.cause),
 });
 

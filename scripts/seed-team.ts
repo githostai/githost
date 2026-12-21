@@ -629,6 +629,17 @@ const ISSUES: Record<string, { by: string; title: string; body: string }> = {
     title: "Write down the design in one page",
     body: "Ten mechanisms on one floor, each with its budget in rows and subrequests.",
   },
+  // Two a merge closes, for Home's "what got done" (githost#218).
+  rate: {
+    by: "platform-head",
+    title: "Rate limits write rows on every request",
+    body: "Each charge against a rate bucket writes 2–7 rows. Nothing about a bucket needs to outlive the object's memory.",
+  },
+  profile: {
+    by: "lead",
+    title: "A public person's profile says Not found when signed out",
+    body: "Signed out, `/<login>` is a 404 for a person whose profile is public.",
+  },
   packs: {
     by: "pack-upkeep",
     title: "Pushes are slow on a busy repository",
@@ -670,6 +681,8 @@ interface Pr {
   checks?: "success" | "failure" | "pending";
   reviewers?: string[];
   issue?: string;
+  /** Its merge closes the issue ("Closes #n"), where it's only part of it otherwise. */
+  closes?: true;
 }
 const lines = (n: number, f: (i: number) => string) =>
   Array.from({ length: n }, (_, i) => f(i)).join("\n") + "\n";
@@ -702,7 +715,8 @@ const PRS: Pr[] = [
     m: 300,
     merge: "platform-head",
     checks: "success",
-    issue: "floor",
+    issue: "rate",
+    closes: true,
     title: "Keep rate limits in memory",
     body: "A rate-limit charge wrote 2–7 rows per request. Buckets now live in the object's memory; losing one on eviction errs generous, at most once per wake.\n\nRows written per request on /api/v3/repos: 5.1 → 0.",
     files: {
@@ -809,6 +823,8 @@ const PRS: Pr[] = [
     m: 540,
     merge: "lead",
     checks: "success",
+    issue: "profile",
+    closes: true,
     title: "Show public profiles to people who aren't signed in",
     body: "Signed out, `/<login>` answered 404 for a public person because the page asked for their private repositories first. It asks for public ones when nobody is signed in.",
     files: {
@@ -1186,6 +1202,39 @@ for (const m of TEAM) {
   at(startAt(m.name), `start ${m.name}`, () => start(m));
 }
 
+// harbor/host's mods, for its Mods page (githost#574): two on a schedule, two on what happens, one that judges a
+// push. None acts on anything the day does, so the day goes as written with them there.
+const MODS = `export function register(on) {
+  // Each morning, the lead looks for work nobody has touched in two days, and asks who has it.
+  on("schedule", { every: "day", at: "14:00", start: "harbor/lead" }, function staleWork($, e) {
+    $.start({ message: "Find open issues with no word in two days, and ask whoever has each one." });
+  });
+
+  // A short summary of the week's merges, sent to mara.
+  on("schedule", { every: "week", at: "00:30" }, function weekInBrief($, e) {
+    $.notify("mara", "The week's merges are ready to read.");
+  });
+
+  // An issue labeled page-broken goes straight to the agent who looks after the pages.
+  on("issues.labeled", { start: "harbor/team-pages" }, function fixPage($, e) {
+    if (e.label.name === "page-broken")
+      $.start({ goal: e.issue.number, message: "Find the cause, and open a pull request." });
+  });
+
+  on("push", { ref: "refs/heads/main", paths: ["apps/web/**"] }, function pagesMoved($, e) {
+    $.log(e.changes.length + " files of the web app changed");
+  });
+
+  // A migration that drops data has to say where the data went.
+  on("pre-receive", { paths: ["migrations/**"], content: true }, function dropsSayWhere($, e, next) {
+    for (const c of e.changes)
+      if (c.new !== undefined && /\\bdrop (table|column)\\b/i.test(c.new) && !/^-- moved:/m.test(c.new))
+        return { refuse: c.path + ": this drops data, so say where it went (a -- moved: line)" };
+    return next(e);
+  });
+}
+`;
+
 // The code: main, then each pull request on its own branch.
 at(1020, "harbor/host's main", async () => {
   execFileSync(GIT, ["clone", "-q", authed(mara), DIR], {
@@ -1207,6 +1256,7 @@ at(1020, "harbor/host's main", async () => {
         ) + "\n",
       "apps/web/src/pages/agents/index.astro":
         "---\n// The agents page: a roster.\n---\n<ul></ul>\n",
+      ".githost/register.ts": MODS,
     },
     ago(1020),
   );
@@ -1224,7 +1274,7 @@ for (const pr of PRS) {
     push(author, pr.branch);
     const issueLine =
       pr.issue !== undefined
-        ? `\n\nPart of #${String(issueNumbers.get(pr.issue))}.`
+        ? `\n\n${pr.closes === true ? "Closes" : "Part of"} #${String(issueNumbers.get(pr.issue))}.`
         : "";
     const r = (await call("POST", `/api/v3/repos/${HOST}/pulls`, author.token, {
       title: pr.title,
@@ -1938,6 +1988,119 @@ function morning(): void {
     crewLive.push(m);
     at(1060 - i * 4, `start ${name}`, () => start(m));
   });
+  // Two whose work is in git rather than in a pull request (githost/githost#666): tide-tables has two commits on a
+  // branch of its own and opened nothing, so its page says where they are; harbor-notes pushed straight to main
+  // and its session is over.
+  const inGit: readonly (readonly [
+    string,
+    string,
+    number,
+    "running" | "ended",
+    readonly (readonly [string, Record<string, string>])[],
+  ])[] = [
+    [
+      "tide-tables",
+      "agents/tide-tables",
+      48,
+      "running",
+      [
+        [
+          "Read the tide table's times in the harbor's own zone",
+          {
+            "docs/tides.md":
+              "# Tides\n\nEach time is the harbor's own, as the harbor master posts it.\n",
+          },
+        ],
+        [
+          "Say which day a tide past midnight falls on",
+          {
+            "docs/tides.md":
+              "# Tides\n\nEach time is the harbor's own, as the harbor master posts it.\nA tide after midnight belongs to the day it falls on, not the evening before.\n",
+          },
+        ],
+      ],
+    ],
+    [
+      "harbor-notes",
+      "main",
+      44,
+      "ended",
+      [
+        [
+          "Fix the broken link to the mooring list",
+          {
+            "docs/moorings.md":
+              "# Moorings\n\nThe list is on the harbor office's board, and in [moorings.csv](moorings.csv).\n",
+          },
+        ],
+      ],
+    ],
+  ];
+  for (const [name, branch, m, end, commits] of inGit) {
+    const member = mate(name, "lead", end);
+    if (end === "running") crewLive.push(member);
+    at(m, `make ${name}`, () => makeCrewmate(name, "lead", 6, false));
+    at(m - 1, `start ${name}`, () => start(member));
+    at(m - 6, `${name} pushes to ${branch}`, async () => {
+      const author = { login: login(name), token: tok(name) };
+      git("remote", "set-url", "origin", authed(author));
+      git("fetch", "-q", "origin");
+      git("checkout", "-q", "-B", `seed/${name}`, "origin/main");
+      commits.forEach(([title, files], i) =>
+        commit(author, title, files, ago(m - 4 - i * 2)),
+      );
+      push(author, branch);
+      await crewSpend(name, 1.4, m - 6);
+      await call("POST", "/api/v3/user/statuses", await asAgent(name), {
+        text:
+          branch === "main"
+            ? "Fixed the mooring list's link on main."
+            : "Two commits on agents/tide-tables: the tide table reads in the harbor's own zone. Reading what's left before I open a pull request.",
+      });
+    });
+    if (end === "ended") {
+      // Asked for, said done and called done: its goal reads finished.
+      at(m - 2, `goal ${name}`, async () => {
+        await call(
+          "PUT",
+          `/api/v3/users/${login(name)}/goal`,
+          await asAgent("lead"),
+          {
+            sentence: "The harbor docs link only to pages that are there",
+          },
+        );
+      });
+      at(m - 8, `goal claim ${name}`, async () => {
+        await call(
+          "POST",
+          `/api/v3/users/${login(name)}/goal/claim`,
+          await asAgent(name),
+          {},
+        );
+      });
+      at(m - 9, `goal call ${name}`, async () => {
+        await call(
+          "POST",
+          `/api/v3/users/${login(name)}/goal/calls`,
+          await asAgent("lead"),
+          {
+            verdict: "done",
+            reason: "Checked every link in docs/: they all open.",
+          },
+        );
+      });
+    }
+    if (end === "ended")
+      at(m - 10, `end ${name}`, async () => {
+        const s = String(sessions.get(name));
+        await call(
+          "POST",
+          `/api/v3/users/${login(name)}/sessions/${s}/cancel`,
+          tok("lead"),
+        );
+        await take(s, { ok: true, kept: [] });
+      });
+  }
   at(12, "status replay-diff", async () => {
     await call("POST", "/api/v3/user/statuses", await asAgent("replay-diff"), {
       text: `Comparing what a search returns before and after the index moves: 214 of 220 queries match, and I'm reading the six that don't (${HOST}#${String(issueNumbers.get("floor"))}).`,

@@ -45,7 +45,7 @@ const note = flash(Astro.url);
       <div class="set-sheet">
         {first !== undefined && (
           <div class:list={["vr-top", urgent && "urgent"]}>
-            {urgent && <Icon name="alert" size={24} />}
+            {urgent && <span class="vr-mark"><Icon name="alert" size={24} /></span>}
             <div>
               <h2 id="now-h">{urgent ? `githost ${first.version} fixes a security fault in the version you run. Update as soon as you can.` : `githost ${first.version} is out.`}</h2>
               {newer.length === 1 && <p>{first.changes}</p>}
@@ -102,7 +102,7 @@ const note = flash(Astro.url);
   .vr-top { display: flex; align-items: flex-start; gap: var(--space-parts); padding: var(--pad-inline); }
   .vr-top h2 { margin: 0; font-size: var(--text-lg); line-height: 1.5rem; text-wrap: pretty; }
   .vr-top p { margin: var(--space-inline) 0 0; font-size: var(--text-sm); max-width: 42rem; overflow-wrap: anywhere; }
-  .vr-top.urgent > :global(.octicon) { flex: none; color: var(--fg-danger); } /* global: Icon's own svg */
+  .vr-mark { flex: none; display: flex; color: var(--fg-danger); }
   .vr-top .vr-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-parts); margin-top: var(--space-parts); }
   .vr-list { border-top: 1px solid var(--border-muted); }
   .vr-date { color: var(--fg-muted); font-size: var(--text-meta); font-weight: var(--fw-normal); }

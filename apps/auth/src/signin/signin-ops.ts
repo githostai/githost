@@ -12,6 +12,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { isUpgrading } from "../error-response.ts";
 import type * as Service from "../service/service.ts";
 import { PROVIDERS } from "./providers.ts";
+import * as SignInActs from "./signin-acts.ts";
 import * as SignInD1 from "./signin-d1.ts";
 
 /** A fresh instance lets nobody join until its administrator says otherwise (the claim aside). */
@@ -413,21 +414,30 @@ async function link(
   external: External,
   now: number,
 ): Promise<LinkRefusal | null> {
-  return await linkAs(reads, identityOf(external, accountId, now));
+  return await linkAs(
+    reads,
+    identityOf(external, accountId, now),
+    SignInActs.byPerson(accountId, now),
+  );
 }
 
 /**
  * Link an identity as given, its times included: a signed-in person's (link), or a backup's
- * restored by a site administrator. One subrequest.
+ * restored by a site administrator, as `act` says. One subrequest.
  */
 async function linkAs(
   reads: Reads,
   identity: SignInD1.IdentityVal,
+  act: SignInActs.SignInAct,
 ): Promise<LinkRefusal | null> {
   try {
-    const [, inserted, [owner]] = await SignInD1.write(
+    const [, , inserted, [owner]] = await SignInD1.write(
       SignInD1.writer(reads),
-      SignInD1.linkIdentityQuery(identity),
+      [
+        SignInD1.beginActQuery(act),
+        ...SignInD1.linkIdentityQuery(identity),
+        SignInD1.endActQuery(),
+      ],
     );
     if (inserted.length > 0) return null;
     return owner?.account_id === identity.accountId ? "linked" : "linked_other";
@@ -451,7 +461,9 @@ async function joinIdentity(
 ): Promise<"linked" | null> {
   try {
     await SignInD1.write(SignInD1.writer(reads), [
+      SignInD1.beginActQuery(SignInActs.byPerson(accountId, now, "joined")),
       ...SignInD1.insertIdentityQuery(identityOf(external, accountId, now)),
+      SignInD1.endActQuery(),
       SignInD1.deleteJoinQuery(external),
       ...(invited === null
         ? []
@@ -545,23 +557,31 @@ function parseIdentityRestoreBody(body: unknown): Service.IdentityRestoreBody {
   };
 }
 
-/** Issue a person's sign-in link, replacing any they had. One subrequest. */
+/** Issue a person's sign-in link, replacing any they had, as `act` says. One subrequest. */
 async function issueLink(
   reads: Reads,
-  link: SignInD1.LinkRow,
+  link: Omit<SignInD1.LinkRow, "act">,
+  act: SignInActs.SignInAct,
 ): Promise<SignInD1.LinkRow> {
-  const [, [row]] = await SignInD1.write(
-    SignInD1.writer(reads),
-    SignInD1.issueLinkQueries(link),
-  );
+  const [, , [row]] = await SignInD1.write(SignInD1.writer(reads), [
+    SignInD1.beginActQuery(act),
+    ...SignInD1.issueLinkQueries({ ...link, act: act.act }),
+    SignInD1.endActQuery(),
+  ]);
   if (row === undefined) throw new Error("issueLink: no row returned");
   return row;
 }
 
 /** Revoke a person's sign-in link: false when they had none. One subrequest. */
-async function revokeLink(reads: Reads, accountId: number): Promise<boolean> {
-  const [gone] = await SignInD1.write(SignInD1.writer(reads), [
+async function revokeLink(
+  reads: Reads,
+  accountId: number,
+  act: SignInActs.SignInAct,
+): Promise<boolean> {
+  const [, gone] = await SignInD1.write(SignInD1.writer(reads), [
+    SignInD1.beginActQuery(act),
     SignInD1.revokeLinkQuery(accountId),
+    SignInD1.endActQuery(),
   ]);
   return gone.length > 0;
 }
@@ -593,9 +613,22 @@ async function useLink(
   now: number,
 ): Promise<LinkUsed> {
   try {
-    const [, , inserted, [owner], used] = await SignInD1.write(
+    // Whoever opened the link: an administrator chose the account, and nobody is known to have followed it.
+    const act: SignInActs.SignInAct = {
+      act: crypto.randomUUID(),
+      at: now,
+      by: null,
+      admin: false,
+      through: null,
+      from: null,
+    };
+    const [, , , inserted, [owner], used] = await SignInD1.write(
       SignInD1.writer(reads),
-      SignInD1.useLinkQueries(hash, identityOf(external, 0, now), now),
+      [
+        SignInD1.beginLinkActQuery(act, hash),
+        ...SignInD1.useLinkQueries(hash, identityOf(external, 0, now), now),
+        SignInD1.endActQuery(),
+      ],
     );
     const [link] = used;
     if (link === undefined || owner === undefined)
@@ -653,6 +686,7 @@ async function unlink(
   accountId: number,
   ref: { readonly provider: string; readonly subject: string },
   enabled: readonly { readonly provider: string; readonly issuer: string }[],
+  now: number,
 ): Promise<void> {
   const usable = (i: SignInD1.IdentityVal): boolean =>
     enabled.some((e) => e.provider === i.provider && e.issuer === i.issuer);
@@ -672,18 +706,24 @@ async function unlink(
       type: "last",
       message: "This is the only way to sign in to this account",
     });
-  await SignInD1.write(
-    SignInD1.writer(reads),
-    SignInD1.deleteIdentityQuery(it, accountId, mine.length),
-  );
+  await SignInD1.write(SignInD1.writer(reads), [
+    SignInD1.beginActQuery(SignInActs.byPerson(accountId, now)),
+    ...SignInD1.deleteIdentityQuery(it, accountId, mine.length),
+    SignInD1.endActQuery(),
+  ]);
 }
 
-/** Nobody signs in as `accountId` again: what did so is gone. Again, it changes nothing. One subrequest. */
-async function forget(reads: Reads, accountId: number): Promise<void> {
-  await SignInD1.write(
-    SignInD1.writer(reads),
-    SignInD1.forgetQueries(accountId),
-  );
+/** Nobody signs in as `accountId` again, by `act`: what did so is gone. Again, it changes nothing. One subrequest. */
+async function forget(
+  reads: Reads,
+  accountId: number,
+  act: SignInActs.SignInAct,
+): Promise<void> {
+  await SignInD1.write(SignInD1.writer(reads), [
+    SignInD1.beginActQuery(act),
+    ...SignInD1.forgetQueries(accountId),
+    SignInD1.endActQuery(),
+  ]);
 }
 
 export type { Admission, External, LinkRefusal, LinkUsed, Refusal, Settings };

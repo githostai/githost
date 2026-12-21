@@ -8,7 +8,7 @@
 // branch takes no direct commits) and the press after it, and the same form sent twice at once. After each it reads what was really made, through
 // the API. It prints what each press cost: web's own subrequests, and every Worker's and object's invocations below it.
 //
-// WALK_SHOTS=<dir>: pictures of each page at 390 and 1440, light and dark, by the browser at PROGRAM_BROWSER (a DevTools
+// WALK_SHOTS=<dir>: pictures of each page at 390, 1024 (just above two columns, at their narrowest) and 1440, light and dark, by the browser at PROGRAM_BROWSER (a DevTools
 // endpoint). WALK_KEEP=1: go on serving afterwards, until it's stopped. SYSTEM_LOG=1 shows the serve's log.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -76,6 +76,12 @@ const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
+// A walk that's stopped ends by a signal, which runs no finally: its server would outlive it and hold the machine.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+  process.once(signal, () => {
+    serve.kill("SIGTERM");
+    process.exit(1);
+  });
 createInterface({ input: serve.stderr }).on("line", (l) => {
   if (process.env.SYSTEM_LOG === "1" || /start program|\[agent-cont/.test(l))
     console.error(l);
@@ -126,8 +132,16 @@ async function presses(): Promise<void> {
       continue;
     const below = invocations.filter((i) => i.trace === web.trace);
     const by = Map.groupBy(below, (i) => i.worker);
+    // Cloudflare's 32 invocations a request counts calls to another Worker, and not a Durable Object's (named with `@`;
+    // live-ops measured it on Cloudflare, githost/program#191). The rest are an upper bound on those: D1's, R2's and KV's
+    // are among them, and named.
+    const others = below
+      .flatMap((i) => i.calls)
+      .filter((c) => !c.includes("@"));
+    const bound = others.length;
+    say(`    not to an object: ${[...new Set(others)].join(", ")}`);
     say(
-      `  POST ${new URL(web.url).pathname}: web's own ${String(web.subrequests)}, ${String(below.length)} invocations in all (${[...by].map(([w, l]) => `${w.replace("githost-", "")} ${String(l.length)}`).join(", ")}), ${String(Math.round((web.end ?? 0) - web.start))} ms`,
+      `  POST ${new URL(web.url).pathname}: web's own ${String(web.subrequests)}, ${String(below.length)} invocations in all, ${String(bound)} calls not to an object (${[...by].map(([w, l]) => `${w.replace("githost-", "")} ${String(l.length)}`).join(", ")}), ${String(Math.round((web.end ?? 0) - web.start))} ms`,
     );
   }
 }
@@ -142,6 +156,8 @@ interface Page {
 async function page(
   path: string,
   form?: Record<string, string>,
+  /** Follow a 307 with the form, as a browser does; false stops after the press's first part. */
+  follow = true,
 ): Promise<Page> {
   const res = await fetch(BASE + path, {
     method: form === undefined ? "GET" : "POST",
@@ -160,7 +176,7 @@ async function page(
   const to = res.headers.get("location");
   const spent = res.headers.get("x-githost-web-subrequests");
   // As a browser does, a 307 sends the same form on: the press's second part.
-  if (res.status === 307 && form !== undefined && to !== null) {
+  if (follow && res.status === 307 && form !== undefined && to !== null) {
     await res.body?.cancel();
     const next = await page(to, form);
     return { ...next, spent: `${String(spent)} then ${String(next.spent)}` };
@@ -219,13 +235,15 @@ const shoot = async (
   name: string,
   path: string,
   typed?: string,
+  /** A page a POST answered: drawn at `path` in place of what a GET there gives. */
+  html?: string,
 ): Promise<void> => {
   const endpoint = process.env.PROGRAM_BROWSER;
   if (SHOTS === undefined || endpoint === undefined) return;
   mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.connectOverCDP(endpoint);
   try {
-    for (const width of [390, 1440])
+    for (const width of [390, 1024, 1440])
       for (const colorScheme of ["light", "dark"] as const) {
         const context = await browser.newContext({
           viewport: { width, height: 1000 },
@@ -235,6 +253,10 @@ const shoot = async (
           { name: "githost_session", value: session, url: BASE },
         ]);
         const p = await context.newPage();
+        if (html !== undefined)
+          await p.route(BASE + path, (r) =>
+            r.fulfill({ status: 200, contentType: "text/html", body: html }),
+          );
         await p.goto(BASE + path, { waitUntil: "load" });
         // Typed as a person does, so the name it suggests is the page's own script's.
         if (typed !== undefined) await p.fill("#sp-words", typed);
@@ -247,25 +269,44 @@ const shoot = async (
         if (wide > 0)
           say(`  ${name} at ${String(width)}: ${String(wide)} px too wide`);
         await p.setViewportSize({ width, height: Math.min(height, 4000) });
-        // A screencast's frame, which doesn't hold the display awake as a screenshot does.
+        // A screencast's frame, which doesn't hold the display awake as a screenshot does. Headless Chrome draws into a
+        // window no narrower than 500, so a frame is that wide with the page at its left, or that frame scaled down to
+        // fit. Only an unscaled one is kept (a PNG's width is bytes 16 to 19), and it's cut to the page's width.
+        const frameWidth = Math.max(width, 500);
         const cdp = await context.newCDPSession(p);
-        const frame = new Promise<string>((resolve) => {
-          cdp.on("Page.screencastFrame", (f) => {
-            resolve(f.data);
-          });
+        const got: { data: string | undefined } = { data: undefined };
+        cdp.on("Page.screencastFrame", (f) => {
+          cdp
+            .send("Page.screencastFrameAck", { sessionId: f.sessionId })
+            .catch(() => undefined);
+          if (Buffer.from(f.data, "base64").readUInt32BE(16) === frameWidth)
+            got.data ??= f.data;
         });
         await cdp.send("Page.startScreencast", { format: "png" });
-        await p.evaluate('document.body.style.transform = "translateZ(0)"');
-        const data = await Promise.race([
-          frame,
-          sleep(15_000).then(() => null),
-        ]);
-        if (data === null) say(`  ${name}: no picture at ${String(width)}`);
-        else
+        for (let i = 0; got.data === undefined && i < 30; i++) {
+          await p.evaluate(
+            `document.body.style.transform = "translateZ(${String(i % 2)}px)"`,
+          );
+          await sleep(500);
+        }
+        await cdp.send("Page.stopScreencast").catch(() => undefined);
+        if (got.data === undefined)
+          say(`  ${name}: no picture ${String(width)} wide, ${colorScheme}`);
+        else {
+          let png = got.data;
+          if (frameWidth !== width) {
+            // Cut in a blank page of its own, where no page's rules stand in the way of a canvas.
+            const blank = await context.newPage();
+            png = await blank.evaluate<string>(
+              `(async () => { const i = new Image(); i.src = "data:image/png;base64,${png}"; await i.decode(); const c = document.createElement("canvas"); c.width = ${String(width)}; c.height = i.height; c.getContext("2d").drawImage(i, 0, 0); return c.toDataURL("image/png").slice(22); })()`,
+            );
+            await blank.close();
+          }
           writeFileSync(
             join(SHOTS, `${name}-${String(width)}-${colorScheme}.png`),
-            Buffer.from(data, "base64"),
+            Buffer.from(png, "base64"),
           );
+        }
         await context.close();
       }
   } finally {
@@ -377,7 +418,7 @@ try {
       `${repo}/issues/1/comments`,
       String(get(minted.body, "token")),
       {
-        body: "### What I understood\n\nYou type a name a street used to have, and see where it is on today's map.\n\n- My guess: names since 1900 come first. You said they're enough.\n- My guess: in Portuguese and English. You wrote in English, about Lisbon.\n\n### What I'm doing first\n\nFinding which old names are already published, and putting ten of them on a page you can open.",
+        body: "### What I understood\n\nYou type a name a street used to have, and see where it is on today's map.\n\n- My guess: you can look up today's name too, and see what it was called before.\n- My guess: in Portuguese and English. You wrote in English, about Lisbon.\n\n### What I'm doing first\n\nFinding which old names are already published, and putting ten of them on a page you can open.",
       },
     );
     strictEqual(wrote.status, 201, JSON.stringify(wrote.body));
@@ -481,6 +522,104 @@ try {
     404,
     "nothing made for a lead's name that's taken",
   );
+
+  // ---- between the press's two parts, and a second part that stops ----
+  // One start's first part alone, then another start that takes its lead's name: the first's second part can't make
+  // its lead, and its page says so, with Go on.
+  const halfway = filled((await page("/new/program")).html, {
+    words:
+      "A map of the trees on our street, for the children who walk to school.",
+    name: "street-trees",
+    lead: "trees-lead",
+  });
+  const firstPart = await page("/new/program", halfway, false);
+  strictEqual(firstPart.status, 307, "the first part sends the form on");
+  const between = firstPart.to ?? "";
+  await shoot("9-setting-up", between);
+  const other = filled((await page("/new/program")).html, {
+    words: "A list of the trees in the park.",
+    name: "park-trees",
+    lead: "trees-lead",
+  });
+  strictEqual(
+    (await page("/new/program", other)).status,
+    303,
+    "the other starts",
+  );
+  const stops = await page(between, halfway);
+  say(
+    `second part, its lead's name taken since: ${String(stops.status)} ${said(stops.html)}, ${String(stops.spent)} subrequests`,
+  );
+  strictEqual(stops.status, 422);
+  ok(
+    stops.html.includes("Rename your lead") && !stops.html.includes(">Go on<"),
+    "it leads back to rename the lead, and offers no Go on, which would stop the same way",
+  );
+  await shoot("10-go-on", between, undefined, stops.html);
+
+  // ---- in an organization's repository ----
+  // An organization's own lead gets its role from the organization's Tenant once its grant is heard there, later: the
+  // press gives it at once (architect's read). What shows it: the lead writes to its repository straight away.
+  const ORG = "valley-club";
+  const org = await rest("POST", "/api/v3/admin/organizations", token, {
+    login: ORG,
+  });
+  ok(org.status < 300, `the organization: ${String(org.status)}`);
+  const orgSecrets = `/api/v3/orgs/${ORG}/codespaces/secrets`;
+  const orgKey = (await rest("GET", `${orgSecrets}/public-key`, token)).body;
+  const orgPut = await rest("PUT", `${orgSecrets}/ANTHROPIC_API_KEY`, token, {
+    encrypted_value: sealValue(
+      "sk-ant-stand-in-" + "o".repeat(40),
+      String(get(orgKey, "key")),
+    ),
+    key_id: get(orgKey, "key_id"),
+    visibility: "all",
+  });
+  ok(orgPut.status < 300, `the organization's key: ${String(orgPut.status)}`);
+  const orgForm = await page(`/new/program?owner=${ORG}`);
+  strictEqual(orgForm.status, 200);
+  const orgStart = await page(
+    "/new/program",
+    filled(orgForm.html, {
+      owner: ORG,
+      words:
+        "A newsletter for the club's walks, sent the evening before each one.",
+      name: "walks-news",
+      lead: "club-lead",
+    }),
+  );
+  say(
+    `organization press: ${String(orgStart.status)} ${orgStart.to ?? said(orgStart.html)}, ${String(orgStart.spent)} subrequests`,
+  );
+  strictEqual(orgStart.status, 303);
+  const orgRepo = `/api/v3/repos/${ORG}/walks-news`;
+  strictEqual(
+    (await rest("GET", orgRepo, token)).status,
+    200,
+    "its repository",
+  );
+  const clubToken = await rest(
+    "POST",
+    `/api/v3/agents/${ORG}/club-lead/token`,
+    token,
+  );
+  strictEqual(
+    clubToken.status,
+    201,
+    `the organization's lead's token: ${JSON.stringify(clubToken.body)}`,
+  );
+  const wrote = await rest(
+    "PUT",
+    `${orgRepo}/contents/notes.md`,
+    String(get(clubToken.body, "token")),
+    {
+      message: "First notes",
+      content: Buffer.from("Walks: Saturdays.\n").toString("base64"),
+    },
+  );
+  say(`the organization's lead writes at once: ${String(wrote.status)}`);
+  strictEqual(wrote.status, 201, JSON.stringify(wrote.body));
+  if (orgStart.to !== null) await shoot("11-organization", orgStart.to);
 
   // ---- the lead, running ----
   for (let i = 0; i < 60; i++) {

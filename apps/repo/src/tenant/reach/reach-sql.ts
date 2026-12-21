@@ -23,6 +23,8 @@ import migration0030 from "../../../migrations/reach/0030-invitations-by-repo.sq
 import migration0031 from "../../../migrations/reach/0031-keys-by.sql";
 import migration0032 from "../../../migrations/reach/0032-grant-before-end.sql";
 import migration0033 from "../../../migrations/reach/0033-team-ranks.sql";
+import migration0034 from "../../../migrations/reach/0034-brought-by.sql";
+import migration0035 from "../../../migrations/reach/0035-writers-bring.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -103,6 +105,8 @@ const reachMigrations: readonly Migration[] = [
   },
   // After access-set's: its fill reads places as they stand once those migrations have run.
   { aspect: "reach", version: 33, name: "team-ranks", sql: migration0033 },
+  { aspect: "reach", version: 34, name: "brought-by", sql: migration0034 },
+  { aspect: "reach", version: 35, name: "writers-bring", sql: migration0035 },
 ];
 
 const RANKED: readonly Reach.Role[] = [
@@ -142,14 +146,33 @@ function roleRank(column: string): string {
  * their agents'. An agent's path is longer, so this is always true of its rows, which withdrawnCap caps.
  * One point read, and the marks live only while the rows go.
  */
+/**
+ * The time at or before which a brought row on a repository that isn't public stands no more (githost#648):
+ * while the organization's no stands, every one, whenever given (one brought to a public repository that's
+ * made private since included); after a yes, those given by the no; never, -1, where it never said no.
+ */
+const BROUGHT_ENDED_BY =
+  "COALESCE((SELECT CASE WHEN allowed = 0 THEN " +
+  String(Number.MAX_SAFE_INTEGER) +
+  " ELSE no_at END FROM writers_bring WHERE one = 1), -1)";
+
 function stands(x: string): string {
-  // An agent's row (its id past AGENT_IDS) is never a person's, so it reads nothing here.
+  // An agent's row (its id past AGENT_IDS) is never a person's leaving's. One its person brought stands no more
+  // on a repository that isn't public as BROUGHT_ENDED_BY says.
   return (
     "(CASE WHEN " +
     x +
     ".account_id >= " +
     String(AGENT_IDS) +
-    " THEN 1 WHEN EXISTS (SELECT 1 FROM withdrawals pw WHERE pw.repo_id = 0 AND pw.path = " +
+    " THEN (CASE WHEN " +
+    x +
+    ".brought_by IS NOT NULL AND " +
+    x +
+    ".given_at <= " +
+    BROUGHT_ENDED_BY +
+    " AND EXISTS (SELECT 1 FROM repos bv WHERE bv.repo_id = " +
+    x +
+    ".repo_id AND bv.visibility <> 'public') THEN 0 ELSE 1 END) WHEN EXISTS (SELECT 1 FROM withdrawals pw WHERE pw.repo_id = 0 AND pw.path = " +
     "printf('%016x', " +
     x +
     ".account_id) AND pw.excepts = 1 AND pw.at >= " +
@@ -1516,6 +1539,8 @@ const ACCESS_COLUMNS =
 /**
  * `giverRoot`: where an agent gave it, the first agent of its tree (the one a person made); else null.
  * `givenAt`: past every live mark (timeAfterMarks), so one of their leaving never takes what's given since.
+ * `broughtBy`: the person who brought their own agent here, writing and not administering (githost#648), who
+ * never lifts a removal; null for anyone else's role, which does.
  */
 function putAccess(
   sql: SqlStorage,
@@ -1524,19 +1549,22 @@ function putAccess(
   grant: Reach.GrantPut,
   givenAt: number,
   giverRoot: number | null = null,
+  broughtBy: number | null = null,
 ): AccessRow {
-  sql
-    .exec(
-      "DELETE FROM shut_out WHERE repo_id = ? AND account_id = ? RETURNING repo_id",
-      repoId,
-      accountId,
-    )
-    .toArray();
+  if (broughtBy === null)
+    sql
+      .exec(
+        "DELETE FROM shut_out WHERE repo_id = ? AND account_id = ? RETURNING repo_id",
+        repoId,
+        accountId,
+      )
+      .toArray();
   return sql
     .exec<AccessRow>(
-      "INSERT INTO access (repo_id, account_id, role, refs, paths, given_at, giver_root) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO access (repo_id, account_id, role, refs, paths, given_at, giver_root, brought_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (repo_id, account_id) DO UPDATE SET role = excluded.role, " +
-        "refs = excluded.refs, paths = excluded.paths, given_at = excluded.given_at, giver_root = excluded.giver_root RETURNING " +
+        "refs = excluded.refs, paths = excluded.paths, given_at = excluded.given_at, giver_root = excluded.giver_root, " +
+        "brought_by = excluded.brought_by RETURNING " +
         ACCESS_COLUMNS,
       repoId,
       accountId,
@@ -1545,8 +1573,159 @@ function putAccess(
       grant.paths === null ? null : JSON.stringify(grant.paths),
       givenAt,
       giverRoot,
+      broughtBy,
     )
     .one();
+}
+
+/** Most agents one person brings to one repository (githost#648): past it, an administrator gives the role. */
+const MAX_BROUGHT = 20;
+
+/** How many agents `personId` brought to the repository, other than `agentId`: by access_brought. */
+function broughtElse(
+  sql: SqlStorage,
+  repoId: number,
+  personId: number,
+  agentId: number,
+): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT count(*) AS n FROM access INDEXED BY access_brought WHERE brought_by = ? AND repo_id = ? AND account_id <> ?",
+      personId,
+      repoId,
+      agentId,
+    )
+    .one().n;
+}
+
+/** The organization's choice on writers bringing their own agents (githost#648); no row: yes. */
+interface WritersBring {
+  readonly allowed: boolean;
+  /** The Tenant's clock at its latest "no", or null when it never said no. */
+  readonly noAt: number | null;
+  /** The act that said no, while its removals are still going. */
+  readonly cause: AuditCause | null;
+}
+
+function selectWritersBring(sql: SqlStorage): WritersBring {
+  const row = sql
+    .exec<{
+      readonly allowed: number;
+      readonly noAt: number | null;
+      readonly cause: string | null;
+    }>("SELECT allowed, no_at AS noAt, cause FROM writers_bring WHERE one = 1")
+    .toArray()[0];
+  if (row === undefined) return { allowed: true, noAt: null, cause: null };
+  return {
+    allowed: row.allowed === 1,
+    noAt: row.noAt,
+    cause: row.cause === null ? null : parseCause(JSON.parse(row.cause)),
+  };
+}
+
+/** The choice written: a "no" stamps `noAt` (the Tenant's clock) and keeps its act's cause; a "yes" keeps both. */
+function putWritersBring(
+  sql: SqlStorage,
+  allowed: boolean,
+  noAt: number | null,
+  cause: AuditCause | null,
+): void {
+  sql
+    .exec(
+      "INSERT INTO writers_bring (one, allowed, no_at, cause) VALUES (1, ?, ?, ?) ON CONFLICT (one) DO UPDATE SET " +
+        "allowed = excluded.allowed, no_at = COALESCE(excluded.no_at, writers_bring.no_at), " +
+        "cause = COALESCE(excluded.cause, writers_bring.cause) RETURNING one",
+      allowed ? 1 : 0,
+      noAt,
+      cause === null ? null : JSON.stringify(cause),
+    )
+    .toArray();
+}
+
+/** The removals after a "no" are done: nothing is left for them to follow from. */
+function clearWritersBringCause(sql: SqlStorage): void {
+  sql.exec("UPDATE writers_bring SET cause = NULL WHERE one = 1").toArray();
+}
+
+/** A brought row a "no" ended, still to be removed. */
+type BroughtEnded = {
+  readonly repoId: number;
+  readonly accountId: number;
+  readonly role: Reach.Role;
+};
+
+/**
+ * Up to `limit` brought rows on repositories that aren't public that the organization's no ended
+ * (BROUGHT_ENDED_BY), by access_brought.
+ */
+function selectBroughtEnded(sql: SqlStorage, limit: number): BroughtEnded[] {
+  return sql
+    .exec<BroughtEnded>(
+      "SELECT a.repo_id AS repoId, a.account_id AS accountId, a.role FROM access a INDEXED BY access_brought " +
+        "JOIN repos r ON r.repo_id = a.repo_id WHERE a.brought_by IS NOT NULL AND a.given_at <= " +
+        BROUGHT_ENDED_BY +
+        " AND r.visibility <> 'public' LIMIT ?",
+      limit,
+    )
+    .toArray();
+}
+
+/** How many agents people brought to repositories that aren't public, whose, and if past `bound`, that it's more. */
+interface BroughtCount {
+  readonly count: number;
+  readonly more: boolean;
+  readonly people: readonly {
+    readonly accountId: number;
+    readonly agents: number;
+  }[];
+}
+
+function countBrought(sql: SqlStorage, bound: number): BroughtCount {
+  const rows = sql
+    .exec<{ readonly personId: number; readonly agentId: number }>(
+      "SELECT a.brought_by AS personId, a.account_id AS agentId FROM access a INDEXED BY access_brought " +
+        "JOIN repos r ON r.repo_id = a.repo_id WHERE a.brought_by IS NOT NULL AND r.visibility <> 'public' " +
+        // Those a no already ended, waiting for the queue to remove them, aren't brought any more.
+        "AND a.given_at > " +
+        BROUGHT_ENDED_BY +
+        " LIMIT ?",
+      bound + 1,
+    )
+    .toArray();
+  const more = rows.length > bound;
+  const kept = rows.slice(0, bound);
+  const agents = new Map<number, Set<number>>();
+  for (const r of kept) {
+    const theirs = agents.get(r.personId) ?? new Set<number>();
+    theirs.add(r.agentId);
+    agents.set(r.personId, theirs);
+  }
+  return {
+    count: new Set(kept.map((r) => r.agentId)).size,
+    more,
+    people: [...agents]
+      .map(([accountId, set]) => ({ accountId, agents: set.size }))
+      .toSorted((x, y) =>
+        y.agents !== x.agents ? y.agents - x.agents : x.accountId - y.accountId,
+      ),
+  };
+}
+
+/** Whether `accountId`'s row on the repository is one its person brought (githost#648). */
+function isBrought(
+  sql: SqlStorage,
+  repoId: number,
+  accountId: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 AS found FROM access WHERE repo_id = ? AND account_id = ? AND brought_by IS NOT NULL",
+        repoId,
+        accountId,
+      )
+      .toArray().length > 0
+  );
 }
 
 function removeAccess(
@@ -2944,6 +3123,9 @@ function selectGrant(sql: SqlStorage, accountId: number): GrantRow | undefined {
 }
 
 export type {
+  BroughtCount,
+  BroughtEnded,
+  WritersBring,
   LoginKey,
   GroupKey,
   RankSql,
@@ -2962,6 +3144,7 @@ export type {
   TeamRow,
 };
 export {
+  MAX_BROUGHT,
   setEndedAt,
   deleteMadeRepo,
   deleteMadeRepos,
@@ -3154,7 +3337,8 @@ function heldAll(sql: SqlStorage, accountId: number): number {
  * Whether link `i` of `accounts` (a principal, then its chain) counts as itself on `repoId` in a
  * required review: a person, an agent a person made, one that owns the repository, or one whose role
  * there (the row that decides, as agentRank reads it) was given by someone outside its own tree of
- * agents. What it got from that tree, as it was made or later, isn't one.
+ * agents. What it got from that tree, as it was made or later, isn't one; nor is an agent its own
+ * person brought here, writing and not administering (brought_by), which counts as that person.
  */
 function countsItself(
   sql: SqlStorage,
@@ -3164,7 +3348,22 @@ function countsItself(
 ): boolean {
   const id = accounts[i] ?? 0;
   const maker = accounts[i + 1];
-  if (!isAgentId(id) || maker === undefined || !isAgentId(maker)) return true;
+  if (!isAgentId(id) || maker === undefined) return true;
+  // Brought by its own person, who only writes here (githost#648): it counts as them until an administrator
+  // gives it a role of its own, which clears brought_by.
+  if (
+    !isAgentId(maker) &&
+    sql
+      .exec(
+        "SELECT 1 AS found FROM access WHERE repo_id = ? AND account_id = ? AND brought_by = ?",
+        repoId,
+        id,
+        maker,
+      )
+      .toArray().length > 0
+  )
+    return false;
+  if (!isAgentId(maker)) return true;
   const outside = (x: string): string =>
     "(" +
     x +
@@ -3251,6 +3450,13 @@ function exceptionsMissing(
 }
 
 export {
+  broughtElse,
+  clearWritersBringCause,
+  countBrought,
+  isBrought,
+  putWritersBring,
+  selectBroughtEnded,
+  selectWritersBring,
   countsAt,
   exceptionsMissing,
   heldAll,

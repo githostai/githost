@@ -31,7 +31,7 @@ const saidOf = (runner: RunnerQueue.Val): string =>
 /** A report was kept: its owner's Account hears what it says of itself, if it was last told otherwise. */
 function queueSaid(context: Ctx.Context, now: number): void {
   const { entity } = context;
-  if (entity.kind !== "local" || entity.saidTold === saidOf(entity)) return;
+  if (entity.kind === "container" || entity.saidTold === saidOf(entity)) return;
   QueueSql.ensure<SaidMessage>(context.sql, MESSAGE, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled: now,

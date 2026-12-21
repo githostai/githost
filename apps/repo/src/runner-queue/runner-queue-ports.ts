@@ -42,7 +42,7 @@ async function refusalText(res: Response): Promise<string> {
   return "the container service answered " + String(res.status);
 }
 
-/** Ask the engine about one runner's container, under repo's seal for its agent. */
+/** Ask the engine about one runner's container, under repo's seal for its agent, or its person. */
 async function ask(
   env: Env,
   path: "boot" | "forget",
@@ -52,7 +52,7 @@ async function ask(
     sub: {
       kind: "service",
       purpose: "container." + path,
-      for: runner.agentId,
+      for: "agentId" in runner ? runner.agentId : runner.ownerId,
     },
     aud: ["engine"],
     rid: crypto.randomUUID(),
@@ -65,7 +65,10 @@ async function ask(
         authorization: "Bearer " + seal,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ kind: "agent", ...runner }),
+      body: JSON.stringify({
+        kind: "agentId" in runner ? "agent" : "codespace",
+        ...runner,
+      }),
     },
   );
   return new Response(res.body, res);
@@ -102,15 +105,15 @@ async function boot(env: Env, runner: Ctx.Boot): Promise<Ctx.Booted> {
   }
 }
 
-/** A person's call into an agent's machine, carried to its container under repo's seal (machine-door.ts). */
+/** A person's call into a machine, carried to its container under repo's seal (machine-door.ts). */
 async function machine(
   env: Env,
-  runner: { readonly runnerId: string; readonly agentId: number },
+  runner: { readonly runnerId: string; readonly user: number },
   op: string,
   request: Request,
 ): Promise<Response> {
   const seal = await mintRepoSeal(env.SERVICE_KEYS, {
-    sub: { kind: "service", purpose: "container.machine", for: runner.agentId },
+    sub: { kind: "service", purpose: "container.machine", for: runner.user },
     aud: ["engine"],
     rid: crypto.randomUUID(),
   });

@@ -125,6 +125,7 @@ const say = (
       agentId,
       creatorId: A.person,
       session: null,
+      shownRepos: null,
     });
     ListingSql.setStatus(
       sql,

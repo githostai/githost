@@ -10,6 +10,7 @@ import Body from "../../../components/collab/Body.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { PROGRAM_ROLES } from "../../../lib/account/program-roles";
 import { finishStart, startedPage, tellLead } from "../../../lib/account/program-started";
+import type { StartedAt } from "../../../lib/account/start-program";
 import { amountWords } from "../../../lib/amounts";
 import { agentPath, issuePath, repoPath, sessionPath, settingsPath } from "../../../lib/format";
 import { flash, load } from "../../../lib/page";
@@ -29,14 +30,14 @@ const { proposal, now } = read;
 const plan = proposal.plan!;
 
 let unsent: { readonly text: string; readonly why: string } | null = null;
-let stopped: string | null = null;
+let stopped: { readonly why: string; readonly at: StartedAt } | null = null;
 const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
 // The press's second part: Start's own form, sent on here by its first part (a 307), or "Go on" below.
 if (form !== null && form.get("action") === "start") {
   if (now !== null) return Astro.redirect(here, 303);
   const outcome = await finishStart(services, viewer, { ...proposal, plan }, PROGRAM_ROLES);
   if (outcome.kind !== "stopped") return Astro.redirect(here, 303);
-  stopped = outcome.why;
+  stopped = { why: outcome.why, at: outcome.at };
   Astro.response.status = 422;
 } else if (form !== null && now !== null) {
   const text = String(form.get("body") ?? "").trim();
@@ -63,6 +64,10 @@ const stands = now !== null && (now.is === "failed" || now.is === "ended" || now
 // It asks for itself until the lead has said something back, and no longer.
 const moving = now === null || (!stands && !lastIsLead);
 const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
+// A stop pressing again can't get past, such as a lead's name another agent has: it's changed on the form, not here.
+const fixedOnForm = stopped !== null && stopped.at !== "form";
+// Nothing beside the main column yet (the words are all in the title, and there's no lead to name): it takes the width.
+const sideless = whole === title && now === null;
 ---
 <Layout title={title}>
   <div class="fm" data-live-page data-live={moving ? "" : undefined}>
@@ -71,18 +76,25 @@ const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
     </PageHeader>
     {said !== null && <Flash variant={said.kind === "ok" ? "success" : "danger"} focus>{said.text}</Flash>}
 
-    <div class="fm-cols">
+    <div class:list={["fm-cols", sideless && "fm-cols-one"]}>
     <div class="fm-main">
     <div data-live-part="lead" class="fm-parts" aria-live="polite">
       {now === null ? (
         <section class="set-sheet"><div class="set-body">
           <h2>Setting it up</h2>
           <p>{proposal.made.agentId !== undefined ? "Your lead is made, and is being started." : proposal.made.repoId !== undefined ? `${full} is made. Your lead is next.` : `${full} is being made.`}</p>
-          {stopped !== null && <Flash variant="danger" title="It stopped partway." focus>{stopped} <a href={startProgramPath(id)}>See what it made</a></Flash>}
-          <form method="post" action={here} class="fm-go-on">
-            <p class="hint">{stopped !== null ? "Press Go on to try again." : "If this doesn't move in a minute or two, press Go on."} It goes on from here and makes nothing twice.</p>
-            <Button type="submit" name="action" value="start" variant={stopped !== null ? "primary" : "default"}>Go on</Button>
-          </form>
+          {stopped !== null && <Flash variant="danger" title="It stopped partway." focus>{stopped.why}</Flash>}
+          {fixedOnForm ? (
+            <div class="fm-go-on">
+              <p class="hint">Change it where you started, then press Start. It goes on from here and makes nothing twice.</p>
+              <Button href={startProgramPath(id)} variant="primary">{stopped?.at === "lead" ? "Rename your lead" : "Change it"}</Button>
+            </div>
+          ) : (
+            <form method="post" action={here} class="fm-go-on">
+              <p class="hint">{stopped !== null ? "Press Go on to try again." : "If this doesn't move in a minute or two, press Go on."} It goes on from here and makes nothing twice.</p>
+              <Button type="submit" name="action" value="start" variant={stopped !== null ? "primary" : "default"}>Go on</Button>
+            </form>
+          )}
         </div></section>
       ) : (
         <>
@@ -132,7 +144,7 @@ const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
       {whole !== title && <section class="set-sheet"><div class="set-body"><h2>What you asked for</h2><p class="fm-asked">{whole}</p></div></section>}
     {now !== null && (
       <div class="fm-end">
-        <p><strong>You can close this.</strong> Your lead keeps going. What it says and what you answer stay on <a href={issuePath(full, now.issue)}>your issue</a>, so come back there any time. <a href={settingsPath("notifications")}>Be told on this device</a></p>
+        <p><strong>You can close this.</strong> Your lead keeps going. What it says and what you answer stay on <a href={issuePath(full, now.issue)}>your issue</a>, so come back there any time. <a href={settingsPath("notifications")}>Be told on this device</a>.</p>
         <p class="hint">It's <a href={agentPath(now.lead)}>{now.lead}</a>. It can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
       </div>
     )}
@@ -178,6 +190,7 @@ const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
   .fm, .fm-main, .fm-side { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
   .fm-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: var(--gap-section); align-items: start; }
   @media (max-width: 63.24rem) { .fm-cols { grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); } }
+  .fm-cols-one { grid-template-columns: minmax(0, 1fr); }
   .fm h2 { margin: 0; font-size: var(--text-md); }
   .fm p { margin: 0; }
   .fm-asked { white-space: pre-wrap; overflow-wrap: anywhere; }
