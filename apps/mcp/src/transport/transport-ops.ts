@@ -445,7 +445,9 @@ async function callTool(call: McpCall): Promise<Response> {
       200,
       call.rpc.id,
       -32602,
-      "unknown tool: " + (name !== "" ? name : "(none)"),
+      "unknown tool: " +
+        (name !== "" ? name : "(none)") +
+        ". If your list of githost's tools names it, the list is older than this githost: reconnect githost's MCP server to read it again",
     );
   const args = named(
     tool.inputSchema,

@@ -262,7 +262,7 @@ provenance. An answer carries a link to githost's page for it where a person wou
 - **Auth.** No token, or one that doesn't verify: 401 with `WWW-Authenticate: Bearer`.
 - **Errors.** A route's refusal is a tool result with `isError: true` and `{"status", "error",
   "type"}`. An unknown tool is JSON-RPC `-32602`. An argument a tool doesn't take is refused, with the closest one it
-  does, rather than dropped. A whole number may be sent as its digits in text (`"12"`), and a list or an object as its JSON.
+  does, rather than dropped. A whole number may be sent as its digits in text (`"12"`), `true` or `false` as that word in text, and a list or an object as its JSON: a session whose list of tools began before an argument did sends it so.
 - **An image that is a file on your disk** (`![…](/tmp/shot.png)`, `./shot.png`) is refused in every text a tool
   writes, before anything is posted: nobody else could open it, and its path would be public. The refusal says how to
   send the picture. In code, a path is text like any other.
