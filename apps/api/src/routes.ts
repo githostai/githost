@@ -1588,6 +1588,42 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/codespaces/access",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Who may use codespaces on the organization's private and internal repositories (owners): {visibility, total_count, selected_users, next}, the people chosen 100 a page (`?cursor=` the page before's `next`): org-codespaces getAccess (≤3: the org from the directory, the Tenant's GET /codespaces/access, the page's people from the directory).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/codespaces/access",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{visibility, selected_usernames?} (owners): 204; `selected_usernames` (≤100) is exactly who may, and required, with selected_members, and left alone with any other. 400 for anyone neither a member nor a collaborator: org-codespaces putAccess (≤2: the org and the people in one directory batch, the Tenant's PUT /codespaces/access).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/orgs/:org/codespaces/access/selected_users",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{selected_usernames} (≤100; owners): they may too, 204, while the setting is selected_members (422 otherwise, and past 1,000 chosen): org-codespaces changeUsers (≤2: one directory batch, the Tenant's POST /codespaces/access/users).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/codespaces/access/selected_users",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{selected_usernames} (≤100; owners): they no longer may, 204, while the setting is selected_members (422 otherwise): org-codespaces changeUsers (≤2: one directory batch, the Tenant's DELETE /codespaces/access/users).",
+  },
+  {
+    aspect: "rest",
     method: "PUT",
     path: "/api/v3/orgs/:org/memberships/:username",
     accepts: [raw],
@@ -2444,9 +2480,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/releases",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 8,
     summary:
-      "{tag_name, target_commitish?, name?, body?, draft?, prerelease?}: 201 with the release; the tag is made at the target when it doesn't exist (contents:write): the repository (1), the Repo's POST /releases (1), the people (1).",
+      "{tag_name, target_commitish?, name?, body?, draft?, prerelease?, generate_release_notes?}: 201 with the release; the tag is made at the target when it doesn't exist (contents:write): the repository (1), the Repo's POST /releases (1), the people (1), and with generate_release_notes what generate-notes reads (≤5).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/releases/generate-notes",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 6,
+    summary:
+      "{tag_name, target_commitish?, previous_tag_name?}: {name, body}, a release's notes from the pull requests merged since the one before it; nothing is saved (contents:write): the repository (1), what they cover (1), its commits (≤2), their pull requests (1), the people (1) (rest generateNotes).",
   },
   {
     aspect: "rest",
@@ -4991,6 +5036,78 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "POST",
+    path: "/api/v3/user/runners/joins",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), which takes the owner signed in or on their own full-access token, never a fine-grained one, an agent's or a connector's. 201 {id, code, expires_at}; the code is shown this once.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/user/runners/joins/:join_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "How a join stands: auth's GET /joins/:id (1). {id, state, expires_at, computer: {name, system, ip, place, answered_at} | null, runner_id}, never the three words: a yes on a token brings them from the computer's terminal.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/user/runners/joins/:join_id/add",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{words}: the yes, with the three words the computer's terminal shows (a string or a list): auth's POST /joins/:id/add (1). On a token a wrong word ends the code. Answers as GET; the computer collects its credential once its person has said yes there too. 404 for a code that doesn't work, whatever the reason.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/user/runners/joins/:join_id/refuse",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Not this computer, or a code no longer wanted: auth's POST /joins/:id/refuse (1). The code is done. 204.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/orgs/:org/runners/joins",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), an org's id from the directory (1), which takes the owner signed in or on their own full-access token, never a fine-grained one, an agent's or a connector's. 201 {id, code, expires_at}; the code is shown this once.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/runners/joins/:join_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "How a join stands: auth's GET /joins/:id (1), an org's id from the directory (1). {id, state, expires_at, computer: {name, system, ip, place, answered_at} | null, runner_id}, never the three words: a yes on a token brings them from the computer's terminal.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/orgs/:org/runners/joins/:join_id/add",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{words}: the yes, with the three words the computer's terminal shows (a string or a list): auth's POST /joins/:id/add (1), an org's id from the directory (1). On a token a wrong word ends the code. Answers as GET; the computer collects its credential once its person has said yes there too. 404 for a code that doesn't work, whatever the reason.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/orgs/:org/runners/joins/:join_id/refuse",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Not this computer, or a code no longer wanted: auth's POST /joins/:id/refuse (1), an org's id from the directory (1). The code is done. 204.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
     path: "/api/v3/user/statuses",
     accepts: [raw],
     subrequests: CALLER_CALLS + 7,
@@ -5982,7 +6099,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{name, display_name?, grant?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (its grant: anything its owner allows, within what a person chose for the maker, if anything; left out, the maker's own; its budget_usd out of its own): the grant's repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1). Its token is answered once. Any other field is 422. 201.",
+      "{name, display_name?, grant?, may_start?, secrets?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (its grant: anything its owner allows, within what a person chose for the maker, if anything; left out, the maker's own; its budget_usd out of its own; its secrets among those the maker uses): the grant's repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1). Its token is answered once. Any other field is 422. 201.",
   },
   {
     aspect: "principals",
