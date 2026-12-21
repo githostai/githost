@@ -15,9 +15,9 @@
 //
 // How stale an item's copy can be: one queue hop, normally under a second after the write; while a
 // Project is unreachable, as long as the queue's retries (Queue.QUEUE_RETRY, about a minute).
-// What changes elsewhere and not on the issue (a label's color, a milestone's title, a person's
-// login) reaches an item at the issue's next change; a parent's new title is sent to its
-// sub-issues' Projects at once, since the Parent issue column and its groups show it.
+// A label's or a milestone's change is sent to the Projects of every issue carrying it, a page a
+// message (project-items/carried), and a parent's new title to its sub-issues' Projects at once. A
+// person's new login, or the repository's new owner or name, reaches an item at the issue's next change.
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
