@@ -2,8 +2,8 @@
 // page that follows it needs: where to go and look (pace.ts says when), which files to mark, and what was said.
 //
 // A file that changes while an agent runs something wasn't always changed by it: its person may have saved it, or
-// another agent there. So every changed file is marked, and the agent's face goes to one only with good reason:
-// its own edit names the file, or the command it was running does.
+// another agent there. So every changed file is marked, and the agent's face goes only to one the machine says is
+// its own (`by`).
 import type { Sight } from "./pace.ts";
 
 /** What the agent, or somebody writing to it, said. */
@@ -42,6 +42,8 @@ export interface Heard {
   readonly said?: Said | undefined;
   readonly command?: Command | undefined;
   readonly now?: Now | undefined;
+  /** More of what it's writing: a command's text, or an edit's, as it comes. */
+  readonly more?: { readonly id: string; readonly text: string } | undefined;
   /** Why there's no session to follow just now. */
   readonly away?: string | undefined;
 }
@@ -59,37 +61,22 @@ const number = (o: unknown, name: string): number | undefined => {
   return typeof v === "number" ? v : undefined;
 };
 
-/** Whether a command's text names the file: its name alone, as a whole word, however it's reached. */
-export function names(command: string, path: string): boolean {
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  for (
-    let i = command.indexOf(name);
-    i >= 0;
-    i = command.indexOf(name, i + 1)
-  ) {
-    const before = command[i - 1] ?? " ";
-    const after = command.slice(i + name.length, i + name.length + 2);
-    // `day.ts` isn't named by `birthday.ts` or `day.tsx`, and is by `src/day.ts` and `day.ts.` ending a sentence.
-    if (!/[\w.-]/.test(before) && !/^(?:[\w-]|\.\w)/.test(after)) return true;
-  }
-  return false;
-}
-
-/** How many of its latest steps are kept, to tell whose a change is. */
+/** How many of its latest commands are remembered as gone to. */
 const KEPT = 50;
 
 export class Follower {
-  /** The file an edit names, or a command's text, by the step's id. */
-  readonly #steps = new Map<
-    string,
-    { readonly path: string } | { readonly command: string }
-  >();
   /** Commands already gone to see. */
   readonly #seen = new Set<string>();
 
   hear(message: unknown): Heard {
     const away = text(message, "away");
     if (away !== undefined) return { ...NOTHING, away };
+    const writing = text(message, "writing");
+    if (writing !== undefined)
+      return {
+        ...NOTHING,
+        more: { id: writing, text: text(message, "more") ?? "" },
+      };
     const now = field(message, "now");
     if (now !== undefined) return this.#now(now);
     const path = text(message, "changed");
@@ -123,16 +110,15 @@ export class Follower {
   #run(id: string, sights: Sight[]): void {
     if (this.#seen.has(id)) return;
     this.#seen.add(id);
+    if (this.#seen.size > KEPT) {
+      const [first] = this.#seen;
+      if (first !== undefined) this.#seen.delete(first);
+    }
     sights.push({ kind: "run", step: id });
   }
 
   #changed(path: string, message: unknown): Heard {
-    const during = field(message, "during");
-    const its = (Array.isArray(during) ? during : []).some((id: unknown) => {
-      const step = typeof id === "string" ? this.#steps.get(id) : undefined;
-      if (step === undefined) return false;
-      return "path" in step ? step.path === path : names(step.command, path);
-    });
+    const its = text(message, "by") !== undefined;
     return { sights: its ? [{ kind: "change", path }] : [], changed: [path] };
   }
 
@@ -152,8 +138,6 @@ export class Follower {
     }
     const path = text(message, "path");
     const typed = text(message, "command");
-    if (typed !== undefined) this.#keep(id, { command: typed });
-    else if (kind === "edit" && path !== undefined) this.#keep(id, { path });
     const sights: Sight[] = [];
     if (typed === undefined) {
       // Where it goes to read or change. What it already did before the page came isn't gone to again.
@@ -179,16 +163,5 @@ export class Follower {
           : undefined,
       },
     };
-  }
-
-  #keep(id: string, step: { path: string } | { command: string }): void {
-    this.#steps.set(id, step);
-    if (this.#steps.size > KEPT) {
-      const [first] = this.#steps.keys();
-      if (first !== undefined) {
-        this.#steps.delete(first);
-        this.#seen.delete(first);
-      }
-    }
   }
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Follower, names } from "../src/lib/workspace/follow.ts";
+import { Follower } from "../src/lib/workspace/follow.ts";
 
 const command = (id: string, text: string, over?: { failed: boolean }) => ({
   step: id,
@@ -20,11 +20,12 @@ const edit = (id: string, path: string, whole = false) => ({
   at: 1,
   began: 1,
 });
-const changed = (path: string, during: string[]) => ({
+const changed = (path: string, by?: string) => ({
   changed: path,
   diff: "@@ -1 +1 @@\n-a\n+b\n",
   gone: false,
-  during,
+  during: ["s"],
+  ...(by === undefined ? {} : { by }),
 });
 
 void test("a command is gone to as it begins, once, and again as it ends", () => {
@@ -58,38 +59,29 @@ void test("its face sets off when it names a file, and goes to what its edit cha
   };
   assert.deepEqual(f.hear(writing).sights, [{ kind: "look", path: "a.ts" }]);
   f.hear(edit("e", "a.ts"));
-  assert.deepEqual(f.hear(changed("a.ts", ["e"])), {
+  assert.deepEqual(f.hear(changed("a.ts", "e")), {
     sights: [{ kind: "change", path: "a.ts" }],
     changed: ["a.ts"],
   });
 });
 
-void test("every changed file is marked, and its face goes only to one it can answer for", () => {
+void test("every changed file is marked, and its face goes only to one the machine says is its own", () => {
   const f = new Follower();
-  f.hear(command("s", "sed -i s/a/b/ src/day.ts && npm test"));
-  f.hear(edit("e", "other.ts"));
-  const face = (path: string, during: string[]): boolean => {
-    const h = f.hear(changed(path, during));
-    assert.deepEqual(h.changed, [path]);
-    return h.sights.length > 0;
-  };
-  assert.equal(face("app/src/day.ts", ["s"]), true);
-  // The tests rewrote it, or its person saved it meanwhile: the page can't say.
-  assert.equal(face("app/test/snapshot.json", ["s"]), false);
-  assert.equal(face("app/src/day.ts", ["e"]), false);
-  assert.equal(face("app/src/day.ts", []), false);
-  assert.equal(face("app/src/day.ts", ["unheard of"]), false);
+  assert.deepEqual(f.hear(changed("day.ts", "s")).sights, [
+    { kind: "change", path: "day.ts" },
+  ]);
+  // Its tests rewrote it, or its person saved it meanwhile: nobody's face.
+  assert.deepEqual(f.hear(changed("snapshot.json")), {
+    sights: [],
+    changed: ["snapshot.json"],
+  });
 });
 
-void test("a file is named by its whole name only", () => {
-  assert.ok(names("cat > src/day.ts <<'E'", "app/src/day.ts"));
-  assert.ok(names('open("day.ts").read()', "day.ts"));
-  assert.ok(names("Then look at day.ts.", "day.ts"));
-  assert.ok(names("birthday.ts day.ts", "day.ts"));
-  assert.ok(!names("cat birthday.ts", "day.ts"));
-  assert.ok(!names("cat day.tsx", "day.ts"));
-  assert.ok(!names("cat day.ts.bak", "day.ts"));
-  assert.ok(!names("cat day.test.ts", "day.ts"));
+void test("a script comes as it's written", () => {
+  assert.deepEqual(new Follower().hear({ writing: "a", more: "sed -i" }).more, {
+    id: "a",
+    text: "sed -i",
+  });
 });
 
 void test("what it did before the page came is told and not gone to; what it's still running is", () => {
