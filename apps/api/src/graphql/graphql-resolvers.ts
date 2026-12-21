@@ -33,6 +33,7 @@ import type * as MergeQueue from "@githost/repo/merge-queue";
 import type * as Pulls from "@githost/repo/pulls";
 import type * as Releases from "@githost/repo/releases";
 import type * as Repo from "@githost/repo/repo";
+import type * as Refs from "@githost/repo/refs";
 import type { Directory } from "@githost/repo/tenant";
 import type { Names } from "@githost/rest/names";
 import type { RepoCreate } from "@githost/rest/repos";
@@ -643,9 +644,45 @@ function otherFactsOf(o: GraphqlOtherRepo): RepoFacts {
   };
 }
 
-/** A branch. */
+/** Where a listed ref points: its object, and the commit an annotated tag's object tags. */
+interface RefPoint {
+  readonly r: GraphqlRepo;
+  readonly oid: string;
+  readonly peeled: string | null;
+}
+
+/** An annotated tag's object, as a tag ref's `target`: its `target` is the commit it tags. */
+class TagNode {
+  readonly __typename = "Tag";
+  private readonly ctx: GraphqlContext;
+  private readonly at: RefPoint & { readonly peeled: string };
+  constructor(ctx: GraphqlContext, at: RefPoint & { readonly peeled: string }) {
+    this.ctx = ctx;
+    this.at = at;
+  }
+  id(): string {
+    return nodeId("Tag", repoKeyOf(this.at.r), this.at.oid);
+  }
+  oid(): string {
+    return this.at.oid;
+  }
+  abbreviatedOid(): string {
+    return this.at.oid.slice(0, 7);
+  }
+  target(): CommitNode {
+    return new CommitNode(this.ctx, this.at.r, this.at.peeled, undefined);
+  }
+}
+
+/** A repository's key as node ids take it. */
+function repoKeyOf(r: GraphqlRepo): RefNode["repo"] {
+  return { id: r.dir.id, owner: r.dir.owner, name: r.dir.name };
+}
+
+/** A branch, or a tag where `refs` lists one. */
 class RefNode {
-  readonly prefix = "refs/heads/";
+  readonly __typename = "Ref";
+  readonly prefix: string;
   readonly name: string;
   private readonly ctx: GraphqlContext;
   private readonly repo: {
@@ -654,17 +691,35 @@ class RefNode {
     readonly name: string;
   };
   private readonly rule: () => Promise<Pulls.Standing["rule"]>;
+  /** Where it points, where `refs` listed it. */
+  private readonly at: RefPoint | undefined;
   constructor(
     ctx: GraphqlContext,
     repo: RefNode["repo"],
     name: string,
     /** The rule that protects it: known of a pull request's base (graphql-plan.ts refuses the rest). */
     rule: () => Promise<Pulls.Standing["rule"]> = () => Promise.resolve(null),
+    prefix = "refs/heads/",
+    at?: RefPoint,
   ) {
     this.ctx = ctx;
     this.repo = repo;
     this.name = name;
     this.rule = rule;
+    this.prefix = prefix;
+    this.at = at;
+  }
+  /** The object it points at, as `refs` listed it: a commit, or an annotated tag's object. */
+  target(): CommitNode | TagNode | null {
+    const at = this.at;
+    if (at === undefined)
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "A ref's `target` is answered on a repository's `refs` here.",
+      );
+    return at.peeled === null
+      ? new CommitNode(this.ctx, at.r, at.oid, undefined)
+      : new TagNode(this.ctx, { ...at, peeled: at.peeled });
   }
   id(): string {
     return nodeId("Ref", this.repo, this.prefix + this.name);
@@ -1049,6 +1104,77 @@ class RepositoryNode {
       at.from === "" && page.next === null,
       page.items.length,
       async () => await this.ctx.data.labelTotal(r),
+    );
+  }
+  /**
+   * Its branches or tags by name (`refList`), those whose name past the prefix holds `query`,
+   * ignoring case: one page from the Repo, and its count only when asked past a page that isn't the
+   * whole list. TAG_COMMIT_DATE is refused: the Repo keeps refs by name.
+   */
+  async refs(
+    a: PageArgs & {
+      readonly refPrefix: string;
+      readonly query?: string | null | undefined;
+      readonly orderBy?:
+        | { readonly field: string; readonly direction: string }
+        | null
+        | undefined;
+      readonly direction?: string | null | undefined;
+    },
+  ) {
+    const r = this.opened();
+    const prefix = a.refPrefix;
+    if (!prefix.startsWith("refs/") || !prefix.endsWith("/"))
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        'refPrefix names a kind of ref, ending in a slash: "refs/heads/" or "refs/tags/"',
+      );
+    if (a.orderBy?.field === "TAG_COMMIT_DATE")
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "refs are listed by name here (orderBy: {field: ALPHABETICAL})",
+      );
+    const descending = (a.orderBy?.direction ?? a.direction) === "DESC";
+    const at = cursorAfter(a.after);
+    const n = wanted(a);
+    const contains = given(a.query) ?? "";
+    const q: Refs.ListQuery = {
+      prefix,
+      after: at.from,
+      descending,
+      limit: Math.min(100, at.skip + Math.max(1, n)),
+      ...(contains === "" ? {} : { contains }),
+    };
+    const page = await this.ctx.data.refs(r, q);
+    const key = repoKeyOf(r);
+    return laterCount(
+      pageConnection(
+        page,
+        at,
+        n,
+        0,
+        (v) =>
+          new RefNode(
+            this.ctx,
+            key,
+            v.name.slice(prefix.length),
+            undefined,
+            prefix,
+            { r, oid: v.oid, peeled: v.peeled },
+          ),
+      ),
+      at.from === "" && page.next === null,
+      page.items.length,
+      async () =>
+        (
+          await this.ctx.data.refs(r, {
+            prefix,
+            after: "",
+            limit: 1,
+            count: true,
+            ...(contains === "" ? {} : { contains }),
+          })
+        ).total ?? 0,
     );
   }
   /**
