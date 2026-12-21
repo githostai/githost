@@ -5143,7 +5143,7 @@ describe("the supervisor tools", () => {
       /^scout is asleep, and wakes when someone writes to it\./,
     );
     expect(await said({ wakeRefused: "Its budget is spent." })).toMatch(
-      /^scout is asleep, and writing to it won't wake it: Its budget is spent\./,
+      /^scout is asleep, and writing to it won't wake it: its budget is spent\./,
     );
     expect(await said({ waitsUntil: Date.now() + 60_000 })).toMatch(
       /^scout is asleep until its Claude limit resets, and nothing wakes it before then\./,
