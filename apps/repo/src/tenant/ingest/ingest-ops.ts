@@ -14,6 +14,8 @@ import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit-acts.ts";
+import * as DeletedIssuesOps from "../deleted-issues/deleted-issues-ops.ts";
+import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as FactsOps from "../facts/facts-ops.ts";
 import { ZERO_OID } from "../../refs/refs.ts";
@@ -861,7 +863,13 @@ function parseEvent(v: unknown): StreamEvent | null {
     }
     case "review/removed":
       return isInt(v.repoId) && isInt(v.number)
-        ? { ...base, type: v.type, repoId: v.repoId, number: v.number }
+        ? {
+            ...base,
+            type: v.type,
+            repoId: v.repoId,
+            number: v.number,
+            purged: v.purged === true,
+          }
         : null;
     case "wiki/page":
       // Bounded here too, as review/upsert's text.
@@ -1323,6 +1331,9 @@ function applyEvent(
       ReviewsSql.removeRepoReviews(sql, e.repoId);
       ReviewsActor.removed(sql);
       WikiTextSql.removeRepoPages(sql, e.repoId);
+      // One that moved keeps them: an agent's activity here still has rows about its deleted issues.
+      if (e.why === "repository-purged")
+        DeletedIssuesSql.removeRepo(sql, e.repoId);
       WaitingOps.closed(context, e.repoId, null);
       TenantSql.bumpEpoch(sql);
       // Its team grants went: the rows they gave go too, from the queue.
@@ -1392,6 +1403,7 @@ function applyEvent(
     case "review/upsert":
       ReviewsSql.upsertReview(sql, e.entry, e.text, e.at);
       ReviewsSql.addedPeople(sql, e.entry.repoId, e.entry.number, e.added);
+      DeletedIssuesOps.changed(context, e.entry, "restored");
       if (e.entry.state !== "open")
         WaitingOps.closed(context, e.entry.repoId, e.entry.number);
       RetentionOps.written(context, Date.now());
@@ -1406,6 +1418,7 @@ function applyEvent(
       ReviewsSql.removeReview(sql, e.repoId, e.number);
       ReviewsActor.removed(sql);
       WaitingOps.closed(context, e.repoId, e.number);
+      DeletedIssuesOps.changed(context, e, e.purged ? "purged" : "deleted");
       return true;
     case "wiki/page":
       WikiTextSql.upsertPage(sql, e);

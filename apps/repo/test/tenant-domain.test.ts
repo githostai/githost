@@ -8,7 +8,9 @@
 // in a few calls.
 import type { Cause } from "@githost/lib/causes";
 import checkedMigration from "../migrations/audit-checked/0001-names.sql";
+import feedNoTitles from "../migrations/feed/0010-no-titles.sql";
 import wordsMigration from "../migrations/reviews/0018-words.sql";
+import viewsNoTitles from "../migrations/views/0019-no-titles.sql";
 import * as MachineTimeOps from "../src/tenant/machine-time/machine-time-ops.ts";
 import * as FactsSql from "../src/tenant/facts/facts-sql.ts";
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
@@ -13122,6 +13124,158 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(plans[1]).toContain("actor_feed_posted (account_id=? AND repo_id=?");
   });
 
+  it("leaves out everything about a deleted issue, in the feed and in its agent's activity at another home, until it's restored, and clears it once it's for good (githost#551)", async () => {
+    const home = tenantName("person");
+    const org = tenantName("org");
+    const now = Date.now();
+    const WORD = "xylophone";
+    const about = (
+      seq: number,
+      kind: string,
+      subject: Ingest.Subject,
+      payload: Record<string, unknown> = {},
+      title = WORD + " plans",
+    ): Ingest.StreamEvent => ({
+      type: "feed/event",
+      seq,
+      at: now - 60_000 + seq,
+      repoId: REPOS.orgRepo,
+      actorId: A.agent,
+      actorHome: A.person,
+      kind,
+      payload,
+      involved: [],
+      subject,
+      title,
+    });
+    const gone = (seq: number, purged: boolean): Ingest.StreamEvent => ({
+      type: "review/removed",
+      seq,
+      at: now,
+      repoId: REPOS.orgRepo,
+      number: 1,
+      purged,
+    });
+    // As the alarms run by themselves: brought forward, a home that's down would take each one's calls.
+    const drain = async () => {
+      for (const t of [org, org, org, org, home, home, home, home])
+        await runInDurableObject(
+          env.TenantDomain.getByName(t),
+          (instance: TenantDomain) => instance.alarm(),
+        );
+    };
+    const kinds = async (t: string, path: string, who: Account) =>
+      eventsOf(await ok(t, "GET", path, as(who))).events.map((e) => e.kind);
+    const everywhere = async () => ({
+      feed: await kinds(org, "/feed/events", "member"),
+      tail: await kinds(org, "/feed/pull?kind=events&after=0", "member"),
+      activity: await kinds(
+        home,
+        "/views/activity?accountId=" + String(A.agent),
+        "person",
+      ),
+    });
+    /** The tables that hold the word, whoever could read them. */
+    const holding = (t: string) =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (_: TenantDomain, { storage: { sql } }: DurableObjectState) =>
+          ["feed_events", "actor_feed", "outcomes"].filter((table) =>
+            JSON.stringify(
+              sql.exec("SELECT * FROM " + table).toArray(),
+            ).includes(WORD),
+          ),
+      );
+    await deliver(org, orgStream, [
+      about(2, "issues.opened", { kind: "issue", id: "1" }),
+      about(
+        3,
+        "issues.comment_created",
+        { kind: "issue-comment", id: "9" },
+        { issue: 1, excerpt: { text: WORD, truncated: false } },
+      ),
+      about(4, "issues.closed", { kind: "issue", id: "1" }, { pull: 7 }),
+      about(5, "issues.labeled", { kind: "issue", id: "2" }, {}, "Another"),
+      review(6, 1, { kind: "issue", title: WORD }),
+    ]);
+    await drain();
+    const all = await everywhere();
+    expect(all.feed).toHaveLength(4);
+    expect(all.tail).toHaveLength(4);
+    expect(all.activity).toHaveLength(4);
+
+    await deliver(org, orgStream, [gone(7, false)]);
+    await drain();
+    expect(await everywhere()).toEqual({
+      feed: ["issues.labeled"],
+      tail: ["issues.labeled"],
+      activity: ["issues.labeled"],
+    });
+
+    await deliver(org, orgStream, [
+      review(8, 1, { kind: "issue", title: WORD }),
+    ]);
+    await drain();
+    expect(await everywhere()).toEqual(all);
+
+    await deliver(org, orgStream, [gone(9, false), gone(10, true)]);
+    await drain();
+    expect((await everywhere()).feed).toEqual(["issues.labeled"]);
+    expect((await everywhere()).activity).toEqual(["issues.labeled"]);
+    expect([await holding(org), await holding(home)]).toEqual([[], []]);
+  });
+
+  it("takes other issues' titles out of the payloads the feed and agents' activity already hold (githost#551)", async () => {
+    const t = tenantName("person");
+    const rows = [
+      ["issues.unblocked", { by: 4, title: "xylophone" }, { by: 4 }],
+      [
+        "issues.cross_referenced",
+        { sourceNumber: 4, sourceTitle: "xylophone" },
+        { sourceNumber: 4 },
+      ],
+      ["issues.renamed", { from: "xylophone", to: "b" }, {}],
+      [
+        "issues.edited",
+        { changes: { title: { from: "xylophone" }, body: { v: 1 } } },
+        { changes: { title: {}, body: { v: 1 } } },
+      ],
+      ["issues.milestone_created", { title: "v1" }, { title: "v1" }],
+    ] as const;
+    const payloads = await runInDurableObject(
+      env.TenantDomain.getByName(t),
+      (_: TenantDomain, { storage: { sql } }: DurableObjectState) => {
+        for (const [i, [kind, had]] of rows.entries()) {
+          sql.exec(
+            "INSERT INTO feed_events (seq, at, repo_id, kind, payload, involved) VALUES (?, 1, 1, ?, ?, '[]')",
+            i + 100,
+            kind,
+            JSON.stringify(had),
+          );
+          sql.exec(
+            "INSERT INTO actor_feed (account_id, at, tenant_id, seq, repo_id, kind, payload) VALUES (1, 1, 1, ?, 1, ?, ?)",
+            i,
+            kind,
+            JSON.stringify(had),
+          );
+        }
+        sql.exec(feedNoTitles);
+        sql.exec(viewsNoTitles);
+        return ["feed_events WHERE seq >= 100", "actor_feed WHERE at = 1"].map(
+          (from) =>
+            sql
+              .exec<{ payload: string }>(
+                "SELECT payload FROM " + from + " ORDER BY seq",
+              )
+              .toArray()
+              .map((r): unknown => JSON.parse(r.payload)),
+        );
+      },
+    );
+    const left = rows.map(([, , after]) => after);
+    expect(payloads).toEqual([left, left]);
+  });
+
   it("keeps an agent's activity at its home, wherever it acted, newest first and for 90 days", async () => {
     const home = tenantName("person");
     const now = Date.now();
@@ -14293,6 +14447,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         at: T0 + 7,
         repoId: REPOS.orgRepo,
         number: 1,
+        purged: false,
       },
     ]);
     expect(await found("login")).toEqual([]);
@@ -15266,6 +15421,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         at: T0 + 5,
         repoId: REPOS.orgRepo,
         number: 1,
+        purged: false,
       },
     ]);
     expect(await kept()).toContain("wolframite");
