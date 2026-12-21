@@ -765,17 +765,21 @@ async function stepsAfter(
   types: readonly string[],
   most: number,
 ): Promise<boolean> {
-  // A new Tenant's daily names walk (#435) is due at once, and an alarm it sets would run inside a step's
-  // count: it's measured on its own (audit-names), so it's taken out first.
-  await runInDurableObject(
-    stub(),
-    (_: TenantDomain, state: DurableObjectState) => {
-      state.storage.sql.exec(
-        "DELETE FROM actor_queue WHERE type = 'reach/audit-names'",
-      );
-    },
-  );
   for (let i = 0; i < most; i++) {
+    // The next of `types`, picked before its count starts: finding it reads the whole queue, which the
+    // world fills with other work, and is the test's own statement, not the step's (#685).
+    const picked = await runInDurableObject(
+      stub(),
+      (_: TenantDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ messageId: string }>(
+            "SELECT messageId FROM actor_queue WHERE type IN (" +
+              types.map((t) => `'${t}'`).join(", ") +
+              ") ORDER BY messageId LIMIT 1",
+          )
+          .toArray()[0]?.messageId,
+    );
+    if (picked === undefined) return true;
     let type: string | undefined;
     const rows = await ownRowsOf(stub(), () =>
       runInDurableObject(
@@ -783,9 +787,8 @@ async function stepsAfter(
         async (instance: TenantDomain, state: DurableObjectState) => {
           const next = state.storage.sql
             .exec<{ type: string; payload: string }>(
-              "DELETE FROM actor_queue WHERE messageId = (SELECT messageId FROM actor_queue WHERE type IN (" +
-                types.map((t) => `'${t}'`).join(", ") +
-                ") ORDER BY messageId LIMIT 1) RETURNING type, payload",
+              "DELETE FROM actor_queue WHERE messageId = ? RETURNING type, payload",
+              picked,
             )
             .toArray()[0];
           const context = instance.initContext(reads(env.directory));
