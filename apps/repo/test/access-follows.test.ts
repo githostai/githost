@@ -690,7 +690,9 @@ describe("an organization's agent's grant, heard before its turn", () => {
           },
         );
         await drain();
-        within(await caps(TWIN, base), levels(newest, base));
+        // Until the newest's own turn, its list caps it. Then its roles decide, one given beyond too (`ends`).
+        if (i < turns.length - 1)
+          within(await caps(TWIN, base), levels(newest, base));
       }
       const twin = await own(TWIN);
       expect(twin).toEqual(await own(MAKER));
@@ -1006,6 +1008,117 @@ describe("an organization's agent's grant, cleared or first set", () => {
       expect(await role(id, R1)).toBe("write");
       expect(await role(id, R2)).toBe(null);
     }
+  });
+});
+
+describe("an organization's agent acting for the organization", () => {
+  /** The agent itself, asking its own organization. */
+  const itself = (): Promise<string> =>
+    testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        kind: "agent",
+        id: MAKER,
+        login: "octo-org/a" + String(MAKER),
+        owner: ORG,
+        chain: [PERSON],
+        token: null,
+        credential: { kind: "signed-in" },
+        session: null,
+        // What `made` leaves it on: its grant came second in its stream.
+        grantVersion: 2,
+      },
+    });
+  const asks = async (
+    method: string,
+    path: string,
+    body: unknown = null,
+  ): Promise<{ readonly status: number; readonly said: unknown }> => {
+    const res = await stub().fetch("https://tenant.local" + path, {
+      method,
+      headers: {
+        Authorization: "Bearer " + (await itself()),
+        ...(body === null ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === null ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await res.text();
+    return {
+      status: res.status,
+      said: text === "" ? null : (JSON.parse(text) as unknown),
+    };
+  };
+  const administers: Reach.AgentGrant = {
+    ...grantOf([R1]),
+    scopes: {
+      contents: "write",
+      administration: "write",
+      organization_projects: "write",
+    },
+  };
+
+  it("administers it only with all of: admin, and reads it with all of: read", async () => {
+    await made(MAKER, administers);
+    await ok(await owner(), "PUT", "/reach/members/" + String(PLAIN), {
+      role: "member",
+    });
+    const { teamId: id } = (await ok(await owner(), "POST", "/reach/teams", {
+      slug: "core",
+      name: "Core",
+    })) as { readonly teamId: number };
+    const joins = async (): Promise<number> =>
+      (
+        await asks(
+          "PUT",
+          `/reach/teams/${String(id)}/members/${String(PLAIN)}`,
+          { role: "member" },
+        )
+      ).status;
+    const standing = async (): Promise<unknown> =>
+      (await asks("GET", "/projects/standing")).said;
+    const inside = async (): Promise<number> =>
+      (await asks("GET", `/reach/teams/${String(id)}/members`)).status;
+
+    // One repository, though its grant may administer that one and its person owns the organization.
+    expect(await inside()).toBe(404);
+    expect(await joins()).toBe(403);
+    expect(await standing()).toMatchObject({ standing: "member" });
+    // Every repository, only to read or to write: it's inside, and administers nothing.
+    for (const role of ["read", "write"] as const) {
+      await all("PUT", MAKER, role);
+      expect(await inside()).toBe(200);
+      expect(await joins()).toBe(403);
+      expect(await standing()).toMatchObject({ standing: "member" });
+    }
+    await all("PUT", MAKER, "admin");
+    expect(await joins()).toBeLessThan(300);
+    expect(await standing()).toMatchObject({ standing: "owner" });
+  });
+
+  it("has on its own lists only the repositories it has a role on, and reads a public one by name", async () => {
+    await made(MAKER, grantOf([R1]));
+    await deliver({ kind: "repo", id: R2 }, [
+      {
+        type: "repo/visibility",
+        seq: 2,
+        at: 0,
+        repoId: R2,
+        visibility: "public",
+      },
+    ]);
+    const lists = async (query = ""): Promise<readonly number[]> => {
+      const { said } = await asks("GET", "/directory/repos?limit=100" + query);
+      return (
+        said as { readonly repos: readonly { readonly repoId: number }[] }
+      ).repos
+        .map((r) => r.repoId)
+        .toSorted((a, b) => a - b);
+    };
+    expect(await lists()).toEqual([R1]);
+    expect(await lists("&ownerId=" + String(ORG))).toEqual([R1, R2]);
+    await give(MAKER, R2, "read");
+    expect(await lists()).toEqual([R1, R2]);
   });
 });
 

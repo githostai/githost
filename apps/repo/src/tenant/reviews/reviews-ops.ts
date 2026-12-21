@@ -281,7 +281,7 @@ function list(
       DirectorySql.selectRepo(context.sql, q.repoId)?.visibility === "public")
       ? {}
       : { withheld: closed.map(EventPermissions.neededForEntry) };
-  const rank = DirectoryOps.readerRank(reader);
+  const rank = DirectoryOps.readerRank(reader, q.repoId !== null);
   const granted = DirectoryOps.readerGrants(reader, now);
   let after = q.cursor === null ? null : keysetOf(q.cursor, order);
   const narrow = q.narrow ?? {};

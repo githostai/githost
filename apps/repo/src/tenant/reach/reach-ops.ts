@@ -484,7 +484,7 @@ function putGrant(
     inTurn: next.inTurn ?? null,
     before: beforeOf(old, inTurn, next.grant, next.inTurn !== undefined),
   });
-  // An organization's agent's rows follow its grants in turn, until grants go (githost#609). One
+  // An organization's agent's rows follow its grants in turn, and its rows are what it reaches (githost#609). One
   // heard early is only a cap, so what it adds is given in its turn, at the same version.
   if (
     next.inTurn === undefined &&
@@ -1966,7 +1966,7 @@ async function grantAtHome(
  * A role an agent's grant would leave without effect is refused, with what to change: a person's agent's
  * grant names the repositories it reaches, and an organization's own agent has at most the role its
  * grant's permissions give (AccessSetOps.grantCap). One that's revoked or retired has a grant of nothing, and keeps its rows for
- * when it's back, so it's given one as before. This goes when an agent's access is its rows alone
+ * when it's back, so it's given one as before
  * (docs/contributing/access.md).
  */
 function requireGrantTakes(

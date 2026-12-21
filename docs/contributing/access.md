@@ -45,9 +45,10 @@ What access is for someone using githost is in [Access control](../using/access.
 
 **Its grant bounds it as well,** read from its home with the role (`can.ts`): a permission it doesn't give is refused (`agent_grant`), whatever the rank says. So is a repository a person's agent's grant doesn't list.
 
-**An organization's own agent works where it holds a role, and its grant's list doesn't decide** (`Reach.ServedGrant`). The list says which roles that grant gave, and whoever runs a repository may give the agent one there beyond it. Its home answers `repos: "roles"` in place of the list, never `"all"`, so each reader has to say what it does with it. Three things that a list or `"all"` used to settle ask for a role instead:
+**An organization's own agent works where it holds a role, and its grant's list doesn't decide** (`Reach.ServedGrant`). The list says which roles that grant gave, and whoever runs a repository may give the agent one there beyond it. Its home answers `repos: "roles"` in place of the list, never `"all"`, so each reader has to say what it does with it. Four things that a list or `"all"` used to settle ask for a role instead:
 
-- acting for the whole organization (its people, its teams, as an owner) takes "all of" its repositories (`refusalWithin`);
+- acting for the whole organization (its people, its teams, as an owner) takes "all of" its repositories at a role that would allow as much: admin to administer it, write to change anything else, read to read (`refusalWithin`);
+- its own lists (`/user/repos`, its feed) have the repositories it holds a role on, and leave out a public one it doesn't (`rankSql`). It still reads that one by name, as a visitor may;
 - with no role on a public repository it only reads, as a visitor may, and changes nothing there that any account could (`outsideOf`);
 - with no role on an internal repository, there's no such repository.
 

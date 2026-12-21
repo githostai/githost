@@ -1006,8 +1006,8 @@ const namedBy = (grant: Reach.AgentGrant | null): CopyRepos =>
  * A grant of nothing (revoked, retired) leaves the rows: the agent is refused by the grant itself, and
  * has them again when it's restored. No grant at all gives the base role, as a ceiling on nothing else.
  *
- * Reads every row the agent holds here, at each new version, a rotated token's too: it goes when an
- * agent's access is its rows alone and grants go (docs/contributing/access.md).
+ * Reads every row the agent holds here, at each new version, a rotated token's too
+ * (docs/contributing/access.md).
  */
 function regranted(
   context: Tenant.Context,

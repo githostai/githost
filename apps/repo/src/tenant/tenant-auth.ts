@@ -163,8 +163,9 @@ function standingOf(
  * What a principal's token and an acting agent's grant leave it on one repository (or, `repoId`
  * null, org-wide): the repository in both lists, a live grant, and `permission` at `level` in both
  * scopes, as can() bounds a repository's own routes. An org-wide route takes a token and a grant
- * that name every repository, or an organization's own agent's "all of" them. On one repository such an
- * agent passes whatever it holds there, so a caller judges its rank too. 404 where the repository is outside them (as can() answers), 401 for
+ * that name every repository, or an organization's own agent's "all of" them, at the role asked
+ * for (allOfNeeded). On one repository such an agent passes whatever it holds there, so a caller
+ * judges its rank too. 404 where the repository is outside them (as can() answers), 401 for
  * an expired grant, 403 for a missing permission.
  */
 function requireWithin(
@@ -176,6 +177,15 @@ function requireWithin(
 ): void {
   const refused = refusalWithin(access, p, repoId, permission, level);
   if (refused !== null) throw refused;
+}
+
+/**
+ * The rank "all of" an organization's repositories has to give its agent before that agent acts for the
+ * organization: admin to administer it, write to change anything else, read to read.
+ */
+function allOfNeeded(permission: string, level: "read" | "write"): number {
+  if (level === "read") return ReachSql.rankOf("read");
+  return ReachSql.rankOf(permission === "administration" ? "admin" : "write");
 }
 
 /** requireWithin's refusal, or null where the token and grant allow it. */
@@ -204,10 +214,12 @@ function refusalWithin(
     scopes.push(p.token.scopes);
   }
   // An organization's own agent stands for the organization only while it holds "all of" its
-  // repositories; on one repository its role decides, which each caller asks (githost#609).
+  // repositories, at a role that would allow as much; on one repository its role decides, which each caller asks (githost#609).
   const outside = (repos: Reach.ServedGrant["repos"]): boolean =>
     repos === "roles"
-      ? repoId === null && ReachSql.heldAll(access.context.sql, p.id) === 0
+      ? repoId === null &&
+        ReachSql.heldAll(access.context.sql, p.id) <
+          allOfNeeded(permission, level)
       : repos !== "all" && (repoId === null || !repos.includes(repoId));
   for (const repos of lists)
     if (outside(repos))

@@ -177,7 +177,7 @@ function events(
         "That page of the feed is older than its window; start again from the newest.",
     });
   const as = DirectoryOps.readerOn(context, reader, q.repoId, now);
-  const rank = DirectoryOps.readerRank(as);
+  const rank = DirectoryOps.readerRank(as, q.repoId !== null);
   const granted = DirectoryOps.readerGrants(as, now);
   const lacks = EventPermissions.missing(as);
   const ranks = new Map<number, FeedSql.RepoRank>();
@@ -232,7 +232,7 @@ function tail(
         "Events after that position were pruned from the feed; start again from the newest.",
     });
   const as = DirectoryOps.readerOn(context, reader, q.repoId, now);
-  const rank = DirectoryOps.readerRank(as);
+  const rank = DirectoryOps.readerRank(as, q.repoId !== null);
   const granted = DirectoryOps.readerGrants(as, now);
   const lacks = EventPermissions.missing(as);
   const ranks = new Map<number, FeedSql.RepoRank>();
