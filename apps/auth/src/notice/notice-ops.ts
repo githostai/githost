@@ -86,20 +86,15 @@ const MONTHS = [
 /** " Using the most: ada/scout ($20.10) and ada/planner ($11.00)."; "" when none is known here. */
 function usingMost(
   context: Account.Context,
-  agents: readonly Inbound.UsageAgent[],
+  used: readonly Inbound.UsageBy[],
 ): string {
-  const named = agents.flatMap((a) => {
-    const name = AgentsSql.selectOwned(context.sql, a.id)?.name;
+  const named = used.flatMap((u) => {
+    const spent = " (" + Budget.usdDown(u.micros) + ")";
+    if ("codespace" in u) return ["codespace " + u.codespace + spent];
+    const name = AgentsSql.selectOwned(context.sql, u.id)?.name;
     return name === undefined
       ? []
-      : [
-          context.entity.login +
-            "/" +
-            name +
-            " (" +
-            Budget.usdDown(a.micros) +
-            ")",
-        ];
+      : [context.entity.login + "/" + name + spent];
   });
   const last = named.pop();
   if (last === undefined) return "";
