@@ -122,27 +122,30 @@ export default function Machine(props: Props): ReactNode {
     };
   }, [whose]);
 
-  const wake = useCallback(async (evenIfHeld: boolean) => {
-    // Said at once: the request is on its way, and a press that shows nothing reads as broken.
-    setTick(0);
-    setState({ kind: "waking", since: Date.now() });
-    const res = await fetch(
-      machineUrl(whose, "wake", evenIfHeld ? { held: "start" } : {}),
-      { method: "POST", credentials: "same-origin" },
-    ).catch(() => null);
-    if (res === null)
-      setState({
-        kind: "refused",
-        refusal: { kind: "unreachable", status: 0 },
-      });
-    else if (!res.ok) {
-      const { type, message, body } = await refusalBody(res);
-      setState({
-        kind: "refused",
-        refusal: refusalOf(res.status, type, message, body),
-      });
-    }
-  }, [whose]);
+  const wake = useCallback(
+    async (evenIfHeld: boolean) => {
+      // Said at once: the request is on its way, and a press that shows nothing reads as broken.
+      setTick(0);
+      setState({ kind: "waking", since: Date.now() });
+      const res = await fetch(
+        machineUrl(whose, "wake", evenIfHeld ? { held: "start" } : {}),
+        { method: "POST", credentials: "same-origin" },
+      ).catch(() => null);
+      if (res === null)
+        setState({
+          kind: "refused",
+          refusal: { kind: "unreachable", status: 0 },
+        });
+      else if (!res.ok) {
+        const { type, message, body } = await refusalBody(res);
+        setState({
+          kind: "refused",
+          refusal: refusalOf(res.status, type, message, body),
+        });
+      }
+    },
+    [whose],
+  );
 
   // A person's own codespace that isn't running: its page is opened to use it, so opening it starts it, as on
   // GitHub. auth answers one that's stopped or failed as no machine to open (404), and the page opens only for
@@ -934,7 +937,8 @@ function Open({
   imageMissing,
   limitedAt: limitedAtFirst,
   onShut,
-}: Props & Opened & { onShut: (kind: "access-ended" | "held") => void }): ReactNode {
+}: Props &
+  Opened & { onShut: (kind: "access-ended" | "held") => void }): ReactNode {
   const { up, starts, limit, start } = useStanding(
     whose,
     limitedAtFirst,

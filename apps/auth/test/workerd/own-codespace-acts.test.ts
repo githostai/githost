@@ -37,6 +37,7 @@ import {
   tokenSeal,
 } from "./replay.ts";
 import { revoke, sealFor } from "./as-person.ts";
+import { countRowsAt } from "./rows-at.ts";
 
 const REPO = 31;
 const OID = "a".repeat(40);
@@ -620,6 +621,28 @@ describe("held, once the token that made it is revoked", () => {
     expect(now?.expiresAt).toBe((now?.held?.at ?? 0) + Codespace.KEPT_LEAST_MS);
   });
 
+  it("costs the revoke a bounded few rows for each, at as many as a person keeps", async () => {
+    await world();
+    const seal = await tokenSeal("person");
+    await send("POST", "/codespaces", { ...PLAIN, count: 20 }, seal);
+    await send("POST", "/codespaces", { ...PLAIN, count: 10 }, seal);
+    await settle(80);
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET state = 'Available', standingBy = 1");
+    });
+    const count = await countRowsAt("person");
+    expect(
+      (await send("DELETE", "/tokens/" + TOKEN, undefined)).status,
+    ).toBeLessThan(300);
+    const rows = count();
+    console.info("revoke beside 30 codespaces", rows.read, rows.written);
+    const route = ACCOUNT_ROUTES.find(
+      (r) => r.method === "DELETE" && r.path === "/tokens/:tokenId",
+    );
+    expect(rows.read).toBeLessThanOrEqual(route?.rows?.read ?? 0);
+    expect(rows.written).toBeLessThanOrEqual(route?.rows?.written ?? 0);
+  });
+
   it("goes with every token of theirs ended at once", async () => {
     await world();
     await send("POST", "/codespaces", PLAIN, await tokenSeal("person"));
@@ -636,7 +659,9 @@ describe("held, once the token that made it is revoked", () => {
       }),
     );
     expect(
-      rows.map((c) => [c.id === other.id, c.held !== null]).toSorted(),
+      rows
+        .map((c) => [c.id === other.id, c.held !== null])
+        .toSorted((a, b) => Number(a[0]) - Number(b[0])),
     ).toEqual([
       [false, true],
       [true, false],

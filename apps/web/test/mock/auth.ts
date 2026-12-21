@@ -201,6 +201,11 @@ function ownCodespaces(
                 save: { failed: null, unkept: ["grace/scratch-notes"] },
               }),
         }),
+        one(9, "probe", {
+          state: "Shutdown",
+          used: 3,
+          held: { at: now - 2 * HOUR, token: "laptop scripts" },
+        }),
         one(6, "scratch", {
           state: "Shutdown",
           used: 300,

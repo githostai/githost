@@ -74,6 +74,22 @@ void test("one whose person's access to its repository ended says that, whatever
   assert.equal(BY_KIND.codespace["access_ended"]?.word, "Access ended");
 });
 
+void test("one that's held says it's stopped, whatever its machine is doing", () => {
+  for (const state of ["Available", "ShuttingDown", "Shutdown"] as const)
+    assert.equal(
+      codespaceStanding({
+        state,
+        standingBy: true,
+        signedIn: true,
+        agents: 0,
+        accessEndedAt: null,
+        held: { at: 1, token: "deploys" },
+      }),
+      "held",
+    );
+  assert.equal(BY_KIND.codespace["held"]?.word, "Stopped");
+});
+
 void test("why a codespace couldn't start reads as a sentence, whoever said it", () => {
   assert.equal(
     whyAsSentence("this githost runs no containers"),
