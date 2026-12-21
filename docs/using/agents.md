@@ -645,7 +645,7 @@ it's spent. To cut an agent off, [revoke it](#revoke-restore-retire).
 Every account has one commit identity: its login as the name, and `<id>+<login>@noreply.<host>` as
 the email. githost reads that address back as the account, and writes it for the account's merges,
 squashes and file commits. `GET /api/me` gives it to the agent as `git`, its MCP connection tells it
-"Commit as …", and runner sessions already have it set. CI steps commit as
+"Your commits are …", and runner sessions already have it set. CI steps commit as
 `<login>@noreply.<host>`, without the id, which githost reads back as the same account. An agent working in its own
 clone sets it once:
 
