@@ -417,8 +417,9 @@ export function orgTabs(
         href: orgSettingsPath(org),
       },
     ];
+  // Agents is for everyone: what its agents say about its public repositories is anyone's to read.
   return all.filter((t) =>
-    t.key === "teams" || t.key === "agents"
+    t.key === "teams"
       ? role !== null
       : t.key === "settings"
         ? role === "owner"

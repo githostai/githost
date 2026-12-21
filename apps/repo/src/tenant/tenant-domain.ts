@@ -145,6 +145,7 @@ import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
 import * as MachineTimeOps from "./machine-time/machine-time-ops.ts";
 import * as MachineTimeSql from "./machine-time/machine-time-sql.ts";
 import type * as MachineTime from "./machine-time/machine-time.ts";
+import * as PlacesActor from "./places/places-actor.ts";
 import * as PlacesOps from "./places/places-ops.ts";
 import * as PlacesSql from "./places/places-sql.ts";
 import type * as Places from "./places/places.ts";
@@ -1877,6 +1878,14 @@ class TenantDomain extends DurableObject<Env> {
           }),
         );
       }
+      case "GET /reach/writers-bring":
+        return json(ReachOps.writersBring(access));
+      case "PUT /reach/writers-bring": {
+        const { allowed } = await readObject(request);
+        if (typeof allowed !== "boolean")
+          return contract("allowed must be true or false");
+        return json(ReachOps.putWritersBring(access, allowed));
+      }
       case "PUT /reach/access/:repoId/:accountId": {
         const body = await readObject(request);
         const grant: GrantPut = await ReachOps.putAccess(
@@ -2638,6 +2647,7 @@ class TenantDomain extends DurableObject<Env> {
             // A cloud machine counts while it holds its place: those whose places went count no more.
             if (body.kind === "session")
               MachineTimeActor.released(access.context, r.gone, r.more, now);
+            else if (r.more) PlacesActor.queueLapsed(sql);
             if (body.machine !== undefined) {
               const starts = r.answer.granted.includes(body.holder);
               if (starts || body.holds.includes(body.holder))

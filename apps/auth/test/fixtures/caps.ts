@@ -14,6 +14,7 @@ const defaults: Caps.View["caps"] = {
   agents: entry(500),
   tokens: entry(500),
   runners: entry(100),
+  codespaces: entry(30),
   repositories: entry(1_000),
   requests: entry(100_000),
 };

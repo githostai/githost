@@ -32,6 +32,8 @@ fn ctx<'a>(fake: &'a Fake, token: &'a str, branch: &'a str) -> Ctx<'a> {
         now: 1_765_000_000,
         limits: Limits::default(),
         until: Instant::now() + Duration::from_secs(60),
+        bundle: true,
+        taken: Box::leak(Box::default()),
     }
 }
 

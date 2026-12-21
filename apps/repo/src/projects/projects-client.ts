@@ -24,6 +24,9 @@ async function callProject(
     method,
     headers: {
       ...formatAuthorization(access.token),
+      ...(access.zone === undefined
+        ? {}
+        : { [Projects.ZONE_HEADER]: access.zone }),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -52,6 +55,9 @@ async function writeItem(
     method,
     headers: {
       ...formatAuthorization(access.token),
+      ...(access.zone === undefined
+        ? {}
+        : { [Projects.ZONE_HEADER]: access.zone }),
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),

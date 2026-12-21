@@ -35,6 +35,7 @@ import * as Auth from "../../apps/auth/src/routes.ts";
 import * as Engine from "../../apps/engine/src/routes.ts";
 import * as Git from "../../apps/git/src/routes.ts";
 import * as Mcp from "../../apps/mcp/src/routes.ts";
+import * as Ports from "../../apps/ports/src/routes.ts";
 import * as Repo from "../../apps/repo/src/routes.ts";
 import * as Web from "../../apps/web/src/routes.ts";
 import { RESOURCES } from "../../config/all-resources.ts";
@@ -93,6 +94,7 @@ const TABLES: Readonly<Record<Role, Table>> = {
   },
   engine: { routes: [Engine.ENGINE_ROUTES] },
   hooks: { routes: [] },
+  ports: { routes: [Ports.ROUTES] },
 };
 
 /** One invocation the serve made, with the subrequests it made. */

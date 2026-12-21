@@ -1890,6 +1890,14 @@ void describe("server rendering", () => {
     assert.match(html, /&lt;b&gt;Notes&lt;\/b&gt; app/);
     assert.doesNotMatch(html, /<b>Notes<\/b>/);
     assert.match(html, /From <code[^>]*>app\.example<\/code>/);
+    // What it asks the person to approve by name, the form sends back.
+    for (const act of ["goals", "stop"])
+      assert.match(
+        html,
+        new RegExp(
+          `<li[^>]*>[^<]+<input type="hidden" name="act" value="${act}"`,
+        ),
+      );
     for (const [action, location] of [
       ["approve", "https://app.example/callback?code=c1"],
       ["decline", "https://app.example/callback?error=access_denied"],
@@ -1943,6 +1951,7 @@ void describe("server rendering", () => {
     assert.match(html, /From<\/dt><dd[^>]*>app\.example/);
     assert.match(html, /Returns to<\/dt><dd[^>]*>app\.example/);
     assert.match(html, /Last used<\/dt><dd[^>]*>Never/);
+    assert.match(html, /set and answer their goals, and stop them/);
     const confirm = await (
       await fetch(`${base}/settings/connections?confirm=revoke&id=c1`, {
         headers: { cookie },
@@ -4471,6 +4480,24 @@ void describe("server rendering", () => {
     // The same file on another branch, which that watch doesn't follow: Watch.
     const other = await (await get("refs/heads/topic/000")).text();
     assert.match(other, /name="action" value="watch"/);
+  });
+
+  void test("a version without the file says so by name, keeps the menu, and stays a 404", async () => {
+    const get = (ref: string, path: string) =>
+      fetch(`${base}/acceptance/atlas/blob?ref=${ref}&path=${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+    const missing = await get("refs/heads/main", "no/such-file.md");
+    const page = await missing.text();
+    assert.equal(missing.status, 404);
+    assert.match(page, /main has no no\/such-file\.md/);
+    assert.match(page, /Browse main(?:'|&#39;)s files/);
+    assert.match(page, /View all branches/);
+    assert.doesNotMatch(page, /Page not found/);
+    // A version the menu doesn't list is no version to name: the plain not-found page.
+    const unknown = await get("refs/heads/no-such-branch", "no/such-file.md");
+    assert.equal(unknown.status, 404);
+    assert.match(await unknown.text(), /Page not found/);
   });
 
   void test("a ref picker listing 100 of its branches says so, and links them all", async () => {

@@ -44,6 +44,7 @@ async function receiveTenantMessage(
     case "codespaces/look":
       return OrgCodespacesActor.receive(access, message);
     case "places/free":
+    case "places/lapsed":
       return PlacesActor.receive(access, message);
     case "reach/logins":
     case "reach/audit-names":
@@ -56,6 +57,7 @@ async function receiveTenantMessage(
     case "reach/moved":
     case "reach/retired":
     case "reach/team-gone":
+    case "reach/brought-ended":
     case "reach/team-ranks":
     case "reach/owners":
     case "told/invited":
@@ -65,6 +67,7 @@ async function receiveTenantMessage(
     case "retention/prune":
       return RetentionActor.receive(access, message);
     case "usage/notice":
+    case "usage/expired":
       return UsageActor.receive(access, message);
     case "views/deliver":
     case "views/agent-reach":
