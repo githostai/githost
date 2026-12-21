@@ -266,7 +266,7 @@ export function gitEvent(
         ...(bypass === undefined
           ? {}
           : {
-              bypassed: bypassParts(bypass).map((x) => x.replaceAll("`", "")),
+              bypassed: bypassParts(bypass),
             }),
         ...(baseRef === null
           ? {}
