@@ -1617,6 +1617,7 @@ describe("a private Project", () => {
       );
     });
     for (const path of [
+      "/items?query=one",
       "/views/1/grid?filter=one",
       "/views/1/grid?layout=board",
       "/views/1/export",
