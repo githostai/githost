@@ -2297,9 +2297,24 @@ function noteMachineRepo(
   });
 }
 
+/** The one repository of this instance a job clones, as `owner/name` (reposOf): none for none, or for several. */
+function onlyRepo(
+  repos: RunnerQueue.JobSpec["repos"],
+  origin: string,
+): string | undefined {
+  const [one, ...more] = repos ?? [];
+  if (one === undefined || more.length > 0) return undefined;
+  const from = origin.replace(/\/+$/, "") + "/";
+  return one.url.startsWith(from) && one.url.endsWith(".git")
+    ? one.url.slice(from.length, -".git".length)
+    : undefined;
+}
+
 /**
  * A start's job with its goal repository's devcontainer.json (lib's devcontainer.ts), read now as the
- * starter may read it (2: the repository's id, then its Repo's GET /starts/devcontainer): githostd
+ * starter may read it (2: the repository's id, then its Repo's GET /starts/devcontainer). A goal that names
+ * no repository reads the one repository the start clones, as a codespace is always of one; with several
+ * there's no one to choose, and it starts on the default image. githostd
  * applies it in the container, and its hostRequirements raise the container's size, never lower it.
  * Only for githost's own container, whose machine it configures, and only as a session begins: a wake
  * keeps what its start read, as a codespace keeps its config until it's rebuilt. A goal repository the
@@ -2324,11 +2339,15 @@ async function withDevcontainer(
     agent.type !== "Bot"
   )
     return job;
-  if (goal === undefined || !("repo" in goal)) {
+  const of =
+    goal !== undefined && "repo" in goal
+      ? goal.repo
+      : onlyRepo(spec.repos, context.env.PUBLIC_ORIGIN);
+  if (of === undefined) {
     noteMachineRepo(context, null);
     return job;
   }
-  const [owner = "", name = ""] = goal.repo.split("/");
+  const [owner = "", name = ""] = of.split("/");
   const repo = await repoByName(context.directory, owner, name);
   // What its codespace is of, as GitHub's is of one repository: the one this start is for.
   noteMachineRepo(context, repo?.id ?? null);
