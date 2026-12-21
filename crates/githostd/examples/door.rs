@@ -6,16 +6,16 @@ use std::path::PathBuf;
 struct Here(PathBuf);
 
 impl githostd::machine_door::Machine for Here {
-    fn folder(&self) -> Result<PathBuf, String> {
+    fn folder(&self, _session: Option<&str>) -> Result<PathBuf, String> {
         Ok(self.0.clone())
     }
-    fn env(&self) -> Vec<(String, String)> {
-        vec![
+    fn env(&self, _session: Option<&str>) -> Result<Vec<(String, String)>, String> {
+        Ok(vec![
             ("TERM".into(), "xterm-256color".into()),
             ("HOME".into(), std::env::var("HOME").unwrap_or_default()),
             ("PATH".into(), std::env::var("PATH").unwrap_or_default()),
             ("GH_HOST".into(), "githost.ai".into()),
-        ]
+        ])
     }
     fn first(&self) -> Option<String> {
         std::env::var("FIRST").ok()
