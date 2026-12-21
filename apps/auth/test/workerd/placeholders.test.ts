@@ -372,6 +372,20 @@ describe("a placeholder agent", () => {
     });
     expect(twin.status).toBe(422);
 
+    // Never at an agent, whoever asks: it owns no agents.
+    const worker = await real("worker", WRITES);
+    const under = await send(
+      worker.id,
+      restore,
+      "POST",
+      "/agents/placeholders",
+      { ...body, name: "under" },
+    );
+    expect([under.status, field(under.body, "message")]).toEqual([
+      422,
+      "Placeholders are a person's or an organization's",
+    ]);
+
     // An organization's owner makes one, and never says what ids it had.
     const refused = await send(
       ACCOUNTS.org,

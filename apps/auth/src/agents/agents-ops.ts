@@ -2258,6 +2258,9 @@ async function requirePlaceholderMaker(
   const { context } = access;
   const org = context.entity;
   const principal = AccountOps.principalOf(access);
+  // An agent owns no agents, whoever asks.
+  if (org.type === "Bot")
+    throw invalid("Placeholders are a person's or an organization's");
   const { caller } = access;
   if (
     caller.kind === "claims" &&
