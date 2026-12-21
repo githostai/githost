@@ -1,3 +1,5 @@
+import { zoneDays } from "@githost/lib/zone-days";
+
 export const short = (oid: string | null | undefined, n = 8) =>
   oid !== null && oid !== undefined ? oid.slice(0, n) : "";
 export const ZERO = "0000000000000000000000000000000000000000";
@@ -133,42 +135,8 @@ export const dateValue = (ms: number): string =>
  * The moment `time` ("12:00:00.000") comes on `day` ("2026-12-20") in the reader's zone; undefined
  * when that's no day. A time the clocks skip reads as the one an hour on.
  */
-export function momentOn(day: string, time: string): number | undefined {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
-  const wall = Date.parse(`${day}T${time}Z`);
-  if (Number.isNaN(wall) || new Date(wall).toISOString().slice(0, 10) !== day)
-    return undefined;
-  const zone = currentZone() ?? "UTC";
-  /** What the zone's clocks are ahead of UTC at `ms`. */
-  const ahead = (ms: number): number => {
-    const p = new Map(
-      new Intl.DateTimeFormat("en-US", {
-        timeZone: zone,
-        hourCycle: "h23",
-        year: "numeric",
-        month: "numeric",
-        day: "numeric",
-        hour: "numeric",
-        minute: "numeric",
-        second: "numeric",
-      })
-        .formatToParts(ms)
-        .map((x) => [x.type, Number(x.value)]),
-    );
-    const at = (k: Intl.DateTimeFormatPartTypes): number => p.get(k) ?? 0;
-    const shown = Date.UTC(
-      at("year"),
-      at("month") - 1,
-      at("day"),
-      at("hour"),
-      at("minute"),
-      at("second"),
-    );
-    return shown - Math.floor(ms / 1000) * 1000;
-  };
-  // The offset is asked at the guess, then at where that lands: right on either side of a change.
-  return wall - ahead(wall - ahead(wall));
-}
+export const momentOn = (day: string, time: string): number | undefined =>
+  zoneDays(currentZone() ?? "UTC").momentOn(day, time);
 
 /** The day someone chose, written out ("December 20, 2026"), from the end of that day the API
  * keeps (lib/keys-form.ts readUntil: 23:59:59.999 UTC of the day chosen). A day, so in no zone. */
