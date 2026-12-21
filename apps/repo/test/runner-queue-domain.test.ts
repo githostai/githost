@@ -3945,7 +3945,7 @@ describe("a person's own codespace", () => {
     const f = await fresh(CS);
     await putOk();
     expect(await enqueue("a-1", 901)).toMatchObject({
-      waits: ["not-standing-by", "sign-in"],
+      waits: ["sign-in", "not-standing-by"],
       standing: { on: false, choice: 0 },
     });
     await later(24 * 60 * 60_000);
@@ -3965,6 +3965,27 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toMatchObject({ session: "a-1" });
     expect(await takeOne()).toMatchObject({ session: "b-1" });
     expect(await enqueue("c-1", 903)).toMatchObject({ waits: [] });
+  });
+
+  it("holds a start while Claude Code's sandbox can't start there, that first, and offers it once it can", async () => {
+    const f = await fresh(CS);
+    await putOk({ press: true, start: true });
+    await later(0);
+    await takeOne();
+    const why = "bubblewrap: can't make a namespace";
+    await report({ claude_signed_in: true, sandbox_refused: why });
+    expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: why });
+    expect(await enqueue("a-1", 901)).toMatchObject({ waits: ["sandbox"] });
+    expect(await takeOne()).toBeNull();
+    await report({ claude_signed_in: false, sandbox_refused: why });
+    expect(await enqueue("b-1", 902)).toMatchObject({
+      waits: ["sandbox", "sign-in"],
+    });
+    // A report that doesn't say it was refused says it runs.
+    await report({ claude_signed_in: true });
+    expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: null });
+    expect(await takeOne()).toMatchObject({ session: "a-1" });
+    expect(await takeOne()).toMatchObject({ session: "b-1" });
   });
 
   it("asleep, starts its container for what it held once it's let go", async () => {
