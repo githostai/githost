@@ -3591,11 +3591,16 @@ async function removeInvitation(
   const context = access.context;
   const row = ReachSql.selectInvitation(context.sql, inviteId);
   if (row === undefined) return;
-  const p = TenantAuth.principalOf(access);
-  if (p.id === row.inviteeId || (await answersFor(access, p, row.inviteeId)))
-    TenantAuth.requireOwnCredential(p);
-  else if (row.kind === "org") TenantAuth.requireOwner(access, "write");
-  else TenantAuth.requireRepoAdmin(access, row.repoId ?? 0);
+  const removed = TenantAuth.removedId(access);
+  if (removed === undefined) {
+    const p = TenantAuth.principalOf(access);
+    if (p.id === row.inviteeId || (await answersFor(access, p, row.inviteeId)))
+      TenantAuth.requireOwnCredential(p);
+    else if (row.kind === "org") TenantAuth.requireOwner(access, "write");
+    else TenantAuth.requireRepoAdmin(access, row.repoId ?? 0);
+  }
+  // auth removes an account, and withdraws that account's own invitations alone.
+  else if (removed !== row.inviteeId) return;
   AuditActs.byCaller(access, Date.now(), () => {
     ReachSql.removeInvitation(context.sql, inviteId);
     ViewsOps.uninvited(context, row.inviteeId, inviteId, Date.now());
