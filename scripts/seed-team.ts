@@ -2213,7 +2213,6 @@ function coming(): void {
     "ledger-check": `Adding up the month's spend for the ledger (${HOST}#${String(issue("meter"))}). The billing doc and the ledger's notes disagree on which day a month closes, so I've asked mara.`,
     "notes-sweep":
       "Wrote the release notes for this week's changes and opened a pull request; its checks pass.",
-    "schema-follow": `Building the ledger's columns on floor-schema's change (${HOST}#${String(issue("schema"))}).`,
   };
   three.forEach(({ name, m, act }, i) => {
     at(1086 - i * 2, `make ${name}`, () =>
@@ -2222,13 +2221,15 @@ function coming(): void {
     const member = mate(name, "lead", "running");
     crewLive.push(member);
     at(1040 - i * 2, `start ${name}`, () => start(member));
-    // Agents here say what they're on before they write; without it the list ranks one by when it
-    // was made (githost/githost#681).
-    at(m + 5, `${name} says what it's on`, async () => {
-      await call("POST", "/api/v3/user/statuses", await asAgent(name), {
-        text: said[name] ?? "",
+    // Agents here usually say what they're on before they write. schema-follow asks without a word
+    // of status, so the list is seen to bring it to the top on its asking alone (githost/githost#681).
+    const text = said[name];
+    if (text !== undefined)
+      at(m + 5, `${name} says what it's on`, async () => {
+        await call("POST", "/api/v3/user/statuses", await asAgent(name), {
+          text,
+        });
       });
-    });
     at(m, `${name} writes to mara`, async () => {
       const t = await sessionToken(name);
       if (t === undefined) throw new Error(`${name} has no session`);
