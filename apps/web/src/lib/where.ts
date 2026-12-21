@@ -44,6 +44,8 @@ export const usesGithost = (value: string): boolean =>
   value === ON_GITHOST || value === EITHER || value.startsWith(`${EITHER}:`);
 /** The same, as a choice names it. */
 export const EITHER_PLACE = EITHER;
+/** Any of a person's own codespaces where agents may work, and nowhere else. */
+export const IN_CODESPACES = "codespaces";
 /** Any of the owner's computers, their codespaces standing by among them: a line of its own when there are several. */
 const ANY = "computer";
 
@@ -141,10 +143,51 @@ export function heldWords(h: Held): HeldWords {
   return { head: `Starting in ${n}`, line: `Starting in ${n}.` };
 }
 
+/**
+ * What a start in any of a person's own codespaces would do now, as auth picks one (program#474): go to one
+ * (`wakes`: asleep, so it's woken first), or wait, and at which.
+ */
+export type InCodespaces =
+  | { readonly state: "ready"; readonly wakes: boolean; readonly at: At }
+  | {
+      readonly state: "full" | "sign-in" | "not-standing-by";
+      readonly at: At;
+    }
+  | { readonly state: "none" };
+
+/** The codespace a start would go to, or wait at. */
+interface At {
+  readonly id: string;
+  readonly displayName: string;
+}
+
+/**
+ * The line for any of a person's own codespaces; null with none, which leaves nothing to choose. A ready one isn't
+ * named: another start may take its place first.
+ */
+function inCodespacesChoice(now: InCodespaces): WhereChoice | null {
+  if (now.state === "none") return null;
+  const n = now.at.displayName;
+  const does = {
+    ready: `A start goes to one with room${now.state === "ready" && now.wakes ? ", and wakes it first" : ""}.`,
+    full: `All of them are full now, so a start waits for room in ${n}.`,
+    "sign-in": `Nobody is signed in to Claude there, so a start waits for you to sign in from ${n}'s terminal.`,
+    "not-standing-by": `Agents can't work in any of them yet: press Let agents work here on ${n}'s page first.`,
+  }[now.state];
+  return {
+    value: IN_CODESPACES,
+    label: "In your codespaces",
+    detail: `${does} Never on a computer, or on githost's own.`,
+    spend: STOPS,
+    onlyNamed: false,
+  };
+}
+
 /** A form's value as the choice it makes; null for nothing a form offers. */
 export function choiceOf(where: string): Place.Choice | null {
   if (where === "") return null;
   if (where === ON_GITHOST) return { place: "githost", runner: null };
+  if (where === IN_CODESPACES) return { place: "codespaces", runner: null };
   if (where === ANY) return { place: "computer", runner: null };
   if (where === EITHER) return { place: EITHER, runner: null };
   if (where.startsWith(`${EITHER}:`))
@@ -155,6 +198,7 @@ export function choiceOf(where: string): Place.Choice | null {
 /** A choice as the forms' value. */
 export function whereOf(choice: Place.Choice): string {
   if (choice.place === "githost") return ON_GITHOST;
+  if (choice.place === "codespaces") return IN_CODESPACES;
   if (choice.place === "computer") return choice.runner ?? ANY;
   return choice.runner === null ? EITHER : `${EITHER}:${choice.runner}`;
 }
@@ -210,6 +254,8 @@ export function codespaceChoice(c: WhereCodespace): WhereChoice {
 export function whereChoices(of: {
   readonly runners: readonly WhereRunner[];
   readonly codespaces: readonly WhereCodespace[];
+  /** What a start in any of them would do; null where it isn't the viewer's own agent. */
+  readonly inCodespaces: InCodespaces | null;
   /** Whether it could run on githost; null where the viewer can't read that. */
   readonly claude: ClaudeHere | null;
   /** Whether the viewer may set the owner's Claude credential. */
@@ -242,6 +288,8 @@ export function whereChoices(of: {
   const standing = of.codespaces.filter((c) => c.standingBy).length;
   const any = anyOf(whose, computers.length, standing);
   const on = one?.name ?? any;
+  const inThem =
+    of.inCodespaces === null ? null : inCodespacesChoice(of.inCodespaces);
   return [
     ...(computers.length + standing > 1
       ? [
@@ -294,6 +342,7 @@ export function whereChoices(of: {
       spend: STOPS,
       onlyNamed: false,
     })),
+    ...(inThem === null ? [] : [inThem]),
     ...of.codespaces.map(codespaceChoice),
   ];
 }
@@ -332,9 +381,11 @@ export const markedIn = (
 
 /** Said where it runs on a computer and its owner has none now: only a person sends it to githost. */
 export const noComputerWords = (view: Place.View): string =>
-  view.holds === null
-    ? "The computer it ran on was removed."
-    : "It runs on a computer, and there are none now.";
+  view.holds?.place === "codespaces"
+    ? "It runs in codespaces, and there are none now."
+    : view.holds === null
+      ? "The computer it ran on was removed."
+      : "It runs on a computer, and there are none now.";
 
 /** Where it runs, after "Runs". */
 export function placeWords(
@@ -345,6 +396,8 @@ export function placeWords(
   /** "your", or "ada's". */
   whose: string,
 ): string {
+  if (choice.place === "codespaces")
+    return whose === "your" ? "in your codespaces" : `in ${whose} codespaces`;
   const codespace = codespaces.find((c) => c.id === choice.runner);
   if (codespace !== undefined && choice.place === "computer")
     return `on ${codespace.displayName}, your codespace`;

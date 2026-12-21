@@ -7,7 +7,7 @@
  * On one of the owner's computers, where a start waits while it's off or full; on githost, in its own
  * container; or on a computer, and on githost when that's off or full, settled at each start.
  */
-type Place = "computer" | "githost" | "computer-or-githost";
+type Place = "computer" | "codespaces" | "githost" | "computer-or-githost";
 
 const PLACES: readonly Place[] = ["computer", "githost", "computer-or-githost"];
 

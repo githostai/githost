@@ -22,6 +22,7 @@ import { parseGoal, type Goal } from "../sessions";
 import {
   choiceOf,
   heldWords,
+  IN_CODESPACES,
   ON_GITHOST,
   overflowWords,
   type ClaudeHere,
@@ -252,13 +253,23 @@ export async function startPost(
     // it has it for this one, which can name one place and no more.
     const kept =
       field("choose") !== "" && (await choosePlace(s, to.agent, choice));
-    if (!kept && choice.place !== "githost" && choice.runner === null)
+    if (
+      !kept &&
+      choice.runner === null &&
+      choice.place !== "githost" &&
+      choice.place !== "codespaces"
+    )
       return didnt(
         "only its owner can leave open which place it runs. Choose one computer, or githost",
       );
     // Kept, the start goes by the choice. Otherwise it names the place the form showed: a computer, or
     // "githost", the agent's own container, or auth's refusal saying why (no credential, none here).
-    const named = choice.place === "githost" ? ON_GITHOST : choice.runner;
+    const named =
+      choice.place === "githost"
+        ? ON_GITHOST
+        : choice.place === "codespaces"
+          ? IN_CODESPACES
+          : choice.runner;
     const r = await agentAct(s, to.agent, {
       kind: "start",
       runner: kept ? null : named,

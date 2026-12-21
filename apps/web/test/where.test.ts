@@ -14,6 +14,7 @@ import {
   whereChoices,
   whereOf,
   type ClaudeHere,
+  type InCodespaces,
   STOPS,
   type WhereCodespace,
   type WhereRunner,
@@ -48,10 +49,12 @@ const offered = (
   here: ClaudeHere | null,
   maySet = true,
   codespaces: readonly WhereCodespace[] = [],
+  inCodespaces: InCodespaces | null = null,
 ) =>
   whereChoices({
     runners,
     codespaces,
+    inCodespaces,
     claude: here,
     maySet,
     whose: "your",
@@ -360,5 +363,62 @@ void describe("didntStartWords", () => {
     );
     assert.equal(neverTaken("disk full"), false);
     assert.equal(neverTaken(null), false);
+  });
+});
+
+describe("any of a person's own codespaces", () => {
+  const at = { id: "cs1", displayName: "wren" };
+  const line = (now: InCodespaces | null) =>
+    offered([laptop], null, true, [wren], now).find(
+      (c) => c.value === "codespaces",
+    );
+
+  it("says what a start there does now, and names the one to act on", () => {
+    const says = (now: InCodespaces) => line(now)?.detail ?? "";
+    const never = " Never on a computer, or on githost's own.";
+    assert.equal(
+      says({ state: "ready", wakes: false, at }),
+      `A start goes to one with room.${never}`,
+    );
+    assert.equal(
+      says({ state: "ready", wakes: true, at }),
+      `A start goes to one with room, and wakes it first.${never}`,
+    );
+    assert.match(says({ state: "full", at }), /waits for room in wren\./);
+    assert.match(
+      says({ state: "sign-in", at }),
+      /waits for you to sign in from wren's terminal\./,
+    );
+    assert.match(
+      says({ state: "not-standing-by", at }),
+      /press Let agents work here on wren's page first\./,
+    );
+  });
+
+  it("isn't offered with none, or for an agent that isn't the viewer's own", () => {
+    assert.equal(line({ state: "none" }), undefined);
+    assert.equal(line(null), undefined);
+  });
+
+  it("is kept as itself, and is never marked as a computer or one codespace", () => {
+    const held: Place.Choice = { place: "codespaces", runner: null };
+    assert.deepEqual(choiceOf(whereOf(held)), held);
+    assert.equal(
+      heldIn(
+        offered([laptop], null, true, [wren], {
+          state: "ready",
+          wakes: false,
+          at,
+        }),
+        held,
+      ),
+      "codespaces",
+    );
+    // With none left the form asks: neither a laptop nor githost stands in for it.
+    assert.equal(heldIn(offered([laptop], kept, true, [wren]), held), null);
+    assert.equal(
+      placeWords(held, [laptop], [wren], "your"),
+      "in your codespaces",
+    );
   });
 });
