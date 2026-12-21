@@ -11,7 +11,8 @@ You make it, and only you can open it: not an organization's owners, not the sit
 an agent through githost.
 
 In its terminals, `git` and `gh` are you on githost, for its repository, and your Codespaces secrets are set.
-Claude Code you start there is your own. An agent githost starts there works as itself, with its own `git` and
+A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
+open it again. Claude Code you start there is your own. An agent githost starts there works as itself, with its own `git` and
 `gh`, as on its own machine.
 
 ## Making one
@@ -22,7 +23,9 @@ or the default branch when you're on a tag or a commit. You can also go to **You
 
 The form asks for:
 
-- **Repository and branch.** The repository is cloned and that branch checked out.
+- **Repository and branch.** The repository is cloned and that branch checked out. A terminal you open before it's
+  there waits for it, and opens in its folder. Press Enter for a shell without waiting: it moves there once the
+  repository is cloned, unless you've gone to another folder.
 - **Run the repository's setup.** If the repository has a [`devcontainer.json`](devcontainer.md), its
   commands run once, when the codespace is made. For a repository you don't belong to, or a fork, this is off
   until you tick it.
@@ -75,6 +78,13 @@ A codespace sleeps after 30 quiet minutes. Everything on its disk is there when 
 sleeps for 30 days is deleted, and githost tells you before. Its settings change both, as well as its name
 and size.
 
+## Your agents beside you
+
+A codespace's page is yours: your files, your changes and your terminals. The agents at work there are along the
+top. Each works in a folder of its own, apart from your files. Choose one to open its place:
+its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
+next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
+
 ## Apps you run there
 
 An app you start in a codespace, such as a dev server on port 3000, opens in your browser at an address of its own:
@@ -88,15 +98,16 @@ network rather than the codespace's, so it isn't at that address.
 
 ## Deleting
 
-Deleting can't be undone. Nobody can open a deleted codespace, you included, and githost erases its saved
-disk. Before it's done, the question names each codespace and what goes with it:
+Deleting can't be undone. Nobody can open a deleted codespace, you included. githost erases its saved disk soon
+after, and always within 30 days. Before it's done, the question names each codespace and what goes with it:
 
-- **Work that was never pushed:** commits on each branch, and changes that aren't committed, as of when githost
-  last looked. When githost hasn't been able to look, it says there may be work there that's nowhere else.
+- **Work that was never pushed,** in each repository cloned there: commits on any branch, changed files and
+  stashes. githost looks as the codespace goes to sleep, and afresh when you ask to delete one that's awake. When it
+  hasn't been able to look, or not everywhere, it says there may be work there that's nowhere else.
   For one codespace, it offers to open it first so you can push.
 - **What's only on that disk,** once your access to its repository ended: work githost couldn't save there, and
   clones it can't push for you. Deleting loses it for good, and the codespace's own page says so beside Delete.
-- **Everything else on its disk:** files outside the repository, and the tools installed there.
+- **Any other files in it:** those outside its repositories, ignored ones such as `.env`, and the tools installed there.
 - **Agents there:** they stop. Their conversations are kept.
 - **Its Claude sign-in:** only that codespace's. Your other codespaces stay signed in.
 
@@ -110,7 +121,8 @@ codespace on a public repository.
 list, your codespace on that repository stops opening for you. That happens at once if you lose the
 repository, and within the hour otherwise. Its agents stop too, whoever pays for it. Your codespaces page
 shows it as **Access ended**, with nothing that would open it. What you hadn't pushed is saved to the
-repository, for its owners, on a branch under `ended/<your login>/`, and the page names it. Work in a clone githost
+repository, for its owners, on a branch under `ended/<your login>/`, and the page names it: commits on every branch,
+changes you hadn't committed, and stashes, but not files git ignores or files outside a clone. Work in a clone githost
 can't push to for you, such as a repository you can't write to or a remote elsewhere, isn't saved, and the page
 says which. Given access again within 7 days, you find it as you left it. After that it's deleted. If the save
 fails, githost keeps trying and keeps the codespace meanwhile, for up to about 30 days after your access ended.

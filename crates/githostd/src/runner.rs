@@ -8,10 +8,11 @@ use crate::choice::{Choice, Chose, Stands};
 use crate::config::Config;
 use crate::harness::{Begun, Claude, Launch, Native, RemoteSeen};
 use crate::memory::Memory;
+use crate::said::Said;
 use crate::socket::Reach;
 use crate::util::Real;
 use crate::util::{now, record, stamp};
-use crate::{disk, ended, sweep};
+use crate::{disk, ended, left_here, sweep};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -73,7 +74,7 @@ pub struct Session {
     /// When the runner last woke it, 0 if it hasn't.
     #[serde(default)]
     pub woken: i64,
-    /// Transcript bytes githost has.
+    /// Transcript bytes githost has: of what's sent of the conversation (said.rs), not of its file.
     #[serde(default)]
     pub transcript_offset: u64,
     /// Whether githost wants this session's transcript (`false` from the job: its program said
@@ -85,8 +86,9 @@ pub struct Session {
     /// the earlier session's transcript).
     #[serde(default)]
     pub transcript_base: u64,
-    /// Where githost's transcript stood at `transcript_base`: 0, or after a copy (`copied_from`) the
-    /// bytes githost already had from the conversation it copied.
+    /// Where githost's transcript stood at `transcript_base`: `transcript_offset`, as every upload leaves both at
+    /// the end of a line. In a session's record from 0.2.0 or before, which sent the file as it was, it's less,
+    /// and what's between them is as many bytes of the file (`sent_to`).
     #[serde(default)]
     pub transcript_at_base: u64,
     /// The conversation `transcript_base` is a place in, once anything was sent from it.
@@ -706,8 +708,11 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
     v
 }
 
+/// Most clones a keep's answer names (auth's codespace-keep-ops.ts MAX_CLONES).
+const KEEP_CLONES: usize = 64;
+
 /// Where a person's codespace clones its repository as it opens, as in Codespaces.
-const WORKSPACES: &str = "/workspaces";
+pub const WORKSPACES: &str = "/workspaces";
 
 /// Whether the part of a ref after `refs/heads/ended/` is a name git takes: path parts of letters,
 /// digits, `-`, `_` and `.`, none empty or starting with `.`, and none ending in `.lock`.
@@ -866,6 +871,8 @@ pub struct Runner {
     ran_read: Mutex<HashMap<String, u64>>,
     /// Per session: the last look at what its agent hasn't pushed (`say_unpushed`).
     looked: Mutex<HashMap<String, crate::unpushed::Looked>>,
+    /// The work here that no remote has, as a codespace at rest found it (`rest`); none while it's up.
+    unpushed: Mutex<Option<serde_json::Value>>,
     /// Held through a look and its report, so an older look never replaces a newer one.
     looking: Mutex<()>,
     /// Sessions whose transcript githost refused for good (413: a piece over 4 MiB, which the
@@ -1247,6 +1254,27 @@ impl crate::machine_door::Machine for OnDoor {
     fn env(&self, session: Option<&str>) -> Res<Vec<(String, String)>> {
         self.0.door_env(session)
     }
+    fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
+        if !self.0.own.as_ref()?.cloning() {
+            return None;
+        }
+        let args = [
+            &self.0.exe.display().to_string(),
+            "first-shell",
+            "--home",
+            &self.0.home.display().to_string(),
+            "--shell",
+            shell,
+        ];
+        // githost-runner is typed into it: Claude's sign-in needs no repository, so it doesn't wait for one.
+        let at_once = first && self.0.opens_on_runner(false);
+        Some(
+            args.into_iter()
+                .chain(at_once.then_some("--at-once"))
+                .map(String::from)
+                .collect(),
+        )
+    }
     fn greeting(&self) -> Option<String> {
         // githost-runner says it itself (`first`).
         if self.0.opens_on_runner(false) {
@@ -1295,6 +1323,7 @@ impl crate::machine_door::Machine for OnDoor {
                 OfCodespace::State => {}
                 OfCodespace::Rest => r.rest()?,
                 OfCodespace::Rise => r.rise(),
+                OfCodespace::Unpushed => return Ok(r.unpushed_here()),
             }
             Ok(r.codespace_state())
         })
@@ -1913,6 +1942,11 @@ fn piece_end(data: &[u8], from: usize, last: bool) -> usize {
     }
 }
 
+/// Where in its conversation file (`transcript_file`) what githost has of a session ends.
+fn sent_to(s: &Session) -> u64 {
+    s.transcript_base + s.transcript_offset.saturating_sub(s.transcript_at_base)
+}
+
 /// Where a copy of a conversation goes past the one it copied: the end of the copy's last line holding
 /// a record of the original. Claude Code keeps each record's `uuid` when it writes a copy.
 fn after_copied(copy: &[u8], copied: &[u8]) -> u64 {
@@ -2103,6 +2137,7 @@ impl Runner {
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
             looked: Mutex::default(),
+            unpushed: Mutex::default(),
             looking: Mutex::default(),
             transcript_refused: Mutex::default(),
             login: Mutex::new(login),
@@ -2114,7 +2149,7 @@ impl Runner {
             behind: Mutex::default(),
             workflows,
             sign_in: Mutex::default(),
-            persons_login: Mutex::default(),
+            persons_login: Mutex::new(own.as_ref().and_then(|o| o.login())),
             persons: Mutex::default(),
             choice: Mutex::new(choice),
             known: AtomicBool::new(!codespace),
@@ -3568,6 +3603,10 @@ impl Runner {
             self.rise();
             return Err(e);
         }
+        // githost keeps it for as long as this sleeps: what's here that a delete would lose.
+        if self.cfg.codespace() {
+            *self.unpushed.lock().unwrap() = Some(self.unpushed_here());
+        }
         let _ = self.report();
         // SAFETY: takes nothing and can't fail.
         #[cfg(unix)]
@@ -4043,6 +4082,7 @@ impl Runner {
     /// Take work again: what githost was about to stop is wanted after all.
     pub fn rise(&self) {
         self.resting.store(false, Ordering::SeqCst);
+        *self.unpushed.lock().unwrap() = None;
     }
 
     /// Each tick, in a container: a login Claude Code refreshed goes back to the store, so the next
@@ -6364,21 +6404,10 @@ impl Runner {
         }
     }
 
-    /// What `keep_codespace` keeps, one answer for each clone.
-    fn keep_all(&self, job: &Job) -> Res<Vec<serde_json::Value>> {
-        if !self.cfg.codespace() {
-            return Err("a keep is for a person's codespace, and this isn't one".into());
-        }
-        let whole = job.keep_ref.as_deref().ok_or("a keep without its ref")?;
-        let branch = whole
-            .strip_prefix("refs/heads/ended/")
-            .filter(|rest| ref_part_ok(rest))
-            .and_then(|_| whole.strip_prefix("refs/heads/"))
-            .ok_or_else(|| {
-                format!("a keep's ref that isn't a branch under refs/heads/ended/: {whole:?}")
-            })?;
-        let token = job.token.as_ref().ok_or("a keep without its credential")?;
-        let author = job.author.as_ref().ok_or("a keep without its author")?;
+    /// Where a codespace's work is, each folder with what in it is left out: the person's home, less githost-runner's
+    /// own and the agents'; where its repository is cloned as it opens; and each agent's folder, but one that ended
+    /// with all its work kept.
+    fn work_folders(&self) -> Vec<(PathBuf, Vec<PathBuf>)> {
         let person = person_home();
         let agents: Vec<PathBuf> = {
             let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -6396,6 +6425,58 @@ impl Runner {
             agents.dedup();
             agents
         };
+        let mut except = vec![self.home.clone(), self.cfg.root(&self.home)];
+        except.extend(agents.iter().cloned());
+        let mut folders = vec![(person.clone(), except.clone())];
+        // As in Codespaces: outside the person's home.
+        let workspaces = Path::new(WORKSPACES);
+        if workspaces.is_dir()
+            && !workspaces.starts_with(&person)
+            && !person.starts_with(workspaces)
+        {
+            folders.push((workspaces.to_path_buf(), except));
+        }
+        folders.extend(
+            agents
+                .into_iter()
+                .filter(|a| a.is_dir())
+                .map(|a| (a, Vec::new())),
+        );
+        folders
+    }
+
+    /// The work here that no remote has (left_here.rs), looked at now. A look that isn't done in its time says so.
+    pub fn unpushed_here(&self) -> serde_json::Value {
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as i64);
+        let folders = self.work_folders();
+        let host = self.cfg.host().to_string();
+        let own = self.own.as_ref().and_then(|o| o.repository());
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let until = Instant::now() + left_here::LOOK;
+            let _ = tell.send(left_here::look(&folders, &host, own.as_deref(), at, until));
+        });
+        told.recv_timeout(left_here::LOOK + Duration::from_secs(2))
+            .unwrap_or_else(|_| left_here::not_looked(at))
+    }
+
+    /// What `keep_codespace` keeps, one answer for each clone.
+    fn keep_all(&self, job: &Job) -> Res<Vec<serde_json::Value>> {
+        if !self.cfg.codespace() {
+            return Err("a keep is for a person's codespace, and this isn't one".into());
+        }
+        let whole = job.keep_ref.as_deref().ok_or("a keep without its ref")?;
+        let branch = whole
+            .strip_prefix("refs/heads/ended/")
+            .filter(|rest| ref_part_ok(rest))
+            .and_then(|_| whole.strip_prefix("refs/heads/"))
+            .ok_or_else(|| {
+                format!("a keep's ref that isn't a branch under refs/heads/ended/: {whole:?}")
+            })?;
+        let token = job.token.as_ref().ok_or("a keep without its credential")?;
+        let author = job.author.as_ref().ok_or("a keep without its author")?;
         let taken = Mutex::new(HashSet::new());
         let ctx = ended::Ctx {
             host: self.cfg.host(),
@@ -6419,30 +6500,34 @@ impl Runner {
             .flatten()
             .and_then(|o| o.repository.map(|r| r.name))
             .or_else(|| self.own.as_ref().and_then(|o| o.repository()));
+        let folders = self.work_folders();
         let mut clones = Vec::new();
-        // The person's own, less githost-runner's home, where the agents' folders are, and those folders.
-        let mut except = vec![self.home.clone(), self.cfg.root(&self.home)];
-        except.extend(agents.iter().cloned());
-        let mut folders = vec![(person.clone(), except.clone())];
-        // Where its repository is cloned as it opens, as in Codespaces: outside the person's home.
-        let workspaces = Path::new(WORKSPACES);
-        if workspaces.is_dir()
-            && !workspaces.starts_with(&person)
-            && !person.starts_with(workspaces)
-        {
-            folders.push((workspaces.to_path_buf(), except));
-        }
-        folders.extend(
-            agents
-                .into_iter()
-                .filter(|a| a.is_dir())
-                .map(|a| (a, Vec::new())),
-        );
         for (folder, except) in &folders {
-            for repo in ended::find_repos_except(folder, except) {
-                let k = ended::keep(folder, &repo, &ctx, &self.git_http);
-                clones.push(keep_answer(self.cfg.host(), own.as_deref(), &repo, &k));
+            let found = ended::search(folder, except, ended::Reach::FAR);
+            for repo in &found.repos {
+                let k = ended::keep(folder, repo, &ctx, &self.git_http);
+                clones.push(keep_answer(self.cfg.host(), own.as_deref(), repo, &k));
             }
+            // What wasn't looked in may hold work: the disk stays, and its person hears.
+            if !found.whole {
+                clones.push(json!({
+                    "path": folder.display().to_string(),
+                    "failed": ended::TOO_MANY,
+                }));
+            }
+        }
+        // githost takes so many: a clone with nothing to say, such as a package manager's, needn't be one.
+        if clones.len() > KEEP_CLONES {
+            clones.retain(|c| c["nothing"].is_null());
+        }
+        if clones.len() > KEEP_CLONES {
+            let more = clones.len() - KEEP_CLONES + 1;
+            clones.sort_by_key(|c| c["failed"].is_null());
+            clones.truncate(KEEP_CLONES - 1);
+            clones.push(json!({
+                "path": self.person.display().to_string(),
+                "failed": format!("{more} more clones than an answer can name"),
+            }));
         }
         Ok(clones)
     }
@@ -6546,26 +6631,23 @@ impl Runner {
                         json!({ "session": session, "ending_with_clones_waiting": waiting }),
                     );
                 }
-                for repo in ended::find_repos(&s.workdir) {
-                    let k = ended::keep(&s.workdir, &repo, &ctx, &self.git_http);
+                let found = ended::search(&s.workdir, &[], ended::Reach::FAR);
+                for repo in &found.repos {
+                    let k = ended::keep(&s.workdir, repo, &ctx, &self.git_http);
                     all_kept &= k.result == "kept" || k.result == "nothing";
                     kept.push(k);
+                }
+                // What wasn't looked in may hold work: the folder stays, and its person hears.
+                if !found.whole {
+                    all_kept = false;
+                    kept.push(ended::Kept::folder_failed(ended::TOO_MANY.into()));
                 }
             }
             Err(e) => {
                 all_kept = false;
-                kept.push(ended::Kept {
-                    repo: ".".into(),
-                    url: None,
-                    result: "failed",
-                    ref_name: None,
-                    sha: None,
-                    notes: vec![format!("no token to push with: {e}")],
-                    bundle: None,
-                    bundle_bytes: None,
-                    elsewhere: false,
-                    remote: None,
-                });
+                kept.push(ended::Kept::folder_failed(format!(
+                    "no token to push with: {e}"
+                )));
             }
         }
         if s.agent.remote_control {
@@ -7293,6 +7375,10 @@ impl Runner {
         if let Some(c) = chose {
             body["standing_by"] = json!(c);
         }
+        // Null while it's up: what it had when it last slept may not be so any more.
+        if self.cfg.codespace() {
+            body["unpushed"] = json!(*self.unpushed.lock().unwrap());
+        }
         let stands;
         match self.api.report(&body) {
             Ok(a) => {
@@ -7419,13 +7505,18 @@ impl Runner {
     /// session sends nothing. Until it's sent, the conversation file on this machine's disk is the
     /// turn's write-ahead copy, and githost's offset (409) is how a later upload catches up.
     fn upload_transcript_at_turn_end(&self, s: &Session, in_turn: bool) {
-        let Some(size) = self
-            .transcript_path(s)
-            .and_then(|p| std::fs::metadata(p).ok())
-            .map(|m| m.len())
-        else {
+        let Some(path) = self.transcript_path(s) else {
             return;
         };
+        let Ok(size) = std::fs::metadata(&path).map(|m| m.len()) else {
+            return;
+        };
+        // In a copy Claude Code went on in, none of it is known to be sent.
+        let in_copy = !s.transcript_file.is_empty()
+            && path
+                .file_stem()
+                .is_none_or(|f| f != s.transcript_file.as_str());
+        let sent = if in_copy { 0 } else { sent_to(s) };
         let (last_sent, last_size) = self
             .transcript_at
             .lock()
@@ -7457,7 +7548,7 @@ impl Runner {
             .is_none_or(|w| w.contains(&s.session));
         let live_tail =
             watched && in_turn && size != last_size && now() - last_sent >= LIVE_TAIL_SECS;
-        if size > s.transcript_offset && (turn_ended || live_tail) {
+        if size > sent && (turn_ended || live_tail) {
             self.upload_transcript(s, false);
         }
         if turn_ended && self.ran_read.lock().unwrap().get(&s.session) != Some(&size) {
@@ -7584,7 +7675,12 @@ impl Runner {
             }
             return;
         };
-        let Ok(whole) = std::fs::read(&path) else {
+        self.send_conversation(s, &path, last);
+    }
+
+    /// What's new of the conversation in `path`, to githost (said.rs says what of it).
+    fn send_conversation(&self, s: &Session, path: &Path, last: bool) {
+        let Ok(whole) = std::fs::read(path) else {
             return;
         };
         let file = path
@@ -7592,7 +7688,8 @@ impl Runner {
             .and_then(|x| x.to_str())
             .unwrap_or_default()
             .to_string();
-        let (mut base, mut at_base) = (s.transcript_base, s.transcript_at_base);
+        // What's new in the file begins here, after what githost has.
+        let mut from = sent_to(s);
         // Claude Code went on in a copy, which writes the whole conversation again under its own id:
         // githost has the copied part already, so what's new begins after it.
         if !s.transcript_file.is_empty() && s.transcript_file != file {
@@ -7601,42 +7698,54 @@ impl Runner {
                 .map(|d| d.join(format!("{}.jsonl", s.transcript_file)))
                 .and_then(|p| std::fs::read(p).ok())
                 .unwrap_or_default();
-            base = after_copied(&whole, &copied);
-            at_base = s.transcript_offset;
+            from = after_copied(&whole, &copied);
         }
-        let data = &whole[(base as usize).min(whole.len())..];
-        let mut off = s
-            .transcript_offset
-            .saturating_sub(at_base)
-            .min(data.len() as u64);
+        let home = person_home();
+        let home = home.to_string_lossy();
+        let mut from = (from as usize).min(whole.len());
+        let mut said = Said::of(&whole[from..], last, &home);
+        let mut had = s.transcript_offset;
+        let mut off = 0;
         let mut resent = 0;
         // Bounded: any two pieces in a row hold more than MAX_PIECE, since the second begins with the line the
         // first had no room for. Plus a few offset corrections from githost, and three pieces sent again with
         // the try that gives up on one.
-        for _ in 0..2 * (data.len() / MAX_PIECE) + 8 {
-            let end = piece_end(data, off as usize, last);
-            let fin = last && end == data.len();
-            if end as u64 == off && !fin {
+        for _ in 0..2 * (said.text.len() / MAX_PIECE) + 8 {
+            let end = piece_end(&said.text, off, last);
+            let fin = last && end == said.text.len();
+            if end == off && !fin {
                 break;
             }
             match self
                 .api
-                .transcript(&s.session, at_base + off, &data[off as usize..end], fin)
+                .transcript(&s.session, had + off as u64, &said.text[off..end], fin)
             {
                 Ok(w) if fin => {
                     self.heard_watched(w);
+                    off = end;
                     break;
                 }
                 Ok(w) => {
                     self.heard_watched(w);
-                    off = end as u64
+                    off = end
                 }
-                Err(Ok(have))
-                    if have >= at_base
-                        && have - at_base <= data.len() as u64
-                        && have - at_base != off =>
-                {
-                    off = have - at_base
+                // githost has more than this record says: an answer that was lost, or a record that was.
+                Err(Ok(have)) if have >= had && have - had != off as u64 => {
+                    let more = (have - had) as usize;
+                    if said.ends_at(more, MAX_PIECE) {
+                        off = more;
+                    } else if whole[from..]
+                        .get(..more)
+                        .is_some_and(|w| w.ends_with(b"\n"))
+                    {
+                        // It was sent by 0.2.0 or before, as the file was: so many bytes of that.
+                        from += more;
+                        said = Said::of(&whole[from..], last, &home);
+                        had = have;
+                        off = 0;
+                    } else {
+                        break;
+                    }
                 }
                 // Scrambled on the way, and none of it kept: most likely whole the next time. Past
                 // these tries the offset stays here, and the next upload begins with it.
@@ -7665,11 +7774,13 @@ impl Runner {
                 Err(_) => break,
             }
         }
+        // Between lines: a piece of a longer one is found again by what githost says it has.
+        let (read, sent) = said.place(off);
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(&s.session) {
-                x.transcript_offset = at_base + off;
-                x.transcript_base = base;
-                x.transcript_at_base = at_base;
+                x.transcript_offset = had + sent as u64;
+                x.transcript_base = (from + read) as u64;
+                x.transcript_at_base = x.transcript_offset;
                 x.transcript_file = file;
             }
         });
@@ -10699,6 +10810,197 @@ mod tests {
         assert_eq!(piece_end(&huge, 0, false), MAX_PIECE);
         assert_eq!(piece_end(&huge, MAX_PIECE, false), MAX_PIECE);
         assert_eq!(piece_end(&huge, MAX_PIECE, true), huge.len());
+    }
+
+    /// githost taking a transcript as it does: a piece that begins where its copy ends, else a 409 saying where
+    /// that is. `lost` answers don't reach the runner.
+    fn takes_transcripts(
+        had: &str,
+        lost: usize,
+    ) -> (String, Arc<Mutex<Vec<u8>>>, Arc<tiny_http::Server>) {
+        let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
+        let host = format!("http://{}", server.server_addr().to_ip().unwrap());
+        let copy = Arc::new(Mutex::new(had.as_bytes().to_vec()));
+        let (answering, to, mut lost) = (server.clone(), copy.clone(), lost);
+        std::thread::spawn(move || {
+            for mut rq in answering.incoming_requests() {
+                let url = rq.url().to_string();
+                let offset = url.split_once("offset=").unwrap().1;
+                let offset: usize = offset.split('&').next().unwrap().parse().unwrap();
+                let mut body = Vec::new();
+                rq.as_reader().read_to_end(&mut body).unwrap();
+                let mut copy = to.lock().unwrap();
+                let (said, status) = if offset == copy.len() {
+                    copy.extend(body);
+                    (json!({}), 200)
+                } else {
+                    (json!({ "have": copy.len() }), 409)
+                };
+                let status = if lost > 0 { 502 } else { status };
+                lost = lost.saturating_sub(1);
+                let answer = tiny_http::Response::from_string(said.to_string());
+                let _ = rq.respond(answer.with_status_code(status));
+            }
+        });
+        (host, copy, server)
+    }
+
+    /// A runner that holds session s1, whose record has `more` besides, and a conversation file of `text`.
+    fn holding(name: &str, host: &str, more: serde_json::Value, text: &str) -> Holding {
+        let dir = crate::util::TestDir::new(name);
+        let mut s = json!({
+            "session": "s1", "agent": { "login": "a1", "name": "a1", "email": "a1@x.example" },
+            "native": { "id": "", "session_id": "n1" }, "nonce": "n", "workdir": "/w",
+            "state": "running", "started": 0
+        });
+        for (k, v) in more.as_object().unwrap() {
+            s[k] = v.clone();
+        }
+        let cfg = Config {
+            host: host.into(),
+            ..Config::default()
+        };
+        let r = Runner::new(dir.join("home"), cfg, "t", None);
+        let s: Session = serde_json::from_value(s).unwrap();
+        r.with_state(|st| st.sessions.insert("s1".into(), s));
+        let file = dir.join("n1.jsonl");
+        std::fs::write(&file, text).unwrap();
+        Holding { r, file, _dir: dir }
+    }
+
+    struct Holding {
+        r: Arc<Runner>,
+        file: PathBuf,
+        _dir: crate::util::TestDir,
+    }
+
+    impl Holding {
+        fn session(&self) -> Session {
+            self.r.with_state(|st| st.sessions["s1"].clone())
+        }
+        fn send(&self, last: bool) {
+            self.r.send_conversation(&self.session(), &self.file, last);
+        }
+        fn write(&self, more: &str) {
+            let whole = std::fs::read_to_string(&self.file).unwrap() + more;
+            std::fs::write(&self.file, whole).unwrap();
+        }
+    }
+
+    const KEPT_LINE: &str = "{\"type\":\"mode\"}\n";
+
+    fn said_line(text: &str) -> String {
+        json!({ "type": "user", "message": { "content": [{ "type": "text", "text": text }] } })
+            .to_string()
+            + "\n"
+    }
+
+    #[test]
+    fn what_is_said_goes_to_githost_once_whatever_else_the_file_holds() {
+        let (host, copy, server) = takes_transcripts("", 0);
+        let (one, two, three) = (said_line("one"), said_line("two"), said_line("three"));
+        let h = holding(
+            "sent-once",
+            &host,
+            json!({}),
+            &format!("{KEPT_LINE}{one}{KEPT_LINE}"),
+        );
+        let got = || String::from_utf8(copy.lock().unwrap().clone()).unwrap();
+        h.send(false);
+        assert_eq!(got(), one);
+        // All of the file is accounted for, so a quiet session has nothing to send.
+        let size = |h: &Holding| std::fs::metadata(&h.file).unwrap().len();
+        assert_eq!(sent_to(&h.session()), size(&h));
+        h.write(&two[..10]);
+        h.send(false);
+        assert_eq!(got(), one);
+        h.write(&format!("{}{KEPT_LINE}", &two[10..]));
+        h.send(false);
+        assert_eq!(got(), format!("{one}{two}"));
+        h.write(&three);
+        h.send(true);
+        assert_eq!(got(), format!("{one}{two}{three}"));
+        assert_eq!(sent_to(&h.session()), size(&h));
+        server.unblock();
+    }
+
+    #[test]
+    fn a_session_an_earlier_githost_runner_began_goes_on_where_its_transcript_ends() {
+        // As 0.2.0 sent it: the file as it was, and a count of its bytes.
+        let (one, two, three) = (said_line("one"), said_line("two"), said_line("three"));
+        let before = format!("{KEPT_LINE}{one}{KEPT_LINE}");
+        let whole = format!("{before}{KEPT_LINE}{two}");
+        let resumed = "x".repeat(40) + "\n";
+        for (name, record, file) in [
+            (
+                "since-0-2-0",
+                json!({ "transcript_offset": before.len(), "transcript_file": "n1" }),
+                whole.clone(),
+            ),
+            // One that had resumed a stopped session, whose part of the file is the earlier session's.
+            (
+                "resumed-0-2-0",
+                json!({ "transcript_offset": before.len(), "transcript_base": resumed.len(), "transcript_file": "n1" }),
+                format!("{resumed}{whole}"),
+            ),
+            // Taken back with no record of what was sent: githost says how much it has.
+            ("adopted-0-2-0", json!({}), whole.clone()),
+        ] {
+            let (host, copy, server) = takes_transcripts(&before, 0);
+            let h = holding(name, &host, record, &file);
+            h.send(false);
+            h.write(&three);
+            h.send(false);
+            let got = String::from_utf8(copy.lock().unwrap().clone()).unwrap();
+            assert_eq!(got, format!("{before}{two}{three}"), "{name}");
+            server.unblock();
+        }
+    }
+
+    #[test]
+    fn where_githosts_copy_ends_is_found_again_in_what_was_sent() {
+        let (one, two, three) = (said_line("one"), said_line("two"), said_line("three"));
+        // githost took it, and its answer was lost.
+        let (host, copy, server) = takes_transcripts("", 1);
+        let h = holding(
+            "answer-lost",
+            &host,
+            json!({}),
+            &format!("{KEPT_LINE}{one}{KEPT_LINE}"),
+        );
+        h.send(false);
+        assert_eq!(h.session().transcript_offset, 0);
+        h.write(&two);
+        h.send(false);
+        let got = || String::from_utf8(copy.lock().unwrap().clone()).unwrap();
+        assert_eq!(got(), format!("{one}{two}"));
+        // The record itself was lost.
+        h.r.with_state(|st| {
+            let s = st.sessions.get_mut("s1").unwrap();
+            (s.transcript_offset, s.transcript_base, s.transcript_at_base) = (0, 0, 0);
+        });
+        h.write(&three);
+        h.send(false);
+        assert_eq!(got(), format!("{one}{two}{three}"));
+        server.unblock();
+    }
+
+    #[test]
+    fn a_line_longer_than_a_piece_goes_whole_though_githost_was_lost_halfway() {
+        let long = said_line(&" a".repeat(MAX_PIECE)[1..]);
+        let after = said_line("after");
+        let (host, copy, server) = takes_transcripts("", 0);
+        let h = holding(
+            "long-line",
+            &host,
+            json!({}),
+            &format!("{KEPT_LINE}{long}{after}"),
+        );
+        // githost has the first piece of it already, and this record doesn't say so.
+        copy.lock().unwrap().extend(&long.as_bytes()[..MAX_PIECE]);
+        h.send(false);
+        assert!(*copy.lock().unwrap() == format!("{long}{after}").into_bytes());
+        server.unblock();
     }
 
     #[test]

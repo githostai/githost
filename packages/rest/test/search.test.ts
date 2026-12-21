@@ -344,20 +344,17 @@ void describe("search code", () => {
     );
   });
 
-  void it("makes at most one call a repository it searches, and one for an owner's", () => {
-    assert.equal(BOUNDS.searchCode, 1 + MAX_REPO_QUALIFIERS);
-    assert.equal(BOUNDS.searchCommits, 1 + MAX_REPO_QUALIFIERS);
+  void it("makes at most one call a repository it searches, and two for an owner's", () => {
+    assert.equal(BOUNDS.searchCode, 2 + MAX_REPO_QUALIFIERS);
+    assert.equal(BOUNDS.searchCommits, 2 + MAX_REPO_QUALIFIERS);
   });
 
   void it("searches the repositories org: or user: names that the caller reads, leaving its forks out (#587)", async () => {
     const { deps, counts } = world(mona);
-    const asked = READS_ASKED.length;
     const body = await searchCode(deps, query("wrap user:Mona"));
-    // One list of the owner's, then one code read each of kiosk and notes, merged by score.
-    const reads = READS_ASKED.slice(asked);
-    assert.equal(reads.length, 1);
-    assert.equal(reads[0]?.searchParams.get("owner"), "Mona");
-    assert.equal(counts.code, 2);
+    // The owner by name and one list of theirs, then one code read each of kiosk and notes, merged
+    // by score.
+    assert.deepEqual([counts.d1, counts.tenant, counts.code], [1, 1, 2]);
     assert.equal(body["total_count"], 5);
     assert.deepEqual(listed(body), [
       "mona/kiosk:src/wrap.ts",
@@ -381,6 +378,14 @@ void describe("search code", () => {
     );
   });
 
+  void it("searches an owner's repositories for someone signed out too, those anyone may read (#587)", async () => {
+    // The Tenant lists a stranger the public ones: the merged reads would refuse one a sign-in.
+    const { deps, counts } = world();
+    const body = await searchCode(deps, query("wrap user:mona"));
+    assert.equal(body["total_count"], 5);
+    assert.deepEqual([counts.tenant, counts.reads], [1, 0]);
+  });
+
   void it("reads an owner's first repositories, most recently pushed first, and says it left the rest out (#587)", async () => {
     const asked: string[] = [];
     const client: Parameters<typeof searchCode>[2] = {
@@ -399,13 +404,13 @@ void describe("search code", () => {
       },
     };
     const { deps } = world(mona);
-    const body = await searchCode(deps, query("wrap org:many"), client);
+    const body = await searchCode(deps, query("wrap org:hubber"), client);
     assert.deepEqual(asked, [
-      "many/r0",
-      "many/r1",
-      "many/r2",
-      "many/r3",
-      "many/r4",
+      "hubber/r0",
+      "hubber/r1",
+      "hubber/r2",
+      "hubber/r3",
+      "hubber/r4",
     ]);
     assert.equal(body["incomplete_results"], true);
     // An owner with none the caller reads answers nothing, with nothing read.
@@ -417,17 +422,15 @@ void describe("search code", () => {
 
   void it("refuses a second owner, or a malformed one, before reading anything (#587)", async () => {
     const { deps, counts } = world(mona);
-    const asked = READS_ASKED.length;
     await assert.rejects(
-      searchCode(deps, query("wrap org:mona user:many")),
+      searchCode(deps, query("wrap org:mona user:hubber")),
       refused(422, "one org: or user:"),
     );
     await assert.rejects(
       searchCode(deps, query("wrap org:-bad-")),
       refused(422, CANNOT),
     );
-    assert.equal(READS_ASKED.length, asked);
-    assert.equal(counts.code, 0);
+    assert.deepEqual([counts.d1, counts.tenant, counts.code], [0, 0, 0]);
     assert.equal(chargeOf("wrap org:mona"), MAX_REPO_QUALIFIERS);
   });
 });

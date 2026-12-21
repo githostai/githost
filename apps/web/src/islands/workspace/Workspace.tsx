@@ -959,6 +959,7 @@ export default function Workspace({
         />
         <Changes
           whose={whose}
+          short={short}
           mine={mine}
           pushes={pushes}
           before={async (paths) => {
@@ -1164,6 +1165,7 @@ export default function Workspace({
               whose={whose}
               path={t.path}
               login={login}
+              stopped={stopped}
               shown={on === t.path}
               at={t.at}
               focus={t.focus}

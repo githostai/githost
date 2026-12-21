@@ -16,6 +16,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { shutFor } from "../lib/machine-view";
 import { copyOf, linkOf } from "../lib/terminal-copy";
 
 /** One of the person's terminals on the machine, or the agent's session they've stepped into. */
@@ -23,6 +24,8 @@ export interface TerminalHere {
   readonly id: string;
   readonly title: string;
   readonly agent?: boolean | undefined;
+  /** The agent's session it works as, as the machine says it: null, the machine's own. */
+  readonly as?: string | null | undefined;
 }
 
 /** What the machine says of a terminal. */
@@ -183,6 +186,8 @@ export default function TerminalView({
     "opening",
   );
   const [why, setWhy] = useState<string | undefined>(undefined);
+  /** Why githost closed it, in githost's words, where it did. */
+  const [shut, setShut] = useState<string | undefined>(undefined);
   const [typing, setTyping] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
   /** The address of the link under the pointer, as a browser shows a page's. */
@@ -336,8 +341,14 @@ export default function TerminalView({
           on.current.onEnded(told.why);
         }
       };
-      ws.onclose = () => {
+      ws.onclose = (e) => {
         if (ended || sock.current !== ws) return;
+        const closed = shutFor(e);
+        if (closed !== undefined) {
+          setShut(closed);
+          setState("ended");
+          return;
+        }
         setState("lost");
         again = window.setTimeout(
           connect,
@@ -353,9 +364,10 @@ export default function TerminalView({
       if (ws?.readyState === WebSocket.OPEN) ws.send(encode.encode(d));
     });
     // Its size is what fits here, asked for only when that changes: asking at every change would have two
-    // windows on one terminal answer each other for ever.
+    // windows on one terminal answer each other for ever. Turned to again (`back`), it takes its size back from
+    // another window of theirs that's narrower or wider, such as a phone.
     let fitted = "";
-    const refit = (): void => {
+    const refit = (back = false): void => {
       const d = f.proposeDimensions();
       if (
         d === undefined ||
@@ -364,7 +376,8 @@ export default function TerminalView({
       )
         return;
       const now = `${String(d.cols)}x${String(d.rows)}`;
-      if (now === fitted) return;
+      if (now === (back ? `${String(t.cols)}x${String(t.rows)}` : fitted))
+        return;
       fitted = now;
       t.resize(d.cols, d.rows);
       send({ resize: [d.cols, d.rows] });
@@ -374,9 +387,15 @@ export default function TerminalView({
     let frame = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(refit);
+      frame = requestAnimationFrame(() => refit());
     });
     observer.observe(el);
+    const turnedTo = (): void => {
+      if (document.visibilityState === "visible") refit(true);
+    };
+    keys?.addEventListener("focus", turnedTo);
+    window.addEventListener("focus", turnedTo);
+    document.addEventListener("visibilitychange", turnedTo);
     // The page's scheme can change under it: the terminal follows.
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     const recolor = () => {
@@ -387,6 +406,9 @@ export default function TerminalView({
     return () => {
       scheme.removeEventListener("change", recolor);
       observer.disconnect();
+      keys?.removeEventListener("focus", turnedTo);
+      window.removeEventListener("focus", turnedTo);
+      document.removeEventListener("visibilitychange", turnedTo);
       cancelAnimationFrame(frame);
       typed.dispose();
       window.clearTimeout(again);
@@ -440,7 +462,7 @@ export default function TerminalView({
                 ? stopped
                   ? `It stopped with ${place}. A new one opens here once ${place} is running.`
                   : "The connection dropped. It's still running there, and this joins it again by itself."
-                : endedWords(why)}
+                : (shut ?? endedWords(why))}
           </p>
         )}
         {link !== null && (

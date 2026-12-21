@@ -867,7 +867,7 @@ void describe("server rendering", () => {
     assert.equal(ms.status, 200);
     assert.ok(Number(ms.headers.get("x-githost-web-subrequests")) <= 9);
     const mp = await ms.text();
-    assert.match(mp, /v1\.0[\s\S]*?No due date[\s\S]*?0%<\/strong> complete/);
+    assert.match(mp, /v1\.0[\s\S]*?No due date[\s\S]*?0% complete<\/strong>/);
     // Counts take in pull requests, so each kind has its own link, to where it's listed.
     assert.match(mp, /1 open<[\s\S]*?0 closed</);
     assert.match(
@@ -8892,6 +8892,29 @@ void describe("server rendering", () => {
       await text(send(`${ledgerSettings}?confirm=delete`)),
       /<strong[^>]*>Only on this disk:<\/strong> what(?:'|&#39;)s in grace\/scratch-notes\. Deleting loses it for good\./,
     );
+    // Deleting names each repository's work, says what githost couldn't look at, and "nothing" only on a whole look.
+    const weeksAsk = await text(send(`${C}/${WEEKS}/settings?confirm=delete`));
+    assert.match(
+      weeksAsk,
+      /ada\/week-numbers: 3 commits and 1 changed file\.<\/li>\s*<li[^>]*>grace\/scratch-notes: 1 stash\.<\/li>\s*<li[^>]*>githost couldn(?:'|&#39;)t look in 1 more\./,
+    );
+    assert.doesNotMatch(weeksAsk, /data-unpushed=/);
+    assert.match(
+      await text(send(`${C}/scratch-6666666666666666/settings?confirm=delete`)),
+      /Everything in its repositories is pushed/,
+    );
+    // One that's awake is asked again from the browser, and until then says nobody could look.
+    const harborAsk = await text(
+      send(`${C}/${HARBOR}/settings?confirm=delete`),
+    );
+    assert.match(
+      harborAsk,
+      /data-unpushed="\/-\/machine\/unpushed\?codespace=harbor-2{16}&(?:amp;|#38;)?auto=1"/,
+    );
+    assert.match(harborAsk, /githost hasn(?:'|&#39;)t been able to look/);
+    const fresh = await send(`/-/machine/unpushed?codespace=${HARBOR}&auto=1`);
+    assert.equal(fresh.status, 200);
+    assert.match(await fresh.text(), /"commits":2/);
     // Agents are at work in harbor, so stopping it asks; nobody is in docs, so it doesn't.
     assert.match(list, new RegExp(`ask=stop&(?:amp;|#38;)?name=${HARBOR}`));
     assert.doesNotMatch(list, /ask=stop&(?:amp;|#38;)?name=docs/);
@@ -8931,11 +8954,8 @@ void describe("server rendering", () => {
     );
     assert.match(both, /Delete harbor and week-numbers\?/);
     assert.match(both, />Delete 2 codespaces</);
-    assert.match(
-      both,
-      /3 commits on week-numbers, and changes that aren't committed/,
-    );
-    assert.match(both, /2 agents at work stop now/);
+    assert.match(both, /ada\/week-numbers: 3 commits and 1 changed file\./);
+    assert.match(both, /2 agents at work will stop/);
     assert.match(
       both,
       /Their repositories, and everything pushed there, stay as they are\./,
@@ -8975,6 +8995,66 @@ void describe("server rendering", () => {
       await to(send(S, [["action", "delete"]])),
       /^\/codespaces\?done=week-numbers is deleted\./,
     );
+  });
+
+  void test("a codespace's page is its person's, and an agent at work there has a place of its own", async () => {
+    const C = "/codespaces/harbor-2222222222222222";
+    const read = async (path: string) => {
+      const res = await fetch(base + path, {
+        headers: { cookie: `githost_session=${SESSION}`, origin: base },
+      });
+      const html = await res.text();
+      return {
+        status: res.status,
+        html: html.replaceAll("&#39;", "'").replaceAll("&quot;", '"'),
+      };
+    };
+    const yours = await read(C);
+    assert.equal(yours.status, 200);
+    assert.match(yours.html, /<title>Codespace harbor\b/);
+    assert.doesNotMatch(yours.html, /"as":\[0,/);
+    // The awake one comes first.
+    assert.match(yours.html, /acceptance\/scout[\s\S]*ada\/builder-1/);
+    // An agent's own place, by its name as somebody might type it.
+    const place = await read(`${C}?agent=Acceptance/scout`);
+    assert.match(place.html, /<title>scout in harbor\b/);
+    assert.match(place.html, /"as":\[0,"s1"\]/);
+    // A link kept after the agent left says so, with who's there and the ways on.
+    const left = await read(`${C}?agent=acceptance/tide`);
+    assert.equal(left.status, 200);
+    assert.match(left.html, /tide isn't at work in harbor/);
+    assert.match(left.html, /href="\/agents\/acceptance\/tide"/);
+    assert.match(
+      left.html,
+      /href="\/codespaces\/harbor-2{16}\?agent=acceptance\/scout"/,
+    );
+    // What isn't a name opens one's own files.
+    const odd = await read(`${C}?agent=${encodeURIComponent("<b>x</b>")}`);
+    assert.match(odd.html, /<title>Codespace harbor\b/);
+    // The open page asks again who's there.
+    const again = await read(
+      "/-/machine/agents?codespace=harbor-2222222222222222",
+    );
+    assert.deepEqual(
+      (
+        JSON.parse(again.html) as {
+          session: string;
+          login: string;
+          awake: boolean;
+        }[]
+      ).map((a) => [a.session, a.login, a.awake]),
+      [
+        ["s1", "acceptance/scout", true],
+        ["s2", "ada/builder-1", false],
+      ],
+    );
+    // Nobody else's, and nobody's when the list can't be read: one's own files still open.
+    assert.equal(
+      (await read("/-/machine/agents?codespace=nobodys-1111111111111111"))
+        .status,
+      404,
+    );
+    assert.equal((await read("/codespaces/docs-7777777777777777")).status, 200);
   });
 
   void test("an administrator reads which version runs, the security fix first, and stops the daily look; Home says a fix waits", async () => {

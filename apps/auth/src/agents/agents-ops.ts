@@ -2801,6 +2801,8 @@ export {
   ACCEPTANCE_ORG_ID,
   createAcceptanceAgent,
   createAgent,
+  makeOwned,
+  requireMadeWith,
   makeByAdmin,
   parseAdminCreateBody,
   makePlaceholder,

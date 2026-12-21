@@ -26,6 +26,7 @@ pub mod harness;
 pub mod helper;
 pub mod join;
 pub mod kit;
+mod left_here;
 pub mod machine_door;
 pub mod memory;
 pub mod own_codespace;
@@ -34,12 +35,15 @@ pub mod plugin;
 #[cfg(unix)]
 pub mod ports;
 pub mod runner;
+pub mod said;
 #[cfg(unix)]
 pub mod screen;
 pub mod secrets;
 pub mod session_env;
 pub mod sign_in;
 pub mod socket;
+#[cfg(unix)]
+pub mod first_shell;
 #[cfg(unix)]
 pub mod standing_by;
 pub mod sweep;

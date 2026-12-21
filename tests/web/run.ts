@@ -30,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import { type FakeJob, startFakeRunner } from "./fake-runner.ts";
 import { UNTHROTTLED } from "../api/unthrottle.ts";
 import { servePort } from "../port.ts";
+import { sealValue } from "../../apps/repo/src/ci/secret-seal.ts";
 import { joinComputer } from "../runner/join.ts";
 import { budgetRecorder, CEILINGS, HEADER, pageRoutes } from "./budget.ts";
 import { listenPushService } from "../push/service.ts";
@@ -5067,6 +5068,10 @@ jobs:
       );
       const v = await audit(`${M}/mods`, r.html);
       expect(v.length === 0, v.join("\n    "));
+      expect(
+        !seen.includes("Secrets mods may send"),
+        "secrets named where no mod calls outside",
+      );
       const out = await browser().get(`${M}/mods`);
       expect(
         !out.html.includes("lateTables"),
@@ -5087,6 +5092,90 @@ jobs:
         },
       });
       shown((await browser().get(`${P}/mods`)).html, "a stranger");
+      // A mod that calls outside: everyone is told it may, and only who can write there which secrets it may send.
+      const sealed = await api<{ sha: string }>(
+        "GET",
+        `/api/v3/repos${P}/contents/.githost/register.ts`,
+        { auth: asAda },
+      );
+      await api("PUT", `/api/v3/repos${P}/contents/.githost/register.ts`, {
+        auth: asAda,
+        body: {
+          message: "Tell the chat",
+          sha: sealed.sha,
+          content: Buffer.from(
+            mods.replace(
+              "export function register(on) {",
+              `export function register(on) {
+  on("issues.closed", { fetch: ["https"] }, async function tellChat($, e) {
+    await $.fetch("https://chat.example.com/", { headers: { authorization: "Bearer \${{ secrets.CHAT_TOKEN }}" } });
+  });`,
+            ),
+          ).toString("base64"),
+        },
+      });
+      const key = await api<{ key: string; key_id: string }>(
+        "GET",
+        `/api/v3/repos${P}/actions/secrets/public-key`,
+        { auth: asAda },
+      );
+      await api("PUT", `/api/v3/repos${P}/actions/secrets/CHAT_TOKEN`, {
+        auth: asAda,
+        body: {
+          encrypted_value: sealValue("not-for-the-page", key.key),
+          key_id: key.key_id,
+        },
+      });
+      await api("PUT", `/api/v3/repos${P}/mods/secrets/CHAT_TOKEN`, {
+        auth: asAda,
+        body: { origins: ["https://chat.example.com"] },
+      });
+      const passing = (await browser().get(`${P}/mods`)).html;
+      expect(
+        passing.includes("calls addresses outside githost") &&
+          passing.includes("may send what they see to any public https"),
+        "a stranger isn't told a mod calls outside",
+      );
+      expect(
+        !passing.includes("CHAT_TOKEN") && !passing.includes("Secrets mods"),
+        "a stranger is told of the secrets",
+      );
+      const owns = browser();
+      await owns.post("/signin", { name: "ada", token: ada.token });
+      const granted = await owns.get(`${P}/mods`);
+      expect(
+        granted.html.includes("CHAT_TOKEN") &&
+          granted.html.includes("chat.example.com") &&
+          granted.html.includes("register.ts names it on") &&
+          !granted.html.includes("not-for-the-page"),
+        "a writer doesn't see what may go where",
+      );
+      const asking = `${P}/mods?confirm=take-back&name=CHAT_TOKEN`;
+      const w2 = [
+        ...(await audit(`${P}/mods`, granted.html)),
+        ...(await audit(asking, (await owns.get(asking)).html)),
+      ];
+      expect(w2.length === 0, w2.join("\n    "));
+      await browser().post(`${P}/mods`, {
+        action: "take-back",
+        name: "CHAT_TOKEN",
+      });
+      expect(
+        (await owns.get(`${P}/mods`)).html.includes("chat.example.com"),
+        "a stranger took a secret back",
+      );
+      const taken = await owns.post(`${P}/mods`, {
+        action: "take-back",
+        name: "CHAT_TOKEN",
+      });
+      expect(
+        taken.location?.includes("did=taken-back") === true,
+        `taking it back went to ${String(taken.location)}`,
+      );
+      expect(
+        !(await owns.get(`${P}/mods`)).html.includes("chat.example.com"),
+        "it's still listed once taken back",
+      );
       // Signed out no island answers, so the Overview draws the short form itself.
       const home = await browser().get(P);
       expect(
@@ -7611,6 +7700,91 @@ jobs:
       );
       v = await audit("/acceptance/propose/compare", rc.html);
       expect(v.length === 0, v.join("\n    "));
+    },
+  );
+
+  // Its deleted label and milestone stay in Recently deleted, so both pages are asked for at their worst case.
+  await check(
+    "a repository's labels and milestones are made, changed and deleted from their pages, and a deleted one is offered back",
+    async () => {
+      const labels = "/acceptance/atlas/labels";
+      const milestones = "/acceptance/atlas/milestones";
+      const done = async (
+        page: string,
+        form: Record<string, string>,
+      ): Promise<void> => {
+        const r = await b.post(page, form);
+        expect(
+          said(r, "done") !== "",
+          `${JSON.stringify(form)}: ${String(r.status)} ${String(r.location)}`,
+        );
+      };
+      const label = { action: "save", color: "#1d76db", description: "" };
+      await done(labels, { ...label, name: "walked" });
+      await done(labels, { ...label, name: "gone" });
+      await done(labels, {
+        ...label,
+        was: "walked",
+        name: "walked twice",
+        description: "Renamed from its page",
+      });
+      const refused = await b.post(labels, {
+        ...label,
+        name: "odd",
+        color: "blue",
+      });
+      expect(
+        refused.status === 422 && refused.html.includes("six hex digits"),
+        `a color that isn't one: ${String(refused.status)}`,
+      );
+      await done(labels, { action: "delete", was: "gone" });
+      let r = await b.get(labels);
+      expect(
+        r.html.includes("walked twice") &&
+          r.html.includes("Renamed from its page") &&
+          r.html.includes("Recently deleted") &&
+          r.html.includes("Restore gone"),
+        "the labels page after a rename and a delete",
+      );
+      let v = await audit(labels, r.html);
+      expect(v.length === 0, v.join("\n    "));
+      r = await b.get(`${labels}?q=twice`);
+      expect(r.html.includes("walked twice"), "a label found by its name");
+
+      const milestone = { action: "save", due: "2030-03-31", description: "" };
+      await done(milestones, { ...milestone, title: "walk 1.0" });
+      await done(milestones, { ...milestone, title: "walk gone" });
+      r = await b.get(milestones);
+      const numberOf = (title: string): string =>
+        must(
+          new RegExp(
+            `name="number" value="(\\d+)"[^>]*>\\s*<input[^>]*value="${title}"`,
+          ).exec(r.html)?.[1],
+          `${title}'s number`,
+        );
+      const kept = numberOf("walk 1\\.0");
+      const gone = numberOf("walk gone");
+      await done(milestones, { action: "close", number: kept });
+      r = await b.get(`${milestones}?state=closed`);
+      expect(r.html.includes("walk 1.0"), "a closed milestone is under Closed");
+      await done(milestones, { action: "reopen", number: kept });
+      await done(milestones, { action: "delete", number: gone });
+      r = await b.get(milestones);
+      const button = must(
+        /<a [^>]*aria-label="Restore walk gone"[^>]*>/.exec(r.html)?.[0],
+        "Restore beside the deleted milestone",
+      );
+      const restore = must(
+        /href="([^"]*history\?thing=milestone[^"]*)"/.exec(button)?.[1],
+        "its history",
+      );
+      v = await audit(milestones, r.html);
+      expect(v.length === 0, v.join("\n    "));
+      r = await b.get(restore.replace(/&(?:amp|#38);/g, "&"));
+      expect(
+        r.status === 200 && r.html.includes("Restore this version"),
+        `a deleted milestone's history offers it back: ${String(r.status)}`,
+      );
     },
   );
 
@@ -12736,6 +12910,9 @@ jobs:
         ],
         [`${R}/releases`, []],
         [`${R}/actions`, []],
+        // An owner's repositories, searched by someone with no account (#587).
+        [`${R}/search?type=code&q=plaza%20user:ada`, []],
+        [`${R}/search?type=commits&q=begins%20user:ada`, []],
       ];
       const out = browser();
       // What only a viewer has: the session's own links and the repository's people panels.
@@ -13243,6 +13420,54 @@ jobs:
           r.html.includes("ls docs"),
         `${page}: the transcript isn't on the page`,
       );
+      expect(
+        !r.html.includes('class="not-pushed"'),
+        `${page} says something isn't pushed before its runner has looked`,
+      );
+      // What it changed and hasn't pushed, by name, as its runner last saw it (#709).
+      await runner("PUT", `/sessions/${sid}/changes`, {
+        clones: [
+          {
+            path: "notes",
+            branch: "main",
+            commits: 0,
+            total: 2,
+            unsure: false,
+            files: [
+              {
+                path: "README.md",
+                added: 1,
+                deleted: 0,
+                new: false,
+                gone: false,
+                was: null,
+              },
+              {
+                path: "docs/index.md",
+                added: 3,
+                deleted: 0,
+                new: true,
+                gone: false,
+                was: null,
+              },
+            ],
+          },
+        ],
+      });
+      r = await b.get(page);
+      const unpushed = (
+        /class="not-pushed"[\s\S]*?<\/details>/.exec(r.html)?.[0] ?? ""
+      ).replace(/<[^>]+>/g, "");
+      expect(
+        unpushed.includes("2 files on its computer weren't pushed") ||
+          unpushed.includes("2 files on its computer weren&#39;t pushed"),
+        `${page} doesn't count what it hasn't pushed: ${unpushed}`,
+      );
+      expect(
+        unpushed.includes("notes/README.md") &&
+          unpushed.includes("notes/docs/index.md"),
+        `${page} doesn't name what it hasn't pushed: ${unpushed}`,
+      );
       let v = await audit(page, r.html);
       expect(v.length === 0, `${page}: ${v.join("\n    ")}`);
       r = await b.get(tab);
@@ -13592,25 +13817,27 @@ jobs:
       );
       v = await audit(program, unnamed.html);
       expect(v.length === 0, `${program} (refused): ${v.join("\n    ")}`);
-      // A press is two requests: the first makes the repository, its files and the issue, and sends the same form on
-      // (a 307, as a browser follows it) to the page after Start, which makes the lead and starts it.
+      // The press answers at once, and the start goes on by itself: the page after it, asked again as a browser asks, has
+      // the lead to tell once it's there.
       const minute = `${program}/${start.id}`;
       const began = await b.post(program, { ...start, name: "valley-birds" });
       expect(
-        began.status === 307 && began.location === minute,
+        began.status === 303 && began.location === minute,
         `${program}: ${began.status} ${began.location}`,
       );
-      const rest = await b.post(minute, { ...start, name: "valley-birds" });
-      expect(
-        rest.status === 303 && rest.location === minute,
-        `${minute} (the press's second part): ${rest.status} ${rest.location}`,
-      );
-      const fresh = await b.get(minute);
+      let fresh = await b.get(minute);
+      v = await audit(minute, fresh.html);
+      expect(v.length === 0, `${minute} (setting up): ${v.join("\n    ")}`);
+      for (let i = 0; i < 60 && !fresh.html.includes("Tell your lead"); i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        fresh = await b.get(minute);
+      }
       v = await audit(minute, fresh.html);
       expect(
         fresh.status === 200 &&
           fresh.html.includes(start.words) &&
           fresh.html.includes("ada/valley-birds") &&
+          fresh.html.includes("Tell your lead") &&
           v.length === 0,
         `${minute}: ${fresh.status} ${v.join("\n    ")}`,
       );

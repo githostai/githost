@@ -58,6 +58,35 @@ function notPushedOf(clones: readonly ClonePushed[]): {
   };
 }
 
+/**
+ * Where a session's unpushed files are: on its computer while it's live, or with nothing said of what was
+ * kept; once it ended, on the one branch githost kept them on, or only there where keeping any was
+ * refused. Null where there's nothing to add to the list of what was kept: it was all pushed, or it's on
+ * more than one branch, each named there.
+ */
+function notPushedWhere(
+  live: boolean,
+  kept:
+    | readonly {
+        readonly ref: string | null;
+        readonly result: "nothing" | "skipped" | "failed" | null;
+      }[]
+    | null,
+): NotPushedWhere | null {
+  if (live || kept === null || kept.length === 0) return { kind: "computer" };
+  if (kept.every((k) => k.result === "nothing")) return null;
+  if (kept.some((k) => k.result === "failed" || k.result === "skipped"))
+    return { kind: "only-there" };
+  const refs = [
+    ...new Set(
+      kept.flatMap((k) => (k.result === null && k.ref !== null ? [k.ref] : [])),
+    ),
+  ];
+  const [ref] = refs;
+  if (ref === undefined) return { kind: "computer" };
+  return refs.length === 1 ? { kind: "saved", ref } : null;
+}
+
 const counted = (n: number, unsure: boolean): string =>
   `${unsure ? "up to " : ""}${n.toLocaleString("en-US")} ${n === 1 ? "file" : "files"}`;
 
@@ -113,5 +142,5 @@ function notPushedText(
     .join("");
 }
 
-export { notPushedOf, notPushedText, notPushedWords };
+export { notPushedOf, notPushedText, notPushedWhere, notPushedWords };
 export type { ClonePushed, NotPushedFacts, NotPushedPart, NotPushedWhere };

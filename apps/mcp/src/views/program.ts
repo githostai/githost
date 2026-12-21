@@ -8,6 +8,7 @@ const root = document.getElementById("app");
 const TITLE: Record<string, string> = {
   open: "Ready for you to start",
   starting: "Starting",
+  stopped: "Stopped partway",
   started: "Started",
   expired: "This has run out",
 };
@@ -15,6 +16,7 @@ const TITLE: Record<string, string> = {
 const GO: Record<string, string> = {
   open: "Look it over and start",
   starting: "See how far it got",
+  stopped: "Put it right and go on",
   started: "See how it's going",
 };
 

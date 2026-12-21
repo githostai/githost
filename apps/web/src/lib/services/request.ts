@@ -12,6 +12,7 @@ import { addressLimiter, chargeAddress } from "./identity";
 import { reads, type Reads } from "@githost/directory/read";
 import * as RepoClient from "@githost/repo/repo-client";
 import type * as Rest from "@githost/rest/deps";
+import { ownedRepos } from "@githost/rest/search";
 import { codeClient } from "@githost/repo/code-client";
 import type { CodeClient } from "@githost/repo/packs";
 import { codeReads, type CodeReads } from "../code/reads";
@@ -21,7 +22,7 @@ import { sealHolder } from "./seal";
 import { HttpError } from "@githost/lib/http-error";
 import * as PullsClient from "@githost/repo/pulls-client";
 import * as ReleasesClient from "@githost/repo/releases-client";
-import { repoByName } from "@githost/directory/read";
+import { accountByLogin, repoByName } from "@githost/directory/read";
 
 /** The caller's address as the anonymous limit counts it, and this isolate's memory of those over. */
 export interface Address {
@@ -213,10 +214,6 @@ export function services(init: ServicesInit): Services {
             RepoService: e.RepoService,
             claim: await claim("repo", "code"),
           },
-          reads: {
-            RepoService: e.RepoService,
-            token: await claim("repo", "reads"),
-          },
           joins: {
             people: async (emails) => {
               budget.spend("directory people");
@@ -278,6 +275,19 @@ export function services(init: ServicesInit): Services {
                 name: x.name,
                 prerelease: x.prerelease,
               }));
+            },
+            ownerRepos: async (login, fork) => {
+              budget.spend("directory owner by name");
+              const owner = await accountByLogin(await this.directory(), login);
+              if (owner === undefined) return undefined;
+              return withSeal((on) => {
+                budget.spend("tenant repositories");
+                return ownedRepos(
+                  { TenantDomain: e.TenantDomain, token: on ?? undefined },
+                  owner,
+                  fork,
+                );
+              });
             },
           },
           session: init.seal !== null,
