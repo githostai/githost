@@ -27,6 +27,8 @@ order: 16
 2. A hook returns what it would like done, as data. It does nothing itself.
 3. `pushhooks/effects` checks that, and does it once, however often the message is retried. A start is a third message, `pushhooks/start`.
 
+**When a new `register.ts` that names an agent lands,** `pushhooks/landed` checks whether each start could go ahead, and tells whoever landed it ("Starting and waking agents").
+
 **On a schedule,** one `pushhooks/tick` waits for the earliest hook due. It moves each hook that's due to its next time and queues one `pushhooks/schedule`, which runs them together. A late tick runs a hook once and doesn't catch up. None runs while the agent who put the file in place is suspended.
 
 ## How a hook runs
@@ -118,6 +120,12 @@ The answer is the agent's home's, from `POST /agents/startable` (`startable-ops.
 - **The lander's own trouble is one state, `lander`, and it's told only to a reader who stands over the agent.** It means the lander couldn't start the agent by hand. Whether an agent lander may start agents at all (its switch, kept at auth, githost#530) isn't judged here: the Tenant keeps no copy of it, and `modStart` asks it when a hook runs. Asking auth for it as the file lands would be one more call on every such push, to say early what the run says anyway.
 
 Calls are fixed however many hooks or agents the file names: the directory once, for the agents' and owners' ids, and each owner's home once, for at most `MAX_HOMES` (3) owners. Those are the first three owners as named, chosen before anything is resolved. An agent of any other owner is left unchecked and isn't looked up, so it reads the same whether it exists or not, and the line says so. Choosing only among agents that resolve would let a lander probe for one. A `{assignee}` or `{reviewer}` start names nobody in advance, so nothing is asked for it.
+
+**Every other way a `register.ts` lands sends whoever landed it a notice instead** (`pushhooks-landed.ts`): a merge, the queue, a default-branch switch, the refs and contents APIs, the web. They all go through `PushHooksOps.register`, which queues `pushhooks/landed` in the transaction that lands the file, unless its caller passes `tells`, which means it shows the lines itself. So a new way to land a file is covered without anyone remembering to. Three choices behind it:
+
+- **To the lander alone, never the pull request's timeline.** Everyone who reads the repository reads the timeline, and whether an agent is stopped or out of budget isn't theirs to know.
+- **Checked after the write, not in it.** Whoever merged may be gone, as with auto-merge or the queue, and a merge shouldn't wait on another account's home. A message whose `register.ts` has been replaced since says nothing: the newer one has its own.
+- **It wakes no agent.** Nothing is broken yet, and the start is asked about again when a hook runs.
 
 **A wake has three limits that look like one:** how many notices and comments one cause may lead to, so one event can't fan out; how many wakes a hook may ask for in an hour, which is all that stops two agents and a hook from answering each other for ever; and never the agent that set the hook off. An agent with no budget isn't woken when only mods ask. The limits are counted in the transaction that finishes the effects message. Counted outside it, a retry would count twice.
 

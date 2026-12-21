@@ -31,7 +31,7 @@ import { imageProxy } from "./lib/image-proxy/serve";
 import { ZONE_COOKIE, onlyZoneCookie, runInZone, zoneOf } from "./lib/zone";
 import {
   RENDER_HEADER,
-  STRANGER_TTL_S,
+  STRANGER_PROFILE_TTL_S,
   beaconSays,
   keptControl,
   pagesEntrypoint,
@@ -150,7 +150,6 @@ export function signInRead(method: string, path: string): boolean {
   );
 }
 
-export { STRANGER_TTL_S };
 /** The edge cache strangers' profiles go in (a named cache: opening it is local, no subrequest). */
 const STRANGER_CACHE = "strangers";
 
@@ -593,7 +592,7 @@ const handle = async (
         return out;
       }
     }
-    // Charged; a stranger's copy of a profile rendered in the last STRANGER_TTL_S seconds answers
+    // Charged; a stranger's copy of a profile rendered in the last STRANGER_PROFILE_TTL_S seconds answers
     // without reaching auth or repo (one cache call). A failing cache is a miss.
     if (cacheable && !repoPage) {
       budget.spend("cache.match");
@@ -713,7 +712,7 @@ const handle = async (
   if (!res.headers.has("cache-control"))
     res.headers.set("cache-control", "private, no-store");
   // A stranger's 200 page of a profile that sets no cookie goes into the named cache for
-  // STRANGER_TTL_S; a 404, a redirect or a cookie never does.
+  // STRANGER_PROFILE_TTL_S; a 404, a redirect or a cookie never does.
   if (
     cacheable &&
     !repoPage &&
@@ -725,7 +724,7 @@ const handle = async (
     const stored = new Response(res.clone().body, res);
     stored.headers.set(
       "cache-control",
-      `public, max-age=0, s-maxage=${STRANGER_TTL_S}`,
+      `public, max-age=0, s-maxage=${STRANGER_PROFILE_TTL_S}`,
     );
     // Counted now, and run after the response so the stranger isn't kept waiting for it.
     budget.spend("cache.put");
