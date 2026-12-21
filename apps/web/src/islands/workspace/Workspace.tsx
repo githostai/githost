@@ -49,6 +49,7 @@ import { list, reason } from "./machine-calls.ts";
 import { RowMenu, type MenuAt, type RowAct } from "./RowMenu.tsx";
 import { Search } from "./Search.tsx";
 import { Tree, treeKeys } from "./Tree.tsx";
+import type { AgentRun } from "../MachineShell.tsx";
 
 const MachineShell = lazy(() => import("../MachineShell.tsx"));
 
@@ -100,6 +101,10 @@ interface Props {
   pushes?: boolean | undefined;
   /** The person opened or typed in something themselves. */
   onTheirOwn?: (() => void) | undefined;
+  /** Somebody is following the agent here: what lands in a file is shown arriving. */
+  following?: boolean | undefined;
+  /** The command the agent is writing or running, drawn by islands/Following.tsx, as a tab of the terminals. */
+  run?: AgentRun | undefined;
   ref?: Ref<WorkspaceHandle>;
 }
 
@@ -177,6 +182,8 @@ export default function Workspace({
   beside,
   pushes = false,
   onTheirOwn,
+  following = false,
+  run,
   ref,
 }: Props): ReactNode {
   const [listings, setListings] = useState<ReadonlyMap<string, MachineListing>>(
@@ -239,6 +246,8 @@ export default function Workspace({
   );
 
   const openFile = useCallback((what: Opening): void => {
+    // Following on a phone: the file it went to shows, in place of its command.
+    if (what.follow === true && narrow()) onOnlyTerminal(false);
     const at: At | undefined =
       what.line === undefined
         ? undefined
@@ -811,7 +820,7 @@ export default function Workspace({
   return (
     <div
       ref={root}
-      className={`ws${onlyTerminal ? " ws-terminal" : ""}${on === undefined ? "" : " ws-reading"}`}
+      className={`ws${onlyTerminal ? " ws-terminal" : ""}${on === undefined ? "" : " ws-reading"}${following ? " ws-follows" : ""}`}
       data-workspace=""
       onDragLeave={(e) => {
         if (e.currentTarget === e.target) setDrag(undefined);
@@ -1204,6 +1213,7 @@ export default function Workspace({
                 short={short}
                 shown={terminalShows}
                 full={onlyTerminal}
+                run={run}
                 onFill={() => onOnlyTerminal(true)}
                 onBeside={() => {
                   onOnlyTerminal(false);

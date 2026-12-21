@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Follower } from "../src/lib/workspace/follow.ts";
+import { Follower, inFolder } from "../src/lib/workspace/follow.ts";
 
 const command = (id: string, text: string, over?: { failed: boolean }) => ({
   step: id,
@@ -110,9 +110,24 @@ void test("words are said, a pause says since when, and what it doesn't know is 
     turn: 1,
     thinking: 4,
     waiting: undefined,
-    writing: false,
+    writing: undefined,
   });
   assert.equal(f.hear({ away: "It's asleep." }).away, "It's asleep.");
   for (const odd of [null, 3, "x", {}, { step: 4 }, { changed: 1 }])
     assert.deepEqual(f.hear(odd).sights, []);
+});
+
+void test("a command says its folder as the tree does, and is otherwise as written", () => {
+  const f = new Follower();
+  assert.equal(f.hear({ folder: "/home/agent/a1" }).folder, "/home/agent/a1");
+  assert.equal(
+    inFolder("cd /home/agent/a1/app/ && npm test", "/home/agent/a1"),
+    "cd app/ && npm test",
+  );
+  assert.equal(
+    inFolder("cd /home/agent/a1 && ls", "/home/agent/a1/"),
+    "cd . && ls",
+  );
+  assert.equal(inFolder("cat /etc/hosts", undefined), "cat /etc/hosts");
+  assert.equal(inFolder("cd /home/ag", "/home/agent/a1"), "cd ");
 });

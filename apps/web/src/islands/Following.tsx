@@ -16,10 +16,12 @@ import {
   Follower,
   type Command,
   type Now,
+  inFolder,
   type Said,
 } from "../lib/workspace/follow";
 import { Pace, type Sight } from "../lib/workspace/pace";
 import { placeOf, travel } from "../lib/workspace/travel";
+import type { AgentRun } from "./MachineShell.tsx";
 import type { Beside, WorkspaceHandle } from "./workspace/Workspace.tsx";
 
 /** What it's doing, as the line above its files says it. */
@@ -48,6 +50,7 @@ interface Run {
   readonly text: string;
   readonly why: string | undefined;
   readonly writing: boolean;
+  /** When it began, by the page's clock. */
   readonly began: number | undefined;
   readonly over:
     | { readonly result: string; readonly failed: boolean }
@@ -67,7 +70,9 @@ export interface Following {
   /** The line saying what it's doing. */
   readonly line: ReactNode;
   /** The command it's writing or running, with its face, while there is one. */
-  readonly run: ReactNode;
+  readonly run: AgentRun | undefined;
+  /** Whether the page goes where the agent goes. */
+  readonly following: boolean;
   /** What it said, and what was written to it. */
   readonly words: ReactNode;
   /** What it's doing, for the page to draw by: `thinking` makes its face breathe. */
@@ -94,6 +99,7 @@ export function useFollowing({
   const [following, setFollowing] = useState(true);
   const [run, setRun] = useState<Run>();
   const [said, setSaid] = useState<readonly Said[]>([]);
+  const [folder, setFolder] = useState<string>();
   const commands = useRef(new Map<string, Command>());
   const from = useRef<DOMRect | undefined>(undefined);
   const followingNow = useRef(true);
@@ -124,12 +130,13 @@ export function useFollowing({
       const command = commands.current.get(sight.step);
       if (command === undefined) return;
       goTo({ at: "run" });
+      if (followingNow.current) workspace.current?.showTerminal();
       setRun({
         id: command.id,
         text: command.text,
         why: command.why,
         writing: false,
-        began: command.began,
+        began: Date.now() - command.ranFor,
         over: sight.kind === "ran" ? command.over : undefined,
       });
       if (sight.kind === "run") setDoing({ kind: "running", command });
@@ -168,8 +175,23 @@ export function useFollowing({
           return had.kind === "idle" || had.kind === "waiting"
             ? had
             : { kind: "waiting", since: Date.now() };
+        const w = now.writing;
+        if (w !== undefined) {
+          if (had.kind === "writing") return had;
+          const name = w.path?.split("/").pop();
+          return {
+            kind: "writing",
+            what:
+              w.tool === "Bash"
+                ? "a command"
+                : name !== undefined
+                  ? `in ${name}`
+                  : "",
+            text: "",
+          };
+        }
         // What it's writing stays until the call it was for begins, or it stops writing.
-        if (had.kind === "writing" && !now.writing) return { kind: "idle" };
+        if (had.kind === "writing") return { kind: "idle" };
         if (had.kind === "thinking" || had.kind === "waiting")
           return { kind: "idle" };
         return had;
@@ -182,6 +204,7 @@ export function useFollowing({
         setDoing({ kind: "away", why: heard.away });
         return;
       }
+      if (heard.folder !== undefined) setFolder(heard.folder);
       if (heard.said !== undefined) {
         const one = heard.said;
         setSaid((had) =>
@@ -191,10 +214,26 @@ export function useFollowing({
       if (heard.command !== undefined) {
         const c = heard.command;
         commands.current.set(c.id, c);
-        // Once it begins, the whole command takes the place of what was gathered as it was written.
+        // Once it begins, the whole command takes the place of what was gathered as it was written, and it runs.
         setRun((had) =>
-          had?.id === c.id ? { ...had, text: c.text, why: c.why } : had,
+          had?.id === c.id
+            ? {
+                ...had,
+                text: c.text,
+                why: c.why,
+                writing: false,
+                began: had.began ?? Date.now() - c.ranFor,
+                over: c.over,
+              }
+            : had,
         );
+        if (c.over === undefined)
+          setDoing((had) =>
+            had.kind === "writing" ||
+            (had.kind === "running" && had.command.id === c.id)
+              ? { kind: "running", command: c }
+              : had,
+          );
       }
       if (heard.more !== undefined) {
         const { id, text, again } = heard.more;
@@ -302,19 +341,27 @@ export function useFollowing({
         : undefined,
     line,
     run:
-      run === undefined ? undefined : (
-        <RunPanel
-          run={run}
-          short={short}
-          face={face?.at === "run" ? mark : undefined}
-        />
-      ),
+      run === undefined
+        ? undefined
+        : {
+            id: run.id,
+            face: mark,
+            view: (
+              <RunPanel
+                run={{ ...run, text: inFolder(run.text, folder) }}
+                short={short}
+                face={face?.at === "run" ? mark : undefined}
+              />
+            ),
+          },
+    following,
     words: <WordsSaid said={said} short={short} />,
     doing: doing.kind,
     theirOwn: () => setFollowing(false),
   };
 }
 
+/** The caption: what it's doing, in words. Its command itself is in front, in the terminals. */
 function Words({ doing, short }: { doing: Doing; short: string }): ReactNode {
   switch (doing.kind) {
     case "idle":
@@ -334,7 +381,6 @@ function Words({ doing, short }: { doing: Doing; short: string }): ReactNode {
       return (
         <p className="fl-w">
           {short} is writing {doing.what}
-          {doing.text !== "" && <code className="fl-c">{doing.text}</code>}
         </p>
       );
     case "running":
@@ -350,7 +396,6 @@ function Words({ doing, short }: { doing: Doing; short: string }): ReactNode {
                 <b className="fl-good"> done</b>
               ))}
           </span>
-          <code className="fl-c">{doing.command.text}</code>
         </p>
       );
   }

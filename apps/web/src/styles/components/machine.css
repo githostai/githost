@@ -1154,3 +1154,131 @@ tr.ch-del {
     animation: none;
   }
 }
+
+/* Its words beside the files, and its command in front while it runs one. */
+.mc-with {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+}
+.fw {
+  min-height: 0;
+  border-inline-start: 1px solid var(--border-default);
+  background: var(--bg-canvas);
+}
+.fw ol {
+  height: 100%;
+  margin: 0;
+  padding: var(--space-parts);
+  overflow: auto;
+  list-style: none;
+  display: grid;
+  align-content: end;
+  gap: var(--space-parts);
+}
+.fw p {
+  margin: 0;
+}
+.fw-who {
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.fw-t {
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.fw-to .fw-t {
+  padding: var(--space-inline) var(--space-parts);
+  border-radius: var(--radius-control);
+  background: var(--bg-inset);
+  max-height: 8lh;
+  overflow: hidden;
+}
+@media (max-width: 47.99rem) {
+  .mc-with {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fw {
+    display: none;
+  }
+}
+.mc-term-run {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-pair);
+}
+.mc-term-runs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.fr {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-inset);
+}
+.fr-h {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  padding: var(--space-inline) var(--space-parts);
+  font-size: var(--text-sm);
+}
+.fr-face {
+  display: inline-flex;
+  min-width: 16px; /* spacing: the face's own size, kept while it's elsewhere */
+}
+.fr-state {
+  margin-inline-start: auto;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.fr-out {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--space-parts) var(--space-parts);
+  overflow: auto;
+  font: var(--text-sm) / var(--lh-normal) var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fr-p {
+  color: var(--fg-muted);
+}
+.fr-res {
+  color: var(--fg-muted);
+}
+.fr-failed {
+  color: var(--fg-danger);
+}
+.fr-caret::after {
+  content: "";
+  display: inline-block;
+  width: 0.55em;
+  height: 1.1em;
+  vertical-align: text-bottom;
+  background: var(--fg-default);
+  animation: fl-breathe 1s steps(1) infinite;
+}
+/* Thinking: its face breathes where it is. */
+.mc[data-doing="thinking"] :is(.ws-face, .fr-face) > .mark {
+  animation: fl-think 2.4s ease-in-out infinite;
+}
+@keyframes fl-think {
+  50% {
+    transform: scale(0.86);
+    opacity: 0.7;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fr-caret::after,
+  .mc[data-doing="thinking"] :is(.ws-face, .fr-face) > .mark {
+    animation: none;
+  }
+}

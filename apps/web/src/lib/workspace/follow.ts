@@ -21,6 +21,8 @@ export interface Command {
   /** Its own reason for it. */
   readonly why: string | undefined;
   readonly began: number;
+  /** How long it had run when this was said, by the machine's clock, which needn't agree with the page's. */
+  readonly ranFor: number;
   /** What came back, once it's over. */
   readonly over:
     | { readonly result: string; readonly failed: boolean }
@@ -32,8 +34,10 @@ export interface Now {
   readonly turn: number | undefined;
   readonly thinking: number | undefined;
   readonly waiting: number | undefined;
-  /** Writing a call: a command, or what goes in a file. */
-  readonly writing: boolean;
+  /** Writing a call: its tool, and the file once that's known. */
+  readonly writing:
+    | { readonly tool: string | undefined; readonly path: string | undefined }
+    | undefined;
 }
 
 /** What one message comes to. */
@@ -53,6 +57,8 @@ export interface Heard {
         readonly again: boolean;
       }
     | undefined;
+  /** Where the agent's folder is on its machine, which the tree starts at. */
+  readonly folder?: string | undefined;
   /** Why there's no session to follow just now. */
   readonly away?: string | undefined;
 }
@@ -80,6 +86,8 @@ export class Follower {
   hear(message: unknown): Heard {
     const away = text(message, "away");
     if (away !== undefined) return { ...NOTHING, away };
+    const folder = text(message, "folder");
+    if (folder !== undefined) return { ...NOTHING, folder };
     const writing = text(message, "writing");
     if (writing !== undefined)
       return {
@@ -116,7 +124,10 @@ export class Follower {
         turn: number(now, "turn_since"),
         thinking: number(now, "thinking_since"),
         waiting: number(now, "waiting_since"),
-        writing: writing !== undefined,
+        writing:
+          writing === undefined
+            ? undefined
+            : { tool: text(writing, "tool"), path },
       },
     };
   }
@@ -172,10 +183,23 @@ export class Follower {
         text: typed,
         why: text(message, "why"),
         began: number(message, "began") ?? at,
+        ranFor: Math.max(0, at - (number(message, "began") ?? at)),
         over: whole
           ? { result: text(message, "result") ?? "", failed }
           : undefined,
       },
     };
   }
+}
+
+/** A command as the agent wrote it, with its folder's place on the machine said as the tree says it: from the folder. */
+export function inFolder(command: string, folder: string | undefined): string {
+  if (folder === undefined || folder === "" || folder === "/") return command;
+  const at = folder.replace(/\/+$/, "");
+  const said = command.replaceAll(`${at}/`, "").replaceAll(at, ".");
+  // Still being written: the start of the folder's path waits until it's whole, and then goes.
+  const whole = `${at}/`;
+  for (let n = Math.min(whole.length - 1, said.length); n > 1; n--)
+    if (said.endsWith(whole.slice(0, n))) return said.slice(0, -n);
+  return said;
 }

@@ -211,6 +211,29 @@ const theirs = StateField.define<DecorationSet>({
   ],
 });
 
+/** The lines that landed last, so a page following somebody can show them arrive (workspace.css, `.ws-follows`). */
+const landedLine = Decoration.line({ class: "cm-landed" });
+const landed = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, tr) {
+    for (const e of tr.effects) {
+      if (e.is(seen)) return Decoration.none;
+      if (e.is(cameIn))
+        return Decoration.set(
+          [
+            ...new Set(
+              e.value.flatMap((r) => linesAt(tr.state.doc, r.from, r.to)),
+            ),
+          ]
+            .sort((a, b) => a - b)
+            .map((from) => landedLine.range(from)),
+        );
+    }
+    return marks.map(tr.changes);
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
 /** Lines somebody was sent to: a search's result, a diff's line, a step being followed. */
 const shown = StateField.define<DecorationSet>({
   create: () => Decoration.none,
@@ -538,6 +561,7 @@ export function editorState(s: Setup, language: Extension): EditorState {
       syntaxHighlighting(colors),
       look,
       theirs,
+      landed,
       shown,
       clashes,
       language,

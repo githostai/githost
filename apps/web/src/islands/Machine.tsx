@@ -466,7 +466,7 @@ function Open({
     root,
   });
   return (
-    <div className="mc" ref={root}>
+    <div className="mc" ref={root} data-doing={following.doing}>
       <div className="mc-strip">
         <a className="mc-back" href={back} aria-label={`Back to ${short}`}>
           <span
@@ -502,19 +502,24 @@ function Open({
         )}
       </div>
       {following.line}
-      <Workspace
-        ref={workspace}
-        beside={following.beside}
-        onTheirOwn={following.theirOwn}
-        agent={agent}
-        short={short}
-        back={back}
-        login={login}
-        folder={folder}
-        lately={lately}
-        now={now}
-        pushes={pushes === true}
-      />
+      <div className="mc-with">
+        <Workspace
+          ref={workspace}
+          beside={following.beside}
+          onTheirOwn={following.theirOwn}
+          following={following.following}
+          run={following.run}
+          agent={agent}
+          short={short}
+          back={back}
+          login={login}
+          folder={folder}
+          lately={lately}
+          now={now}
+          pushes={pushes === true}
+        />
+        {following.words}
+      </div>
     </div>
   );
 }
