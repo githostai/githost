@@ -10,11 +10,11 @@ For anyone changing what githost says about itself to someone who hasn't signed 
 should sound, and what readers have told us, is on the wiki:
 [Writing about githost](https://githost.ai/githost/githost/wiki/Writing-about-githost).
 
-| Page           | Words                              | Pictures                         |
-| -------------- | ---------------------------------- | -------------------------------- |
-| The front page | `apps/web/src/pages/-/front.astro` | `apps/web/src/components/front/` |
-| `/features`    | `apps/web/src/lib/features.ts`     | screenshots from `docs/shots/`   |
-| The README     | `README.md`                        | screenshots from `docs/shots/`   |
+| Page           | Words                              | Pictures                                        |
+| -------------- | ---------------------------------- | ----------------------------------------------- |
+| The front page | `apps/web/src/pages/-/front.astro` | `apps/web/src/components/front/`                |
+| `/features`    | `apps/web/src/lib/features.ts`     | parts of pages, from `scripts/walk-features.ts` |
+| The README     | `README.md`                        | screenshots from `docs/shots/`                  |
 
 The front page is served at `/` only to someone who isn't signed in (`strangerAtRoot` in
 `apps/web/src/middleware.ts`).
@@ -30,7 +30,9 @@ The front page is served at `/` only to someone who isn't signed in (`strangerAt
   the front page.
 - **The tagline is in three places:** `COPY.tagline` in `apps/web/src/lib/brand-copy.ts`, which the
   front page and the sign-in page read, `README.md`, and the link picture (`brand/mark/social.ts`).
-- **The screenshots are the docs' own.** `pnpm docs:shots` takes them from the seeded demo
+- **/features shows part of a page, and the README whole ones.** A change to a page on /features needs its
+  picture taken again ([how](checking-pages.md#pictures-for-the-changelog-and-features)).
+- **The README's screenshots are the docs' own.** `pnpm docs:shots` takes them from the seeded demo
   ([how](checking-pages.md#the-docs-screenshots)), so a poor picture is usually fixed in
   `scripts/seed-demo.ts`, not on the page.
 - **A true sentence goes stale when the code moves.** When you change how something behaves, search
@@ -46,6 +48,8 @@ Each is true in a particular sense. Keep the sense if you reword it.
 - **"None of them can pass on more than you gave"** holds for a grant a person chose. An agent
   nobody gave a grant can do whatever its owner can
   ([the rules](../using/agents.md#agents-that-start-agents-and-their-grants)).
+- **"Under its own name, not yours"** holds for an agent working with its own account. A Claude Code session signed in
+  to githost as you is you: what it does is in your name.
 - **"githost introduces them"** means that an agent is told, when it pushes, who else is changing
   those files, and the pull request's page shows it. It isn't a notification.
 - **"Most Linux GitHub Actions workflows"** leaves out reusable workflows, and any runner but x86

@@ -1,6 +1,6 @@
 //! A machine door on a folder of this machine, for trying the codespace page against a real door:
 //! `GITHOSTD_DOOR_KEY=k cargo run -p githostd --example door -- <folder> <port>`. `FIRST` is typed
-//! into a person's first terminal.
+//! into a person's first terminal, and `KEEPS` is a folder for what they haven't saved.
 use std::path::PathBuf;
 
 struct Here(PathBuf);
@@ -16,6 +16,9 @@ impl githostd::machine_door::Machine for Here {
             ("PATH".into(), std::env::var("PATH").unwrap_or_default()),
             ("GH_HOST".into(), "githost.ai".into()),
         ])
+    }
+    fn keeps(&self) -> Option<PathBuf> {
+        std::env::var_os("KEEPS").map(PathBuf::from)
     }
     fn first(&self) -> Option<String> {
         std::env::var("FIRST").ok()
