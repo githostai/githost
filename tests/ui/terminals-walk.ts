@@ -450,6 +450,92 @@ try {
       }
     });
 
+  // Signed in, a codespace folds to its line and the page leads with those still waiting. The sign-in is a
+  // stand-in: a made-up login in the container, with Anthropic's hosts unreachable so it's never checked
+  // (as tests/system's walk of one's own codespace does). Then, as a person would, Ctrl-C at githost-runner's
+  // prompt and run it again, from the page.
+  const SIGNED = 2;
+  if (CONTAINERS && TEN > SIGNED)
+    await step("signed in, folded", async () => {
+      const c = await context(1440, "light");
+      try {
+        const p = await open(c, TERMINALS);
+        const signIn = JSON.stringify({
+          claudeAiOauth: {
+            accessToken: "made-up-access",
+            refreshToken: "made-up-refresh",
+            expiresAt: Date.now() + 8 * 3_600_000,
+            scopes: ["user:inference", "user:profile"],
+            subscriptionType: "max",
+          },
+        });
+        const signed: string[] = [];
+        for (const tile of (await p.locator(".tt-tile").all()).slice(
+          0,
+          SIGNED,
+        )) {
+          await tile.scrollIntoViewIfNeeded();
+          // The terminal's prompt names its machine: the container's hostname, the start of its id.
+          const host =
+            /agent@([0-9a-f]{12})/.exec(
+              await tile.locator(".xterm-rows").innerText(),
+            )?.[1] ?? "";
+          if (host === "" || before.has(host))
+            throw new Error("no container of this walk's in the prompt");
+          docker(
+            "exec",
+            "-u",
+            "root",
+            host,
+            "sh",
+            "-c",
+            "echo '127.0.0.1 api.anthropic.com platform.claude.com claude.ai console.anthropic.com statsig.anthropic.com' >> /etc/hosts",
+          );
+          docker(
+            "exec",
+            host,
+            "sh",
+            "-c",
+            `mkdir -p ~/.claude && umask 077 && printf %s '${signIn}' > ~/.claude/.credentials.json`,
+          );
+          await tile.locator(".xterm-helper-textarea").focus();
+          await p.keyboard.press("Control+C");
+          await p.waitForTimeout(1500);
+          await p.keyboard.type("githost-runner\n");
+          signed.push((await tile.getAttribute("id")) ?? "");
+        }
+        const until = Date.now() + 180_000;
+        let ready: string[] = [];
+        let tiles = 0;
+        while (Date.now() < until) {
+          await p.goto(BASE + TERMINALS, { waitUntil: "load" });
+          ready = await p
+            .locator(".tt-q-row")
+            .evaluateAll((rs) => rs.map((r) => r.id));
+          tiles = await p.locator(".tt-tile").count();
+          if (signed.every((n) => ready.includes(n))) break;
+          await p.waitForTimeout(5000);
+        }
+        check(
+          `the ${String(SIGNED)} signed in fold to their line, and the ${String(TEN - SIGNED)} still waiting lead`,
+          signed.every((n) => ready.includes(n)) && tiles === TEN - SIGNED,
+          { folded: ready.length, tiles },
+        );
+        const head = await p
+          .locator(".tt-q-h")
+          .first()
+          .innerText()
+          .catch(() => "");
+        check(
+          "their line says they're signed in and agents can work there",
+          /signed in, and agents can work there/.test(head),
+          head,
+        );
+      } finally {
+        await c.close();
+      }
+    });
+
   // The page's own calls don't grow with how many: as many for ten as for none.
   await step("subrequests", async () => {
     const c = await context(1440, "light");
