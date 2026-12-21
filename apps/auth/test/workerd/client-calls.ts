@@ -487,6 +487,10 @@ const CALLS = {
     sent: Sent[],
   ) =>
     AgentsClient.addGrantRepository(account(f, sent), refOf(f), f.body.repoId),
+  "POST /grant/named": (
+    f: Fixture<{ repos: readonly number[] }, unknown>,
+    sent: Sent[],
+  ) => AgentsClient.nameRepositories(account(f, sent), refOf(f), f.body.repos),
   "POST /agents": (f: Fixture<Agents.CreateBody, unknown>, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -763,6 +767,8 @@ const CALLS = {
     CodespaceClient.verifyMachine(account(f, sent), refOf(f), f.body.codespace),
   "POST /codespaces/owner-stop": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.ownerStop(account(f, sent), refOf(f)),
+  "POST /codespaces/opened": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.opened(account(f, sent), refOf(f)),
   "POST /codespaces/:id/look": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.look(account(f, sent), refOf(f), arg(f, 0)),
   "GET /places/:agentId": (f: AnyFixture, sent: Sent[]) =>

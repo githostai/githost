@@ -17,7 +17,8 @@ declare namespace App {
     editConflict?: import("./lib/edit-conflict").EditConflict & {
       /** The page the form posts to. */
       here: string;
-      repo: import("./components/RepoHeader.astro").Props;
+      /** The repository it's in; none for a page of an account or the instance. */
+      repo?: import("./components/RepoHeader.astro").Props;
     };
     session: string | null;
     me: import("./lib/api").Me | null;

@@ -824,6 +824,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "agents",
+    method: "POST",
+    path: "/grant/named",
+    accepts: [principal],
+    // Its Tenant and their token's Account (whoever sets its grant), the directory, the owner's Tenant to check,
+    // the token recorded, its home Tenant, and the owner's Tenant to give.
+    subrequests: 7,
+    summary:
+      "{repos}: one owner's repositories named for an agent that's made, as a making names them (githost#648): each checked on its owner's side on the caller's seal (422 `repositories-not-given` naming each that can't be, nothing changed; 422 `too-many-owners` past one owner), added to its grant's list and its person's choice as POST /grant/repositories adds one, then given. A person's agent gets a role where its person administers or writes; an organization's takes part in others' public ones only. Whoever sets its grant, never an agent. Safe to repeat. 200 {grant, version, notGiven, takesPart}.",
+    rows: { read: 18, written: 10 },
+  },
+  {
+    aspect: "agents",
     method: "PUT",
     path: "/may-start",
     accepts: [principal],
@@ -1280,6 +1292,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 0 },
     summary:
       "{codespace}: the engine's claim for one of this person's own codespaces, signed for this call, to runner claims for its RunnerQueue. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/opened",
+    accepts: [runner],
+    subrequests: 3,
+    rows: { read: 12, written: 4 },
+    summary:
+      "What the codespace whose runner asks was opened on: {name, git: {name, email}, on: {repoId, ref}, refused, devcontainer}. Whether its person may still use codespaces there (the repository as them, 1; its owner's GET /codespaces/use, 1), then the setup they said to run, at the commit they saw (the Repo's GET /starts/setup as them, 1). 404 for a runner that's no codespace of theirs.",
   },
   {
     aspect: "codespace",
