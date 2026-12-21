@@ -67,8 +67,10 @@ const RANK: Record<OwnCodespace["standing"], number> = {
   stopping: 3,
   asleep: 3,
   failed: 4,
+  access_ended: 5,
 };
-const tiles = page.rows.toSorted((a, b) => RANK[a.standing] - RANK[b.standing]);
+/** One whose access to its repository ended doesn't open, so it has no terminal here; the list says why. */
+const tiles = page.rows.filter((c) => c.accessEnded === null).toSorted((a, b) => RANK[a.standing] - RANK[b.standing]);
 /** Whether there's a terminal to join, or one on its way. */
 const live = (c: OwnCodespace) => c.state === "Available" || c.state === "Starting" || c.state === "Queued";
 const waiting = page.waiting.count;
@@ -88,11 +90,18 @@ const shellOf = (name: string) => `/-/machine/shell?${new URLSearchParams({ code
   </PageHeader>
   <div class="stack">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
-    {page.rows.length === 0 ? (
-      <Blankslate icon="terminal" title="No codespaces yet" level={2}>
-        A codespace is a computer of yours on githost, for you and your agents. Its terminal shows here once you've made one.
-        <Button slot="action" variant="primary" href={newCodespacePath()}>New codespace</Button>
-      </Blankslate>
+    {tiles.length === 0 ? (
+      page.rows.length === 0 ? (
+        <Blankslate icon="terminal" title="No codespaces yet" level={2}>
+          A codespace is a computer of yours on githost, for you and your agents. Its terminal shows here once you've made one.
+          <Button slot="action" variant="primary" href={newCodespacePath()}>New codespace</Button>
+        </Blankslate>
+      ) : (
+        <Blankslate icon="terminal" title="None of these opens now" level={2}>
+          Your access to their repositories ended, so they have no terminal to show. Your codespaces say what happens to them.
+          <Button slot="action" href={codespacesPath()}>Your codespaces</Button>
+        </Blankslate>
+      )
     ) : (
       <Pagination label="Terminals pages" newest={at.trail.length > 0 ? here : undefined} newer={links.previous} older={links.next}>
         <ul class="tt-grid" aria-label="Codespaces">
