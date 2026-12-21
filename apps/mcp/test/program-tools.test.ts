@@ -158,13 +158,22 @@ describe("propose_program", () => {
       { proposal: PROPOSAL.id },
       { ...started, state: "starting" },
     );
-    expect(halfway.text).toContain("hasn't finished");
+    expect(halfway.text).toContain("making it now");
+    const why = "There's an agent named mona/wren already.";
+    const partway = await propose(
+      { proposal: PROPOSAL.id },
+      { ...started, state: "stopped", stopped: { at: "lead", why } },
+    );
+    expect(partway.text).toContain(why);
+    expect(partway.data).toMatchObject({ state: "stopped", stopped: why });
+    expect(at(partway.data, "page")).toBe(at(is.data, "page"));
     const over = await propose(
       { proposal: PROPOSAL.id },
       { ...PROPOSAL, state: "expired" },
     );
     expect(over.text).toContain("run out");
-    for (const r of [is, late, halfway, over]) expect(r.writes).toEqual([]);
+    for (const r of [is, late, halfway, partway, over])
+      expect(r.writes).toEqual([]);
   });
 
   it("proposes it in a repository they have, which they can read, and says Start adds to it", async () => {

@@ -6381,7 +6381,7 @@ impl Runner {
             clones.sort_by_key(|c| c["failed"].is_null());
             clones.truncate(KEEP_CLONES - 1);
             clones.push(json!({
-                "path": person.display().to_string(),
+                "path": self.person.display().to_string(),
                 "failed": format!("{more} more clones than an answer can name"),
             }));
         }
