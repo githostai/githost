@@ -58,9 +58,14 @@ async function relay(
       : !/^[^/\s]+\/[^/\s]+$/.test(agent)
   )
     return refuse(400, "agent is <owner>/<name>, or codespace its name");
+  // Nothing else records how a relay was answered, so a refused one and one never dialed look alike (#683).
+  const said = (status: number, why: string): void => {
+    console.log("machine/tunnel:", which, status, why);
+  };
   try {
     const res = await tunnelCall(locals.services, which, token);
     const webSocket: unknown = Reflect.get(res, "webSocket");
+    said(res.status, webSocket === null ? "no socket" : "");
     if (res.status === 101 && webSocket !== null && webSocket !== undefined) {
       const protocol = res.headers.get("sec-websocket-protocol");
       return new Response(null, {
@@ -73,6 +78,10 @@ async function relay(
     }
     return refuse(res.status === 101 ? 502 : res.status, "Not available");
   } catch (e) {
+    said(
+      e instanceof HttpError ? e.status : 500,
+      e instanceof HttpError ? (e.type ?? e.message) : String(e),
+    );
     if (e instanceof HttpError && e.status < 500)
       return refuse(e.status, e.message);
     throw e;
