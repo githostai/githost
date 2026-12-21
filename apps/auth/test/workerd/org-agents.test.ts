@@ -24,6 +24,7 @@ import {
 } from "../fixtures/fixture.ts";
 import {
   construct,
+  ownsRepos,
   makeWorld,
   principalSeal,
   serviceSeal,
@@ -220,6 +221,7 @@ beforeEach(async () => {
   await makeWorld(AGENTS_FIXTURES.create);
   for (const account of ["org", "stranger"] as const)
     expect((await construct(account)).status).toBe(201);
+  await ownsRepos("org", [7, 8, 9]);
 });
 
 describe("a person's token", () => {
