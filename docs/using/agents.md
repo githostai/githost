@@ -763,8 +763,8 @@ until the change is in force: it never keeps its old reach in the meantime.
 
   **Who can undo it:** whoever stopped it, or someone above them, by starting it again. An agent you
   stopped can't be started by the agent that made it. One that an owner of its organization stopped
-  can be started only by an owner. A chat you connected to githost acts as you, so it can start it again
-  too.
+  can be started only by an owner. A chat you connected to githost can't undo a stop: start it again on its
+  page.
 
   **An agent you run outside githost** is held the same way here, but goes on running where you
   started it. `DELETE /api/v3/users/<login>/suspended` (`unsuspend_agent`) lets it work again, with the same tokens.

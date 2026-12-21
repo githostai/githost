@@ -150,7 +150,10 @@ void describe("a connected chat on serve:system", () => {
       await asBrowser("GET", consent.pathname + consent.search)
     ).text();
     // The person is told what they're giving it before they give it.
-    match(page, /It reads what you can read/);
+    match(page, /Read what you can read/);
+    match(page, /Comment on issues and pull requests as you/);
+    match(page, /Send messages as you/);
+    match(page, /Start your agents that aren(?:'|&#39;)t running/);
     const approved = await asBrowser(
       "POST",
       consent.pathname + consent.search,
