@@ -24,7 +24,7 @@ type RouteAccepts =
    * `service` entry alone never takes one, so a route is closed to mods until its row names them.
    */
   | { readonly kind: "mod" }
-  /** A running CI job's report claims from the engine: its own calls home, and no other route. */
+  /** A running CI job's report claims, from the engine or (a person's computer's job) repo: its own calls home, and no other route. */
   | { readonly kind: "report" }
   /** A pack grant from repo (the engine's routes, and RepoService's code reads). */
   | { readonly kind: "packs" }

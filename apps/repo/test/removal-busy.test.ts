@@ -222,6 +222,7 @@ describe("removing a commit for good while the repository is pushed to", () => {
             reachable: 9,
             missing: 0,
             reach: job.reach,
+            reachSha256: "c".repeat(64),
           },
         };
       if (job.kind === "rewrite")

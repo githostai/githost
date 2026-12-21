@@ -147,6 +147,12 @@ interface CodespaceChange extends Partial<CodespaceSettings> {
   readonly evenIfDue: boolean;
 }
 
+/** What an organization's owner is told of one they stopped. */
+interface CodespaceStopped {
+  readonly state: MachineState;
+  readonly stateAt: number;
+}
+
 /** What one act did to each codespace it named, in the order they were named. */
 type CodespaceActed = { readonly name: string } & (
   | { readonly done: true }
@@ -371,6 +377,7 @@ function parseCursor(text: string): CodespaceAfter | undefined {
 
 export type {
   CodespaceActed as Acted,
+  CodespaceStopped as Stopped,
   CodespaceAfter as After,
   CodespaceAsk as Ask,
   CodespaceChange as Change,
