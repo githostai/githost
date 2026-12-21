@@ -48,8 +48,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "construct")],
     subrequests: 0,
     summary: "Construct (Account's create). 201, or 409 once constructed.",
-    // Its schema made, table by table, and its record: once in its life. Measured: 347 read, 111 written.
-    rows: { read: 380, written: 130 },
+    // Its schema made, table by table, and its record: once in its life. Measured: 396 read, 125 written.
+    rows: { read: 430, written: 140 },
   },
   {
     aspect: "inbox",
@@ -362,6 +362,17 @@ const INBOX_ROUTES: readonly Route[] = [
       written: 10,
       each: { read: 11, written: 5, most: DELIVERY_LINES },
     },
+  },
+  {
+    aspect: "wake",
+    method: "POST",
+    path: "/lost",
+    accepts: [service(["repo"], "wake-lost")],
+    subrequests: 0,
+    summary:
+      "A wake for the agent was lost in the queue (from githost-dead): asked again on a slow backoff while anything waits (githost#668).",
+    // The wake's row read and marked, and the judge armed.
+    rows: { read: 6, written: 4 },
   },
   {
     aspect: "wake",

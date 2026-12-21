@@ -307,7 +307,8 @@ if (Astro.request.method === "POST") {
     const was = Number(field("was"));
     const r = await startPost(s, { agent: name, left: left !== null && Number.isFinite(left) ? left : null, was: field("was") === "" || !Number.isFinite(was) ? null : was }, form);
     if (r.started) {
-      return Astro.redirect(`${sessionPath(name, r.session ?? "")}?${new URLSearchParams({ done: r.said })}`, 303);
+      // Waiting on its computer, the session's page says so with the computer's name, and what happened as its title.
+      return Astro.redirect(`${sessionPath(name, r.session ?? "")}?${new URLSearchParams(r.waits !== null ? { held: r.waits } : { done: r.said })}`, 303);
     }
     startRefused = r;
     Astro.response.status = r.status;
@@ -556,9 +557,10 @@ const manageTokens = isSelf ? "/settings/tokens" : `/settings/tokens?${new URLSe
 // after New agent the address says so (`made`), and which repositories wouldn't take it (`without`) and which it only takes part in (`part`).
 const madeAsk = Astro.url.searchParams.get("made");
 const without = Astro.url.searchParams.getAll("without");
+const notNamed = Astro.url.searchParams.getAll("refused");
 const part = Astro.url.searchParams.getAll("part");
-const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, may: a.mayDo, made: madeAsk, without, part, has: a.repos === null || a.repos.next !== null ? null : a.repos.rows.map((r) => r.name), person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
-const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...without.map((r) => ["without", r]), ...part.map((r) => ["part", r])]);
+const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, may: a.mayDo, made: madeAsk, without, part, refused: notNamed, has: a.repos === null || a.repos.next !== null ? null : a.repos.rows.map((r) => r.name), person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
+const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...without.map((r) => ["without", r]), ...part.map((r) => ["part", r]), ...notNamed.map((r) => ["refused", r])]);
 // It was made and has done nothing, here or anywhere: its page leads to saying what it should do.
 const idleNew = tab === "overview" && canAct && a !== null && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
 // Who may keep a paused agent going: whose it is, signed in themselves. An organization's is its
@@ -665,7 +667,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalToCall={a?.goal?.state === "says_done" && a.goal.mayCall} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its machine</Button>}
     </AgentHeader>
   )}
@@ -1122,9 +1124,12 @@ const haltRunner = live === undefined ? null : (() => {
     <section aria-labelledby="ledger-h" class="pf-sec ledger-sec">
       <div class="pf-head">
         <h2 id="ledger-h">Budget</h2>
+        {/* Its acts together at the right, so Fund doesn't float between the heading and the rest. */}
+        <span class="pf-acts">
         {canFund && limited && !fundForm && <Button size="sm" variant={budget.exhausted ? "primary" : "default"} href={`${sessionsPath(name, { fund: "1" })}#fund`}>Fund…</Button>}
         {maySetBudget && limited && !fundForm && !unbudget && <Button size="sm" href={`${sessionsPath(name, { confirm: "unbudget" })}#unbudget`}>Remove its budget…</Button>}
         {maySetBudget && !limited && !giveForm && <Button size="sm" href={`${sessionsPath(name, { give: "1" })}#give`}>Give it a budget…</Button>}
+        </span>
       </div>
       {unbudget && (
         <Confirm id="unbudget" title={`Remove ${short}'s budget?`} action={sessionsPath(name)} value="unbudget" confirm="Remove its budget" cancel={`${sessionsPath(name)}#ledger-h`}>
@@ -1178,7 +1183,8 @@ const haltRunner = live === undefined ? null : (() => {
         <div><dt>Left</dt><dd class="facts-line"><span>{usdDown(Math.max(0, budget.headroom ?? 0))}</span>{over > 0 && <span class="out-ink">{usd(over)} over</span>}{budget.exhausted && <span class="out-ink">out since {budget.exhaustedAt !== null ? <Time at={budget.exhaustedAt} /> : "its last turn"}</span>}</dd></div>
         {budget.unpriced.length > 0 && <div><dt>Priced at the dearest model</dt><dd>{budget.unpriced.join(", ")}</dd></div>}
       </dl>}
-      {funded.length > 0 && (
+      {/* Who paid, only where an agent above paid part: set by people alone, the changes below already name them. */}
+      {funded.some((f) => f.by !== null) && (
         <>
           <h3 class="ledger-sub" id="funded-h">Paid for by</h3>
           <ul class="sheet sheet-rows ledger" aria-labelledby="funded-h">
@@ -1283,6 +1289,7 @@ const haltRunner = live === undefined ? null : (() => {
   .pf-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
   .pf-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); flex-wrap: wrap; }
   .pf-head h2 { margin: 0; font-size: var(--text-md); }
+  .pf-acts { display: flex; gap: var(--space-pair); flex-wrap: wrap; }
   /* The live feed's island has no box, so section-head.css can't see the sheet after the head. */
   .pf-head:has(~ astro-island) { padding-inline: var(--head-inset); }
   /* Nothing to show: one quiet line, not a box. */

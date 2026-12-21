@@ -3684,7 +3684,7 @@ describe("a start no runner takes", () => {
     const ended = f.sent.filter((m) => m.session === "b-1");
     expect(ended.map((m) => m.state)).toEqual(["ended"]);
     expect(ended[0]?.why).toMatch(
-      /^failed: never started: no runner took it, and studio hasn't been in touch with githost since \d{4}-\d\d-\d\d \d\d:\d\d UTC$/,
+      /^failed: never started: no runner took it, and studio was offline$/,
     );
   });
 

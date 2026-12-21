@@ -1,0 +1,81 @@
+---
+// Where a new issue starts when the repository has issue templates (.github/ISSUE_TEMPLATE/): each
+// template with what it's for, the links its config.yml offers in place of an issue, and a blank
+// issue unless config.yml turns that off. Choosing one opens the New issue form started from it.
+// Whoever may write to the repository also sees which files were left out, and why.
+import Box from "../../../../../components/Box.astro";
+import Button from "../../../../../components/Button.astro";
+import Icon from "../../../../../components/Icon.astro";
+import PageHeader from "../../../../../components/PageHeader.astro";
+import Layout from "../../../../../layouts/Layout.astro";
+import { viewerCan } from "../../../../../lib/can";
+import { blobPath, repoIssuesPath, repoParam } from "../../../../../lib/format";
+import { chooses, fromTemplatePath, readTemplates } from "../../../../../lib/repo/issue-templates";
+import { repoPage } from "../../../../../lib/repo/page";
+
+const name = repoParam(Astro.params);
+const s = Astro.locals.services;
+const { me } = Astro.locals;
+if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+const found = await repoPage(Astro, name);
+if (found instanceof Response) return found;
+const repo = found.detail;
+if (!viewerCan(repo, "issues:write")) return Astro.redirect(repoIssuesPath(name), 303);
+const t = await readTemplates(s, found.repoId);
+// Nothing to choose between: the form itself.
+if (!chooses(t)) return Astro.redirect(fromTemplatePath(name, null), 303);
+const writer = viewerCan(repo, "contents:write");
+const folder = ".github/ISSUE_TEMPLATE";
+const fileAt = (file: string) => (t.commit === null ? undefined : blobPath(name, t.commit, `${folder}/${file}`));
+---
+<Layout title={`New issue · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
+  <div class="stack-lg choose">
+    <PageHeader title="New issue" description="Choose what kind of issue this is. Each starts the form with what this repository asks for." />
+    <Box flush>
+      <ul class="box-rows">
+        {t.templates.map((x) => (
+          <li class="box-row">
+            <Icon name="issue-opened" />
+            <div class="box-row-main">
+              <span class="tpl-name">{x.name}</span>
+              <div class="box-row-meta">{x.about}</div>
+            </div>
+            <div class="box-row-side"><Button href={fromTemplatePath(name, x.file)} size="sm" variant="primary" aria-label={`Get started: ${x.name}`}>Get started</Button></div>
+          </li>
+        ))}
+        {t.links.map((l) => (
+          <li class="box-row">
+            <Icon name="link-external" />
+            <div class="box-row-main">
+              <span class="tpl-name">{l.name}</span>
+              {l.about !== "" && <div class="box-row-meta">{l.about}</div>}
+            </div>
+            <div class="box-row-side"><Button href={l.url} size="sm" icon="link-external" aria-label={`Open: ${l.name} (another site)`}>Open</Button></div>
+          </li>
+        ))}
+      </ul>
+    </Box>
+    {t.blank && <p class="blank">Something else? <a href={fromTemplatePath(name, null)}>Open a blank issue</a>.</p>}
+    {writer && t.wrong.length > 0 && (
+      <section class="left-out" aria-labelledby="left-out-h">
+        <h2 id="left-out-h" class="left-out-h">Left out of this list</h2>
+        <p class="hint">Only people who can write to {name} see this.</p>
+        <ul class="left-out-list">
+          {t.wrong.map((w) => {
+            const href = fileAt(w.file);
+            return <li>{href === undefined ? <code>{w.file}</code> : <a href={href}><code>{w.file}</code></a>} {w.why}.</li>;
+          })}
+        </ul>
+      </section>
+    )}
+  </div>
+</Layout>
+<style>
+  .choose { max-width: 48rem; }
+  .tpl-name { font-weight: var(--fw-semibold); color: var(--fg-default); }
+  .blank { margin-bottom: 0; color: var(--fg-muted); font-size: var(--text-sm); }
+  .left-out { display: flex; flex-direction: column; gap: var(--space-line); }
+  .left-out-h { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-semibold); }
+  .left-out .hint { margin: 0; }
+  .left-out-list { margin: 0; padding-left: var(--space-5); font-size: var(--text-sm); color: var(--fg-muted); } /* spacing: room for the list's own numbers and bullets */
+</style>
