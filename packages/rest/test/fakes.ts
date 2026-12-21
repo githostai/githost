@@ -732,6 +732,43 @@ function tenantHandler(
       createdAt: 0,
       base: id === ORG ? "read" : null,
     } satisfies TenantAnswer;
+  // org: or user: for code search: Mona's, the most recently pushed first, her fork among them, and
+  // hubber's, OWNED of them.
+  if (
+    path === "GET /directory/repos" &&
+    url.searchParams.get("sort") === "pushed"
+  ) {
+    const mine = (name: string, i: number) =>
+      entry(KIOSK + 100 + i, name, MONA, "mona", "public");
+    const owned =
+      id === MONA
+        ? [
+            mine("kiosk", 0),
+            { ...mine("forked", 1), parentId: WEB },
+            mine("notes", 2),
+          ]
+        : id === HUBBER
+          ? Array.from({ length: OWNED }, (_, i) =>
+              entry(
+                KIOSK + 200 + i,
+                "r" + String(i),
+                HUBBER,
+                "hubber",
+                "public",
+              ),
+            )
+          : [];
+    const fork = url.searchParams.get("fork");
+    const kept = owned.filter(
+      (r) => fork === null || String(r.parentId !== null) === fork,
+    );
+    const limit = Number(url.searchParams.get("limit") ?? "30");
+    return {
+      repos: kept.slice(0, limit),
+      next: kept.length > limit ? "r" + String(limit) : null,
+      count: null,
+    } satisfies Directory.ListReposAnswer;
+  }
   if (path === "GET /directory/repos") {
     // The Tenant's order by name, case-insensitive; the fake's cursor is the last name. Asked
     // `created`, all of them by creation in the direction asked, as the Tenant would put them.
@@ -1026,30 +1063,6 @@ function readsHandler(
   }
   if (method === "GET" && url.pathname === "/reads/search") {
     READS_ASKED.push(url);
-    // org: or user: for code search: Mona's, the most recently pushed first, her fork among
-    // them; many's, OWNED of them; nobody's, none.
-    const owner = url.searchParams.get("owner")?.toLowerCase();
-    if (owner === "mona" || owner === "many" || owner === "nobody") {
-      const mine = (name: string, i: number) =>
-        entry(KIOSK + 100 + i, name, MONA, "mona", "public");
-      const owned =
-        owner === "mona"
-          ? [
-              mine("kiosk", 0),
-              { ...mine("forked", 1), parentId: WEB },
-              mine("notes", 2),
-            ]
-          : owner === "many"
-            ? Array.from({ length: OWNED }, (_, i) =>
-                entry(KIOSK + 200 + i, "r" + String(i), MONA, "many", "public"),
-              )
-            : [];
-      const limit = Number(url.searchParams.get("limit") ?? "30");
-      return {
-        repos: owned.slice(0, limit),
-        cursor: owned.length > limit ? "r" + String(limit) : null,
-      };
-    }
     // Three matches: two of hubber's and octo-org's private docs; counted. Paged as repo's reads
     // page: `r<n>` (ranked) or `s<n>` (by cursor) resumes after the first n.
     const repos = [

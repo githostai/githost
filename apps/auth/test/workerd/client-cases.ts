@@ -283,10 +283,10 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
     call: (sent) =>
       CALLS["POST /tokens/full"](CredentialF.makeAFullTokenFromASession, sent),
   },
-  aFullTokenMakesNoFullToken: {
-    f: CredentialF.aFullTokenMakesNoFullToken,
+  aFullTokenMakesAnother: {
+    f: CredentialF.aFullTokenMakesAnother,
     call: (sent) =>
-      CALLS["POST /tokens/full"](CredentialF.aFullTokenMakesNoFullToken, sent),
+      CALLS["POST /tokens/full"](CredentialF.aFullTokenMakesAnother, sent),
   },
   noSuchApp: {
     f: CredentialF.noSuchApp,
@@ -346,6 +346,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
     call: (sent) =>
       CALLS["POST /tokens/made-with"](
         CredentialF.anotherOwnersTokensAreAskedAfter,
+        sent,
+      ),
+  },
+  anAgentsAccountAsksWhetherATokenStands: {
+    f: CredentialF.anAgentsAccountAsksWhetherATokenStands,
+    call: (sent) =>
+      CALLS["POST /tokens/stands"](
+        CredentialF.anAgentsAccountAsksWhetherATokenStands,
         sent,
       ),
   },
@@ -1114,10 +1122,18 @@ const CAPS_CASES: Readonly<Record<keyof typeof CapsF, Case>> = {
     f: CapsF.aStrangerCanTReadThem,
     call: (sent) => CALLS["GET /caps"](CapsF.aStrangerCanTReadThem, sent),
   },
-  anAdministratorSTokenCanTRaiseOne: {
-    f: CapsF.anAdministratorSTokenCanTRaiseOne,
+  anAdministratorSFullTokenRaisesOne: {
+    f: CapsF.anAdministratorSFullTokenRaisesOne,
     call: (sent) =>
-      CALLS["PUT /caps"](CapsF.anAdministratorSTokenCanTRaiseOne, sent),
+      CALLS["PUT /caps"](CapsF.anAdministratorSFullTokenRaisesOne, sent),
+  },
+  anAdministratorSFineGrainedTokenCanTRaiseOne: {
+    f: CapsF.anAdministratorSFineGrainedTokenCanTRaiseOne,
+    call: (sent) =>
+      CALLS["PUT /caps"](
+        CapsF.anAdministratorSFineGrainedTokenCanTRaiseOne,
+        sent,
+      ),
   },
   aPersonCanTRaiseTheirOwn: {
     f: CapsF.aPersonCanTRaiseTheirOwn,

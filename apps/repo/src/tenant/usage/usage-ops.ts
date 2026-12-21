@@ -14,9 +14,12 @@
 
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError, type PlanLimit } from "@githost/lib/http-error";
+import * as PlanConfig from "@githost/lib/plan-config";
 import { RESTORE_WINDOW_DAYS } from "@githost/lib/versions";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as DirectorySql from "../directory/directory-sql.ts";
+import type * as Tenant from "../tenant.ts";
 import type * as UsageActor from "./usage-actor.ts";
 import * as UsageSql from "./usage-sql.ts";
 import type * as Usage from "./usage.ts";
@@ -33,7 +36,7 @@ const PRUNE_PAGE = 100;
 /** Repositories the storage refusal names. */
 const LARGEST = 3;
 
-/** Before Account's first `account/plan`, nothing is refused (self-host's default, with plans off). */
+/** With no limits worked out, nothing is refused (self-host's default, with plans off). */
 const NO_LIMITS: Usage.Limits = { unlimited: true, plan: "none" };
 
 /**
@@ -212,14 +215,103 @@ function contract(message: string): HttpError {
 
 // ---- limits and meters ----
 
-/** The payer's limits: Account's last `account/plan`, or none before it. */
+/** The payer's limits, as last worked out from PLANS (followPlan). */
 function limitsOf(sql: SqlStorage): Usage.Limits {
   return UsageSql.selectLimits(sql) ?? NO_LIMITS;
 }
 
-/** Apply Account's `account/plan`: the limits are in force from this transaction on. */
-function setLimits(sql: SqlStorage, limits: Usage.Limits): Usage.Limits {
-  return UsageSql.upsertLimits(sql, limits);
+/** Hold the payer to `limits`, under the plan it was `assigned`, from this transaction on. */
+function setLimits(
+  sql: SqlStorage,
+  assigned: string | null,
+  limits: Usage.Limits,
+): Usage.Limits {
+  return UsageSql.upsertLimits(sql, assigned, limits);
+}
+
+function sameLimits(a: Usage.Limits, b: Usage.Limits): boolean {
+  if (a.unlimited || b.unlimited)
+    return a.unlimited === b.unlimited && a.plan === b.plan;
+  return (
+    a.plan === b.plan &&
+    a.label === b.label &&
+    a.account === b.account &&
+    a.page === b.page &&
+    a.grace === b.grace &&
+    a.storageBytes === b.storageBytes &&
+    a.repoCount === b.repoCount &&
+    a.ciSeconds === b.ciSeconds
+  );
+}
+
+/** Whose limits followPlan works out: the payer, and the settings they come from. */
+interface Payer {
+  readonly env: { readonly PLANS: string; readonly PUBLIC_ORIGIN: string };
+  readonly login: string;
+  readonly organization: boolean;
+}
+
+/** The payer `context`'s object is; its login is "" until Account has told it. */
+function payerOf(context: Tenant.Kept): Payer {
+  const { env, sql, entity } = context;
+  return {
+    env,
+    login: DirectorySql.selectAccount(sql, entity.tenantId)?.login ?? "",
+    organization: entity.kind === "Organization",
+  };
+}
+
+/**
+ * The limits `assigned` gives the payer now; `held` when PLANS can't be read, so a mistake in it
+ * neither lifts a limit nor refuses anyone more.
+ */
+function limitsNow(
+  payer: Payer,
+  assigned: string | null,
+  held: Usage.Limits,
+): Usage.Limits {
+  let plans: PlanConfig.Plans | undefined;
+  try {
+    plans = PlanConfig.plansOf(payer.env);
+  } catch (e) {
+    console.error(
+      "PLANS can't be read, so accounts keep the limits they had: " +
+        (e instanceof Error ? e.message : String(e)),
+    );
+    return held;
+  }
+  return plans === undefined
+    ? { unlimited: true, plan: assigned ?? NO_LIMITS.plan }
+    : PlanConfig.tenantLimits(plans, assigned, {
+        login: payer.login,
+        organization: payer.organization,
+        origin: payer.env.PUBLIC_ORIGIN,
+      });
+}
+
+/**
+ * Bring the payer's limits up to PLANS and its login as they are now: run as its object wakes (an
+ * edited PLANS arrives with new code) and when it's renamed. Writes only what differs.
+ */
+function followPlan(sql: SqlStorage, payer: Payer): void {
+  const assigned = UsageSql.selectAssigned(sql);
+  const held = limitsOf(sql);
+  const now = limitsNow(payer, assigned, held);
+  if (sameLimits(now, held)) return;
+  UsageSql.upsertLimits(sql, assigned, now);
+}
+
+/** Apply Account's `account/plan`: the plan's limits are in force from this transaction on. */
+function assignPlan(
+  sql: SqlStorage,
+  payer: Payer,
+  assigned: string | null,
+): void {
+  UsageSql.upsertLimits(
+    sql,
+    assigned,
+    limitsNow(payer, assigned, limitsOf(sql)),
+  );
 }
 
 /** What the payer uses now, reservations included. */
@@ -826,7 +918,7 @@ function prune(sql: SqlStorage, now: number): void {
   UsageSql.pruneCharges(sql, now - KEEP_MS, PRUNE_PAGE);
 }
 
-export type { LargestRepo, CiNotice, CiChargeResult, StorageCrossing };
+export type { Payer, LargestRepo, CiNotice, CiChargeResult, StorageCrossing };
 export {
   MAX_REPOSITORIES,
   USES,
@@ -840,6 +932,9 @@ export {
   formatBytes,
   limitsOf,
   setLimits,
+  payerOf,
+  followPlan,
+  assignPlan,
   reserve,
   countImages,
   settle,

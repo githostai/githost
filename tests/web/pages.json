@@ -203,6 +203,9 @@
   "[owner]/[repo]/forks.astro": [
     "forks: a fork says what it was forked from; its parent's forks page to a reader; a reader syncs nothing"
   ],
+  "[owner]/[repo]/history.astro": [
+    "a repository's labels and milestones are made, changed and deleted from their pages, and a deleted one is offered back"
+  ],
   "[owner]/[repo]/images/[id].ts": [
     "Images in comments: pasted into a comment, shown to whoever may read the repository, to nobody else, and deleted by their uploader"
   ],
@@ -276,6 +279,12 @@
     "page /acceptance/atlas/issues/new renders real data and is axe-clean",
     "projects v2: an org's Project as a table and a board, a filter mistake named, Load more, each axe-clean and in budget",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
+  ],
+  "[owner]/[repo]/labels.astro": [
+    "a repository's labels and milestones are made, changed and deleted from their pages, and a deleted one is offered back"
+  ],
+  "[owner]/[repo]/milestones.astro": [
+    "a repository's labels and milestones are made, changed and deleted from their pages, and a deleted one is offered back"
   ],
   "[owner]/[repo]/mods.astro": [
     "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; only who can write there reads why one failed; the Overview opens the page; axe-clean"

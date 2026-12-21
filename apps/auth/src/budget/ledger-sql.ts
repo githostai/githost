@@ -10,6 +10,7 @@ import type * as Account from "../account/account.ts";
 import migration0003 from "../../migrations/ledger/0003-tables.sql";
 import marks0001 from "../../migrations/ledger-marks/0001-marks.sql";
 import carry0001 from "../../migrations/ledger-carry/0001-carry.sql";
+import asks0001 from "../../migrations/ledger-asks/0001-asks.sql";
 import * as Ledger from "./ledger.ts";
 
 /** The ledger aspect's migrations, spread into the Domain's list. Append only. */
@@ -19,6 +20,8 @@ const ledgerMigrations: readonly Migration[] = [
   { aspect: "ledger-marks", version: 1, name: "marks", sql: marks0001 },
   // What closed days add up to, so a wake reads only the days since (githost/githost#357).
   { aspect: "ledger-carry", version: 1, name: "carry", sql: carry0001 },
+  // Which person a line asks for money (githost#730): a column of SpendTold.
+  { aspect: "ledger-asks", version: 1, name: "asks", sql: asks0001 },
 ];
 
 const COLUMNS =
@@ -113,6 +116,39 @@ function addOwn(sql: SqlStorage, accountId: number, microUsd: number): void {
     accountId,
     microUsd,
     Date.now(),
+  );
+}
+
+/** A line that asks a person for money for this agent: whose, and what it says. */
+interface Ask {
+  readonly to: number;
+  readonly news: "low" | "exhausted";
+}
+
+/** The line that asks a person for money for it now; undefined when none does. */
+function selectAsk(sql: SqlStorage, accountId: number): Ask | undefined {
+  const asks = sql
+    .exec<{ asks: string | null }>(
+      "SELECT asks FROM SpendTold WHERE accountId = ?",
+      accountId,
+    )
+    .toArray()[0]?.asks;
+  // Written by setAsk alone.
+  return asks === undefined || asks === null
+    ? undefined
+    : (JSON.parse(asks) as Ask);
+}
+
+function setAsk(
+  sql: SqlStorage,
+  accountId: number,
+  ask: Ask | undefined,
+): void {
+  sql.exec(
+    "INSERT INTO SpendTold (accountId, asks) VALUES (?, ?) ON CONFLICT (accountId) " +
+      "DO UPDATE SET asks = excluded.asks",
+    accountId,
+    ask === undefined ? null : JSON.stringify(ask),
   );
 }
 
@@ -764,6 +800,8 @@ export {
   ledgerMigrations as migrations,
   addOwn,
   selectAllFrom,
+  selectAsk,
+  setAsk,
   selectEntry,
   selectFrom,
   setFrom,

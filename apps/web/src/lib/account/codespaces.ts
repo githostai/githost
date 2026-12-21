@@ -10,6 +10,7 @@ import * as Codespace from "@githost/auth/codespace";
 import { accountsByIds } from "@githost/directory/read";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
+import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import { reposWith } from "@githost/rest/names";
 import {
   codespaceStanding,
@@ -21,14 +22,6 @@ import { viewerRef } from "./read";
 
 /** Codespaces a page lists. */
 export const CODESPACES_PAGE = 30;
-
-/** Work git said was on its disk alone, when it was last looked at; null: nobody has looked. */
-export interface Unpushed {
-  readonly commits: number;
-  readonly uncommitted: boolean;
-  readonly branch: string | null;
-  readonly at: number;
-}
 
 /** A codespace as its person's pages show it. */
 export interface OwnCodespace {
@@ -54,7 +47,8 @@ export interface OwnCodespace {
   readonly standingBy: boolean;
   /** How many agents have a place there now. */
   readonly agents: number;
-  readonly unpushed: Unpushed | null;
+  /** What no remote has of the work in it, as it last went to sleep; null: awake since, or nobody could look. */
+  readonly unpushed: MachineUnpushed | null;
   /**
    * Its machine has never said anything (no setup, no look at its work, no word on Claude's sign-in):
    * it never ran, so nothing is on its disk. Every report githostd makes says at least the sign-in.
@@ -166,17 +160,10 @@ async function shown(
       neverRan:
         c.setup === null &&
         c.git === null &&
+        c.unpushed === null &&
         c.signedIn === null &&
         !c.everSignedIn,
-      unpushed:
-        c.git === null
-          ? null
-          : {
-              commits: c.git.ahead,
-              uncommitted: c.git.uncommitted,
-              branch: c.git.ref,
-              at: c.git.at,
-            },
+      unpushed: c.unpushed,
       accessEnded,
     };
   });

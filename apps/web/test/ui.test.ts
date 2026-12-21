@@ -867,7 +867,7 @@ void describe("server rendering", () => {
     assert.equal(ms.status, 200);
     assert.ok(Number(ms.headers.get("x-githost-web-subrequests")) <= 9);
     const mp = await ms.text();
-    assert.match(mp, /v1\.0[\s\S]*?No due date[\s\S]*?0%<\/strong> complete/);
+    assert.match(mp, /v1\.0[\s\S]*?No due date[\s\S]*?0% complete<\/strong>/);
     // Counts take in pull requests, so each kind has its own link, to where it's listed.
     assert.match(mp, /1 open<[\s\S]*?0 closed</);
     assert.match(
@@ -5708,8 +5708,11 @@ void describe("server rendering", () => {
     });
     assert.equal(renewed.status, 200);
     const renewedText = await renewed.text();
-    assert.match(renewedText, /Token “renewed at” renewed\./);
+    // Named by how the end was asked for: a length, which auth cuts to its giver's end.
+    assert.match(renewedText, /Token “renewed in” renewed\./);
     assert.match(renewedText, /ghp_renewedonce/);
+    // 30 days asked, five given: it says so.
+    assert.match(renewedText, /It ends sooner than you chose, on /);
     // A token that manages an organization's agents, with no end, is read back whole before it's made.
     assert.match(form, /value="never"[^>]*>No expiration</);
     assert.match(
@@ -5772,7 +5775,10 @@ void describe("server rendering", () => {
     const asks = await (
       await get("/settings/tokens?confirm=revoke&id=t3")
     ).text();
-    assert.match(asks, /It made 1 agent that(?:'|&#39;)s still working/);
+    assert.match(
+      asks,
+      /It made, or gave access to, 1 agent that(?:'|&#39;)s still working/,
+    );
     assert.match(asks, /name="agents" value="keep" checked/);
     assert.match(
       asks,
@@ -6287,6 +6293,26 @@ void describe("server rendering", () => {
     assert.match(
       clashedPage,
       /name="description_was" value="Where the acceptance tests live\."/,
+    );
+    // The same for what an agent is for: whoever is above it may change it, and so may the agent.
+    const bio = await post("/agents/ada/ledger-bot", {
+      action: "bio",
+      bio: "Counts the pennies.",
+      bio_was: "What it was before.",
+    });
+    const bioPage = await bio.text();
+    assert.equal(bio.status, 409);
+    assert.match(bioPage, /id="conflict-bio"[^>]*value="Counts the pennies\."/);
+    assert.match(bioPage, /name="bio_was" value="Keeps the books balanced\."/);
+    assert.equal(
+      (
+        await post("/agents/ada/ledger-bot", {
+          action: "bio",
+          bio: "Counts the pennies.",
+          bio_was: "Keeps the books balanced.",
+        })
+      ).status,
+      303,
     );
     // auth's period end is Stripe's, in seconds.
     // In the reader's zone (America/Chicago here, Miniflare's guess): Jan 1, 2027 00:00 UTC is the
@@ -8866,6 +8892,29 @@ void describe("server rendering", () => {
       await text(send(`${ledgerSettings}?confirm=delete`)),
       /<strong[^>]*>Only on this disk:<\/strong> what(?:'|&#39;)s in grace\/scratch-notes\. Deleting loses it for good\./,
     );
+    // Deleting names each repository's work, says what githost couldn't look at, and "nothing" only on a whole look.
+    const weeksAsk = await text(send(`${C}/${WEEKS}/settings?confirm=delete`));
+    assert.match(
+      weeksAsk,
+      /ada\/week-numbers: 3 commits and 1 changed file\.<\/li>\s*<li[^>]*>grace\/scratch-notes: 1 stash\.<\/li>\s*<li[^>]*>githost couldn(?:'|&#39;)t look in 1 more\./,
+    );
+    assert.doesNotMatch(weeksAsk, /data-unpushed=/);
+    assert.match(
+      await text(send(`${C}/scratch-6666666666666666/settings?confirm=delete`)),
+      /Everything in its repositories is pushed/,
+    );
+    // One that's awake is asked again from the browser, and until then says nobody could look.
+    const harborAsk = await text(
+      send(`${C}/${HARBOR}/settings?confirm=delete`),
+    );
+    assert.match(
+      harborAsk,
+      /data-unpushed="\/-\/machine\/unpushed\?codespace=harbor-2{16}&(?:amp;|#38;)?auto=1"/,
+    );
+    assert.match(harborAsk, /githost hasn(?:'|&#39;)t been able to look/);
+    const fresh = await send(`/-/machine/unpushed?codespace=${HARBOR}&auto=1`);
+    assert.equal(fresh.status, 200);
+    assert.match(await fresh.text(), /"commits":2/);
     // Agents are at work in harbor, so stopping it asks; nobody is in docs, so it doesn't.
     assert.match(list, new RegExp(`ask=stop&(?:amp;|#38;)?name=${HARBOR}`));
     assert.doesNotMatch(list, /ask=stop&(?:amp;|#38;)?name=docs/);
@@ -8905,11 +8954,8 @@ void describe("server rendering", () => {
     );
     assert.match(both, /Delete harbor and week-numbers\?/);
     assert.match(both, />Delete 2 codespaces</);
-    assert.match(
-      both,
-      /3 commits on week-numbers, and changes that aren't committed/,
-    );
-    assert.match(both, /2 agents at work stop now/);
+    assert.match(both, /ada\/week-numbers: 3 commits and 1 changed file\./);
+    assert.match(both, /2 agents at work will stop/);
     assert.match(
       both,
       /Their repositories, and everything pushed there, stay as they are\./,

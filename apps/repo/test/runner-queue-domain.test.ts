@@ -67,6 +67,9 @@ interface Fakes {
   readonly reads: string[];
   readonly boots: Ctx.Boot[];
   readonly forgets: Ctx.Boot[];
+  readonly idles: Ctx.Boot[];
+  /** Whether the engine takes the next idle limits. */
+  idleTaken: boolean;
   /** Whether the engine takes the next forgets. */
   forgot: boolean;
   /** What the next boots answer. */
@@ -104,6 +107,8 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     reads: [],
     boots: [],
     forgets: [],
+    idles: [],
+    idleTaken: true,
     booted: { kind: "up", error: null },
     forgot: true,
     failSends: false,
@@ -131,6 +136,12 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     },
     set forgot(v: boolean) {
       f.forgot = v;
+    },
+    get idleTaken() {
+      return f.idleTaken;
+    },
+    set idleTaken(v: boolean) {
+      f.idleTaken = v;
     },
     get booted() {
       return f.booted;
@@ -178,6 +189,10 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async forget(runner) {
         f.forgets.push(runner);
         return f.forgot;
+      },
+      async idle(runner) {
+        f.idles.push(runner);
+        return f.idleTaken;
       },
       async boot(runner) {
         f.boots.push(runner);
@@ -654,7 +669,7 @@ describe("jobs", () => {
     );
   });
 
-  it("carries an agent's Remote Control and small model on its job, only when they're what they should be", async () => {
+  it("carries an agent's Remote Control and other models on its job, only when they're what they should be", async () => {
     await fresh(RN1);
     await register(RN1, 2);
     const ann = start("a-1", 901, "ann");
@@ -666,6 +681,7 @@ describe("jobs", () => {
           ...ann.spec.agent,
           remote_control: true,
           small_model: "claude-sonnet-5-5",
+          fallback_model: "claude-opus-5-5",
         },
       },
     });
@@ -678,6 +694,7 @@ describe("jobs", () => {
           ...bob.spec.agent,
           remote_control: "yes",
           small_model: "--dangerously-skip-permissions",
+          fallback_model: "--dangerously-skip-permissions",
         },
       },
     });
@@ -695,6 +712,7 @@ describe("jobs", () => {
       login: "ann",
       remote_control: true,
       small_model: "claude-sonnet-5-5",
+      fallback_model: "claude-opus-5-5",
     });
     expect(await agentOf()).toEqual({
       login: "bob",
@@ -4311,6 +4329,25 @@ describe("a person's own codespace", () => {
     ]);
   });
 
+  it("tells what's unpushed there from its rest until it's up again, the machine's stop included", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const unpushed = { at: 7, clones: [], more: 0, unread: 1, cut: false };
+    const last = (): unknown =>
+      Reflect.get(Object(f.machines.at(-1)), "unpushed");
+    await report({ unpushed: null });
+    expect(last()).toBeNull();
+    await report({ unpushed, machine: { state: "ShuttingDown" } });
+    expect(last()).toEqual(unpushed);
+    // Nothing said is no word of it; what can't be read is no longer known.
+    await report({ machine: { state: "ShuttingDown" } });
+    expect(last()).toEqual(unpushed);
+    await report({ unpushed: "nothing", machine: { state: "ShuttingDown" } });
+    expect(last()).toBeNull();
+  });
+
   const enqueue = (id: string, agentId: number) =>
     ok(CS, "POST", "/jobs", session("session"), job(id, agentId));
   /** What was last told to its person's Account of it. */
@@ -4698,6 +4735,31 @@ describe("a person's own codespace", () => {
     f.placesFull = false;
     await later(60_000);
     expect(f.boots).toEqual([]);
+  });
+
+  it("tells its machine a new idle limit at once while it's up, and keeps the old one if that isn't taken", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    // Down: its next start says it.
+    await putOk({ idleMinutes: 20 });
+    expect(f.idles).toEqual([]);
+    await putOk({ start: true, idleMinutes: 20 });
+    await later(0);
+    expect(f.boots.at(-1)).toMatchObject({ idleMinutes: 20 });
+    await takeOne();
+    await putOk({ idleMinutes: 20 });
+    expect(f.idles).toEqual([]);
+    f.idleTaken = false;
+    expect((await put({ idleMinutes: 5 })).status).toBe(503);
+    f.idleTaken = true;
+    await putOk({ idleMinutes: 5 });
+    const told = {
+      runnerId: "cs-1",
+      ownerId: A.person,
+      codespace: "harbor-3",
+      idleMinutes: 5,
+    };
+    expect(f.idles).toEqual([told, told]);
   });
 
   it("counts its minutes under its name, and the last of them after it's deleted", async () => {

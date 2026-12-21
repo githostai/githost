@@ -7,6 +7,7 @@
 // githost's own side (the row, enqueue, the session view, the moves) is keyed by account ids.
 
 import type { MachineSetup } from "@githost/lib/machine-setup";
+import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
@@ -311,6 +312,8 @@ interface JobAgent {
   readonly effort?: string | undefined;
   /** The model its harness's own small calls go to, where its session's limit leaves out the usual one. */
   readonly small_model?: string | undefined;
+  /** The model its harness goes on with where its own is refused; absent: none, as where somebody chose its model. */
+  readonly fallback_model?: string | undefined;
 }
 
 /** One repository's work at a session's end, as the runner kept it (or couldn't). */
@@ -633,6 +636,11 @@ interface Report {
   readonly claude_signed_in?: boolean | undefined;
   /** A codespace's: how its setup stands. Absent: there's been no word of one. */
   readonly setup?: MachineSetup | undefined;
+  /**
+   * A codespace's: the work there that no remote has, found as it came to rest. Null: it's up, or what it said
+   * can't be read, so nobody knows. Absent: not a codespace.
+   */
+  readonly unpushed?: MachineUnpushed | null | undefined;
   /** A codespace's: why Claude Code's sandbox can't start there, in its own words. Absent: it runs. */
   readonly sandbox_refused?: string | undefined;
   /**

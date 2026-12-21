@@ -2,7 +2,7 @@
 //! `ended/<agent>/<time>` branch, and nothing the agent planted in its clone runs.
 
 // These drive githostd with stand-ins for Claude Code and its tools written as shell scripts, and
-// signal it as Unix does: on Windows, tests/walls.rs runs it with the real Claude Code instead.
+// signal it as Unix does: on Windows, tests/claude.rs runs it with the real Claude Code instead.
 #![cfg(unix)]
 
 mod support;
@@ -535,6 +535,81 @@ fn foreign_remotes_and_outside_objects_are_refused() {
     assert!(k.notes[0].contains("outside the agent's folder"), "{k:?}");
     let _ = std::fs::remove_dir_all(&wd);
     let _ = std::fs::remove_dir_all(&other);
+}
+
+/// Work set aside is work too: every stash is kept, the older ones as well, on a clone with nothing else
+/// unpushed, and `git stash store` puts one back in a fresh clone.
+#[test]
+fn stashes_are_kept_and_come_back() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("r-stash");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    std::fs::write(repo.join("README.md"), "older\n").unwrap();
+    git(&repo, &["stash", "push", "-q", "-m", "older"]);
+    std::fs::write(repo.join("README.md"), "newer\n").unwrap();
+    std::fs::write(repo.join("untracked.txt"), "untracked\n").unwrap();
+    git(&repo, &["stash", "push", "-q", "-u", "-m", "newer"]);
+    let newer = git(&repo, &["rev-parse", "stash@{0}"]);
+    let older = git(&repo, &["rev-parse", "stash@{1}"]);
+
+    let branch = "ended/alice/20261221T000000Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "kept", "{k:?}");
+    let bare = fake.bare("r-stash");
+    git(&bare, &["fsck", "--strict", "--no-dangling"]);
+    let msg = git(&bare, &["log", "-1", "--format=%B", branch]);
+    assert!(
+        msg.contains(&format!("Stashed: stash@{{0}} {newer}"))
+            && msg.contains(&format!("Stashed: stash@{{1}} {older}")),
+        "{msg}"
+    );
+    let fresh = clone(&fake, &url, &tmp("fresh"), "alice", "t1");
+    git(&fresh, &["stash", "store", &older]);
+    git(&fresh, &["stash", "store", &newer]);
+    git(&fresh, &["stash", "pop", "-q"]);
+    assert_eq!(
+        std::fs::read_to_string(fresh.join("README.md")).unwrap(),
+        "newer\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fresh.join("untracked.txt")).unwrap(),
+        "untracked\n"
+    );
+    assert_eq!(git(&fresh, &["show", "stash@{0}:README.md"]), "older");
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// What would go with the disk is looked for everywhere, a clone inside another's folder included, and a
+/// search that stops short says so.
+#[test]
+fn a_far_search_finds_deep_and_nested_clones_and_says_when_it_stopped() {
+    let wd = tmp("far");
+    for d in ["a", "a/inner", "b/c/d/e/f/g", "node_modules/x"] {
+        std::fs::create_dir_all(wd.join(d)).unwrap();
+        git(&wd.join(d), &["init", "-q"]);
+    }
+    let names = |f: &ended::Found| -> Vec<String> {
+        f.repos
+            .iter()
+            .map(|p| p.strip_prefix(&wd).unwrap().display().to_string())
+            .collect()
+    };
+    let far = ended::search(&wd, &[], ended::Reach::FAR);
+    assert!(far.whole);
+    assert_eq!(names(&far), vec!["a", "a/inner", "b/c/d/e/f/g"]);
+    let short = ended::search(
+        &wd,
+        &[],
+        ended::Reach {
+            folders: 3,
+            ..ended::Reach::FAR
+        },
+    );
+    assert!(!short.whole);
+    assert_eq!(names(&short), vec!["a", "a/inner"]);
+    let _ = std::fs::remove_dir_all(&wd);
 }
 
 #[test]

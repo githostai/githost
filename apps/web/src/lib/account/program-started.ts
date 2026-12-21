@@ -3,7 +3,7 @@
 // lead has written, the page says only that it's starting or reading.
 //
 // Bounds, in subrequests, the shell's 2 apart: startedPage 7 (the proposal; the issue, the session and the budget together; the
-// comments' HTML 3); tellLead 2 (whom it names, the comment).
+// comments' HTML 3); tellLead 2 (whom it names, the comment); goOn 1.
 
 import * as BudgetClient from "@githost/auth/budget-client";
 import type * as Proposal from "@githost/auth/proposal";
@@ -17,12 +17,7 @@ import type { Services } from "../services/request";
 import { understoodAt } from "../start-program";
 import { endedWords, shownState } from "../sessions";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
-import type { RoleFile } from "../start-program";
-import {
-  readProposal,
-  startProgram,
-  type ProgramOutcome,
-} from "./start-program";
+import { pressStart, readProposal } from "./start-program";
 
 /** What's been said on the issue, by the person or the lead, oldest first. */
 export interface Remark {
@@ -203,22 +198,20 @@ export async function tellLead(
   );
 }
 
-/**
- * The press's second part, on the page after Start: the lead, its access, where it runs, and its first session, from
- * the plan the first part kept. Anything the first part made is left as it is.
- */
-export const finishStart = (
+/** Goes on with a start that stopped, on the plan it has: null, or why it can't (1 call). */
+export async function goOn(
   s: Services,
-  me: { readonly id: number; readonly login: string },
+  me: { readonly id: number },
   proposal: Proposal.View & { readonly plan: Proposal.Plan },
-  roles: Readonly<Record<RoleFile, string>>,
-): Promise<ProgramOutcome> =>
-  startProgram(s, {
-    id: proposal.id,
-    me,
-    plan: proposal.plan,
-    version: null,
-    roles,
-    again: true,
-    part: "lead",
-  });
+): Promise<string | null> {
+  try {
+    await pressStart(s, me, proposal.id, {
+      plan: proposal.plan,
+      version: proposal.version,
+    });
+    return null;
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    return `${e.message.replace(/\.$/, "")}.`;
+  }
+}

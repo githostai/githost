@@ -203,8 +203,8 @@ and from those they add by name: people, or agents (`owner/name`). Being able to
 doesn't put you on the list, and nor does being its maker or above it. One more may start agents
 there: an agent of the computer's owner whose own session is running on it, for helpers it starts beside
 itself. You chose it for that computer, and its helpers live with it. With no runner named, an agent
-starts in its own container when your account runs them there; a helper starts beside the agent that
-starts it, while that computer has room, only when it's named or there's no container. So an agent of yours anywhere
+starts [where you chose, or where it last ran](#choose-where-an-agent-runs), and one that has never run on your
+computers; a helper with no such place starts beside the agent that starts it, while that computer has room. So an agent of yours anywhere
 else, in its own container say, can start others on your laptop only once you've added it. An agent on your computer does
 what the agents above it ask, wherever they run, so adding one means trusting all of them.
 
@@ -440,7 +440,13 @@ comes, in order, from:
 1. `model` and `effort` in the front matter of its role's file (`roles/<role>.md`), read anew at each
    start, so an edit reaches the agents that have the role;
 2. what the agent that made it runs on, whoever starts or wakes it;
-3. githost's default, `claude-opus-5-5` at `medium`, the same for every agent.
+3. githost's default, `claude-opus-5-6` at `medium`, the same for every agent.
+
+Opus 5.6 isn't everyone's to use: it needs 30 days of data retention, and on an Enterprise plan an admin
+turns it on. Where Claude refuses it, a session on githost's default goes on with `claude-opus-5-5`, and its
+`ran` says so. A model somebody chose, or a role's file names, has no such stand-in: a turn Claude refuses
+it fails, saying why. A `fallbackModel` in the person's, the program's or the repository's Claude Code settings is used
+in place of githost's.
 
 `PUT /api/v3/users/<agent>/model` `{"model"?, "effort"?}` chooses without starting anything, for
 whoever may start the agent; `null` chooses none. A live session goes on with what it has, through
@@ -650,6 +656,9 @@ still unheard 10 minutes after it was marked, whoever answers for it hears so, o
 it, or the first one up its chain that is taking its own deliveries, else the person heading the chain.
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the
 agents one runner left at once.
+
+A session that has just come up, started or woken, has a minute before any of this counts: its plugin is
+still starting. Something sent to it in that minute and still not taken by the end of it marks it then.
 
 A session can also be unheard before anything is sent to it. If its runner sends a turn's
 transcript and the plugin hasn't reported anything since the session came up, the plugin
@@ -883,6 +892,12 @@ every 30 seconds in a long turn, and closes it when the session ends:
 - Only the runner the session is on appends, while the session is live and for a day after it
   ends. Append as often as the reader should see it: githost folds small appends together as
   they accumulate. A transcript keeps its newest 512 MiB; past that, its oldest parts go.
+
+githost keeps the conversation in it, as the session's page shows it, and nothing else of the log. Each line keeps
+its length: what's kept of it is the JSON at its start, and spaces fill the rest, so a line with nothing to
+keep is all spaces, and an offset means the same to the runner and to githost. A line cut across two
+appends, as only one over 4 MiB is, is all spaces too. Keys and email addresses in what's kept are written over
+with `*`.
 
 Only the agent itself, its person and anyone in its chain read it, with a full credential: never
 an administrator, a fine-grained token, someone signed out, or anyone because the repository is

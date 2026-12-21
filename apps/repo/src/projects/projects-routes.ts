@@ -645,13 +645,27 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/items/facts",
     accepts: [FACTS],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "Projects.FactsTold, from an item's Repo (S(repo, project-facts)): the item's copy of its issue or pull request told again, and GitHub's default workflows (closed or merged → Status Done, from open). → {itemId}; 404 when the Project or its item for the issue is gone. The directory's logins (1).",
+      "Projects.FactsTold, from an item's Repo (S(repo, project-facts)): the item's copy of its issue or pull request told again, and GitHub's default workflows (closed or merged → Status Done, from open). → {itemId}; 404 when the Project or its item for the issue is gone. Restored after a delete, its item goes back first. The directory's logins (1), and its counts for one that goes back (1).",
     // The item with its values, read before and after the logins (2 × MAX_FIELDS at most), and 26 to 40
     // measured besides. Written: its facts, its burn-up history and the Status a workflow sets (7
-    // measured); nothing when it's told what it has.
-    rows: { read: 60 + 2 * MAX_FIELDS, written: 12 },
+    // measured); nothing when it's told what it has. One that goes back: its row, its values (each with
+    // its place and count in its field's column), its state changes and the burn-up's levels.
+    rows: { read: 100 + 6 * MAX_FIELDS, written: 60 + 4 * MAX_FIELDS },
+  },
+  {
+    aspect: "projects",
+    method: "PUT",
+    path: "/items/deleted",
+    accepts: [FACTS],
+    subrequests: 1,
+    summary:
+      "Projects.DeletedTold, from an item's Repo (S(repo, project-facts)): its issue was deleted, so its item leaves the Project, kept for a restore until it's purged → 204. The directory's counts (1).",
+    // The item, its values and its state changes, read, kept as one row and deleted.
+    // 173 read and 53 written measured with three values, a sub-issue's telling among them; going back
+    // (PUT /items/facts), 225 and 71.
+    rows: { read: 100 + 6 * MAX_FIELDS, written: 60 + 4 * MAX_FIELDS },
   },
   {
     aspect: "projects",

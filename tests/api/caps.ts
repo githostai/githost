@@ -80,15 +80,13 @@ async function run(system: System): Promise<void> {
   const caps = "/api/admin/accounts/tess/caps";
 
   await check(
-    "a site administrator changes one account's limit signed in, and not with a token; anyone else gets 404",
+    "a site administrator changes one account's limit, signed in or with their full-access token; anyone else gets 404",
     async () => {
       const read = await want(200, admin.session, "GET", caps);
       const agents = obj(obj(read["caps"])["agents"]);
       if (agents["limit"] !== 500 || agents["default"] !== 500)
         throw new Error(`agents: ${JSON.stringify(agents)}`);
-      const token = await want(403, admin.token, "PUT", caps, { agents: 1 });
-      if (token["type"] !== "sign-in-required")
-        throw new Error(`a token's refusal: ${JSON.stringify(token)}`);
+      await want(200, admin.token, "PUT", caps, { agents: 1_000 });
       await want(404, tess.session, "PUT", caps, { agents: 1_000 });
       await want(422, admin.session, "PUT", caps, { agent: 1 });
       const set = await want(200, admin.session, "PUT", caps, {
