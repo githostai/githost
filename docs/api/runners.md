@@ -330,7 +330,9 @@ owner has neither a computer nor a Claude credential, with both ways to fix it.
 The answer says where it went: `place` is `computer`, or `codespace` in githost's own container, and `waits` is `offline` or `full`
 when its computer can't run it yet, else null. A session on githost because its computer couldn't take
 it has `overflowed`, `offline` or `full`. So does one on another computer than its conversation's, which was
-offline: `overflowed` is `offline`, and it begins a new conversation.
+offline: `overflowed` is `offline`, and it begins a new conversation. One back on githost because the computer it
+ran on was removed, with none left and nobody having chosen where it runs (or only that computer), has `overflowed` `removed`, and whoever
+answers for it is told.
 
 `repos` (up to 10, each `"owner/name"`) names the repositories the runner clones into the agent's
 folder, on a start or a renew; left out, it's the goal's repository. Each goes in a folder of the
@@ -379,8 +381,9 @@ of your agents runs, from its next start. An organization's owners use
 
 - `place` is `computer`, `githost`, or `computer-or-githost`: a computer, and githost when that's
   offline or full, decided at each start.
-- `runner` is one computer's id. Left out, it's any of the owner's. Once that computer is removed, it's
-  any of them again.
+- `runner` is one computer's id. Left out, it's any of the owner's. Removing that computer ends the choice
+  of it: chosen with `computer`, the choice goes, and the agent goes by what's chosen for the agent above it, else starts as though nobody had chosen; with
+  `computer-or-githost`, the place stands and `runner` is left out.
 - `"runs_on": null` takes the choice back.
 
 The answer is `{"login", "runs_on", "runs_on_now"}`: what's chosen for the agent, and where its next start
