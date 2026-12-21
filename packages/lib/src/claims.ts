@@ -1188,7 +1188,9 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
     case "browser":
       return hasOnly(value, ["kind"]) ? { kind: value.kind } : undefined;
     case "connector":
-      return hasOnly(value, ["kind", "app"]) && isName(value.app)
+      // `acts` is read and dropped: an auth from before githost#583 still seals it, for its seal's
+      // 60 s, while the Workers that open it deploy. It goes once githost.ai runs this everywhere.
+      return hasOnly(value, ["kind", "app", "acts"]) && isName(value.app)
         ? { kind: "connector", app: value.app }
         : undefined;
     case "keep":

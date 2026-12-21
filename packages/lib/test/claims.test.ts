@@ -1301,6 +1301,12 @@ void describe("a connection's seal", () => {
       credential: { kind: "connector", app: "Claude" },
     } as const;
     assert.deepEqual(await open(await sign(auth, sub)), sub);
+    // One an auth from before githost#583 sealed, with what it was let do, opens without them.
+    const older = {
+      ...sub,
+      credential: { ...sub.credential, acts: ["goals", "stop"] },
+    };
+    assert.deepEqual(await open(await sign(auth, older)), sub);
   });
 });
 
