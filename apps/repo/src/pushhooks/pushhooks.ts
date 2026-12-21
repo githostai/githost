@@ -109,7 +109,10 @@ interface Landing {
   readonly pull: number | null;
 }
 
-/** One stored run, as GET /push-hooks lists it. */
+/**
+ * One stored run, as GET /push-hooks lists it. To a reader who can't write here, `agent`, `ref`, `old`
+ * and `new` are "", there's no `cause`, and `message` is null.
+ */
 interface RunRow extends Run {
   readonly seq: number;
   readonly agent: string;
