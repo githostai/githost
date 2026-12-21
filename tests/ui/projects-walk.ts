@@ -3914,30 +3914,54 @@ try {
       await page.waitForTimeout(1500);
     }
     const panel = `${md.path}/views/1?pane=issue&itemId=${String(made.id)}`;
-    // Its assignees (#616), set in the panel behind Edit: a login that's no one is refused by name.
-    const assign = async (who: string) => {
+    // Its assignees (#616), picked in the panel as an issue's are: whom the Project offers, ticked.
+    // A person's Project offers its owner and whoever has a role on it, so ines is given Read first.
+    await page.goto(BASE + md.path + "/settings/access");
+    await page.locator("#pja-login").fill("ines");
+    await page.locator("#pja-role").selectOption("read");
+    await page
+      .locator("section[aria-labelledby=pja-add-h]")
+      .getByRole("button", { name: "Give this role" })
+      .click();
+    await page.waitForURL(/done=/);
+    const assign = async (ticked: readonly string[]) => {
       await page.goto(BASE + panel);
-      await page.locator(".pj-pane-edit > summary").click();
-      await page.locator("#pj-pane-who").fill(who);
+      await page.locator(".pj-pane-who > summary").click();
+      const boxes = page.locator(".pj-pane-who input[name=assignee]");
+      const offered = await boxes.evaluateAll((es) =>
+        es.map((e) => (e as HTMLInputElement).value),
+      );
+      for (const login of offered) {
+        const box = page.locator(
+          `.pj-pane-who input[name=assignee][value="${login}"]`,
+        );
+        if ((await box.isChecked()) !== ticked.includes(login))
+          await box.click();
+      }
       await Promise.all([
         page.waitForResponse((r) => r.request().method() === "POST"),
-        page.locator("#pj-pane button[name=op][value=draft]").click(),
+        page.getByRole("button", { name: "Apply assignees" }).click(),
       ]);
       await page.waitForLoadState("load");
       await page.locator("#pj-pane").waitFor();
-      return (await page.locator("#pj-pane").innerText()).replace(/\s+/g, " ");
+      return {
+        offered,
+        said: (await page.locator("#pj-pane").innerText()).replace(/\s+/g, " "),
+      };
     };
-    const nobody = await assign("rhea, nobody-here");
+    const first = await assign(["rhea"]);
     check(
-      "a login that's no one isn't assigned, and the panel says which",
-      /No person or agent here is named nobody-here/.test(nobody),
-      nobody.slice(0, 300),
+      "the panel offers the Project's owner and whoever has a role on it, and nobody else",
+      first.offered.join(",") === "ines,rhea" &&
+        /Assigned rhea\./.test(first.said) &&
+        /Assigned to rhea/.test(first.said),
+      first,
     );
-    const assigned = await assign("rhea, ines");
+    const assigned = await assign(["rhea", "ines"]);
     check(
       "a writer assigns the draft in its panel",
-      /Assigned to rhea ines/.test(assigned),
-      assigned.slice(0, 300),
+      /Assigned to (rhea ines|ines rhea)/.test(assigned.said),
+      assigned.said.slice(0, 300),
     );
     await api(
       "POST",
@@ -3989,10 +4013,12 @@ try {
     check(
       "GraphQL's items(query:) filters them too, and a draft names its assignees",
       got?.totalCount === 1 &&
-        same(got.nodes[0]?.content.assignees.nodes.map((n) => n.login) ?? [], [
-          "rhea",
-          "ines",
-        ]),
+        same(
+          (
+            got.nodes[0]?.content.assignees.nodes.map((n) => n.login) ?? []
+          ).toSorted(),
+          ["ines", "rhea"],
+        ),
       gql,
     );
     const places = [
@@ -4047,7 +4073,7 @@ try {
     const closed =
       (await mine.locator("strong", { hasText: "winter" }).count()) === 1 &&
       !(await page.locator("#pj-pane-body").isVisible());
-    await mine.locator(".pj-pane-edit > summary").click();
+    await mine.locator(".pj-pane-edit:not(.pj-pane-who) > summary").click();
     check(
       "a writer reads the body formatted too, and edits it as typed behind Edit",
       closed &&
@@ -4062,7 +4088,10 @@ try {
       await four(`draft-reader-${where}`, path, ines.session);
     await four("draft-writer-panel", panel);
     await four("draft-writer-edit", panel, session, async (p) => {
-      await p.locator(".pj-pane-edit > summary").click();
+      await p.locator(".pj-pane-edit:not(.pj-pane-who) > summary").click();
+    });
+    await four("draft-writer-assignees", panel, session, async (p) => {
+      await p.locator(".pj-pane-who > summary").click();
     });
   });
 

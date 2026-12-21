@@ -771,6 +771,17 @@ const PROJECTS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "projects",
+    method: "GET",
+    path: "/assignable",
+    accepts: READ,
+    subrequests: 4,
+    // Its collaborators once (projects-rows.test.ts).
+    rows: { read: 50 + MAX_COLLABORATORS, written: 0 },
+    summary:
+      "Projects.AssignableAnswer (a writer's): whom a draft may be assigned to, by id: a person's Project's owner, and the people and agents with a role on it. An organization's members come from its Tenant, and the directory names them all. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+  },
+  {
+    aspect: "projects",
     method: "PUT",
     path: "/base-role",
     accepts: WRITE,

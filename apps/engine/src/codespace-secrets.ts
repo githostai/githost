@@ -19,6 +19,7 @@ import { refusedInMachine, secretName } from "@githost/lib/secret-names";
 import { openBox } from "@githost/lib/sealed-box";
 import * as AgentGithost from "./agent-githost.ts";
 import * as AgentKeys from "./agent-keys.ts";
+import * as ContainerLife from "./container-life.ts";
 
 /** The names that take Remote Control's place in Claude Code, so a container under it never has them. */
 const NOT_UNDER_REMOTE_CONTROL: ReadonlySet<string> = new Set([
@@ -135,16 +136,25 @@ async function forStart(
     );
     if (!response.ok) {
       await response.body?.cancel();
-      throw new Error("githost answered " + String(response.status));
+      // Refused: the agent may not have them (revoked, say), and asking again won't change that.
+      throw new ContainerLife.StartRefused(
+        "its secrets couldn't be read: githost answered " +
+          String(response.status),
+        "secrets-unread",
+        response.status >= 400 && response.status < 500,
+      );
     }
     read = entriesOf(await response.json());
   } catch (error) {
-    console.error(
-      "codespace-secrets: started without them, for agent " +
-        String(of.agentId),
-      error instanceof Error ? error.message : "",
+    if (error instanceof ContainerLife.StartRefused) throw error;
+    // Not answered, or not understood: asked again, it may be. The start never goes on without them,
+    // since its person chose them for it and nothing would say they're missing (githost#712).
+    throw new ContainerLife.StartRefused(
+      "its secrets couldn't be read: " +
+        (error instanceof Error ? error.message : "githost didn't answer"),
+      "secrets-unread",
+      false,
     );
-    return NONE;
   }
   const env: Record<string, string> = {};
   const left: string[] = [];
@@ -221,4 +231,4 @@ function besides(
 }
 
 export type { StartSecrets };
-export { NOT_UNDER_REMOTE_CONTROL, besides, boxContext, forStart };
+export { NONE, NOT_UNDER_REMOTE_CONTROL, besides, boxContext, forStart };
