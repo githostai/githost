@@ -194,7 +194,10 @@ fn browsers(home: &std::path::Path) {
 }
 
 fn die(m: impl std::fmt::Display) -> ! {
-    eprintln!("githost-runner: {m}");
+    // Said as a sentence, which ends with a period, however the message was put together.
+    let m = m.to_string();
+    let end = if m.trim_end().ends_with(['.', '?', '!']) { "" } else { "." };
+    eprintln!("githost-runner: {}{end}", m.trim_end());
     std::process::exit(2)
 }
 
