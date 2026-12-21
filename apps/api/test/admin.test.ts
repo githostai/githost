@@ -1980,6 +1980,7 @@ describe("an account as a backup carries it", () => {
         .map((r) => r.method + " " + r.path)
         .sort(),
     ).toEqual([
+      "DELETE /api/v3/admin/users/:username",
       "POST /api/v3/admin/organizations",
       "POST /api/v3/admin/users",
       "POST /api/v3/admin/users/:username/authorizations",
