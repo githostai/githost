@@ -4323,20 +4323,6 @@ describe("a person's own codespace", () => {
     expect(await enqueue("c-1", 903)).toMatchObject({ waits: [] });
   });
 
-  it("hands a start where Claude Code's sandbox can't start, as a laptop without one would, and keeps why", async () => {
-    const f = await fresh(CS);
-    await putOk({ press: true, start: true });
-    await later(0);
-    await takeOne();
-    const why = "bubblewrap: can't make a namespace";
-    await report({ claude_signed_in: true, sandbox_refused: why });
-    expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: why });
-    expect(await enqueue("a-1", 901)).toMatchObject({ waits: [] });
-    expect(await takeOne()).toMatchObject({ session: "a-1" });
-    // A report that doesn't say it was refused says it runs.
-    await report({ claude_signed_in: true });
-    expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: null });
-  });
 
   it("keeps its work as its person's Account asks, booting for it however it stands, and hands that first", async () => {
     const f = await fresh(CS);

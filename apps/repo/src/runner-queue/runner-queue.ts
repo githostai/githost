@@ -631,8 +631,6 @@ interface Report {
   readonly claude_signed_in?: boolean | undefined;
   /** A codespace's: how its setup stands. Absent: there's been no word of one. */
   readonly setup?: MachineSetup | undefined;
-  /** A codespace's: why Claude Code's sandbox can't start there, in its own words. Absent: it runs. */
-  readonly sandbox_refused?: string | undefined;
   /**
    * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
    * number of the choice before it as githostd knew it.

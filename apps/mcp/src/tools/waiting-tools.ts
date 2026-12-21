@@ -230,7 +230,6 @@ function asksYouOf(
 const HELD_WORDS: Readonly<Record<string, string>> = {
   "sign-in": "sign in to Claude in",
   runner: "run githost-runner in",
-  sandbox: "fix Claude Code's sandbox, which can't start in",
   offline: "start",
 };
 

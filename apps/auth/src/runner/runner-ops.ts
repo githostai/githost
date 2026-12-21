@@ -295,7 +295,6 @@ function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
               standingBy: c.standingBy,
               state: c.state,
               signedIn: c.signedIn,
-              sandboxRefused: c.sandboxRefused,
             },
           ];
     });
