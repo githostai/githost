@@ -416,8 +416,15 @@ pub fn session_tmp(home: &Path, key: &str) -> PathBuf {
     everyones(home).join("tmp").join(short)
 }
 
-/// The person's own home, if `home` is a project's.
+/// The person's own home, if `home` is a project's, named as `project_home` names one. A home can be set
+/// anywhere (`--home`), and one in some folder of theirs called `projects` is no project's: what's above
+/// it isn't githost-runner's to use, or to clear away.
 pub fn person_of(home: &Path) -> Option<&Path> {
+    let name = home.file_name()?.to_str()?;
+    let hash = name.split_once('-')?.0;
+    if hash.len() != 16 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     let projects = home.parent()?;
     (projects.file_name()? == "projects").then(|| projects.parent())?
 }
@@ -609,6 +616,9 @@ mod tests {
         );
         assert_eq!(person_of(&home), Some(own.as_path()));
         assert_eq!(person_of(&own), None);
+        let set = person.join("projects/runner");
+        assert_eq!(person_of(&set), None);
+        assert_eq!(everyones(&set), set);
 
         assert_eq!(joins_for(&own, &person, &person), own);
         assert_eq!(joins_for(&own, &person, &base), own);
