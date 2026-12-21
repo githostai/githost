@@ -53,6 +53,17 @@ interface SessionAsleepMessage {
   readonly attempt?: number | undefined;
 }
 
+/**
+ * Tell the agent's Inbox why a message to it would wait now, as of `at` (githost#200): a key of the
+ * causes table, or null when what's sent is taken up. `attempt`: failures before it.
+ */
+interface SessionWaitsMessage {
+  readonly type: "session/waits";
+  readonly waits: string | null;
+  readonly at: number;
+  readonly attempt?: number | undefined;
+}
+
 /** Wake a session that slept on its owner's Claude limit, now that it's reset; `attempt`: failures before it. */
 interface SessionWaitedMessage {
   readonly type: "session/waited";
@@ -129,6 +140,7 @@ type SessionMessage =
   | SessionToldMessage
   | SessionLineMessage
   | SessionAsleepMessage
+  | SessionWaitsMessage
   | SessionStopMessage
   | SessionWaitedMessage
   | SessionCutMessage
@@ -180,6 +192,13 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/asleep": {
     kind: "must-not-be-lost",
     why: "Queued with a session's move to asleep or to its end, or with the end of a stop that held it asleep: only this tells the agent's Inbox that the take its plugin held is dead, so the Inbox judges what waits and asks for a wake. Lost, a message handed to that take waits for good and nothing wakes the agent (githost#279). The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox takes a repeat as one.",
+    cost: 1,
+    // The message itself, or its successor queued.
+    rows: { read: 5, written: 5 },
+  },
+  "session/waits": {
+    kind: "must-not-be-lost",
+    why: "Queued when why a message to the agent would wait changes (recompact, githost#200): only this tells its Inbox, which says it to whoever writes to the agent. Lost, writers are told a stale reason until the next change. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox keeps the newest by `at`, so a late repeat changes nothing.",
     cost: 1,
     // The message itself, or its successor queued.
     rows: { read: 5, written: 5 },
@@ -249,6 +268,8 @@ async function receiveSessionMessage(
       );
     case "session/asleep":
       return await SessionOps.tellAsleep(access.context, message);
+    case "session/waits":
+      return await SessionOps.tellWaits(access.context, message);
     case "session/stop":
       return await SessionOps.tellStop(access.context, message);
     case "session/waited":
@@ -272,6 +293,7 @@ export type {
   SessionToldMessage as ToldMessage,
   SessionLineMessage as LineMessage,
   SessionAsleepMessage as AsleepMessage,
+  SessionWaitsMessage as WaitsMessage,
   SessionStopMessage as StopMessage,
   SessionUnheardMessage as UnheardMessage,
   SessionWaitedMessage as WaitedMessage,

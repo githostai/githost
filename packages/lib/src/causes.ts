@@ -21,6 +21,11 @@ interface CauseRow {
   readonly conclusion: CauseConclusion;
   /** It's a reason the audit log records an authority change for (`AuditWhy`). */
   readonly audited: boolean;
+  /**
+   * A message to the agent wakes it and is taken up (githost#200): githost, or the message itself,
+   * carries it on. False where a message waits for someone's act or for time to pass.
+   */
+  readonly messageWakes?: true;
 }
 
 const asked: CauseRow = {
@@ -73,7 +78,7 @@ const CAUSE_TABLE = {
    * Its machine stopped in the middle of its turn; its session is kept, asleep, and githost wakes it to
    * carry on, until it's stopped three times in a row.
    */
-  "machine-stopped": waits,
+  "machine-stopped": { ...waits, messageWakes: true },
   /** It couldn't fetch a repository it works from. */
   "fetch-failed": failed,
   /** Its role's guide couldn't be read. */
@@ -109,9 +114,9 @@ const CAUSE_TABLE = {
   /** There's no Claude secret it can use, removed or not chosen for it: a message or a start wakes it once there is. */
   "no-key": waits,
   /** Its provider failed, its own retries included: nobody's doing here, and its next message wakes it. */
-  "provider-away": waits,
+  "provider-away": { ...waits, messageWakes: true },
   /** The program that runs it stopped without being asked to; its session is kept, asleep. */
-  "harness-failed": waits,
+  "harness-failed": { ...waits, messageWakes: true },
   /** Its machine refused to wake it, for a reason none of the above names. */
   "wake-refused": failed,
   /** Its start failed, for a reason none of the above names. */
@@ -150,5 +155,31 @@ function causeOfWire(v: unknown): Cause | null {
   return null;
 }
 
+/**
+ * Why a message to an agent waits, said to whoever wrote it (githost#200), after the agent's name:
+ * "is out of budget: it reads this once it's funded". A cause where a message wakes it says nothing.
+ */
+function waitWords(cause: string): string | undefined {
+  if (!isCause(cause)) return "isn't running: it reads this when it's started again";
+  const row = causeRow(cause);
+  if (row.messageWakes === true) return undefined;
+  if (row.next === "fund") return "is out of budget: it reads this once it's funded";
+  switch (cause) {
+    case "limit":
+    case "machine-limit":
+      return "is waiting for a usage limit to reset: it reads this then";
+    case "no-place":
+      return "is waiting for a place to run: it reads this when another of its owner's agents finishes";
+    case "retired":
+      return "is retired";
+    case "revoked":
+      return "is revoked: nobody reads this";
+    default:
+      return row.asked
+        ? "is stopped: it reads this when it's started again"
+        : `isn't running (${cause}): it reads this when it's started again`;
+  }
+}
+
 export type { AuditedCause, Cause, CauseConclusion, CauseNext, CauseRow };
-export { CAUSES, causeOfWire, causeRow, isCause };
+export { CAUSES, causeOfWire, causeRow, isCause, waitWords };
