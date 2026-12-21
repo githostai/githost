@@ -383,13 +383,16 @@ export async function sessionPage(
         (): ReadonlyMap<number, string> => new Map(),
       ),
       // Worth less than the page: refused to whoever may not read its transcript, and said nothing of.
-      onAccount(s, "auth session changes", (a) =>
-        SessionClient.getChanges(a, ref, id),
-      ).catch((e: unknown) => {
-        if (!(e instanceof HttpError && e.status < 500))
-          console.error("session: changes", e);
-        return null;
-      }),
+      // Not yet begun, it has changed nothing (and its page may ask how many run at once instead).
+      d.state === "starting" || d.queued
+        ? null
+        : onAccount(s, "auth session changes", (a) =>
+            SessionClient.getChanges(a, ref, id),
+          ).catch((e: unknown) => {
+            if (!(e instanceof HttpError && e.status < 500))
+              console.error("session: changes", e);
+            return null;
+          }),
     ]);
   const deleted = read === "deleted";
   const transcript = deleted ? null : read;
