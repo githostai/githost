@@ -829,9 +829,22 @@ function setRest(
   live: Session.Ref,
   rest: Session.Rest,
 ): void {
-  const before = asksOf(GoalSql.selectRest(context.sql, live));
-  GoalSql.setRest(context.sql, live, rest);
-  if (!sameAsk(asksOf(rest), before)) recordNow(context);
+  const prior = GoalSql.selectRest(context.sql, live);
+  const before = asksOf(prior);
+  const asks = asksOf(rest);
+  const same = sameAsk(asks, before);
+  // The same ask still standing keeps the time it was first said: its page counts "Waiting for you"
+  // from it, as its home's row does (githost#684), whatever else the rest now says beside it. Not from
+  // before its goal last moved (a "not yet", a new version), whose rest goes with it (goal-ops restFor):
+  // said again since, it's said anew.
+  const goal = GoalSql.select(context.sql, context.entity.accountId);
+  const keeps =
+    same &&
+    asks !== null &&
+    prior !== null &&
+    (goal === undefined || prior.at >= goal.stateAt);
+  GoalSql.setRest(context.sql, live, keeps ? { ...rest, at: prior.at } : rest);
+  if (!same) recordNow(context);
 }
 
 /**
