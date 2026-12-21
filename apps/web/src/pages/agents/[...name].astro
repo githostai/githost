@@ -1031,7 +1031,7 @@ const haltRunner = live === undefined ? null : (() => {
               )}
               {a !== null && !isSelf && !gone && (
                 <li>
-                  <div><p class="pf-cred-h">Revoke {short}</p><p class="pf-cred-d">Ends its tokens and sessions, and those of the agents it made, and refuses every request from them until they're restored. Their names, grants and history stay.</p></div>
+                  <div><p class="pf-cred-h">Revoke {short}</p><p class="pf-cred-d">Ends its tokens and sessions, and those of the agents it made, and refuses every request from them until they're restored. Their names, roles and history stay.</p></div>
                   <Button variant="outline-danger" href={`${here}?confirm=revoke#credentials`}>Revoke {short}…</Button>
                 </li>
               )}

@@ -588,10 +588,9 @@ interface Invitation extends InvitationCreate {
  */
 interface Source {
   /**
-   * `grant`: an organization's agent in one of its repositories, whose grant is its role.
    * `all`: an agent given "all of <owner>'s repositories" at a role (docs/contributing/access.md).
    */
-  readonly kind: "owner" | "org" | "team" | "direct" | "grant" | "all";
+  readonly kind: "owner" | "org" | "team" | "direct" | "all";
   /** The team's slug, for `team` only. */
   readonly team?: string;
   readonly role: Role;
