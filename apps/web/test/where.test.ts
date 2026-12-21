@@ -375,7 +375,8 @@ describe("any of a person's own codespaces", () => {
 
   it("says what a start there does now, and names the one to act on", () => {
     const says = (now: InCodespaces) => line(now)?.detail ?? "";
-    const never = " Never on a computer, or on githost's own.";
+    const never =
+      " Only there: never on your own computer, or in a container of githost's.";
     assert.equal(
       says({ state: "ready", wakes: false, at }),
       `A start goes to one with room.${never}`,

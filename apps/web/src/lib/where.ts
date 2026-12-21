@@ -177,7 +177,7 @@ function inCodespacesChoice(now: InCodespaces): WhereChoice | null {
   return {
     value: IN_CODESPACES,
     label: "In your codespaces",
-    detail: `${does} Never on a computer, or on githost's own.`,
+    detail: `${does} Only there: never on your own computer, or in a container of githost's.`,
     spend: STOPS,
     onlyNamed: false,
   };
