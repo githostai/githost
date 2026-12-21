@@ -224,6 +224,8 @@ type AuditWhat =
   /** Who may use a key. */
   | "key-use"
   | "computer-use"
+  /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
+  | "codespaces"
   /**
    * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own
    * full-access token it was added with, null when they were signed in), and removed (`before`, with
