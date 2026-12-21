@@ -8,14 +8,14 @@ import { nowOf, type AgentNow } from "./agent-stamp";
 import { onTenant } from "./on-tenant";
 import { agentNamed } from "./sessions";
 
-/** How `login` stands now, for whoever reads its statuses; 404 for anyone else. 2 calls: the directory, its home. */
+/** How `login` stands now, for whoever it answers to (the row's spend isn't withheld); 404 for anyone else. 2 calls: the directory, its home. */
 export async function agentNow(s: Services, login: string): Promise<AgentNow> {
   const agent = await agentNamed(s, login, "retired-too");
   const page = await onTenant(s, "tenant agent row", (a) =>
     Tenant.listingRows(a, { tenantId: agent.ownerId }, [agent.id], true),
   );
   const row = page?.agents[0];
-  if (row === undefined || row.statusWithheld)
+  if (row === undefined || row.spendWithheld)
     throw new HttpError({
       status: 404,
       type: "not-found",
