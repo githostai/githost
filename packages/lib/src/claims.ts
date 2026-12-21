@@ -143,6 +143,7 @@ const ISSUER_NAMES = [
   "web",
   "git",
   "engine",
+  "ports",
 ] as const;
 type IssuerName = (typeof ISSUER_NAMES)[number];
 
