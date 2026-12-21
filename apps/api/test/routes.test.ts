@@ -3649,6 +3649,73 @@ const CASES: readonly Case[] = [
       },
     })),
   ),
+  // The repositories a computer takes workflow jobs for (runners-ops.ts workflowsRoute), each down its
+  // longest path: an offer that's written, and a withdrawal by a name the computer's list doesn't have.
+  ...(
+    [
+      ["GET", ""],
+      ["PUT", "/:owner/:repo"],
+      ["DELETE", "/:owner/:repo"],
+    ] as const
+  ).flatMap(([method, suffix]) =>
+    (
+      [
+        ["/api/v3/user/runners", "/api/v3/user/runners"],
+        ["/api/v3/orgs/:org/runners", "/api/v3/orgs/acceptance/runners"],
+      ] as const
+    ).map(([base, path]): Case => ({
+      method,
+      route: base + "/:runner_id/workflows" + suffix,
+      name: "a computer's workflow repositories",
+      exact: true,
+      async run() {
+        const offered = {
+          repoId: 700,
+          fullName: "mona/old-name",
+          offeredBy: 101,
+          offeredAt: 1,
+        };
+        const w = fakeWorld({
+          repos: [{ id: 700, owner_id: 101, name: "diary" }],
+          account: (s) =>
+            s.path === "/runners/0123456789abcdef/allowed"
+              ? { status: 200, body: { createdBy: 102, allowed: [] } }
+              : undefined,
+          runnerQueue: (s) =>
+            s.path === "/workflows"
+              ? {
+                  status: 200,
+                  body: {
+                    name: "studio",
+                    os: "macos",
+                    arch: "arm64",
+                    refused: null,
+                    repos: [offered],
+                  },
+                }
+              : s.path === "/workflows/repos/700"
+                ? s.method === "PUT"
+                  ? { status: 200, body: offered }
+                  : { status: 204, body: null }
+                : undefined,
+          repo: (s) =>
+            s.path === "/ci/computers/0123456789abcdef"
+              ? { status: 200, body: {} }
+              : undefined,
+        });
+        const r = await call(
+          w,
+          method,
+          path +
+            "/0123456789abcdef/workflows" +
+            suffix.replace(":owner/:repo", "mona/diary"),
+          { auth: "Bearer " + w.accounts.person.token },
+        );
+        expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
+        return w;
+      },
+    })),
+  ),
   // Adding a computer with a code, on a person's own token (runners-ops.ts joinsRoute).
   ...(
     [

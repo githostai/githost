@@ -20,9 +20,12 @@
 //! The rules are few and short for a reason. Claude Code gives them to the sandbox too, and a Mac's
 //! takes only so much: past that, no command runs at all (2.1.348).
 //!
-//! The tools write only where the shell may. Anywhere else would undo the rest: a hook in the
-//! folder's own settings, a line in the person's shell profile or a repository's git hook runs
-//! outside the sandbox.
+//! The tools write where the person's own Claude Code would, but in githostd's folder and other
+//! agents'. In the session's own folder they leave alone what Claude Code or git would run outside
+//! the sandbox (a hook in the folder's settings, an MCP server, a clone's git hooks and config),
+//! which would reach githostd's folder from there. The guard judges a path before Claude Code
+//! writes, so a link the session's shell swaps in between gets past it, as it would get past
+//! Claude Code's own permission rules.
 //!
 //! In a container there's one agent, and the container is the wall (runner.rs `files`).
 
@@ -244,11 +247,15 @@ impl Walls {
         };
         let within = |v: &[PathBuf]| v.iter().any(|b| under(&at, b));
         if writes {
-            if !within(&self.write) {
-                return Some("a session's tools write only in its own folder and its $TMPDIR");
+            // In its own folders, not what Claude Code or git would run outside the sandbox, where
+            // it would reach githostd's folder. Elsewhere, what the person's own Claude Code can
+            // write, but for what's hidden.
+            if within(&self.write) {
+                let acted_on = within(&self.kept) || at.components().any(is_acted_on);
+                return acted_on.then_some("Claude Code and git act on this outside the sandbox");
             }
-            if within(&self.kept) || at.components().any(|c| is_git(c)) {
-                return Some("Claude Code and git act on this outside the sandbox");
+            if within(&self.hidden) {
+                return Some("githost-runner's own files and other agents' aren't this session's to change");
             }
             return None;
         }
@@ -763,6 +770,14 @@ fn is_git(c: Component) -> bool {
     c.as_os_str().eq_ignore_ascii_case(".git")
 }
 
+/// A part of a path Claude Code or git act on outside the sandbox, in a session's own folder: a
+/// clone's `.git`, settings and hooks in `.claude`, MCP servers in `.mcp.json`. In any case, as a
+/// Mac's disk takes either.
+fn is_acted_on(c: Component) -> bool {
+    let n = c.as_os_str();
+    is_git(c) || n.eq_ignore_ascii_case(".claude") || n.eq_ignore_ascii_case(".mcp.json")
+}
+
 /// An absolute path as Claude Code's `Read` and `Edit` rules match it, without the rule's own `/`
 /// before it: as it is on a Mac and Linux; on Windows in POSIX form, as Claude Code turns every path
 /// before matching (`C:\Data\a` is `/c/Data/a`, so its rule is `Read(//c/Data/a)`).
@@ -1013,13 +1028,13 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_writes_only_where_the_shell_may_and_never_what_runs_outside_it() {
+    fn a_tool_writes_but_in_githostds_folder_and_other_agents_and_never_what_runs_outside_it() {
         let c = computer("writes");
+        assert!(!c.refused("Write", json!({ "file_path": c.at("elsewhere/tool") })));
         for p in [
             "g/sessions/s1/settings.json",
             "g/sessions/s1/walls.json",
             "g/agents/o/sib/notes",
-            "elsewhere/tool",
             "g/agents/o/me/.claude/settings.json",
             "g/agents/o/me/.mcp.json",
             "g/agents/o/me/work/.git/hooks/pre-commit",

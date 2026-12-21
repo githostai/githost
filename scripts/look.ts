@@ -15,7 +15,7 @@
 //   Give it more than once for several walks: the team is seeded once, and each walk gets a copy of it as seeded, so
 //   nothing one changes reaches the next, and one that fails or runs past WALK_MS doesn't stop the others. Their
 //   lines and pictures start with the walk's file name. `export const as = "harbor/lead"` in a walk signs it in as
-//   someone other than --as.
+//   someone other than --as. `export const minutes = 30` gives one that waits on a real deadline longer than WALK_MS.
 // - LOOK_OUT=<folder> writes the pictures there, each as it's taken, instead of printing them.
 // - LOOK_ZONE=<IANA zone> is the browser's time zone (America/Chicago unless set), so times read as a reader's.
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -76,6 +76,8 @@ interface Seeded {
   issues: Record<string, number>;
   /** Each agent's newest session, by its short name. */
   sessions: Record<string, string>;
+  /** SEED_MORNING's: mara's own computer, joined and never turned on. */
+  laptop?: string | undefined;
 }
 
 // tests/ui is checked under its own config, with the DOM lib: imported by a name tsc doesn't follow, as
@@ -218,7 +220,8 @@ function session(who: string): string | undefined {
   return /githost_session=(\S+)/.exec(out)?.[1];
 }
 
-/** The longest one walk may take. */
+/** The longest one walk may take, unless it says it needs longer (its `minutes`): one that waits on a real
+ * deadline, such as a runner's 15 minutes, can't take less. */
 const WALK_MS = 10 * 60_000;
 /** The tallest picture, in pixels. */
 const PIECE = 1800;
@@ -350,7 +353,12 @@ try {
       }
       const module = (await import(
         pathToFileURL(resolve(root, walk)).href
-      )) as { default: (w: Walk) => Promise<void>; as?: string };
+      )) as {
+        default: (w: Walk) => Promise<void>;
+        as?: string;
+        minutes?: number;
+      };
+      const limit = Math.max(WALK_MS, (module.minutes ?? 0) * 60_000);
       const cookie = session(module.as ?? who);
       opened = await open(1440, "light", cookie);
       const { context, page } = opened;
@@ -396,10 +404,8 @@ try {
         }),
         new Promise<never>((_, fail) => {
           clock = setTimeout(() => {
-            fail(
-              new Error(`not done after ${String(WALK_MS / 60_000)} minutes`),
-            );
-          }, WALK_MS);
+            fail(new Error(`not done after ${String(limit / 60_000)} minutes`));
+          }, limit);
         }),
       ]);
     } catch (e) {

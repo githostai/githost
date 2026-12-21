@@ -305,7 +305,7 @@ const startsHere = canOpen && list.rows.length === 0 && further === null && !fil
             {i.assignees.length > 0 || i.comments > 0 ? (
               <Fragment slot="side">
                 {i.assignees.length > 0 && <span class="people" title={`Assigned to ${i.assignees.join(", ")}`}><span class="sr-only">Assigned to {i.assignees.join(", ")}</span>{i.assignees.slice(0, 3).map((a) => <IdentityMark name={a} kind={kindFor(a)} size={20} />)}</span>}
-                {i.comments > 0 && <a class="comments" href={`${hrefOf(i)}#comments`}><Icon name="comment" inline />{i.comments}<span class="sr-only"> comments</span></a>}
+                {i.comments > 0 && <a class="comments" href={`${hrefOf(i)}#comments`}><Icon name="comment" inline />{i.comments}<span class="sr-only"> {i.comments === 1 ? "comment" : "comments"}</span></a>}
               </Fragment>
             ) : null}
           </ListRow>

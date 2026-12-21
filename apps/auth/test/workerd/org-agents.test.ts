@@ -1234,6 +1234,57 @@ describe("replacing an agent's token", () => {
     ).not.toHaveProperty("madeSignedIn");
   });
 
+  it("is made and rotated on its owner's token though they administer the site too, and ended on any administrator's", async () => {
+    const { id } = await makeAgent(await signedIn("person"), "kept");
+    const promoted = await call(
+      ACCOUNTS.person,
+      await serviceSeal("auth", "claim", { for: ACCOUNTS.person }),
+      "PUT",
+      "/site-admin",
+      { siteAdmin: true },
+    );
+    expect([promoted.status, field(promoted.body, "siteAdmin")]).toEqual([
+      200,
+      true,
+    ]);
+    const owner = await sealFor(ACCOUNTS.person, (await fullToken()).token);
+    // No longer than the token it's made on.
+    const ends = { ...FINE, expires: { kind: "default" } };
+    const made = await call(id, owner, "POST", "/tokens", ends);
+    expect(made.status).toBe(201);
+    const rotated = await call(
+      id,
+      owner,
+      "POST",
+      "/tokens/" + text(made.body, "view", "tokenId") + "/rotate",
+    );
+    expect(rotated.status).toBe(201);
+    // Nor does it change what their token that manages the organization's agents does: make one, and
+    // replace its token.
+    const { seal: manages } = await makeToken("person");
+    const helper = await makeAgent(manages, "helper");
+    expect(
+      (await call(helper.id, manages, "POST", "/tokens/replace")).status,
+    ).toBe(201);
+    // Another administrator's token makes none here, and still ends this one.
+    const admin = await principalSeal("admin", "full");
+    const refused = await call(id, admin, "POST", "/tokens", ends);
+    expect([refused.status, field(refused.body, "type")]).toEqual([
+      403,
+      "sign-in-required",
+    ]);
+    const token = text(rotated.body, "token");
+    expect(await live(id, token)).toBe(true);
+    const ended = await call(
+      id,
+      admin,
+      "DELETE",
+      "/tokens/" + text(rotated.body, "view", "tokenId"),
+    );
+    expect(ended.status).toBe(204);
+    expect(await live(id, token)).toBe(false);
+  });
+
   it("never restores: a revoked or a retired agent is 409", async () => {
     const { seal } = await makeToken("person");
     const { id } = await makeAgent(seal, "deployer");

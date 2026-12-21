@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   headerOf,
+  heldOf,
   waitsFor,
+  type HeaderRunner,
   type HeaderFacts,
 } from "../src/lib/account/agent-header.ts";
 import type { AgentSession } from "../src/lib/sessions.ts";
@@ -180,4 +182,75 @@ void test("its box says when it reads what's written: working, done for now, and
   // Claude Code isn't open on its machine: the page says so, and nothing brings it back.
   assert.equal(at("done", { why: "Claude Code isn't open" }), null);
   assert.equal(waitsFor({ ...head, stateKnown: false }), null);
+});
+
+const laptop: HeaderRunner = {
+  id: "r1",
+  name: "laptop",
+  kind: "local",
+  online: false,
+  capacity: 2,
+  owner: "ada",
+  sessions: [],
+};
+
+void test("a start queued on its person's own computer that's off waits for them, in settings-pages' words (githost#666)", () => {
+  const queued: AgentSession = {
+    ...endedSession,
+    state: "starting",
+    queued: false,
+    runner: "r1",
+    endedAt: null,
+    endedWhy: null,
+  };
+  const mine = heldOf(queued, queued, [laptop], "ada");
+  assert.ok(mine !== null);
+  assert.equal(mine.yours, true);
+  assert.equal(mine.didnt, false);
+  assert.match(mine.words.line, /^Waiting for you to start laptop: turn it on/);
+  // To anyone else, it waits for the computer, not for them.
+  assert.equal(heldOf(queued, queued, [laptop], "ben")?.yours, false);
+  // Full: nobody's to answer.
+  const full = heldOf(
+    queued,
+    queued,
+    [{ ...laptop, online: true, sessions: [{}, {}] }],
+    "ada",
+  );
+  assert.ok(full !== null);
+  assert.equal(full.yours, false);
+  assert.match(
+    full.words.line,
+    /^Waiting for room on laptop: 2 of 2 are running/,
+  );
+  // On, with room: it's only starting.
+  assert.equal(
+    heldOf(queued, queued, [{ ...laptop, online: true }], "ada"),
+    null,
+  );
+  // Taken and running: nothing held.
+  assert.equal(
+    heldOf({ ...queued, state: "running" }, queued, [laptop], "ada"),
+    null,
+  );
+});
+
+void test("a start nobody took within the deadline says it didn't start, and what to do (githost#666)", () => {
+  const gaveUp: AgentSession = {
+    ...endedSession,
+    runner: "r1",
+    endedWhy:
+      "failed: never started: no runner took it, and laptop wasn't in touch",
+    endedBy: null,
+  };
+  const held = heldOf(undefined, gaveUp, [laptop], "ada");
+  assert.ok(held !== null);
+  assert.equal(held.didnt, true);
+  assert.equal(held.words.head, "Didn't start");
+  assert.match(
+    held.words.line,
+    /Start it again once you've turned laptop on\.$/,
+  );
+  // An ordinary end is no such thing.
+  assert.equal(heldOf(undefined, endedSession, [laptop], "ada"), null);
 });
