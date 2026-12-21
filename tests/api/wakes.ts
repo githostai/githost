@@ -12,7 +12,11 @@ interface Agent {
   readonly login: string;
   readonly token: string;
 }
-type Job = { readonly id: string; readonly kind: string } | null;
+type Job = {
+  readonly id: string;
+  readonly kind: string;
+  readonly session: string;
+} | null;
 
 /** How long a wake that mustn't come is waited for; one that must comes well within it. */
 const NO_WAKE_S = 20;
@@ -127,6 +131,45 @@ export async function run(t: Helpers): Promise<void> {
       auth: bearer(runner),
       body: { state: "asleep" },
     });
+    // Its person gave it push on the repository (above), so its role line wakes it, whether that came
+    // before it slept or after (docs/contributing/access.md): it takes it in, and sleeps again.
+    const woken = await job(30);
+    assert.equal(woken?.kind, "wake", "its person's grant wakes it");
+    await ok("POST", `/api/runner/jobs/${woken.id}/ack`, {
+      auth: bearer(runner),
+      body: { ok: true },
+    });
+    const s = await session(t.BASE, a.token);
+    try {
+      for (let i = 0; i < 5; i++) {
+        const r = await s.client.callTool({
+          name: "take_delivery",
+          arguments: { wait: 0 },
+        });
+        const out: unknown = r.structuredContent;
+        const delivery =
+          typeof out === "object" && out !== null && "delivery" in out
+            ? out.delivery
+            : null;
+        if (
+          typeof delivery !== "object" ||
+          delivery === null ||
+          !("id" in delivery) ||
+          typeof delivery.id !== "string"
+        )
+          break;
+        await s.client.callTool({
+          name: "ack_delivery",
+          arguments: { id: delivery.id },
+        });
+      }
+    } finally {
+      await s.client.close();
+    }
+    await ok("POST", `/api/runner/sessions/${woken.session}/state`, {
+      auth: bearer(runner),
+      body: { state: "asleep" },
+    });
     return job;
   };
 
@@ -191,7 +234,11 @@ export async function run(t: Helpers): Promise<void> {
         holds: await holds(none),
       });
       assert.equal(j, null);
-      assert.deepEqual(await holds(none), ["mention"]);
+      // Its role line, taken in, is still unread there beside it.
+      assert.deepEqual(
+        (await holds(none)).filter((r) => r !== "account"),
+        ["mention"],
+      );
 
       const answer = await told(theirs, "send", {
         to: none.login,

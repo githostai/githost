@@ -23,7 +23,7 @@ under `/api/v3/orgs/{org}/…` and `/api/v3/users/{username}/…`:
 | `GET …/projectsV2/{number}`                                                                      | A project.                                                                                                                |
 | `GET`, `POST …/projectsV2/{number}/fields`                                                       | Its fields; add a text, number, date, single select or iteration field.                                                   |
 | `GET …/projectsV2/{number}/fields/{field_id}`                                                    | A field.                                                                                                                  |
-| `GET`, `POST …/projectsV2/{number}/items`                                                        | A page of its items (`fields`, `per_page`, `after`, `q=is:archived` for the archived ones); add an issue or pull request. |
+| `GET`, `POST …/projectsV2/{number}/items`                                                        | A page of its items (`fields`, `per_page`, `after`, and `q`, a filter); add an issue or pull request.                     |
 | `GET`, `PATCH`, `DELETE …/projectsV2/{number}/items/{item_id}`                                   | An item; set its field values; remove it.                                                                                 |
 | `POST /orgs/{org}/projectsV2/{number}/drafts`, `POST /user/{user_id}/projectsV2/{number}/drafts` | Add a draft.                                                                                                              |
 | `POST /orgs/{org}/projectsV2/{number}/views`, `POST /users/{user_id}/projectsV2/{number}/views`  | Add a table, board or roadmap view.                                                                                       |
@@ -33,9 +33,10 @@ under `/api/v3/orgs/{org}/…` and `/api/v3/users/{username}/…`:
 Where githost differs:
 
 - **Adding an item** takes the issue's or pull request's `id`, as on GitHub, or `owner`, `repo` and `number`.
-- **`q` on items** takes `is:archived`, or `-is:archived` (the default); any other `q` is 422. A view's
-  items (`…/views/{view_number}/items`) are filtered by its filter. Pages go forward with `after`;
-  `before` is 422.
+- **`q` on items**, and GraphQL's `items(query:)`, take a view's filter (below), and the items it keeps
+  come in the project's order. `is:archived` reads the archived items, which no other part of a filter
+  matches: with more, it's 422. A view's items (`…/views/{view_number}/items`) are filtered by its own
+  filter. Pages go forward with `after`; `before` is 422.
 - **A view's filter** takes what a person types on GitHub:
   - free text, matched where a word starts in the title or a text field;
   - `-` to negate, `a,b` for either, and quotes;
@@ -89,6 +90,10 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
   `columns`.
 - An item has its `content` (`Issue`, `PullRequest` or `DraftIssue`), `fieldValues` and
   `fieldValueByName`.
+- A draft's `assignees` are people and agents, at most 10. `addProjectV2DraftIssue` and
+  `updateProjectV2DraftIssue` take their `assigneeIds`: in a change, the whole set, `[]` takes everyone
+  off, and leaving it out keeps them. Nobody is told, since a draft is the project's alone. GitHub's
+  REST adds a draft with its title and body only.
 - A multi-select field (`ProjectV2MultiSelectField`) has its `multiSelectOptions`, and an item's value of one
   (`ProjectV2ItemFieldMultiSelectValue`) has the `options` it holds and their names as one `value`.
   `multiSelectOptionIds` sets every option the item holds from then on; none clears it. GitHub's REST

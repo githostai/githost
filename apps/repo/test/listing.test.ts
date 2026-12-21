@@ -224,6 +224,8 @@ describe("the owner's listing row", () => {
         since: 12,
         session: "s1",
         resting: null,
+        cause: null,
+        last: null,
         asks: null,
         asksAt: null,
         asksOn: null,
@@ -480,7 +482,14 @@ describe("the owner's listing row", () => {
       ListingSql.setRun(
         run.sql,
         id,
-        { state: "running", since: 6, session: "s9", resting: null },
+        {
+          state: "running",
+          since: 6,
+          session: "s9",
+          resting: null,
+          cause: null,
+          last: null,
+        },
         null,
         { account: null, at: null, on: null, repoId: null, thing: null },
         null,
@@ -523,6 +532,8 @@ describe("the owner's listing row", () => {
       since: seq,
       session: "s" + String(accountId),
       resting: null,
+      cause: null,
+      last: null,
       asks: null,
       asksAt: null,
       asksOn: null,
@@ -1017,7 +1028,14 @@ describe("the owner's listing row", () => {
           ListingSql.setRun(
             on,
             id,
-            { state: "asleep", since: 5, session: "s", resting: null },
+            {
+              state: "asleep",
+              since: 5,
+              session: "s",
+              resting: null,
+              cause: null,
+              last: null,
+            },
             null,
             { account: null, at: null, on: null, repoId: null, thing: null },
             s,
@@ -1594,7 +1612,14 @@ describe("the owner's listing row", () => {
       ListingSql.setRun(
         sql,
         made(1),
-        { state: "running", since: 90, session: "s", resting: null },
+        {
+          state: "running",
+          since: 90,
+          session: "s",
+          resting: null,
+          cause: null,
+          last: null,
+        },
         null,
         { account: null, at: null, on: null, repoId: null, thing: null },
         null,
@@ -2095,6 +2120,59 @@ describe("the owner's listing row", () => {
     });
   });
 
+  it("keeps why its run isn't working, and with none live the run that ended (#209)", async () => {
+    const run = (
+      seq: number,
+      state: "asleep" | "none",
+      cause: "no-model" | "stopped" | null,
+      last: string | null,
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: seq * 10,
+      accountId: AGENT,
+      state,
+      since: 20,
+      session: state === "none" ? null : "s1",
+      resting: null,
+      cause,
+      last,
+      asks: null,
+      asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      goal: null,
+      stopped: null,
+    });
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 10,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+      run(2, "asleep", "no-model", null),
+    ]);
+    const row = () => within((sql) => ListingSql.select(sql, AGENT));
+    expect((await row())?.run).toMatchObject({
+      state: "asleep",
+      cause: "no-model",
+      last: null,
+    });
+    await deliver(AGENT, [run(3, "none", "stopped", "s1")]);
+    expect((await row())?.run).toMatchObject({
+      state: "none",
+      session: null,
+      cause: "stopped",
+      last: "s1",
+    });
+  });
+
   it("keeps since when a running agent has been between turns without moving the order, and none for another state", async () => {
     const run = (
       seq: number,
@@ -2109,6 +2187,8 @@ describe("the owner's listing row", () => {
       since: 20,
       session: "s1",
       resting,
+      cause: null,
+      last: null,
       asks: null,
       asksAt: null,
       asksOn: null,
@@ -2132,7 +2212,14 @@ describe("the owner's listing row", () => {
     ]);
     const row = () => within((sql) => ListingSql.select(sql, AGENT));
     expect(await row()).toMatchObject({
-      run: { state: "running", since: 20, session: "s1", resting: null },
+      run: {
+        state: "running",
+        since: 20,
+        session: "s1",
+        resting: null,
+        cause: null,
+        last: null,
+      },
       changedAt: 20,
     });
     // Its turn ended at 25, told once that lasted: the row says so, and the order stays.
@@ -2167,6 +2254,8 @@ describe("the owner's listing row", () => {
       since: 20,
       session: "s1",
       resting,
+      cause: null,
+      last: null,
       asks,
       asksAt: asks === null ? null : 22,
       asksOn: asks === null ? null : "message",
@@ -2230,6 +2319,8 @@ describe("the owner's listing row", () => {
             since: 20,
             session: "s1",
             resting: null,
+            cause: null,
+            last: null,
             goal: null,
             stopped: null,
           },
@@ -2358,7 +2449,14 @@ describe("the owner's listing row", () => {
       ListingSql.setRun(
         sql,
         AGENT,
-        { state: "asleep", since: 20, session: "s1", resting: null },
+        {
+          state: "asleep",
+          since: 20,
+          session: "s1",
+          resting: null,
+          cause: null,
+          last: null,
+        },
         null,
         {
           account: A.person,
