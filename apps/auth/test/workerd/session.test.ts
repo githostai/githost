@@ -5313,7 +5313,9 @@ describe("what a move writes (#373)", () => {
     // session was read once for the move and whether its home was told a moment with it: 19 each.
     // A move to asleep reads 1 more, queueing its Inbox's word. And each, as a request that writes,
     // reads 1 to look for codespaces whose owners are still to hear of them (CodespaceActor.queueTell).
-    expect([asleep.read, running.read, first.read]).toEqual([19, 18, 19]);
+    // The moved session, live before and after, is the open one: neither the compact state before the
+    // move nor recompact reads it again (#209 step 2), where they read 19, 18 and 19.
+    expect([asleep.read, running.read, first.read]).toEqual([17, 16, 17]);
   });
 });
 
@@ -6957,6 +6959,33 @@ describe("the owner's list", () => {
     await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
     return (await runsTold()).at(-1);
   };
+
+  it("is told why its run isn't working: a refused wake's cause, and with none live, the run that ended and its cause (#209)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    expect(await lastRun()).toMatchObject({ state: "asleep", cause: null });
+    // Asleep still, but now refused a wake: the list hears why, though the state didn't move.
+    await move(
+      moveOf(id, 3, "asleep", {
+        why: "failed: there's no model by that name",
+        cause: "no-model",
+      }),
+    );
+    expect(await lastRun()).toMatchObject({
+      state: "asleep",
+      cause: "no-model",
+      last: null,
+    });
+    await move(moveOf(id, 4, "ended", { why: "stopped", cause: "stopped" }));
+    expect(await lastRun()).toMatchObject({
+      state: "none",
+      session: null,
+      cause: "stopped",
+      last: id,
+    });
+  });
 
   it("is told a running agent is between turns once that has lasted, and at once that it's in a turn again", async () => {
     await world();

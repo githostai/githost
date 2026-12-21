@@ -373,6 +373,17 @@ interface SessionCompact {
   readonly session: string | null;
 }
 
+/**
+ * The compact state with why its run isn't working, as its home's listing keeps it (account/run):
+ * `none`, why its newest session ended (`last`); asleep, why its last wake was refused; null otherwise,
+ * and where nobody named a cause. Read from the rows the compact state reads already.
+ */
+interface SessionRun extends SessionCompact {
+  readonly cause: Cause | null;
+  /** With `none`: its newest ended session, the run that ended; null otherwise, or when it has had none. */
+  readonly last: string | null;
+}
+
 /** POST /session: start the agent's session. */
 interface SessionStartBody {
   /** The runner; null: the owner's pick. */
@@ -1547,6 +1558,7 @@ export type {
   SessionStopped as Stopped,
   SessionView as View,
   SessionCompact as Compact,
+  SessionRun as Run,
   SessionStartBody as StartBody,
   SessionStarted as Started,
   SessionShort as Short,
