@@ -278,19 +278,22 @@ pub fn search(workdir: &Path, except: &[PathBuf], reach: Reach) -> Found {
         let Ok(rd) = std::fs::read_dir(&d) else {
             continue;
         };
-        next.extend(
-            rd.filter_map(|x| x.ok())
-                .filter(|x| x.file_type().is_ok_and(|t| t.is_dir()))
-                .filter(|x| x.file_name() != "node_modules" && x.file_name() != "target")
-                .filter(|x| x.file_name() != ".git")
-                // A clone coming back from the saved memory, not whole yet.
-                .filter(|x| {
-                    !x.file_name()
-                        .to_string_lossy()
-                        .ends_with(crate::memory::RESTORING)
-                })
-                .map(|x| (x.path(), depth + 1)),
-        );
+        let mut dirs: Vec<PathBuf> = rd
+            .filter_map(|x| x.ok())
+            .filter(|x| x.file_type().is_ok_and(|t| t.is_dir()))
+            .filter(|x| x.file_name() != "node_modules" && x.file_name() != "target")
+            .filter(|x| x.file_name() != ".git")
+            // A clone coming back from the saved memory, not whole yet.
+            .filter(|x| {
+                !x.file_name()
+                    .to_string_lossy()
+                    .ends_with(crate::memory::RESTORING)
+            })
+            .map(|x| x.path())
+            .collect();
+        // The disk lists them in any order: where a search stops short is the same each time.
+        dirs.sort();
+        next.extend(dirs.into_iter().map(|c| (c, depth + 1)));
     }
     // Linked worktrees are found from the repository they share: an agent makes them beside its
     // clone or inside it (where the walk doesn't look). Each names its own folder in
