@@ -26,11 +26,6 @@ const CASES: Readonly<Record<keyof typeof F, Case>> = {
     f: F.theRunnerReadsItsView,
     call: (a) => RunnerQueueClient.view(a, rn1),
   },
-  theOwnerSetsCapacity: {
-    f: F.theOwnerSetsCapacity,
-    call: (a) =>
-      RunnerQueueClient.setCapacity(a, rn1, F.theOwnerSetsCapacity.body),
-  },
   theWakeConsumerEnqueuesAWake: {
     f: F.theWakeConsumerEnqueuesAWake,
     call: (a) =>
@@ -65,6 +60,11 @@ const CASES: Readonly<Record<keyof typeof F, Case>> = {
   theContainerEnded: {
     f: F.theContainerEnded,
     call: (a) => RunnerQueueClient.ended(a, rn1, F.theContainerEnded.body),
+  },
+  aPersonsCodespaceIsMade: {
+    f: F.aPersonsCodespaceIsMade,
+    call: (a) =>
+      RunnerQueueClient.putCodespace(a, F.aPersonsCodespaceIsMade.body),
   },
   theOwnerRevokesTheRunner: {
     f: F.theOwnerRevokesTheRunner,

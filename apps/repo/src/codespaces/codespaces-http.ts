@@ -1,7 +1,9 @@
 // The codespaces aspect's HTTP, inside the keys object of a level (KeysDomain.codespaces): the scope check,
 // each body read with care, and one operation a route (codespaces-ops.ts).
 import type { OpenedClaims as ClaimsOpened } from "@githost/lib/claims";
+import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
+import * as KeysParse from "../keys/keys-parse.ts";
 import type { Matched } from "../route-guard.ts";
 import { isAgentId } from "@githost/directory/read";
 import { readObject } from "../tenant/tenant-parse.ts";
@@ -141,8 +143,6 @@ function visibilityOf(raw: unknown): Codespaces.Visibility | undefined {
 }
 
 function putOf(body: Record<string, unknown>): Codespaces.PutBody {
-  const by = body["by"];
-  if (!isId(by)) return invalid("by is required: who sets it");
   const visibility = visibilityOf(body["visibility"]);
   const value = valueIn(body["value"]);
   const place = CodespacesOps.placeIn(body["place"]);
@@ -151,7 +151,6 @@ function putOf(body: Record<string, unknown>): Codespaces.PutBody {
     invalid("agents must be all or selected");
   const agents = raw as Codespaces.Agents | undefined;
   return {
-    by,
     ...(agents === undefined ? {} : { agents }),
     ...(body["selectedAgents"] === undefined
       ? {}
@@ -169,6 +168,19 @@ function putOf(body: Record<string, unknown>): Codespaces.PutBody {
       : { selected: idsOf(body["selected"], "selected") }),
     ...(place === undefined ? {} : { place }),
   };
+}
+
+/** What every write says: only its claim reaches these routes, so who is as whoever decided said. */
+function writeOf(body: Record<string, unknown>): Codespaces.Write {
+  const actor = Audit.parseActor(body["actor"]);
+  if (actor === null || actor.by === null)
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "actor must say who is acting",
+    });
+  const home = body["home"];
+  return { actor, home: isRecord(home) ? KeysParse.parseOwner(home) : null };
 }
 
 function pageOf(url: URL): { limit: number; offset: number } {
@@ -291,6 +303,7 @@ async function answer(
   // auth's claim for a person's own account: the one level where a secret says which agents use it.
   const personal =
     opened?.claims.kind === "service" && opened.claims.purpose === USER;
+  const now = Date.now();
   switch (route.method + " " + route.path.replace(/\(.*?\)/g, "")) {
     case "GET /codespaces/public-key":
       return json(await CodespacesOps.publicKey(context));
@@ -309,13 +322,17 @@ async function answer(
           url.searchParams.get("after") ?? "",
         ),
       );
-    case "POST /codespaces/restore":
+    case "POST /codespaces/restore": {
+      const body = await readObject(request);
       return json(
         CodespacesExport.restoreSecrets(
           context,
-          restoreOf(await readObject(request)),
+          restoreOf(body),
+          writeOf(body),
+          now,
         ),
       );
+    }
     case "POST /codespaces/use":
       return json(
         CodespacesOps.useFor(context, useOf(await readObject(request))),
@@ -330,6 +347,8 @@ async function answer(
         agentId,
         namesOf(body["names"]),
         makerOf(body["makerId"]),
+        writeOf(body),
+        now,
       );
       return noContent();
     }
@@ -352,19 +371,36 @@ async function answer(
         name,
         personal,
         idsOf(body["agentIds"], "agentIds", "agent"),
+        writeOf(body),
+        now,
       );
       return noContent();
     }
     case "PUT /codespaces/secrets/:name/agents/:agentId":
-      CodespacesOps.addSelectedAgent(context, name, personal, agentId);
+      CodespacesOps.addSelectedAgent(
+        context,
+        name,
+        personal,
+        agentId,
+        writeOf(await readObject(request)),
+        now,
+      );
       return noContent();
     case "DELETE /codespaces/secrets/:name/agents/:agentId":
-      CodespacesOps.removeSelectedAgent(context, name, personal, agentId);
+      CodespacesOps.removeSelectedAgent(
+        context,
+        name,
+        personal,
+        agentId,
+        writeOf(await readObject(request)),
+        now,
+      );
       return noContent();
     case "GET /codespaces/secrets/:name":
       return json(CodespacesOps.getSecret(context, name));
     case "PUT /codespaces/secrets/:name": {
-      const put = putOf(await readObject(request));
+      const body = await readObject(request);
+      const put = putOf(body);
       // A person's own secret goes only where they select it, whoever calls (api's REST, the web pages):
       // with none selected, no machine has it.
       const isUser = personal;
@@ -378,13 +414,19 @@ async function answer(
         context,
         name,
         isUser ? { ...put, visibility: "selected" } : put,
-        Date.now(),
+        writeOf(body),
+        now,
         isUser,
       );
       return json(done, done.created ? 201 : 200);
     }
     case "DELETE /codespaces/secrets/:name":
-      CodespacesOps.deleteSecret(context, name);
+      CodespacesOps.deleteSecret(
+        context,
+        name,
+        writeOf(await readObject(request)),
+        now,
+      );
       return noContent();
     case "GET /codespaces/secrets/:name/repositories": {
       const { limit, offset } = pageOf(url);
@@ -396,14 +438,28 @@ async function answer(
         context,
         name,
         idsOf(body["repoIds"], "repoIds"),
+        writeOf(body),
+        now,
       );
       return noContent();
     }
     case "PUT /codespaces/secrets/:name/repositories/:repoId":
-      CodespacesOps.addSelected(context, name, repoId);
+      CodespacesOps.addSelected(
+        context,
+        name,
+        repoId,
+        writeOf(await readObject(request)),
+        now,
+      );
       return noContent();
     case "DELETE /codespaces/secrets/:name/repositories/:repoId":
-      CodespacesOps.removeSelected(context, name, repoId);
+      CodespacesOps.removeSelected(
+        context,
+        name,
+        repoId,
+        writeOf(await readObject(request)),
+        now,
+      );
       return noContent();
     default:
       throw new HttpError({

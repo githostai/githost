@@ -26,6 +26,8 @@ import {
   REPORT_MAX_FOLDERS,
   REPORT_MAX_SESSIONS,
   isRemoteControlUrl,
+  type StandingBy,
+  type CodespaceBody,
   type ContainerDef,
   type Def,
   type EnqueueBody,
@@ -102,6 +104,55 @@ function capacityOf(v: unknown): number {
     : contract("capacity must be 1 to " + String(MAX_CAPACITY));
 }
 
+/** `PUT /codespace`: auth's alone, from its person's record. */
+function parseCodespace(body: Json): CodespaceBody {
+  if (!isText(body.runnerId) || body.runnerId === "")
+    return contract("runnerId must be a string");
+  if (!isInt(body.ownerId)) return contract("ownerId must be an id");
+  if (!isText(body.name) || body.name === "" || body.name.length > 100)
+    return contract("name must be 1 to 100 characters");
+  if (!isAgentSize(body.size)) return contract("size must be an agent size");
+  if (!isIdleMinutes(body.idleMinutes) || body.idleMinutes === 0)
+    return contract("idleMinutes must be whole minutes, 1 or more");
+  if (typeof body.start !== "boolean") return contract("start must be said");
+  return {
+    runnerId: body.runnerId,
+    ownerId: body.ownerId,
+    name: body.name,
+    capacity: capacityOf(body.capacity),
+    size: body.size,
+    idleMinutes: body.idleMinutes,
+    start: body.start,
+    standing: standingOf(body.standing),
+    press: optBool(body.press, "press"),
+  };
+}
+
+/** A codespace's choice, as its person's record has it. */
+function standingOf(value: unknown): StandingBy {
+  if (
+    !isObject(value) ||
+    typeof value.on !== "boolean" ||
+    !isCount(value.choice)
+  )
+    return contract("standing must be {on, choice}");
+  return { on: value.on, choice: value.choice };
+}
+
+function optBool(value: unknown, name: string): boolean | undefined {
+  if (value !== undefined && typeof value !== "boolean")
+    return contract(name + " must be true or false");
+  return value;
+}
+
+/** A report's choice: what its person chose there, and the number it saw. */
+function choiceSaid(value: unknown): Report["standing_by"] {
+  if (value === undefined) return undefined;
+  if (!isObject(value) || typeof value.on !== "boolean" || !isCount(value.saw))
+    return contract("standing_by must be {on, saw}");
+  return { on: value.on, saw: value.saw };
+}
+
 /** `POST /`: the runner as its owner registers it. */
 function parseDef(body: Json): Def {
   if (!isText(body.runnerId) || body.runnerId === "")
@@ -121,10 +172,6 @@ function parseDef(body: Json): Def {
     kind: body.kind,
     capacity: capacityOf(body.capacity),
   };
-}
-
-function parseCapacity(body: Json): number {
-  return capacityOf(body.capacity);
 }
 
 function goalOf(v: unknown): Goal | undefined {
@@ -425,8 +472,14 @@ function parseState(body: Json): StateBody {
             : undefined,
         cut:
           body.state === "asleep" &&
-          (body.cut === "machine-stopped" || body.cut === "harness-failed")
+          (body.cut === "machine-stopped" ||
+            body.cut === "harness-failed" ||
+            body.cut === "credential")
             ? body.cut
+            : undefined,
+        after_turn:
+          body.state === "asleep" && body.after_turn === true
+            ? true
             : undefined,
       }
     : contract("state must be running or asleep");
@@ -496,6 +549,14 @@ function parseReport(body: Json): Report {
     claude_signed_in:
       typeof body.claude_signed_in === "boolean"
         ? body.claude_signed_in
+        : undefined,
+    standing_by: choiceSaid(body.standing_by),
+    // Never refused: a number out of range leaves it as it is.
+    capacity:
+      isInt(body.capacity) &&
+      body.capacity >= 1 &&
+      body.capacity <= MAX_CAPACITY
+        ? body.capacity
         : undefined,
   };
 }
@@ -568,7 +629,7 @@ export {
   MAX_KEPT,
   parseRan,
   keptOf,
-  parseCapacity,
+  parseCodespace,
   parseDef,
   parseEnded,
   parseEnqueue,

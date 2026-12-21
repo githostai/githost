@@ -54,6 +54,7 @@ const visitDid = (e: Visit): string =>
     ...(e.shell > 0 ? ["used its shell"] : []),
     ...(e.took > 0 ? [`took out ${files(e.took)}`] : []),
     ...(e.put > 0 ? [`put in ${files(e.put)}`] : []),
+    ...(e.changed ? ["changed files"] : []),
   ].join(", ");
 
 const placeOf = (e: Session) => places[e.session] ?? null;
@@ -89,7 +90,9 @@ const moment = (e: Session): { icon: IconName; words: string; tone: "quiet" | "a
       return e.why === "start"
         ? { icon: "alert", words: "Its session couldn't start", tone: "attention" }
         : e.why === "wake-refused"
-          ? { icon: "alert", words: "Its computer wouldn't wake it", tone: "attention" }
+          ? endingOf(e)?.cause === "harness-failed"
+            ? { icon: "alert", words: "Claude Code kept crashing, so it wasn't started again", tone: "attention" }
+            : { icon: "alert", words: "Its computer wouldn't wake it", tone: "attention" }
           : { icon: "alert", words: "A turn failed, so its session can't go on", tone: "danger" };
     case "ended":
       return e.why === "stopped"
@@ -134,14 +137,14 @@ for (const e of stream.entries) {
   } else shownEntries.push({ e, earlier: [] });
 }
 ---
-<section aria-labelledby="stream-h" class="sx-sec">
+<section aria-labelledby="stream-h" class="sx-sec" data-live-part="stream">
   <div class="sx-head">
     <h2 id="stream-h">Messages and sessions</h2>
     {stream.unheard > 0 && <span class="sx-unheard"><span class="sx-dot" aria-hidden="true"></span>{stream.unheard === 1 ? "1 note" : `${stream.unheard} notes`} not read yet</span>}
   </div>
   <ol class="sx">
     {shownEntries.map(({ e, earlier }) => e.kind === "session" ? ((m) => (
-      <li class:list={["sx-ev", `sx-${m.tone}`]} data-at={e.at}>
+      <li data-live-key={e.id} class:list={["sx-ev", `sx-${m.tone}`]} data-at={e.at}>
         <span class="sx-ev-icon"><Icon name={m.icon} /></span>
         <div class="sx-ev-text" data-new-here>
           <a href={sessionPath(login, e.session)}>{m.words}</a>{e.by !== null && <> by {e.by === viewer ? "you" : <Who name={e.by} kind={isAgent(e.by) ? "agent" : "User"} size={16} />}</>}{e.moment === "waiting" && e.until !== null && <>, until <Time at={e.until} format="moment" /></>}
@@ -151,7 +154,7 @@ for (const e of stream.entries) {
         </div>
       </li>
     ))(moment(e)) : e.kind === "visit" ? ((did) => (
-      <li class="sx-ev sx-quiet" data-at={e.at}>
+      <li data-live-key={e.id} class="sx-ev sx-quiet" data-at={e.at}>
         <span class="sx-ev-icon"><Icon name="terminal" /></span>
         <div class="sx-ev-text" data-new-here>
           {e.by === null ? "Someone" : e.by === viewer ? "You" : <Who name={e.by} kind="User" size={16} />} {e.by === viewer ? "were" : "was"} on its machine{e.to - e.from >= 60_000 && <> from <Time at={e.from} format="clock" /> to <Time at={e.to} format="clock" /></>}{did !== "" && <>: {did}</>}
@@ -159,7 +162,7 @@ for (const e of stream.entries) {
         </div>
       </li>
     ))(visitDid(e)) : e.kind === "status" ? (
-      <li class="sx-item" data-at={e.at} data-new-kind="status">
+      <li data-live-key={e.id} class="sx-item" data-at={e.at} data-new-kind="status">
         <span class="sx-rail-icon" aria-hidden="true"><Icon name="pulse" /></span>
         <article class="sx-card sx-status" aria-label={`${short}'s status`}>
           <header class="sx-card-head">
@@ -178,7 +181,7 @@ for (const e of stream.entries) {
         </article>
       </li>
     ) : e.kind === "note" ? (
-      <li class="sx-item">
+      <li data-live-key={e.id} class="sx-item">
         <span class="sx-mark"><IdentityMark name={e.from} kind={isAgent(e.from) ? "Bot" : "User"} size={32} /></span>
         <article class="sx-card" aria-label={`${name(e.from)}${e.via === null ? "" : ` via ${e.via}`} to ${short}`}>
           <header class="sx-card-head">
@@ -196,7 +199,7 @@ for (const e of stream.entries) {
         </article>
       </li>
     ) : (
-      <li class="sx-item" id={`said-${e.id}`} data-at={e.at} data-new-kind="wrote">
+      <li data-live-key={e.id} class="sx-item" id={`said-${e.id}`} data-at={e.at} data-new-kind="wrote">
         <span class="sx-mark"><IdentityMark name={login} kind="Bot" size={32} /></span>
         <article class="sx-card sx-said" aria-label={`${short} to ${e.to === viewer ? "you" : e.to}`}>
           <header class="sx-card-head">

@@ -113,15 +113,21 @@ function reworded(before: string, after: string): string {
 }
 
 /**
- * The message of an edit that takes out `said`, an edit to the page `title`. One githost wrote, "Update
- * <title>: <what changed>", is said as what changed, so the quotes don't nest; any other is quoted whole.
+ * The message of an edit that takes out `said`, an edit to the page `title` that made `before` into
+ * `after`. Where githost wrote it ("Update <title>…"), it says what the undo does, from `after` back to
+ * `before`, so nobody reads it as the edit it takes out: "Undo: “nine” is now “eight”". Any other is
+ * quoted whole.
  */
-export function undoMessage(title: string, said: string): string {
+export function undoMessage(
+  title: string,
+  said: string,
+  before: string,
+  after: string,
+): string {
   const own = `Update ${title}`;
-  if (said === own) return `Undo an edit to ${title}`;
-  return said.startsWith(own + ": ")
-    ? `Undo: ${said.slice(own.length + 2)}`
-    : `Revert "${said}"`;
+  if (said !== own && !said.startsWith(own + ": ")) return `Revert "${said}"`;
+  const does = touched(after, before);
+  return does === "" ? `Undo an edit to ${title}` : `Undo: ${does}`;
 }
 
 /**
