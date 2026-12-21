@@ -1331,7 +1331,11 @@ function checkStates(
     // As main's gate read it: a passing check run or status passes the context, else one still
     // running keeps it pending; it fails only when neither passes nor runs.
     const rank = ranks.length === 0 ? 1 : Math.max(...ranks);
-    out.push({ context, state: STATE_OF[rank] ?? "pending" });
+    out.push(
+      ranks.length === 0
+        ? { context, state: "pending", unreported: true }
+        : { context, state: STATE_OF[rank] ?? "pending" },
+    );
   }
   const failing = sql
     .exec<{ context: string }>(

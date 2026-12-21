@@ -181,6 +181,8 @@ interface CheckState {
   readonly state: "pending" | "success" | "failure" | "reported";
   /** A reported context's reporter, by login as they posted it; null when not known. */
   readonly reportedBy?: string | null | undefined;
+  /** Pending because nothing has reported it at this head at all: no check run or status yet. */
+  readonly unreported?: boolean | undefined;
 }
 
 /** PUT /pulls/:n/auto-merge. */
