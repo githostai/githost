@@ -165,7 +165,7 @@ async function principalSeal(
   token: "session" | "full" | "fine-grained",
   // A connector (an OAuth client) acting as this person.
   // With a list, what they approved it to do by name.
-  connector: boolean | readonly string[] = false,
+  connector = false,
   // The agent's session the seal is bound to (a runner-held `a` token's), or none.
   session: string | null = null,
   // When and by whom the agent was stopped, as verify states it of a stopped agent's seal.
@@ -199,7 +199,6 @@ async function principalSeal(
         ? {
             kind: "connector",
             app: "Example (client.example)",
-            ...(connector === true ? {} : { acts: connector }),
           }
         : session !== null
           ? { kind: "session" }
