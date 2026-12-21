@@ -301,6 +301,14 @@ function localNamespace(mode: Mode, local: string): string {
 export const LOCAL_ORIGIN = "http://localhost:7800";
 
 /**
+ * The var naming the domain people's apps are served under (lib's app-address.ts; the ports Worker). It's never
+ * the instance's own domain, whose cookies an app could then set. Empty: this githost serves none.
+ */
+export const APPS_DOMAIN = "APPS_DOMAIN";
+/** Local development's: names under localhost are this computer, and another site than 127.0.0.1's pages. */
+export const LOCAL_APPS = "localhost:7800";
+
+/**
  * Anonymous callers per IP (an IPv6 client is its /64): GitHub's anonymous limit, counted where
  * the request is served (web's page views, git's anonymous fetches, api's and mcp's calls). One
  * namespace, so every Worker's count is the same count.

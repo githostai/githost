@@ -1,0 +1,85 @@
+---
+// `/-/port?at=&state=&to=`: a browser sent here by an app's own address (lib/port-open.ts), to be known and
+// sent back. Somebody signed in whose codespace is up never sees it: they go straight on. It's a page only
+// where there's something to do or to know: signing in, a codespace that's asleep, or nothing they can open.
+import Button from "../../components/Button.astro";
+import ErrorState from "../../components/ErrorState.astro";
+import Layout from "../../layouts/Layout.astro";
+import { agentPath, dashboardPath } from "../../lib/format";
+import { askedOf, standingOf, wakeFor } from "../../lib/port-open";
+
+const asked = askedOf(Astro.url.searchParams);
+if (asked === undefined) return Astro.rewrite("/404");
+const here = Astro.url.pathname + Astro.url.search;
+const signIn = `/signin?next=${encodeURIComponent(here)}`;
+const { services, session } = Astro.locals;
+if (session === null) return Astro.redirect(signIn, 303);
+
+const why = Astro.url.searchParams.get("why");
+if (Astro.request.method === "POST") {
+  await wakeFor(services, asked.at);
+  const next = new URL(Astro.url);
+  next.searchParams.set("why", "waking");
+  return Astro.redirect(next.pathname + next.search, 303);
+}
+
+const standing = await standingOf(services, session, asked, why === "asleep");
+Astro.response.headers.set("cache-control", "no-store");
+if (standing.kind === "go")
+  return new Response(null, {
+    status: 303,
+    headers: { location: standing.to, "cache-control": "no-store", "referrer-policy": "no-referrer" },
+  });
+if (standing.kind === "none") Astro.response.status = 404;
+const waking = standing.kind === "waking" || (standing.kind === "asleep" && why === "waking" && !standing.failed);
+// It asks again by itself, and goes on to the app once the codespace is up.
+if (waking) Astro.response.headers.set("refresh", "2");
+const agent = "agent" in standing ? standing.agent : "";
+const short = agent.slice(agent.indexOf("/") + 1);
+const { port } = asked.at;
+const retry = new URL(Astro.url);
+retry.searchParams.delete("why");
+---
+{standing.kind === "none" ? (
+  <Layout title="Nothing here you can open">
+    <ErrorState status={404} title="There's nothing here you can open" icon="lock">
+      <p>Either the codespace is gone or it isn't one you can open.</p>
+      <Fragment slot="actions"><Button variant="primary" href={dashboardPath()}>Go home</Button></Fragment>
+    </ErrorState>
+  </Layout>
+) : standing.kind === "sign-in" ? (
+  <Layout title="Sign in to open this app">
+    <section class="port">
+      <h1>Sign in to open this app</h1>
+      <p>This browser was signed in with a token. Apps in a codespace open for you once you sign in yourself.</p>
+      <Button variant="primary" href={signIn}>Sign in</Button>
+    </section>
+  </Layout>
+) : waking ? (
+  <Layout title={`Waking ${short}'s codespace`} section="agents">
+    <section class="port" aria-busy="true">
+      <h1>Waking {short}'s codespace</h1>
+      <p role="status">Port {port} opens here as soon as it's up.</p>
+      <Button href={agentPath(agent)}>Back to {short}</Button>
+    </section>
+  </Layout>
+) : (
+  <Layout title={`${short}'s codespace is asleep`} section="agents">
+    <section class="port">
+      <h1>{short}'s codespace is asleep</h1>
+      <p>{standing.kind === "asleep" && standing.failed
+        ? "Its last start didn't work. You can try again."
+        : `Wake it to open port ${String(port)}. The app has to be started again if nothing starts it for you.`}</p>
+      <form method="post" action={here}>
+        <Button variant="primary" type="submit" icon="play">Wake it</Button>
+        <Button href={retry.pathname + retry.search}>Try the app again</Button>
+      </form>
+    </section>
+  </Layout>
+)}
+<style>
+  .port { margin: var(--space-7) auto 0; max-width: 32rem; padding: 0 var(--gap-section); }
+  .port h1 { font-size: var(--text-title); margin: 0 0 var(--space-2); }
+  .port p { color: var(--fg-muted); margin: 0 0 var(--space-4); }
+  .port form { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+</style>

@@ -17,7 +17,8 @@ export type Role =
   | "auth"
   | "repo"
   | "hooks"
-  | "engine";
+  | "engine"
+  | "ports";
 
 /** The modes a build takes: `cf build --mode local` (serve, tests) or `--mode production`. */
 export type Mode = "local" | "production";
@@ -69,6 +70,11 @@ export interface WorkerSpec {
    * hostname. With `apex`, they make serve's routes (localRoutes); the rest is web's.
    */
   readonly local?: readonly string[] | undefined;
+  /**
+   * It serves the instance's apps domain (config/resources.ts APPS_DOMAIN), every name under it, and
+   * nothing on the instance's own host.
+   */
+  readonly apps?: boolean | undefined;
   /** It holds the instance's host and also answers `www.<host>`, redirecting in its own code. */
   readonly www?: boolean | undefined;
   /**
@@ -117,6 +123,7 @@ export function orderedEdges(spec: WorkerSpec, mode: Mode): readonly Edge[] {
 
 /**
  * The DAG: web → git; {web, api, mcp, git} → {auth, repo};
+ * ports → {auth, engine} (apps in agents' machines);
  * api → engine (the scheduled backup, for a site administrator);
  * auth → repo; repo → {hooks, engine}; hooks → nothing in the platform; and engine → api, the one edge
  * against the order (Edge.against). web receives the
@@ -237,6 +244,18 @@ export const WORKERS: readonly WorkerSpec[] = [
     // engine (api's, repo's) makes it a cycle, and the one edge against the graph's order.
     binds: [{ to: "api", classes: [], against: true }],
   },
+  {
+    // Apps running in agents' machines, on a domain of their own (program#474): their pages are other people's
+    // code, so this Worker serves nothing of githost's, and holds no data.
+    role: "ports",
+    dir: "apps/ports",
+    defines: [],
+    apps: true,
+    binds: [
+      edge("auth", ["AccountDomain"]),
+      edge("engine", ["ContainerDomain"]),
+    ],
+  },
 ];
 
 /** The spec for `role`. */
@@ -306,7 +325,11 @@ export function patternMatches(pattern: string, path: string): boolean {
  * entry: its apex and local patterns, on any host. web, first, takes what no route does.
  */
 export function localRoutes(spec: WorkerSpec): string[] {
-  return [...(spec.apex ?? []), ...(spec.local ?? [])].map((p) => `*${p}`);
+  return [
+    ...[...(spec.apex ?? []), ...(spec.local ?? [])].map((p) => `*${p}`),
+    // Names under localhost, which Miniflare takes ahead of any host's paths.
+    ...(spec.apps === true ? ["*.localhost/*"] : []),
+  ];
 }
 
 /** The Worker that takes `path` by an apex route, if any. */
