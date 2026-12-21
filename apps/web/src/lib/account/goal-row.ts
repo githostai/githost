@@ -11,6 +11,7 @@
 import * as GoalClient from "@githost/auth/goal-client";
 import { HttpError } from "@githost/lib/http-error";
 import { agentShown } from "../format";
+import { wasOf } from "../edit-conflict";
 import { formText } from "../form";
 import type { Services } from "../services/request";
 
@@ -23,7 +24,9 @@ export type GoalCalled =
   | "refused"
   | "no-reason"
   | "no-sentence"
-  | "too-long";
+  | "too-long"
+  /** Somebody changed it since the form opened: nothing saved, both versions shown. */
+  | "changed";
 
 /** What came of it, for whose row, with the words a refused goal had so its form keeps them. */
 export interface GoalActed {
@@ -93,12 +96,15 @@ async function callGoal(s: Services, form: FormData): Promise<GoalActed> {
   return refused ?? { agent, called: "sent" };
 }
 
+/** A goal's sentence as it's kept: one line, with its spaces evened. */
+const oneLine = (text: string): string => text.trim().replace(/\s+/g, " ");
+
 /** Sets its goal: a change keeps what the goal had besides its sentence; a next goal is the sentence alone. */
 async function setGoal(s: Services, form: FormData): Promise<GoalActed> {
   const agent = formText(form, "login");
   const id = agentOf(form);
   const typed = formText(form, "sentence");
-  const sentence = typed.trim().replace(/\s+/g, " ");
+  const sentence = oneLine(typed);
   const keep = formText(form, "keep") === "1";
   // The brief, where the form edits it (a page that read it); otherwise a change keeps it as it is.
   const written =
@@ -109,33 +115,69 @@ async function setGoal(s: Services, form: FormData): Promise<GoalActed> {
     return { agent, called: "no-sentence", typed, typedBody };
   if (sentence.length > GOAL_SENTENCE_MAX)
     return { agent, called: "too-long", typed, typedBody };
+  // Set once a change finds the goal changed since its form opened, after what that form showed.
+  let changed = false;
   const refused = await refusedAs(
     () =>
       s.withSeal(async (on) => {
         const access = await accessOf(s, on);
         const ref = { accountId: id };
-        let body = "";
-        let issue = null;
-        if (keep) {
-          s.budget.spend("auth goal");
-          const now = (await GoalClient.getGoal(access, ref)).goal;
-          // A brief the reader can't read can't be kept: auth refuses whoever may set it none.
-          if (now !== null && now.body === null)
-            throw new HttpError({
-              status: 403,
-              message: "Its brief isn't yours to read",
-            });
-          body = written ?? now?.body ?? "";
-          issue = now?.issue ?? null;
+        // The goal as it is now: a change keeps its brief and issue, and any form that says what it
+        // showed (a change, or a next goal after the one it showed was met) is checked against it.
+        const read = keep || wasOf(form, "sentence") !== undefined;
+        if (read) s.budget.spend("auth goal");
+        const now = read ? (await GoalClient.getGoal(access, ref)).goal : null;
+        // A brief the reader can't read can't be kept: auth refuses whoever may set it none.
+        if (keep && now !== null && now.body === null)
+          throw new HttpError({
+            status: 403,
+            message: "Its brief isn't yours to read",
+          });
+        // Somebody set or changed the goal since this form showed it: nothing replaces their words
+        // unseen. The page shows both, and saving again goes ahead on purpose.
+        if (
+          now !== null &&
+          (clashes(form, "sentence", sentence, now.sentence ?? "") ||
+            (written !== null &&
+              clashes(form, "body", written, now.body ?? "")))
+        ) {
+          changed = true;
+          throw new HttpError({ status: 409, message: "It changed since" });
         }
+        const body = keep ? (written ?? now?.body ?? "") : "";
+        const issue = keep ? (now?.issue ?? null) : null;
         s.budget.spend("auth set goal");
         return GoalClient.setGoal(access, ref, {
           goal: { sentence, body, issue },
         });
       }),
-    () => ({ agent, called: "refused", typed, typedBody }),
+    () => ({
+      agent,
+      called: changed ? "changed" : "refused",
+      typed,
+      typedBody,
+    }),
   );
   return refused ?? { agent, called: "sent" };
+}
+
+/**
+ * Whether `field` was changed both here and, since the form showed it (`<field>_was`), by somebody
+ * else, to something other than what this sends.
+ */
+function clashes(
+  form: FormData,
+  field: string,
+  sends: string,
+  stored: string,
+): boolean {
+  const was = wasOf(form, field);
+  if (was === undefined) return false;
+  const even =
+    field === "sentence"
+      ? oneLine
+      : (t: string) => t.replace(/\r\n?/g, "\n").trim();
+  return even(was) !== even(stored) && even(sends) !== even(stored);
 }
 
 /**

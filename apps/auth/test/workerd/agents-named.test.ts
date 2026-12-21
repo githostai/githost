@@ -12,6 +12,7 @@ import {
   ownsRepos,
   principalSeal,
   sentTo,
+  serviceSeal,
   setMembers,
   stubOf,
 } from "./replay.ts";
@@ -50,11 +51,13 @@ async function make(
   grant: Partial<Agents.Grant> | null,
   owner: "person" | "org" = "person",
   firstToken = true,
+  bearer?: string,
 ): Promise<{ readonly status: number; readonly body: unknown }> {
   const response = await stubOf(owner).fetch("https://auth/agents", {
     method: "POST",
     headers: {
-      Authorization: "Bearer " + (await principalSeal("person", "session")),
+      Authorization:
+        "Bearer " + (bearer ?? (await principalSeal("person", "session"))),
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
@@ -114,6 +117,32 @@ describe("the repositories a person names as they make an agent", () => {
     ] as const) {
       expect((await make(role + "er", { scopes })).status).toBe(201);
       expect((await named(ACCOUNTS.person)).at(-1)).toMatchObject({ role });
+    }
+  });
+
+  it("are named on the person's own seal when a front makes it for them, never the front's", async () => {
+    const seal = await principalSeal("person", "session");
+    const before = (await sentTo(env.TenantDomain, tenant(ACCOUNTS.person)))
+      .length;
+    // mcp's start_agent: its service claim acts on the person's seal, and a service claim nests in no other.
+    const made = await make(
+      "helper",
+      { repos: [501] },
+      "person",
+      true,
+      await serviceSeal("mcp", "agents", { on: seal }),
+    );
+    expect(made.status).toBe(201);
+    const asked = (await sentTo(env.TenantDomain, tenant(ACCOUNTS.person)))
+      .slice(before)
+      .filter((s) => s.path === "/reach/named");
+    expect(asked).toHaveLength(2);
+    for (const call of asked) {
+      const payload = String(call.authorization).split(".")[1] ?? "";
+      const claims: unknown = JSON.parse(
+        atob(payload.replace(/-/gu, "+").replace(/_/gu, "/")),
+      );
+      expect(field(claims, "sub", "on")).toBe(seal);
     }
   });
 
