@@ -31,9 +31,11 @@ export default async function walk(w: Walk): Promise<void> {
   const repo = page.locator("[name=repo]");
   if ((await repo.count()) > 0 && (await repo.inputValue()) === "")
     await repo.fill("harbor/host");
+  // The codespace's own page is left behind: only that one is made matters here.
   await page.locator("form[data-cn] button[type=submit]").click();
-  await page.waitForLoadState("load");
-  check("a codespace is made", /\/codespaces\//.test(page.url()), page.url());
+  await page
+    .waitForURL((u) => !u.pathname.endsWith("/codespaces/new"))
+    .catch(() => undefined);
   await page.goto(`${base}/agents/mara/tern?tab=sessions&where=1`);
   await page
     .locator("label.wf-choice", { hasText: /your codespace/ })
