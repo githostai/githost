@@ -8732,6 +8732,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       state: "open",
       title: "PR " + String(number),
       authorId: A.person,
+      authorRelation: "none",
       involved: [],
       assignees: [],
       requested: [],
@@ -8981,6 +8982,30 @@ describe("the feed and reviews, as a reader sees them", () => {
       events: [],
       cursor: null,
     });
+  });
+
+  it("lists how an entry's author stood to its repository, as its Repo last said, and nothing where it hasn't", async () => {
+    const t = await fill();
+    await deliver(t, orgStream, [
+      review(8, 2, { authorRelation: "member" }),
+      review(9, 3, { authorRelation: null }),
+    ]);
+    const listed = async (): Promise<unknown[]> =>
+      reviewsOf(await ok(t, "GET", "/reviews?state=all", as("person")))
+        .reviews.filter((r) => r.number === 2 || r.number === 3)
+        .map((r) => [r.number, r.authorRelation]);
+    expect(await listed()).toEqual([
+      [3, null],
+      [2, "member"],
+    ]);
+    // Said later, with an update time no newer: a repository that tells its entries again.
+    await deliver(t, orgStream, [
+      review(10, 3, { authorRelation: "owner", updatedAt: T0 + 9 }),
+    ]);
+    expect(await listed()).toEqual([
+      [3, "owner"],
+      [2, "member"],
+    ]);
   });
 
   it("adds the people a restored repository says an entry has had, and none to one it doesn't hold", async () => {
@@ -15036,6 +15061,7 @@ describe("retention", () => {
           state: "closed",
           title: "old and closed",
           authorId: A.person,
+          authorRelation: "none",
           involved: [A.person],
           assignees: [A.person],
           requested: [],
@@ -15065,6 +15091,7 @@ describe("retention", () => {
           state: "open",
           title: "old and open",
           authorId: A.person,
+          authorRelation: "none",
           involved: [],
           assignees: [],
           requested: [],

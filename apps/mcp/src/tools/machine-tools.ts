@@ -113,7 +113,7 @@ const appendTranscript: Tool = {
   name: "append_transcript",
   title: "Append to your transcript",
   description:
-    "For githost's plugin: the next piece of your session's transcript (whole JSON lines, scrubbed on the machine), at `offset`, the bytes githost has. Answers `bytes` (now held), `have` (githost holds a different amount: send from there), or `refused`: `not-chosen` (your person hasn't said this machine's transcripts go to githost: keep it on the machine), `closed`, `too-big`, `no-session`. At most 1 MiB a piece; empty `text` asks how much githost has, and then `earlier` says whether what was said before your person's yes may go too: false, send what's said from when you first heard the yes.",
+    "For githost's plugin: the next piece of your session's transcript (whole JSON lines, scrubbed on the machine), at `offset`, the bytes githost has. Answers `bytes` (now held), `have` (githost holds a different amount: send from there), or `refused`: `not-chosen` (your person hasn't said this machine's transcripts go to githost: keep it on the machine), `closed`, `too-big`, `no-session`. At most 1 MiB a piece; empty `text` asks how much githost has, and then `earlier` says whether what was said before your person's yes may go too: false, send what's said from when you first heard the yes. While it's true, a session closed by its last piece still takes what you kept on the machine.",
   inputSchema: object(
     {
       session: { type: "string", description: "Your session's id." },

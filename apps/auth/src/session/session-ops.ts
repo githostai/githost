@@ -35,7 +35,7 @@ import {
   agentSizesSaid,
   isAgentSize,
 } from "@githost/lib/agent-size";
-import type { MachineState } from "@githost/lib/machine-state";
+import { waitsForPlace, type MachineState } from "@githost/lib/machine-state";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { accountsByIds, isAgentId, repoByName } from "@githost/directory/read";
 import { meetEffort, meetModels } from "@githost/lib/grant";
@@ -4707,8 +4707,10 @@ function viewFor(
   // Its place in githost's container: one started since on a computer waits for none.
   const queued =
     session.place === "codespace" &&
-    (session.state === "starting" || session.state === "asleep") &&
-    SessionSql.selectMachine(sql, entity.accountId).state === "Queued";
+    waitsForPlace(
+      session.state,
+      SessionSql.selectMachine(sql, entity.accountId).state,
+    );
   const view: Session.View = {
     ...Session.viewOf(session),
     ...(queued ? { queued } : {}),

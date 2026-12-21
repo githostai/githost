@@ -112,6 +112,7 @@ export async function readAtWork(
       madeAt: x.at,
       creator: null,
       working: false,
+      waiting: false,
       asleep: false,
       retired: false,
       trouble: null,
