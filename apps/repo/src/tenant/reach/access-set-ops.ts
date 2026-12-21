@@ -6,7 +6,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { agentLineage, isAgentId } from "@githost/directory/read";
 import * as AuditSql from "@githost/lib/audit-sql";
-import { creatorPath, MAX_PATH_DEPTH } from "@githost/lib/creator-path";
+import { creatorPath, idsOf, MAX_PATH_DEPTH } from "@githost/lib/creator-path";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as AuditActs from "../audit-acts.ts";
@@ -17,6 +17,7 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import * as TenantClient from "../tenant-client.ts";
 import * as AccessSetSql from "./access-set-sql.ts";
 import type * as Reach from "./reach.ts";
+import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
 import { isNoGrant, lastInTurn, storedGrant } from "./reach-grant.ts";
 import * as ReachSql from "./reach-sql.ts";
 import * as TeamRanksOps from "./team-ranks-ops.ts";
@@ -223,6 +224,32 @@ const takes = (
   givenAt <= mark.at &&
   AccessSetSql.rankOf(role) > AccessSetSql.rankOf(mark.role);
 
+/**
+ * An agent below the one a mark names hears, in one line that never wakes it, that its role on `repoId` (null:
+ * all of the owner's) went or was lowered because that agent's did, and who did it (githost#686). Not a
+ * person's mark (one who left), nor the named agent's own rows.
+ */
+function tellBelow(
+  context: Tenant.Context,
+  mark: AccessSetSql.WithdrawalRow,
+  accountId: number,
+  repoId: number | null,
+  from: Reach.Role,
+  to: Reach.Role | null,
+): void {
+  const came = idsOf(mark.path).at(-1);
+  if (came === undefined || !isAgentId(came) || came === accountId) return;
+  ReachAgentToldOps.queue(context, {
+    repoId,
+    accountId,
+    from,
+    to,
+    by: mark.cause?.by?.id ?? null,
+    at: mark.at,
+    came,
+  });
+}
+
 /** In a mark's act: one collaborator row under it goes, or is lowered to its cap. Whether it changed. */
 function takeRow(
   context: Tenant.Context,
@@ -239,6 +266,7 @@ function takeRow(
       ReachSql.shutOut(sql, row.repoId, row.accountId);
   } else AccessSetSql.lowerAccess(sql, row.repoId, row.accountId, mark.role);
   ViewsOps.grantChanged(context, row.repoId, row.accountId, mark.role, now);
+  tellBelow(context, mark, row.accountId, row.repoId, row.role, mark.role);
   return true;
 }
 
@@ -259,6 +287,7 @@ function takeAll(
     if (!takes(mark, row.role, row.givenAt)) return false;
     if (cap === null) AccessSetSql.deleteAgentAll(sql, row.accountId);
     else AccessSetSql.lowerAgentAll(sql, row.accountId, cap);
+    tellBelow(context, mark, row.accountId, null, row.role, cap);
     return true;
   }
   if (
@@ -266,7 +295,11 @@ function takeAll(
     ReachSql.selectAccess(sql, repoId, row.accountId) !== undefined
   )
     return false;
-  if (cap === null) return ReachSql.shutOut(sql, repoId, row.accountId);
+  if (cap === null) {
+    const out = ReachSql.shutOut(sql, repoId, row.accountId);
+    if (out) tellBelow(context, mark, row.accountId, repoId, row.role, null);
+    return out;
+  }
   if (
     !takes(mark, row.role, row.givenAt) ||
     ReachSql.isShutOut(sql, repoId, row.accountId)
@@ -281,6 +314,7 @@ function takeAll(
     now,
     row,
   );
+  tellBelow(context, mark, row.accountId, repoId, row.role, cap);
   return true;
 }
 

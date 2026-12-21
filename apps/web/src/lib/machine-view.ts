@@ -130,6 +130,22 @@ export function refusalOf(
   return { kind: "unreachable", status };
 }
 
+/** One port something listens on in the machine, and where the page can open it. */
+export interface MachinePort {
+  readonly port: number;
+  /** What listens, as the machine names it; null when it can't tell. */
+  readonly program: string | null;
+  readonly since: number | null;
+  /** Its own address (lib's app-address.ts), where this githost serves apps; null: `gh` forwards it. */
+  readonly address: string | null;
+}
+
+/** `GET /-/machine/ports`: what listens, and the name `gh codespace ports forward -c` knows the machine by. */
+export interface MachinePorts {
+  readonly ports: readonly MachinePort[];
+  readonly codespace: string;
+}
+
 /** A call to a machine, from the page: `/-/machine/<op>?agent=…&…`, or `?codespace=…` for a person's own. */
 /** Whose machine a page reaches: an agent's, by its `owner/name`, or a person's own codespace, by its name. */
 export type Whose =
@@ -157,6 +173,7 @@ export function machineUrl(
     | "commit"
     | "tar"
     | "lately"
+    | "ports"
     | "changes"
     | "diff"
     | "names"

@@ -43,6 +43,7 @@ import * as CredentialOps from "../../src/credential/credential-ops.ts";
 import type { Env } from "../../src/cloudflare.ts";
 import type { Caller } from "../../src/route-guard.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
+import * as RunnerOps from "../../src/runner/runner-ops.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as Session from "../../src/session/session.ts";
 import * as Ending from "../../src/session/ending.ts";
@@ -4005,6 +4006,35 @@ describe("a turn the model proxy refused for a spent budget (githost#126)", () =
   });
 });
 
+describe("an agent whose Claude Code kept crashing (githost#240)", () => {
+  it("started again, wakes the same session where it stopped rather than answering busy", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "failed: stopped 3 times in a row while it worked, the last time because Claude Code crashed in the middle of its turn",
+      }),
+    );
+    expect(await newest()).toMatchObject({ state: "asleep" });
+    const queued = (await jobs()).length;
+    const again = await start({ message: "Carry on." });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
+    const woken = (await jobs()).slice(queued);
+    expect(woken).toMatchObject([{ spec: { kind: "wake", session: id } }]);
+  });
+
+  it("asleep for nothing it can't get past, is still busy to a start", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const again = await start({ message: "Carry on." });
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+  });
+});
+
 describe("a turn githost refused for want of a Claude secret", () => {
   const why =
     "failed: its last turn failed: There's no secret for its model that it can use.";
@@ -4318,7 +4348,7 @@ describe("removing a folder from an agent's home", () => {
 });
 
 describe("a computer that went offline with the agent on it, back", () => {
-  it("turns its maker's line to back online, linking to the computer's page, whoever owns the computer (githost#229)", async () => {
+  it("turns its maker's line to back online, linking to the computer's page, when someone else owns the computer (githost#229)", async () => {
     await world();
     const back = async (ownerId: number, agentId = AGENT) =>
       await call(
@@ -4358,13 +4388,144 @@ describe("a computer that went offline with the agent on it, back", () => {
         },
       },
     ]);
-    // Their own computer: its page is theirs.
+    // Their own computer: the line they got as its person settles from its Account, not from here.
     expect((await back(ACCOUNTS.person)).status).toBe(204);
-    expect((await told()).at(-1)).toMatchObject({
-      subject: { url: "/settings/runners/r1" },
-    });
+    expect(await told()).toHaveLength(1);
     // Another agent's word isn't this one's.
     expect((await back(ACCOUNTS.person, ACCOUNTS.person)).status).toBe(422);
+  });
+});
+
+describe("a computer that went offline with agents on it, to its person", () => {
+  it("names the agents it stopped and says how it starts again, and turns to back online when it's back (githost#229)", async () => {
+    await world();
+    const link = async (online: boolean, at: number) =>
+      await call(
+        ACCOUNTS.person,
+        await serviceSeal("auth", "runner-queue/moved", {
+          for: ACCOUNTS.person,
+        }),
+        "POST",
+        "/runner/link",
+        {
+          kind: "runner/link",
+          ownerId: ACCOUNTS.person,
+          runner: "r1",
+          online,
+          at,
+          stopped: { leftAt: 10, count: 2, agents: [AGENT] },
+        },
+      );
+    const told = async () =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter((m) => m.path === "/deliver")
+        .map((m) => m.body)
+        .filter((b) => JSON.stringify(b).includes("computer-offline:r1:10"));
+    const name = await inAccount(
+      ACCOUNTS.person,
+      (context) =>
+        RunnerSql.select(context.sql, { accountId: ACCOUNTS.person, id: "r1" })
+          ?.name,
+    );
+    expect((await link(false, 10)).status).toBe(204);
+    expect(await told()).toMatchObject([
+      {
+        settled: false,
+        reason: "account",
+        subject: {
+          type: "AccountNotice",
+          id: "computer-offline:r1:10",
+          title:
+            `${String(name)} went offline, and 2 agents stopped with it. ` +
+            `They start again when ${String(name)} is back with githost-runner running.`,
+          url: "/settings/runners/r1",
+        },
+      },
+    ]);
+    // An older word changes nothing, and tells nothing again.
+    expect((await link(false, 5)).status).toBe(204);
+    expect(await told()).toHaveLength(1);
+    expect((await link(true, 20)).status).toBe(204);
+    expect((await told()).at(-1)).toMatchObject({
+      settled: true,
+      subject: {
+        id: "computer-offline:r1:10",
+        title: `${String(name)} is back online`,
+      },
+    });
+  });
+
+  it("tells a person their own codespace went offline with their agent on it, where their maker's line is skipped", async () => {
+    await world();
+    await inAccount(ACCOUNTS.person, (context) => {
+      RunnerSql.insert(context.sql, {
+        accountId: ACCOUNTS.person,
+        id: "cs1",
+        name: "harbor",
+        kind: "codespace",
+        capacity: 2,
+        hash: null,
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+      });
+    });
+    const linked = await call(
+      ACCOUNTS.person,
+      await serviceSeal("auth", "runner-queue/moved", { for: ACCOUNTS.person }),
+      "POST",
+      "/runner/link",
+      {
+        kind: "runner/link",
+        ownerId: ACCOUNTS.person,
+        runner: "cs1",
+        online: false,
+        at: 10,
+        stopped: { leftAt: 10, count: 1, agents: [AGENT] },
+      },
+    );
+    expect(linked.status).toBe(204);
+    expect(
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter((m) => m.path === "/deliver")
+        .map((m) => JSON.stringify(m.body))
+        .filter((b) => b.includes("computer-offline:cs1:10")),
+    ).toEqual([
+      expect.stringContaining(
+        "harbor went offline, and 1 agent stopped with it",
+      ),
+    ]);
+  });
+
+  it("names on an organization's computer only the agents its person sees there, and counts the rest", () => {
+    const agents = new Map([
+      [1, { login: "acme/round-44", ownerId: 100 }],
+      [2, { login: "mona/scout", ownerId: 7 }],
+      [3, { login: "kai/helper", ownerId: 8 }],
+    ]);
+    const line = (count: number, ids: number[], seers?: number[]) =>
+      RunnerOps.offlineLine(
+        "studio",
+        { leftAt: 1, count, agents: ids },
+        agents,
+        seers,
+      );
+    const tail =
+      ". They start again when studio is back with githost-runner running.";
+    expect(line(1, [1], [100, 7])).toBe(
+      "studio went offline, and 1 agent stopped with it: acme/round-44. It starts again when studio is back with githost-runner running.",
+    );
+    expect(line(5, [1, 2, 3], [100, 7])).toBe(
+      "studio went offline, and 5 agents stopped with it: acme/round-44, mona/scout, 2 more and 1 you can't see" +
+        tail,
+    );
+    expect(line(2, [3], [100, 7])).toBe(
+      "studio went offline, and 2 agents stopped with it" + tail,
+    );
+    // A person's own computer: every agent named.
+    expect(line(3, [1, 2, 3])).toBe(
+      "studio went offline, and 3 agents stopped with it: acme/round-44, mona/scout and kai/helper" +
+        tail,
+    );
   });
 });
 
@@ -5193,8 +5354,12 @@ describe("a session's moments, for its supervisors", () => {
       },
     ]);
     // Its computer gone past the grace with it running: the line is the computer's, naming it, one
-    // with every other agent it stopped (githost#229).
+    // with every other agent it stopped (githost#229). The maker owns this computer, so the line
+    // they get is its person's, from the computer's Account (runner-ops.ts), and nothing from here.
     await move(moveOf(third, 5, "running"));
+    const lostBefore = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter((s) => s.path === "/deliver").length;
     await move(
       moveOf(third, 6, "asleep", {
         why: "machine-lost: studio went offline",
@@ -5204,16 +5369,18 @@ describe("a session's moments, for its supervisors", () => {
     const told = (
       await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
     ).filter((s) => s.path === "/deliver");
-    expect(told.at(-1)?.body).toMatchObject({
-      reason: "account",
-      subject: {
-        type: "AccountNotice",
-        id: "runner-lost:r1:1000",
-        title: "studio went offline: mona/scout stopped with it",
-        many: {
-          title: "studio went offline: {n} of your agents stopped with it",
-          uncounted: "studio went offline: some of your agents stopped with it",
-        },
+    expect(told).toHaveLength(lostBefore);
+    expect(
+      SessionOps.lostFold(
+        "machine-lost: studio went offline",
+        "runner-lost:r1:1000",
+      ),
+    ).toEqual({
+      computer: "studio",
+      fold: {
+        incident: "runner-lost:r1:1000",
+        many: "studio went offline: {n} of your agents stopped with it",
+        uncounted: "studio went offline: some of your agents stopped with it",
       },
     });
   });
@@ -5336,6 +5503,10 @@ describe("what a move writes (#373)", () => {
     // (CodespaceActor.queueTell); a move to asleep 1 more, queueing its Inbox's word. Telling its home
     // read the run, what stops it, the stream's cursor and the queue: 16, 15 and 16 before session/told,
     // and 28 before #373's trims.
+    // The budget, agreed with architect on #373: 6 of the move's own, plus the one row every writing
+    // route pays for the codespace check, so 7 running and 8 asleep. Neither that row nor the
+    // ensure's read is worth an in-memory mark: an object goes cold within seconds idle, and a mark
+    // is one more state that could disagree with the rows.
     expect([asleep.read, running.read, again.read]).toEqual([8, 7, 7]);
     // The pass, off the request: it reads the open session, the untold ends, the state row, what stops
     // it, the stream's cursor and the queue. It writes the moved session's flag, the state row's told
