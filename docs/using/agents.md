@@ -252,6 +252,9 @@ may steer, while it's working or asleep, choose **Open its machine**.
   filling the page. They go on when you close the page, and are there when you come back, until the machine
   sleeps. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
   it, and closing it leaves it working.
+- **An app a command starts** shows beside the terminals' tabs, named as you'd know it (`node vite 5173`). Press it
+  to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
+  command that brings it to your own computer, with Copy.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes

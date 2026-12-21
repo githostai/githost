@@ -70,6 +70,8 @@ export interface Home {
   readonly led: {
     readonly agents: readonly LedAgent[];
     readonly more: boolean;
+    /** Stopped or done and still a day or more: counted, not shown. */
+    readonly quiet: number;
   };
   /** A read of the viewer's agents they're entitled to failed: Home says so, never that they're silent. */
   readonly agentsUnread: boolean;

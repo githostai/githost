@@ -63,7 +63,6 @@ const THROUGH: readonly Audit.Through["kind"][] = [
   "session",
   "browser",
   "connector",
-  "instance-restore",
 ];
 
 /** Who an act (acts.ts) says did it, as the audit log says it. A CI job's and a mod's are their bots'. */

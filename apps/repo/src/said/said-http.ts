@@ -10,7 +10,6 @@ import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as Said from "./said.ts";
 import * as SaidNowOps from "./said-now-ops.ts";
 import * as SaidOps from "./said-ops.ts";
-import * as SaidRestoreOps from "./said-restore-ops.ts";
 import { SAID_ROUTES } from "./said-routes.ts";
 import * as SaidSql from "./said-sql.ts";
 
@@ -64,31 +63,6 @@ function parseOf(url: URL): Said.Of {
   return newest ? { kind: "newest" } : { kind: "all" };
 }
 
-function parseRestoredNames(body: unknown): Said.RestoredNames {
-  const { seqs, repositories } = Parse.record(body);
-  if (
-    !Array.isArray(seqs) ||
-    !Array.isArray(repositories) ||
-    seqs.length > Said.MAX_RESTORED ||
-    repositories.length > Said.MAX_RESTORED
-  )
-    return Parse.contract(
-      "seqs and repositories: at most " +
-        String(Said.MAX_RESTORED) +
-        " of each",
-    );
-  return {
-    seqs: seqs.map((seq: unknown) => Parse.id(seq, "seqs")),
-    repositories: repositories.map((r: unknown) => {
-      const { was, is } = Parse.record(r);
-      return {
-        was: Parse.id(was, "repositories.was"),
-        is: Parse.id(is, "repositories.is"),
-      };
-    }),
-  };
-}
-
 const refOf = (params: Readonly<Record<string, string>>): Said.Ref => ({
   homeId: Parse.numberParam(params, "homeId"),
   statusId: Parse.numberParam(params, "statusId"),
@@ -117,13 +91,6 @@ async function routeSaid(
   const now = Date.now();
   switch (route.method) {
     case "POST": {
-      if (route.path === "/statuses/names")
-        return json(
-          SaidRestoreOps.name(
-            access.context,
-            parseRestoredNames(await readBody(request)),
-          ),
-        );
       const def = parseDef(await readBody(request));
       return json(
         await SaidOps.keep(access, await can(access, "issues:write"), def),
@@ -155,17 +122,8 @@ async function routeSaid(
       if (opened?.iss === "repo") {
         const q = url.searchParams;
         const agentId = Parse.id(Number(q.get("agentId")), "agentId");
-        const at = Parse.id(Number(q.get("saidAt")), "saidAt");
         const removed = { by: Parse.id(Number(q.get("by")), "by"), at: now };
-        const { sql, storage } = access.context;
-        storage.transactionSync(() => {
-          SaidSql.remove(sql, ref, agentId, removed);
-          SaidSql.removeRestored(
-            sql,
-            { homeId: ref.homeId, agentId, at },
-            removed,
-          );
-        });
+        SaidSql.remove(access.context.sql, ref, agentId, removed);
       } else await SaidOps.remove(access, ref, now);
       return noContent();
     }

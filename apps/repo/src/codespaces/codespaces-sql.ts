@@ -362,69 +362,6 @@ function selectForStart(
     });
 }
 
-/** A page of every secret with its box, by name, for a repository's export. */
-function selectExported(
-  sql: SqlStorage,
-  after: string,
-  limit: number,
-): Codespaces.ExportedSecret<number>[] {
-  return sql
-    .exec<Row>(
-      "SELECT * FROM codespaces_secrets WHERE name > ? ORDER BY name LIMIT ?",
-      after,
-      limit,
-    )
-    .toArray()
-    .map((r) => ({
-      name: r.name,
-      box: r.box,
-      version: r.version,
-      place: placeOf(r.place),
-      shape: shapeOf(r.shape),
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
-      updatedBy: r.updated_by,
-      sealedAs: r.sealed_as,
-    }));
-}
-
-/** The level a secret's box was sealed for if a restore brought it; null for one set here; undefined: none. */
-function selectSealedAs(
-  sql: SqlStorage,
-  name: string,
-): string | null | undefined {
-  const [row] = sql
-    .exec<{
-      sealed_as: string | null;
-    }>("SELECT sealed_as FROM codespaces_secrets WHERE name = ?", name)
-    .toArray();
-  return row?.sealed_as;
-}
-
-/** A restored secret, new or in place of one restored before. */
-function putRestored(
-  sql: SqlStorage,
-  s: Codespaces.ExportedSecret<number>,
-  sealedAs: string,
-): void {
-  sql.exec(
-    `INSERT INTO codespaces_secrets (name, box, version, place, visibility, agents, shape, created_at, updated_at, updated_by, sealed_as)
-     VALUES (?, ?, ?, ?, 'all', 'all', ?, ?, ?, ?, ?)
-     ON CONFLICT (name) DO UPDATE SET box = excluded.box, version = excluded.version, place = excluded.place,
-       shape = excluded.shape, created_at = excluded.created_at, updated_at = excluded.updated_at,
-       updated_by = excluded.updated_by, sealed_as = excluded.sealed_as`,
-    s.name,
-    s.box,
-    s.version,
-    s.place === null ? null : JSON.stringify(s.place),
-    JSON.stringify(s.shape),
-    s.createdAt,
-    s.updatedAt,
-    s.updatedBy,
-    sealedAs,
-  );
-}
-
 /**
  * One secret as it applies, now, to a start in `repoId` for `agentId`: its box and place, by the same rule as
  * selectForStart. Undefined when it no longer applies (deleted, deselected, its repository or agent no longer
@@ -732,9 +669,6 @@ export {
   putSecret,
   removeSelected,
   selectBox,
-  selectExported,
-  selectSealedAs,
-  putRestored,
   selectBoxFor,
   selectForStart,
   selectKey,

@@ -23,8 +23,6 @@ import type { Shared } from "./shared.ts";
 const MAX_KEYS = 100;
 /** Most agents one key is given to. Bounds a transfer and a purge with MAX_KEYS (above). */
 const MAX_USERS = 100;
-/** Rows a page of an export's givings or record of use, and at most a restore's page. */
-const EXPORT_PAGE = 500;
 /** A key's value, at most, in characters: it travels in one header. */
 const MAX_VALUE = 8 * 1024;
 /** Most keys one agent is told of as it starts. */
@@ -582,99 +580,6 @@ interface UseAnswer {
   readonly answers: readonly UseVerdict[];
 }
 
-/**
- * A key as a repository's export carries it (program#364), its box still sealed to the engine: nothing
- * opens it on the way out or in. `Who` is an account: its id in the keys object, its login (null when the
- * directory has none) in Repo's export and in a backup, since ids aren't the same on the instance a backup
- * is restored onto.
- */
-interface ExportedKey<Who> {
-  readonly number: number;
-  readonly name: string;
-  readonly about: string;
-  readonly box: string;
-  readonly place: KeyPlace.Place;
-  readonly shape: KnownKeys.Shape;
-  readonly version: number;
-  readonly savedBy: Who;
-  readonly savedAt: number;
-  readonly changedBy: Who;
-  readonly changedAt: number;
-  readonly sentDespite: string | null;
-  /**
-   * Restored itself, and not saved again since: its box opens only under the repository it was first
-   * saved in, so a restore of this export leaves it out (the owner saves it again).
-   */
-  readonly restored: boolean;
-  /**
-   * Saved by an agent (Def's saverHome): given only below it, and never to workflows or a mirror. Its home
-   * isn't carried, so a restore of this export leaves it out rather than bring it back as a person's.
-   */
-  readonly byAgent: boolean;
-  /** Given to the repository's workflows; null when it isn't. */
-  readonly workflows: {
-    readonly givenBy: Who;
-    readonly givenAt: number;
-    readonly until: number | null;
-  } | null;
-}
-
-/** An agent's use of a key, as an export carries it: `from` null when a person gave it. */
-interface ExportedUser<Who> {
-  readonly number: number;
-  readonly agent: Who;
-  readonly from: Who | null;
-  readonly owner: Who;
-  readonly givenBy: Who;
-  readonly givenAt: number;
-  readonly until: number | null;
-  readonly mayPassOn: boolean;
-}
-
-/** A row of the record of use, as an export carries it: a job by its id, which the restored CI keeps. */
-interface ExportedUse<Who> extends Omit<Used, "by"> {
-  readonly number: number;
-  readonly by:
-    | { readonly kind: "agent"; readonly id: Who }
-    | { readonly kind: "job"; readonly id: number };
-}
-
-/** GET /export/keys: every key, by number. */
-interface ExportedKeys<Who> {
-  readonly keys: readonly ExportedKey<Who>[];
-}
-
-/** GET /export/users and /export/used: a page, and where the next starts; null after the last. */
-interface ExportedPage<Row> {
-  readonly rows: readonly Row[];
-  readonly next: string | null;
-}
-
-/**
- * POST /restore/keys, from Repo's restore: the keys of the export of repository `source`, which each box
- * was sealed under (`r<source>.<number>`). Repo takes `source` from the restore's own manifest.
- */
-interface RestoreKeysBody extends KeysWrite {
-  readonly source: number;
-  readonly keys: readonly ExportedKey<number>[];
-}
-
-/** POST /restore/users: givings of keys restored here, each agent one this instance has. */
-interface RestoreUsersBody extends KeysWrite {
-  readonly users: readonly ExportedUser<number>[];
-}
-
-/** POST /restore/used: the record of use of keys restored here. */
-interface RestoreUsedBody {
-  readonly used: readonly ExportedUse<number>[];
-}
-
-/** What a restore page wrote, and what it left out because it named a key not restored here. */
-interface RestoredAnswer {
-  readonly restored: number;
-  readonly skipped: number;
-}
-
 /** A key an agent may use, for the engine to put a stand-in in its container as it starts. */
 interface KeyHeld {
   /** Its id. */
@@ -761,15 +666,6 @@ export type {
   JobBody,
   JobUseBody,
   UseVerdict,
-  ExportedKey,
-  ExportedKeys,
-  ExportedPage,
-  ExportedUse,
-  ExportedUser,
-  RestoreKeysBody,
-  RestoreUsedBody,
-  RestoreUsersBody,
-  RestoredAnswer,
   Used,
   UsedAnswer,
   UsedBy,
@@ -779,7 +675,6 @@ export type {
   UserView,
 };
 export {
-  EXPORT_PAGE,
   CLAUDE_HOST,
   MAX_AGENT_ASKS,
   MAX_ASKS,

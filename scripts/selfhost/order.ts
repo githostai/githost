@@ -1,10 +1,10 @@
 // The order a deploy uploads the Workers in, and what goes up first on a fresh instance.
 //
 // Cloudflare refuses a binding to a Worker that doesn't exist ([10143]), so each Worker goes up after every
-// Worker it binds: the graph's edges, leaves first. Two edges run against that order (config/workers.ts
-// Edge.against): engine and hooks bind api, which binds engine, and repo, which binds both. Where all are live,
-// the order leaves those edges out, and engine and hooks go up before api. On a fresh instance api doesn't exist
-// yet, so each goes up once without the edge first (`first`), and again with it after api (`afterFirst`).
+// Worker it binds: the graph's edges, leaves first. One edge runs against that order (config/workers.ts
+// Edge.against): hooks binds api, which binds repo, which binds hooks. Where all are live, the order leaves
+// that edge out, and hooks goes up before api. On a fresh instance api doesn't exist yet, so hooks goes up once
+// without the edge first (`first`), and again with it after api (`afterFirst`).
 import {
   orderedEdges,
   DEPLOYED,
