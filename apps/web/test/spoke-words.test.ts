@@ -18,6 +18,7 @@ const spoke = (id: number, login: string, at: number, text: string): Spoke => ({
   login,
   said: { text, at, issue: null },
   withheld: false,
+  elsewhere: false,
   madeAt: 0,
   creator: null,
   working: false,
@@ -130,6 +131,11 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   assert.equal(
     whenRead({ ...a, asleep: true }, "mara"),
     "It's done for now. This brings it back.",
+  );
+  // Retired before it read them, it never will: nothing starts it again, whatever else holds.
+  assert.equal(
+    whenRead({ ...a, retired: true, asleep: true }, "mara"),
+    "It was retired before it read this.",
   );
   assert.match(
     whenRead(

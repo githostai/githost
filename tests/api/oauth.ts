@@ -78,6 +78,7 @@ const CONNECTOR_TOOLS = [
   "send",
   "receipts",
   "start_agent",
+  "propose_program",
 ];
 
 /**
