@@ -483,12 +483,13 @@ void describe("search issues and repositories", () => {
     const api = ORIGIN + "/api/v3/repos/hubber/web";
     const pull = first(body);
     assert.equal(pull["repository_url"], api);
-    // How each author stood when they wrote it, as the issue's own route says (githost/githost#323).
+    // How each author stood when they wrote it, as the issue's own route says; left out, never NONE,
+    // where its repository hasn't said (githost/githost#323).
     const items = body["items"];
     assert.ok(Array.isArray(items));
     assert.deepEqual(
       items.map((x: unknown) => Reflect.get(Object(x), "author_association")),
-      ["NONE", "OWNER"],
+      [undefined, "OWNER"],
     );
     assert.equal(pull["html_url"], ORIGIN + "/hubber/web/pull/7");
     // A Bot's owner, as GET /users/:login shows it (githost/githost#19).

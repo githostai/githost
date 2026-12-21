@@ -1177,7 +1177,10 @@ function issueShape(
     created_at: iso(e.createdAt),
     updated_at: iso(e.updatedAt),
     closed_at: e.closedAt === null ? null : iso(e.closedAt),
-    author_association: ASSOCIATION[e.authorRelation ?? "none"],
+    // Left out where the index hasn't been told it: NONE would call its author a stranger.
+    ...(e.authorRelation === null
+      ? {}
+      : { author_association: ASSOCIATION[e.authorRelation] }),
     ...(pull
       ? {
           draft: e.pull?.draft ?? false,
