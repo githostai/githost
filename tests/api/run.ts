@@ -3683,7 +3683,7 @@ async function main() {
       auth: bearer(rita),
       body: {
         title: `Crash in the ${iw} parser`,
-        body: `ping @${alice.name} zb${R}`,
+        body: `ping @${alice.name} zbody${R}`,
       },
     });
     await ok("POST", ia(`/issues/${i1.number}/labels`), {
@@ -3825,9 +3825,9 @@ async function main() {
         );
         // Each in: matches its own text alone: zb is a word of i1's description, zc of its comment.
         for (const [q, found] of [
-          [`zb${R} in:title`, []],
-          [`zb${R} in:body`, [i1.number]],
-          [`zb${R} in:comments`, []],
+          [`zbody${R} in:title`, []],
+          [`zbody${R} in:body`, [i1.number]],
+          [`zbody${R} in:comments`, []],
           [`zc${R} in:title`, []],
           [`zc${R} in:body`, []],
           [`zc${R} in:comments`, [i1.number]],
