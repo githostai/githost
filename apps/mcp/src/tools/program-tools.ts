@@ -194,7 +194,8 @@ const proposeProgram: Tool = {
   title: "Propose a program",
   description:
     "When this person wants something made and an agent to take it on: write down what they asked for, and get what it would make, the most it can spend, and a link to githost's page with the same proposal. It makes nothing: they look it over there and press Start, which only they can do, so never say it's started until `state` is `started`. " +
-    "Talk it over first if you can't tell what they'd get, who it's for or what must not go wrong; one or two questions, not a form. " +
+    // What helped in trials with invented people (githost/program#314): the last question is untried.
+    "What somebody types first is a spark, so talk it over before you propose: ask what you can't guess and would change the work most, one thing at a time, letting each answer choose the next; say back what you think they mean with a concrete case; stop when answers no longer change what you'd write. Last, ask what they already have, or have promised or settled, that an agent starting tomorrow would get wrong if nobody told it. If they'd rather just start, propose it with your guesses marked. " +
     "Call it again with `proposal` and only what changed to change it, or with `proposal` alone to see whether they've started it. Once started, the lead writes on its `issue` what it understood and what it's doing first, and `send` and `comment` reach it.",
   inputSchema: object(
     {
