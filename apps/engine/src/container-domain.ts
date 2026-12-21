@@ -243,7 +243,12 @@ class ContainerDomain extends DurableObject<EngineEnv> {
           internet: true,
           options: () =>
             "claude" in what
-              ? this.agentOptions(container, what.of, what.claude)
+              ? this.agentOptions(
+                  container,
+                  what.of,
+                  what.claude,
+                  what.finishing,
+                )
               : this.codespaceOptions(container),
           idleMs: ContainerLife.INACTIVE_MS,
           healthy: null,
@@ -427,6 +432,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     container: ContainerOf,
     of: AgentGithost.Of,
     claude: "key" | "token",
+    /** Only keeping a stopping or retiring agent's work: no secrets are asked for (githost#712). */
+    finishing: boolean,
   ): Promise<ContainerStartupOptions> {
     const { env } = this;
     const { kv } = this.ctx.storage;
@@ -437,11 +444,13 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       env.KEYS_PRIVATE_KEYS,
       AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
     );
-    const secrets = await CodespaceSecrets.forStart(
-      githostOf(env),
-      of,
-      env.KEYS_PRIVATE_KEYS,
-    );
+    const secrets = finishing
+      ? CodespaceSecrets.NONE
+      : await CodespaceSecrets.forStart(
+          githostOf(env),
+          of,
+          env.KEYS_PRIVATE_KEYS,
+        );
     // Held-back codespace secrets (the wiki's How-an-agent-uses-a-key-it-never-sees): a stand-in each, their hosts on the same door. Only
     // githost's own hosts (all of them: githostHosts) are kept from them: a person may hold their model login back toward
     // Anthropic's API, which the agent's commands call directly (Claude Code's own calls go to the
@@ -903,7 +912,10 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       case "refused":
       case "retry":
         return Response.json(
-          { message: booted.message },
+          {
+            message: booted.message,
+            ...(booted.cause === undefined ? {} : { cause: booted.cause }),
+          },
           { status: booted.kind === "refused" ? 422 : 503 },
         );
     }

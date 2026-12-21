@@ -337,13 +337,14 @@ export function useFollowing({
           {firstSentence(latest.text)}
         </button>
       )}
-      {!following && (
+      {/* Only once it's been seen at work: before that there's nobody to follow (a person's own codespace). */}
+      {!following && face !== undefined && (
         <button
           type="button"
           className="btn btn-sm"
           onClick={() => {
             setFollowing(true);
-            if (face?.at === "file")
+            if (face.at === "file")
               workspace.current?.openFile({ path: face.path, follow: true });
           }}
         >

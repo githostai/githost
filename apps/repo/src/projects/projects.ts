@@ -1475,6 +1475,17 @@ type FramedCollaborators = Framed & {
 /** GET /access: who has a role here, and what the organization's members get (project.baseRole). */
 type FramedAccess = FramedCollaborators & { readonly role: ProjectRole };
 
+/**
+ * GET /assignable (a writer's): whom a draft may be offered to, by id, for the front to name: the
+ * Project's owner (a person) and the people and agents given a role on it. An organization's members
+ * the front asks its Tenant for. Ids only: the directory names them and leaves out whoever is gone.
+ */
+interface AssignableAnswer {
+  readonly ownerId: number;
+  readonly ownerType: "User" | "Organization";
+  readonly ids: readonly number[];
+}
+
 /** The most views a Project has (GitHub's 50). */
 const MAX_VIEWS = 50;
 /** The longest view name and filter. */
@@ -2150,6 +2161,7 @@ export type {
   FramedViews,
   FramedCollaborators,
   FramedAccess,
+  AssignableAnswer,
   RoadmapMarker,
   RoadmapSettings,
   RoadmapZoom,

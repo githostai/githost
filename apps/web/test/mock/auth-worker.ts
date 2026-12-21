@@ -618,11 +618,12 @@ export function mockAuth(signIn: Service.SignInInfo): WorkerOptions {
       manifest: {
         mainModule: "index.ts",
         modules: {
-          // The stand-in, and auth's own count of strangers' addresses beside it.
+          // The stand-in (`export *` leaves out its default, the fetch handler, so that's named too), and
+          // auth's own count of strangers' addresses beside it.
           "index.ts": {
             type: "esm",
             contents:
-              'export * from "./auth.ts";\nexport { AddressDomain } from "./address-domain.ts";\n',
+              'export * from "./auth.ts";\nexport { default } from "./auth.ts";\nexport { AddressDomain } from "./address-domain.ts";\n',
           },
           "auth.ts": {
             type: "esm",
