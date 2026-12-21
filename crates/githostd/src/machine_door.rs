@@ -551,9 +551,11 @@ fn reason(status: u16) -> &'static str {
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        410 => "Gone",
         411 => "Length Required",
         412 => "Precondition Failed",
         413 => "Content Too Large",
+        422 => "Unprocessable Content",
         426 => "Upgrade Required",
         500 => "Internal Server Error",
         503 => "Service Unavailable",
@@ -568,6 +570,7 @@ fn refusal_type(status: u16) -> &'static str {
         403 => "forbidden",
         404 => "not-found",
         405 => "method",
+        410 => "gone",
         411 => "length-required",
         412 => "exists",
         413 => "too-large",
@@ -580,10 +583,15 @@ fn refusal_type(status: u16) -> &'static str {
 
 /// An answer: a success's word as plain text, a refusal as githost's own `{message, type}`.
 fn plain(status: u16, text: &str) -> Vec<u8> {
+    typed(status, refusal_type(status), text)
+}
+
+/// `plain`, a refusal's type said as `why` where its status alone doesn't tell it.
+fn typed(status: u16, why: &str, text: &str) -> Vec<u8> {
     let (kind, body) = if status >= 400 {
         (
             "application/json",
-            serde_json::json!({ "message": text, "type": refusal_type(status) }).to_string(),
+            serde_json::json!({ "message": text, "type": why }).to_string(),
         )
     } else {
         ("text/plain; charset=utf-8", format!("{text}\n"))
@@ -811,7 +819,7 @@ fn changed(folder: &Path, rel: &str, now: Option<&str>, why: &str) -> Vec<u8> {
             // Of these bytes: another write may have come since the refusal.
             tagged(out, sha256_of_digest(&digest).as_deref())
         }
-        _ => tagged(plain(412, why), now),
+        _ => tagged(typed(412, "changed", why), now),
     }
 }
 
@@ -879,7 +887,7 @@ fn swap(a: &Path, b: &Path) -> std::io::Result<()> {
 /// Other programs write here without asking githostd, so one can write between the look and the change. So
 /// the two are exchanged in one step and what came out is looked at again: if it isn't what was opened, it's
 /// put back, and if somebody wrote yet again meanwhile, that version is kept beside the file. `between` runs
-/// after the first look, for the tests.
+/// after each look and before the exchange that follows it, for the tests.
 ///
 /// What's left: a program that already had the old file open, and writes to it after that second look, writes
 /// to a file that's gone. And nothing here stops one from writing over the save afterwards.
@@ -909,6 +917,7 @@ fn replace(
         std::fs::remove_file(tmp)?;
         return Ok(Saved::Kept(ours.to_string()));
     }
+    between();
     // Theirs goes back. If the file was deleted since, it goes back to an empty place.
     if let Err(e) = swap(tmp, target) {
         if e.kind() != std::io::ErrorKind::NotFound {
@@ -967,7 +976,9 @@ fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Resul
     let opened = match h.header("if-match") {
         None => None,
         Some(v) => Some(
+            // A proxy that touches an answer marks its tag weak; the digest in it is still the file's.
             v.trim()
+                .trim_start_matches("W/")
                 .strip_prefix('"')
                 .and_then(|v| v.strip_suffix('"'))
                 .filter(|v| sha256_of_digest(&format!("sha-256=:{v}:")).is_some())
@@ -2062,10 +2073,7 @@ mod tests {
         let (s, h, body) = put("a.txt", &tag(b"two"), b"three");
         assert_eq!((s, header(&h, "etag")), (412, tag(&long).as_str()));
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert!(
-            v["message"].as_str().unwrap().contains("has changed"),
-            "{v}"
-        );
+        assert_eq!(v["type"], "changed", "{v}");
 
         std::fs::remove_file(&f).unwrap();
         let (s, h, _) = put("a.txt", &tag(b"theirs"), b"three");
@@ -2087,9 +2095,9 @@ mod tests {
         std::fs::set_permissions(d.join("run.sh"), PermissionsExt::from_mode(0o755)).unwrap();
         std::os::unix::fs::symlink("run.sh", d.join("link")).unwrap();
         let (_door, port) = door_on(&d);
-        for (extra, body) in [
-            (format!("If-Match: {}\r\n", tag(b"one")), &b"two"[..]),
-            (String::new(), b"three"),
+        for (extra, body, status) in [
+            (format!("If-Match: {}\r\n", tag(b"one")), &b"two"[..], 200),
+            (String::new(), b"three", 201),
         ] {
             let (s, _, _) = ask(
                 port,
@@ -2099,7 +2107,7 @@ mod tests {
                 ),
                 body,
             );
-            assert_eq!(s, 201);
+            assert_eq!(s, status);
             assert_eq!(std::fs::read(d.join("run.sh")).unwrap(), body);
             let m = std::fs::metadata(d.join("run.sh")).unwrap();
             assert_eq!(m.permissions().mode() & 0o777, 0o755);
@@ -2153,6 +2161,83 @@ mod tests {
             }
         );
         assert!(!f.exists() && !t.exists());
+    }
+
+    #[test]
+    fn an_open_page_hears_of_a_change_and_is_no_use_of_the_machine() {
+        let d = tmp("watch");
+        std::fs::write(d.join("a.txt"), "one").unwrap();
+        let (door, port) = door_on(&d);
+        assert_eq!(get(port, "/watch").0, 426);
+        let before = door.last_activity();
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        s.write_all(b"GET /watch HTTP/1.1\r\nx-githost-door: k3y\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n")
+            .unwrap();
+        let mut r = BufReader::new(s.try_clone().unwrap());
+        let mut line = String::new();
+        r.read_line(&mut line).unwrap();
+        assert!(line.starts_with("HTTP/1.1 101"), "{line}");
+        while line != "\r\n" {
+            line.clear();
+            r.read_line(&mut line).unwrap();
+        }
+        let list = format!(
+            r#"{{"files":[{{"path":"a.txt","etag":{}}}],"folders":[""]}}"#,
+            serde_json::Value::from(tag(b"one"))
+        );
+        s.write_all(&client_frame(1, list.as_bytes())).unwrap();
+        let mut news = || -> serde_json::Value {
+            let (op, b) = server_frame(&mut r).unwrap();
+            assert_eq!(op, 1);
+            serde_json::from_slice(&b).unwrap()
+        };
+        // It holds the file already, so only the folder is answered.
+        assert_eq!(news()["folder"], "");
+        std::fs::write(d.join("a.txt"), "two").unwrap();
+        let n = news();
+        assert_eq!(n["file"], "a.txt");
+        assert_eq!(n["etag"], tag(b"two"));
+        assert_eq!(n["seq"], 2);
+        assert_eq!(get(port, "/file?path=a.txt&auto=1").2, b"two");
+        assert_eq!(get(port, "/ls?auto=1").0, 200);
+        assert_eq!(
+            door.last_activity(),
+            before,
+            "none of that is somebody here"
+        );
+        get(port, "/file?path=a.txt");
+        assert!(door.last_activity() > before);
+        s.write_all(&client_frame(8, &1000u16.to_be_bytes()))
+            .unwrap();
+        assert_eq!(server_frame(&mut r).unwrap().0, 8);
+    }
+
+    /// Someone writes while theirs is being put back: that one's kept too, under a name of its own.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_third_version_is_kept_beside_the_file() {
+        let d = tmp("third");
+        let (f, t) = (d.join("a.txt"), d.join("tmp"));
+        std::fs::write(&f, "one").unwrap();
+        std::fs::write(&t, "ours").unwrap();
+        let sha = |b: &[u8]| sha256_of_digest(&content_digest(b)).unwrap();
+        let writes = std::cell::Cell::new(0);
+        let write = || {
+            writes.set(writes.get() + 1);
+            std::fs::write(&f, format!("theirs {}", writes.get())).unwrap();
+        };
+        let got = replace(&t, &f, &sha(b"ours"), &sha(b"one"), write).unwrap();
+        let Saved::Changed {
+            now: Some(now),
+            beside: Some(beside),
+        } = got
+        else {
+            panic!("{got:?}");
+        };
+        assert_eq!(now, sha(b"theirs 1"));
+        assert_eq!(std::fs::read(&f).unwrap(), b"theirs 1");
+        assert_eq!(std::fs::read(d.join(beside)).unwrap(), b"theirs 2");
     }
 
     #[test]
