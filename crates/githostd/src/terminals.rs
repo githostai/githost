@@ -4,8 +4,9 @@
 //!
 //! - **Several windows share one.** Each gets what's printed, and any may type. The terminal has the
 //!   size the last `resize` asked for, and every window is told it. Joining changes nothing.
-//! - **A terminal is its opener's.** An agent's machine may be opened by several people. Nobody else
-//!   lists or joins yours, since its screen may hold what you typed.
+//! - **A terminal is its opener's.** An agent's machine may be opened by several people. Through githost,
+//!   nobody else lists or joins yours, since its screen may hold what you typed. A program in the machine
+//!   still could: it runs as the same user (machine_door.rs).
 //! - **Stepping into an agent's session** is a terminal too, which runs what shows that session
 //!   (`claude attach`) in place of a shell. The session is Claude Code's, not the terminal's, so ending
 //!   the terminal only steps out.
@@ -57,6 +58,8 @@ pub struct Setup<'a> {
     pub env: &'a [(String, String)],
     pub cols: u16,
     pub rows: u16,
+    /// What its screen says before the shell does.
+    pub greeting: Option<String>,
     /// What to type into the shell once it's ready, as its person would. Asked off the caller's
     /// thread, since finding out may run a program.
     pub first: Option<Box<dyn FnOnce() -> Option<String> + Send>>,
@@ -245,6 +248,10 @@ impl Terminals {
         let (reads, mut writes) = (pty.master.try_clone()?, pty.master.try_clone()?);
         let (input, typed) = std::sync::mpsc::sync_channel::<Vec<u8>>(64);
         let n = self.next.fetch_add(1, Ordering::SeqCst);
+        let mut screen = Screen::new(setup.cols, setup.rows);
+        if let Some(lines) = setup.greeting.filter(|_| setup.run.is_none()) {
+            screen.feed(lines.replace('\n', "\r\n").as_bytes());
+        }
         let t = Arc::new(Terminal {
             id: format!("{}-{n}", self.start),
             by: by.to_string(),
@@ -256,7 +263,7 @@ impl Terminals {
             pty,
             input,
             state: Mutex::new(State {
-                screen: Screen::new(setup.cols, setup.rows),
+                screen,
                 windows: Vec::new(),
                 resized: None,
                 typed: Instant::now(),

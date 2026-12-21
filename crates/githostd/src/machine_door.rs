@@ -10,8 +10,10 @@
 //! - no `Origin` header at all: a browser sends one on every cross-origin request and every
 //!   WebSocket; the DO sends none.
 //!
-//! The agent itself reaching the door gets nothing it hasn't: the same files and a shell as the
-//! same user.
+//! **The key keeps out pages, not the machine's own programs.** All of them run as one user, and the key
+//! stays readable to it in `/proc/<githostd>/environ`. So the agent can reach the files and a shell, which
+//! it has anyway, and also a person's terminal, naming them: what's on its screen, and typing in it.
+//! Terminals are kept apart by person through githost, never from a process inside.
 //!
 //! Routes (plain HTTP/1.1, one request a connection):
 //! - `GET /health`: 200.
@@ -68,7 +70,7 @@ pub const KEY_ENV: &str = "GITHOSTD_DOOR_KEY";
 static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// Read the door's key from the environment and take it out, so no process githostd starts (a
-/// shell, Claude Code, its hooks, git) inherits it. Called first thing in `main`, before any thread
+/// shell, Claude Code, its hooks, git) inherits it, though one that looks can still find it. Called first thing in `main`, before any thread
 /// exists, which is what makes removing a variable sound.
 pub fn take_key() {
     let key = std::env::var(KEY_ENV).unwrap_or_default();
@@ -107,7 +109,11 @@ pub trait Machine: Send + Sync {
     /// A shell's environment: one that works as the agent's `session`, or the machine's own. Err when
     /// that session's can't be had, since any other would be someone else's.
     fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String>;
-    /// What to type into a person's first terminal, if anything. It may run a program to find out.
+    /// What a person's first terminal says before its shell does, as lines.
+    fn greeting(&self) -> Option<String> {
+        None
+    }
+    /// What to type into it, if anything. It may run a program to find out.
     fn first(&self) -> Option<String> {
         None
     }
@@ -1389,14 +1395,19 @@ fn shell(
     let program = login_shell(&env);
     let terminals = &door.terminals;
     let machine = door.machine.clone();
-    let opened = terminals.open(by, &which, session, |first| Setup {
-        shell: &program,
-        run: agent.as_ref().map(|a| a.show.clone()),
-        folder: &folder,
-        env: &env,
-        cols: cols.clamp(2, 1000),
-        rows: rows.clamp(1, 1000),
-        first: (first && session.is_none()).then(|| Box::new(move || machine.first()) as _),
+    let opened = terminals.open(by, &which, session, |first| {
+        // The agent's isn't where a person is told what's here.
+        let mine = first && session.is_none();
+        Setup {
+            shell: &program,
+            run: agent.as_ref().map(|a| a.show.clone()),
+            folder: &folder,
+            env: &env,
+            cols: cols.clamp(2, 1000),
+            rows: rows.clamp(1, 1000),
+            greeting: mine.then(|| machine.greeting()).flatten(),
+            first: mine.then(|| Box::new(move || machine.first()) as _),
+        }
     });
     let terminal = match opened {
         Ok(t) => t,
@@ -1488,6 +1499,9 @@ mod tests {
                 (KEY_ENV.into(), "leak".into()),
                 ("DB_URL".into(), "postgres://s3cret".into()),
             ])
+        }
+        fn greeting(&self) -> Option<String> {
+            Some("two\nlines\n".into())
         }
         fn first(&self) -> Option<String> {
             Some("echo first-$((1+1))".into())
@@ -2050,9 +2064,15 @@ mod tests {
         a.listed(2);
         // Only the first starts with something, typed as its person would.
         a.shows("first-2");
+        let seen = String::from_utf8_lossy(&a.seen).to_string();
+        assert!(seen.contains("two\r\nlines\r\n"), "{seen:?}");
         b.types("echo ready-$((1+1))\r");
         b.shows("ready-2");
-        assert!(!String::from_utf8_lossy(&b.seen).contains("first-"));
+        let seen = String::from_utf8_lossy(&b.seen).to_string();
+        assert!(
+            !seen.contains("first-") && !seen.contains("lines"),
+            "{seen:?}"
+        );
         b.types("printf '\\033]0;a title\\007'\r");
         a.until("the title", |w| {
             w.last("terminals")[1]["title"] == "a title"
