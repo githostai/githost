@@ -94,6 +94,16 @@ A team's member count (`teams.members`, kept by triggers on `team_members`) stil
 - **Triggers note each change** of a place or a grant in `team_ranks_due`, in its act, so no writer of those tables can forget to. The queue writes each row from the places and grants as they stand when it runs, so the order of changes doesn't matter.
 - **Agents have no rows,** since a team gives them nothing.
 
+## Who may use codespaces on an organization's code
+
+An organization says who may use codespaces on its private repositories: everyone who can read them, chosen people, or nobody. The answer is its Tenant's (`GET /codespaces/use`), worked out from its own rows each time. A private fork asks its original's owner too.
+
+**The person's Account asks, and keeps the answer.** Each codespace is a row in its person's Account. When access ends, the row says since when (`accessEndedAt`). If the question can't be asked, nothing kept changes.
+
+**A change is a reason to ask again, never the answer.** Triggers on the rows the rule reads mark whose answer may have changed (`org_codespaces_due`), and the Tenant's queue sends those Accounts "look again", 100 a run. The message can arrive twice or late, and an old "no" that came last would stand.
+
+**The owners' list is a copy, told by each Account.** `CodespaceTold` counts the changes its owner hasn't heard, and the Account's queue sends the codespace as it is when it sends. One on a public repository is copied but not shown (`seen`), so it's on the list as soon as the repository is private. The copy holds no name, branch or address. Stop hands the owner a claim that names that one codespace and does nothing else (`packages/lib/src/codespace-stop.ts`).
+
 ## In a repository
 
 Here githost works as GitHub does, so people and tools don't have to learn anything new. Repositories have GitHub's roles: read, triage, write, maintain and admin. Organizations have members, owners and teams, and those rules are for people.
