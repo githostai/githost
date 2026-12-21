@@ -12,6 +12,7 @@ import type * as Usage from "../src/tenant/usage/usage.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
+import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as StoredSql from "../src/stored/stored-sql.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -220,7 +221,7 @@ describe("stored bytes", () => {
     expect(told(settles)).toEqual([42]);
   });
 
-  it("waits an hour for more to tell with it, and tells a large change now", async () => {
+  it("waits an hour for more to tell with it, and tells a large growth or anything freed now", async () => {
     const { stub } = await repo();
     const inMs = await runInDurableObject(
       stub,
@@ -241,13 +242,64 @@ describe("stored bytes", () => {
         return {
           first: add(300),
           more: add(300),
+          freed: add(-300),
           large: add(StoredSql.SETTLE_NOW_BYTES),
         };
       },
     );
     expect(inMs.first).toBeGreaterThan(StoredSql.SETTLE_WAIT_MS - 60_000);
     expect(inMs.more).toBeGreaterThan(StoredSql.SETTLE_WAIT_MS - 60_000);
+    // Whoever deleted something waits for the room it frees, so even a small one is told now.
+    expect(inMs.freed).toBeLessThanOrEqual(0);
     expect(inMs.large).toBeLessThanOrEqual(0);
+  });
+
+  it("tells the payer now when a pack goes, as a repack's or a reclaim's does", async () => {
+    const { stub } = await repo();
+    const out = await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const id = sql
+          .exec<{ id: number }>("SELECT repo_id AS id FROM repo")
+          .one().id;
+        const key = `r${String(id)}/old.pack`;
+        state.storage.transactionSync(() => {
+          PacksSql.insert(
+            sql,
+            {
+              key,
+              objects: 1,
+              bytes: 300,
+              agent: "octo",
+              cut: null,
+              merged: null,
+              stray: [],
+              hidden: false,
+            },
+            PacksSql.UNCOUNTED,
+            0,
+          );
+        });
+        sql.exec("DELETE FROM actor_queue WHERE type = 'stored/settle'");
+        const before = RepoSql.selectStored(sql).bytes;
+        state.storage.transactionSync(() => {
+          PacksSql.deletePack(sql, key);
+        });
+        return {
+          freed: before - RepoSql.selectStored(sql).bytes,
+          inMs: sql
+            .exec<{ scheduled: number }>(
+              "SELECT scheduled FROM actor_queue WHERE type = 'stored/settle'",
+            )
+            .toArray()
+            .map((r) => r.scheduled - Date.now()),
+        };
+      },
+    );
+    expect(out.freed).toBe(300);
+    expect(out.inMs).toHaveLength(1);
+    expect(out.inMs[0]).toBeLessThanOrEqual(0);
   });
 
   it("tells a payer nothing once the repository's purge began, which drops all it counted", async () => {

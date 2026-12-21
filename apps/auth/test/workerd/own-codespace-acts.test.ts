@@ -7,8 +7,13 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import {
+  codespaceStopPurpose,
+  type CodespaceStop,
+} from "@githost/lib/codespace-stop";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
+import { ACCOUNT_ROUTES, SERVICE_ROUTES } from "../../src/routes.ts";
 import { moveOne } from "../../src/session/session-queue.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -16,6 +21,7 @@ import {
   construct,
   makeWorld,
   principalSeal,
+  runnerSeal,
   sentTo,
   serviceSeal,
   stubOf,
@@ -175,6 +181,7 @@ const machineSays = (
     why: null,
     limited: false,
     signedIn: null,
+    setup: null,
     sandbox: null,
     standing: { on: false, choice: 0 },
     at: Date.now(),
@@ -233,6 +240,29 @@ describe("making codespaces", () => {
     expect(names(two)).toEqual(names(one));
     expect(names(later)).toEqual(names(one));
     expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(2);
+  });
+
+  it("makes none on an instance that hasn't opened them to people", async () => {
+    await world();
+    const set = (v: string) =>
+      runInDurableObject(stubOf("person"), (instance) => {
+        Reflect.set(
+          Reflect.get(instance, "env") as object,
+          "PEOPLES_CODESPACES",
+          v,
+        );
+      });
+    await set("");
+    try {
+      const refused = await send("POST", "/codespaces", ON_REPO);
+      expect(refused).toMatchObject({
+        status: 403,
+        body: { type: "codespaces-closed" },
+      });
+      expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(0);
+    } finally {
+      await set("open");
+    }
   });
 
   it("opens on a repository its person may use codespaces on, and on a branch that's there", async () => {
@@ -429,6 +459,127 @@ describe("starting and stopping", () => {
     await settle();
     expect(await heard(one.id)).toEqual(["PUT /codespace", "PUT /codespace"]);
     expect(await sql((s) => CodespaceSql.selectAsk(s, one.id))).toBeUndefined();
+  });
+});
+
+describe("an organization's owner stopping one", () => {
+  const claimFor = (stop: CodespaceStop, iss: "repo" | "auth" = "repo") =>
+    serviceSeal(iss, codespaceStopPurpose(stop), { for: ACCOUNTS.stranger });
+  const ownerStop = async (bearer: string): Promise<Answer> =>
+    await send("POST", "/codespaces/owner-stop", {}, bearer);
+  /** One on the organization's repository, up. */
+  async function up(): Promise<Codespace.Val> {
+    const c = await makeOne(ON_REPO);
+    await settle();
+    await machineSays(c.id, { state: "Available" });
+    return c;
+  }
+
+  it("saves and shuts the one its claim names, and says who in its person's log", async () => {
+    await world();
+    const c = await up();
+    const seal = await claimFor({ orgId: ACCOUNTS.org, codespaceId: c.id });
+    const { status, body } = await ownerStop(seal);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ state: "ShuttingDown" });
+    expect(await read(c.id)).toMatchObject({
+      ...(body as object),
+      stoppedBy: ACCOUNTS.stranger,
+    });
+    expect((await logged(c.id)).at(-1)).toMatchObject({
+      what: "codespace",
+      by: { id: ACCOUNTS.stranger },
+      who: { kind: "account", id: ACCOUNTS.person },
+      on: { kind: "computer", id: c.id },
+      after: { op: "stop", org: ACCOUNTS.org },
+    });
+    await settle();
+    expect((await heard(c.id)).at(-1)).toBe("POST /machine/down");
+    await machineSays(c.id, { state: "Shutdown" });
+    const entries = (await logged(c.id)).length;
+    expect((await ownerStop(seal)).body).toMatchObject({ state: "Shutdown" });
+    expect((await logged(c.id)).length).toBe(entries);
+  });
+
+  it("leaves one its person is stopping as theirs, and stops one they've asked for again since", async () => {
+    await world();
+    const c = await up();
+    const seal = await claimFor({ orgId: ACCOUNTS.org, codespaceId: c.id });
+    await send("POST", "/codespaces/stop", { names: [c.name] });
+    const stopping = await read(c.id);
+    const entries = (await logged(c.id)).length;
+    expect((await ownerStop(seal)).body).toMatchObject({
+      state: "ShuttingDown",
+    });
+    expect(await read(c.id)).toEqual(stopping);
+    expect((await logged(c.id)).length).toBe(entries);
+    await send("POST", "/codespaces/start", { names: [c.name] });
+    await ownerStop(seal);
+    expect((await read(c.id))?.stoppedBy).toBe(ACCOUNTS.stranger);
+    expect(await sql((s) => CodespaceSql.selectAsk(s, c.id)?.up)).toBe(false);
+  });
+
+  it("is the one route that takes a purpose by how it starts", () => {
+    expect(
+      [...ACCOUNT_ROUTES, ...SERVICE_ROUTES]
+        .filter((r) =>
+          r.accepts.some(
+            (a) => a.kind === "service" && a.purpose.endsWith("/"),
+          ),
+        )
+        .map((r) => r.path),
+    ).toEqual(["/codespaces/owner-stop"]);
+  });
+
+  it("is one answer for another organization's, another codespace and one on no repository of theirs", async () => {
+    await world();
+    const c = await up();
+    const plain = await makeOne();
+    const before = [await read(c.id), await read(plain.id)];
+    const answers = [];
+    for (const stop of [
+      { orgId: ACCOUNTS.stranger, codespaceId: c.id },
+      { orgId: ACCOUNTS.org, codespaceId: "r-none" },
+      { orgId: ACCOUNTS.org, codespaceId: plain.id },
+    ])
+      answers.push(await ownerStop(await claimFor(stop)));
+    expect(answers.map((a) => a.status)).toEqual([404, 404, 404]);
+    expect(new Set(answers.map((a) => JSON.stringify(a.body))).size).toBe(1);
+    // Signed by anyone but repo, or for nothing by name, it's no claim to stop one.
+    for (const seal of [
+      await claimFor({ orgId: ACCOUNTS.org, codespaceId: c.id }, "auth"),
+      await serviceSeal("repo", "codespace-stop", { for: ACCOUNTS.stranger }),
+      await serviceSeal("repo", "codespace-stop/", { for: ACCOUNTS.stranger }),
+      await principalSeal("person", "session"),
+    ])
+      expect((await ownerStop(seal)).status).toBe(403);
+    expect([await read(c.id), await read(plain.id)]).toEqual(before);
+  });
+
+  it("opens no other route of the person's Account", async () => {
+    await world();
+    const c = await up();
+    const before = await read(c.id);
+    const seal = await claimFor({ orgId: ACCOUNTS.org, codespaceId: c.id });
+    for (const route of ACCOUNT_ROUTES.filter(
+      (r) => r.path !== "/codespaces/owner-stop",
+    )) {
+      const open = route.accepts.some((a) => a.kind === "anonymous");
+      const path = route.path
+        .replace(":name", c.name)
+        .replace(/:[a-zA-Z_]+/g, c.id);
+      const response = await stubOf("person").fetch("https://auth" + path, {
+        method: route.method,
+        headers: { Authorization: "Bearer " + seal },
+        ...(route.method === "GET" ? {} : { body: "{}" }),
+      });
+      await response.body?.cancel();
+      if (!open)
+        expect([401, 403], route.method + " " + route.path).toContain(
+          response.status,
+        );
+    }
+    expect(await read(c.id)).toEqual(before);
   });
 });
 
@@ -676,5 +827,78 @@ describe("deleting one", () => {
     expect((await read(c.id))?.expiresAt).toBe(
       at + 2 + Codespace.KEPT_LEAST_MS,
     );
+  });
+});
+
+describe("what a codespace's machine makes ready", () => {
+  const asked = async (runner: string, owner: "person" | "stranger") =>
+    await send(
+      "POST",
+      "/codespaces/opened",
+      {},
+      await runnerSeal(runner, owner),
+    );
+  const anyName: unknown = expect.any(String);
+  const noreply: unknown = expect.stringMatching(/^\d+\+[\w-]+@noreply\./);
+  const git = { name: anyName, email: noreply };
+  const setup = { devcontainer: { postCreateCommand: "pnpm install" } };
+
+  it("is its repository's branch, and the setup its person said to run at the commit they saw", async () => {
+    await world();
+    await set(repo(), { setup });
+    const c = await makeOne(ON_REPO);
+    const on = { repoId: REPO, ref: "main" };
+    expect(await asked(c.id, "person")).toEqual({
+      status: 200,
+      body: { name: "harbor", git, on, refused: null, ...setup },
+    });
+    expect(
+      await runInDurableObject(repo(), (_i, state) =>
+        state.storage.get("setupAsked"),
+      ),
+    ).toBe("?commit=" + OID);
+    // Setup left out, or no repository at all.
+    const bare = await makeOne({ ...ON_REPO, setup: false });
+    expect((await asked(bare.id, "person")).body).toMatchObject({
+      on,
+      devcontainer: null,
+    });
+    expect((await asked((await makeOne()).id, "person")).body).toEqual({
+      name: "harbor",
+      git,
+      on: null,
+      refused: null,
+      devcontainer: null,
+    });
+  });
+
+  it("is refused, saying so, once they can't read the repository; and is nobody else's to ask", async () => {
+    const cantUse: unknown = expect.stringContaining("can't use codespaces");
+    await world();
+    const c = await makeOne(ON_REPO);
+    expect((await asked("rn-other", "person")).status).toBe(404);
+    expect((await asked(c.id, "stranger")).status).toBe(404);
+    expect((await send("POST", "/codespaces/opened", {})).status).toBe(403);
+    await set(repo(), { repoView: undefined });
+    expect((await asked(c.id, "person")).body).toMatchObject({
+      refused: cantUse,
+      devcontainer: null,
+    });
+  });
+
+  it("is kept as its machine last said, by githost's clock", async () => {
+    await world();
+    const c = await makeOne();
+    expect(c.setup).toBeNull();
+    await settle();
+    const at = Date.now() + 1_000;
+    const done = { state: "done" } as const;
+    await machineSays(c.id, { setup: done, at });
+    await machineSays(c.id, { setup: { state: "cloning" }, at: at - 1 });
+    expect((await read(c.id))?.setup).toEqual(done);
+    // Its machine died before its disk was saved, so it's being set up again.
+    await machineSays(c.id, { setup: { state: "cloning" }, at: at + 1 });
+    await machineSays(c.id, { at: at + 2 });
+    expect((await read(c.id))?.setup).toEqual({ state: "cloning" });
   });
 });

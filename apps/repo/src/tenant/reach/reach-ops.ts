@@ -2678,6 +2678,8 @@ function writeAccess(
         { accountId, from, to: grant.role },
         now,
       );
+      if (!isAgentId(accountId))
+        narrowedFor(access, repoId, accountId, stood, grant, now);
       ReachAskersOps.changed(context);
       ViewsOps.standingChanged(context, accountId, now);
       ViewsOps.grantChanged(context, repoId, accountId, grant.role, now);
@@ -2686,6 +2688,47 @@ function writeAccess(
     },
     why,
   );
+}
+
+/**
+ * A person's branches or folders here changed and still limit them: each agent they brought here works within
+ * them as they stand, so it hears what it now covers (githost#648). Its own row says nothing of it, so nothing
+ * else would tell it. One message here; the drain tells each agent (`told/brought-limits`). Only where the
+ * person kept a role: a removal ends the agent's work here its own way (githost#686).
+ */
+function narrowedFor(
+  access: Tenant.ContextAccess,
+  repoId: number,
+  personId: number,
+  stood: GrantPut | null,
+  grant: GrantPut,
+  now: number,
+): void {
+  if (stood === null) return;
+  if (grant.refs === null && grant.paths === null) return;
+  if (sameScope(stood.refs, grant.refs) && sameScope(stood.paths, grant.paths))
+    return;
+  if (!ReachSql.hasBrought(access.context.sql, repoId, personId)) return;
+  ReachAgentToldOps.queueNarrowed(access.context, {
+    repoId,
+    person: personId,
+    refs: grant.refs,
+    paths: grant.paths,
+    by: ReachToldOps.actorOf(access)?.accountId ?? null,
+    at: now,
+  });
+}
+
+/** Whether two limits are the same patterns, in any order. */
+function sameScope(
+  a: readonly string[] | null,
+  b: readonly string[] | null,
+): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.length !== b.length) return false;
+  const left = [...a].sort();
+  const right = [...b].sort();
+  return left.every((x, i) => x === right[i]);
 }
 
 /** The direct grant stored for an account, or null. */
