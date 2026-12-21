@@ -709,7 +709,7 @@ A job that names no system or processor goes to any computer offered to the repo
 match, jobs take turns among them.
 
 **Where it waits.** A job goes to a computer while githost-runner is running there. Until then its page
-says which computers could take it and that they're offline, and after 6 hours it fails. One with no
+says which computers could take it and that they're offline, and after 24 hours it fails. One with no
 computer offered that matches fails at once, saying what to offer.
 
 **What it's like there.**

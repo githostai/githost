@@ -559,6 +559,8 @@ interface Limits {
   readonly silent: number;
   /** A starting one placed before, whose container never came. */
   readonly never: number;
+  /** The same for one a person's own computer is to take. */
+  readonly neverOnComputer: number;
   /** One told to stop before, still going. */
   readonly stubborn: number;
 }
@@ -574,11 +576,13 @@ function selectTrouble(
       "SELECT job_id AS jobId, CASE WHEN cancel_at < ?3 THEN 'stubborn' WHEN phase = 'running' THEN 'silent' ELSE 'never' END AS what " +
         IN_FLIGHT +
         " AND phase IN ('starting', 'running') AND (cancel_at < ?3 OR " +
-        "(phase = 'running' AND seen_at < ?1) OR (phase = 'starting' AND placed_at < ?2)) ORDER BY job_id LIMIT ?4",
+        "(phase = 'running' AND seen_at < ?1) OR (phase = 'starting' AND " +
+        "placed_at < CASE WHEN computer_asks IS NULL THEN ?2 ELSE ?5 END)) ORDER BY job_id LIMIT ?4",
       at.silent,
       at.never,
       at.stubborn,
       limit,
+      at.neverOnComputer,
     )
     .toArray();
 }

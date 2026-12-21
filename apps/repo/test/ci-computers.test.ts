@@ -9,6 +9,7 @@ import type * as Repo from "../src/repo/repo.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Ci from "../src/ci/ci.ts";
 import * as CiComputersSql from "../src/ci/ci-computers-sql.ts";
+import * as CiSql from "../src/ci/ci-sql.ts";
 import * as CiPlansSql from "../src/ci/ci-plans-sql.ts";
 import {
   A,
@@ -334,9 +335,20 @@ describe("a self-hosted job", () => {
     );
     expect(waiting?.phase).toBe("starting");
     expect(waiting?.error).toContain("studio is offline");
+    // Its page says so too, and it waits a night out: a Container's job would have failed by then.
+    const shown = await inRepo(w, (ctx) =>
+      CiSql.selectCheck(ctx.sql, ctx.entity.repoId, jobId),
+    );
+    expect(shown?.waitsFor).toMatchObject({
+      for: "computer",
+      error: "studio is offline",
+    });
+    const morning = Date.now() + 9 * 3_600_000;
+    await drive(w, morning);
+    expect((await jobsNow(w))["build"]?.status).toBe("queued");
 
     w.computerAnswer = () => ({ kind: "not-offered" });
-    await drive(w, Date.now() + 60_000);
+    await drive(w, morning + 60_000);
     expect(
       await inRepo(w, (ctx) => CiComputersSql.selectComputers(ctx.sql)),
     ).toEqual([]);

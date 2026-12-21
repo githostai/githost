@@ -30,7 +30,7 @@ export interface CiStep {
 
 /** What a queued job waits for, as repo says it (Ci.Wait). */
 export interface Wait {
-  readonly for: "jobs" | "group" | "place" | "start";
+  readonly for: "jobs" | "group" | "place" | "start" | "computer";
   readonly tries: number;
   readonly error: string | null;
 }
@@ -47,6 +47,8 @@ export function waitWord(w: Wait): string {
       return "waits for a place";
     case "start":
       return w.error === null ? "starting" : "couldn't start yet";
+    case "computer":
+      return "waits for a computer";
   }
 }
 
@@ -63,5 +65,9 @@ export function waitWhy(w: Wait): string {
       return w.error === null
         ? "Its machine, which is starting."
         : `Its start. githost tried ${w.tries === 1 ? "once" : `${String(w.tries)} times`} and keeps trying. The last answer: ${w.error}`;
+    case "computer":
+      return w.error === null
+        ? "A computer to take it."
+        : `A computer: ${w.error}. It starts once one can take it, for up to 24 hours.`;
   }
 }

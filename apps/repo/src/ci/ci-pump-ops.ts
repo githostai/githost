@@ -74,6 +74,8 @@ const PUMP_ITEMS =
 const SILENT_MS = 15 * 60_000;
 /** A job whose container couldn't be started in this long fails. */
 const NEVER_MS = 6 * 3600_000;
+/** The same for a person's own computer, GitHub's 24 hours: a laptop closed for the night takes it in the morning. */
+const NEVER_ON_COMPUTER_MS = 24 * 3600_000;
 /** A job whose runner took it this long ago and never reported. */
 const MUTE_MS = 10 * 60_000;
 /** How long a job told to stop has for its `always()` steps (GitHub's 5 minutes), and to say so. */
@@ -102,12 +104,15 @@ const UNCONFIRMED: CiJobsOps.Failure = {
 const never = (
   sentAt: number | null,
   error: string | null,
+  onComputer: boolean,
 ): CiJobsOps.Failure => ({
   title: "Not started",
   why:
-    (sentAt === null
-      ? "githost couldn't get this job ready to start in 6 hours"
-      : "No machine could be started for this job in 6 hours") +
+    (onComputer
+      ? "No computer took this job in 24 hours"
+      : sentAt === null
+        ? "githost couldn't get this job ready to start in 6 hours"
+        : "No machine could be started for this job in 6 hours") +
     (error === null ? "." : " (last: " + error + ")."),
   cause: "no-machine",
 });
@@ -203,6 +208,7 @@ function endTroubled(context: Repo.Context, now: number): number[] {
   const at: CiPlansSql.Limits = {
     silent: now - SILENT_MS,
     never: now - NEVER_MS,
+    neverOnComputer: now - NEVER_ON_COMPUTER_MS,
     stubborn: now - STUBBORN_MS,
   };
   const ended: number[] = [];
@@ -219,7 +225,14 @@ function endTroubled(context: Repo.Context, now: number): number[] {
     if (what === "silent") end(jobId, LOST);
     else if (what === "never") {
       const job = CiPlansSql.selectJob(sql, jobId);
-      end(jobId, never(job?.sentAt ?? null, job?.error ?? null));
+      end(
+        jobId,
+        never(
+          job?.sentAt ?? null,
+          job?.error ?? null,
+          (job?.computerAsks ?? null) !== null,
+        ),
+      );
     } else end(jobId, UNCONFIRMED);
     // One whose check run is over already, however that came about, isn't in flight.
     CiPlansSql.setOver(sql, jobId, now);
@@ -581,10 +594,9 @@ async function startOnComputer(
         sql,
         job.jobId,
         now + OFFLINE_MS,
-        "Waiting for a computer: " +
-          (matching.length === 1
-            ? names + " is offline"
-            : names + " could take it, and " + computer.name + " is offline"),
+        matching.length === 1
+          ? names + " is offline"
+          : names + " could take it, and " + computer.name + " is offline",
       );
       return;
     case "refused":
@@ -592,11 +604,7 @@ async function startOnComputer(
         sql,
         job.jobId,
         now + OFFLINE_MS,
-        "Waiting for a computer: " +
-          computer.name +
-          " can't take workflow jobs (" +
-          answer.why +
-          ")",
+        computer.name + " can't take workflow jobs (" + answer.why + ")",
       );
       return;
     case "not-offered":

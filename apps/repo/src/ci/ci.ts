@@ -150,10 +150,11 @@ interface CheckRef extends Repo.Ref {
 /**
  * What a queued job waits for: the `jobs` it needs, its (or its run's) concurrency `group`, a `place`
  * among the jobs its owner's account may run at once, or the `start` of its machine, which githost has
- * asked for and asks for again: `tries` failed so far, the last of them saying `error`.
+ * asked for and asks for again: `tries` failed so far, the last of them saying `error`. A `self-hosted`
+ * job waits for a `computer` offered here to take it, and `error` says which could and why none has.
  */
 interface CiWait {
-  readonly for: "jobs" | "group" | "place" | "start";
+  readonly for: "jobs" | "group" | "place" | "start" | "computer";
   readonly tries: number;
   readonly error: string | null;
 }

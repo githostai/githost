@@ -108,6 +108,7 @@ type CheckRow = {
   readonly phase: Plans.Phase | null;
   readonly tries: number | null;
   readonly startError: string | null;
+  readonly onComputer: number | null;
   readonly held: number | null;
 };
 
@@ -123,7 +124,7 @@ const CHECK_COLUMNS =
   "c.annotations_at AS annotationsAt, c.annotations_gone_at AS annotationsGoneAt, " +
   "c.log_gone_at AS logGoneAt, c.log_parts AS logParts, w.name AS workflowName, r.event AS runEvent, " +
   "(SELECT s.bytes FROM ci_summaries s WHERE s.job_id = c.check_id) AS summaryBytes, " +
-  "p.phase AS phase, p.tries AS tries, p.error AS startError, " +
+  "p.phase AS phase, p.tries AS tries, p.error AS startError, p.computer_asks IS NOT NULL AS onComputer, " +
   "(SELECT n.held FROM ci_plans n WHERE n.run_id = p.run_id) AS held";
 
 /**
@@ -162,7 +163,7 @@ function waitOf(r: CheckRow): Ci.Wait | null {
     case "place":
       return on(r.phase);
     case "starting":
-      return on("start");
+      return on(r.onComputer === 1 ? "computer" : "start");
     case "running":
     case "stopping":
     case "over":

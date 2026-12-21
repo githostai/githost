@@ -70,8 +70,8 @@ and result read the same.
 - **A cancel or stop needs nothing new.** The runner stops when a report's answer says `cancel`, and githost
   refuses a job's calls once it's over.
 - **A computer that's offline is passed over** and asked again in 30 seconds, with the next computer that
-  matches first. The job's `error` says which computers could take it. Past 6 hours it fails, as a job
-  that never got a Container does.
+  matches first. The job's `error` says which computers could take it, and its page shows it. Past 24
+  hours it fails (GitHub's time, so a laptop closed for the night takes the job in the morning).
 
 ## A fork's pull request
 
