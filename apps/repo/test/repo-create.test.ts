@@ -275,9 +275,8 @@ describe("POST /repos", () => {
     expect(tenant.settles).toEqual([
       {
         repoId,
-        id: "create:" + String(repoId),
         reservationId: "res-" + String(repoId),
-        bytes: 0,
+        stored: { bytes: 0, at: 0 },
         repos: 1,
       },
     ]);

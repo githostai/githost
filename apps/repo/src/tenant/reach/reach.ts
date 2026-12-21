@@ -40,6 +40,12 @@ interface RoleQuery {
    * grantedId), and is the one to tell when a role changes. Absent: `repoId`.
    */
   readonly asker?: number | undefined;
+  /**
+   * The owner of a repository that's deleted and still restorable, as its own object holds it: this
+   * Tenant doesn't list one, but keeps every grant on it, so the role is what the principal would hold
+   * were it live. Absent: it's live, and one not listed here gives no role.
+   */
+  readonly deletedOwner?: number | undefined;
 }
 
 const MAX_CHAIN = 8;

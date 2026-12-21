@@ -1,52 +1,80 @@
-// stored/settle: tell the payer's Tenant how the repository's stored bytes changed since it was last
-// told, as one idempotent settle (`stored-<seq>`). A throw leaves the pending settle as it is, and the
-// queue's retry resends the same id and amount, which the Tenant answers once.
-import type * as Queue from "@githost/lib/queue";
+// The stored aspect's messages: stored/settle, the payer's Tenant told the repository's stored total
+// (a repeat is a no-op there, so a throw is left to the queue's retry), and stored/left, for a wiki
+// whose repository changed owner: its old payer drops what it counted, and its new one is told.
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Repo from "../repo/repo.ts";
-import * as RepoSql from "../repo/repo-sql.ts";
 import * as StoredSql from "./stored-sql.ts";
 
 interface StoredSettleMessage {
   readonly type: "stored/settle";
 }
 
-type StoredMessage = StoredSettleMessage;
+interface StoredLeftMessage {
+  readonly type: "stored/left";
+  /** The Tenant that paid before. */
+  readonly tenantId: number;
+}
 
-/** stored/settle, the aspect's one message: no switch until there's a second. */
+type StoredMessage = StoredSettleMessage | StoredLeftMessage;
+
+/** Queue stored/left and the new payer's stored/settle, in the transaction that changed the payer. */
+function enqueueLeft(sql: SqlStorage, tenantId: number): void {
+  QueueSql.enqueue<StoredMessage>(
+    sql,
+    { type: "stored/left", tenantId },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+  QueueSql.ensure<StoredMessage>(
+    sql,
+    { type: "stored/settle" },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: Date.now() },
+  );
+}
+
 async function receiveStoredMessage(
   access: Queue.ReceiveAccess<Repo.Context>,
-  _message: StoredMessage,
+  message: StoredMessage,
 ): Promise<void> {
   const { context } = access;
-  // A purge has the payer drop everything it counted here: more told after it would stay counted.
-  const deletion = RepoSql.selectDeletion(context.sql);
-  if (deletion !== undefined && deletion.purgedAt !== null) return;
-  const pending = context.storage.transactionSync(() =>
-    StoredSql.takePending(context.sql),
-  );
-  if (pending === undefined) {
-    context.storage.transactionSync(() => StoredSql.settled(context.sql, -1));
+  const { repoId, tenantId } = context.entity;
+  if (message.type === "stored/left") {
+    // Back with that payer since: it's told the total, and counts it still.
+    if (message.tenantId !== tenantId)
+      await context.ports.tenant.settle(message.tenantId, {
+        repoId,
+        gone: true,
+      });
     return;
   }
-  const repo = context.entity;
-  await context.ports.tenant.settle(repo.tenantId, {
-    repoId: repo.repoId,
-    id: "stored-" + String(pending.seq),
-    bytes: pending.bytes,
-  });
-  context.storage.transactionSync(() => {
-    StoredSql.settled(context.sql, pending.seq);
-  });
+  const stored = StoredSql.selectTold(context.sql);
+  if (stored !== undefined)
+    await context.ports.tenant.settle(tenantId, { repoId, stored });
 }
 
 const storedPolicies: Queue.Policies<StoredMessage> = {
+  "stored/left": {
+    kind: "must-not-be-lost",
+    why: "A wiki's old payer drops what it counted for it: lost, that payer is charged for good for what isn't theirs. Queued so the change of owner makes no call.",
+    cost: 1,
+    rows: { read: 10, written: 4 },
+  },
   "stored/settle": {
     kind: "must-not-be-lost",
-    why: "The payer's storage total is a sum of these settles: a lost one under- or over-counts the payer until the repository changes again. Queued so writes coalesce into one call, and ordered after the transaction that counted them.",
+    why: "The payer's storage is the last total each repository told it: a lost one leaves the payer's wrong until the repository changes again. Queued so writes coalesce into one call, and ordered after the transaction that counted them.",
     cost: 1,
     rows: { read: 20, written: 7 },
   },
 };
 
-export type { StoredMessage as Message, StoredSettleMessage as SettleMessage };
-export { receiveStoredMessage as receive, storedPolicies as policies };
+export type {
+  StoredMessage as Message,
+  StoredLeftMessage as LeftMessage,
+  StoredSettleMessage as SettleMessage,
+};
+export {
+  enqueueLeft,
+  receiveStoredMessage as receive,
+  storedPolicies as policies,
+};

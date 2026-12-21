@@ -1157,6 +1157,9 @@ const OWN_TERMINAL: &str = "GITHOST_OWN_TERMINAL";
 struct OnDoor(Arc<Runner>);
 
 impl crate::machine_door::Machine for OnDoor {
+    fn keeps(&self) -> Option<PathBuf> {
+        Some(self.0.home.join("unsaved"))
+    }
     fn folder(&self, session: Option<&str>) -> Res<PathBuf> {
         self.0.door_folder(session)
     }
