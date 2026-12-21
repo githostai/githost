@@ -118,6 +118,23 @@ fn asking_or_mistyping_changes_nothing() {
 }
 
 #[test]
+fn a_codespaces_command_on_a_computer_says_how_to_set_the_computer_up() {
+    let p = Person::new("retry");
+    let o = p.types(&["retry-setup"]);
+    let said = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        !o.status.success() && said.contains("githost-runner join <code>"),
+        "{said}"
+    );
+    let (joined, _) = Person::joined("retry-joined");
+    let o = joined.types(&["retry-setup"]);
+    let said = String::from_utf8_lossy(&o.stdout);
+    assert!(said.contains("already set up, for ada"), "{said}");
+    let help = joined.types(&["--help"]);
+    assert!(!String::from_utf8_lossy(&help.stdout).contains("retry-setup"));
+}
+
+#[test]
 fn before_joining_it_says_how_to() {
     let p = Person::new("before");
     let before = p.files();

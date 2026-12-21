@@ -235,6 +235,20 @@ impl Client {
         serde_json::from_str(&s).map_err(|e| format!("/api/runner: {e}"))
     }
 
+    /// A devcontainer.json's text, as githost reads one (`POST /api/runner/devcontainer`).
+    pub fn read_devcontainer(
+        &self,
+        path: &str,
+        text: &str,
+    ) -> Res<crate::devcontainer::Devcontainer> {
+        let v = self.post(
+            "/api/runner/devcontainer",
+            &serde_json::json!({ "path": path, "text": text }),
+        )?;
+        serde_json::from_value(v["devcontainer"].clone())
+            .map_err(|e| format!("/api/runner/devcontainer: {e}"))
+    }
+
     /// What a codespace's person last chose, as githost has it.
     pub fn standing_by(&self) -> Res<Option<bool>> {
         Ok(self.me()?.standing_by)

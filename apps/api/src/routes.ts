@@ -6400,6 +6400,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "POST",
+    path: "/api/runner/devcontainer",
+    accepts: [raw],
+    subrequests: 1,
+    summary:
+      "{path, text}: a devcontainer.json as it is on the runner's machine, read as githost reads one at a start: verify (1). {devcontainer}, with recovery true and a note saying why when it can't be applied. Nothing is kept.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
     path: "/api/runner/report",
     accepts: [raw],
     subrequests: 2,

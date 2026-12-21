@@ -34,6 +34,7 @@ const RUNNER_CALLS: Door.Place["calls"] = [
   ["POST", /^\/api\/runner\/jobs\/take$/],
   ["POST", /^\/api\/runner\/jobs\/[A-Za-z0-9_-]+\/ack$/],
   ["POST", /^\/api\/runner\/report$/],
+  ["POST", /^\/api\/runner\/devcontainer$/],
   ["POST", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:state|token)$/],
   ["PUT", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/transcript$/],
 ];

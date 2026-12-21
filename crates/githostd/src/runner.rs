@@ -1108,7 +1108,7 @@ const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's c
                        folder, so the job is left to the next one";
 
 /// Marks a person's own terminal in their own codespace (gh.sh).
-const OWN_TERMINAL: &str = "GITHOST_OWN_TERMINAL";
+pub(crate) const OWN_TERMINAL: &str = "GITHOST_OWN_TERMINAL";
 
 /// The runner's machine, as its door opens it.
 struct OnDoor(Arc<Runner>);
@@ -1790,6 +1790,16 @@ impl AtWork {
 impl Drop for AtWork {
     fn drop(&mut self) {
         self.0.at_work.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A setup's step, as `retry-setup` says it.
+fn step_line(s: &crate::own_codespace::Setup) -> String {
+    use crate::own_codespace::Setup;
+    match s {
+        Setup::Cloning => "Cloning its repository…".into(),
+        Setup::Running { step } => format!("Running {step}…"),
+        Setup::Done | Setup::Failed { .. } => String::new(),
     }
 }
 
@@ -3375,47 +3385,137 @@ impl Runner {
             }
         };
         if let Some(opened) = opened {
-            let machine = crate::own_codespace::Machine {
-                root: "/workspaces".into(),
-                start: container_start(),
-                logs: vec![
-                    crate::devcontainer::CREATION_LOG.into(),
-                    self.home.join("own-codespace.log"),
-                ],
-                cache: self.home.join("features"),
-                clone: &|r, to| self.clone_own(r, to, &live),
-                place: &|w| self.own_place(w),
-                shells: &|dc, place, env| self.write_shell(dc, place, env),
-                live: &live,
-                told: &|s| {
-                    record(&self.home, json!({ "setup": s }));
-                    // Before githost hears it's over: it may answer with work.
-                    if s.over() {
-                        self.set_up.store(true, Ordering::SeqCst);
-                    }
-                    let _ = self.report();
-                },
-            };
-            if let Err(e) = own.open(&opened, &machine) {
-                record(
-                    &self.home,
-                    json!({ "warning": format!("this codespace's setup: {e}") }),
-                );
-            }
+            own.end_agents_run();
+            self.make_ready(own, &opened, None, &|_| {});
         }
         if live() {
             self.set_up.store(true, Ordering::SeqCst);
         }
     }
 
-    /// A codespace's repository cloned as its person, tried again when it fails in a way that may pass.
+    /// Its setup, begun or gone on with, with the access of `session`'s agent, or its person's with none.
+    fn make_ready(
+        &self,
+        own: &crate::own_codespace::OwnCodespace,
+        opened: &crate::own_codespace::Opened,
+        session: Option<&str>,
+        say: &dyn Fn(&crate::own_codespace::Setup),
+    ) {
+        let live = || !self.stopping.load(Ordering::Relaxed);
+        let machine = crate::own_codespace::Machine {
+            root: "/workspaces".into(),
+            start: container_start(),
+            logs: vec![
+                crate::devcontainer::CREATION_LOG.into(),
+                self.home.join("own-codespace.log"),
+            ],
+            cache: self.home.join("features"),
+            clone: &|r, to| self.clone_own(r, to, session, &live),
+            place: &|w| self.own_place(w, session),
+            shells: &|dc, place, env| self.write_shell(dc, place, env),
+            live: &live,
+            told: &|s| {
+                record(&self.home, json!({ "setup": s }));
+                // Before githost hears it's over: it may answer with work.
+                if s.over() {
+                    self.set_up.store(true, Ordering::SeqCst);
+                }
+                say(s);
+                let _ = self.report();
+            },
+        };
+        if let Err(e) = own.open(opened, &machine) {
+            record(
+                &self.home,
+                json!({ "warning": format!("this codespace's setup: {e}") }),
+            );
+        }
+    }
+
+    /// `githost-runner retry-setup`: the setup that failed, run again for its person, or for the agent whose
+    /// session's nonce this is, with that one's own access. Says each step, then how it ended; true once set up.
+    pub fn retry_setup(&self, nonce: Option<&str>, say: &dyn Fn(&str)) -> bool {
+        use crate::own_codespace::Setup;
+        let run = || -> Res<bool> {
+            let own = self
+                .own
+                .as_ref()
+                .ok_or("This isn't a person's codespace.")?;
+            let session = match nonce {
+                None => None,
+                Some(n) => Some(
+                    self.sessions()
+                        .into_iter()
+                        .find(|s| s.nonce == n)
+                        .ok_or("That agent has no session here.")?
+                        .session,
+                ),
+            };
+            let session = session.as_deref();
+            // Before anything changes: an agent whose access can't be read runs nothing.
+            self.door_env(session)?;
+            let opened = self
+                .api
+                .me()
+                .map_err(|e| format!("githost can't be reached, so nothing was run: {e}"))?
+                .codespace
+                .ok_or("githost doesn't say what this codespace is opened on.")?;
+            let now = match own.setup_file() {
+                None => None,
+                Some((file, path)) => {
+                    let text = std::fs::read_to_string(&file)
+                        .map_err(|e| format!("{path} can't be read: {e}"))?;
+                    let dc = self.api.read_devcontainer(&path, &text)?;
+                    if dc.recovery {
+                        return Err(dc.notes.join("\n"));
+                    }
+                    Some(dc)
+                }
+            };
+            own.again(now, session.is_some())?;
+            if let Some(s) = own.setup() {
+                say(&step_line(&s));
+                let _ = self.report();
+            }
+            let first = own.setup();
+            self.make_ready(own, &opened, session, &|s| {
+                if !s.over() && Some(s) != first.as_ref() {
+                    say(&step_line(s));
+                }
+            });
+            Ok(match own.setup() {
+                Some(Setup::Done) => {
+                    say("The setup finished. A new terminal has what it set.");
+                    true
+                }
+                Some(Setup::Failed { why, log }) => {
+                    say(&format!(
+                        "It failed again: {why}\nThe log: {}",
+                        log.display()
+                    ));
+                    false
+                }
+                _ => {
+                    say("The codespace is stopping. The setup goes on when it's back.");
+                    false
+                }
+            })
+        };
+        run().unwrap_or_else(|e| {
+            say(&e);
+            false
+        })
+    }
+
+    /// A codespace's repository cloned as its person, or as `session`'s agent, tried again when it fails in a way that may pass.
     fn clone_own(
         &self,
         r: &crate::own_codespace::Repository,
         to: &Path,
+        session: Option<&str>,
         live: &dyn Fn() -> bool,
     ) -> Res<()> {
-        let mut env = self.door_env(None)?;
+        let mut env = self.door_env(session)?;
         env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
         let args = [
             "clone".to_string(),
@@ -3438,8 +3538,8 @@ impl Runner {
         }
     }
 
-    /// Where and as whom a codespace's setup runs: as its person, with what their own terminal has.
-    fn own_place(&self, workspace: &Path) -> crate::devcontainer::Place {
+    /// Where a codespace's setup runs, with what a terminal of its person's has, or of `session`'s agent.
+    fn own_place(&self, workspace: &Path, session: Option<&str>) -> crate::devcontainer::Place {
         use sha2::Digest;
         let kept = |k: &str, or: &str| std::env::var(k).unwrap_or_else(|_| or.into());
         crate::devcontainer::Place {
@@ -3450,7 +3550,7 @@ impl Runner {
                 workspace.as_os_str().as_encoded_bytes(),
             ))[..32]
                 .to_string(),
-            base_env: self.door_env(None).unwrap_or_else(|_| self.base_env()),
+            base_env: self.door_env(session).unwrap_or_else(|_| self.base_env()),
             pass_env: self.cfg.pass_env.clone(),
         }
     }

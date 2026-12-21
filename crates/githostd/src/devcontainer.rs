@@ -1088,14 +1088,18 @@ pub fn features(
 
 /// The lines a creation log begins with: what's applied, and what of it isn't honored.
 pub fn header(dc: &Devcontainer, log: &Log) {
+    let at = if dc.commit.is_empty() {
+        "as it is in the folder".to_string()
+    } else {
+        format!("at {}", short(&dc.commit))
+    };
     log.line(&format!(
-        "Applying {} at {}",
+        "Applying {} {at}",
         if dc.path.is_empty() {
             "devcontainer.json"
         } else {
             &dc.path
-        },
-        short(&dc.commit)
+        }
     ));
     for n in &dc.notes {
         log.line(n);

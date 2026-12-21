@@ -638,7 +638,11 @@ fn main() {
         }
         return internal(&cmd, args);
     }
-    let typed = cli::read(&args).unwrap_or_else(|e| die(e));
+    #[cfg(unix)]
+    let codespace = githostd::standing_by::here(&config::home(None, true));
+    #[cfg(not(unix))]
+    let codespace = false;
+    let typed = cli::read(&args, codespace).unwrap_or_else(|e| die(e));
     // A person's terminal: what githost-runner does goes to records.jsonl, not among their lines.
     githostd::util::echo_records(false);
     let home = whole(config::home(typed.home, false));
@@ -656,6 +660,20 @@ fn main() {
                 return stood.unwrap_or_else(|e| die(e));
             }
             run(home, false)
+        }
+        Asked::RetrySetup => {
+            #[cfg(unix)]
+            if let Some(ran) = githostd::standing_by::retry_setup(&config::home(None, true)) {
+                return ran.unwrap_or_else(|e| die(e));
+            }
+            // On a computer, whoever types this wants to set the computer up.
+            let cfg = joined(&home);
+            println!(
+                "This computer is already set up{}. Run `githost-runner`.",
+                cfg.account
+                    .map(|a| format!(", for {a}"))
+                    .unwrap_or_default()
+            );
         }
         Asked::Status => status(&home),
         Asked::Leave { saving } => leave(&home, !saving),

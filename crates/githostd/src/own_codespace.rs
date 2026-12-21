@@ -11,6 +11,9 @@
 //!   agents still work here.
 //! - **It goes on where it stopped** when githostd is started again partway, after the last step done.
 //!   A clone cut short starts over, since it's put in its place only when whole.
+//! - **One that failed is run again when somebody asks** (`githost-runner retry-setup`), from the step that
+//!   failed, or an earlier one whose line they changed: with devcontainer.json as it is in the folder then,
+//!   and with the access of whoever asks.
 //!
 //! How far it got is in githostd's own folder, and what it printed in the creation log. No credential is
 //! in either.
@@ -82,6 +85,9 @@ struct Kept {
     phase: Option<String>,
     /// The environment its features added, as written.
     feature_env: Env,
+    /// An agent asked for the run that's going on. Cut short, it isn't gone on with as the person.
+    #[serde(default)]
+    by_agent: bool,
     /// The container start (`container_start`) `postStartCommand` last ran in.
     started_in: String,
 }
@@ -112,6 +118,9 @@ pub struct OwnCodespace {
     file: PathBuf,
     kept: Mutex<Option<Kept>>,
 }
+
+/// What somebody types to run a setup that failed again.
+pub const RETRY: &str = "githost-runner retry-setup";
 
 fn hold<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -173,7 +182,10 @@ impl OwnCodespace {
             Setup::Cloning => "Its repository is still being cloned.\n".into(),
             Setup::Running { step } => format!("Its setup is still running ({step}).\n"),
             Setup::Failed { why, log } => {
-                format!("Its setup failed: {why}\nThe log: {}\n", log.display())
+                format!(
+                    "Its setup failed: {why}\nThe log: {}\nOnce it's fixed, go on from there: {RETRY}\n",
+                    log.display()
+                )
             }
         };
         // Names and git's words, on a terminal.
@@ -192,6 +204,69 @@ impl OwnCodespace {
         Ok(())
     }
 
+    /// The devcontainer.json its setup is from, in its repository's folder: None with none, or with no clone.
+    pub fn setup_file(&self) -> Option<(PathBuf, String)> {
+        let path = hold(&self.kept)
+            .as_ref()?
+            .devcontainer
+            .as_ref()?
+            .path
+            .clone();
+        Some((self.workspace()?.join(&path), path))
+    }
+
+    /// Take a setup that failed as one to go on with: `open` then does. `now` is its devcontainer.json as
+    /// it is in the folder. An error is why there's nothing to run again.
+    pub fn again(&self, now: Option<Devcontainer>, by_agent: bool) -> Res<()> {
+        let mut held = hold(&self.kept);
+        let k = match held.as_mut() {
+            Some(k) if matches!(k.setup, Setup::Failed { .. }) => k,
+            Some(k) if k.setup == Setup::Done => {
+                return Err("The setup finished, so there's nothing to run again.".into());
+            }
+            _ => return Err("The setup is still running.".into()),
+        };
+        let mut next = k.clone();
+        next.by_agent = by_agent;
+        // Its folder gone, everything is to do again.
+        if next.workspace.as_ref().is_some_and(|w| !w.is_dir()) {
+            next.workspace = None;
+            next.phase = None;
+        }
+        if let Some(now) = now {
+            let done = next.phase.as_deref().and_then(Phase::of_name);
+            next.phase = next
+                .devcontainer
+                .as_ref()
+                .and_then(|was| unchanged(was, &now, done))
+                .map(|p| p.name().into());
+            next.devcontainer = Some(now);
+        }
+        next.setup = match (&next.workspace, &next.devcontainer) {
+            (Some(_), Some(dc)) => step_after(dc, next.phase.as_deref().and_then(Phase::of_name)),
+            _ => Setup::Cloning,
+        };
+        let b = serde_json::to_vec(&next).map_err(|e| e.to_string())?;
+        crate::util::write_private(&self.file, &b)
+            .map_err(|e| format!("{}: {e}", self.file.display()))?;
+        *k = next;
+        Ok(())
+    }
+
+    /// At githostd's start, before `open`: a run an agent asked for that was cut short has failed.
+    pub fn end_agents_run(&self) {
+        if let Some(k) = hold(&self.kept).as_mut()
+            && k.by_agent
+            && !k.setup.over()
+        {
+            k.by_agent = false;
+            k.setup = Setup::Failed {
+                why: "it was stopped partway while an agent was running it again".into(),
+                log: crate::devcontainer::CREATION_LOG.into(),
+            };
+        }
+    }
+
     /// Make it ready, or go on making it ready, and at a later start run what each start runs. Called
     /// once at each of githostd's, off its main thread, since a setup may take many minutes.
     pub fn open(&self, opened: &Opened, m: &Machine) -> Res<()> {
@@ -204,6 +279,7 @@ impl OwnCodespace {
             devcontainer: opened.devcontainer.clone(),
             phase: None,
             feature_env: Vec::new(),
+            by_agent: false,
             started_in: String::new(),
         });
         k.name = opened.name.clone();
@@ -327,6 +403,23 @@ impl OwnCodespace {
         let env = devcontainer::env_of(dc, &place, &k.feature_env);
         devcontainer::start(dc, &place, &env, log)
     }
+}
+
+/// The last step done that `now` would do the same, of those done with `was`.
+fn unchanged(was: &Devcontainer, now: &Devcontainer, done: Option<Phase>) -> Option<Phase> {
+    let upto = if was.features != now.features
+        || was.override_feature_install_order != now.override_feature_install_order
+        || was.on_create_command != now.on_create_command
+    {
+        None
+    } else if was.update_content_command != now.update_content_command {
+        Some(Phase::Created)
+    } else if was.post_create_command != now.post_create_command {
+        Some(Phase::Updated)
+    } else {
+        done
+    };
+    done.min(upto)
 }
 
 /// What a setup is at once `done` is done.
@@ -531,6 +624,62 @@ mod tests {
         assert_eq!(t.told(), ["cloning", why]);
         assert_eq!(own.workspace(), None);
         assert!(!t.d.join("workspaces/harbor").exists());
+    }
+
+    #[test]
+    fn one_that_failed_goes_on_from_there_when_asked_with_the_line_as_it_is_now() {
+        let t = Try::new("again");
+        std::fs::create_dir_all(t.d.join("workspaces")).unwrap();
+        std::fs::write(t.d.join("workspaces/fail"), "").unwrap();
+        let opened = harbor(Some(commands()));
+        let own = t.open(&opened);
+        assert!(own.about().contains(RETRY), "{}", own.about());
+        t.told();
+        // The step's line fixed in the folder: the one before it doesn't run again.
+        let mut fixed = commands();
+        fixed["postCreateCommand"] = "echo fixed >> ran".into();
+        let now: Devcontainer = serde_json::from_value(fixed.clone()).unwrap();
+        own.again(Some(now), false).unwrap();
+        t.open(&opened);
+        assert_eq!(t.ran(), "create\npost\nfixed\nstart\n");
+        assert_eq!(t.told(), ["postStartCommand", "done"]);
+        assert_eq!(t.clones.get(), 1);
+        // Finished, there's nothing to run again, by whoever asks.
+        let own = OwnCodespace::load(&t.d.join("home")).unwrap();
+        assert!(own.again(None, true).is_err());
+
+        // A step that was done, changed since: it's run too.
+        let was: Devcontainer = serde_json::from_value(commands()).unwrap();
+        let mut earlier = commands();
+        earlier["onCreateCommand"] = "echo other >> ran".into();
+        let earlier: Devcontainer = serde_json::from_value(earlier).unwrap();
+        let done = Some(Phase::Updated);
+        assert_eq!(unchanged(&was, &earlier, done), None);
+        assert_eq!(unchanged(&was, &was, done), done);
+        let later: Devcontainer = serde_json::from_value(fixed).unwrap();
+        assert_eq!(unchanged(&was, &later, done), done);
+    }
+
+    #[test]
+    fn a_clone_that_failed_is_tried_again_when_asked() {
+        let t = Try::new("again-clone");
+        t.refused.set(Some("no"));
+        let own = t.open(&harbor(Some(commands())));
+        t.refused.set(None);
+        own.again(None, false).unwrap();
+        let own = t.open(&harbor(Some(commands())));
+        assert_eq!((own.setup(), t.clones.get()), (Some(Setup::Done), 2));
+        assert_eq!(t.ran(), "create\npost\nstart\n");
+    }
+
+    #[test]
+    fn an_agents_run_cut_short_isnt_gone_on_with_as_the_person() {
+        let t = Try::new("again-agent");
+        t.refused.set(Some("no"));
+        t.open(&harbor(None)).again(None, true).unwrap();
+        let own = OwnCodespace::load(&t.d.join("home")).unwrap();
+        own.end_agents_run();
+        assert!(matches!(own.setup(), Some(Setup::Failed { .. })));
     }
 
     #[test]

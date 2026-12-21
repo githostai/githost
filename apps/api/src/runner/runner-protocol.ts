@@ -12,6 +12,8 @@
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?} → {stop, unknown}
+//   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
+//        as githost reads one (lib's devcontainer.ts)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
@@ -63,6 +65,10 @@ import { BodyChanged } from "@githost/lib/body-changed";
 import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
 import { HttpError } from "@githost/lib/http-error";
 import { chargeVerify } from "@githost/lib/shed";
+import {
+  devcontainerStart,
+  isDevcontainerPath,
+} from "@githost/lib/devcontainer";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
 import { notForAgent } from "@githost/lib/secret-names";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
@@ -928,6 +934,20 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
   return answer({ stop: out.stop, unknown: out.unknown });
 }
 
+/**
+ * POST /api/runner/devcontainer: the file as it is in a codespace's folder, for a setup run again after somebody
+ * changed it there. Only read: nothing is kept, and what it says to run is the machine's to run.
+ */
+async function devcontainer(call: ProtocolCall): Promise<Response> {
+  const { path, text } = await bodyOf(call.request);
+  if (typeof path !== "string" || !isDevcontainerPath(path))
+    throw refuse(400, "path: where Codespaces looks for a devcontainer.json");
+  if (typeof text !== "string") throw refuse(400, "text: the file's text");
+  // No commit: it may never have been committed.
+  const read = await devcontainerStart(path, "", text);
+  return answer({ devcontainer: read.devcontainer });
+}
+
 /** POST /api/runner/ended: the engine's word that a container is gone, on its claim and nothing else. */
 async function ended(call: ProtocolCall, who: Verified): Promise<Response> {
   const b = await bodyOf(call.request);
@@ -1200,6 +1220,8 @@ async function dispatch(
   if (parts.length === 3 && p0 === "jobs" && p1 !== undefined && p2 === "ack")
     return await ack(call, who, p1);
   if (parts.length === 1 && p0 === "report") return await report(call, who);
+  if (parts.length === 1 && p0 === "devcontainer")
+    return await devcontainer(call);
   throw refuse(404, "Not Found");
 }
 

@@ -32,6 +32,7 @@ pub enum Asked {
         saving: bool,
     },
     Trust,
+    RetrySetup,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -53,6 +54,8 @@ struct Command {
     values: &'static [&'static str],
     flags: &'static [&'static str],
     words: usize,
+    /// It's for a person's codespace, and listed only there.
+    codespace: bool,
 }
 
 /// What `githost-runner` alone does: run, until it's stopped.
@@ -74,6 +77,7 @@ const COMMANDS: &[Command] = &[
         values: &["--host"],
         flags: &["--no-trust"],
         words: 1,
+        codespace: false,
     },
     Command {
         name: "status",
@@ -83,6 +87,7 @@ const COMMANDS: &[Command] = &[
         values: &[],
         flags: &[],
         words: 0,
+        codespace: false,
     },
     Command {
         name: "leave",
@@ -96,6 +101,7 @@ const COMMANDS: &[Command] = &[
         values: &[],
         flags: &["--without-saving"],
         words: 0,
+        codespace: false,
     },
     Command {
         name: "trust",
@@ -106,17 +112,29 @@ const COMMANDS: &[Command] = &[
         values: &[],
         flags: &[],
         words: 0,
+        codespace: false,
+    },
+    Command {
+        name: "retry-setup",
+        takes: "",
+        says: "run this codespace's setup again, after it failed",
+        more: "It goes on from the step that failed, or from an earlier one whose line you changed, with \
+               devcontainer.json as it is in the folder now: you needn't commit it first.",
+        values: &[],
+        flags: &[],
+        words: 0,
+        codespace: true,
     },
 ];
 
-fn help() -> String {
-    let wide = COMMANDS
-        .iter()
+fn help(codespace: bool) -> String {
+    let listed = || COMMANDS.iter().filter(|c| codespace || !c.codespace);
+    let wide = listed()
         .map(|c| c.name.len() + c.takes.len())
         .max()
         .unwrap_or(0);
     let list: String = std::iter::once(format!("  githost-runner {:<wide$}   {RUNS}\n", ""))
-        .chain(COMMANDS.iter().map(|c| {
+        .chain(listed().map(|c| {
             let shown = format!("{}{}", c.name, c.takes);
             format!("  githost-runner {shown:<wide$}   {}\n", c.says)
         }))
@@ -147,13 +165,16 @@ fn help_of(c: &Command) -> String {
     )
 }
 
-/// What `args` (after the program's name) ask for. An error is for the person, and nothing was done.
-pub fn read(args: &[String]) -> Result<Typed, String> {
+/// What `args` (after the program's name) ask for, typed in a person's codespace or on a computer. An error is
+/// for the person, and nothing was done.
+pub fn read(args: &[String], codespace: bool) -> Result<Typed, String> {
     let named = |a: &String| COMMANDS.iter().find(|c| c.name == a);
     let only = |asked| Ok(Typed { asked, home: None });
     if args.iter().any(|a| a == "--help" || a == "-h") {
         return only(Asked::Help(
-            args.iter().find_map(named).map_or_else(help, help_of),
+            args.iter()
+                .find_map(named)
+                .map_or_else(|| help(codespace), help_of),
         ));
     }
 
@@ -217,7 +238,10 @@ pub fn read(args: &[String]) -> Result<Typed, String> {
     let name = words.remove(0);
     if name == "help" {
         return only(Asked::Help(
-            words.iter().find_map(named).map_or_else(help, help_of),
+            words
+                .iter()
+                .find_map(named)
+                .map_or_else(|| help(codespace), help_of),
         ));
     }
     if name == "version" && words.is_empty() && flags.is_empty() {
@@ -249,6 +273,7 @@ pub fn read(args: &[String]) -> Result<Typed, String> {
         "leave" => Asked::Leave {
             saving: !has("--without-saving"),
         },
+        "retry-setup" => Asked::RetrySetup,
         _ => Asked::Trust,
     };
     Ok(Typed {
@@ -263,7 +288,7 @@ mod tests {
 
     fn typed(line: &str) -> Result<Typed, String> {
         let args: Vec<String> = line.split_whitespace().map(str::to_string).collect();
-        read(&args)
+        read(&args, false)
     }
 
     #[test]
@@ -300,7 +325,12 @@ mod tests {
                 panic!("{line}")
             };
             assert!(said.contains(GUIDE), "{line}: {said}");
-            assert!(COMMANDS.iter().all(|c| said.contains(c.says)), "{said}");
+            assert!(
+                COMMANDS
+                    .iter()
+                    .all(|c| said.contains(c.says) != c.codespace),
+                "{said}"
+            );
             assert!(said.contains(RUNS), "{said}");
             assert!(
                 !INTERNAL
@@ -309,6 +339,15 @@ mod tests {
                 "{said}"
             );
         }
+    }
+
+    #[test]
+    fn a_codespace_lists_its_own_too() {
+        let asked = read(&["--help".to_string()], true).unwrap().asked;
+        let Asked::Help(said) = asked else {
+            panic!("{asked:?}")
+        };
+        assert!(COMMANDS.iter().all(|c| said.contains(c.says)), "{said}");
     }
 
     #[test]
@@ -357,6 +396,7 @@ mod tests {
             ("", Asked::Run, None),
             ("--home=/h", Asked::Run, Some("/h")),
             ("trust", Asked::Trust, None),
+            ("retry-setup", Asked::RetrySetup, None),
             ("leave", Asked::Leave { saving: true }, None),
             (
                 "leave --without-saving",

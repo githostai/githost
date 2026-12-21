@@ -29,6 +29,53 @@ const STOPPED_UNTOLD: &str = "stopped, untold";
 /// What githost-runner says once agents can start here, on a person's computer and in a codespace alike.
 pub const STANDS_BY: &str = "Standing by for your agents. Ctrl-C to stop.";
 
+/// The last line of an answer to `setup`, by how it went.
+const SET_UP: &str = "set up";
+const NOT_SET_UP: &str = "not set up";
+
+/// Whether a codespace's githost-runner is running here.
+pub fn here(home: &Path) -> bool {
+    UnixStream::connect(socket(home)).is_ok()
+}
+
+/// `githost-runner retry-setup` in a codespace: ask its own to run the setup that failed again, and say
+/// each step. Whose terminal this is says whose access it runs with. None where this isn't a codespace.
+pub fn retry_setup(home: &Path) -> Option<Result<(), String>> {
+    let mut s = UnixStream::connect(socket(home)).ok()?;
+    let own = std::env::var(crate::runner::OWN_TERMINAL).is_ok_and(|v| v == "1");
+    let session = std::env::var("GITHOST_SESSION").unwrap_or_default();
+    let ask = match (own, session.as_str()) {
+        (true, _) => "setup".to_string(),
+        (false, "") => {
+            return Some(Err(
+                "this terminal doesn't say whose it is. Run it in a terminal you opened in the \
+                 codespace, or have an agent run it"
+                    .into(),
+            ));
+        }
+        (false, session) => format!("setup {session}"),
+    };
+    let gone =
+        |e: std::io::Error| format!("this codespace's githost-runner stopped answering: {e}");
+    let mut run = || {
+        writeln!(s, "{ask}").map_err(gone)?;
+        for line in BufReader::new(s.try_clone().map_err(gone)?).lines() {
+            match line.map_err(gone)?.as_str() {
+                SET_UP => return Ok(true),
+                NOT_SET_UP => return Ok(false),
+                line => println!("{line}"),
+            }
+        }
+        Err("this codespace's githost-runner stopped before the setup was over".to_string())
+    };
+    Some(match run() {
+        Ok(true) => Ok(()),
+        // Said already, above.
+        Ok(false) => std::process::exit(1),
+        Err(e) => Err(e),
+    })
+}
+
 /// Answer `githost-runner` typed in this codespace, until the process ends.
 pub fn serve(r: &Arc<Runner>, home: &Path) -> std::io::Result<()> {
     let at = socket(home);
@@ -75,6 +122,14 @@ fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
             "down" => {
                 let told = r.stand_by(false).is_ok();
                 writeln!(w, "{}", if told { STOPPED } else { STOPPED_UNTOLD })?;
+            }
+            ask if ask == "setup" || ask.starts_with("setup ") => {
+                let session = ask.strip_prefix("setup ");
+                // Whoever asked may have gone: it goes on without them.
+                let done = r.retry_setup(session, &|line| {
+                    let _ = writeln!(&w, "{line}");
+                });
+                writeln!(w, "{}", if done { SET_UP } else { NOT_SET_UP })?;
             }
             _ => {}
         }
