@@ -107,6 +107,8 @@ pub struct State {
     /// Whether a codespace stands by for its person's agents, as githost's record has it (choice.rs
     /// `Stands`): said with each take and report, when set.
     pub standing_by: Option<serde_json::Value>,
+    /// What `POST /api/runner/credential` answers: a codespace's person's own credential, or why there's none.
+    pub persons_credential: Option<serde_json::Value>,
 }
 
 pub struct Fake {
@@ -705,6 +707,14 @@ fn handle(
                 return json(rq, 200, serde_json::json!({}));
             }
             return json(rq, 200, serde_json::json!({}));
+        }
+        if rest == "credential" {
+            let given = g.persons_credential.clone();
+            drop(g);
+            return match given {
+                Some(v) => json(rq, 200, v),
+                None => json(rq, 404, serde_json::json!({"error": "Not Found"})),
+            };
         }
         if rest == "report" {
             while g.hold_reports && g.accepted > 0 {
