@@ -556,9 +556,10 @@ const manageTokens = isSelf ? "/settings/tokens" : `/settings/tokens?${new URLSe
 // after New agent the address says so (`made`), and which repositories wouldn't take it (`without`) and which it only takes part in (`part`).
 const madeAsk = Astro.url.searchParams.get("made");
 const without = Astro.url.searchParams.getAll("without");
+const notNamed = Astro.url.searchParams.getAll("refused");
 const part = Astro.url.searchParams.getAll("part");
-const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, may: a.mayDo, made: madeAsk, without, part, has: a.repos === null || a.repos.next !== null ? null : a.repos.rows.map((r) => r.name), person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
-const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...without.map((r) => ["without", r]), ...part.map((r) => ["part", r])]);
+const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, may: a.mayDo, made: madeAsk, without, part, refused: notNamed, has: a.repos === null || a.repos.next !== null ? null : a.repos.rows.map((r) => r.name), person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
+const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...without.map((r) => ["without", r]), ...part.map((r) => ["part", r]), ...notNamed.map((r) => ["refused", r])]);
 // It was made and has done nothing, here or anywhere: its page leads to saying what it should do.
 const idleNew = tab === "overview" && canAct && a !== null && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
 // Who may keep a paused agent going: whose it is, signed in themselves. An organization's is its

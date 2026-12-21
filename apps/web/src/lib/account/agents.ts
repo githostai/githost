@@ -262,17 +262,25 @@ export async function agentsAction(
         return refuse("Give the agent a login: letters, digits and hyphens.");
       const runsOn = postedRunsOn(form);
       if (runsOn.wrong !== null) return refuse(`${runsOn.wrong}.`);
-      const owners = ownersOf(typed);
-      if (owners.length > MOST_OWNERS)
-        return refuse(
-          `Name repositories of at most ${String(MOST_OWNERS)} owners as you make it. These are of ${String(owners.length)}: ${owners.join(", ")}.`,
-          `${login} isn't made yet.`,
-        );
       if (typed.length > MOST_NAMED)
         return refuse(
           `Name at most ${String(MOST_NAMED)} repositories here. You can add more once it's made.`,
         );
       ids = await idsOf(s, typed);
+      // A making names at most MOST_OWNERS owners' repositories; each owner after them is named once it's made, one
+      // request each (auth's POST /grant/named), so at most MOST_NAMED more calls. An organization's own come first:
+      // its agent gets them from its grant, never by naming.
+      const owners = ownersOf(typed).toSorted(
+        (x, y) =>
+          Number(y.toLowerCase() === at.owner.login.toLowerCase()) -
+          Number(x.toLowerCase() === at.owner.login.toLowerCase()),
+      );
+      const ownerAt = (k: number) =>
+        owners.findIndex(
+          (o) =>
+            o.toLowerCase() === repoParts(typed[k] ?? "")?.owner.toLowerCase(),
+        );
+      const firstIds = ids.filter((_, k) => ownerAt(k) < MOST_OWNERS);
       const made = await s.withSeal(async (on) => {
         s.budget.spend("auth create agent");
         return AgentsClient.createAgentWithoutToken(
@@ -285,11 +293,11 @@ export async function agentsAction(
             // Named one by one, and the ordinary work there (githost#648). With none named it has no
             // ceiling yet: it's set by where it's added.
             grant:
-              ids.length === 0
+              firstIds.length === 0
                 ? null
                 : {
                     scopes: ORDINARY_WORK,
-                    repos: ids,
+                    repos: firstIds,
                     refs: null,
                     paths: null,
                     expiresAt: null,
@@ -317,8 +325,38 @@ export async function agentsAction(
           if (!(e instanceof HttpError)) throw e;
           unset = true;
         }
-      // What it wasn't given after all, and what it only takes part in, go with it, for the start form to say before
-      // it's given any work.
+      // The owners after the first ones, named now it's made. One that can't be given changes nothing for its owner,
+      // and the step after says which and why, as the form would have.
+      const notGiven = [...made.notGiven];
+      const takesPart = [...made.takesPart];
+      const refusedLater: { readonly name: string; readonly why: string }[] = [];
+      for (let o = MOST_OWNERS; o < owners.length; o += 1) {
+        const ks = typed.flatMap((_, k) => (ownerAt(k) === o ? [k] : []));
+        const theirs = ks.map((k) => typed[k] ?? "");
+        const theirIds = ks.map((k) => ids[k] ?? NO_REPOSITORY);
+        try {
+          const n = await s.withSeal(async (on) => {
+            s.budget.spend("auth name repositories");
+            return AgentsClient.nameRepositories(
+              await accountAccess(s, on),
+              { accountId: made.agent.accountId },
+              theirIds,
+            );
+          });
+          notGiven.push(...n.notGiven);
+          takesPart.push(...n.takesPart);
+        } catch (e) {
+          if (!(e instanceof HttpError) || e.status >= 500) throw e;
+          const whys =
+            e.type === "repositories-not-given"
+              ? whyNotGiven(theirs, theirIds, e.errors ?? [], at.org ? at.owner.login : null)
+              : theirs.map((typedName) => ({ typed: typedName, why: `${e.message}.` }));
+          for (const w of whys)
+            refusedLater.push({ name: w.typed, why: w.why ?? "It wasn't given, because another repository of the same owner couldn't be." });
+        }
+      }
+      // What it wasn't given after all, what it only takes part in, and what couldn't be named go with it, for the
+      // start form to say before it's given any work.
       const named = (which: readonly number[], key: string) =>
         typed.flatMap((name, k) =>
           which.includes(ids[k] ?? NO_REPOSITORY)
@@ -329,7 +367,7 @@ export async function agentsAction(
         redirect: `${sessionsPath(made.agent.login, {
           start: "1",
           made: unset ? "no-model" : "1",
-        })}${[...named(made.notGiven, "without"), ...named(made.takesPart, "part")].join("")}`,
+        })}${[...named(notGiven, "without"), ...named(takesPart, "part"), ...refusedLater.map((r) => `&refused=${encodeURIComponent(`${r.name}:${r.why}`)}`)].join("")}`,
       };
     }
     if (action === "revoke" || action === "restore") {
