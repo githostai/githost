@@ -4288,6 +4288,26 @@ const TENANTS: Record<
   t1: (method, url, body, agent) => {
     const codespaces = codespacesAccess(method, url, body);
     if (codespaces !== undefined) return codespaces;
+    // Its yes to people bringing their own agents to its private repositories (githost#648): grace brought two,
+    // hopper one. A PUT answers what it was set to, with the same three still counted.
+    if (
+      url.pathname === "/reach/writers-bring" &&
+      (method === "GET" || method === "PUT")
+    )
+      return json({
+        allowed:
+          method === "PUT"
+            ? (body as { readonly allowed: boolean }).allowed
+            : true,
+        brought: {
+          count: 3,
+          more: false,
+          people: [
+            { accountId: 102, agents: 2 },
+            { accountId: 103, agents: 1 },
+          ],
+        },
+      });
     // For a stranger, where scout's newest words named a repository: hopper's diary, which refuses them,
     // then atlas; legacy, which refuses them too, before both.
     if (method === "GET" && url.pathname === "/statuses/newest") {
