@@ -470,7 +470,7 @@ export default function CodeEditor({
                 void letGo(agent, path, asked.tab);
               }}
             >
-              Let them go
+              Leave them out
             </button>
           </div>
         </div>

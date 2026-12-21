@@ -15,6 +15,7 @@ function Files({
   current,
   ticked,
   onTick,
+  yours,
   onOpen,
 }: {
   clone: Clone;
@@ -23,6 +24,8 @@ function Files({
   /** Which are to be committed; left out where they are already. */
   ticked?: ((path: string) => boolean) | undefined;
   onTick?: ((path: string, on: boolean) => void) | undefined;
+  /** Whether this person typed in it here. Nothing is said of the rest, since whose they are isn't known. */
+  yours?: ((path: string) => boolean) | undefined;
   onOpen: (path: string) => void;
 }): ReactNode {
   return (
@@ -49,6 +52,11 @@ function Files({
               <span className="ws-ch-n">
                 {name} {dir !== "" && <span>{dir}</span>}
               </span>
+              {yours?.(path) === true && (
+                <span className="ws-ch-you" title="You typed in this here">
+                  yours
+                </span>
+              )}
               <span className="ws-ch-c">
                 {f.gone ? (
                   "deleted"
@@ -153,6 +161,7 @@ export function Changes({
               files={loose}
               current={current}
               ticked={ticked}
+              yours={(path) => mine.has(path)}
               onTick={(path, on) =>
                 setPicked((had) => new Map(had).set(path, on))
               }
