@@ -39,6 +39,7 @@ async function receiveTenantMessage(
       ListingActor.receive(access, message);
       return;
     case "machines/lifted":
+    case "machines/lapsed":
       return MachineTimeActor.receive(access, message);
     case "codespaces/look":
       return OrgCodespacesActor.receive(access, message);

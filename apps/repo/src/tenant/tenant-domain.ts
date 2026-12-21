@@ -1832,6 +1832,19 @@ class TenantDomain extends DurableObject<Env> {
         await ReachOps.bulkAccess(access, repoId, grants);
         return noContent();
       }
+      case "POST /reach/named": {
+        const { repos, role, agentId } = await readObject(request);
+        if (!isIds(repos)) return contract("repos must be a list of ids");
+        if (agentId !== null && !isIds([agentId]))
+          return contract("agentId must be an agent's id or null");
+        return json(
+          await ReachOps.giveNamed(access, {
+            repos: [...new Set(repos)],
+            role: roleOf(role),
+            agentId: typeof agentId === "number" ? agentId : null,
+          }),
+        );
+      }
       case "PUT /reach/access/:repoId/:accountId": {
         const body = await readObject(request);
         const grant: GrantPut = await ReachOps.putAccess(
@@ -2588,7 +2601,9 @@ class TenantDomain extends DurableObject<Env> {
           storage.transactionSync(() => {
             const r = PlacesOps.ask(sql, body, now);
             tell(body.kind, r.tell);
-            // A cloud machine counts while it holds its place.
+            // A cloud machine counts while it holds its place: those whose places went count no more.
+            if (body.kind === "session")
+              MachineTimeActor.released(access.context, r.gone, r.more, now);
             if (body.machine !== undefined) {
               const starts = r.answer.granted.includes(body.holder);
               if (starts || body.holds.includes(body.holder))
@@ -2599,11 +2614,9 @@ class TenantDomain extends DurableObject<Env> {
                   starts,
                   now,
                 );
-              else MachineTimeOps.release(sql, body.holder);
-              const runners = PlacesSql.selectHolders(sql, "session", now);
               const rates = MachineTimeOps.ratesOf(this.env.MACHINE_RATES);
               // Every running machine asks here every few minutes, so 80% and the limit are seen here.
-              const due = MachineTimeOps.noticeDue(sql, runners, rates, now);
+              const due = MachineTimeOps.noticeDue(sql, rates, now);
               if (due !== null)
                 QueueSql.enqueue(
                   sql,
@@ -2618,7 +2631,7 @@ class TenantDomain extends DurableObject<Env> {
                 );
               return {
                 ...r.answer,
-                limitedAt: MachineTimeOps.limitedAt(sql, runners, rates, now),
+                limitedAt: MachineTimeOps.limitedAt(sql, rates, now),
               };
             }
             return r.answer;
@@ -2651,8 +2664,8 @@ class TenantDomain extends DurableObject<Env> {
     const storage = access.context.storage;
     const now = Date.now();
     const rates = () => MachineTimeOps.ratesOf(this.env.MACHINE_RATES);
-    /** The runners of the cloud machines that hold a place now. */
-    const machines = () => PlacesSql.selectHolders(sql, "session", now);
+    /** What runs now, once the machines whose places ran out are taken out. In a transaction. */
+    const lapsed = () => MachineTimeActor.lapse(access.context, now);
     switch (key) {
       case "POST /usage/reserve": {
         const body = reserveOf(await readObject(request));
@@ -2709,13 +2722,14 @@ class TenantDomain extends DurableObject<Env> {
         const { runnerId } = await readObject(request);
         if (!isStr(runnerId)) return contract("admit takes {runnerId}");
         const refused = storage.transactionSync(() => {
-          const error = MachineTimeOps.refusal(sql, machines(), rates(), now);
+          lapsed();
+          const error = MachineTimeOps.refusal(sql, rates(), now);
           // It waits, and is told when the limit is raised or the month turns.
           if (error !== null) {
             MachineTimeSql.putWait(sql, runnerId);
             MachineTimeActor.queueLifted(
               access.context,
-              MachineTimeOps.state(sql, [], rates(), now).endsAt,
+              MachineTimeOps.state(sql, rates(), now).endsAt,
             );
           }
           return error;
@@ -2725,10 +2739,20 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "GET /usage/machines":
         if (!isService(access.opened)) TenantAuth.requireOwner(access, "read");
-        return json(MachineTimeOps.state(sql, machines(), rates(), now));
+        return json(
+          storage.transactionSync(() => {
+            lapsed();
+            return MachineTimeOps.state(sql, rates(), now);
+          }),
+        );
       case "GET /usage/machines/most":
         TenantAuth.requireOwner(access, "read");
-        return json(MachineTimeOps.most(sql, machines(), rates(), now));
+        return json(
+          storage.transactionSync(() => {
+            lapsed();
+            return MachineTimeOps.most(sql, rates(), now);
+          }),
+        );
       case "PUT /usage/machines":
       case "PUT /usage/machines/own": {
         const whose = key === "PUT /usage/machines" ? "site" : "own";
@@ -2739,9 +2763,10 @@ class TenantDomain extends DurableObject<Env> {
             MachineTimeOps.setLimit(sql, whose, body, now);
             // Those it may let go on hear it now.
             MachineTimeActor.queueLifted(access.context, now);
+            lapsed();
             return whose === "site"
-              ? MachineTimeOps.state(sql, machines(), rates(), now)
-              : MachineTimeOps.most(sql, machines(), rates(), now);
+              ? MachineTimeOps.state(sql, rates(), now)
+              : MachineTimeOps.most(sql, rates(), now);
           }),
         );
       }
@@ -2752,7 +2777,7 @@ class TenantDomain extends DurableObject<Env> {
         storage.transactionSync(() => {
           const { fresh, notice } = UsageOps.ciCharge(sql, body, now);
           if (fresh && body.machine !== undefined)
-            MachineTimeOps.charge(sql, body.machine, rates());
+            MachineTimeOps.charge(sql, body.machine, rates(), now);
           if (notice === null) return;
           const { limits, usage } = UsageOps.usage(sql, now);
           if (limits.unlimited) return;
