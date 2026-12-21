@@ -547,9 +547,12 @@ const isPlaceKind = (v: unknown): v is Places.Kind =>
 
 /** A cloud machine, as its place's ask and its charge say it. */
 function machineOf(v: unknown): MachineTime.Machine {
-  if (!isObject(v) || !isInt(v.agentId) || !isAgentSize(v.size))
-    return contract("machine takes {agentId, size}");
-  return { agentId: v.agentId, size: v.size };
+  if (isObject(v) && isAgentSize(v.size)) {
+    if (isInt(v.agentId)) return { agentId: v.agentId, size: v.size };
+    if (isStr(v.codespace) && v.codespace.length <= 100)
+      return { codespace: v.codespace, size: v.size };
+  }
+  return contract("machine takes {agentId, size} or {codespace, size}");
 }
 
 /** The stretch a container's charge is for. */
@@ -562,7 +565,9 @@ function machineStretchOf(v: unknown): MachineTime.Stretch {
     v.to < v.from ||
     typeof v.end !== "boolean"
   )
-    return contract("machine takes {runnerId, agentId, size, from, to, end}");
+    return contract(
+      "machine takes {runnerId, agentId or codespace, size, from, to, end}",
+    );
   return {
     ...machineOf(v),
     runnerId: v.runnerId,
@@ -2425,7 +2430,11 @@ class TenantDomain extends DurableObject<Env> {
       case "GET /feed/agents":
         // Read-only, so whoever reads the Tenant's people reads it: an org's members too.
         TenantAuth.requireInside(access);
-        return json(FeedOps.agents(context, agentIdsOf(url)));
+        return json(
+          FeedOps.agents(context, agentIdsOf(url), (id) =>
+            ListingOps.readsStatus(access, id),
+          ),
+        );
       default:
         return notYet();
     }
@@ -2674,14 +2683,22 @@ class TenantDomain extends DurableObject<Env> {
       case "GET /usage/machines":
         if (!isService(access.opened)) TenantAuth.requireOwner(access, "read");
         return json(MachineTimeOps.state(sql, machines(), rates(), now));
-      case "PUT /usage/machines": {
+      case "GET /usage/machines/most":
+        TenantAuth.requireOwner(access, "read");
+        return json(MachineTimeOps.most(sql, machines(), rates(), now));
+      case "PUT /usage/machines":
+      case "PUT /usage/machines/own": {
+        const whose = key === "PUT /usage/machines" ? "site" : "own";
+        if (whose === "own") TenantAuth.requireOwnerInPerson(access);
         const body = machineLimitOf(await readObject(request));
         return json(
           storage.transactionSync(() => {
-            MachineTimeOps.setLimit(sql, body, now);
+            MachineTimeOps.setLimit(sql, whose, body, now);
             // Those it may let go on hear it now.
             MachineTimeActor.queueLifted(access.context, now);
-            return MachineTimeOps.state(sql, machines(), rates(), now);
+            return whose === "site"
+              ? MachineTimeOps.state(sql, machines(), rates(), now)
+              : MachineTimeOps.most(sql, machines(), rates(), now);
           }),
         );
       }

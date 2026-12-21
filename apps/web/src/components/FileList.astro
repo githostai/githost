@@ -7,7 +7,7 @@
  * Where the read stopped at its bound, a row it didn't reach says "older" in its date column,
  * linking to its history. The repository's front page and every folder under it show this.
  *
- * @example <FileList repo={name} ref="main" path="src" entries={tree.entries} latest={latest} />
+ * @example <FileList repo={name} ref="main" at="" path="src" entries={tree.entries} latest={latest} />
  */
 import type { Commit, Tree, TreeCommits } from "../lib/api";
 import { blobPath, bytes, commitPath, commitsPath, refName, treePath } from "../lib/format";
@@ -17,6 +17,8 @@ import LatestCommit from "./LatestCommit.astro";
 interface Props {
   repo: string;
   ref: string;
+  /** The ref its links name: "" on the default branch (format.ts linkRef). */
+  at: string;
   /** The folder, inside the repository; "" at the root. */
   path?: string;
   entries: Tree["entries"];
@@ -24,7 +26,7 @@ interface Props {
   /** Each entry's last commit; null without it (the rows show sizes). */
   commits?: TreeCommits | null;
 }
-const { repo, ref, path = "", entries, latest, commits = null } = Astro.props;
+const { repo, ref, at, path = "", entries, latest, commits = null } = Astro.props;
 const lastOf = (name: string): Commit | null => {
   const oid = commits?.entries[name];
   return oid === undefined ? null : (commits?.commits[oid] ?? null);
@@ -43,12 +45,12 @@ const where = path === "" ? refName(ref) : `${path} at ${refName(ref)}`;
 ---
 <section class="box filelist" aria-labelledby="files-h">
   <h2 id="files-h" class="sr-only">Files in {where}</h2>
-  {latest && <LatestCommit repo={repo} commit={latest} history={commitsPath(repo, { ref, path: path === "" ? null : path })} />}
+  {latest && <LatestCommit repo={repo} commit={latest} history={commitsPath(repo, { ref: at, path: path === "" ? null : path })} />}
   <ul class="box-rows files" aria-label={`Files in ${where}`}>
     {path !== "" && (
       <li class="box-row">
         <Icon name="arrow-left" class="muted" />
-        <a class="box-row-main" href={treePath(repo, ref, parent)}>Up to {parent === "" ? short : parent.split("/").pop()}</a>
+        <a class="box-row-main" href={treePath(repo, at, parent)}>Up to {parent === "" ? short : parent.split("/").pop()}</a>
       </li>
     )}
     {sorted.length === 0 && <li class="box-row muted">No files.</li>}
@@ -58,12 +60,12 @@ const where = path === "" ? refName(ref) : `${path} at ${refName(ref)}`;
         <li class="box-row">
           <Icon name={e.type === "tree" ? "file-directory-fill" : "file"} class={e.type === "tree" ? "dir-icon" : "muted"} />
           <span class="box-row-main mono">
-            {e.type === "tree" ? <a href={treePath(repo, ref, e.path)}>{e.name}<span class="sr-only"> (folder)</span></a> : e.type === "blob" ? <a href={blobPath(repo, ref, e.path)}>{e.name}</a> : <span>{e.name}</span>}
+            {e.type === "tree" ? <a href={treePath(repo, at, e.path)}>{e.name}<span class="sr-only"> (folder)</span></a> : e.type === "blob" ? <a href={blobPath(repo, at, e.path)}>{e.name}</a> : <span>{e.name}</span>}
             {kind !== undefined && <span class="kind">{kind}</span>}
           </span>
           {commits === null ? (
             <span class="box-row-side size">{e.type === "blob" ? bytes(e.size) : ""}</span>
-          ) : ((c) => c === null ? <><span class="last-msg"></span><span class="last-at">{unreached && <a class="older" href={commitsPath(repo, { ref, path: e.path })} title={olderTitle}>older</a>}</span></> : (
+          ) : ((c) => c === null ? <><span class="last-msg"></span><span class="last-at">{unreached && <a class="older" href={commitsPath(repo, { ref: at, path: e.path })} title={olderTitle}>older</a>}</span></> : (
             <>
               <span class="last-msg"><a href={commitPath(repo, c.oid)} title={headline(c)}>{headline(c)}</a></span>
               <span class="last-at"><Time at={c.committer.at} /></span>

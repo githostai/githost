@@ -76,9 +76,12 @@ export function agentShape(
     created_at: iso(a.createdAt),
     revoked: a.key.revoked,
     // An organization's agent whose creator left it (as its user says, agentTree).
-    stopped: a.creatorLeft
-      ? { reason: "creator_left", org: owner.login }
-      : null,
+    // For a reader who doesn't read its statuses, only that it isn't available, whatever holds it.
+    stopped: a.unavailable
+      ? { reason: "unavailable" as const }
+      : a.creatorLeft
+        ? { reason: "creator_left" as const, org: owner.login }
+        : null,
     // githost's: what it reaches and when it last pushed or acted, in the owner's own list.
     ...(stats === undefined
       ? {}
@@ -640,9 +643,12 @@ export function listedShape(
     // For good: it's here for what it last said (status order). Null for a live one.
     retired_at: iso(a.retiredAt),
     // An organization's agent whose creator left it (as its user says, agentTree).
-    stopped: a.creatorLeft
-      ? { reason: "creator_left", org: owner.login }
-      : null,
+    // For a reader who doesn't read its statuses, only that it isn't available, whatever holds it.
+    stopped: a.unavailable
+      ? { reason: "unavailable" as const }
+      : a.creatorLeft
+        ? { reason: "creator_left" as const, org: owner.login }
+        : null,
     ...(stats === undefined
       ? {}
       : {
