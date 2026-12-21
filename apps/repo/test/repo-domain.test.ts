@@ -11,7 +11,8 @@ import type {
   DurableObjectStub,
 } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
-import type * as Audit from "@githost/lib/audit";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Pitr from "../src/repo/pitr.ts";
@@ -2172,30 +2173,40 @@ describe("the record of who changed whether a repository can be reached", () => 
       runInDurableObject(stub, (_i: RepoDomain, state: DurableObjectState) =>
         f(state.storage.sql),
       );
-    await sql((q) => {
-      // The rule as the last owner's people set it (written here, so with no act: its insert's
-      // audit is set aside for this test).
-      q.exec("DROP TRIGGER audit_protection_ai");
-      q.exec(
-        "INSERT INTO protection (pattern, rule, number) VALUES ('refs/heads/main', ?, 1)",
-        JSON.stringify({ pr: true, bypass: [66], bypassTeams: [{ id: 3 }] }),
-      );
-      q.exec(
-        "INSERT INTO webhooks (active, events, url, content_type, insecure_ssl, created_at, updated_at) " +
-          "VALUES (1, '[\"push\"]', 'https://hooks.example/old', 'json', 0, 1, 1)",
-      );
-      q.exec(
-        "INSERT INTO ci_secrets (name, value, created_at, updated_at) VALUES ('DEPLOY', 'sealed', 1, 1)",
-      );
-      q.exec(
-        "INSERT INTO ci_variables (name, value, created_at, updated_at) VALUES ('REGION', 'eu', 1, 1)",
-      );
-      q.exec("INSERT INTO auto_add_projects (project_id) VALUES (7)");
-      q.exec(
-        "INSERT INTO ci_runs (workflow_id, run_number, event, head_oid, actor_id, triggering_actor_id, act, status, " +
-          "suite_id, created_at, updated_at, started_at) VALUES (1, 1, 'push', 'a', 1, 1, 1, 'in_progress', 1, 0, 0, 0)",
-      );
-    });
+    await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        const q = state.storage.sql;
+        // The rule as the last owner's people set it (written here, so with no act: its insert's
+        // audit is set aside for this test).
+        q.exec("DROP TRIGGER audit_protection_ai");
+        q.exec(
+          "INSERT INTO protection (pattern, rule, number) VALUES ('refs/heads/main', ?, 1)",
+          JSON.stringify({ pr: true, bypass: [66], bypassTeams: [{ id: 3 }] }),
+        );
+        q.exec(
+          "INSERT INTO webhooks (active, events, url, content_type, insecure_ssl, created_at, updated_at) " +
+            "VALUES (1, '[\"push\"]', 'https://hooks.example/old', 'json', 0, 1, 1)",
+        );
+        // A secret is written in the act of whoever set it (ci 0036).
+        AuditSql.act(
+          state.storage,
+          { actor: Audit.NOBODY, now: 1, homes: [] },
+          () =>
+            q.exec(
+              "INSERT INTO ci_secrets (name, value, created_at, updated_at) VALUES ('DEPLOY', 'sealed', 1, 1)",
+            ),
+        );
+        q.exec(
+          "INSERT INTO ci_variables (name, value, created_at, updated_at) VALUES ('REGION', 'eu', 1, 1)",
+        );
+        q.exec("INSERT INTO auto_add_projects (project_id) VALUES (7)");
+        q.exec(
+          "INSERT INTO ci_runs (workflow_id, run_number, event, head_oid, actor_id, triggering_actor_id, act, status, " +
+            "suite_id, created_at, updated_at, started_at) VALUES (1, 1, 'push', 'a', 1, 1, 1, 'in_progress', 1, 0, 0, 0)",
+        );
+      },
+    );
     // What the confirmation counts as staying behind, for whoever may move it.
     const left = async (id: number) =>
       stub.fetch("https://repo/transfer", { headers: await as(id) });

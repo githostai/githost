@@ -70,7 +70,16 @@ export class AccountDomain {
       );
     // ada decides on her own secrets and the acceptance org's.
     if (request.method === "POST" && path === "/codespaces/claim")
-      return json(JSON.stringify({ token: "codespaces-claim", by: 101 }));
+      return json(
+        JSON.stringify({
+          token: "codespaces-claim",
+          actor: {
+            by: { kind: "user", id: 101, owner: null, chain: [] },
+            through: null,
+            login: null,
+          },
+        }),
+      );
     if (request.method === "POST" && path === "/verify")
       return json(
         this.name === `a${2 ** 40 + 1}`
@@ -964,7 +973,14 @@ async function agentRoutes(
         login: `${owner}/${name}`,
       };
       return new Response(
-        JSON.stringify({ agent, token: token(agent.accountId) }),
+        // As auth answers (githost#648): every repository named was given.
+        JSON.stringify({
+          agent,
+          token: token(agent.accountId),
+          chain: [],
+          notGiven: [],
+          takesPart: [],
+        }),
         { status: 201, headers: { "content-type": "application/json" } },
       );
     }

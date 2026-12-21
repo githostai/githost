@@ -19,6 +19,7 @@ import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
 import type * as Ingest from "./ingest/ingest.ts";
 import type * as IssueTypes from "./issue-types/issue-types.ts";
+import type * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
 import type * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
 import type * as SettingsBackup from "./settings/settings-backup.ts";
 import type * as Projects from "../projects/projects.ts";
@@ -1259,6 +1260,16 @@ async function publicWorkOfAgent(
   ).json<Views.PublicWorked>();
 }
 
+/** `GET /statuses/shown` (api `shown`): what an organization's agents are doing, as anyone may read it. */
+async function shownTenantStatuses(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Status.Shown> {
+  return (
+    await callTenant(access, ref, "GET", "/statuses/shown")
+  ).json<Status.Shown>();
+}
+
 /** `DELETE /statuses/:id` (the agent that said it, or its owner): its words go, here and in every repository given a copy. */
 async function removeTenantStatus(
   access: Tenant.DomainAccess,
@@ -1900,18 +1911,22 @@ async function tenantStartable(
   ).json<Listing.StartableAnswer>();
 }
 
-/** `GET /agents/listing/rows`: the listing rows of `ids` (≤100), in their order; one it lacks left out. */
+/** `GET /agents/listing/rows`: the listing rows of `ids` (≤100), in their order; one it lacks left out.
+ *  `withMe`: each with the caller's own conversation with it. */
 async function tenantListingRows(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   ids: readonly number[],
+  withMe = false,
 ): Promise<Listing.Rows> {
   return (
     await callTenant(
       access,
       ref,
       "GET",
-      "/agents/listing/rows?ids=" + ids.join(","),
+      "/agents/listing/rows?ids=" +
+        ids.join(",") +
+        (withMe ? "&with_me=1" : ""),
     )
   ).json<Listing.Rows>();
 }
@@ -2196,6 +2211,74 @@ async function changeCodespacesUsers(
     "/codespaces/access/users",
     { ids },
   );
+}
+
+/** `GET /codespaces/list` (an org owner): the codespaces on its repositories, last used first. */
+async function codespacesList(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  ask: {
+    readonly accountId: number | null;
+    readonly cursor: string | null;
+    readonly limit: number;
+  },
+): Promise<OrgCodespacesList.Entries> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/codespaces/list" +
+        query({
+          accountId: ask.accountId,
+          cursor: ask.cursor,
+          limit: ask.limit,
+        }),
+    )
+  ).json<OrgCodespacesList.Entries>();
+}
+
+/** `PUT /codespaces/list/…` (S(auth, codespace-told), for its person): what theirs is now. */
+async function codespaceTold(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  one: { readonly accountId: number; readonly codespaceId: string },
+  is: OrgCodespacesList.Told,
+): Promise<void> {
+  const path =
+    "/codespaces/list/" + seg(one.accountId) + "/" + seg(one.codespaceId);
+  await callTenant(access, ref, "PUT", path, is);
+}
+
+/** `DELETE /codespaces/list/…` (S(auth, codespace-told), for its person): it's gone. */
+async function codespaceGone(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  one: { readonly accountId: number; readonly codespaceId: string },
+): Promise<void> {
+  const path =
+    "/codespaces/list/" + seg(one.accountId) + "/" + seg(one.codespaceId);
+  await callTenant(access, ref, "DELETE", path);
+}
+
+/** `POST /codespaces/list/:id/stop` (an org owner): the claim that stops it at its person's Account. */
+async function codespaceStop(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  id: number,
+  accountId: number,
+): Promise<OrgCodespacesList.Stop> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "POST",
+      "/codespaces/list/" + seg(id) + "/stop",
+      {
+        accountId,
+      },
+    )
+  ).json<OrgCodespacesList.Stop>();
 }
 
 /** An issue type's wire body: GitHub's names. */
@@ -2488,6 +2571,10 @@ export {
   codespacesAccess,
   setCodespacesAccess,
   changeCodespacesUsers,
+  codespacesList,
+  codespaceTold,
+  codespaceGone,
+  codespaceStop,
   listTenantGrants as grants,
   listTenantShutOut as shutOut,
   createTenantTeam as createTeam,
@@ -2593,6 +2680,7 @@ export {
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
+  shownTenantStatuses as shownStatuses,
   backupAgentEnd as agentEnd,
   restoreAgentHome,
   backupTenantSettings as backupSettings,
