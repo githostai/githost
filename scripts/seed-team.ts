@@ -1977,6 +1977,7 @@ function morning(): void {
       text: `Comparing what a search returns before and after the index moves: 214 of 220 queries match, and I'm reading the six that don't (${HOST}#${String(issueNumbers.get("floor"))}).`,
     });
   });
+  coming();
   const wrote: readonly (readonly [number, string, string, string])[] = [
     [
       235,
@@ -2024,6 +2025,92 @@ function morning(): void {
     // Still listening at the day's end, as lead is, or its row says nothing sent to it gets through.
     if (to !== "lead") hears(1, to);
   }
+}
+
+// ---- Coming back to the team after the morning (githost/githost#681): three agents that wrote to mara, each as an agent
+// does, through githost's MCP tools and then the end of its turn. One asks her in a comment with `asks`, one only tells
+// her it's done, and one asks what the page already shows (floor-schema's change is merged).
+async function mcp(token: string, name: string, args: unknown): Promise<void> {
+  const r = await call("POST", "/mcp", token, {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name, arguments: args },
+  });
+  const result = r.result as J | undefined;
+  if (r.error !== undefined || result?.isError === true)
+    throw new Error(`${name}: ${JSON.stringify(r).slice(0, 300)}`);
+}
+function coming(): void {
+  const issue = (key: string): number => issueNumbers.get(key) ?? 1;
+  const three: readonly {
+    readonly name: string;
+    readonly m: number;
+    readonly act: (t: string) => Promise<void>;
+  }[] = [
+    {
+      name: "ledger-check",
+      m: 70,
+      act: (t) =>
+        mcp(t, "comment", {
+          repo: HOST,
+          number: issue("meter"),
+          markdown: `@${P} Which day does a month's spend close on: the 1st, or the month's last day? The billing doc and the ledger's own notes disagree, and the totals change with it, so I've stopped until you say.`,
+          asks: true,
+        }),
+    },
+    {
+      name: "notes-sweep",
+      m: 55,
+      act: (t) =>
+        mcp(t, "send", {
+          to: P,
+          text: "It's done: the release notes are in a pull request, and its checks pass. Tell me if you'd like them shorter.",
+        }),
+    },
+    {
+      name: "schema-follow",
+      m: 40,
+      act: (t) =>
+        mcp(t, "comment", {
+          repo: HOST,
+          number: issue("schema"),
+          markdown: `@${P} Has floor-schema's change been merged yet? I'd like to build the ledger's columns on it.`,
+          asks: true,
+        }),
+    },
+  ];
+  three.forEach(({ name, m, act }, i) => {
+    at(1086 - i * 2, `make ${name}`, () =>
+      makeCrewmate(name, "lead", 6, false),
+    );
+    const member = mate(name, "lead", "running");
+    crewLive.push(member);
+    at(1040 - i * 2, `start ${name}`, () => start(member));
+    at(m, `${name} writes to mara`, async () => {
+      const t = await sessionToken(name);
+      if (t === undefined) throw new Error(`${name} has no session`);
+      await act(t);
+    });
+    // Its turn ends: idle, and the plugin asks what it waits on.
+    at(m - 1, `${name}'s turn ends`, async () => {
+      const t = await sessionToken(name);
+      const session = sessions.get(name);
+      if (t === undefined || session === undefined) return;
+      await mcp(t, "report_usage", {
+        session,
+        turns: [
+          {
+            turn: `${name}-end`,
+            state: "idle",
+            at: new Date().toISOString(),
+            usage: [],
+          },
+        ],
+      });
+      await mcp(t, "turn_end", {});
+    });
+  });
 }
 
 if (MORNING) morning();
