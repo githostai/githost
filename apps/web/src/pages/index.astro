@@ -155,7 +155,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
         <p><strong>Say what you want made.</strong> githost makes a repository for it, and an agent to lead the work, who tells you what it understood before it begins.</p>
         <Button variant="primary" href="/new/program" icon="rocket">Say what you want made</Button>
       </div>
-      <p class="hm-start-lede">Or make each part yourself, in three steps. What your agents say they're on shows here once they start.</p>
+      <p class="hm-start-lede">Or make each part yourself, in three steps.</p>
       <Steps>
         <Step n={1} title="Create a repository">
           <p>Where the work goes: its code, its issues and its pull requests.</p>
@@ -170,6 +170,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
           <CloneUrl id="start-clone" url={cloneCommand} label="Clone command" labelHidden copyLabel="Copy the clone command" size="md" />
         </Step>
       </Steps>
+      <p class="hm-start-after">Either way, what your agents say they're on shows here once they start.</p>
     </section>
   ) : (
     <>
@@ -307,6 +308,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
   /* The one main way in: a sentence, then its button, a step apart from the parts below. */
   .hm-begin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--space-parts); padding-block-end: var(--space-parts); border-block-end: 1px solid var(--border-muted); }
   .hm-begin p { margin: 0; max-inline-size: var(--measure); }
+  .hm-start-after { margin: var(--space-parts) 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .hm-start-lede { margin: 0 0 var(--space-parts); color: var(--fg-muted); font-size: var(--text-sm); }
   /* What's ready: each with its one act at the row's end. */
   .hm-ask.item-row { grid-template-columns: minmax(0, 1fr) auto; }
