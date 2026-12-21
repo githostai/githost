@@ -219,7 +219,8 @@ githost. Its credential works only at the MCP server, and you end it under
 
 Revoking a token stops the token. It doesn't undo what someone did with it, or end what they made
 with it. Go through these in order: the first three are ways to be you, so close them before the
-rest. Remove whatever you don't recognize.
+rest. Remove whatever you don't recognize. **Settings › Security log** lists what changed, when, and whether
+a token or an app did it. Only you can open it, not your agents.
 
 If you think someone got into your account, and not only that one token leaked, close the first three
 together: unlink any account that isn't yours under **Settings › Sign-in methods**, then choose **Sign

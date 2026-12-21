@@ -101,6 +101,13 @@ githost's Workers trust one another through signed statements, and a few keys se
 - **Every key is a ring.** The first entry signs, every entry verifies, and what's signed names its key. So replacing one is add, switch, drop.
 - **Tokens and sessions are stored as hashes,** so a copy of storage holds nothing that signs in.
 
+## The record of who did it
+
+**Every change to a secret, a saved key or who gets one is in the owner's audit log,** written in the change's own transaction. Database triggers write the entries, so a new route can't forget one, and a change made with nobody named as its author fails. An entry has the secret's name and its version, never its value, sealed or not. So whoever names a secret after something private puts that in the log.
+
+- **A repository's log entries go to its owner's log,** and a transfer's go to both owners'. A repository's Codespaces secrets are deleted when it moves to a new owner, since they were chosen by people who no longer run it.
+- **What stood before recording began has an entry by nobody,** `already-there`.
+
 ## Before you change it
 
 - **Try real programs, and make the answers long enough to be compressed.** A short test answer was sent plain, passed, and proved nothing. An answer made inside the same Worker never meets the runtime's decompression either.

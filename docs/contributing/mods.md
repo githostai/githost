@@ -59,6 +59,8 @@ Judging fails closed, so a hook that breaks refuses pushes. Keep these working, 
 
 **Whoever put the file in place answers for it,** and each comment's first line says so. That's who githost saw push or merge that version, never the commit's author line, which anyone can type. Their access doesn't limit what the bot writes, but it does decide what a mod may start, and whether its schedules run.
 
+**A new `register.ts` is in the audit log,** by whoever put it in place, with what its mods may do and the agents its hooks start (`writeRegistration`). What they may do is written out even when the file declares nothing, so the entry stays true if the default changes.
+
 **What a mod does sets off no mod,** comments, commits and builds included. Nor does what a CI job does with its own token, or what githost does itself. It's the simplest way to rule out loops. The cost is that one mod can't hear a label another adds.
 
 **Each event says whose act it was:** a writer's, a stranger's or a mod's. A hook hears only writers unless it says `from: "anyone"`. A build that runs a fork's code is a stranger's, whoever approved it.

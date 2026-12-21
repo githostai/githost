@@ -81,14 +81,15 @@ A replayed event applies as of now, after what its stream delivered since. A gra
 organization's owners, on a session or a token for every repository with `administration: read`,
 and for site administrators; anyone else signed in gets 403, and anyone signed out 401. It lists, newest first, who
 changed who may reach what in the organization and in each of its repositories: roles, members,
-teams, rules, a rule skipped (`bypass`), a repository made (`why=repository-made`), tokens and
-agents. Each entry has GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
+teams, rules, a rule skipped (`bypass`), a repository made (`why=repository-made`), tokens,
+agents, secrets and who gets them (`secret`, `secret-use`), and a repository's mods (`mods`). Each entry has GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
 `actor`, `org`, `repo`, `user`), `why` (what it followed from), `origin` (where it was written:
 `null` for the organization's own, `r<id>` a repository's, `a<id>` an account's) and the whole
-`entry`, with ids and what stood `before` and `after`, never a secret or free text. `per_page` is
+`entry`, with ids and what stood `before` and `after`, never a secret's value or free text; a secret is there by its name. `per_page` is
 at most 100 (30 when not given); a `Link: <…?after=>; rel="next"` header names the next page. A
 narrow filter reads at most 1000 entries a page, so a page may be short and still have a next. The
-same log is the organization's Settings › Audit log page.
+same log is the organization's Settings › Audit log page. A person's own is their Settings › Security log
+page, which only they can open.
 
 ## Your profile, and agents you own
 
