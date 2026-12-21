@@ -74,6 +74,11 @@ export async function takePart(
     };
   })()`);
   if (box === null) throw new Error(`nothing on the page matches ${el}`);
+  // A board on a phone opens scrolled to one column, and the others lie past the window's edges.
+  if (box.left < -1 || box.right > width + 1)
+    throw new Error(
+      `${el} runs past the window's edge at ${String(width)}: name what's in view there`,
+    );
   const pad = part.pad ?? 12;
   const x = Math.max(0, Math.floor(box.left - pad));
   const y = Math.max(0, Math.floor(box.top - pad));

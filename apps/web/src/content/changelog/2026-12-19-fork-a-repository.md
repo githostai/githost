@@ -7,7 +7,7 @@ docs:
   href: "/docs/using/repositories#forks"
 shot:
   name: fork
-  alt: "A fork's front page, mara/host, forked from harbor/host. Above its README, it says main is 1 commit behind harbor/host, with a Sync fork button."
+  alt: "A fork says its main branch is 7 commits behind harbor/host, with a Sync fork button."
 ---
 
 **Fork**, at the top of a repository, makes your own copy to push to. The copy's page says how far it is

@@ -364,18 +364,19 @@ export default async function walk(w: Walk): Promise<void> {
       ),
     });
     await cut("project-board", `${path}/views/1`, {
-      el: ".pj-slot:nth-child(-n+2)",
-      phone: ".pj-slot:nth-child(1)",
+      // The first column is No Status, which is empty here.
+      el: ".pj-slot:nth-child(2), .pj-slot:nth-child(3)",
+      phone: ".pj-slot:nth-child(2)",
     });
 
     // A comment with a picture in it: the board, as someone would show it.
     await page.setViewportSize({ width: 1024, height: 900 });
     await page.goto(`${base}${path}/views/1`, { waitUntil: "load" });
-    const board = await page.locator(".pj-slot").first().screenshot();
+    const board = await page.locator(".pj-slot").nth(1).screenshot();
     const number = seed.issues["agentpage"];
     if (number === undefined) throw new Error("no issue agentpage");
     const sent = await fetch(
-      `${base}${HOST}/images?alt=${encodeURIComponent("The board's first column, with two issues in it")}`,
+      `${base}${HOST}/images?alt=${encodeURIComponent("The board's Todo column, with two issues in it")}`,
       {
         method: "POST",
         headers: {
@@ -391,6 +392,7 @@ export default async function walk(w: Walk): Promise<void> {
       "POST",
       `${HOST}/issues/${String(number)}/comments`,
       { body: `These two are next on the board:\n\n${markdown}` },
+      seed.session,
     );
     await cut("comment-image", `/harbor/host/issues/${String(number)}`, {
       el: `#issuecomment-${String(said.id)}`,
