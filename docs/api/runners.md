@@ -126,23 +126,25 @@ a script. A fine-grained token, an agent's, a connector's and a browser a token 
 `…` is `/api/v3/user/runners` for your own computers, or `/api/v3/orgs/<org>/runners` for an
 organization's, whose owners may.
 
-| Request                             | What it does                                                                                                                                                                                                                                              |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST …/joins`                      | A code for one computer. → `201 {"id", "code", "expires_at"}`. The code is shown this once. Run `githost-runner join <code>` with it on the computer.                                                                                                     |
-| `GET …/joins/<id>`                  | How it stands. → `{"id", "state", "expires_at", "computer", "runner_id"}`: `state` is `open`, `asking`, `ready`, `adding`, `added` or `refused`; `computer` is what answered, as it says it is (`name`, `system`, `ip`, `place`, `answered_at`), or null. |
-| `POST …/joins/<id>/add` `{"words"}` | Yes, to the computer showing those three words, as a string or a list, in any case or spacing. → as `GET`. The computer collects its credential once its person has said yes there too.                                                                   |
-| `POST …/joins/<id>/refuse`          | Not this computer, or a code you no longer want. The code is done. → 204.                                                                                                                                                                                 |
+| Request                             | What it does                                                                                                                                                                                                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST …/joins`                      | A code for one computer. → `201 {"id", "code", "expires_at"}`. The code is shown this once. Run `githost-runner join <code>` with it on the computer.                                                                                                         |
+| `GET …/joins/<id>`                  | How it stands. → `{"id", "state", "expires_at", "computer", "runner_id"}`: `state` is `open`, `asking`, `ready`, `adding`, `added` or `refused`; `computer` is what answered, as it says it is (`name`, `system`, `ip`, `place`, `answered_at`), or null.     |
+| `POST …/joins/<id>/add` `{"words"}` | Yes, to the computer showing those three words, as a string or a list, in any case or spacing, once its person has said yes there (`state` `ready`). → as `GET`, and the computer collects its credential. Before its yes (`asking`), 409 `computer-not-yet`. |
+| `POST …/joins/<id>/refuse`          | Not this computer, or a code you no longer want. The code is done. → 204.                                                                                                                                                                                     |
 
 The API never shows the three words. They're what tells one computer from another: your yes has to
 bring them from the computer's own terminal, and **a wrong word ends the code**, so a code you gave away
 or one someone guesses at adds nobody's computer unseen. The yes records which token said it. A code
-that doesn't work, whatever the reason, is one 404.
+that doesn't work, whatever the reason, is one 404. The order is the page's: the computer's yes first, then
+yours, each after seeing the other's words.
 
 A computer added this way ends when the token that added it does, as
 [What ends a computer](../using/agents.md#set-up-a-computer-to-run-agents) says.
 
 Adding a computer and removing it, whoever or whatever does it, are each in its owner's audit log, with
-the person who added it and the token's id, never its value.
+the person who added it and the token's id, never its value. Each computer that was already there when this
+began is in the log once, by nobody, as `already-there`, with the same.
 
 What the computer calls, with no credential yet:
 

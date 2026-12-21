@@ -2,7 +2,10 @@
 // credential's hash, its agents' containers, one each, and where its agents' live sessions run. Every
 // statement reads by a key or an index and touches at most MAX_RUNNERS live runners: the lists and
 // counts are of computers, since there's a container for every agent that has run in one.
-import type { SqlStorage } from "@cloudflare/workers-types";
+import type {
+  DurableObjectStorage,
+  SqlStorage,
+} from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0004 from "../../migrations/runner/0004-tables.sql";
 import migration0005 from "../../migrations/runner/0005-revoked-by.sql";
@@ -10,6 +13,7 @@ import migration0006 from "../../migrations/runner/0006-ends.sql";
 import back0001 from "../../migrations/runner-back/0001-by-agents.sql";
 import said0001 from "../../migrations/runner-said/0001-columns.sql";
 import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
+import * as AuditStart from "../audit/audit-start.ts";
 import * as Runner from "./runner.ts";
 
 /** The runner aspect's migrations, spread into the Domain's list. Append only. */
@@ -34,7 +38,37 @@ const runnerMigrations: readonly Migration[] = [
   },
   // What a computer says of itself: columns of Runner, an aspect of its own for the same reason.
   { aspect: "runner-said", version: 1, name: "columns", sql: said0001 },
+  // What stood before adding and removing a computer were recorded (join-ops.ts, runner-ops.ts revoke): an aspect
+  // of its own, after runner 6 gave each computer how it was added.
+  {
+    aspect: "runner-audit",
+    version: 1,
+    name: "already-there",
+    run: startAudit,
+  },
 ];
+
+/**
+ * The computers added before that was recorded, each live one once, as its adding is: by whom and with
+ * what. A container is githost's own, made as its agent first starts, so it's no one's change.
+ */
+function startAudit(storage: DurableObjectStorage): void {
+  const { sql } = storage;
+  const [owner] = sql
+    .exec<{ accountId: number }>(
+      "SELECT accountId FROM Runner WHERE kind = 'local' AND revokedAt IS NULL LIMIT 1",
+    )
+    .toArray();
+  if (owner === undefined) return;
+  AuditStart.alreadyThere(storage, owner.accountId, Date.now(), () => {
+    sql.exec(
+      "INSERT INTO audit_entry (what, who_kind, who_id, on_kind, on_id, before, after) " +
+        "SELECT 'computer', NULL, NULL, 'computer', id, NULL, " +
+        "json_object('kind', kind, 'createdBy', createdBy, 'madeWith', madeWith) " +
+        "FROM Runner WHERE kind = 'local' AND revokedAt IS NULL ORDER BY createdAt",
+    );
+  });
+}
 
 /** The same finding of a runner's credential is recorded again after this long. */
 const KEY_FOUND_AGAIN_MS = 24 * 3600_000;

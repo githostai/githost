@@ -39,7 +39,7 @@ const WRITES: ReadonlySet<string> = new Set([
 /** The issue or pull request an event was written on; undefined when it isn't on one. */
 function numberOf(e: Ingest.FeedEvent): number | undefined {
   const number =
-    e.subject?.kind === "issue" || e.subject?.kind === "pull"
+    e.subject.kind === "issue" || e.subject.kind === "pull"
       ? Number(e.subject.id)
       : (e.payload["issue"] ?? e.payload["pull"]);
   return typeof number === "number" &&

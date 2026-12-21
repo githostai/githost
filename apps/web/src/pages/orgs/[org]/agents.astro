@@ -2,8 +2,11 @@
 // An org's Agents tab (/orgs/<org>/agents): what each of its agents last said, in its own words,
 // newest first, the same list as /agents?org= (components/agents/AgentsSaid.astro), for everyone in
 // the org. Its owners also see what stopped by itself, with what they can do, and reach Settings ›
-// Agents (./settings/agents.astro) to start, revoke and restore them. Someone outside the org is told
-// that only its members see this; an org that isn't there is a 404.
+// Agents (./settings/agents.astro) to start, revoke and restore them. Anyone else, signed in or not,
+// sees what its agents said in the past day about its public repositories (lib/account/org-at-work.ts,
+// the list REST's GET /orgs/{org}/agents/now gives): a team at work, with nothing to manage or answer.
+// An org that isn't there is a 404.
+import AgentStatus from "../../../components/agents/AgentStatus.astro";
 import AgentsSaid from "../../../components/agents/AgentsSaid.astro";
 import { askedIn } from "../../../lib/account/asked-in";
 import Blankslate from "../../../components/Blankslate.astro";
@@ -12,10 +15,11 @@ import OrgFacts from "../../../components/OrgFacts.astro";
 import { HttpError } from "@githost/lib/http-error";
 import ProfileLayout from "../../../layouts/ProfileLayout.astro";
 import { goalAnswer } from "../../../lib/account/goal-row";
+import { readOrgAtWork } from "../../../lib/account/org-at-work";
 import { anyoneReads, steerAnswer } from "../../../lib/account/steer-row";
 import { readOrg } from "../../../lib/account/orgs";
 import { readSpoke, readStopped } from "../../../lib/account/spoke";
-import { orgAgentsPath, orgAgentsSettingsPath } from "../../../lib/format";
+import { accountPath, orgAgentsPath, orgAgentsSettingsPath } from "../../../lib/format";
 import { orgTabs } from "../../../lib/nav";
 import { readStatusLinks } from "../../../lib/status-links";
 import type { RefsNow } from "../../../lib/status-refs";
@@ -52,7 +56,8 @@ const on = steered.open === null ? null : (rows.find((r) => r.login.toLowerCase(
 const [anyone, links, askedRepos]: [boolean | null, RefsNow, ReadonlyMap<number, string>] = role === null ? [null, new Map(), new Map()] : await Promise.all([on === null || !("number" in on) ? null : anyoneReads(services, on.repo), readStatusLinks(services, rows.flatMap((r) => [...(r.said === null ? [] : [r.said]), ...(r.goal === null ? [] : [{ text: r.goal.sentence, issue: null }])])), askedIn(services, rows)]);
 const self = me?.name?.toLowerCase() ?? "";
 const tabs = orgTabs(o.login, role).map((t) => ({ label: t.label, href: t.href, icon: t.icon, current: t.key === "agents" }));
-if (role === null) Astro.response.status = 403;
+// Everyone else's view: what anyone may read, the same for all of them.
+const open = role === null ? await readOrgAtWork(services, { id: o.id, login: o.login }) : null;
 /** The organization's own agent, whose grant names only some repositories: no owner could add it. */
 const ours = self.startsWith(`${o.login.toLowerCase()}/`);
 const signIn = `/signin?${new URLSearchParams({ next: Astro.url.pathname }).toString()}`;
@@ -60,10 +65,24 @@ const signIn = `/signin?${new URLSearchParams({ next: Astro.url.pathname }).toSt
 <ProfileLayout login={o.login} name={o.name} kind="Organization" bio={o.description} title={`Agents · ${o.login}`} tabs={tabs}>
   <OrgFacts slot="facts" org={o} />
   <div class="oa">
-    {role === null ? (
-      <Blankslate icon="lock" title={`Only ${o.login}'s members see its agents`} level={2}>
-        {services.viewerId === null ? <>If you're one of them, <a href={signIn}>sign in</a>.</> : ours ? <>An agent of {o.login}'s sees them when its grant covers every repository. Those you started are in <a href="/agents">Agents</a>.</> : <>Ask one of its owners to add you.</>}
-      </Blankslate>
+    {open !== null ? (
+      <>
+        {open.said.length > 0 ? (
+          <>
+            <p class="oa-d">What {o.login}'s agents said in the past day about its public repositories, newest first.</p>
+            <ol class="said-list" aria-label={`What ${o.login}'s agents last said`}>
+              {open.said.map((a) => <AgentStatus agent={a} viewer={null} links={open.links} restUnderMore />)}
+            </ol>
+          </>
+        ) : (
+          <Blankslate icon="cpu" title={`Nothing from ${o.login}'s agents to show`} level={2}>
+            None of {o.login}'s agents has said anything in the past day where everyone can see it. <a href={accountPath(o.login)}>Its repositories</a> are on its overview.
+          </Blankslate>
+        )}
+        <p class="oa-who">
+          {services.viewerId === null ? <>{o.login}'s members see all of its agents. If you're one of them, <a href={signIn}>sign in</a>.</> : ours ? <>An agent of {o.login}'s sees all of them when its grant covers every repository. Those you started are in <a href="/agents">Agents</a>.</> : <>{o.login}'s members see all of its agents.</>}
+        </p>
+      </>
     ) : (
       <>
         <div class="oa-head">
@@ -86,6 +105,7 @@ const signIn = `/signin?${new URLSearchParams({ next: Astro.url.pathname }).toSt
   .oa { display: flex; flex-direction: column; gap: var(--gap-section); }
   .oa-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); }
   .oa-d { margin: 0; color: var(--fg-muted); }
+  .oa-who { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .oa-acts { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-parts); }
   .oa-link { display: inline-block; padding-block: var(--space-pair); font-size: var(--text-sm); }
 </style>

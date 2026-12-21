@@ -47,6 +47,9 @@ Where githost differs:
   - a field by its name: an option, an iteration (`@current`, `@next`, `@previous`), a text, a number
     or a date.
 
+  Through the API, `@today`, `@current` and a written date go by UTC's day. githost's own pages
+  send the reader's zone, so theirs go by the reader's.
+
   A part it can't read is left out, and the rest still applies, as on GitHub. githost's web shows
   which part.
 
