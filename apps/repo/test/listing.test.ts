@@ -2383,6 +2383,78 @@ describe("the owner's listing row", () => {
     ).toEqual({ left: 25, limited: 2, unlimited: 1 });
   });
 
+  it("fills the run that ended, and its cause, for an agent with none live before the run's cause was kept (#209)", async () => {
+    await within((sql) => {
+      sql.exec(
+        "DELETE FROM _migrations WHERE aspect = 'listing-run-cause' AND version = 2",
+      );
+      sql.exec("DELETE FROM agent_listing");
+      for (const [id, run] of [
+        [AGENT + 1, "none"],
+        [AGENT + 2, "running"],
+        [AGENT + 3, "none"],
+        [AGENT + 4, "none"],
+      ] as const)
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, path, changed_at, run_state) VALUES (?, ?, '', '', 0, ?)",
+          id,
+          "a" + String(id),
+          run,
+        );
+      const moment = (
+        id: number,
+        session: string,
+        moment: string,
+        why: string | null,
+        detail: string | null,
+        at: number,
+      ) =>
+        sql.exec(
+          "INSERT INTO timeline_session (account_id, session, moment, why, detail, at) VALUES (?, ?, ?, ?, ?, ?)",
+          id,
+          session,
+          moment,
+          why,
+          detail,
+          at,
+        );
+      moment(AGENT + 1, "s1", "ended", "stopped", "stopped", 5);
+      moment(AGENT + 1, "s2", "started", null, null, 6);
+      moment(AGENT + 1, "s2", "ended", "runner-lost", "lost: gone", 7);
+      moment(AGENT + 2, "s3", "ended", "stopped", "stopped", 3);
+      moment(
+        AGENT + 3,
+        "s4",
+        "ended",
+        "stopped",
+        "stopped, not confirmed: x",
+        2,
+      );
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        applyAspectMigrations(state.storage, ListingSql.migrations),
+    );
+    expect(
+      await within((sql) =>
+        sql
+          .exec<{ id: number; cause: string | null; last: string | null }>(
+            "SELECT account_id AS id, run_cause AS cause, run_last AS last FROM agent_listing ORDER BY account_id",
+          )
+          .toArray(),
+      ),
+    ).toEqual([
+      // Its newest end, not an earlier one.
+      { id: AGENT + 1, cause: "machine-lost", last: "s2" },
+      // Live: its run is its session, and nothing ended is said of it.
+      { id: AGENT + 2, cause: null, last: null },
+      { id: AGENT + 3, cause: "stop-unconfirmed", last: "s4" },
+      // Never ran: nothing to fill.
+      { id: AGENT + 4, cause: null, last: null },
+    ]);
+  });
+
   it("counts what deleting it stops from a listing built before the counts, the revoked left out", async () => {
     await within((sql) => {
       sql.exec("DROP TABLE agent_listing_counts");
