@@ -3533,8 +3533,13 @@ void describe("server rendering", () => {
       await r.body?.cancel();
       return `${r.status} ${r.headers.get("location")}`;
     };
-    const ours = (page: string, ref: string, path: string) =>
-      `302 /acceptance/atlas/${page}?${new URLSearchParams(path === "" ? { ref } : { ref, path })}`;
+    // The default branch goes unnamed: a file there has one address (format.ts linkRef).
+    const ours = (page: string, ref: string, path: string) => {
+      const q = new URLSearchParams();
+      if (ref !== "") q.set("ref", ref);
+      if (path !== "") q.set("path", path);
+      return `302 /acceptance/atlas/${page}${q.size > 0 ? `?${q}` : ""}`;
+    };
     const sha = "a1".repeat(20);
     assert.equal(
       await at("blob/agents/builder-1/csv/src/parse.ts"),
@@ -3542,7 +3547,7 @@ void describe("server rendering", () => {
     );
     assert.equal(
       await at("blob/main/README.md?plain=1"),
-      `${ours("blob", "refs/heads/main", "README.md")}&plain=1`,
+      `${ours("blob", "", "README.md")}&plain=1`,
     );
     assert.equal(
       await at(`blob/${sha}/README.md`),
@@ -3552,18 +3557,15 @@ void describe("server rendering", () => {
       await at("tree/v0.1/src"),
       ours("tree", "refs/tags/v0.1", "src"),
     );
-    assert.equal(await at("tree/main"), ours("tree", "refs/heads/main", ""));
+    assert.equal(await at("tree/main"), ours("tree", "", ""));
     assert.equal(
       await at("commits/agents/builder-1/csv/src"),
       ours("commits", "refs/heads/agents/builder-1/csv", "src"),
     );
-    assert.equal(
-      await at("commits/main"),
-      ours("commits", "refs/heads/main", ""),
-    );
+    assert.equal(await at("commits/main"), ours("commits", "", ""));
     assert.equal(
       await at("blame/main/README.md"),
-      ours("blame", "refs/heads/main", "README.md"),
+      ours("blame", "", "README.md"),
     );
     assert.equal(
       await at("blob/HEAD/a%20b%23.md"),
