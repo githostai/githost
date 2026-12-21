@@ -156,7 +156,7 @@ function fakeReads(owned: readonly string[] = []) {
         ok: true,
         status: 200,
         headers: { get: () => null },
-        json: <T,>(): Promise<T> => Promise.resolve(body as T),
+        json: <T>(): Promise<T> => Promise.resolve(body as T),
         text: () => Promise.resolve(JSON.stringify(body)),
       });
     },

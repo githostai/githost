@@ -23,7 +23,6 @@ import {
   DOCS,
   KIOSK,
   ORIGIN,
-  OWNED,
   READS_ASKED,
   REVIEWS,
   WEB,
@@ -401,9 +400,14 @@ void describe("search code", () => {
     };
     const { deps } = world(mona);
     const body = await searchCode(deps, query("wrap org:many"), client);
-    assert.deepEqual(asked, ["many/r0", "many/r1", "many/r2", "many/r3", "many/r4"]);
+    assert.deepEqual(asked, [
+      "many/r0",
+      "many/r1",
+      "many/r2",
+      "many/r3",
+      "many/r4",
+    ]);
     assert.equal(body["incomplete_results"], true);
-    assert.equal(OWNED > MAX_REPO_QUALIFIERS, true);
     // An owner with none the caller reads answers nothing, with nothing read.
     asked.length = 0;
     const none = await searchCode(deps, query("wrap org:nobody"), client);
