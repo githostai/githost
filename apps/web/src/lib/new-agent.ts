@@ -70,6 +70,20 @@ export type NotGiven =
   | "with-others"
   | "refused";
 
+const NOT_GIVEN: ReadonlySet<string> = new Set<NotGiven>([
+  "bad-name",
+  "not-found",
+  "not-found-here",
+  "not-public",
+  "with-others",
+  "refused",
+]);
+
+/** Whether a key a link carries is one of githost's own. */
+export function isNotGiven(key: string): key is NotGiven {
+  return NOT_GIVEN.has(key);
+}
+
 /** The words for a key, said beside the name they're about; `org` is the organization whose agent it is. */
 export function notGivenWords(key: string, org: string | null): string {
   switch (key) {

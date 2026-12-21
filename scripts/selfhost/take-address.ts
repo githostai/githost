@@ -127,8 +127,6 @@ export interface MoveOf {
   readonly zone: string;
   /** This checkout's commit: what `to` runs, and is deployed from again. */
   readonly commit: string;
-  /** The first of `to`'s rate limiters' ids, as the deploy is given it. */
-  readonly namespace: string;
 }
 
 const message = (e: unknown): string =>
@@ -163,13 +161,6 @@ export async function moveProblems(
   );
   const web = await readLiveVersion(run, holderOf("web", m.to));
   if (typeof web === "string") problems.push(web);
-  else {
-    const has = web.limiters["AnonLimiter"];
-    if (has !== undefined && has !== m.namespace)
-      problems.push(
-        `${m.to}'s rate limiters start at ${has}: give --namespace ${has}`,
-      );
-  }
 
   // Both, because undoing it quiets `to`.
   const looked = await Promise.all(

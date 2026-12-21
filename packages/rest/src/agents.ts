@@ -506,6 +506,59 @@ const RUN_STATUS = {
 } as const;
 
 /**
+ * Whom it can't go on without, in one of two exact shapes: words it said (a message, or a mention in a
+ * repository's `issue/12`), or a start held on its person, on their codespace or computer, with why and
+ * which machine. Null: nobody, or a reader who isn't told why it waits.
+ */
+export interface WaitingForWords {
+  readonly id: number;
+  readonly since: string | null;
+  /** message, mention…; null where it didn't say. */
+  readonly on: string | null;
+  readonly repository_id: number | null;
+  readonly thing: string | null;
+}
+
+export interface WaitingForHeld {
+  readonly id: number;
+  readonly since: string | null;
+  readonly on: "codespace" | "computer";
+  /** sandbox, runner or sign-in for a codespace; offline for a computer. */
+  readonly reason: string;
+  /** `name`: the codespace's address (/codespaces/<name>) or the computer's name; `display_name`: what it shows. */
+  readonly machine: { readonly name: string; readonly display_name: string };
+}
+
+function waitingForOf(
+  asks: Tenant.Listing.Asks | null,
+): WaitingForWords | WaitingForHeld | null {
+  if (asks === null) return null;
+  const since = iso(asks.at);
+  if (
+    (asks.on === "codespace" || asks.on === "computer") &&
+    asks.thing !== null &&
+    asks.machine !== null
+  )
+    return {
+      id: asks.account,
+      since,
+      on: asks.on,
+      reason: asks.thing,
+      machine: {
+        name: asks.machine,
+        display_name: asks.machineName ?? asks.machine,
+      },
+    };
+  return {
+    id: asks.account,
+    since,
+    on: asks.on,
+    repository_id: asks.repoId,
+    thing: asks.thing,
+  };
+}
+
+/**
  * Its run in agent-life's shape, from its listing row: the live session's, or with none the newest that
  * ended, `completed` with the conclusion its cause gives (lib's causes table; one that only waits, or
  * none named, is a `failure`, as githostd says it). Asleep, a refused wake's cause. Never run: null.
@@ -718,16 +771,10 @@ export function listedShape(
     // Whom it can't go on without, by account id, since when, and on what (message, mention…, and for a
     // mention its repository by id and `issue/12`): it said it's asking (send's or comment's asks), and it's
     // between turns or asleep. Null otherwise, and for a reader who isn't told why it waits.
-    waiting_for:
-      a.asks === null
-        ? null
-        : {
-            id: a.asks.account,
-            since: iso(a.asks.at),
-            on: a.asks.on,
-            repository_id: a.asks.repoId,
-            thing: a.asks.thing,
-          },
+    // A start held on its person (on codespace or computer) says why instead (`reason`: sandbox, runner,
+    // sign-in or offline), and on which machine (`machine`: its name, for /codespaces/<name>, and the name
+    // it shows); only they are told it.
+    waiting_for: waitingForOf(a.asks),
     // What stopped it that nobody chose, as GET /user/home/stops counts it; null when nothing did.
     stopped_by:
       a.incident === null

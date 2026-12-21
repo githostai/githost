@@ -704,8 +704,6 @@ async function identify(
   }
   const cached = await deps.cachedSeal(credential);
   if (cached !== undefined) {
-    if (!(await deps.admitCredential(credential)))
-      return limited(CREDENTIAL_PERIOD_S, CREDENTIAL_SPENT);
     const charged = await deps.chargeSeal(credential, cached, rid);
     if ("charged" in charged)
       return { kind: "credential", credential, seal: cached, cached: true };

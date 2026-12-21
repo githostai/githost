@@ -1,8 +1,8 @@
 // The git Worker's route table (lib's route-table.ts): smart HTTP's three paths, which git clients
 // reach signed out or with a raw credential in Basic auth. Each makes at most SUBREQUESTS
 // subrequests, by construction (serve.ts):
-//   1 a limiter: GitStartLimiter or GitLimiter for none, AnonLimiter for a credential not yet verified;
-//     CredentialLimiter for a cached one;
+//   1 a limiter (at most): GitStartLimiter or GitLimiter for none, VerifyLimiter for a credential not yet verified,
+//     CredentialLimiter for a CI job's seal; none for a cached seal, which auth charges exactly;
 //   1 auth's charge, when the seal is cached;
 //   1 auth's verify, when it isn't, or when the charge says the agent's grant changed since;
 //   1 RepoService (refs, the fetch, or the push), and at most 2 more (serve.ts's MAX_REPO_CALLS):
@@ -16,7 +16,7 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 
-const SUBREQUESTS = 7;
+const SUBREQUESTS = 6;
 
 /** `/<name>.git/…` is the acceptance org's; `/<owner>/<name>.git/…` anyone's. `.git` is optional. */
 const ROUTES: readonly Route[] = [
