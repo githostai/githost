@@ -13,7 +13,9 @@
 //   POST /api/runner/jobs/:id/ack {ok, …}    → {job}
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
-//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?} → {stop, unknown}
+//   POST /api/runner/ci/take {repoId, jobId} → a workflow job its queue handed this computer, whole (ci-take.ts)
+//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, platform?: {os, arch},
+//        workflows?: {refused: string | null}} → {stop, unknown}
 //        a codespace's: {sandbox_refused?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
 //        as githost reads one (lib's devcontainer.ts)
@@ -57,6 +59,7 @@
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+import { ciTake } from "./ci-take.ts";
 import { isIdleMinutes } from "@githost/lib/machine-state";
 import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
@@ -676,6 +679,9 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       : [],
     // What it runs: a field that isn't a version is dropped, never refused.
     versions: versionsOf(b["versions"]),
+    // What it is, and whether it takes workflow jobs (githost#463): what isn't one is not said, never refused.
+    platform: RunnerQueueClient.platformOf(b["platform"]),
+    workflows: RunnerQueueClient.reportWorkflowsOf(b["workflows"]),
     machine: machineOf(b["machine"]),
     claude_signed_in:
       typeof b["claude_signed_in"] === "boolean"
@@ -795,6 +801,9 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
     // A computer's: whether its socket is open and heard now, and when and how it last left
     // ("shutdown" or "failed"; docs/contributing/runners.md). A container's online is false: it takes over HTTP.
     online: v.online,
+    // The repositories whose `self-hosted` workflow jobs it takes, as `owner/name` when they were
+    // offered: githost-runner lists them in its terminal as it starts (githost#463).
+    workflow_repos: v.workflowRepos.map((r) => r.fullName),
     left_at: v.runner.leftAt,
     left_how: v.runner.leftHow,
     // A container's one agent, or a codespace's time, for the engine, which ends the container (its container-life.ts).
@@ -1038,6 +1047,10 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
   return answer({
     stop: out.stop,
     unknown: out.unknown,
+    // Workflow jobs of repositories the computer was taken back from (githost#463).
+    ...(out.stop_workflows === undefined
+      ? {}
+      : { stop_workflows: out.stop_workflows }),
     ...(out.standing_by === undefined ? {} : { standing_by: out.standing_by }),
   });
 }
@@ -1356,6 +1369,8 @@ async function dispatch(
   if (parts.length === 1 && p0 === "report") return await report(call, who);
   if (parts.length === 1 && p0 === "devcontainer")
     return await devcontainer(call);
+  if (parts.length === 2 && p0 === "ci" && p1 === "take")
+    return await ciTake(call, who);
   throw refuse(404, "Not Found");
 }
 

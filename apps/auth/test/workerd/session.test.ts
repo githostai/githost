@@ -45,6 +45,7 @@ import type { Caller } from "../../src/route-guard.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as Session from "../../src/session/session.ts";
+import * as Ending from "../../src/session/ending.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
@@ -1251,8 +1252,9 @@ describe("starting", () => {
       null,
     );
     expect(field(list.body, "sessions")).toMatchObject([
-      { id: second, state: "ended" },
+      // The one it's back on leads: open, though the renewal's began after it.
       { id: first, state: "running" },
+      { id: second, state: "ended" },
     ]);
     // It's the agent's session again: what acts on "its session" by id finds it.
     const current = await call(
@@ -1401,8 +1403,8 @@ describe("starting", () => {
         "sessions",
       );
     expect(await sessions()).toMatchObject([
-      { id: refused, state: "ended", endedWhy: matching(/^failed: /) },
       { id: first, state: "starting" },
+      { id: refused, state: "ended", endedWhy: matching(/^failed: /) },
     ]);
     const second = text((await start({ fresh: true, goal: null })).body, "id");
     expect(
@@ -1417,9 +1419,9 @@ describe("starting", () => {
       ).status,
     ).toBe(204);
     expect(await sessions()).toMatchObject([
+      { id: first, state: "starting" },
       { id: second, state: "ended" },
       { id: refused, state: "ended" },
-      { id: first, state: "starting" },
     ]);
   });
 
@@ -1888,8 +1890,8 @@ describe("starting", () => {
       null,
     );
     expect(field(list.body, "sessions")).toMatchObject([
-      { id: second, state: "ended", endedWhy: "the queue didn't answer" },
       { id: first, state: "asleep" },
+      { id: second, state: "ended", endedWhy: "the queue didn't answer" },
     ]);
   });
 });
@@ -5837,6 +5839,48 @@ describe("an agent whose session was canceled", () => {
     await move(moveOf(id, 4, "ended", { why: "stopped" }));
     // Failed before it was canceled: the cancel is what's gone on from, not the failure (#279).
     expect(await asking()).toEqual({ wake: false, why: "started" });
+  });
+
+  it("keeps the cause its runner named with a refused wake and with an end, and reads it over the words (#209)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "failed: its last turn failed: something nobody's words name",
+        cause: "no-model",
+      }),
+    );
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      stopCause: "no-model",
+    });
+    await move(moveOf(id, 3, "running"));
+    await move(
+      moveOf(id, 4, "ended", {
+        why: "failed: the runner's own words",
+        cause: "disk-full",
+      }),
+    );
+    const ended = await newest();
+    expect(ended).toMatchObject({ state: "ended", stopCause: "disk-full" });
+    const view = ended as Session.View;
+    expect(
+      Ending.endedOf(view.endedWhy, null, null, null, view.stopCause),
+    ).toMatchObject({ cause: "disk-full", detail: "the runner's own words" });
+  });
+
+  it("ends a session whose move names a cause its table doesn't have, read as none (#209)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "ended", {
+        why: "failed: no space left on device",
+        cause: "not-a-cause",
+      }),
+    );
+    expect(await newest()).toMatchObject({ state: "ended", stopCause: null });
   });
 
   it("stays canceled for what came before, what nobody addressed to it, a stranger, and an agent beside it", async () => {

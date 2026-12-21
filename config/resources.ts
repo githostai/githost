@@ -345,39 +345,6 @@ export function verifyLimiter(mode: Mode): RateLimitResource {
 }
 
 /**
- * A stranger's raw files per IP (an IPv6 client is its /64), apart from AnonLimiter: the images a
- * README or a Markdown file embeds load through `raw`, about ten on a well-illustrated page, so
- * charging them as page views turned a stranger away after five or six pages. GitHub serves them
- * from a host of its own with its own limits. 600 a minute, ten for each page view AnonLimiter
- * allows; spending it never spends the address's page views or API calls, nor the reverse.
- */
-export function rawLimiter(mode: Mode): RateLimitResource {
-  return {
-    binding: "RawLimiter",
-    namespaceId: localNamespace(mode, "1005"),
-    limit: 600,
-    period: 60,
-  };
-}
-
-/**
- * A stranger's page views per IP (an IPv6 client is its /64), apart from AnonLimiter: a repository's
- * pages, profiles, Projects and the sign-in pages, read signed out. Phones on a carrier's network, an
- * office or a classroom put many readers behind one address, and at AnonLimiter's 60 a minute a dozen
- * of them reading a public Agents tab together were turned away. Most of these pages are kept at the
- * edge and cost the repository nothing. 600 a minute; spending it never spends the address's API calls,
- * raw files or Agents-page reads, nor the reverse. Signed in, a reader has a limit of their own.
- */
-export function pageLimiter(mode: Mode): RateLimitResource {
-  return {
-    binding: "PageLimiter",
-    namespaceId: localNamespace(mode, "1008"),
-    limit: 600,
-    period: 60,
-  };
-}
-
-/**
  * Signed-out reads of a public repository's Agents page per IP (an IPv6 client is its /64), apart from
  * AnonLimiter: an open page asks every 10 seconds, so one visitor makes 6 a minute and 50 people behind
  * one address 300; twice that leaves room for opening it and paging. Everyone gets one shared answer,

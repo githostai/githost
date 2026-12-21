@@ -567,6 +567,7 @@ describe("the runner protocol's calls", () => {
           },
           sessions: [],
           openJobs: 0,
+          workflowRepos: [],
         },
       }),
     });
@@ -605,6 +606,7 @@ describe("the runner protocol's calls", () => {
           },
           sessions: [],
           openJobs: 0,
+          workflowRepos: [],
         },
       }),
     });

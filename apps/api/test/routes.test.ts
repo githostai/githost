@@ -146,6 +146,7 @@ function runnerWorld(): FakeWorld {
               openJobs: 0,
               limitedAt: null,
               jobsPrunedBefore: null,
+              workflowRepos: [],
             },
           }
         : s.path === "/jobs/take"
@@ -2174,6 +2175,13 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/members/mona/codespaces",
       undefined,
       OrgCodespacesList.BOUNDS.list,
+    ],
+    [
+      "POST",
+      "/api/v3/orgs/:org/members/:username/codespaces/:codespace_name/stop",
+      "/api/v3/orgs/acceptance/members/mona/codespaces/codespace-12/stop",
+      undefined,
+      OrgCodespacesList.BOUNDS.stop,
     ],
     [
       "GET",
@@ -4444,6 +4452,33 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "POST",
+    route: "/api/runner/ci/take",
+    name: "a computer takes a workflow job, which its repository hands over",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runner/verify"
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+              }
+            : undefined,
+        repo: (s) =>
+          s.path === "/ci/computer-jobs/7/take"
+            ? { status: 200, body: { jobId: 7 } }
+            : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/ci/take", {
+        auth: "Bearer " + RUNNER_CREDENTIAL,
+        body: { repoId: "501", jobId: 7 },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return w;
+    },
+  },
+  {
     method: "GET",
     route: "/api/runner/channel",
     // The fakes hand over no socket. Its queue is asked once, and the socket is in that answer.
@@ -6334,6 +6369,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/repos/:owner/:repo/mirror/push": CALLER + 2,
       "GET /api/runner": 4,
       "GET /api/runner/channel": 2,
+      "POST /api/runner/ci/take": 2,
       "GET /api/runner/codespace": 3,
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
