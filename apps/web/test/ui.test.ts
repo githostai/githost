@@ -5121,8 +5121,12 @@ void describe("server rendering", () => {
       "perm-contents": "read",
     });
     assert.match(await hidden.text(), /No repository named hopper\/diary\./);
-    // A repository since deleted is said, not shown as a number.
-    assert.match(mine, /acceptance\/atlas, a deleted repository/);
+    // Those she can't open, deleted or no longer hers to read, are counted, and never named.
+    assert.match(
+      mine,
+      /acceptance\/atlas, 2 repositories you can(?:'|&#39;)t open/,
+    );
+    assert.doesNotMatch(mine, /diary/);
     const made = await post("/settings/tokens", {
       action: "create",
       name: "deploy",
