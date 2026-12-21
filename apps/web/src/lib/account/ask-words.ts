@@ -1,10 +1,11 @@
-// What an agent asked the reader in a comment, in its own words, from what the reader's Inbox quotes. Pure.
+// What an agent asked the reader in a comment, in its own words, from what the reader's Inbox holds. Pure.
 
-/** What the reader's Inbox quotes of a thing asked of them: where, and the words that @mention them, and whose. */
+/** What the reader's Inbox holds of a thing asked of them: where, and the newest words there that @mention them. */
 export interface Quoted {
   readonly repoId: number | null;
   readonly href: string;
-  readonly quote: {
+  /** Read or not, and whose. */
+  readonly said: {
     readonly author: string | null;
     readonly quote: string;
   } | null;
@@ -13,7 +14,7 @@ export interface Quoted {
 /**
  * What agent `login` asked the reader in a comment on `thing` (`issue/12`, `pull/7`) in repository `repoId`,
  * in its own words: the newest words there that @mention the reader, by that agent, as the reader's Inbox
- * quotes them until they've read them. Null where it quotes none (githost#681).
+ * holds them, read or not, until the next words there. Null where it holds none (githost#681).
  */
 export function askWords(
   lines: readonly Quoted[],
@@ -28,8 +29,8 @@ export function askWords(
     (l) =>
       l.repoId === repoId &&
       page.test(l.href) &&
-      l.quote !== null &&
-      l.quote.author?.toLowerCase() === login.toLowerCase(),
+      l.said !== null &&
+      l.said.author?.toLowerCase() === login.toLowerCase(),
   );
-  return line?.quote?.quote ?? null;
+  return line?.said?.quote ?? null;
 }

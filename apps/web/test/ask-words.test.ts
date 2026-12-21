@@ -12,7 +12,7 @@ const line = (
 ): Quoted => ({
   repoId,
   href,
-  quote: { author, quote },
+  said: { author, quote },
 });
 
 void test("an agent's question is its own words that mention the reader on that issue or pull request, in that repository (githost#681)", () => {

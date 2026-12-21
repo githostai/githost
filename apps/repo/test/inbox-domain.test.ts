@@ -8574,6 +8574,10 @@ describe("what's ready (GET /ready)", () => {
     await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
     expect(await mentions()).toEqual([]);
     expect(kinds(await ready(name))).toEqual(["review:1"]);
+    // Read isn't answered: what was asked is still there as heard, until the next words there (githost#681).
+    expect(
+      (await ready(name)).groups.flatMap((g) => g.asks.flatMap((a) => a.heard)),
+    ).toEqual([{ by: A.member, passages: ["@mona mended"] }]);
   });
 
   it("holds a computer's question about its transcripts until it's answered, read or not (githost#481)", async () => {

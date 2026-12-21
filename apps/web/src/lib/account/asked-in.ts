@@ -3,10 +3,10 @@
 // Inbox quotes it (githost#653, #681). A row links the issue or pull request it asked on, and says nothing of
 // a repository the viewer can't read.
 //
-// Bounds, in subrequests: what's ready for the viewer (3, lib/home/ready.ts), and which repositories they
-// read (1) only where what's ready doesn't name one a row asked in; none where no row asked in a comment.
+// Bounds, in subrequests: what's ready for the viewer (3, lib/home/ready.ts), the newest ASKED_READ, which
+// names the repositories they read; none where no row asked in a comment. An ask older than those reads as
+// asked "in a comment", with the way to the agent.
 import { readReady } from "../home/ready";
-import { readableRepos } from "../home/read";
 import type { Services } from "../services/request";
 import { asksYou, type Spoke } from "./spoke-words";
 import { askWords } from "./ask-words.ts";
@@ -20,6 +20,9 @@ export interface AskedIn {
   readonly words: ReadonlyMap<string, string>;
 }
 
+/** What's ready an Agents page reads for where its rows asked: the most the Inbox gives in one read. */
+const ASKED_READ = 20;
+
 export const NONE_ASKED: AskedIn = { names: new Map(), words: new Map() };
 
 /** Where `rows` asked the viewer in a comment, and what, from what's ready for them. */
@@ -31,25 +34,12 @@ export async function askedIn(
     (r) => asksYou(r, s.viewerId) && r.asks !== null && r.asks.repoId !== null,
   );
   if (asking.length === 0) return NONE_ASKED;
-  const ready = (await readReady(s).catch(() => null)) ?? { lines: [] };
+  const ready = (await readReady(s, ASKED_READ).catch(() => null)) ?? {
+    lines: [],
+  };
   const names = new Map<number, string>();
   for (const l of ready.lines)
     if (l.repoId !== null && l.repo !== null) names.set(l.repoId, l.repo);
-  const missing = [
-    ...new Set(
-      asking.flatMap((r) =>
-        r.asks?.repoId === undefined ||
-        r.asks.repoId === null ||
-        names.has(r.asks.repoId)
-          ? []
-          : [r.asks.repoId],
-      ),
-    ),
-  ];
-  if (missing.length > 0)
-    for (const [id, name] of (await readableRepos(s, missing).catch(() => null))
-      ?.names ?? [])
-      names.set(id, name);
   const words = new Map<string, string>();
   for (const r of asking) {
     const w = askWords(

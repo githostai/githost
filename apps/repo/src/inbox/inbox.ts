@@ -880,6 +880,12 @@ interface ReadyAsk {
    * the paragraphs that do. The front, which knows the owner's login, quotes the one naming them.
    */
   readonly mentions: readonly ReadyMention[];
+  /**
+   * What was written there that @mentions someone and the owner has read, newest first, as `mentions`. Kept
+   * in the row until its next delivery, so a page can still say what was asked of the owner after they've
+   * read it and before they've answered (githost#681).
+   */
+  readonly heard: readonly ReadyMention[];
 }
 
 interface ReadyMention {
