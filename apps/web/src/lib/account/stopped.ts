@@ -27,6 +27,8 @@ export interface StoppedRow {
   readonly failed: boolean;
   /** Since when, by what stopped it; null where the viewer isn't told. */
   readonly since: number | null;
+  /** When githost starts it again by itself; null where it won't. */
+  readonly until: number | null;
   /** The goal it had, where the viewer may read its repository. */
   readonly on: Goal | null;
   /** How the viewer brings it back; null where they can't, or it goes on by itself. */
@@ -86,13 +88,15 @@ function rowOf(
   const c = conditionOf(a, viewer);
   // They answer for it (auth judges the act itself), and it isn't them.
   const steers = !a.spendWithheld && a.accountId !== viewerId;
-  // Its Claude usage comes back by itself, and githost starts it again then.
-  const passes = a.stop === null && a.incident?.cause === "limit";
+  // What stopped it ends at a time (its Claude usage comes back), and githost starts it again then.
+  const until = a.stop === null ? (a.incident?.until ?? null) : null;
+  const passes = until !== null;
   return {
     login: a.login,
     why: whyWords(a, viewer),
     failed: c.state === "stopped" && !c.chosen && !a.creatorLeft && !passes,
     since: c.since,
+    until,
     on: shownGoal(a.goal, reads, !a.spendWithheld),
     act:
       !steers || a.unavailable || a.creatorLeft || passes

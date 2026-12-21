@@ -102,6 +102,7 @@ const whose = org !== null ? `${org.org}'s agents` : "your agents";
                     <a class="st-name" href={accountPath(r.login, "agent")} title={r.login}>{short}</a><span class="sr-only"> (agent)</span>
                     <span class:list={["st-why", { "st-failed": r.failed }]}>{r.why}</span>
                     {r.since !== null && <Time at={r.since} />}
+                    {r.until !== null && <span>Goes on by itself <Time at={r.until} /></span>}
                   </p>
                   {r.on !== null && <p class="st-on">Its goal: {goalHref(r.on) !== null ? <a href={goalHref(r.on)!}>{goalWords(r.on)}</a> : <q>{goalWords(r.on)}</q>}</p>}
                 </div>
