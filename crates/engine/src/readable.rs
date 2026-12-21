@@ -23,7 +23,7 @@ use gix::ObjectId;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Write};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::checked::hex;
@@ -96,7 +96,7 @@ impl std::error::Error for SetChanged {}
 /// The check, ready: the reachable set mapped, and the fresh packs' indices.
 pub(crate) struct Judge {
     reach: Option<Set>,
-    fresh: Vec<gix_pack::index::File>,
+    fresh: Vec<Arc<gix_pack::index::File>>,
 }
 
 impl Judge {
@@ -106,7 +106,7 @@ impl Judge {
         for k in &r.fresh {
             // Not in the view: listed after the call's packs were, rewritten since the list was read,
             // or a hidden pack it left out. Nothing is read from it here, so it vouches for nothing.
-            fresh.extend(view.index(k)?);
+            fresh.extend(view.index(k)?.map(Arc::new));
         }
         Ok(Judge { reach: reach(cfg, repo, r)?, fresh })
     }
@@ -118,7 +118,7 @@ impl Judge {
         for k in &r.fresh {
             // Rewritten since the list was read: its output is listed in its place.
             let Some(p) = packs.iter().find(|p| p.key() == k.as_str()) else { continue };
-            fresh.push(gix_pack::index::File::at(p.idx.path(), gix::hash::Kind::Sha1)?);
+            fresh.push(Arc::clone(&p.idx));
         }
         Ok(Judge { reach: reach(cfg, repo, r)?, fresh })
     }

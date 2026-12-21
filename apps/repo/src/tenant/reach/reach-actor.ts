@@ -18,6 +18,7 @@ import * as ReachAskersOps from "./reach-askers-ops.ts";
 import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
 import * as ReachOps from "./reach-ops.ts";
+import * as ReachSql from "./reach-sql.ts";
 import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
 import * as ReachToldOps from "./reach-told-ops.ts";
 import * as TeamRanksOps from "./team-ranks-ops.ts";
@@ -67,7 +68,8 @@ type ReachMessage =
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage
   | ReachToldOps.ToldMessage
-  | ReachAgentToldOps.AgentRoleMessage;
+  | ReachAgentToldOps.AgentRoleMessage
+  | ReachAgentToldOps.BroughtLimitsMessage;
 
 const reachPolicies: Queue.Policies<ReachMessage> = {
   "reach/logins": {
@@ -208,6 +210,18 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // Worked out from the code, not measured.
     rows: { read: 12, written: 2 },
   },
+  "told/brought-limits": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that narrowed a person's branches or folders on a repository: the only way the agents they brought there hear that their own work there narrowed with it (githost#648). It only queues one told/agent-role each, so it can't fail halfway.",
+    cost: 0,
+    // The person's brought rows, at most MAX_BROUGHT by the index, and a told/agent-role queued for each (its
+    // row, its index entry), and the queue's own. Worked out from the code, not measured.
+    rows: {
+      read: 5,
+      written: 2,
+      each: { read: 1, written: 3, most: ReachSql.MAX_BROUGHT },
+    },
+  },
 };
 
 async function receiveReachMessage(
@@ -259,6 +273,9 @@ async function receiveReachMessage(
       return;
     case "told/agent-role":
       await ReachAgentToldOps.tell(access.context, message);
+      return;
+    case "told/brought-limits":
+      ReachAgentToldOps.narrowed(access.context, message);
       return;
     case "reach/member-left": {
       const { context } = access;

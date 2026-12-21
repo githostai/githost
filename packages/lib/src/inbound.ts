@@ -14,6 +14,7 @@
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
+import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
 import { ranOnOf, type RanOn } from "./agent-model.ts";
 import {
   remoteControlLinkOf,
@@ -295,6 +296,8 @@ interface InboundRunnerCodespaceMessage {
   readonly limited: boolean;
   /** Null: its machine hasn't said. */
   readonly signedIn: boolean | null;
+  /** How its setup stands; null: its machine hasn't said. */
+  readonly setup: MachineSetup | null;
   /** Why Claude Code's sandbox can't start there, in the sandbox's own words; null: it started, or nothing said. */
   readonly sandbox: string | null;
   /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
@@ -764,6 +767,7 @@ function isRunnerCodespaceMessage(
     (v["why"] === null || typeof v["why"] === "string") &&
     typeof v["limited"] === "boolean" &&
     (v["signedIn"] === null || typeof v["signedIn"] === "boolean") &&
+    (v["setup"] === null || machineSetupOf(v["setup"]) !== undefined) &&
     (v["sandbox"] === null || typeof v["sandbox"] === "string") &&
     isRecord(v["standing"]) &&
     typeof v["standing"]["on"] === "boolean" &&

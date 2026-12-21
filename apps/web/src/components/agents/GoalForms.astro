@@ -60,7 +60,7 @@ const asks = g.state === "says_done" && g.mayCall;
 const mine = g.setBy.toLowerCase() === viewer;
 // After Done, the next goal, its sentence alone; otherwise a change to this one.
 const next = g.state === "done";
-const changing = open === "change" || called === "no-sentence" || called === "too-long" || (called === "refused" && acted?.typed !== undefined);
+const changing = open === "change" || called === "changed" || called === "no-sentence" || called === "too-long" || (called === "refused" && acted?.typed !== undefined);
 const brief = !next && typeof g.body === "string";
 const when = session === "working" ? `${shown} reads this after the step it's on.` : session === "waiting" ? `${shown} is waiting for a place to run in, and reads this once it starts.` : session === "asleep" ? `${shown} wakes to read this.` : `${shown} starts on this when it's next started.`;
 const id = (part: string) => `goal-${part}-${String(agentId)}`;
@@ -98,6 +98,23 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
       <input type="hidden" name="agent" value={agentId} />
       <input type="hidden" name="login" value={login} />
       {!next && <input type="hidden" name="keep" value="1" />}
+      {/* What it showed, so a change made since is seen rather than replaced (docs/contributing/ui.md). */}
+      {/* A next goal says which it follows, so one somebody set meanwhile isn't replaced unseen either. */}
+      <input type="hidden" name="sentence_was" value={g.sentence} />
+      {brief && <input type="hidden" name="body_was" value={g.body ?? ""} />}
+      {called === "changed" && (
+        <div class="gf-now" role="status" data-conflict>
+          <p class="gf-now-head"><strong>Not saved.</strong> {mine ? "You changed this goal in another tab or window" : `${nameOf(g.setBy)} changed this goal`} while you were editing it. Your words are still in the form; saving them now replaces it.</p>
+          <p class="gf-quiet" id={id("now")}>As it is now</p>
+          <div class="gf-now-text" role="region" tabindex="0" aria-labelledby={id("now")}>{g.sentence}</div>
+          {brief && acted?.typedBody !== undefined && (g.body ?? "").trim() !== acted.typedBody.trim() && (
+            <>
+              <p class="gf-quiet" id={id("now-brief")}>Its brief as it is now</p>
+              <div class="gf-now-text" role="region" tabindex="0" aria-labelledby={id("now-brief")}>{g.body === "" ? <span class="gf-quiet">Empty</span> : g.body}</div>
+            </>
+          )}
+        </div>
+      )}
       {brief && <input type="hidden" name="brief" value="1" />}
       <label for={id("sentence")}>{next ? `What should ${shown} do next?` : `${shown}'s goal`}</label>
       <textarea id={id("sentence")} name="sentence" rows="3" required maxlength={GOAL_SENTENCE_MAX} aria-describedby={`${id("when")}${changing && called !== null ? ` ${id("e")}` : ""}`}>{acted?.typed ?? (next ? "" : g.sentence)}</textarea>
@@ -120,6 +137,9 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
   </details>
 )}
 <style>
+  .gf-now { display: flex; flex-direction: column; gap: var(--space-pair); padding: var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-attention-subtle); }
+  .gf-now-head { margin: 0; font-size: var(--text-sm); }
+  .gf-now-text { max-height: 12rem; overflow: auto; padding: var(--space-pair) var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-canvas); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
   .gf-note { margin: 0; color: var(--fg-danger); font-size: var(--text-sm); }
   .gf-quiet { margin: 0; color: var(--fg-muted); font-size: var(--text-meta); font-weight: normal; }
   .gf-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); align-items: flex-start; margin-top: var(--space-pair); }
