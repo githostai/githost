@@ -707,7 +707,7 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
 }
 
 /// Where a person's codespace clones its repository as it opens, as in Codespaces.
-const WORKSPACES: &str = "/workspaces";
+pub const WORKSPACES: &str = "/workspaces";
 
 /// Whether the part of a ref after `refs/heads/ended/` is a name git takes: path parts of letters,
 /// digits, `-`, `_` and `.`, none empty or starting with `.`, and none ending in `.lock`.
@@ -1246,6 +1246,27 @@ impl crate::machine_door::Machine for OnDoor {
     }
     fn env(&self, session: Option<&str>) -> Res<Vec<(String, String)>> {
         self.0.door_env(session)
+    }
+    fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
+        if !self.0.own.as_ref()?.cloning() {
+            return None;
+        }
+        let args = [
+            &self.0.exe.display().to_string(),
+            "first-shell",
+            "--home",
+            &self.0.home.display().to_string(),
+            "--shell",
+            shell,
+        ];
+        // githost-runner is typed into it: Claude's sign-in needs no repository, so it doesn't wait for one.
+        let at_once = first && self.0.opens_on_runner(false);
+        Some(
+            args.into_iter()
+                .chain(at_once.then_some("--at-once"))
+                .map(String::from)
+                .collect(),
+        )
     }
     fn greeting(&self) -> Option<String> {
         // githost-runner says it itself (`first`).
@@ -2114,7 +2135,7 @@ impl Runner {
             behind: Mutex::default(),
             workflows,
             sign_in: Mutex::default(),
-            persons_login: Mutex::default(),
+            persons_login: Mutex::new(own.as_ref().and_then(|o| o.login())),
             persons: Mutex::default(),
             choice: Mutex::new(choice),
             known: AtomicBool::new(!codespace),
