@@ -281,10 +281,15 @@ export function headerOf(
 export function waitsFor(
   h: Pick<
     AgentHead,
-    "halted" | "unavailable" | "short" | "state" | "stateKnown"
+    "halted" | "unavailable" | "short" | "state" | "stateKnown" | "held"
   >,
 ): string | null {
   if (h.halted) return `${h.short} reads it when it's started again.`;
+  // A start held for a machine: on no step yet, and it reads what's sent as it starts.
+  if (h.held !== null)
+    return h.held.didnt
+      ? `${h.short} reads this when it's started again.`
+      : `${h.short} reads this once it starts.`;
   if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
   if (h.state.state === "exhausted")
     return `${h.short} reads it once it's funded.`;

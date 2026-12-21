@@ -115,8 +115,9 @@ export default async function walk(w: Walk): Promise<void> {
   await context.addCookies([
     { name: "githost_session", value: other, url: base },
   ]);
+  // Not in tern's chain, it may not read tern's sessions: told nothing of why, and nothing of her codespace.
   await views(
     "someone-else",
-    /Waiting for mara before it can start\. It starts by itself then\./,
+    /^(?!.*(sign in to Claude|host\.|Working)).*tern started by mara/,
   );
 }

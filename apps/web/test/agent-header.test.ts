@@ -184,6 +184,20 @@ void test("its box says when it reads what's written: working, done for now, and
   // Claude Code isn't open on its machine: the page says so, and nothing brings it back.
   assert.equal(at("done", { why: "Claude Code isn't open" }), null);
   assert.equal(waitsFor({ ...head, stateKnown: false }), null);
+  // A start held for a machine is on no step: it reads what's sent as it starts.
+  const held = {
+    words: { head: "Waiting", line: "" },
+    yours: true,
+    didnt: false,
+  };
+  assert.equal(
+    waitsFor({ ...head, stateKnown: true, held }),
+    "scout reads this once it starts.",
+  );
+  assert.equal(
+    waitsFor({ ...head, stateKnown: true, held: { ...held, didnt: true } }),
+    "scout reads this when it's started again.",
+  );
 });
 
 const laptop: HeaderRunner = {
