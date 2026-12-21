@@ -1,3 +1,5 @@
+import { zoneDays } from "@githost/lib/zone-days";
+
 export const short = (oid: string | null | undefined, n = 8) =>
   oid !== null && oid !== undefined ? oid.slice(0, n) : "";
 export const ZERO = "0000000000000000000000000000000000000000";
@@ -133,42 +135,8 @@ export const dateValue = (ms: number): string =>
  * The moment `time` ("12:00:00.000") comes on `day` ("2026-12-20") in the reader's zone; undefined
  * when that's no day. A time the clocks skip reads as the one an hour on.
  */
-export function momentOn(day: string, time: string): number | undefined {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
-  const wall = Date.parse(`${day}T${time}Z`);
-  if (Number.isNaN(wall) || new Date(wall).toISOString().slice(0, 10) !== day)
-    return undefined;
-  const zone = currentZone() ?? "UTC";
-  /** What the zone's clocks are ahead of UTC at `ms`. */
-  const ahead = (ms: number): number => {
-    const p = new Map(
-      new Intl.DateTimeFormat("en-US", {
-        timeZone: zone,
-        hourCycle: "h23",
-        year: "numeric",
-        month: "numeric",
-        day: "numeric",
-        hour: "numeric",
-        minute: "numeric",
-        second: "numeric",
-      })
-        .formatToParts(ms)
-        .map((x) => [x.type, Number(x.value)]),
-    );
-    const at = (k: Intl.DateTimeFormatPartTypes): number => p.get(k) ?? 0;
-    const shown = Date.UTC(
-      at("year"),
-      at("month") - 1,
-      at("day"),
-      at("hour"),
-      at("minute"),
-      at("second"),
-    );
-    return shown - Math.floor(ms / 1000) * 1000;
-  };
-  // The offset is asked at the guess, then at where that lands: right on either side of a change.
-  return wall - ahead(wall - ahead(wall));
-}
+export const momentOn = (day: string, time: string): number | undefined =>
+  zoneDays(currentZone() ?? "UTC").momentOn(day, time);
 
 /** The day someone chose, written out ("December 20, 2026"), from the end of that day the API
  * keeps (lib/keys-form.ts readUntil: 23:59:59.999 UTC of the day chosen). A day, so in no zone. */
@@ -195,27 +163,31 @@ export function shortDate(day: string, now = Date.now()): string {
   });
 }
 
-/** The number and its unit never part at a line's end: a no-break space joins them ("5\u00a0d ago"). */
+/** The number and its unit never part at a line's end: a no-break space joins them ("5\u00a0days ago"). */
 const NBSP = "\u00a0";
 
 export function relative(ms: number, now = Date.now()): string {
   const ahead = ms > now;
   const s = Math.round(Math.abs(now - ms) / 1000);
   if (s < 45) return "just now"; // either way: a few seconds ahead is clock skew, not a future
-  const say = (n: number, unit: string) =>
-    ahead ? `in${NBSP}${n}${NBSP}${unit}` : `${n}${NBSP}${unit} ago`;
+  // Spelled out, as a sentence says it ("opened this 3 days ago"): an abbreviation ("3 d") is
+  // something a reader has to translate, and it reads aloud as a letter.
+  const say = (n: number, unit: string) => {
+    const words = `${n}${NBSP}${unit}${n === 1 ? "" : "s"}`;
+    return ahead ? `in${NBSP}${words}` : `${words} ago`;
+  };
   const m = Math.round(s / 60);
-  if (m < 60) return say(m, "min");
+  if (m < 60) return say(m, "minute");
   const h = Math.round(m / 60);
-  if (h < 24) return say(h, "h");
+  if (h < 24) return say(h, "hour");
   const d = Math.round(h / 24);
-  if (d < 30) return say(d, "d");
+  if (d < 30) return say(d, "day");
   // Past a month, the day in the site's form ("Nov 10", the year when it isn't this one), as day
   // groups and dates write it, never the raw ISO day: the reader's day.
   return momentDay(ms, now);
 }
 
-/** How long something has gone on since `ms`: "for 14 h", and past a month "since Nov 10". */
+/** How long something has gone on since `ms`: "for 14 hours", and past a month "since Nov 10". */
 export function lasting(ms: number, now = Date.now()): string {
   const r = relative(ms, now);
   return r.endsWith(" ago")
@@ -225,7 +197,7 @@ export function lasting(ms: number, now = Date.now()): string {
       : `since ${r}`;
 }
 
-/** relative(), in words ("10 days ago", "3 hours ago"): beside a written-out date, where "10 d ago" looks clipped. */
+/** relative(), with a day past a month written out ("on December 3, 2026"): beside a written-out date. */
 export function relativeWords(ms: number, now = Date.now()): string {
   const ahead = ms > now;
   const s = Math.round(Math.abs(now - ms) / 1000);
