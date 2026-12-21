@@ -238,6 +238,15 @@ function changeOf(v: unknown): Inbox.Change | undefined {
               : {}),
           }
         : undefined;
+    case "unblocked":
+      return isInt(v.number) && isStr(v.title)
+        ? {
+            kind: "unblocked",
+            number: v.number,
+            title: v.title,
+            how: v.how === "unlinked" ? "unlinked" : "closed",
+          }
+        : undefined;
     case "mentioned":
       return { kind: "mentioned" };
     case "approval_requested":
