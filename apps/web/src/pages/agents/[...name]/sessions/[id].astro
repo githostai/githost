@@ -143,6 +143,9 @@ const api = `/-/read/transcript?${new URLSearchParams({ agent: name, session: id
 /** A login as its reader is told it: themself as "you", as the header has it. */
 const you = (l: string): string => (l === me?.name ? "you" : l);
 const ended = !isLive ? endedWords(s, newer?.startedBy ?? null, me?.name) : null;
+// It never started: what its computer said is how to put it right, so that leads, and nothing says it ran.
+const neverStarted = state === "failed";
+const detail = endedDetail(s);
 const goalLink = s.goal === null ? null : goalHref(s.goal);
 const note = flash(Astro.url);
 // Deleting for good is a person's: auth decides which, and says no to anyone else.
@@ -177,14 +180,14 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {(!inHeader || !isLive) && (
           <>
             {!inHeader && <StateLabel id="ss-state" kind="session" state={woken === "waking" || (s.queued && state !== "exhausted") ? "starting" : state} label={woken === "waking" ? "Waking" : s.queued && state !== "exhausted" ? "Waiting" : undefined} size="sm" />}
-            <span class="ss-fact">
+            {!(neverStarted && !inHeader && ended === "Couldn't start") && <span class="ss-fact">
               {isLive
                 ? <>since <Time at={woken === "waking" && s.wokenAt !== null ? s.wokenAt : s.since} /></>
                 : <>{ended}{s.endedAt !== null && <> <Time at={s.endedAt} /></>}</>}
-            </span>
+            </span>}
           </>
         )}
-        <span class="ss-fact">Started <Time at={s.startedAt} /> by <a href={s.startedBy.includes("/") ? agentPath(s.startedBy) : profilePath(s.startedBy)}>{you(s.startedBy)}</a>{s.goalSetBy !== null && s.goalSetAt !== null && s.goalSetAt > s.startedAt + 1000 && <>, goal set by {you(s.goalSetBy)} <Time at={s.goalSetAt} /></>}</span>
+        <span class="ss-fact">{neverStarted ? "Asked for" : "Started"} <Time at={s.startedAt} /> by <a href={s.startedBy.includes("/") ? agentPath(s.startedBy) : profilePath(s.startedBy)}>{you(s.startedBy)}</a>{s.goalSetBy !== null && s.goalSetAt !== null && s.goalSetAt > s.startedAt + 1000 && <>, goal set by {you(s.goalSetBy)} <Time at={s.goalSetAt} /></>}</span>
         {s.wokenBy !== null && s.wokenAt !== null && (
           <><span class="ss-fact">{woken === "waking" ? "Being woken by" : woken === "last" ? "Last woken by" : "Woken by"} <a href={s.wokenBy.includes("/") ? agentPath(s.wokenBy) : profilePath(s.wokenBy)}>{you(s.wokenBy)}</a>{woken !== "waking" && <> <Time at={s.wokenAt} /></>}{s.wokenFrom !== null && <>, from <WokenFrom {...s.wokenFrom} /></>}</span></>
         )}
@@ -207,6 +210,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           {latest !== undefined && <span>{asleep ? "Last" : "Latest"}, it {latest.verb} <a href={latest.href}>{latest.what}</a> <Time at={latest.at} />{latest.said !== undefined && <>: <q>{latest.said}</q></>}</span>}
         </p>
       )}
+      {neverStarted && detail !== null && <Flash variant="danger" title={`${runner ?? `Its ${s.place ?? "machine"}`} said:`} live={false}>{detail}</Flash>}
     </header>
     {inHeader && state === "exhausted" && budget !== null && <SpentPanel budget={budget} fund={head.canFund && budget.budget !== null ? `${sessionsPath(name, { fund: "1" })}#fund` : null} />}
     {state === "unheard" && (
@@ -238,13 +242,13 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     <details class="ss-details">
       <summary>Details</summary>
       <dl class="facts ss-dl">
-        {endedDetail(s) !== null && <><dt>Its {s.place ?? "machine"} said</dt><dd>{endedDetail(s)}</dd></>}
-        {!isLive && <><dt>Ran</dt><dd>{state === "failed" ? "didn't start" : span(iso(s.startedAt), iso(s.endedAt))}</dd></>}
+        {!neverStarted && detail !== null && <><dt>Its {s.place ?? "machine"} said</dt><dd>{detail}</dd></>}
+        {!isLive && !neverStarted && <><dt>Ran</dt><dd>{span(iso(s.startedAt), iso(s.endedAt))}</dd></>}
         {s.usage !== null && <><dt>Reported use</dt><dd><span title={s.usage.models.map((m) => `${m.model}: ${usageWords([m])}`).join("\n")}>{usageWords(s.usage.models)}</span></dd></>}
         {s.model !== null && s.effort !== null && <><dt>Model</dt><dd>{modelLabel(s.model)}, {s.effort} effort</dd></>}
         {s.role !== null && <><dt>Role</dt><dd>{s.role.role}, from <a href={s.role.files[0] !== undefined ? blobPath(s.role.program, s.role.commit, s.role.files[0]) : treePath(s.role.program, s.role.commit)} title={`The guide as read at ${s.role.commit}`}>{s.role.program}</a></dd></>}
         {s.remoteControl && <><dt>Remote Control</dt><dd>{s.remoteControlUrl !== null && isLive ? <a href={s.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : <span>{isLive ? "On, in its person's Claude app" : "It ran under Remote Control"}</span>}</dd></>}
-        <dt>{s.place === "codespace" ? "Ran on" : "Computer"}</dt><dd>{s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <><a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a>{s.overflowed !== null && <>, {overflowWords(s.overflowed, true)}</>}</> : ranOn(s, null)}</dd>
+        <dt>{s.place === "codespace" ? "Ran on" : "Computer"}</dt><dd>{s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <><a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a>{s.overflowed !== null && <>, {overflowWords(s.overflowed, true)}</>}</> : mine !== undefined ? <a href={machinePage}>{mine}</a> : ranOn(s, null)}</dd>
         {s.workdir !== null && <><dt>Folder</dt><dd><span class="mono ss-path">{s.workdir}</span></dd></>}
         {older && <><dt>{byHandThere ? "Came after" : "Renewed from"}</dt><dd><a href={sessionPath(name, older.id)}>the session of <Time at={older.startedAt} /></a></dd></>}
         {s.resumes !== null && s.resumed !== false && <><dt>Resumed from</dt><dd>{resumedFrom !== undefined ? <a href={sessionPath(name, resumedFrom.id)}>the session of <Time at={resumedFrom.startedAt} /></a> : <a href={sessionPath(name, s.resumes)}>an earlier session</a>}{s.resumed === null && <span class="muted"> · not yet confirmed</span>}</dd></>}
@@ -263,6 +267,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
             ? <>This conversation began before {short} answered to you, so you can't read it. {canAct && s.state !== "stopping" ? <>To read what it does from now on, <a href={sessionsPath(name, { confirm: "renew" })}>renew it</a>. That stops what it's doing, and it starts again in the same folder, without its memory of this conversation.</> : <>Its next session may go on with this one. Renewing that one lets you read what it does from then on, and it starts again without its memory of this conversation.</>}</>
             : <>Only {short} and those above it can read this conversation.</>}
         </p>
+      ) : neverStarted && first.rows.length === 0 ? (
+        <p class="empty">It didn't start, so there's no conversation.</p>
       ) : keptThere ? (
         <p class="tx-empty">
           Its conversation is kept on {keptOn}, and none of it has been sent.

@@ -5590,7 +5590,20 @@ void describe("server rendering", () => {
     ).text();
     assert.match(failed, /<h1[^>]*><q[^>]*>Say hello, then wait\.<\/q>/);
     assert.match(failed, /accept the trust prompt, then start it again\./);
-    assert.doesNotMatch(failed, /Still going|Nothing here yet|no goal/i);
+    // Those words lead the page, before its details, and nothing says that it ran.
+    assert.ok(
+      failed.indexOf("accept the trust prompt") <
+        failed.indexOf('class="ss-details"'),
+    );
+    assert.match(failed, /Asked for <time/);
+    assert.match(
+      failed,
+      /It didn(?:'|&#39;)t start, so there(?:'|&#39;)s no conversation\./,
+    );
+    assert.doesNotMatch(
+      failed,
+      /Still going|Nothing here yet|has ended|no goal/i,
+    );
     // Another conversation somebody started on their own computer renewed nothing.
     const another = await (
       await get("/agents/ada/builder-1/sessions/s12")
