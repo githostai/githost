@@ -900,6 +900,8 @@ pub struct Runner {
     saying: Mutex<()>,
     /// It was stopped from its page: the agents at work here are to be put to sleep.
     stopped_elsewhere: AtomicBool,
+    /// Its whole disk, saved as soon as its person has signed in.
+    pub(crate) disk: crate::disk_save::DiskSave,
     /// The terminals a githost-runner is in front in, as the door names them (`GITHOST_TERMINAL`).
     in_front: Mutex<Vec<String>>,
     /// Who is told what agents do here, besides this process's own output: each githost-runner in front.
@@ -2006,6 +2008,12 @@ impl Runner {
         let api = Client::new(cfg.runner_host(), runner_token);
         let exe = crate::walls::this_program(&home, &cfg.root(&home));
         // A refusal's body says why (stopped, not in the grant): ended.rs reads it.
+        let disk = crate::disk_save::DiskSave::new(
+            cfg.container
+                .as_ref()
+                .filter(|c| c.codespace)
+                .map(|c| c.gateway.as_str()),
+        );
         let git_http: ureq::Agent = ureq::Agent::config_builder()
             .user_agent(crate::util::USER_AGENT)
             .timeout_global(Some(Duration::from_secs(600)))
@@ -2071,6 +2079,7 @@ impl Runner {
             chose_at: Mutex::default(),
             saying: Mutex::default(),
             stopped_elsewhere: AtomicBool::new(false),
+            disk,
             in_front: Mutex::default(),
             told: Mutex::default(),
             heard: AtomicBool::new(false),
@@ -3481,6 +3490,9 @@ impl Runner {
         }
         let said = crate::walls::signed_in(&self.cfg.claude, &self.base_env());
         let mut s = self.sign_in.lock().unwrap();
+        // A sign-in, or Claude Code's renewal of one: the disk saved before it may hold one that no longer
+        // works. Not at the first look, which finds what the disk came with.
+        let new = s.asked != 0 && files[0].is_some() && files[0] != s.files[0];
         s.refused = s.refused.filter(|at| files[0] == Some(*at));
         s.signed_in = if s.refused.is_some() {
             Some(false)
@@ -3488,6 +3500,9 @@ impl Runner {
             said
         };
         (s.files, s.asked) = (files, now());
+        if new && s.signed_in == Some(true) {
+            self.disk.want();
+        }
     }
 
     /// Whether githost is told who's signed in here: anywhere but an agent's own container.
@@ -6439,6 +6454,7 @@ impl Runner {
 
     pub fn tick(self: &Arc<Self>) {
         self.look_at_sign_in();
+        self.disk.tick();
         self.keep_login();
         self.read_versions();
         self.look_at_links();
@@ -9882,7 +9898,8 @@ mod tests {
     #[test]
     fn a_session_has_begun_once_its_model_is_asked() {
         use crate::harness::begun_since;
-        let p = std::env::temp_dir().join(format!("githostd-begun-{}.jsonl", std::process::id()));
+        let dir = crate::util::TestDir::new("begun");
+        let p = dir.join("begun.jsonl");
         let told = 1_797_383_322; // 2026-12-16T01:08:42Z
         let at = |kind: &str, t: &str| {
             json!({ "type": kind, "timestamp": format!("2026-12-16T01:{t}Z"), "message": {} })
@@ -9939,8 +9956,8 @@ mod tests {
 
     #[test]
     fn a_session_answered_since_or_keeps_asking() {
-        let p =
-            std::env::temp_dir().join(format!("githostd-answered-{}.jsonl", std::process::id()));
+        let dir = crate::util::TestDir::new("answered");
+        let p = dir.join("answered.jsonl");
         let said = r#"{"type":"user","message":{"content":"go"}}"#;
         let after = r#"{"type":"system","subtype":"turn_duration"}"#;
         let answered =

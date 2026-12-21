@@ -251,11 +251,9 @@ fn millis(t: SystemTime) -> u64 {
 mod tests {
     use super::*;
 
-    fn root(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("githostd-watch-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d.canonicalize().unwrap()
+    /// Gone when the test ends.
+    fn root(name: &str) -> crate::util::TestDir {
+        crate::util::TestDir::new(&format!("watch-{name}"))
     }
 
     fn tag(d: &Path, name: &str) -> String {
