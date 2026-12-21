@@ -1,6 +1,5 @@
 // The keys Domain's typed client (backend-client): one function a route, each one subrequest. Repo's calls
 // take its own `keys` claim for whoever it let in; `use` takes the engine's `key` claim for the agent.
-import type * as Audit from "@githost/lib/audit";
 import {
   type DomainResponse,
   type DomainStub,

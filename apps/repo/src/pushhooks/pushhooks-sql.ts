@@ -1,24 +1,26 @@
 // The push hooks' tables (migrations/pushhooks): the registration a push judges by, its runs, and
 // the day's registrations. Synchronous, called inside RepoDomain's transactions.
+import type * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as AuditStart from "../audit/audit-start.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import type {
-  ModsPermissions,
-  RegisteredHook,
-  Registration,
-  Run,
-  RunCause,
-  Schedule,
+import {
+  MODS_DEFAULT_PERMISSIONS,
+  type ModsPermissions,
+  type RegisteredHook,
+  type Registration,
+  type Run,
+  type RunCause,
+  type Schedule,
 } from "@githost/hooks/types";
 import migration0010 from "../../migrations/pushhooks/0010-tables.sql";
 import migration0011 from "../../migrations/pushhooks/0011-no-commits.sql";
 import migration0012 from "../../migrations/pushhooks/0012-no-comment-file.sql";
 import migration0013 from "../../migrations/pushhooks/0013-calls.sql";
-import migration0014 from "../../migrations/pushhooks/0014-audit.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -39,12 +41,14 @@ const pushhooksMigrations: readonly Migration[] = [
     sql: migration0012,
   },
   { aspect: "pushhooks", version: 13, name: "calls", sql: migration0013 },
-  { aspect: "pushhooks", version: 14, name: "audit", sql: migration0014 },
   {
     aspect: "pushhooks",
-    version: 15,
+    version: 14,
     name: "audit-start",
-    run: (storage) => AuditStart.mods(storage),
+    run: (storage) =>
+      AuditStart.alreadyThere(storage, (repoId) =>
+        audit(storage.sql, repoId, null),
+      ),
   },
 ];
 
@@ -95,6 +99,19 @@ function selectCode(sql: SqlStorage): string | null {
   );
 }
 
+/** Where the registered register.ts landed, without who; null when nothing is registered. */
+function selectLanded(sql: SqlStorage): Omit<Landing, "act"> | null {
+  const row = sql
+    .exec<{ landing: string }>(
+      "SELECT landing FROM push_hook_registration WHERE id = 1",
+    )
+    .toArray()[0];
+  // Written only by writeRegistration, from a typed value.
+  return row === undefined
+    ? null
+    : (JSON.parse(row.landing) as Omit<Landing, "act">);
+}
+
 /** How the registered register.ts landed, or null when nothing is registered. */
 function selectLanding(
   sql: SqlStorage,
@@ -113,9 +130,50 @@ function selectLanding(
 }
 
 /**
+ * What a log entry says of the mods registered now; null: none. What they may do is what they get, the default
+ * written out where register.ts declares nothing (`declared` false), so an entry goes on saying it if the
+ * default changes. `starts`: the agents its hooks name, each as it's written, or how an event picks one.
+ */
+function audited(sql: SqlStorage): Audit.State | null {
+  const r = selectRegistration(sql);
+  const landing = selectLanded(sql);
+  if (r === null || r.bundle === null || landing === null) return null;
+  const starts = new Set(
+    r.hooks.flatMap((h) =>
+      h.start === undefined ? [] : [JSON.stringify(h.start)],
+    ),
+  );
+  return {
+    file: r.bundle,
+    permissions: r.permissions ?? MODS_DEFAULT_PERMISSIONS,
+    declared: r.permissions !== null,
+    starts: [...starts].sort().map((s): unknown => JSON.parse(s)),
+    commit: landing.new,
+    pull: landing.pull,
+  };
+}
+
+/** Write the change of register.ts, if it's another one than `before` had, in the audit log. */
+function audit(
+  sql: SqlStorage,
+  repoId: number,
+  before: Audit.State | null,
+): void {
+  const after = audited(sql);
+  if (before?.["file"] === after?.["file"]) return;
+  AuditSql.entry(sql, {
+    what: "mods",
+    who: null,
+    on: { kind: "repository", id: repoId },
+    before,
+    after,
+  });
+}
+
+/**
  * Write (or, for `.githost/` removed, delete) the registration, in the update's transaction. A
  * register.ts the update didn't change keeps how it landed: whoever changed only the config answers
- * for none of it. One it did change is in the audit log, by whoever landed it (migrations/pushhooks 0014).
+ * for none of it. One it did change is in the audit log, by whoever landed it.
  */
 const writeRegistration = (
   sql: SqlStorage,
@@ -123,7 +181,11 @@ const writeRegistration = (
   landing: Landing,
   now: number,
 ): void =>
-  AuditActs.byAct(sql, landing.act, now, () => put(sql, w, landing, now));
+  AuditActs.byAct(sql, landing.act, now, (repoId) => {
+    const before = audited(sql);
+    put(sql, w, landing, now);
+    audit(sql, repoId, before);
+  });
 
 function put(
   sql: SqlStorage,

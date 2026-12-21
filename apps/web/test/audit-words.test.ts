@@ -447,13 +447,17 @@ void test("a repository's mods say who landed them, by which commit, and what th
         what: "mods",
         before: {
           file: "f1",
-          permissions: null,
+          permissions: { contents: "read" },
+          declared: false,
+          starts: [],
           commit: "a".repeat(40),
           pull: null,
         },
         after: {
           file: "f2",
           permissions: { contents: "write" },
+          declared: true,
+          starts: ["geo/atlas", { assignee: ["geo/*"] }],
           commit: "b".repeat(40),
           pull: 12,
         },
@@ -464,9 +468,14 @@ void test("a repository's mods say who landed them, by which commit, and what th
   strictEqual(r.sentence, "mona changed the mods in geo/orbit");
   deepStrictEqual(r.changes, [
     {
-      name: "Its mods may",
-      before: "what mods may by default",
+      name: "Mods may",
+      before: "read contents",
       after: "write contents",
+    },
+    {
+      name: "Can start",
+      before: "no agents",
+      after: "geo/atlas, an assigned agent that matches geo/*",
     },
     { name: "Commit", before: "aaaaaaa", after: "bbbbbbb" },
     { name: "Pull request", before: "none", after: "#12" },

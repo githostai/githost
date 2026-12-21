@@ -335,10 +335,10 @@ function moved(
   const { context } = access;
   context.storage.transactionSync(() => {
     if (KeysSql.selectOwner(context.sql) === undefined)
-      KeysSql.putOwner(
-        context.sql,
+      meet(
+        context,
         { tenantId: body.from, generation: body.generation - 1 },
-        Keys.keysName(context.ref),
+        now,
       );
     settled(context, body, now, body.cause);
   });

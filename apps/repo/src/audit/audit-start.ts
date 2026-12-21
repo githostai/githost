@@ -7,12 +7,17 @@ import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActor from "./audit-actor.ts";
 
-/** Run `insert`, one statement into audit_entry, with copies for the owner's Tenant, queued to go. */
-function alreadyThere(storage: DurableObjectStorage, insert: string): void {
+/** Run `write`, which adds what stands to the log, with copies for the owner's Tenant, queued to go. */
+function alreadyThere(
+  storage: DurableObjectStorage,
+  write: (repoId: number) => void,
+): void {
   const { sql } = storage;
   // A repository being made has no row yet, and nothing standing.
   const [repo] = sql
-    .exec<{ tenantId: number }>("SELECT tenant_id AS tenantId FROM repo")
+    .exec<{ repoId: number; tenantId: number }>(
+      "SELECT repo_id AS repoId, tenant_id AS tenantId FROM repo",
+    )
     .toArray();
   if (repo === undefined) return;
   const now = Date.now();
@@ -25,7 +30,7 @@ function alreadyThere(storage: DurableObjectStorage, insert: string): void {
       homes: [repo.tenantId],
     },
     () => {
-      sql.exec(insert);
+      write(repo.repoId);
       AuditActor.queue(sql, now);
     },
   );
@@ -33,19 +38,12 @@ function alreadyThere(storage: DurableObjectStorage, insert: string): void {
 
 /** The Actions secrets a repository keeps (migrations/ci 0036). */
 const secrets = (storage: DurableObjectStorage): void =>
-  alreadyThere(
-    storage,
-    "INSERT INTO audit_entry SELECT 'secret', NULL, NULL, 'repository', r.repo_id, NULL, " +
-      "json_object('name', s.name, 'for', 'actions', 'updatedAt', s.updated_at) FROM ci_secrets s, repo r",
-  );
+  alreadyThere(storage, (repoId) => {
+    storage.sql.exec(
+      "INSERT INTO audit_entry SELECT 'secret', NULL, NULL, 'repository', ?, NULL, " +
+        "json_object('name', name, 'for', 'actions', 'updatedAt', updated_at) FROM ci_secrets",
+      repoId,
+    );
+  });
 
-/** The register.ts a repository has (migrations/pushhooks 0014). */
-const mods = (storage: DurableObjectStorage): void =>
-  alreadyThere(
-    storage,
-    "INSERT INTO audit_entry SELECT 'mods', NULL, NULL, 'repository', r.repo_id, NULL, " +
-      "json_object('file', p.bundle, 'permissions', json(p.permissions), 'commit', json_extract(p.landing, '$.new'), " +
-      "'pull', json_extract(p.landing, '$.pull')) FROM push_hook_registration p, repo r WHERE p.bundle IS NOT NULL",
-  );
-
-export { mods, secrets };
+export { alreadyThere, secrets };

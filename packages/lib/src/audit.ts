@@ -235,8 +235,8 @@ type AuditWhat =
   /** A repository, or a person's agent, a secret is selected for (`name`, `for`), given or taken away. */
   | "secret-use"
   /**
-   * The repository's mods, `on` it: the register.ts that landed (`file`, its blob), what it says they may do, and
-   * the commit and pull request it came by. By whoever landed it, since they answer for what its hooks do.
+   * The repository's mods, `on` it: the register.ts that landed (`file`, its blob), what they may do (and whether it
+   * `declared` that, or gets the default), the agents they start, and the commit and pull request it came by. By whoever landed it, since they answer for what its hooks do.
    */
   | "mods"
   | "computer-use"

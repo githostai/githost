@@ -21,7 +21,10 @@ import type {
 } from "@cloudflare/workers-types";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { HooksService } from "@githost/hooks/client";
-import type { SandboxEventInput } from "@githost/hooks/types";
+import {
+  MODS_DEFAULT_PERMISSIONS,
+  type SandboxEventInput,
+} from "@githost/hooks/types";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as WebhooksSql from "../src/webhooks/webhooks-sql.ts";
 import * as SecretScanningSql from "../src/secret-scanning/secret-scanning-sql.ts";
@@ -4197,7 +4200,14 @@ describe("push hooks on a push", () => {
         by: expect.objectContaining({ id: OWNER }),
         on: { kind: "repository", id: r.repoId },
         before: null,
-        after: { file: REGISTER, permissions: null, commit: A, pull: null },
+        after: {
+          file: REGISTER,
+          permissions: MODS_DEFAULT_PERMISSIONS,
+          declared: false,
+          starts: [],
+          commit: A,
+          pull: null,
+        },
       }),
     ]);
   });

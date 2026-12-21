@@ -818,6 +818,20 @@ describe("the next use is refused once", () => {
     await put("MY_TOKEN");
     await transfer(repoId, OWNER, ORG);
     expect(await statusOf("MY_TOKEN")).toBe(404);
+    // Its going is in both owners' logs, by whoever moved the repository.
+    await sendKeys(repoId);
+    for (const owner of [OWNER, ORG])
+      expect(
+        (await copiesAt(owner, repoId)).filter(
+          (e) => e.what === "secret" && e.after === null,
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          before: expect.objectContaining({ name: "MY_TOKEN" }),
+          by: expect.objectContaining({ id: OWNER }),
+          from: expect.objectContaining({ why: "repository-transferred" }),
+        }),
+      ]);
     // What its new owner sets stays, when the same move is heard again.
     await put("THEIR_TOKEN");
     const token = await testSeal({

@@ -95,16 +95,21 @@ function byAct(
   sql: SqlStorage,
   act: Acts.Def,
   now: number,
-  change: () => void,
+  change: (repoId: number) => void,
 ): void {
-  const homes = sql
-    .exec<{ tenantId: number }>("SELECT tenant_id AS tenantId FROM repo")
-    .toArray()
-    .map((r) => r.tenantId);
-  AuditSql.actWithin(sql, { actor: actorOf(act), now, homes }, () => {
-    change();
-    AuditActor.queue(sql, now);
-  });
+  const repo = sql
+    .exec<{ repoId: number; tenantId: number }>(
+      "SELECT repo_id AS repoId, tenant_id AS tenantId FROM repo",
+    )
+    .one();
+  AuditSql.actWithin(
+    sql,
+    { actor: actorOf(act), now, homes: [repo.tenantId] },
+    () => {
+      change(repo.repoId);
+      AuditActor.queue(sql, now);
+    },
+  );
 }
 
 export { byAct, byCaller, byNobody };
