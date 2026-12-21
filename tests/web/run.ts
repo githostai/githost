@@ -5389,7 +5389,7 @@ jobs:
       const text = (html: string) =>
         html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
       await api("POST", "/api/v3/admin/organizations", {
-        body: { login: "hookworks", admin: "ada" },
+        body: { login: "hookworks" },
       });
       const list = "/orgs/hookworks/settings/hooks";
       const empty = await b.get(list);
