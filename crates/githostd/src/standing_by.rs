@@ -75,7 +75,7 @@ fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
                 // As on a person's computer (main.rs), so there's one place to change it.
                 writeln!(
                     w,
-                    "Up to {} at once: change `capacity` in {} for more or fewer.",
+                    "Up to {} at once (`capacity` in {}).",
                     r.capacity(),
                     crate::trust::shown(&r.home().join("config.json"))
                 )?;

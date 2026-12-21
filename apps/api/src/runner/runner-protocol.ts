@@ -13,7 +13,7 @@
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?} → {stop, unknown}
-//        a codespace's: {standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//        a codespace's: {sandbox_refused?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
@@ -29,7 +29,9 @@
 // A container githost runs an agent in has no credential. The engine Worker stands between it and here
 // (apps/engine/src/agent-egress.ts) and signs a claim for each call it passes on, naming the agent, with
 // the owner's id in OWNER_HEADER: auth's POST /runner/container at that owner turns it into the same
-// seal. The header grants nothing: another account has no container for that agent. `claude`,
+// seal. The header grants nothing: another account has no container for that agent. A person's own codespace is
+// the same with a claim for its person and its runner's id in CODESPACE_HEADER, at auth's POST
+// /codespaces/machine; the engine-only calls about an agent (`claude`, `secrets`, `claude-login`) refuse it. `claude`,
 // `claude/used`, `ended`, `ran` and `limited` are the engine's alone: the first's answer holds the key sealed to the
 // engine, the second is the agent's spend, and the third starts the container again.
 //
@@ -56,6 +58,7 @@ import { isIdleMinutes } from "@githost/lib/machine-state";
 import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
 import type * as Claude from "@githost/auth/claude";
+import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as ClaudeClient from "@githost/auth/claude-client";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
 import * as RunnerClient from "@githost/auth/runner-client";
@@ -85,6 +88,8 @@ const MAX_PIECE = 4 * 1024 * 1024;
 
 /** Whose container an engine's claim is for: the account's id. */
 const OWNER_HEADER = "x-githost-owner";
+/** Which of that person's own codespaces, by its runner's id, when the claim is for one. */
+const CODESPACE_HEADER = "x-githost-codespace";
 /** A claim, where a runner's credential would be (lib's claims.ts). */
 const CLAIM = /^v\d+\./;
 
@@ -432,10 +437,15 @@ async function verify(call: ProtocolCall): Promise<Verified> {
   const container = containerOf(call, credential);
   if (container !== undefined) {
     try {
-      const v = await RunnerClient.verifyContainer(
-        container.access,
-        container.ref,
-      );
+      const codespace = call.request.headers.get(CODESPACE_HEADER);
+      const v =
+        codespace === null || codespace === ""
+          ? await RunnerClient.verifyContainer(container.access, container.ref)
+          : await CodespaceClient.verifyMachine(
+              container.access,
+              container.ref,
+              codespace,
+            );
       return { seal: v.seal, runnerId: v.runner, ownerId: v.ownerId };
     } catch (error) {
       if (isRefusedCredential(error)) throw await badCredential(call);
@@ -663,6 +673,10 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       typeof b["claude_signed_in"] === "boolean"
         ? b["claude_signed_in"]
         : undefined,
+    sandbox_refused:
+      typeof b["sandbox_refused"] === "string"
+        ? b["sandbox_refused"]
+        : undefined,
     standing_by: chosenOf(b["standing_by"]),
     // How many it runs at once, from its own config file; its queue checks the range.
     capacity: typeof b["capacity"] === "number" ? b["capacity"] : undefined,
@@ -714,6 +728,9 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
           { AccountDomain: call.env.AccountDomain, token: who.seal },
           { accountId: agentId },
         );
+  // A person's own codespace ends with the month's machine time alone: it isn't any one agent's.
+  const machineEnds =
+    v.runner.kind === "codespace" ? { limited_at: v.limitedAt } : undefined;
   return answer({
     id: v.runner.runnerId,
     name: v.runner.name,
@@ -740,9 +757,11 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
     online: v.online,
     left_at: v.runner.leftAt,
     left_how: v.runner.leftHow,
-    // A container's one agent, for the engine, which ends the container (its container-life.ts).
+    // A container's one agent, or a codespace's time, for the engine, which ends the container (its container-life.ts).
     ...(ends === undefined
-      ? {}
+      ? machineEnds === undefined
+        ? {}
+        : { ends: machineEnds }
       : {
           ends: {
             revoked_at: ends.revokedAt,
@@ -1037,6 +1056,8 @@ async function limited(call: ProtocolCall, who: Verified): Promise<Response> {
   const { runner } = await RunnerQueueClient.view(queueAccess(call, who), {
     runnerId: who.runnerId,
   });
+  // A person's own codespace is no one agent's: its page says when the time runs out.
+  if (runner.kind === "codespace") return answer({});
   if (runner.agentId === null) throw refuse(404, "Not Found");
   await SessionClient.machineLimited(
     { AccountDomain: call.env.AccountDomain, token: who.seal },

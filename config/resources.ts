@@ -333,7 +333,7 @@ export function anonLimiter(mode: Mode): RateLimitResource {
  * from the first minute (sh-sysdog's break-it): each fresh agent misses once in every isolate it reaches.
  * 1,000 a minute fits a fleet, and a flood of random credentials from one address still costs auth no
  * more than 1,000 of its cheapest refusals a minute. Shared by api, git and mcp, so a credential checked
- * by one counts for all.
+ * by one counts for all, and by ports, for a pass or a code at an app's address that no isolate holds yet.
  */
 export function verifyLimiter(mode: Mode): RateLimitResource {
   return {

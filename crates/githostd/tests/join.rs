@@ -59,6 +59,8 @@ impl Githost {
                         )
                     }
                     "/api/runner/join/answer" => (204, Value::Null),
+                    // A report taken is githost having heard this computer: only then does it stand by.
+                    "/api/runner/report" => (200, json!({})),
                     "/api/runner/join/collect" => {
                         asked += 1;
                         match (asked, page) {

@@ -5,7 +5,7 @@
  *
  * @example <WhereFields choices={whereChoices(…)} chosen="githost" />
  */
-import type { WhereChoice } from "../../lib/where";
+import { usesGithost, type WhereChoice } from "../../lib/where";
 
 interface Props {
   choices: readonly WhereChoice[];
@@ -19,7 +19,7 @@ const { choices, chosen, headed = false } = Astro.props;
   <legend class:list={{ "sr-only": headed }}>Where it runs</legend>
   {choices.map((c) => (
     <label class="wf-choice">
-      <input type="radio" name="where" value={c.value} checked={c.value === chosen} data-spend={c.spend} required />
+      <input type="radio" name="where" value={c.value} checked={c.value === chosen} data-spend={c.spend} data-githost={usesGithost(c.value) ? "" : undefined} required />
       <span><strong>{c.label}</strong><span class="wf-detail">{c.detail}</span></span>
     </label>
   ))}
