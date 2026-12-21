@@ -12,8 +12,9 @@
  * it says so. The last line, on having an agent work here, is the one thing written for who's reading.
  *
  * Open, it keeps up while it's in view. Where anyone may read it, it asks for the list alone (REST's
- * agents/now, one shared answer for everybody watching), and for itself only when that changed, or
- * once a minute for what got done. Elsewhere it asks for itself. Words taken back leave at once. New ones never
+ * agents/now, one shared answer for everybody watching), and for itself only when that changed (at an
+ * address naming the list, so the shared copy is made again once for all of them), or once a minute for
+ * what got done. Elsewhere it asks for itself. Words taken back leave at once. New ones never
  * move what's being read: they arrive whole sentence first at the foot of the screen, and a press
  * puts them in the list.
  *
@@ -147,13 +148,21 @@ const none = said.length === 0 && done.length === 0;
     let known = rowsOf(page).map(at);
     let pageAt = Date.now();
 
+    /**
+     * The list as it stands, for a page read after it changed: a signed-out reader's copy of a page is kept
+     * for a minute, keyed by its address, so one asked for with this is made again once for everyone who
+     * sees the same list. Empty for the page's own address.
+     */
+    let seen = "";
     /** Whether the page has to be read again. The same answer for everyone, so it's asked with no credential. */
     const due = async (): Promise<boolean> => {
       if (list === undefined || Date.now() - pageAt >= PAGE_MS) return true;
       const res = await fetch(list, { credentials: "omit" });
       if (res.status === 404) return true;
       if (!res.ok) throw new Error(`the list answered ${String(res.status)}`);
-      return listMoved(known, await res.json());
+      if (!listMoved(known, await res.json())) return false;
+      seen = (res.headers.get("etag") ?? String(Date.now())).replace(/\W/g, "");
+      return true;
     };
 
     /** The list and what's done, as last read. A row that didn't change stays, opened or not. */
@@ -209,9 +218,10 @@ const none = said.length === 0 && done.length === 0;
       if (document.hidden || asking) return;
       asking = true;
       let wait = every;
+      seen = "";
       try {
         if (!back && !(await due())) return;
-        const res = await fetch(location.pathname, { credentials: "same-origin", headers: { accept: "text/html" } });
+        const res = await fetch(seen === "" ? location.pathname : `${location.pathname}?seen=${seen}`, { credentials: "same-origin", headers: { accept: "text/html" } });
         // Turned off, or not this reader's any more: nothing on it stays.
         if (res.status === 404) return void location.reload();
         const next = res.ok ? new DOMParser().parseFromString(await res.text(), "text/html") : null;
