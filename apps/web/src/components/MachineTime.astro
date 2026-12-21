@@ -41,14 +41,16 @@ const whose = org ? "this organization's" : "your";
     <div class="set-row">
       <dt class="set-row-h">Used in {month}</dt>
       <dd class="mt-val">
-        <span>{usdDown(t.usedMicros / 1e6)}{limit === null ? ", no limit" : <> of {money(limit)}</>}</span>
+        <span>{t.usedMicros === 0 ? `Nothing yet${limit === null ? ", no limit" : `, of ${money(limit)}`}` : <>{usdDown(t.usedMicros / 1e6)}{limit === null ? ", no limit" : <> of {money(limit)}</>}</>}</span>
         {share !== null && <span class="mt-bar" aria-hidden="true"><span style={`width: ${(share * 100).toFixed(1)}%`}></span></span>}
       </dd>
     </div>
-    <div class="set-row">
-      <dt class="set-row-h">Running now</dt>
-      <dd class="mt-val"><span>{t.running === 0 ? "None" : t.running.toLocaleString("en-US")}</span></dd>
-    </div>
+    {t.running > 0 && (
+      <div class="set-row">
+        <dt class="set-row-h">Running now</dt>
+        <dd class="mt-val"><span>{t.running.toLocaleString("en-US")}</span></dd>
+      </div>
+    )}
     <div class="set-row">
       <dt class="set-row-h">Starts again from zero</dt>
       <dd class="mt-val"><span><Time at={t.endsAt} format="moment" /></span></dd>
