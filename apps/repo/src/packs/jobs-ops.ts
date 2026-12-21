@@ -379,7 +379,7 @@ async function repack(context: Repo.Context): Promise<void> {
           ? {}
           : {
               readable: {
-                reach: readable.reach,
+                ...readable,
                 fresh: readable.fresh.filter((k) => beside.has(k)),
               },
             }),

@@ -2511,17 +2511,18 @@ describe("a stopped agent", () => {
     expect(stop.status).toBe(200);
     const by = { by: "mona", at: anyNumber };
     expect(stop.body).toEqual({
-      stopped: { ...by, why: "" },
+      stopped: { ...by, why: "", top: null },
       session: { id, state: "stopping" },
     });
     expect(await sealedStop(own)).toEqual(by);
     // Its home is told why too, for its owner's listing.
-    expect(await toldHome()).toEqual({ ...by, why: "" });
+    expect(await toldHome()).toEqual({ ...by, why: "", top: null });
     expect(await stoppedIn()).toEqual({
       reason: "stopped",
       ...by,
       rank: "person",
       why: "",
+      stops: [{ ...by, why: "", top: null }],
     });
     const held = text(
       (
@@ -2579,14 +2580,14 @@ describe("a stopped agent", () => {
     expect(await jobs()).toEqual([]);
     expect(await sealedStop(own)).toEqual(first);
     await inAccount(AGENT, (c) => {
-      const before = StopOps.markOf(c);
+      const before = StopOps.marksOf(c);
       const admin: Stop.Standing = {
         id: ACCOUNTS.admin,
         login: "hubot",
         rank: "owner",
       };
       acted(c, () => StopOps.putStop(c, admin, "", Date.now() + 1));
-      expect(() => StopOps.requireSameStop(c, before)).toThrow(
+      expect(() => StopOps.requireSameStops(c, before)).toThrow(
         /hubot stopped it while it was starting/,
       );
     });

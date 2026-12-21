@@ -35,6 +35,8 @@ interface ListingStop {
   readonly at: number;
   readonly by: string;
   readonly why?: string | undefined;
+  /** The agent, or person, it was stopped with, by login (githost#428); absent for a stop of its own. */
+  readonly top?: string | undefined;
 }
 
 /** As much of a message as a row carries, in characters: what a line shows. */

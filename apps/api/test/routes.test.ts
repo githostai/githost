@@ -5045,6 +5045,30 @@ const CASES: readonly Case[] = [
       ],
       [
         "PUT",
+        "/api/v3/user/suspended_agents",
+        "/api/v3/user/suspended_agents",
+        undefined,
+      ],
+      [
+        "GET",
+        "/api/v3/user/suspended_agents",
+        "/api/v3/user/suspended_agents",
+        undefined,
+      ],
+      [
+        "DELETE",
+        "/api/v3/user/suspended_agents",
+        "/api/v3/user/suspended_agents",
+        undefined,
+      ],
+      [
+        "GET",
+        "/api/v3/users/:agent/suspended",
+        "/api/v3/users/mona/scout/suspended",
+        undefined,
+      ],
+      [
+        "PUT",
         "/api/v3/users/:agent/suspended",
         "/api/v3/users/mona/scout/suspended",
         undefined,

@@ -20,6 +20,7 @@ import type * as Budget from "@githost/auth/budget";
 import { CREDENTIAL_FIXTURES } from "@githost/auth/fixtures/credential";
 import type * as Goal from "@githost/auth/goal";
 import type * as Session from "@githost/auth/session";
+import type * as StopWalk from "@githost/auth/stop-walk";
 import type * as Commits from "@githost/repo/commits";
 import type * as Inbox from "@githost/repo/inbox";
 import type * as Keys from "@githost/repo/keys";
@@ -737,13 +738,67 @@ function accountAnswer(s: Sent): Answer {
     return { status: 204, body: null };
   if (s.path === "/remove" && s.method === "POST")
     return { status: 202, body: { job: "j1" } };
+  if (s.path.startsWith("/stop/tree"))
+    return {
+      status: s.method === "GET" ? 200 : 202,
+      body: {
+        going: s.method === "DELETE" ? "start" : "stop",
+        started:
+          s.method === "DELETE" ? { by: "mona", at: 1_700_000_001_000 } : null,
+        at: 1_700_000_000_000,
+        by: "mona",
+        why: "",
+        done: false,
+        counts: {
+          agents: 2,
+          waiting: 1,
+          stopping: 1,
+          stopped: 0,
+          started: 0,
+          working: 1,
+          outside: 0,
+          own: 0,
+          refused: 0,
+          spared: 0,
+        },
+        agents: [
+          {
+            memberId: 2 ** 40 + 1,
+            seq: 1,
+            waiting: false,
+            after: 0,
+            attempt: 0,
+            failed: null,
+            stands: {
+              login: "mona/scout",
+              state: "stopping",
+              ending: { since: 1_700_000_000_000, place: "codespace" },
+              working: true,
+              outside: false,
+              own: null,
+              refused: null,
+            },
+          },
+          {
+            memberId: 2 ** 40 + 999,
+            seq: 2,
+            waiting: true,
+            after: 0,
+            attempt: 1,
+            failed: "It didn't answer",
+            stands: null,
+          },
+        ],
+        next: null,
+      } satisfies StopWalk.View,
+    };
   if (s.path === "/stop" && s.method === "DELETE")
     return { status: 204, body: null };
   if (s.path === "/stop" && s.method === "PUT")
     return {
       status: 200,
       body: {
-        stopped: { at: 1_700_000_000_000, by: "mona", why: "" },
+        stopped: { at: 1_700_000_000_000, by: "mona", why: "", top: null },
         session: null,
       } satisfies Session.Stopped,
     };
@@ -8562,6 +8617,55 @@ describe("projects: an owner's and a repository's Projects (listedProjects)", ()
       expect(String(at(r.body, "result", "content", 0, "text"))).toContain(
         "before must be the `next` of the page before",
       );
+    }
+  });
+});
+
+describe("suspending an agent with everyone below it", () => {
+  const tools = ["suspend_agent", "unsuspend_agent", "agent"] as const;
+  const methods = {
+    suspend_agent: "PUT",
+    unsuspend_agent: "DELETE",
+    agent: "GET",
+  };
+
+  it("asks the agent named, or a person's own account for all of theirs, within each tool's bound, on a claim auth takes", async () => {
+    for (const name of tools)
+      for (const [agent, to] of [
+        ["scout", SCOUT],
+        ["mona", PERSON.id],
+      ] as const) {
+        const w = fakeWorld({ account: accountAnswer });
+        const r = await callTool(w, w.accounts.person.token, name, {
+          agent,
+          everyone_below: true,
+        });
+        expect(at(r.body, "result", "isError"), name).toBeUndefined();
+        expect(at(r.body, "result", "structuredContent"), name).toMatchObject({
+          done: false,
+          counts: { agents: 2, waiting: 1, suspending: 1 },
+          agents: [{ login: "mona/scout" }, { state: "waiting" }],
+        });
+        const calls = w.repoCalls();
+        const bound = ALL_TOOLS.find((t) => t.name === name)?.bound ?? 0;
+        expect(calls.length, name).toBeLessThanOrEqual(bound);
+        expect((await refusedOf(name, calls)).refused).toEqual([]);
+        const asked = calls.filter((c) => c.to === "account");
+        expect(asked.map((c) => c.method)).toEqual([methods[name]]);
+        expect(asked[0]?.path).toMatch(/^\/stop\/tree/);
+        expect(asked[0]?.name).toBe(`a${String(to)}`);
+      }
+  });
+
+  it("refuses an everyone_below that isn't true or false before asking auth", async () => {
+    for (const name of tools) {
+      const w = fakeWorld({ account: accountAnswer });
+      const r = await callTool(w, w.accounts.person.token, name, {
+        agent: "scout",
+        everyone_below: "yes",
+      });
+      expect(at(r.body, "result", "isError"), name).toBe(true);
+      expect(w.repoCalls()).toEqual([]);
     }
   });
 });

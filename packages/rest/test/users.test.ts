@@ -200,6 +200,7 @@ void describe("getUser", () => {
         ...AGENTS_FIXTURES.treeNear.answer,
         stopped: {
           reason: "stopped",
+          stops: [],
           at,
           by: "mona",
           rank: "person",
