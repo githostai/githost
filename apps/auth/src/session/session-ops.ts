@@ -807,6 +807,22 @@ function aboutOf(
 const CLOCKS_APART_MS = 5_000;
 
 /**
+ * A start held on its person stands for its ask while its live session is starting: it can't run to ask.
+ * One kept from an earlier start, held before this one began, isn't about it (1 R).
+ */
+function heldAskOf(
+  context: Account.Context,
+  live: Session.Val | undefined,
+): Session.MachineAsk | null {
+  if (live?.state !== "starting") return null;
+  const kept = SessionSql.selectMachineAsk(
+    context.sql,
+    context.entity.accountId,
+  );
+  return kept !== null && kept.at >= live.since - CLOCKS_APART_MS ? kept : null;
+}
+
+/**
  * Tell the agent's home Tenant its run (account/run): its compact state and what its live session
  * is on, where either changes. The listing row's run until step 5's run transitions replace it.
  */
@@ -827,18 +843,7 @@ function recordRun(
   const now = Date.now();
   const rest =
     live === undefined ? null : GoalSql.selectRest(context.sql, live);
-  // A start held on its person stands for its ask while its live session is starting: it can't run to ask.
-  // One kept from an earlier start, held before this one began, isn't about it.
-  const kept =
-    live?.state === "starting"
-      ? SessionSql.selectMachineAsk(context.sql, agent.accountId)
-      : null;
-  const held =
-    kept !== null &&
-    live !== undefined &&
-    kept.at >= live.since - CLOCKS_APART_MS
-      ? kept
-      : null;
+  const held = heldAskOf(context, live);
   const asks = held === null ? asksOf(rest) : null;
   StreamOps.record(
     context,
@@ -4498,7 +4503,11 @@ async function openTunnel(
   const opened = await TunnelToken.verifyTunnelToken(
     context.env.SERVICE_KEYS,
     request.headers.get("x-githost-tunnel") ?? "",
-    { purpose: "connect", agentId: context.entity.accountId },
+    {
+      purpose: "connect",
+      accountId: context.entity.accountId,
+      codespace: undefined,
+    },
     now,
   );
   if (opened === undefined) throw notFound();
@@ -4776,12 +4785,12 @@ async function tunnelTokens(
   const keys = context.env.SERVICE_KEYS;
   const connect = await TunnelToken.mintTunnelToken(
     keys,
-    { purpose: "connect", agentId, by },
+    { purpose: "connect", accountId: agentId, codespace: undefined, by },
     now,
   );
   const ports = await TunnelToken.mintTunnelToken(
     keys,
-    { purpose: "ports", agentId, by },
+    { purpose: "ports", accountId: agentId, codespace: undefined, by },
     now,
   );
   return { connect: connect.token, ports: ports.token, expiresAt: connect.exp };
@@ -4802,7 +4811,11 @@ async function tunnelOf(
   const opened = await TunnelToken.verifyTunnelToken(
     context.env.SERVICE_KEYS,
     token,
-    { purpose: "ports", agentId: context.entity.accountId },
+    {
+      purpose: "ports",
+      accountId: context.entity.accountId,
+      codespace: undefined,
+    },
     Date.now(),
   );
   if (opened === undefined) throw notFound();
@@ -4841,6 +4854,18 @@ async function portsOpen(
     if (error instanceof HttpError && error.type === "not-running") return [];
     throw error;
   }
+  return await portsAnswered(res, agent.accountId);
+}
+
+/**
+ * What listens in a machine, from its door's answer to `ports` (an agent's or a person's own codespace's,
+ * `whose` its Account, for the log): none while it's starting or not running; a 403 passed on; anything else
+ * logged and 502.
+ */
+async function portsAnswered(
+  res: Response,
+  whose: number,
+): Promise<readonly Session.OpenPort[]> {
   const body: unknown = await res.json().catch(() => null);
   const said = Session.isRecord(body) ? body : {};
   if (res.ok && Array.isArray(said.ports))
@@ -4855,7 +4880,7 @@ async function portsOpen(
     });
   console.error(
     "session/ports: the machine's answer",
-    agent.accountId,
+    whose,
     res.status,
     typeof said.type === "string" ? said.type : typeof body,
     typeof said.message === "string" ? said.message.slice(0, 200) : "",
@@ -5284,10 +5309,35 @@ async function listSessions(
     }),
     chosen: SessionSql.selectModelChoice(context.sql, context.entity.accountId),
     yourLogin: nextOnTheirLogin(access),
+    held: heldOf(access, open),
     next,
     prunedBefore:
       SessionSql.selectState(context.sql, context.entity.accountId)
         ?.prunedBefore ?? null,
+  };
+}
+
+/**
+ * What its starting session waits on its person for (program#474), as a reader of its sessions may see
+ * it: which codespace or computer only to that person, whose machine it is to anyone else (1 R).
+ */
+function heldOf(
+  access: Account.ContextAccess,
+  open: Session.Val | undefined,
+): Session.ListHeld | null {
+  if (access.context.entity.type !== "Bot") return null;
+  const ask = heldAskOf(access.context, open);
+  if (ask === null) return null;
+  const principal = AccountOps.principalOf(access);
+  const theirs = principal?.kind === "user" && principal.id === ask.account;
+  return {
+    person: ask.account,
+    on: ask.on,
+    reason: ask.reason,
+    machine: theirs
+      ? { name: ask.runner.name, displayName: ask.runner.displayName }
+      : null,
+    since: ask.at,
   };
 }
 
@@ -8066,6 +8116,7 @@ export {
   restop,
   openMachine,
   openTunnel,
+  portsAnswered,
   wakeMachine,
   codespaceOf,
   requireMachineOpenerFor,

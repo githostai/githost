@@ -767,6 +767,34 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       s[3],
       s.length === 5 ? undefined : s.slice(5).join("/"),
     );
+  // The repositories a computer takes workflow jobs for (runners-ops.ts; githost#463).
+  if (
+    a === "user" &&
+    b === "runners" &&
+    c !== undefined &&
+    s[3] === "workflows" &&
+    (s.length === 4 || s.length === 6)
+  )
+    return await RunnersOps.workflowsRoute(
+      call,
+      { kind: "user" },
+      c,
+      s.slice(4),
+    );
+  if (
+    a === "orgs" &&
+    b !== undefined &&
+    c === "runners" &&
+    s[3] !== undefined &&
+    s[4] === "workflows" &&
+    (s.length === 5 || s.length === 7)
+  )
+    return await RunnersOps.workflowsRoute(
+      call,
+      { kind: "org", login: b },
+      s[3],
+      s.slice(5),
+    );
   // GitHub's Codespaces secrets at a person's and an organization's level (codespaces-secrets-ops.ts).
   if (a === "user" && b === "codespaces" && c === "secrets")
     return await CodespacesSecretsOps.accountRoute(
@@ -2742,7 +2770,10 @@ async function handleApiRequest(
   after: (work: Promise<void>) => void,
 ): Promise<Response> {
   const read = asRead(request, new URL(request.url));
-  const whole = await answerApiRequest(read, env, after);
+  // Every call that leaves the Worker counts, and the one past the most any route declares throws
+  // instead of being made, in every mode (@githost/lib/subrequest-budget; main's enforced budget).
+  const budget = new Budget(apiMaxSubrequests());
+  const whole = await answerApiRequest(read, budgeted(env, budget), after);
   const answer = read === request ? whole : await withoutBody(whole);
   // A copy: a response passed on from another Worker has headers that can't be set.
   const out = new Response(answer.body, answer);
@@ -2752,7 +2783,7 @@ async function handleApiRequest(
     out.headers.set("X-GitHub-Media-Type", mediaTypeFor(read));
   stampCredential(read, out.headers);
   // Charged as `read`, the request the routes saw.
-  console.log(JSON.stringify(requestLine(read, out.status)));
+  console.log(JSON.stringify(requestLine(read, out.status, budget.spent())));
   return out;
 }
 
@@ -2762,9 +2793,6 @@ async function answerApiRequest(
   after: (work: Promise<void>) => void,
 ): Promise<Response> {
   const url = new URL(request.url);
-  // Every call that leaves the Worker counts, and the one past the most any route declares throws
-  // instead of being made, in every mode (@githost/lib/subrequest-budget; main's enforced budget).
-  env = budgeted(env, new Budget(apiMaxSubrequests()));
   // The request's one Reads of the directory, passed down to every route: its reads after it writes
   // or reads the primary see what it did, and `found` asks the primary once (directory's d1.ts).
   const directory = reads(env.directory);

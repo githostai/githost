@@ -5,6 +5,9 @@ import { codespaceName, getOwnCodespace } from "../src/codespaces.ts";
 import { BOUNDS, tunnelCall, tunnelTokenOf } from "../src/tunnels.ts";
 import {
   AGENT,
+  MONA,
+  OWN_CODESPACE,
+  OWN_TUNNEL_PORTS,
   TUNNEL_CONNECT,
   TUNNEL_PORTS,
   mona,
@@ -154,6 +157,70 @@ void describe("the Dev Tunnels management API", () => {
     });
     assert.deepEqual(asked, [false]);
     assert.equal(total(counts), 1);
+  });
+
+  void it("asks a person's own codespace's Account, the one its token names, which decides", async () => {
+    const { deps, counts } = world(stranger);
+    const auth = "Tunnel " + OWN_TUNNEL_PORTS;
+    const t = await tunnelCall(deps, "GET", [OWN_CODESPACE], auth, undefined);
+    assert.deepEqual(t.body, {
+      tunnelId: OWN_CODESPACE,
+      clusterId: "githost",
+      domain: "githost.test",
+      name: OWN_CODESPACE,
+      endpoints: [
+        {
+          hostId: String(MONA),
+          connectionMode: "TunnelRelay",
+          clientRelayUri:
+            "wss://githost.test/-/machine/tunnel?codespace=" + OWN_CODESPACE,
+        },
+      ],
+      ports: [],
+    });
+    assert.equal(total(counts), 1);
+    const ports = await tunnelCall(
+      deps,
+      "GET",
+      [OWN_CODESPACE, "ports"],
+      auth,
+      undefined,
+    );
+    assert.deepEqual(ports.body, {
+      value: [
+        {
+          tunnelId: OWN_CODESPACE,
+          clusterId: "githost",
+          portNumber: 8000,
+          protocol: "auto",
+          labels: ["UserForwardedPort"],
+          description: "python3",
+          accessControl: { entries: [] },
+        },
+      ],
+    });
+    assert.equal(
+      (
+        await tunnelCall(
+          deps,
+          "GET",
+          [OWN_CODESPACE, "ports", "16634"],
+          auth,
+          undefined,
+        )
+      ).status,
+      200,
+    );
+    // Another codespace's name, an agent's token, or no token that names an Account: not found.
+    for (const [name, token] of [
+      ["harbor-fedcba9876543210", OWN_TUNNEL_PORTS],
+      [OWN_CODESPACE, TUNNEL_PORTS],
+      [OWN_CODESPACE, "ght1.x.y"],
+    ] as const)
+      await assert.rejects(
+        tunnelCall(deps, "GET", [name], "Tunnel " + token, undefined),
+        (e) => status(e) === 404,
+      );
   });
 
   void it("keeps no ports: a create echoes, a delete is done", async () => {

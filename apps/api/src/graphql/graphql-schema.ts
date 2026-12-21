@@ -277,6 +277,8 @@ type Ref implements Node {
   id: ID!
   name: String!
   prefix: String!
+  "The commit it points at, or an annotated tag's object: answered where a repository's refs list it."
+  target: GitObject
   "The rule that protects it: asked of a pull request's baseRef."
   branchProtectionRule: BranchProtectionRule
   "This branch, as the base, compared with another of the repository's branches."
@@ -321,6 +323,8 @@ type Repository implements Node {
   issues(first: Int, after: String, last: Int, before: String, orderBy: IssueOrder, states: [IssueState!], labels: [String!], filterBy: IssueFilters): IssueConnection!
   pullRequests(first: Int, after: String, last: Int, before: String, orderBy: IssueOrder, states: [PullRequestState!], labels: [String!], headRefName: String, baseRefName: String): PullRequestConnection!
   labels(first: Int, after: String, last: Int, before: String, orderBy: LabelOrder, query: String): LabelConnection
+  "Its branches (refPrefix refs/heads/) or tags (refs/tags/) by name, those whose name holds query, ignoring case."
+  refs(refPrefix: String!, query: String, first: Int, after: String, last: Int, before: String, orderBy: RefOrder, direction: OrderDirection): RefConnection
   "Who may be assigned: its people with triage or more, by login (gh on an Enterprise host asks it)."
   assignableUsers(first: Int, after: String, last: Int, before: String, query: String): UserConnection!
   milestones(first: Int, after: String, last: Int, before: String, states: [MilestoneState!]): MilestoneConnection
@@ -831,7 +835,15 @@ type StatusCheckRollup implements Node {
   contexts(first: Int, after: String, last: Int, before: String): StatusCheckRollupContextConnection!
 }
 
-type Commit implements Node {
+"A git object a ref can point at."
+interface GitObject { id: ID!, oid: GitObjectID!, abbreviatedOid: String! }
+"An annotated tag, as a tag ref's target: the object it tags."
+type Tag implements Node & GitObject { id: ID!, oid: GitObjectID!, abbreviatedOid: String!, target: GitObject! }
+type RefConnection { nodes: [Ref], edges: [RefEdge], totalCount: Int!, pageInfo: PageInfo! }
+type RefEdge { cursor: String!, node: Ref }
+enum RefOrderField { ALPHABETICAL TAG_COMMIT_DATE }
+input RefOrder { field: RefOrderField!, direction: OrderDirection! }
+type Commit implements Node & GitObject {
   id: ID!
   oid: GitObjectID!
   abbreviatedOid: String!

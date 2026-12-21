@@ -60,9 +60,51 @@ async function getUse(
   return AccountOps.json(await CodespaceMakeOps.mayUse(access, repoId));
 }
 
-/** GET /codespaces/:name. */
-function getCodespace(access: Account.ContextAccess, name: string): Response {
-  return AccountOps.json(CodespaceOps.requireOwn(access, name));
+/** GET /codespaces/:name; ?internal=1 adds its tunnel tokens, for gh's `connection`. */
+async function getCodespace(
+  access: Account.ContextAccess,
+  name: string,
+  url: URL,
+): Promise<Response> {
+  return AccountOps.json(
+    url.searchParams.get("internal") === "1"
+      ? await CodespaceOpenOps.withTunnel(access, name)
+      : CodespaceOps.requireOwn(access, name),
+  );
+}
+
+/** Longest tunnel token read: tunnel-token.ts's are shorter. */
+const MAX_TUNNEL_TOKEN = 1_024;
+
+/** POST /codespaces/tunnel {name, token, ports?}: api's Dev Tunnels management call on one. */
+async function postTunnel(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const fields = await readFields(request);
+  const { name, token } = fields;
+  if (typeof name !== "string" || !Codespace.isName(name))
+    throw invalid("name: a codespace's name");
+  if (typeof token !== "string" || token.length > MAX_TUNNEL_TOKEN)
+    throw invalid("token: a tunnel token");
+  return AccountOps.json(
+    await CodespaceOpenOps.tunnel(
+      access.context,
+      name,
+      token,
+      fields["ports"] === true,
+    ),
+  );
+}
+
+/** GET /codespaces/relay?name=: gh's relay WebSocket into one, on its `connect` token. */
+async function getRelay(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const name = new URL(request.url).searchParams.get("name") ?? "";
+  if (!Codespace.isName(name)) throw invalid("name: a codespace's name");
+  return await CodespaceOpenOps.relay(access.context, name, request);
 }
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -292,6 +334,7 @@ export {
   getCodespace as get,
   getCodespaces as list,
   getHeld as held,
+  getRelay as relay,
   getUse as use,
   patchCodespace as patch,
   postAct as act,
@@ -302,4 +345,5 @@ export {
   postOwnerStop as ownerStop,
   postOpened,
   postTold,
+  postTunnel as tunnel,
 };

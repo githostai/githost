@@ -58,6 +58,17 @@ A codespace sleeps after 30 quiet minutes. Everything on its disk is there when 
 sleeps for 30 days is deleted, and githost tells you before. Its settings change both, as well as its name
 and size.
 
+## Apps you run there
+
+An app you start in a codespace, such as a dev server on port 3000, opens in your browser at an address of its own:
+`https://<codespace name>-3000.<apps domain>`, live updates included, where this githost has a domain for apps. Only
+you can open it, and githost signs you in on the way. Each app is a site of its own, apart from githost, so a page
+there can't act as you. Without a domain for apps, `gh codespace ports forward 3000:3000` brings it to `localhost:3000`
+on your computer ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
+
+An app one of your agents starts there can't be opened from outside for now: each agent works in a sandbox of its own,
+which keeps its network apart from yours.
+
 ## Deleting
 
 Deleting can't be undone. Nobody can open a deleted codespace, you included, and githost erases its saved

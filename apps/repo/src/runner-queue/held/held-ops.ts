@@ -1,6 +1,5 @@
 // The held aspect's ops (program#474): a start held on the runner's person says so, wherever they look.
-// A person's own codespace holds its starts while Claude Code's sandbox can't start there, githost-runner
-// isn't standing by, or nobody is signed in to Claude there (standing-by.ts); a person's own computer
+// A person's own codespace holds its starts while githost-runner isn't standing by or nobody is signed in to Claude there (standing-by.ts); a person's own computer
 // while it's offline. Each queued start held so is told to its agent's Account as an ask of its person
 // (auth's setMachineAsk), told again when the reason changes, and cleared once it's taken or ends.
 //
@@ -30,7 +29,6 @@ function reasonNow(context: Ctx.Context, now: number): HeldSql.Reason | null {
   if (revokedAt !== null) return null;
   if (kind === "codespace") {
     const waits = heldBy(context);
-    if (waits.includes("sandbox")) return "sandbox";
     if (waits.includes("not-standing-by")) return "runner";
     if (waits.includes("sign-in")) return "sign-in";
     return null;
