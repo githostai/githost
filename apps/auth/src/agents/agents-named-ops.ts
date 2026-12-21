@@ -27,7 +27,7 @@ interface Named {
   readonly takesPart: readonly number[];
 }
 
-/** What was named and not given: `notGiven` can be given again, `takesPart` needs somebody who administers it. */
+/** What was named and not given: `notGiven` can be given again, `takesPart` needs somebody who can write there. */
 type Left = Pick<Agents.Created, "notGiven" | "takesPart">;
 
 /** The most a grant's permissions come to on a repository, as repo's grantRank ranks an organization's agent's. */

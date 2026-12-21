@@ -1953,7 +1953,9 @@ function refuseBringing(why: NotBrought): never {
  * org member stay direct. An agent is granted directly only when its owner is the caller or the repository's owner:
  * anyone else's agent is invited, and its owner answers for it, so nobody's agent is put to work in a repository its
  * owner didn't agree to. A token that manages this organization's agents gives roles by requireAgentsRole instead of
- * a repository admin's authority. A limit the change leaves out stays as it is. Answers the grant in force.
+ * a repository admin's authority. The agent's own person, writing here and not administering, may bring it
+ * (githost#648): at most their own role, never admin, within their limits, never past a removal (cannotBring).
+ * A limit the change leaves out stays as it is. Answers the grant in force.
  */
 async function putAccess(
   access: Tenant.ContextAccess,
