@@ -37,7 +37,6 @@ const wren: WhereCodespace = {
   standingBy: true,
   state: "Available",
   signedIn: true,
-  sandboxRefused: null,
 };
 const claude = (
   credential: NonNullable<ClaudeHere["credential"]>,
@@ -86,10 +85,6 @@ void describe("what a form offers", () => {
       line({ signedIn: false })?.detail,
       `Nobody is signed in to Claude there, so a start waits for you to sign in from its terminal.${names}`,
     );
-    assert.equal(
-      line({ sandboxRefused: "bubblewrap can't make a namespace." })?.detail,
-      `With the Claude signed in there. Standing by, up to 2 at once.${names} Without Claude Code's sandbox, which can't start there.`,
-    );
     assert.deepEqual(
       offered([studio], null).map((c) => c.value),
       ["r1"],
@@ -105,7 +100,8 @@ void describe("what a form offers", () => {
     assert.match(off?.detail ?? "", /^Offline/);
     assert.doesNotMatch(off?.detail ?? "", /Standing by/);
   });
-  void it("says that a computer's agents run without Claude Code's sandbox, before anyone starts one there", () => {
+  // Claude Code's own protections are Claude Code's to say: a form says nothing of its sandbox (githost/program#474).
+  void it("says nothing of Claude Code's sandbox, where it runs or not", () => {
     const bare: WhereRunner = {
       ...laptop,
       conditions: [
@@ -113,14 +109,7 @@ void describe("what a form offers", () => {
       ],
     };
     const line = offered([bare], kept).find((c) => c.value === "r2");
-    assert.match(
-      line?.detail ?? "",
-      /Without Claude Code's sandbox, which can't start there\.$/,
-    );
-    assert.doesNotMatch(
-      offered([laptop], kept).find((c) => c.value === "r2")?.detail ?? "",
-      /sandbox/,
-    );
+    assert.doesNotMatch(line?.detail ?? "", /sandbox/);
   });
   void it("never says Claude Code is signed in on a connected computer where no sign-in was found", () => {
     const out: WhereRunner = { ...laptop, claudeSignedIn: false };

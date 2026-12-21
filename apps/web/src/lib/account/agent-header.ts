@@ -3,6 +3,7 @@
 import { agentPath, sessionsPath } from "../format.ts";
 import { PROFILE_TABS } from "../nav.ts";
 import * as Ending from "@githost/auth/ending";
+import type * as Session from "@githost/auth/session";
 import type { AgentSession, Budget, Runner } from "../sessions";
 import {
   didntStartWords,
@@ -41,6 +42,8 @@ export interface HeaderFacts extends Pick<
   readonly retired: object | null;
   /** Why it rests with its goal unmet, for whoever reads its sessions; null for none known. */
   readonly resting: RestShown | null;
+  /** A start held on its person, from its sessions' list (auth's `held`, as its home's row says it); null for none. */
+  readonly machineHeld: Session.ListHeld | null;
   readonly sessions: Pick<
     ProfileSessions,
     "sessions" | "compact" | "live" | "budget" | "yourLogin"
@@ -213,7 +216,8 @@ export function headerOf(
     held:
       gone || halt !== null
         ? null
-        : heldOf(live, newest, runners, viewer.login),
+        : (heldOf(live, newest, runners, viewer.login) ??
+          askedOf(live, a.machineHeld, viewer.id, a.chain.at(-1) ?? a.creator)),
     owner: a.agent.owner,
     labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
@@ -404,4 +408,41 @@ export function heldOf(
     yours: false,
     didnt: true,
   };
+}
+
+/**
+ * A start held on its person, from the hold its sessions' list carries (githost/program#474): their codespace
+ * not ready for it, or their computer off where the page has no runners to read. To that person, settings-pages'
+ * words, with what to do; auth names the machine to them alone. To anyone else above it, only that it waits on
+ * them: the machine and why are theirs.
+ */
+export function askedOf(
+  live: AgentSession | undefined,
+  held: Session.ListHeld | null,
+  viewerId: number | null,
+  person: string | null,
+): HeldShown | null {
+  if (live === undefined || held === null) return null;
+  const machine = held.person === viewerId ? held.machine : null;
+  if (machine === null)
+    return {
+      words: {
+        head: "Waiting",
+        line: `Waiting for ${person ?? "its person"} before it can start. It starts by itself then.`,
+      },
+      yours: false,
+      didnt: false,
+    };
+  const name = machine.displayName;
+  const words =
+    held.on === "computer"
+      ? heldWords({ on: "computer", name, waits: "offline", mine: true })
+      : heldWords({
+          on: "codespace",
+          name,
+          waking: false,
+          standingBy: held.reason !== "runner",
+          signedIn: held.reason !== "sign-in",
+        });
+  return { words, yours: true, didnt: false };
 }

@@ -8629,7 +8629,6 @@ describe("an agent's machine (program#394)", () => {
       name: wren.name,
       displayName: "wren",
       held: "not-standing-by",
-      why: null,
     });
     // Someone else's computer: whoever opens it doesn't learn its name or why.
     await onRunner(ACCOUNTS.stranger);

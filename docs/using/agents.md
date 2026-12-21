@@ -289,8 +289,7 @@ page. Either way the choice is kept:
   you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
   message waking the agent or another agent starting it, waits until you let agents work there. A start also
   waits while nobody is signed in to Claude there, and the agent's page says so. Agents there work under their
-  own names. Otherwise it's as your own computer is: where Claude Code's sandbox can't start, they run without
-  it.
+  own names.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
 An agent can't choose another place, for itself or for one it starts.
