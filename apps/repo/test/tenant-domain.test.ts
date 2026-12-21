@@ -10510,6 +10510,7 @@ describe("the feed and reviews, as a reader sees them", () => {
           state: "open",
           title: "Carriers",
           authorId: A.agent,
+          authorRelation: "none",
           involved: [],
           assignees: [],
           requested: [],
