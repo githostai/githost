@@ -347,13 +347,12 @@ function approve(
     CiRunsSql.setApproved(sql, runId, acting.actor, now);
     // It waits for nobody now: whoever was told hears so, unless the pull request has moved on to a
     // newer head, whose runs wait in its place.
-    const on = CiDispatchOps.askedOn(sql, first.body, run);
+    const pull = CiDispatchOps.askedOn(sql, first.body);
     const moved =
-      on.pull !== null &&
-      PullsSql.selectRow(sql, on.pull)?.headOid !== run.headOid;
+      pull !== null && PullsSql.selectRow(sql, pull)?.headOid !== run.headOid;
     CiJobsOps.recordRun(context, "runs.approved", run, acting.actor, now, {
       approvers: moved ? [] : CiRunsSql.selectApprovers(sql, runId),
-      ...on,
+      pull,
     });
     const dispatchId = queueRerun(
       sql,

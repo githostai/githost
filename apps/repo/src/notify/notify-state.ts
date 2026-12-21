@@ -108,16 +108,6 @@ function rewroteFacet(
   );
 }
 
-/** An edit's earlier title (`changes: {title?: {from}}`), when it changed. */
-function titleBefore(event: Events.Val): string | undefined {
-  const changes: unknown = event.payload.changes;
-  if (typeof changes !== "object" || changes === null) return undefined;
-  const change: unknown = Reflect.get(changes, "title");
-  if (typeof change !== "object" || change === null) return undefined;
-  const from: unknown = Reflect.get(change, "from");
-  return typeof from === "string" ? from : undefined;
-}
-
 /** The conversation's comments and the lines': a comment is a comment to whoever is told. */
 function commentsOf(sql: SqlStorage, row: IssuesSql.IssueRow): number {
   return (
@@ -155,7 +145,7 @@ function subjectChange(
           ? {
               from: p.from,
               number: typeof p.sourceNumber === "number" ? p.sourceNumber : 0,
-              title: typeof p.sourceTitle === "string" ? p.sourceTitle : "",
+              title: Words.mentionedBy(sql, event),
               words: event.sentence ?? sentenceNow(sql, p, row.number),
               ...(p.from === "public" && typeof p.sourceRepoId === "number"
                 ? { repoId: p.sourceRepoId }
@@ -187,7 +177,7 @@ function subjectChange(
       return UNCHANGED;
     case "issues.edited":
     case "pulls.edited": {
-      const title = titleBefore(event);
+      const title = Words.replacedTitle(sql, event);
       const body = Words.replacedBody(sql, event);
       return {
         now: {
@@ -205,9 +195,10 @@ function subjectChange(
     // Its last open blocker closed: the line names it (slots-ops.ts "unblocked"). The value carries
     // its event's seq, so the same blocker closing again after a reopen is news again, read or not.
     case "issues.unblocked": {
+      const by = typeof p.by === "number" ? p.by : 0;
       const unblocked: Inbox.Unblocked = {
-        number: typeof p.by === "number" ? p.by : 0,
-        title: typeof p.title === "string" ? p.title : "",
+        number: by,
+        title: IssuesSql.selectRow(sql, by)?.title ?? "",
         how: p.how === "unlinked" ? "unlinked" : "closed",
       };
       return facet(

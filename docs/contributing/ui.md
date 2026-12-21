@@ -351,7 +351,7 @@ see:
 - **After a post, focus lands where the reader is looking:** on the outcome (`Flash` with `focus`), or on what was made
   when the address names it and the outcome is out of view. Layout's script does it.
 - **A control's name starts with the words it shows,** so someone speaking it can say what they see.
-- **One `<main>`,** and each `<nav>` and search has its own `aria-label`. An icon on its own needs a name.
+- **One `<main>`,** and each `<nav>` and search has its own `aria-label`. An icon on its own needs a name, given once: `title` alone names it and shows on hover, while the same words in `aria-label` too are read twice.
 
 ## Long lists
 
