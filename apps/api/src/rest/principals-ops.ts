@@ -6,6 +6,8 @@
 // - `POST /api/v3/user/agents` and `POST /api/v3/orgs/:org/agents {name, display_name?, grant?}`: an
 //   owned agent, made by its owner's Account object on the caller's seal, its token answered once. An
 //   agent makes its own through the first, for its own owner. GitHub has no agents; these are ours.
+// - `DELETE /api/v3/admin/users/:username`: GitHub Enterprise's path, for an account nobody ever used,
+//   at its Account object on the caller's seal.
 // - `POST /api/v3/admin/users/:username/authorizations {scopes?, note?}`: GitHub Enterprise's path,
 //   but only for yourself, and only with your own web session's text as the bearer (an operator's
 //   script): your full-access token, made at your Account object, which checks the session. Any
@@ -35,6 +37,7 @@ import type * as Agents from "@githost/auth/agents";
 import type * as Credential from "@githost/auth/credential";
 import { NONE } from "@githost/auth/budget";
 import { createFullToken } from "@githost/auth/credential-client";
+import { removeAccount } from "@githost/auth/removal-client";
 import { registerAccount } from "@githost/auth/service-client";
 import {
   accountByLogin,
@@ -140,6 +143,31 @@ async function postAdminUser(call: RestCall): Promise<Response> {
     }),
     201,
   );
+}
+
+/**
+ * @route DELETE /api/v3/admin/users/:username
+ *
+ * A login nobody has and a caller who isn't a site administrator get the one 404: the Account decides.
+ */
+async function deleteAdminUser(
+  call: RestCall,
+  username: string,
+): Promise<Response> {
+  const caller = await signedIn(call);
+  const account = await accountByLogin(call.directory, username);
+  if (
+    account === undefined ||
+    account.login.toLowerCase() !== username.toLowerCase()
+  )
+    throw notFound();
+  const { removed } = await removeAccount(
+    { AccountDomain: call.env.AccountDomain, token: caller.seal },
+    { accountId: account.id },
+  );
+  return removed
+    ? new Response(null, { status: 204 })
+    : json({ message: "The account is being removed" }, 202);
 }
 
 /** @route POST /api/v3/admin/users/:username/authorizations */
@@ -693,6 +721,7 @@ async function postAdopt(
 }
 
 export {
+  deleteAdminUser,
   getAgentGrant,
   putAgentGrant,
   putAgentMayStart,

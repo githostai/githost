@@ -5419,6 +5419,22 @@ describe("the supervisor tools", () => {
         .filter((c) => c.to === "account")
         .map((c) => [c.method, c.path, c.body]),
     ).toEqual([["POST", "/retire", { reason: null }]]);
+    // One retired already: the Account still decides who may ask, and the answer says it's done.
+    const again = await callTool(w, token, "retire_agent", { agent: "ranger" });
+    expect(at(again.body, "result", "structuredContent")).toEqual({
+      agent: "mona/ranger",
+      retired: true,
+      already: true,
+    });
+    expect(JSON.stringify(again.body)).toContain(
+      "mona/ranger is already retired",
+    );
+    expect(w.repoCalls().filter((c) => c.to === "account")).toHaveLength(2);
+    // To the tools that steer one, it's no longer there.
+    const steered = await callTool(w, token, "suspend_agent", {
+      agent: "ranger",
+    });
+    expect(at(steered.body, "result", "isError")).toBe(true);
     const none = fakeWorld({ account: accountAnswer });
     const missing = await callTool(none, token, "retire_agent", {
       agent: "mona/nobody",
@@ -7237,6 +7253,8 @@ describe("commit_files", () => {
         },
         { path: "c.md", delete: true, base: HEAD },
       ],
+      // Its answer says which starts a register.ts names would be refused.
+      starts: true,
     });
     const out = at(r.body, "result", "structuredContent");
     expect(at(out, "commit")).toBe("c".repeat(40));
@@ -7454,6 +7472,8 @@ describe("commit_files' replace", () => {
         { path: "b.md", content: "new", base: OID },
         { path: "c.md", content: "whole", base: null },
       ],
+      // Its answer says which starts a register.ts names would be refused.
+      starts: true,
     });
   });
 
