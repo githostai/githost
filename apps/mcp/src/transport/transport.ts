@@ -66,7 +66,7 @@ function instructionsFor(
     git.name +
     " <" +
     git.email +
-    ">: set git's user.name and user.email to these in every clone you push from, so your commits are attributed to you."
+    ">. A session githost's runner started commits as you already. Elsewhere, give git this name and email per command (git -c user.name=… -c user.email=…) or in GIT_AUTHOR_* and GIT_COMMITTER_*, not in .git/config, which a sandbox may keep read-only."
   );
 }
 
