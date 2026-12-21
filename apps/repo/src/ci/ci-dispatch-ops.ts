@@ -728,7 +728,13 @@ async function planOne(
       (judged === undefined || judged.includes(f.path)) &&
       !off.has(f.path),
   );
-  const own = await ownFiles(context, asks, admitted.ok ? asked : [], changed);
+  // Every file, since one that starts may call any of the others.
+  const own = await ownFiles(
+    context,
+    asks,
+    admitted.ok && asked.length > 0 ? files : [],
+    changed,
+  );
   let runs: readonly Plan.Run[];
   let orgVars: Plans.Run["orgVars"] = {};
   let others: Plan.Started["others"] = [];
@@ -737,7 +743,7 @@ async function planOne(
   else {
     if (
       !fromFork(d.body) &&
-      asked.some((f) => CiSecretsOps.namesVars(f.content))
+      files.some((f) => CiSecretsOps.namesVars(f.content))
     )
       orgVars = await CiSecretsOps.orgVarsFor(context);
     const payload = d.body.payload ?? (await eventBodyOf(context, d));
@@ -846,7 +852,7 @@ async function planOne(
         access,
         d,
         r,
-        sources.get(r.path) ?? "",
+        sources,
         orgVars,
         own,
         { forkWaits, approvers },
@@ -933,7 +939,7 @@ function registerRun(
   access: Repo.ContextAccess,
   d: Dispatch.Val,
   answer: Plan.Run,
-  source: string,
+  sources: ReadonlyMap<string, string>,
   orgVars: Plans.Run["orgVars"],
   own: Own,
   approval: {
@@ -953,7 +959,17 @@ function registerRun(
       ? undefined
       : CiRunsSql.selectRun(sql, repoId, rerun.runId);
   if (rerun !== undefined && last === undefined) return false;
-  const noSecrets = noSecretsWhy(d.body, answer.path, own, last);
+  const source = sources.get(answer.path) ?? "";
+  // The reusable workflows it calls, as its commit has them; one it hasn't is its caller's to say.
+  const calls = (answer.calls ?? []).flatMap((path) => {
+    const content = sources.get(path);
+    return content === undefined ? [] : [{ path, content }];
+  });
+  // Its jobs run what those say too, with its secrets: it has them only if each file may.
+  const noSecrets =
+    [answer.path, ...calls.map((f) => f.path)]
+      .map((path) => noSecretsWhy(d.body, path, own, last))
+      .find((why) => why !== null) ?? null;
   const trusted = noSecrets === null;
   let run: Ci.RunVal;
   if (last === undefined) {
@@ -1036,13 +1052,19 @@ function registerRun(
     source,
     github: isRecord(planned.github) ? planned.github : {},
     inputs: planned.inputs,
-    orgVars: CiSecretsOps.namesVars(source) ? orgVars : {},
+    orgVars: [source, ...calls.map((f) => f.content)].some((s) =>
+      CiSecretsOps.namesVars(s),
+    )
+      ? orgVars
+      : {},
     // The branch a job's checkout stays on: a tag's, or a pull's, is checked out detached.
     branch:
       d.body.pr === undefined || isTarget(d.body) ? branchOf(d.body.ref) : null,
     trusted,
     held: place === "pending",
   });
+  countItems(calls.length);
+  CiPlansSql.putCalls(sql, runId, calls);
   if (last === undefined)
     for (const job of planned.jobs)
       insertJob(
@@ -1084,9 +1106,9 @@ function registerRun(
 const isRecord = (v: Plan.Json): v is Plan.JsonObject =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** The keys of the jobs `job` needs: every one of a matrix's. */
+/** The keys of the run's own jobs `job` needs: every one of a matrix's, and of a call's. */
 const keysOf = (jobs: readonly Plan.Job[], job: Plan.Job): readonly string[] =>
-  jobs.filter((j) => job.needs.includes(j.id)).map((j) => j.key);
+  jobs.filter((j) => job.needs.includes(j.call?.via ?? j.id)).map((j) => j.key);
 
 /** A job to make: what it needs, by key, and the result it carries over when it doesn't run again. */
 interface NewJob {
@@ -1140,6 +1162,7 @@ function insertJob(
     jobId: check.checkId,
     runId: run.runId,
     fileId: job.id,
+    call: job.call,
     matrix: job.matrix,
     strategy: job.strategy,
     late: job.late,
@@ -1154,7 +1177,8 @@ function insertJob(
 /**
  * A re-run's jobs. With `asked` (keys of the last attempt's jobs), those run again and so does every
  * job that needs one; the rest carry their last result and outputs over. Without, all run again.
- * A matrix that was worked out from a job that isn't run again is as it was last time.
+ * A matrix that was worked out from a job that isn't run again is as it was last time, and so is a
+ * call of a reusable workflow, whose jobs run again each as they would in a run of their own.
  */
 function insertRerunJobs(
   context: Repo.Context,
@@ -1182,7 +1206,9 @@ function insertRerunJobs(
   const again = new Set([
     ...planned.filter((j) => keys.has(j.key)).map((j) => j.id),
     ...before.flatMap(({ check, plan }) =>
-      plan !== undefined && keys.has(check.key ?? "") ? [plan.fileId] : [],
+      plan !== undefined && keys.has(check.key ?? "")
+        ? [plan.call?.via ?? plan.fileId]
+        : [],
     ),
   ]);
   const after = new Set<string>();
@@ -1197,41 +1223,135 @@ function insertRerunJobs(
         grew = true;
       }
   }
-  const jobs = planned.flatMap((j): Plan.Job[] => {
-    if (!j.late || asked === undefined || after.has(j.id)) return [j];
-    const made = before.flatMap(({ check, plan }) =>
-      plan !== undefined && plan.fileId === j.id && !plan.late
-        ? [
-            {
-              ...j,
-              key: check.key ?? j.key,
-              name: check.name,
-              matrix: plan.matrix,
-              strategy: plan.strategy,
-              late: false,
-            },
-          ]
-        : [],
-    );
-    return made.length === 0 ? [j] : made;
+  const jobs = planned.flatMap((j): NewJob[] => {
+    if (j.late && asked !== undefined && !after.has(j.id)) {
+      const made = before.flatMap(({ check, plan }) =>
+        plan !== undefined &&
+        plan.call === undefined &&
+        plan.fileId === j.id &&
+        !plan.late
+          ? [
+              {
+                job: {
+                  ...j,
+                  key: check.key ?? j.key,
+                  name: check.name,
+                  matrix: plan.matrix,
+                  strategy: plan.strategy,
+                  late: false,
+                },
+                needs: [],
+              },
+            ]
+          : [],
+      );
+      const called = calledAgain(
+        sql,
+        before.filter(({ plan }) => plan?.call?.via === j.id),
+        keys,
+      );
+      // A call that was skipped, or couldn't be made, is one job still, and carries over as one.
+      if (made.length + called.length > 0) return [...made, ...called];
+    }
+    return [{ job: j, needs: [] }];
   });
-  for (const job of jobs) {
+  const all = jobs.map((n) => n.job);
+  for (const n of jobs) {
+    const { job } = n;
     const carried =
-      asked === undefined || after.has(job.id) || keys.has(job.key)
+      n.carried ??
+      (job.call !== undefined ||
+      asked === undefined ||
+      after.has(job.id) ||
+      keys.has(job.key)
         ? undefined
-        : before.find(({ check }) => check.key === job.key);
+        : before.find(({ check }) => check.key === job.key));
     insertJob(
       context,
       run,
       {
         job,
-        needs: keysOf(jobs, job),
+        needs: job.call === undefined ? keysOf(all, job) : n.needs,
         ...(carried === undefined ? {} : { carried }),
       },
       trusted,
       now,
     );
   }
+}
+
+/** A job of the last attempt. */
+interface LastJob {
+  readonly check: Ci.CheckVal;
+  readonly plan: Plans.Job | undefined;
+}
+
+/**
+ * The jobs of one calling job's calls in a re-run of the jobs keyed `keys`: those, and what needs
+ * them within their call, again; the rest carried over. A matrix that needs one that runs again is
+ * worked out again, since its values may be that job's outputs.
+ */
+function calledAgain(
+  sql: Repo.Context["sql"],
+  before: readonly LastJob[],
+  keys: ReadonlySet<string>,
+): NewJob[] {
+  const keyOf = (j: LastJob): string => j.check.key ?? "";
+  const after = new Set<string>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const j of before)
+      if (
+        !after.has(keyOf(j)) &&
+        j.check.needs.some((n) => keys.has(n) || after.has(n))
+      ) {
+        after.add(keyOf(j));
+        grew = true;
+      }
+  }
+  /** The key a job goes by now: a matrix to be worked out again is one job until then. */
+  const now = new Map(
+    before.map((j) => {
+      const { plan } = j;
+      const whole =
+        after.has(keyOf(j)) && Object.keys(plan?.matrix ?? {}).length > 0;
+      return [
+        keyOf(j),
+        whole
+          ? (plan?.call?.key ?? "") + " / " + (plan?.fileId ?? "")
+          : keyOf(j),
+      ];
+    }),
+  );
+  const seen = new Set<string>();
+  return before.flatMap((j): NewJob[] => {
+    const { check, plan } = j;
+    const was = keyOf(j);
+    const key = now.get(was) ?? was;
+    if (plan?.call === undefined || seen.has(key)) return [];
+    seen.add(key);
+    const whole = key !== was;
+    return [
+      {
+        job: {
+          id: plan.fileId,
+          key,
+          name: whole ? plan.call.name + " / " + plan.fileId : check.name,
+          needs: [],
+          permissions: {
+            ...(CiRunsSql.selectJobPerms(sql, check.checkId) ??
+              CiJobsOps.DEFAULT_JOB_PERMS),
+          },
+          matrix: whole ? {} : plan.matrix,
+          strategy: whole ? {} : plan.strategy,
+          late: whole || plan.late,
+          call: plan.call,
+        },
+        needs: [...new Set(check.needs.map((n) => now.get(n) ?? n))],
+        ...(keys.has(was) || after.has(was) ? {} : { carried: j }),
+      },
+    ];
+  });
 }
 
 /** Whether `run`'s latest attempt is a hold: its one job the approval stand-in, action_required. */

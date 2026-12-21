@@ -480,6 +480,7 @@ const UNDER_USER = new Set([
   "bio",
   "statuses",
   "timeline",
+  "received_events",
   "tokens",
   "retire",
   "repository_invitations",
@@ -864,6 +865,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await GoalOps.goalRoute(call, login, rest);
     if (what === "statuses" && rest.length === 0)
       return await get(() => StatusesOps.getStatuses(call, login));
+    if (what === "received_events" && rest.length === 0)
+      return await get(() => ReposOps.getReceivedEvents(call, login));
     if (what === "timeline" && rest.length === 0)
       return await get(() => TimelineOps.getTimeline(call, login));
     if (what === "timeline" && rest.length === 1 && rest[0] === "agents")

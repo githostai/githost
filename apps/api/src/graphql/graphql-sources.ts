@@ -166,6 +166,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     1,
     "Repo GET /issues/:n/closing: what a pull request's description closes, or the pull requests that close an issue",
   ),
+  S(
+    "ownOrgs",
+    2,
+    "the caller's home Tenant GET /views/sources, the directory's accounts by id",
+  ),
   S("issueTypeList", 1, "the owner's Tenant GET /issue-types, at most 25"),
   S("rulesetList", 1, "Repo GET /rules, every protected pattern's rule"),
   S(
@@ -633,6 +638,7 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.changeUserStatus", "changeUserStatus"],
   ["Query.repositoryOwner", "account"],
   ["User.repositories", "ownerRepos"],
+  ["User.organizations", "ownOrgs"],
   ["Organization.repositories", "ownerRepos"],
   ["Query.organization", "account"],
   ["Query.resource", "issue"],

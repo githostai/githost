@@ -9,6 +9,7 @@ import * as OrgCodespacesActor from "./org-codespaces/org-codespaces-actor.ts";
 import * as PlacesActor from "./places/places-actor.ts";
 import * as ReachActor from "./reach/reach-actor.ts";
 import * as RetentionActor from "./retention/retention-actor.ts";
+import * as ReviewsActor from "./reviews/reviews-actor.ts";
 import type * as Tenant from "./tenant.ts";
 import * as UsageActor from "./usage/usage-actor.ts";
 import * as ViewsActor from "./views/views-actor.ts";
@@ -23,6 +24,7 @@ type TenantMessage =
   | PlacesActor.Message
   | ReachActor.Message
   | RetentionActor.Message
+  | ReviewsActor.Message
   | UsageActor.Message
   | ViewsActor.Message;
 
@@ -72,6 +74,9 @@ async function receiveTenantMessage(
       return ReachActor.receive(access, message);
     case "retention/prune":
       return RetentionActor.receive(access, message);
+    case "reviews/merge":
+      ReviewsActor.receive(access, message);
+      return;
     case "usage/notice":
     case "usage/expired":
       return UsageActor.receive(access, message);
@@ -94,6 +99,7 @@ const tenantPolicies: Queue.Policies<TenantMessage> = {
   ...PlacesActor.policies,
   ...ReachActor.policies,
   ...RetentionActor.policies,
+  ...ReviewsActor.policies,
   ...UsageActor.policies,
   ...ViewsActor.policies,
 };

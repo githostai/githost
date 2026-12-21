@@ -15221,6 +15221,80 @@ describe("the feed and reviews, as a reader sees them", () => {
     for (const listed of pages) expect(listed).toEqual(expected);
   });
 
+  it("takes a removed issue's words out of the search index itself, those of its earlier texts too (#551)", async () => {
+    const t = tenantName("org");
+    const told = (
+      seq: number,
+      number: number,
+      title: string,
+      body: string,
+    ): Ingest.StreamEvent => {
+      const e = review(seq, number, { title });
+      if (e.type !== "review/upsert") throw new Error("not a review");
+      return { ...e, text: { body, comments: "" } };
+    };
+    const inOrg = <T>(
+      run: (sql: SqlStorage, instance: TenantDomain) => T | Promise<T>,
+    ): Promise<T> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (instance: TenantDomain, state: DurableObjectState) =>
+          run(state.storage.sql, instance),
+      );
+    // The words FTS5's own pages hold, which no query of the index shows. A word's start may be
+    // left out where it's the one before's, so each is looked for by its end.
+    const kept = () =>
+      inOrg((sql) =>
+        ["quagmire", "wolframite", "juxtapose"].filter(
+          (w) =>
+            sql
+              .exec<{ n: number }>(
+                "SELECT count(*) AS n FROM reviews_words_data WHERE instr(block, CAST(? AS BLOB)) > 0",
+                w.slice(2),
+              )
+              .one().n > 0,
+        ),
+      );
+    // Each delivery is its own transaction, so its own segment.
+    await deliver(t, orgStream, [told(2, 1, "First", "quagmire")]);
+    await deliver(t, orgStream, [told(3, 2, "Another", "juxtapose")]);
+    await deliver(t, orgStream, [told(4, 1, "First", "wolframite")]);
+    await deliver(t, orgStream, [
+      {
+        type: "review/removed",
+        seq: 5,
+        at: T0 + 5,
+        repoId: REPOS.orgRepo,
+        number: 1,
+      },
+    ]);
+    expect(await kept()).toContain("wolframite");
+    // Its merge, as the alarm runs it: a step at a time, until one finds nothing more to do. What waits
+    // for later is left waiting: brought forward, it would take each alarm's calls, and a merge is idle work.
+    for (let step = 0; step < 10; step += 1)
+      await inOrg((_sql, instance) => instance.alarm());
+    expect(await kept()).toEqual(["juxtapose"]);
+    expect(
+      await inOrg((sql) =>
+        sql
+          .exec(
+            "SELECT 1 FROM actor_queue WHERE type = 'reviews/merge' OR payload LIKE '%reviews/merge%'",
+          )
+          .toArray(),
+      ),
+    ).toEqual([]);
+    expect(
+      reviewsOf(
+        await ok(
+          t,
+          "GET",
+          "/reviews?filter=all&state=all&q=juxtapose",
+          as("member"),
+        ),
+      ).reviews.map((r) => r.number),
+    ).toEqual([2]);
+  });
+
   it("searches bodies and comments too, as each update carries them, up to 16,000 characters", async () => {
     const t = tenantName("org");
     const withText = (
