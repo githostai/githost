@@ -12,8 +12,13 @@
 //
 //   node tests/system/crash-list.ts
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -25,7 +30,7 @@ const LONG = `RUN node -e "setTimeout(() => {}, 300000)"`;
 
 type Row = {
   id?: string;
-  sessionId?: string;
+  name?: string;
   pid?: number;
   status?: string;
   state?: string;
@@ -53,7 +58,8 @@ const claudeApi = createServer((req, res) => {
 });
 await new Promise<void>((ok) => claudeApi.listen(0, "127.0.0.1", ok));
 
-const root = mkdtempSync(join(tmpdir(), "crash-list-"));
+/** Its real path: Claude Code trusts a folder by that, and a Mac's temporary folder is a link. */
+const root = realpathSync(mkdtempSync(join(tmpdir(), "crash-list-")));
 const config = join(root, "claude");
 const work = join(root, "work");
 mkdirSync(config);
@@ -88,8 +94,9 @@ const claude = (args: string[]): string =>
   });
 const list = (): Row[] =>
   JSON.parse(claude(["agents", "--json", "--all"])) as Row[];
-const rowOf = (session: string): Row | undefined =>
-  list().find((r) => r.sessionId === session);
+/** Its row, by its name: `--bg` names its own session id. */
+const rowOf = (name: string): Row | undefined =>
+  list().find((r) => r.name === name);
 const shown = (r: Row | undefined): string =>
   r === undefined
     ? "not listed"
@@ -97,34 +104,33 @@ const shown = (r: Row | undefined): string =>
 
 /** A background session, as githostd starts one (harness.rs `start`), in its turn's command. */
 async function inACommand(name: string): Promise<Row> {
-  const session = randomUUID();
   const calls = standIn.answers.length;
   claude([
     "--bg",
     LONG,
-    "--session-id",
-    session,
     "--name",
     name,
     "--no-chrome",
     "--permission-mode",
     "acceptEdits",
-    "--settings",
-    JSON.stringify({ permissions: { allow: ["Bash"] } }),
+    "--allowedTools",
+    "Bash",
   ]);
   for (let i = 0; i < 120; i++) {
-    const r = rowOf(session);
+    const r = rowOf(name);
     const ran = standIn.answers.slice(calls).some((a) => "command" in a);
     if (ran && r?.pid !== undefined) {
       // The model has asked for the command; give Claude Code a moment to be running it.
       await sleep(3_000);
-      const now = rowOf(session) ?? r;
+      const now = rowOf(name) ?? r;
       console.log(`${clock()}  ${name}, in its command: ${shown(now)}`);
-      return { ...now, sessionId: session };
+      return now;
     }
     await sleep(1_000);
   }
-  throw new Error(`${name} never ran its command: ${shown(rowOf(session))}`);
+  throw new Error(
+    `${name} never ran its command: ${shown(rowOf(name))}; the model answered ${JSON.stringify(standIn.answers.slice(calls))}`,
+  );
 }
 
 try {
@@ -132,14 +138,13 @@ try {
 
   // A crash: its process killed, as githost's walk and an out-of-memory kill do.
   const crashed = await inACommand("crashed");
-  const session = crashed.sessionId ?? "";
   if (crashed.pid !== undefined) process.kill(crashed.pid, "SIGKILL");
   console.log(`${clock()}  killed ${String(crashed.pid)}`);
   const seen: string[] = [];
   let firstAfter: Row | undefined;
   for (let i = 0; i < 20; i++) {
     await sleep(1_000);
-    const r = rowOf(session);
+    const r = rowOf(name);
     firstAfter ??= r;
     const s = shown(r);
     if (seen.at(-1) !== s) {
@@ -156,7 +161,7 @@ try {
     !seen.some((s) => s.startsWith("state stopped")),
   );
   try {
-    claude(["stop", crashed.id ?? session]);
+    claude(["stop", crashed.id ?? ""]);
   } catch (e) {
     console.log(`(stopping the crashed one: ${String(e)})`);
   }
@@ -167,7 +172,7 @@ try {
   let after: Row | undefined;
   for (let i = 0; i < 20; i++) {
     await sleep(1_000);
-    after = rowOf(stopped.sessionId ?? "");
+    after = rowOf("stopped");
     if (after?.state === "stopped") break;
   }
   check(
@@ -184,7 +189,12 @@ try {
     console.error("cleaning up:", e);
   }
   claudeApi.close();
-  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  try {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  } catch (e) {
+    // On Windows, Claude Code's background service may still hold it open.
+    console.error("removing its folder:", e);
+  }
 }
 console.log(failed ? "\nCRASH LIST FAILED" : "\nCRASH LIST OK");
 process.exit(failed ? 1 : 0);
