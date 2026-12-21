@@ -25,7 +25,6 @@ import {
   splitPath,
   type MachineChange,
   type MachineListing,
-  type MachinePorts,
   type Whose,
   whoseKey,
 } from "../../lib/machine-view";
@@ -217,7 +216,6 @@ export default function Workspace({
   >();
   const [recent, setRecent] = useState<readonly string[]>([]);
   const [changes, setChanges] = useState(lately);
-  const [ports, setPorts] = useState<MachinePorts | null>(null);
   // Open from the start where there's room: it's what somebody who knows a codespace looks for.
   const [dock, setDock] = useState(() => !narrow());
   const [dockTall, setDockTall] = useState(260);
@@ -821,20 +819,6 @@ export default function Workspace({
       setChanges(((await res.json()) as { entries: MachineChange[] }).entries);
   }, [whose]);
 
-  // What listens in it: asked with what changed, and by the page itself, so neither is a visit.
-  const refreshPorts = useCallback(async () => {
-    const res = await fetch(machineUrl(whose, "ports"), {
-      credentials: "same-origin",
-    });
-    if (res.ok) setPorts((await res.json()) as MachinePorts);
-  }, [whose]);
-  useEffect(() => {
-    void refreshPorts();
-  }, [refreshPorts]);
-  const refreshAll = useCallback(async () => {
-    await Promise.all([refreshLately(), refreshPorts()]);
-  }, [refreshLately, refreshPorts]);
-
   /** The line between the editor and the terminals, dragged or moved by the arrow keys. */
   const size = (to: number): void =>
     setDockTall(
@@ -1192,10 +1176,9 @@ export default function Workspace({
                 whose={whose}
                 short={short}
                 changes={changes}
-                ports={ports}
                 now={now}
                 onOpen={(path) => opensTheirs({ path })}
-                onRefresh={refreshAll}
+                onRefresh={refreshLately}
               />
             </div>
           )}

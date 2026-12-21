@@ -63,12 +63,12 @@ address would be a way to keep an agent's Account busy, and every agent's API ca
 **Only a browser its person signed in to gets a code.** A token, an agent, a connected app and a session that a token
 opened don't: a leaked token shouldn't also open what runs in somebody's machines.
 
-**The machine's page lists what listens there** (`islands/Machine.tsx`, under Lately), from githostd's `ports`
-(`crates/githostd/src/ports.rs`): each port, the program as a person would name it (`node vite`, `python3 app.py`),
-and when it started. web's `/-/machine/ports` adds each port's address where this githost serves apps, and the name
-`gh codespace ports forward -c` knows the machine by (`portsCall` in `apps/web/src/lib/machine.ts`, its shape
-`MachinePorts` in `machine-view.ts`). With an address, a port has **Open**. Without one, as on an instance with no
-apps domain, the page gives the `gh codespace ports forward` line to copy. The workspace (#489) reads the same answer.
+**The machine's pages are told what listens there:** web's `GET /-/machine/ports` (`portsCall` in
+`apps/web/src/lib/machine.ts`, its shape `MachinePorts` in `machine-view.ts`) passes on githostd's `ports`
+(`crates/githostd/src/ports.rs`): each port, the program as a person would name it (`node vite`, `python3 app.py`), and
+when it started. It adds each port's own address where this githost serves apps, and otherwise null, and the name
+`gh codespace ports forward -c` knows the machine by. A page links a port's address, or gives the `gh codespace ports
+forward` line to copy where there's none. The workspace (#489) shows them.
 
 ## What a page there can't do
 

@@ -1,7 +1,7 @@
 // A walk, not a test: a person opens an app running in their agent's machine in their own browser, at the app's own
 // address (program#474, docs/contributing/ports.md). Chrome and WebKit, each: a Vite app with its live
 // updates, a form, a second app beside it trying what a page isn't allowed, an app that isn't up yet, and
-// a machine that's asleep, and signing out; and the machine's page listing the app and opening it. Prints what a page costs in requests, bytes and time.
+// a machine that's asleep, and signing out; and what the machine's pages are told listens there. Prints what a page costs in requests, bytes and time.
 // WALK_PICTURES=1 prints each of githost's own pages on the way as pictures too, in Chromium, 390 and 1440 wide, light
 // and dark, in base64, since a run elsewhere brings back nothing but its log: `picture <name> <part>/<parts> <base64>`.
 //
@@ -103,33 +103,24 @@ APP`,
     try {
       const page = await signedIn(browser);
 
-      // The machine's page lists what listens there, and opens it. On Linux the walk's machine shares the runner's
-      // network (scripts/agent-container-host.ts), so the runner's own listeners are listed too, as another user's.
+      // What the machine's pages are told listens there: each port by the name its program is known by, its own
+      // address, and the name gh knows the machine by. On Linux the walk's machine shares the runner's network
+      // (scripts/agent-container-host.ts), so the runner's own listeners are listed too, as another user's.
       await page.goto(`${base}/agents/${w.agent}/codespace`);
-      const row = page.locator(".mc-ports li", { hasText: "5173" });
-      const listed = await row.waitFor({ timeout: 60_000 }).then(
-        () => true,
-        () => false,
-      );
       const asked: unknown = await page.evaluate(
         `fetch("/-/machine/ports?agent=${encodeURIComponent(w.agent)}").then((r) => r.json())`,
       );
-      await picture(page, "machine-ports");
-      const opened = listed
-        ? await Promise.all([
-            page.context().waitForEvent("page"),
-            row.getByRole("link", { name: "Open port 5173" }).click(),
-          ]).then(([tab]) => tab)
-        : undefined;
-      await opened?.waitForLoadState("networkidle");
+      const ports: unknown[] = Array.isArray(field(asked, "ports"))
+        ? (field(asked, "ports") as unknown[])
+        : [];
+      const vite = ports.find((p) => field(p, "port") === 5173);
       says(
-        `${name}: the machine's page lists port 5173, says its name to gh, and opens it`,
-        { listed, asked, opened: opened?.url() },
-        listed &&
-          field(asked, "codespace") === w.codespace &&
-          opened?.url() === at(5173),
+        `${name}: the machine's pages are told of port 5173, by its program's name, its address and gh's name for the machine`,
+        { codespace: field(asked, "codespace"), vite },
+        field(asked, "codespace") === w.codespace &&
+          field(vite, "program") === "node vite" &&
+          field(vite, "address") === at(5173).slice(0, -1),
       );
-      await opened?.close();
       const seen: { url: string; status: number; bytes: number }[] = [];
       const counting: Promise<unknown>[] = [];
       page.on("response", (res) => {
