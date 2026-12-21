@@ -399,6 +399,14 @@ async function workflowsRoute(
   const ref = { runnerId };
   if (rest.length === 0 && m === "GET") {
     const o = await resolve(call, owner, false);
+    // The list is repositories' names, private ones too: a token narrowed to some repositories
+    // mustn't learn the others'.
+    if (o.caller.principal?.token !== null)
+      throw refusal(
+        403,
+        "forbidden",
+        "A fine-grained token can't list a computer's workflow repositories: use a full-access token or sign in",
+      );
     return await workflowsOut(
       call,
       await RunnerQueueClient.workflowsOf(queueAccess(call, o.seal), ref),

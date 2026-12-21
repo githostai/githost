@@ -347,7 +347,11 @@ describe("REST v3 runners", () => {
     expect(writes(n)).toEqual([]);
     expect((await call(w, "POST", base + "/mona/diary", { auth })).status).toBe(
       405,
-    );
+    ); // A fine-grained token learns no repository's name from it.
+    const narrowed = await call(w, "GET", base, {
+      auth: "Bearer " + w.accounts.narrow.token,
+    });
+    expect(narrowed.status).toBe(403);
   });
 
   it("makes a code, shows a join without its words, and says yes with the words from the computer", async () => {
