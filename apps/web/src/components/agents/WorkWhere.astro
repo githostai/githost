@@ -1,0 +1,79 @@
+---
+/**
+ * Where an agent's work is, one line under what it was asked for (githost#666): merged and when, in an
+ * open pull request, or on a branch it pushed to. How much of a branch isn't on the default one, and
+ * its open pull request, come right after the page (pages/-/read/where.ts); without them the line
+ * still says where to look.
+ *
+ * @example <WorkWhere where={{ kind: "branch", repo: "harbor/tides", branch: "fix/midnight", at: 0, elsewhere: 0 }} all="/agents/harbor/almanac?tab=activity" />
+ */
+import type { WorkWhere } from "../../lib/account/work-where";
+import { commitsPath, comparePath, pullPath } from "../../lib/format";
+import Time from "../Time.astro";
+
+interface Props {
+  where: WorkWhere;
+  /** Everything it did, for the other repositories it pushed to. */
+  all: string;
+}
+const { where: w, all } = Astro.props;
+const files = (n: number | undefined) => (n === undefined ? null : `${n.toLocaleString("en-US")} ${n === 1 ? "file" : "files"} changed`);
+---
+<p class="where-line">
+  <span class="where-label">Its work</span>
+  <span>
+    {w.kind === "pull" ? (
+      <>
+        {w.pull.state === "merged" ? <>Merged{" "}<Time at={w.pull.mergedAt ?? w.pull.updatedAt} format="words" /></> : <>{w.pull.draft ? "In a draft pull request" : "In an open pull request"}, not merged</>}:{" "}<a href={pullPath(w.pull.repo, w.pull.number)}>{w.pull.title}</a>{" "}<span class="nowrap">{w.pull.repo}#{w.pull.number}</span>{files(w.pull.files) !== null && <>, {files(w.pull.files)}</>}.
+      </>
+    ) : (
+      <>
+        Pushed to <a class="mono" href={commitsPath(w.repo, { ref: w.branch })}>{w.branch}</a> in {w.repo}{" "}<Time at={w.at} format="words" />.<span data-where-ahead data-repo={w.repo} data-branch={w.branch} data-pushed={w.at} data-compare={comparePath(w.repo, null, w.branch)} data-pull={pullPath(w.repo, 0)}></span>
+      </>
+    )}
+    {w.elsewhere > 0 && <>{" "}It also pushed to <a href={all}>{w.elsewhere} more {w.elsewhere === 1 ? "repository" : "repositories"}</a>.</>}
+  </span>
+</p>
+<script>
+  import { aheadWords, type BranchAhead } from "../../lib/account/work-where";
+  /** The answer for a push, kept while the page is open: the page writes this line again as it keeps up. */
+  let had: { key: string; answer: BranchAhead } | null = null;
+  const link = (href: string, words: string): HTMLAnchorElement => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = words;
+    return a;
+  };
+  const write = (at: HTMLElement, a: BranchAhead): void => {
+    const branch = at.dataset["branch"] ?? "";
+    const parts: (string | Node)[] = [` ${aheadWords(branch, a)}`];
+    if (branch !== a.base && a.ahead > 0) {
+      if (a.pull !== null)
+        parts.push(a.ahead === 1 && !a.capped ? " It's in " : " They're in ", link((at.dataset["pull"] ?? "").replace(/0$/, String(a.pull.number)), a.pull.title), ".");
+      parts.push(" ", link(at.dataset["compare"] ?? "", "See what changed"));
+    }
+    at.replaceChildren(...parts);
+  };
+  const fill = async (): Promise<void> => {
+    const at = document.querySelector<HTMLElement>("[data-where-ahead]");
+    if (at === null) return;
+    const { repo = "", branch = "", pushed = "" } = at.dataset;
+    const key = `${repo} ${branch} ${pushed}`;
+    if (had?.key === key) write(at, had.answer);
+    const res = await fetch(`/-/read/where?${new URLSearchParams({ repo, branch })}`, { credentials: "same-origin" }).catch(() => null);
+    // Gone, too far apart to compare, or offline: the line says where it was pushed, and no more.
+    if (res === null || !res.ok) return;
+    const answer = (await res.json()) as BranchAhead;
+    had = { key, answer };
+    if (at.isConnected && at.dataset["pushed"] === pushed) write(at, answer);
+  };
+  void fill();
+  document.addEventListener("githost:page-written", () => void fill());
+</script>
+<style>
+  /* Beside the goal it answers, on the same quiet line (GoalLine). */
+  .where-line { display: flex; gap: var(--space-inline); align-items: baseline; margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
+  .where-line > :last-child { min-width: 0; overflow-wrap: anywhere; }
+  .where-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
+  .where-line :global(a) { color: var(--fg-default); text-decoration: underline; text-decoration-color: var(--border-default); text-underline-offset: 0.2em; }
+</style>

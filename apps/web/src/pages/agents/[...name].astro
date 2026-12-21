@@ -13,6 +13,7 @@
 // A POST 2 (agentAct). Restore… posts to ./[...name]/restore.astro, which shows its new token once. Signed out: pages/-/profile.
 import { endDay } from "@githost/lib/end-day";
 import { HttpError } from "@githost/lib/http-error";
+import WorkWhere from "../../components/agents/WorkWhere.astro";
 import WriteBox from "../../components/agents/WriteBox.astro";
 import OnCard from "../../components/agents/OnCard.astro";
 import AgentStatus from "../../components/agents/AgentStatus.astro";
@@ -33,6 +34,7 @@ import PullRows from "../../components/agents/PullRows.astro";
 import SaidToYou from "../../components/agents/SaidToYou.astro";
 import KeepsUp from "../../components/agents/KeepsUp.astro";
 import SinceLooked from "../../components/agents/SinceLooked.astro";
+import { whereOf } from "../../lib/account/work-where";
 import { MERGED_SHOWN, PULLS_READ, pullsShown } from "../../lib/account/agent-pulls";
 import { writeToAgent } from "../../lib/account/write-to";
 import { longer } from "../../lib/account/ending";
@@ -592,6 +594,8 @@ const waits = head === null ? null : waitsFor(head);
 // Its pull requests, open then merged (lib/account/agent-pulls.ts). Its work below leaves out what
 // these say.
 const pulls = a?.pulls === null || a?.pulls === undefined ? null : pullsShown(a.pulls);
+/** Where its work is now: on the default branch, in a pull request, or on a branch of its own. */
+const where = a === null ? null : whereOf(a.pulls ?? [], events);
 const pullHrefs = new Set((a?.pulls ?? []).map((p) => pullPath(p.repo, p.number)));
 // What its comments said to the viewer, from the same events: whole in Said to you, not in Its work.
 const asks = a !== null && me.kind === "user" ? asksOf(events, me.name) : [];
@@ -755,6 +759,9 @@ const haltRunner = live === undefined ? null : (() => {
           <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={me.name.toLowerCase()} mayChange={may.goal} session={live === undefined ? "none" : live.queued ? "waiting" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none"} action={here} acted={goalActed} cancel={here} open={Astro.url.searchParams.get("goal") === "1" && tab === "overview" ? "change" : undefined} />
         </div>
       )}
+      </div>
+      <div class="live-bit" data-live-part="where">
+        {where !== null && <WorkWhere where={where} all={tabPath("activity")} />}
       </div>
       {a.role !== null && <RoleLine role={a.role} />}
       {on !== null && (

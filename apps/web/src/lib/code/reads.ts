@@ -559,6 +559,33 @@ export function codeReads(d: CodeReadDeps) {
       );
       return out.branches.map((b) => shortHead(b.name));
     },
+    /**
+     * What branch `head` has that the default branch lacks, and the open pull request from it: the
+     * compare names the default branch itself (its base is HEAD) and reads no files. 3 calls at most.
+     */
+    ahead: async (r: string, head: string) => {
+      const c = await json(d, r, "compare", {
+        base: "HEAD",
+        head: `refs/heads/${head}`,
+        page: 1,
+        perPage: 1,
+        files: false,
+      });
+      const base = shortHead(c.baseRef);
+      const [pull] =
+        base === head || c.aheadBy === 0
+          ? []
+          : await d.joins.pullsForHeads(r, [head]);
+      return {
+        base,
+        ahead: c.aheadBy,
+        capped: c.countsCapped,
+        pull:
+          pull === undefined
+            ? null
+            : { number: pull.number, title: pull.title },
+      };
+    },
     /** A page of branches: each with protection, its tip author's account and its open pull request. */
     branches: async (
       r: string,
