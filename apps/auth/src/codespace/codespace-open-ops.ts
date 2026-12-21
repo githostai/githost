@@ -269,12 +269,4 @@ async function relay(
   );
 }
 
-export {
-  open,
-  opensFor,
-  relay,
-  requireOpener,
-  stillOpens,
-  tunnel,
-  withTunnel,
-};
+export { open, opensFor, relay, requireOpener, stillOpens, tunnel, withTunnel };

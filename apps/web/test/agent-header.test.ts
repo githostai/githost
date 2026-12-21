@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   headerOf,
+  askedOf,
   heldOf,
   waitsFor,
   type HeaderRunner,
@@ -37,6 +38,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   unavailable: false,
   retired: null,
   resting: null,
+  machineHeld: null,
   sessions: null,
   ...over,
 });
@@ -253,4 +255,63 @@ void test("a start nobody took within the deadline says it didn't start, and wha
   );
   // An ordinary end is no such thing.
   assert.equal(heldOf(undefined, endedSession, [laptop], "ada"), null);
+});
+
+void test("a start held on its person's codespace says what to do to them, and only that it waits to anyone else (githost/program#474)", () => {
+  const starting: AgentSession = {
+    ...endedSession,
+    state: "starting",
+    queued: false,
+    runner: "cs1",
+    endedAt: null,
+    endedWhy: null,
+  };
+  const held = (reason: "sign-in" | "runner") => ({
+    person: 1,
+    on: "codespace" as const,
+    reason,
+    machine: { name: "ada-studio", displayName: "studio" },
+    since: 5,
+  });
+  const hers = askedOf(starting, held("sign-in"), 1, "ada");
+  assert.ok(hers !== null);
+  assert.equal(hers.yours, true);
+  assert.equal(
+    hers.words.head,
+    "Waiting for you to sign in to Claude in studio",
+  );
+  assert.equal(
+    askedOf(starting, held("runner"), 1, "ada")?.words.head,
+    "Waiting for you to run githost-runner in studio",
+  );
+  // Someone else above it, whom auth tells whom it waits on and not where: that, never the machine or why.
+  const theirs = askedOf(
+    starting,
+    { ...held("sign-in"), machine: null },
+    2,
+    "ada",
+  );
+  assert.ok(theirs !== null);
+  assert.equal(theirs.yours, false);
+  assert.equal(theirs.words.head, "Waiting");
+  assert.doesNotMatch(theirs.words.line, /studio|sign in/);
+  // Told the machine anyway, it still says only that.
+  assert.deepEqual(askedOf(starting, held("sign-in"), 2, "ada"), theirs);
+  // With nothing live, nothing held.
+  assert.equal(askedOf(undefined, held("sign-in"), 1, "ada"), null);
+  // The header takes it where the runners say nothing.
+  const sessions: HeaderFacts["sessions"] = {
+    sessions: [starting],
+    compact: { state: "starting", since: 5, session: starting.id },
+    live: starting,
+    budget: null,
+    yourLogin: false,
+  };
+  const head = headerOf(
+    facts({ machineHeld: held("sign-in"), sessions }),
+    { id: 1, login: "ada", signedIn: true },
+    { fundedAt: null, now: 9 },
+    [],
+  );
+  assert.equal(head.held?.yours, true);
 });
