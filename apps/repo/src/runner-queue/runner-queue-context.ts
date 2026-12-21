@@ -61,6 +61,8 @@ interface RunnerQueuePorts {
   boot(runner: RunnerQueueBoot): Promise<RunnerQueueBooted>;
   /** End its container for good and delete its saved folder; whether the engine took it. Never throws. */
   forget(runner: RunnerQueueBoot): Promise<boolean>;
+  /** Have a codespace that's up go by its new idle limit; whether the engine took it. Never throws. */
+  idle(runner: RunnerQueueBoot): Promise<boolean>;
   /**
    * A person in this runner's machine (program#394): `request` carried to its ContainerDomain's
    * `/machine/<op>` under repo's seal for whose it is (`user`: the agent, or the codespace's person), its
