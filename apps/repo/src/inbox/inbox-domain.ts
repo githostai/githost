@@ -58,7 +58,7 @@ import {
   readObject,
   type Json,
 } from "../tenant/tenant-parse.ts";
-import type { AgentGrant } from "../tenant/reach/reach.ts";
+import type { ServedGrant } from "../tenant/reach/reach.ts";
 import * as ChainSql from "./chain/chain-sql.ts";
 import * as HandoffOps from "./heir/handoff-ops.ts";
 import * as HeirOps from "./heir/heir-ops.ts";
@@ -633,7 +633,7 @@ class InboxDomain extends DurableObject<Env> {
       isMessage && principal?.stopped !== undefined
         ? stoppedRefusal(principal.login, principal.stopped)
         : undefined;
-    let grant: AgentGrant | null = null;
+    let grant: ServedGrant | null = null;
     try {
       grant = await this.freshGrant(opened);
     } catch (error) {
@@ -837,7 +837,7 @@ class InboxDomain extends DurableObject<Env> {
    */
   async freshGrant(
     opened: OpenedClaims | undefined,
-  ): Promise<AgentGrant | null> {
+  ): Promise<ServedGrant | null> {
     const context = this.context;
     const c = actingAgent(opened);
     if (context === undefined || opened === undefined || c === undefined)

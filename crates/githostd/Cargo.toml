@@ -14,7 +14,10 @@ name = "githost-runner"
 path = "src/main.rs"
 
 [dependencies]
-gix = { version = "0.91", default-features = false, features = ["sha1", "index", "excludes"] }
+# revision: where a branch left the default one, and its commits since (changes.rs).
+gix = { version = "0.91", default-features = false, features = ["sha1", "index", "excludes", "revision"] }
+# git's own line diff, for how many lines a file changed by, and which (changes.rs). The one gix itself uses.
+gix-imara-diff = { version = "0.3", features = ["unified_diff"] }
 githost-commit = { path = "../commit" }
 githost-wire = { path = "../wire" }
 # rustls: githost.ai is https. Without it every call there fails ("TLS required").
@@ -38,6 +41,7 @@ futures-util = "0.3.34"
 rand = { version = "0.10", features = ["thread_rng"] }
 
 [target.'cfg(unix)'.dependencies]
+alacritty_terminal = { version = "0.26.0", default-features = false }
 # Workflow jobs on a person's own computer (workflows.rs), run by the same code as in githost's containers.
 githost-job-runner = { path = "../runner" }
 libc = "0.2"

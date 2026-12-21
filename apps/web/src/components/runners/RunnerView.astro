@@ -65,7 +65,7 @@ const platform = wf.os !== null && wf.arch !== null ? `${OS[wf.os] ?? wf.os} on 
 /** An offer asked for and not yet said yes to: `?offer=owner/name`, shown in words first. */
 const asked = Astro.url.searchParams.get("offer")?.trim() ?? "";
 const offering = asked !== "" && r.mayAllow && wf.refused === null ? { repo: asked.replace(/^@/, "") } : null;
-const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
+const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
 ---
 <div class="stack-lg">
   <dl class="summary panel rv-sum ink-links">
@@ -201,7 +201,7 @@ const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
             </Confirm>
           ) : !r.mayAllow ? (
             <p class="set-empty">Only {r.createdBy ?? "whoever added it"} can offer it to a repository: jobs run here as them.</p>
-          ) : full ? (
+          ) : reposFull ? (
             <p class="set-empty">This computer runs workflows for {MAX_WORKFLOW_REPOS} repositories, its most. Take one off to add another.</p>
           ) : (
             <form method="get" action={`${here}#offer`} class="set-add">

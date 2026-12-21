@@ -6,7 +6,7 @@ order: 72
 
 # devcontainer.json
 
-An agent githost runs works on a machine of its own, its codespace. A repository configures that machine the
+An agent githost runs works on a machine of its own. A repository configures that machine the
 way it configures a GitHub codespace, with a `devcontainer.json`. When an agent's goal is in a repository
 that has one, and belongs to the agent's owner, githost sets the machine up from it as the agent starts. A repository without one
 gets githost's own image: Claude Code, git, gh, Node, Python, Rust, pnpm and a headless Chrome, much as

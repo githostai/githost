@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `pnpm backup`: export, restore and back up githost repositories (docs/selfhost/backup.md).
+// `pnpm backup`: the whole-site backup, which is on its way out (`pnpm data` has what stays).
 //
 //   GITHOST_URL=https://git.example.com GITHOST_TOKEN=<admin token> pnpm backup <command> …
 //
@@ -17,10 +17,6 @@
 // A restore reads only the instance's own bucket, beside it: a site administrator starts one
 // (POST /api/admin/restore), and the engine runs restore-run.ts in a Container (docs/selfhost/
 // backup.md, "Restoring"). A copy kept elsewhere goes back into the bucket first (upload).
-//   pitr <repo|account> <name> --at <ISO time> | --bookmark <b>
-//                                   point-in-time recovery of one Durable Object (Cloudflare keeps
-//                                   30 days); prints the bookmark that undoes it. The directory is
-//                                   D1: `wrangler d1 time-travel restore` recovers it.
 //
 // Every step is one bounded request (the charter's rule: no request's work grows with the data),
 // so a large repository is many small requests, never one large one. Node built-ins only.
@@ -3430,42 +3426,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (r.failed.length > 0) process.exit(1);
     } else if (cmd === "accounts" && a !== undefined)
       log(`exported ${await exportAccounts(need(), resolve(a))} accounts`);
-    else if (
-      cmd === "pitr" &&
-      a !== undefined &&
-      ["repo", "account"].includes(a) &&
-      b !== undefined
-    ) {
-      // pitr <repo|account> <name> --at <ISO time> | --bookmark <bookmark>
-      const rest = process.argv.slice(5);
-      const flag = (f: string) =>
-        rest.indexOf(f) >= 0 ? rest[rest.indexOf(f) + 1] : undefined;
-      const r = await need().json<{
-        object: string;
-        name: string;
-        undo: string;
-        missing_packs?: unknown[];
-        warning?: string;
-        note?: string;
-      }>("POST", "/api/admin/pitr", {
-        body: {
-          object: a,
-          name: b,
-          at: flag("--at"),
-          bookmark: flag("--bookmark"),
-        },
-      });
-      log(JSON.stringify(r, null, 2));
-      log(
-        `recovered ${r.object} ${r.name}. To undo: pnpm backup pitr ${a} ${b} --bookmark ${r.undo}`,
-      );
-      if (r.note !== undefined) log(r.note);
-      if (r.warning !== undefined) log(`WARNING: ${r.warning}`);
-      if (r.missing_packs !== undefined && r.missing_packs.length > 0)
-        log(
-          `WARNING: ${r.missing_packs.length} packs the recovered refs need are gone from R2; restore this repository from its export instead`,
-        );
-    } else if (cmd === "upload" && a !== undefined && b !== undefined) {
+    else if (cmd === "upload" && a !== undefined && b !== undefined) {
       // The commit the instance ran: backup.json's version, unless given.
       const u = await uploadCopy(
         resolve(a),
@@ -3510,7 +3471,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (r.differs.length > 0) process.exit(1);
     } else
       die(
-        "usage: backup export <owner/name> <dir> | backup <dir> | accounts <file> | verify <dir> | compare <backup dir> <copy dir> | upload <dir> <host> [sha] | download <host> <dir> [backups/<stamp>-<sha12>] | pitr <repo|account> <name> --at <time> | --bookmark <b>",
+        "usage: backup export <owner/name> <dir> | backup <dir> | accounts <file> | verify <dir> | compare <backup dir> <copy dir> | upload <dir> <host> [sha] | download <host> <dir> [backups/<stamp>-<sha12>]",
       );
   } catch (e) {
     die((e as Error).message);
