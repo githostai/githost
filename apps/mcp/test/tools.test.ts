@@ -8452,6 +8452,51 @@ describe("the Projects tools", () => {
       ).toBe(true);
   });
 
+  it("open_issue opens an issue into a Project, with its field values, in one call", async () => {
+    const w = fakeWorld({
+      repo: repoAnswer,
+      project: projectAnswer,
+      tenant: tenantAnswer,
+    });
+    const r = await callTool(w, w.accounts.person.token, "open_issue", {
+      repo: "mona/kiosk",
+      title: "Fence the fuel pumps",
+      project: "mona/1",
+      project_values: { Status: "Todo" },
+    });
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    const posted = w.sent.filter((c) => c.to === "project");
+    expect(posted.map((c) => [c.method, c.path])).toEqual([
+      ["POST", "/items/batch"],
+    ]);
+    expect(at(posted[0]?.body, "numbers")).toEqual([8]);
+    expect(at(posted[0]?.body, "values")).toEqual([]);
+    expect(at(posted[0]?.body, "named")).toEqual([
+      { field: "Status", value: "Todo" },
+    ]);
+    expect(at(r.body, "result", "structuredContent", "project_item")).toBe(
+      P_ITEM.itemId,
+    );
+    expect(at(r.body, "result", "content", 0, "text")).toMatch(
+      /in the Project mona\/1/,
+    );
+    for (const wrong of [
+      { project: "mona" },
+      { project: "mona/0" },
+      { project_values: { Status: "Todo" } },
+      { project: "mona/404" },
+    ]) {
+      const before = w.sent.filter((c) => c.to === "repo").length;
+      const refused = await callTool(w, w.accounts.person.token, "open_issue", {
+        repo: "mona/kiosk",
+        title: "Wrong",
+        ...wrong,
+      });
+      expect(at(refused.body, "result", "isError")).toBe(true);
+      expect(w.sent.filter((c) => c.to === "repo").length).toBe(before);
+    }
+  });
+
   it("project_add_field makes a date field, and a single select only with its options", async () => {
     const w = world();
     const add = (more: object) =>
