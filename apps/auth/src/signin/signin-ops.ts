@@ -713,8 +713,17 @@ async function unlink(
   ]);
 }
 
+/** Nobody signs in as `accountId` again: what did so is gone. Again, it changes nothing. One subrequest. */
+async function forget(reads: Reads, accountId: number): Promise<void> {
+  await SignInD1.write(
+    SignInD1.writer(reads),
+    SignInD1.forgetQueries(accountId),
+  );
+}
+
 export type { Admission, External, LinkRefusal, LinkUsed, Refusal, Settings };
 export {
+  forget,
   issueLink,
   liveLink,
   parseIdentityRestoreBody,
