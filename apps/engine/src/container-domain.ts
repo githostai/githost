@@ -727,7 +727,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   /**
    * A browser's request for an app listening in the machine (program#474), from the ports Worker, whose
    * only word is auth's grant: this machine, this port, this person, for a minute. The same person-only
-   * rule as a shell's for a machine that holds someone's own secrets.
+   * rule as a shell's for a machine that holds someone's own secrets, and a person's own codespace opens
+   * for them alone.
    */
   private async app(request: Request): Promise<Response> {
     const keys = await importIssuerKeys(
@@ -748,10 +749,14 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     if (
       grant === undefined ||
       of === undefined ||
-      // A grant names an agent's machine; a person's own codespace opens no app on one.
-      !("agentId" in of) ||
-      grant.agentId !== of.agentId ||
-      grant.runnerId !== of.runnerId
+      grant.runnerId !== of.runnerId ||
+      // The machine the grant names, as its address did: an agent's, or a person's own codespace, which
+      // opens for that person alone.
+      !("agentId" in grant
+        ? "agentId" in of && grant.agentId === of.agentId
+        : "codespace" in of &&
+          grant.codespace === of.codespace &&
+          grant.by === of.ownerId)
     )
       throw new HttpError({
         status: 403,

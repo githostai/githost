@@ -1,6 +1,6 @@
 // An app's live connection (Vite's updates, an app's own WebSocket), relayed so that it ends when the person
-// may no longer open the machine. While anything passes, their grant is asked for again every few
-// minutes; a connection nothing passes on shows nobody anything. After a quiet spell longer than that, what
+// may no longer open the machine. While anything passes, their grant is asked for again every
+// minute; a connection nothing passes on shows nobody anything. After a quiet spell longer than that, what
 // comes first waits for the answer, so nothing passes for somebody who may no longer look.
 import type {
   CloseEvent,
