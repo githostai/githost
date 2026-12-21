@@ -8183,7 +8183,10 @@ jobs:
       );
       await until(
         () => b.get("/activity"),
-        (p) => /bypassing its rule[\s\S]{0,80}pending check ci/.test(p.html),
+        (p) =>
+          /bypassing the branch(?:'|&#x27;|&#39;)s rule[\s\S]{0,80}pending check <code>ci<\/code>/.test(
+            p.html,
+          ),
         "Activity to say the rule was bypassed",
       );
     },
