@@ -1073,13 +1073,13 @@ const STOP_CASES: Readonly<Record<keyof typeof StopF, Case>> = {
     f: StopF.stopAllStranger,
     call: (sent) => CALLS["PUT /stop/tree"](StopF.stopAllStranger, sent),
   },
-  startAllNotStopped: {
-    f: StopF.startAllNotStopped,
-    call: (sent) => CALLS["DELETE /stop/tree"](StopF.startAllNotStopped, sent),
+  startAllMissing: {
+    f: StopF.startAllMissing,
+    call: (sent) => CALLS["DELETE /stop/tree"](StopF.startAllMissing, sent),
   },
-  viewNone: {
-    f: StopF.viewNone,
-    call: (sent) => CALLS["GET /stop/tree"](StopF.viewNone, sent),
+  viewMissing: {
+    f: StopF.viewMissing,
+    call: (sent) => CALLS["GET /stop/tree"](StopF.viewMissing, sent),
   },
   reach: {
     f: StopF.reach,

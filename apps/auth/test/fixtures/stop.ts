@@ -75,8 +75,8 @@ const stopAllStranger = {
   match: ["message"],
 } satisfies Fixture<{ readonly why: string | null }, Walk.View>;
 
-const startAllNotStopped = {
-  name: "an agent nobody stopped with everyone under it has none to start again",
+const startAllMissing = {
+  name: "an agent that isn't there has none under it to start again",
   method: "DELETE",
   route: "/stop/tree",
   path: "/stop/tree",
@@ -84,15 +84,12 @@ const startAllNotStopped = {
   caller: { kind: "seal", as: "person", token: "session" },
   body: null,
   status: 404,
-  answer: {
-    type: "not-stopped",
-    message: "Nobody has stopped this one with everyone under it",
-  },
-  match: ["type", "message"],
+  answer: { message: "Not Found" },
+  match: ["message"],
 } satisfies Fixture<null, Walk.View>;
 
-const viewNone = {
-  name: "an agent nobody stopped with everyone under it has no such stop to read",
+const viewMissing = {
+  name: "an agent that isn't there has no such stop to read",
   method: "GET",
   route: "/stop/tree",
   path: "/stop/tree?which=all&after=0",
@@ -152,8 +149,8 @@ const told = {
 const STOP_FIXTURES = {
   stopAll,
   stopAllStranger,
-  startAllNotStopped,
-  viewNone,
+  startAllMissing,
+  viewMissing,
   reach,
   lift,
   told,
