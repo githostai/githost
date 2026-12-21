@@ -858,6 +858,10 @@ const CALLS = {
     f: Fixture<Inbound.RunnerRemovedMessage, unknown>,
     sent: Sent[],
   ) => SessionClient.runnerRemoved(account(f, sent), refOf(f), f.body),
+  "POST /session/back": (
+    f: Fixture<Inbound.RunnerBackMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.runnerBack(account(f, sent), refOf(f), f.body),
   "POST /remove": (
     f: Fixture<{ readonly path: string }, unknown>,
     sent: Sent[],

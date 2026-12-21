@@ -6040,10 +6040,52 @@ describe("its items follow their issues", () => {
       call<Projects.Insights>(P, owner, "GET", "/insights?chart=1"),
     );
     expect(saved.charts).toEqual([
-      { number: 1, name: "Points by size", ...changed },
+      { number: 1, name: "Points by size", ...changed, measure: "sum" },
     ]);
     expect(saved.groups.map((h) => h.name)).toEqual(["Sum of Points"]);
     expect(saved.values).toEqual([[3], [3], [0], [5]]);
+    // The Y-axis reads the field four ways (GitHub's Sum, Average, Minimum and Maximum).
+    const read = async (measure: string): Promise<Projects.Insights> =>
+      ok(
+        call<Projects.Insights>(
+          P,
+          owner,
+          "GET",
+          "/insights?chart=1&measure=" + measure,
+        ),
+      );
+    const [avg, min, max] = [
+      await read("average"),
+      await read("min"),
+      await read("max"),
+    ];
+    expect([avg, min, max].map((r) => r.groups.map((h) => h.name))).toEqual([
+      ["Average of Points"],
+      ["Minimum of Points"],
+      ["Maximum of Points"],
+    ]);
+    saved.values.forEach(([sum], i) => {
+      const [a, lo, hi] = [avg, min, max].map((r) => r.values[i]?.[0]);
+      // Where nothing has Points, a sum is 0 and an average, minimum or maximum is nothing.
+      if (sum === 0) return expect([a, lo, hi]).toEqual([null, null, null]);
+      expect(lo).toBeLessThanOrEqual(a ?? NaN);
+      expect(a).toBeLessThanOrEqual(hi ?? NaN);
+      expect(hi).toBeLessThanOrEqual(sum ?? NaN);
+    });
+    // Each X's total is measured over its items, never added up from the groups'.
+    expect(avg.totals).toEqual(avg.values.map(([v]) => v));
+    expect(saved.other).toBeNull();
+    await ok(
+      call(P, owner, "PATCH", "/charts/1", { ...changed, measure: "max" }),
+    );
+    const kept = await ok(
+      call<Projects.Insights>(P, owner, "GET", "/insights?chart=1"),
+    );
+    expect([kept.chart.measure, kept.values]).toEqual(["max", max.values]);
+    expect(
+      (await call(P, owner, "GET", "/insights?chart=1&measure=median")).status,
+    ).toBe(400);
+    await ok(call(P, owner, "PATCH", "/charts/1", changed));
     // A saved filter holds until the query gives another; an empty one takes it off.
     await ok(
       call(P, owner, "PATCH", "/charts/1", {
@@ -6264,6 +6306,7 @@ describe("its items follow their issues", () => {
       number: 2,
       name: "By status",
       ...field,
+      measure: "sum",
     });
 
     for (const [want, no] of [
@@ -7348,6 +7391,8 @@ describe("a Project's views", () => {
       }),
     );
     expect(roadmap.view.visibleFields).toEqual([]);
+    // A new view's headings show their counts (Field sum › Count, on at first).
+    expect(roadmap.view.fieldSums).toEqual({ fields: [], count: true });
     const set = await ok(
       call<Projects.FramedView>(
         projectOf(p.id),
@@ -7920,9 +7965,10 @@ describe("a view's grid", () => {
       sprint.fieldId,
       { count: 3, fields: { [String(points.fieldId)]: 8 } },
     ]);
-    expect([unsaved.view.sliceBy, unsaved.view.fieldSums.count]).toEqual([
+    // A new view counts, and sums no field (SUMS_DEFAULT); the unsaved sums leave it so.
+    expect([unsaved.view.sliceBy, unsaved.view.fieldSums]).toEqual([
       null,
-      false,
+      Projects.SUMS_DEFAULT,
     ]);
     // An unsaved field's values come with the rows, and only those asked for; the view keeps its own.
     const carried = (g: Projects.Grid) => [

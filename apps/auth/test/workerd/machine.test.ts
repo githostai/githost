@@ -10,7 +10,16 @@ import * as Machine from "../../src/machine/machine.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
-import { makeWorld, principalSeal, runnerSeal, storeRunner } from "./replay.ts";
+import { reads } from "@githost/directory/d1";
+import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as StreamOps from "../../src/stream/stream-ops.ts";
+import {
+  makeWorld,
+  principalSeal,
+  runnerSeal,
+  sentTo,
+  storeRunner,
+} from "./replay.ts";
 
 const AGENT = ACCOUNTS.agent;
 const PERSON = ACCOUNTS.person;
@@ -47,23 +56,42 @@ const agent = (): Promise<string> => principalSeal("agent", "full");
 const person = (): Promise<string> => principalSeal("person", "session");
 const stranger = (): Promise<string> => principalSeal("stranger", "session");
 
-async function begin(nativeId = NATIVE): Promise<{
+interface Begun {
   session: string;
   transcripts: string;
   earlier: boolean;
   again: boolean;
-}> {
+  live: number;
+}
+
+async function begin(nativeId = NATIVE): Promise<Begun> {
   const r = await call(AGENT, await agent(), "POST", "/session/machine", {
     nativeId,
     machine: MACHINE,
   });
   expect(r.status, JSON.stringify(r.body)).toBe(200);
-  return r.body as {
-    session: string;
-    transcripts: string;
-    earlier: boolean;
-    again: boolean;
-  };
+  return r.body as Begun;
+}
+
+/** The agent's sessions as its record keeps them: each one's state, and why it ended. */
+async function sessions(): Promise<
+  { id: string; state: string; endedWhy: string | null }[]
+> {
+  return await runInDurableObject(
+    env.AccountDomain.getByName(Account.objectName({ accountId: AGENT })),
+    (_i, state) =>
+      state.storage.sql
+        .exec<{ id: string; state: string; endedWhy: string | null }>(
+          "SELECT id, state, endedWhy FROM Session WHERE accountId = ? ORDER BY startedAt",
+          AGENT,
+        )
+        .toArray(),
+  );
+}
+
+/** How many of the agent's sessions are live: never more than one. */
+async function liveCount(): Promise<number> {
+  return (await sessions()).filter((s) => s.state !== "ended").length;
 }
 
 async function append(
@@ -164,6 +192,7 @@ describe("an agent's session on a person's own machine", () => {
       transcripts: "githost",
       earlier: false,
       again: true,
+      live: first.live,
     });
     expect(await append(first.session, 0, '{"a":1}\n')).toEqual({
       bytes: 8,
@@ -298,7 +327,7 @@ describe("an agent's session on a person's own machine", () => {
     expect(byRunner.body).toEqual({ refused: "no-session" });
   });
 
-  it("sleeps when the plugin goes away, wakes on the same conversation, and a new conversation renews it", async () => {
+  it("sleeps when the plugin goes away, wakes on the same conversation, and a new conversation moves it there", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const first = await begin();
     const away = await call(
@@ -330,7 +359,7 @@ describe("an agent's session on a person's own machine", () => {
     expect((await sessionOf(first.session, await person())).body).toMatchObject(
       {
         state: "ended",
-        endedWhy: "renewed",
+        endedWhy: "moved to another window",
       },
     );
     expect((await sessionOf(next.session, await person())).body).toMatchObject({
@@ -368,6 +397,147 @@ describe("an agent's session on a person's own machine", () => {
     expect((await sessionOf(next.session, await person())).body).toMatchObject({
       state: "ended",
     });
+  });
+
+  it("is live in the window its person last typed in: from A to B and back, one session each, one live at every step (githost#315)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const OTHER = "9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d";
+    const a = await begin();
+    expect(await liveCount()).toBe(1);
+    // A repeat with nothing moved is the same run, at the same generation.
+    expect(await begin()).toMatchObject({ session: a.session, live: a.live });
+
+    const b = await begin(OTHER);
+    expect(b.session).not.toBe(a.session);
+    expect(b.live).toBeGreaterThan(a.live);
+    expect(await liveCount()).toBe(1);
+    expect((await sessionOf(a.session, await person())).body).toMatchObject({
+      state: "ended",
+      endedWhy: "moved to another window",
+    });
+
+    // Its person types in A: the same session runs again, and B is the one left.
+    const back = await begin();
+    expect(back).toMatchObject({ session: a.session, again: true });
+    expect(back.live).toBeGreaterThan(b.live);
+    expect(await liveCount()).toBe(1);
+    expect((await sessionOf(a.session, await person())).body).toMatchObject({
+      state: "running",
+      endedWhy: null,
+    });
+    expect((await sessionOf(b.session, await person())).body).toMatchObject({
+      state: "ended",
+      endedWhy: "moved to another window",
+    });
+
+    // And in B again: still one session for each conversation.
+    const again = await begin(OTHER);
+    expect(again).toMatchObject({ session: b.session, again: true });
+    expect(again.live).toBeGreaterThan(back.live);
+    expect((await sessions()).map((s) => s.id)).toEqual([a.session, b.session]);
+    expect(await liveCount()).toBe(1);
+  });
+
+  it("taken back where no window was live, tells its home it runs again (githost#315)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const a = await begin();
+    const b = await begin("9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d");
+    // B's window closes by itself: nothing is live, and its home hears none.
+    const closed = await call(
+      AGENT,
+      await agent(),
+      "POST",
+      "/session/machine/end",
+      {
+        session: b.session,
+        how: "ended",
+      },
+    );
+    expect(closed.status).toBe(204);
+    expect(await liveCount()).toBe(0);
+    const told = async (): Promise<unknown> => {
+      await runInDurableObject(
+        env.AccountDomain.getByName(Account.objectName({ accountId: AGENT })),
+        async (instance) => {
+          if (!(instance instanceof AccountDomain))
+            throw new Error("not an Account");
+          const context = instance.initContext(
+            reads(env.directory),
+            reads(env.signin),
+          );
+          if (context === undefined) throw new Error("not constructed");
+          await StreamOps.deliverNow(context, "test");
+        },
+      );
+      const runs = (
+        await sentTo(env.TenantDomain, "t" + String(PERSON))
+      ).flatMap((s): unknown[] => {
+        const body: unknown = s.body;
+        const events =
+          typeof body === "object" && body !== null && "events" in body
+            ? body.events
+            : [];
+        const list: readonly unknown[] = Array.isArray(events) ? events : [];
+        return list.filter(
+          (e: unknown) =>
+            typeof e === "object" &&
+            e !== null &&
+            "type" in e &&
+            e.type === "account/run",
+        );
+      });
+      return runs.at(-1);
+    };
+    expect(await told()).toMatchObject({ state: "none" });
+    // Its person types in A: A's own run again, and its home hears it running.
+    expect(await begin()).toMatchObject({ session: a.session, again: true });
+    expect(await told()).toMatchObject({
+      state: "running",
+      session: a.session,
+    });
+  });
+
+  it("isn't brought back by typing once it was stopped, and a stop's end is final (githost#315)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const a = await begin();
+    const b = await begin("9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d");
+    const stop = await call(AGENT, await person(), "PUT", "/stop", null);
+    expect(stop.status).toBe(200);
+    const refused = await call(
+      AGENT,
+      await agent(),
+      "POST",
+      "/session/machine",
+      {
+        nativeId: NATIVE,
+        machine: MACHINE,
+      },
+    );
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect((await sessionOf(a.session, await person())).body).toMatchObject({
+      state: "ended",
+    });
+    expect((await sessionOf(b.session, await person())).body).not.toMatchObject(
+      { state: "running" },
+    );
+  });
+
+  it("begins anew where the conversation's transcript was deleted since it moved (githost#315)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const a = await begin();
+    await begin("9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d");
+    const deleted = await call(
+      AGENT,
+      await person(),
+      "DELETE",
+      "/transcripts/" + a.session,
+      null,
+    );
+    expect(deleted.status, JSON.stringify(deleted.body)).toBeLessThan(300);
+    const back = await begin();
+    expect(back.session).not.toBe(a.session);
+    expect(back.again).toBe(false);
+    expect(await liveCount()).toBe(1);
   });
 
   it("closed by its person, isn't counted among the agents something stopped", async () => {

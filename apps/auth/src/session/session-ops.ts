@@ -797,7 +797,9 @@ function recordNow(context: Account.Context): void {
 /**
  * Its session's activity moved, as the plugin or a call said (usage-ops.ts noteTurn), `now` its since:
  * a turn's end is told its home once it has lasted RESTING_TOLD_MS (session/resting), and a turn's
- * start at once if its home was told of the rest before it. Call it in the transaction of the change.
+ * start at once if its home was told of the rest before it. One check waits for each agent's session at
+ * most, so a conversation's many short turns queue nothing more than the first's. Call it in the
+ * transaction of the change.
  */
 function activityMoved(
   context: Account.Context,
@@ -806,9 +808,9 @@ function activityMoved(
   now: number,
 ): void {
   if (activity === "idle") {
-    QueueSql.enqueue(
+    QueueSql.ensure(
       context.sql,
-      { type: "session/resting", session: ref.id, since: now },
+      { type: "session/resting", session: ref.id },
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: now + Session.RESTING_TOLD_MS,
@@ -823,13 +825,15 @@ function activityMoved(
 }
 
 /**
- * A turn's end has lasted RESTING_TOLD_MS (session/resting): its home is told the session is between
- * turns, so lists say it's done for now, if nothing has moved since. The session's own page said so
- * already. A later turn, or a move of its state, makes this nothing.
+ * The check after a turn's end (session/resting): if the session is still between turns and has been
+ * for RESTING_TOLD_MS by `now`, its home is told so, and lists say it's done for now. The session's own
+ * page said so already. Between turns for less, the check waits again until that's lasted; in a turn,
+ * or past it in its state, it's nothing.
  */
 function tellResting(
   context: Account.Context,
-  message: { readonly session: string; readonly since: number },
+  message: { readonly session: string },
+  now: number,
 ): void {
   context.storage.transactionSync(() => {
     const { accountId } = context.entity;
@@ -845,11 +849,20 @@ function tellResting(
       open.id !== message.session ||
       open.doing === null ||
       open.doing.activity !== "idle" ||
-      open.doing.activitySince !== message.since ||
       open.doing.activitySince < open.since
     )
       return;
-    SessionSql.setResting(context.sql, accountId, message.since);
+    const since = open.doing.activitySince;
+    const due = since + Session.RESTING_TOLD_MS;
+    if (now < due) {
+      QueueSql.ensure(
+        context.sql,
+        { type: "session/resting", session: message.session },
+        { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
+      );
+      return;
+    }
+    SessionSql.setResting(context.sql, accountId, since);
     recordNow(context);
   });
 }
@@ -5150,6 +5163,74 @@ async function removeFolder(
 }
 
 /**
+ * POST /session/back: a computer whose going offline stopped the agent is back (repo's link-actor.ts
+ * link/back). The line its maker got for that incident (lostFold) says so now, and leaves their list: one
+ * delivery, which changes only a line that's there. Each agent the computer stopped is told, so every
+ * maker who got the line hears, whether or not they own the computer (githost#229). A maker that's an
+ * agent got a line of its own, which doesn't fold, so there's nothing to settle. The computer's owner's
+ * login, for its page, from the directory (1).
+ */
+async function runnerBack(
+  access: Account.ContextAccess,
+  body: Inbound.RunnerBackMessage,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  if (context.entity.type !== "Bot") return;
+  const to = AgentsSql.selectTree(
+    context.sql,
+    context.entity.accountId,
+  )?.creatorId;
+  if (to === undefined || isAgentId(to)) return;
+  // The computer's page: its owner's, or its organization's, which its members can read too.
+  const owner = (await accountsByIds(context.directory, [body.ownerId])).get(
+    body.ownerId,
+  );
+  const page =
+    owner === undefined
+      ? AGENTS_PAGE
+      : (owner.type === "Organization"
+          ? "/orgs/" + encodeURIComponent(owner.login)
+          : "") +
+        "/settings/runners/" +
+        encodeURIComponent(body.runner);
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "deliver",
+    aud: ["repo"],
+    acting: { for: to },
+    rid: access.rid,
+  });
+  await InboxClient.deliver(
+    { InboxDomain: context.env.InboxDomain, token },
+    { accountId: to },
+    {
+      event: "runner-back:" + body.runner + ":" + String(body.at),
+      repo: null,
+      subject: {
+        type: "AccountNotice",
+        id: "runner-lost:" + body.runner + ":" + String(body.leftAt),
+        title: body.name + " is back online",
+        url: page,
+      },
+      reason: "account",
+      involved: null,
+      actor: null,
+      retiredMentionId: null,
+      watch: null,
+      state: null,
+      look: false,
+      settled: true,
+      admin: false,
+      reach: null,
+      at: body.at,
+    },
+  );
+}
+
+/**
  * POST /session/removed: a remove job's answer (repo's answer-actor.ts). Whoever asked hears how it
  * went (1), and the agent (1), whose folder it was.
  */
@@ -7060,6 +7141,12 @@ const asleepOnMachine = (session: Session.Val): boolean =>
 /** Why a session on a machine ended there by itself: its conversation was over. */
 const ENDED_THERE = "ended on its machine";
 
+/**
+ * Why a session on a machine ended for another window's (githost#315): the agent went on there. Its
+ * conversation may still be working, and a person's prompt there brings the same session back.
+ */
+const MOVED_THERE = "moved to another window";
+
 /** Record a machine session's moment for its home's timeline, as sessionMoved does a runner's. */
 function recordMachineMoment(
   context: Account.Context,
@@ -7119,12 +7206,17 @@ function endMachineSession(
 
 /**
  * POST /session/machine: the agent itself, from githost's plugin, as a Claude Code session starts on
- * a person's own machine with no runner. Its run (docs/contributing/runners.md): started by hand by the agent's
- * person, on that machine, idempotent there on Claude Code's session id, so a resumed conversation is the
- * same run, woken if it was asleep. Another conversation of the agent's on a machine ends the one
- * before it, renewed. A live session on a runner refuses (409 busy): that one's runner holds it.
- * The answer says whether its transcript may go up now (the person's answer for the machine, asked
- * of them each time, at most 2 calls). A first start writes 23 rows (measured); a repeat writes nothing unless something moved.
+ * a person's own machine with no runner, or as its person types in a window the agent had left. Its
+ * run (docs/contributing/runners.md): started by hand by the agent's person, on that machine,
+ * idempotent there on Claude Code's session id, so a resumed conversation is the same run, woken if it
+ * was asleep. The agent works in one window at a time (githost#315): another conversation's run ends
+ * the live one as moved, and a conversation whose own run was moved so takes that run back, as it was,
+ * unless its transcript was deleted, closed or let go, when it begins anew. A stop still wins: a
+ * stopped, suspended or spent agent is refused here as any start is. A live session on a runner
+ * refuses (409 busy): that one's runner holds it. The answer says whether its transcript may go up now
+ * (the person's answer for the machine, asked of them each time, at most 2 calls), and the generation
+ * at which the run became live, which its window's takes carry so the Inbox hands nothing to a window
+ * left behind. A begin that starts anew writes 21 rows with every session kept (session.test.ts measures it against the route's declaration); a repeat writes nothing unless something moved.
  */
 async function beginOnMachine(
   access: Account.ContextAccess,
@@ -7142,13 +7234,26 @@ async function beginOnMachine(
   const same = (s: Session.Val): boolean =>
     s.nativeId === body.nativeId && s.runner === runner;
   const open = SessionSql.selectLive(context.sql, asked.accountId);
+  const ownBefore =
+    open !== undefined && same(open)
+      ? open
+      : SessionSql.selectNewestEndedAs(
+          context.sql,
+          asked.accountId,
+          body.nativeId,
+          runner,
+          MOVED_THERE,
+        );
   // Resumed, it's still asked of whoever it was: what's in it came off their machine, whichever
   // token the agent holds now.
   const askedId =
-    (open !== undefined && same(open)
-      ? MachineSql.selectSessionMachine(context.sql, asked.accountId, open.id)
-          ?.askedId
-      : undefined) ?? MachineOps.askedOf(access, asked);
+    (ownBefore === undefined
+      ? undefined
+      : MachineSql.selectSessionMachine(
+          context.sql,
+          asked.accountId,
+          ownBefore.id,
+        )?.askedId) ?? MachineOps.askedOf(access, asked);
   const { answer: transcripts, earlier } = await MachineOps.askPerson(
     access,
     asked,
@@ -7175,9 +7280,40 @@ async function beginOnMachine(
       if (live.state === "asleep") wokenOnMachine(context, live, now);
       keep(live.id);
       recompact(context);
-      return { session: live.id, again: true };
+      // One live since before generations were kept has none: it's given one.
+      const gen = MachineSql.selectLive(sql, accountId, live.id);
+      return {
+        session: live.id,
+        again: true,
+        live: gen > 0 ? gen : MachineSql.makeLive(sql, accountId, live.id, now),
+      };
     }
-    if (live !== undefined) endMachineSession(context, live, "renewed", now);
+    // The agent goes on in this window: wherever it was, it was in another.
+    if (live !== undefined) endMachineSession(context, live, MOVED_THERE, now);
+    const back = SessionSql.selectNewestEndedAs(
+      sql,
+      accountId,
+      body.nativeId,
+      runner,
+      MOVED_THERE,
+    );
+    if (back !== undefined && TranscriptOps.goesOn(context, back, now)) {
+      SessionSql.reopen(sql, back, MOVED_THERE, now);
+      keep(back.id);
+      recordMachineMoment(
+        context,
+        back,
+        { moment: "resumed", why: null, until: null, detail: null },
+        now,
+      );
+      TranscriptOps.scheduleAfterChange(context);
+      recompact(context);
+      return {
+        session: back.id,
+        again: true,
+        live: MachineSql.makeLive(sql, accountId, back.id, now),
+      };
+    }
     const ref = { accountId, id: newSessionId() };
     SessionSql.insert(
       sql,
@@ -7211,6 +7347,7 @@ async function beginOnMachine(
       now,
     );
     keep(ref.id);
+    const gen = MachineSql.makeLive(sql, accountId, ref.id, now);
     TranscriptOps.begin(context, ref.id, null);
     const pruned = SessionSql.prune(sql, accountId);
     MachineSql.deleteSessionMachines(sql, accountId, pruned.ids);
@@ -7218,7 +7355,7 @@ async function beginOnMachine(
     SessionSql.forgetTurnMarks(sql, accountId, pruned.ids);
     if (pruned.ids.length > 0) TranscriptOps.scheduleAfterChange(context);
     recompact(context);
-    return { session: ref.id, again: false };
+    return { session: ref.id, again: false, live: gen };
   });
   return { ...begun, transcripts, earlier };
 }
@@ -7295,6 +7432,7 @@ export {
   noteMachine,
   runnerMachine,
   runnerRemoved,
+  runnerBack,
   machineLimited,
   sessionMoved,
   reachOf,

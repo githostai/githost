@@ -211,6 +211,12 @@ fn connect(url: &str, token: &str) -> Result<Socket, String> {
         HandshakeError::Failure(tungstenite::Error::Http(r)) => {
             format!("githost answered {} to the channel", r.status())
         }
+        // A read that timed out: WouldBlock on a Mac and Linux, which is Interrupted; TimedOut on Windows.
+        HandshakeError::Failure(tungstenite::Error::Io(e))
+            if e.kind() == std::io::ErrorKind::TimedOut =>
+        {
+            "githost didn't finish the handshake in time".into()
+        }
         HandshakeError::Failure(e) => e.to_string(),
         HandshakeError::Interrupted(_) => "githost didn't finish the handshake in time".into(),
     })?;

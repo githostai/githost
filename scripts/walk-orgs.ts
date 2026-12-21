@@ -213,7 +213,11 @@ export default async function walk(w: Walk): Promise<void> {
 
   // 8. The audit log and issue types.
   await open(`/orgs/${ORG}/settings/audit-log`);
-  await says("the audit log reads in sentences", /mara invited ines/);
+  // Read by mara, who did it: she's "you" in it.
+  await says(
+    "the audit log reads in sentences, its reader as you",
+    /You invited ines .*You added yourself to lumen as an owner/,
+  );
   await four("org-audit-log");
   await open(`/orgs/${ORG}/settings/issue-types`);
   await page.locator("#it-new-name").fill("Chore");
