@@ -127,9 +127,12 @@ void describe("machine door", () => {
         },
         "k",
         op,
-        new Request("https://container/machine/shell?terminal=a-1&as=s-1&by=9", {
-          headers: { "x-githost-by": "7" },
-        }),
+        new Request(
+          "https://container/machine/shell?terminal=a-1&as=s-1&by=9",
+          {
+            headers: { "x-githost-by": "7" },
+          },
+        ),
         visits,
         () => VISIT_IDLE_MS,
         (_door, on) => {

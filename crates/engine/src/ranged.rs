@@ -1450,6 +1450,10 @@ mod tests {
         // The tree is in the set, so its kept copy will do; the commit let go of isn't.
         let (said, held) = merge("r/m.pack", r#", "readable": {"reach": "r/set.reach", "fresh": []}"#);
         assert_eq!((said["duplicates"].as_u64(), held), (Some(1), both));
+        // A set that isn't what its scan stored vouches for nothing: the tree's copy stays too.
+        let other = format!(r#", "readable": {{"reach": "r/changed.reach", "reachSha256": "{}", "fresh": []}}"#, "0".repeat(64));
+        lock(&stored).insert("r/changed.reach".to_owned(), vec![0; 20]);
+        assert_eq!(merge("r/c.pack", &other).0["duplicates"].as_u64(), Some(2));
         // Beside a kept pack that vouches for its copy, or with nothing said of what a read is given
         // (a merge of what only the set vouches for), it's a duplicate as any other; and the set, which
         // no object needs then, isn't asked for again.

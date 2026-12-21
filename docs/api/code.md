@@ -42,6 +42,8 @@ push's (a new branch's, with `from`). Larger changes and merges are git's.
 Asked again after its answer was lost, when every file is already as asked, it writes nothing and
 answers `200 {"commit", "old", "files", "already": true}`: `commit` is the tip that holds them
 (maybe another's commit, so its `message` isn't given), and `old` the same.
+With `"starts": true`, a commit that puts a [`register.ts`](../using/mods.md) in place answers `starts` too when
+any agent it names couldn't be started now: a line for each. Without it, those lines are sent to your notifications.
 
 **A new branch: `from`.** With `from` (a branch name, plain or `refs/heads/…`, or a commit id) and
 `branch` naming a branch that doesn't exist, the commit starts `branch` at `from`: its parent is
@@ -340,4 +342,3 @@ The pages that match in every wiki you can read, best match first. Signed out, t
 - **How fresh:** a saved page is found a few seconds later. A wiki that's made private, turned off or
   deleted is out of the results at once, and so are the private ones you lose access to.
 - **Cost:** your credential check 1 and the search 1.
-
