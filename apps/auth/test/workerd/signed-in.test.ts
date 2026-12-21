@@ -12,6 +12,7 @@ import { SERVICE_FIXTURES } from "../fixtures/service.ts";
 import {
   construct,
   makeWorld,
+  seedSignIn,
   principalSeal,
   rawToken,
   serviceSeal,
@@ -192,13 +193,14 @@ describe("in a session they signed in to, and on nothing a token is or opened", 
 
   it("a person unlinks a sign-in method", async () => {
     for (const subject of ["1", "2"])
-      await env.signin
-        .prepare(
-          "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) " +
-            "VALUES ('github', 'https://github.com', ?, ?, NULL, 0)",
-        )
-        .bind(subject, ACCOUNTS.person)
-        .run();
+      await seedSignIn([
+        env.signin
+          .prepare(
+            "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) " +
+              "VALUES ('github', 'https://github.com', ?, ?, NULL, 0)",
+          )
+          .bind(subject, ACCOUNTS.person),
+      ]);
     const unlink = (claim: string) =>
       atService(claim, "DELETE", "/service/signin/identities/github/1", null);
     for (const [what, claim] of await notSignedIn(

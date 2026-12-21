@@ -47,9 +47,9 @@ export const resources: ResourcesOf = (mode) => ({
   crons: [
     {
       schedule: "* * * * *",
-      subrequests: 3,
+      subrequests: 55,
       summary:
-        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page each of expired device grants and codes for a computer (src/device/device-d1.ts, src/join/join-d1.ts, 1).",
+        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page each of expired device grants and codes for a computer (src/device/device-d1.ts, src/join/join-d1.ts, 1). Then the sign-in changes waiting for their Accounts' audit logs (src/signin/signin-changes.ts), at most 50 a run: the page read (1), each Account once (≤ 50), and what went taken out (1).",
     },
   ],
   d1: [

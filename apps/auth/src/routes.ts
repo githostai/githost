@@ -2160,6 +2160,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "At the person an agent answers to: the last of its tokens ends at `endsAt`. They hear a week before and the day before, once for all the agents whose tokens end together (credential/ending-notice on its queue). A repeat changes nothing. 204.",
   },
   {
+    aspect: "audit",
+    method: "POST",
+    path: "/audit/sign-ins",
+    // Each change's entry with its email's name, its copy, and the look for one that's here already.
+    rows: { read: 15, written: 5, each: { read: 25, written: 20, most: 100 } },
+    accepts: [service(["auth"], "sign-in-changes")],
+    subrequests: 0,
+    summary:
+      "{changes: [≤100 {act, what, made, ...}]}: ways to sign in this person added or removed, and an administrator's sign-in links made, revoked or used, from auth's sweep, each recorded in their audit log once, as it was made. 204.",
+  },
+  {
     aspect: "credential",
     method: "POST",
     path: "/credential/leaked",

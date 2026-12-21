@@ -4,7 +4,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
-import { makeWorld, send, type AnyFixture } from "./replay.ts";
+import { makeWorld, seedSignIn, send, type AnyFixture } from "./replay.ts";
 
 const { unlinkLast, identities, identityRestore, invite } = SERVICE_FIXTURES;
 
@@ -20,13 +20,14 @@ async function link(
   issuer: string,
   subject: string,
 ): Promise<void> {
-  await env.signin
-    .prepare(
-      "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) " +
-        "VALUES (?, ?, ?, ?, NULL, 0) RETURNING 1",
-    )
-    .bind(provider, issuer, subject, ACCOUNTS.person)
-    .all();
+  await seedSignIn([
+    env.signin
+      .prepare(
+        "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) " +
+          "VALUES (?, ?, ?, ?, NULL, 0) RETURNING 1",
+      )
+      .bind(provider, issuer, subject, ACCOUNTS.person),
+  ]);
 }
 
 describe("unlinking an identity", () => {
@@ -169,13 +170,14 @@ describe("restoring an identity from a backup", () => {
 
   it("refuses another account's identity (409), no person (404), and a malformed one (422)", async () => {
     await makeWorld(identityRestore);
-    await env.signin
-      .prepare(
-        "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) " +
-          "VALUES ('github', 'https://github.com', '583231', ?, NULL, 0) RETURNING 1",
-      )
-      .bind(ACCOUNTS.admin)
-      .all();
+    await seedSignIn([
+      env.signin
+        .prepare(
+          "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) " +
+            "VALUES ('github', 'https://github.com', '583231', ?, NULL, 0) RETURNING 1",
+        )
+        .bind(ACCOUNTS.admin),
+    ]);
     const other = await send({ ...identityRestore, status: 409 });
     expect([other.status, messageOf(other.body)]).toEqual([
       409,

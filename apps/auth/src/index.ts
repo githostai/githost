@@ -19,6 +19,7 @@ import { sweepJoins } from "./signin/signin-sweep.ts";
 import { reads, write } from "@githost/directory/d1";
 import * as JoinD1 from "./join/join-d1.ts";
 import * as DeviceD1 from "./device/device-d1.ts";
+import { deliverChanges } from "./signin/signin-changes.ts";
 import * as SignInD1 from "./signin/signin-d1.ts";
 
 export { AccountDomain };
@@ -62,8 +63,8 @@ export default {
         batch.retryAll();
     }
   },
-  // resources.ts `crons`: the sweep of abandoned joins, a page each of expired device grants and codes for a computer, and the next
-  // pages of the role rules' comparison, last, so nothing waits on it.
+  // resources.ts `crons`: the sweep of abandoned joins, a page each of expired device grants and codes for a computer,
+  // and the next page of sign-in changes to the audit log, last, so nothing waits on it.
   async scheduled(_controller, env): Promise<void> {
     const now = Date.now();
     // The run is a unit of work: one Reads per database for all of it (packages/directory d1.ts).
@@ -76,5 +77,10 @@ export default {
       DeviceD1.sweepQuery(now),
       JoinD1.sweepQuery(now),
     ]);
+    const { delivered, failed } = await deliverChanges(env, signin, now);
+    if (delivered + failed > 0)
+      console.log(
+        `sweep: recorded ${String(delivered)} sign-in changes, ${String(failed)} put off`,
+      );
   },
 } satisfies ExportedHandler<Env>;
