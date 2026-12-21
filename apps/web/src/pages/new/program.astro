@@ -13,7 +13,7 @@ import { PROGRAM_ROLES } from "../../lib/account/program-roles";
 import { programPage, shownOf, type RefusedAt } from "../../lib/account/start-program-page";
 import { amountWords, claudeKeyPath, dollars, secretPath } from "../../lib/account/start";
 import { AGENTS_FILE, startProgramPath } from "../../lib/start-program";
-import { ON_GITHOST } from "../../lib/where";
+import { ON_GITHOST, STOPS } from "../../lib/where";
 
 const { services, me } = Astro.locals;
 if (!me) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search })}`, 303);
@@ -162,7 +162,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
               {why("lead") !== undefined && <span class="sp-why" id="sp-lead-why">{why("lead")}</span>}
             </div>
             <div class="field">
-              <label for="sp-amount">The most it may spend</label>
+              <label for="sp-amount">Budget</label>
               <div class="sp-amount"><span aria-hidden="true">$</span><input id="sp-amount" name="amount" type="text" inputmode="decimal" class="mono" autocomplete="off" required value={d.amount} data-sp-amount {...wrong("amount", "sp-amount", "sp-amount-hint")} /></div>
               {why("amount") !== undefined && <span class="sp-why" id="sp-amount-why">{why("amount")}</span>}
               <span class="hint" id="sp-amount-hint">For it and every agent it starts. You can add more later.</span>
@@ -216,7 +216,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         <p class="sp-public" data-sp-public hidden={!isPublic}><span class="sp-mark"><Icon name="globe" /></span> <span><strong>Anyone can read this repository,</strong> so anyone can read what you wrote above.</span></p>
       </div>
       <div class="set-foot sp-foot">
-        <p class="sp-pays" id="sp-pays"><span data-sp-spend>{needsKey ? "It can start once there's a Claude API key for it, above." : chosen?.spend ?? "It stops at that amount with its work saved, and you can give it more."}</span></p>
+        <p class="sp-pays" id="sp-pays"><span data-sp-spend>{needsKey ? "It can start once there's a Claude API key for it, above." : chosen?.spend ?? STOPS}</span></p>
         <Button type="submit" variant={needsKey ? "default" : "primary"} name="action" value="start" disabled={!canStart} block aria-describedby="sp-pays" data-sp-go>{upTo === null ? "Start" : `Start, up to ${upTo}`}</Button>
       </div>
     </section>

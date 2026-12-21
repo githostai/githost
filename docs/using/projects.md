@@ -63,9 +63,9 @@ qualifier naming one value of one of the Project's own fields fills it. A negati
 list (`status:Todo,Done`), a range or a comparison says what an item may be, not what it is, and fills
 nothing. A field the column or group already gives keeps the column's value.
 
-Click a draft to edit its title and text beside the view. When it's ready to be worked on,
-**Convert to issue** opens it as an issue in the repository you choose. Someone who can only read the Project sees a draft's
-text formatted, its lists, tables and links as written.
+Click a draft to read it beside the view, its text formatted as an issue's is, with its lists, tables and links. Its
+title's `code` reads as code wherever the Project shows it. **Edit title and body** opens what was typed, to change it.
+When it's ready to be worked on, **Convert to issue** opens it as an issue in the repository you choose.
 
 Click an issue or pull request to work on it beside the view: read its description and its last ten
 comments, add a comment, edit its title and description, and set the Project's own fields, saved together.

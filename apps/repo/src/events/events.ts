@@ -128,6 +128,9 @@ type CollabEventType =
   | "issues.blocked_by_removed"
   | "issues.blocking_added"
   | "issues.blocking_removed"
+  // Ours, with no GitHub event: the last open issue here blocking this one closed (issues-ops.ts
+  // setState). `by`, `title`: the issue that closed. Its assignees hear, or its subscribers.
+  | "issues.unblocked"
   | "issues.restored"
   | "issues.comment_created"
   // Another issue or pull request named this one (issues-xref.ts): its subscribers hear the sentence.

@@ -20,9 +20,9 @@ const app = (method: Route["method"]): Route => ({
   method,
   path: "/*",
   accepts: [raw],
-  subrequests: 2 + MAX_CHECKS,
+  subrequests: 3 + MAX_CHECKS,
   summary:
-    "A page's request, carried to what listens on that port in the machine: its grant at the agent's Account, at most once a minute (1), the machine's object (1), and the grant again every five minutes while the answer or live connection goes on (at most MAX_CHECKS).",
+    "A page's request, carried to what listens on that port in the machine: its grant at the agent's Account, at most once a minute (1) and charged to the address first (1, VerifyLimiter), the machine's object (1), and the grant again every five minutes while the answer or live connection goes on (at most MAX_CHECKS).",
 });
 
 const ROUTES: readonly Route[] = [
@@ -31,9 +31,9 @@ const ROUTES: readonly Route[] = [
     method: "GET",
     path: "/.githost/open",
     accepts: [anonymous, raw],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "A browser back from githost: its one-use code for a pass at the person's Account (1), and the first grant (1).",
+      "A browser back from githost, charged to its address (1, VerifyLimiter): its one-use code for a pass at the person's Account (1), and the first grant (1).",
   },
   app("GET"),
   app("POST"),
