@@ -209,7 +209,17 @@ export function agentState(f: AgentStateFacts): AgentState {
   } as const;
   if (f.gone !== null)
     return { ...none, state: "none", label: f.gone, next: "none" };
-  const { compact, budget, newest } = f;
+  const { budget, newest } = f;
+  // The listing's copy lags its session by a few seconds: woken, the session runs again while the
+  // listing still says asleep. The session's own state, when newer, is the one to say.
+  const compact: Compact =
+    newest !== undefined &&
+    newest.id === f.compact.session &&
+    f.compact.state === "asleep" &&
+    (newest.state === "running" || newest.state === "starting") &&
+    newest.since > (f.compact.since ?? 0)
+      ? { ...f.compact, state: newest.state, since: newest.since }
+      : f.compact;
   const funded = f.fundedAt ?? null;
   if (
     compact.state !== "none" &&
