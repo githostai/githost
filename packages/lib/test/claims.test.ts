@@ -128,7 +128,7 @@ const agent: Principal = {
   grantVersion: 3,
 };
 const connector: Principal = {
-  kind: "connector",
+  kind: "user",
   id: 5,
   login: "ana",
   owner: null,
@@ -1284,7 +1284,7 @@ void describe("the program a person acted through (githost#112)", () => {
     );
     assert.equal(
       viaOf({
-        kind: "connector",
+        kind: "user",
         credential: { kind: "connector", app: "Claude (claude.ai)" },
       }),
       undefined,

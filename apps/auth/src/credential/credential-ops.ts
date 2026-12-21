@@ -1414,7 +1414,8 @@ async function verifyConnector(
     key,
     {
       sub: {
-        kind: "connector",
+        // Its person, through the app (githost#583).
+        kind: "user",
         id: entity.accountId,
         login: entity.login,
         owner: null,

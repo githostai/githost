@@ -112,8 +112,10 @@ const fullToken: Sub = {
   session: "sess-1",
   grantVersion: 3,
 };
+// Its committed request is as an auth from before githost#583 sealed it, kind "connector": a
+// release reads that as its person, kind "user", which is what the fixture expects.
 const fineGrained: Sub = {
-  kind: "connector",
+  kind: "user",
   id: 5,
   login: "ana",
   owner: null,

@@ -118,9 +118,7 @@ function readerOf(
   const acting = claims.acting;
   if (
     acting.kind !== "on" ||
-    (acting.claims.kind !== "user" &&
-      acting.claims.kind !== "agent" &&
-      acting.claims.kind !== "connector")
+    (acting.claims.kind !== "user" && acting.claims.kind !== "agent")
   )
     throw new HttpError({
       status: 401,

@@ -1440,7 +1440,7 @@ describe("Repo shell", () => {
     expect(
       await purge({
         ...user(OWNER),
-        kind: "connector",
+        kind: "user",
         credential: { kind: "connector", app: "app" },
       }),
     ).toMatchObject({ status: 404 });

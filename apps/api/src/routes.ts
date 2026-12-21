@@ -1016,7 +1016,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Delete the organization (an owner themselves, signed in or on their full-access token; 403 sign-in-required for a fine-grained token, an agent or a connected app): org-v3 deleteOrg (≤2: the org from the directory, auth's PUT /deletion on the caller's seal). 202 `{}`, as GitHub's; its agents stop from auth's queue. Restorable for 90 days.",
+      "Delete the organization (an owner themselves, signed in, on their full-access token or in an app they connected; 403 sign-in-required for a fine-grained token or an agent): org-v3 deleteOrg (≤2: the org from the directory, auth's PUT /deletion on the caller's seal). 202 `{}`, as GitHub's; its agents stop from auth's queue. Restorable for 90 days.",
   },
   {
     aspect: "rest",
@@ -1901,7 +1901,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 1,
     summary:
-      "202: a deleted repository gone for good now, its storage and name freed soon after, by its owner or an owner of its organization themselves, signed in or on their full-access token (403 for an agent, a connected app or a fine-grained token): rest purgeDeletedRepo (the Repo's POST /purge 1). 409 for one that isn't deleted, 404 for someone with no reach.",
+      "202: a deleted repository gone for good now, its storage and name freed soon after, by its owner or an owner of its organization themselves, signed in, on their full-access token or in an app they connected (403 for an agent or a fine-grained token): rest purgeDeletedRepo (the Repo's POST /purge 1). 409 for one that isn't deleted, 404 for someone with no reach.",
   },
   {
     aspect: "rest",

@@ -231,7 +231,7 @@ function requirePerson(access: Account.ContextAccess): number {
   if (
     entity.type !== "User" ||
     !AccountOps.isSelf(access) ||
-    (principal?.kind !== "user" && principal?.kind !== "connector")
+    principal?.kind !== "user"
   )
     throw notFound();
   AccountOps.requireFullCredential(access);

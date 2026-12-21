@@ -9,7 +9,7 @@
     "outcome": "opened",
     "iss": "auth",
     "claims": {
-      "kind": "connector",
+      "kind": "user",
       "id": 5,
       "login": "ana",
       "owner": null,

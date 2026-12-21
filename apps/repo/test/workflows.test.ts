@@ -2045,6 +2045,8 @@ describe("a hook that starts an agent", () => {
   it.each([
     ["signed in", {}, {}],
     ["a full-access token", { kind: "token", id: "t", limited: false }, {}],
+    // An app a person connected is that person (githost#583).
+    ["an app they connected", { kind: "connector", id: "app" }, {}],
     ["an agent's session", { kind: "session", ...granted }, anAgents],
     [
       "an agent's full token, whatever its grant",
@@ -2075,12 +2077,6 @@ describe("a hook that starts an agent", () => {
       { kind: "token", id: "t", limited: true, refs: [["docs/*"]] },
       {},
       "a fine-grained token",
-    ],
-    [
-      "a connected app",
-      { kind: "connector", id: "app" },
-      {},
-      "a connected app",
     ],
     ["a CI job's token", { kind: "job" }, {}, "no one's own credential"],
     [

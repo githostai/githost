@@ -473,10 +473,7 @@ function actorOfClaims(outer: Claims | undefined): AuditActor {
     outer?.kind === "service" && outer.acting.kind === "on"
       ? outer.acting.claims
       : outer;
-  if (
-    c === undefined ||
-    (c.kind !== "user" && c.kind !== "agent" && c.kind !== "connector")
-  )
+  if (c === undefined || (c.kind !== "user" && c.kind !== "agent"))
     return NOBODY;
   return {
     by: { kind: c.kind, id: c.id, owner: c.owner, chain: c.chain },

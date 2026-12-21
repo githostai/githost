@@ -16213,7 +16213,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       key: TEST_KEYS.authPrivate,
       sub: {
         ...principal("person"),
-        kind: "connector",
+        kind: "user",
         credential: { kind: "connector", app: "Claude (claude.ai)" },
       },
     });

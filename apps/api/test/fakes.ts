@@ -396,7 +396,11 @@ function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
     },
     connector: {
       token: newToken("u", 101),
-      principal: { ...ADMIN, kind: "connector" },
+      principal: {
+        ...ADMIN,
+        kind: "user",
+        credential: { kind: "connector", app: "Claude" },
+      },
       kind: "u",
     },
     // hubot's fine-grained tokens: one repository and issues, and every repository with
