@@ -1972,6 +1972,119 @@ function morning(): void {
     crewLive.push(m);
     at(1060 - i * 4, `start ${name}`, () => start(m));
   });
+  // Two whose work is in git rather than in a pull request (githost/githost#666): tide-tables has two commits on a
+  // branch of its own and opened nothing, so its page says where they are; harbor-notes pushed straight to main
+  // and its session is over.
+  const inGit: readonly (readonly [
+    string,
+    string,
+    number,
+    "running" | "ended",
+    readonly (readonly [string, Record<string, string>])[],
+  ])[] = [
+    [
+      "tide-tables",
+      "agents/tide-tables",
+      48,
+      "running",
+      [
+        [
+          "Read the tide table's times in the harbor's own zone",
+          {
+            "docs/tides.md":
+              "# Tides\n\nEach time is the harbor's own, as the harbor master posts it.\n",
+          },
+        ],
+        [
+          "Say which day a tide past midnight falls on",
+          {
+            "docs/tides.md":
+              "# Tides\n\nEach time is the harbor's own, as the harbor master posts it.\nA tide after midnight belongs to the day it falls on, not the evening before.\n",
+          },
+        ],
+      ],
+    ],
+    [
+      "harbor-notes",
+      "main",
+      44,
+      "ended",
+      [
+        [
+          "Fix the broken link to the mooring list",
+          {
+            "docs/moorings.md":
+              "# Moorings\n\nThe list is on the harbor office's board, and in [moorings.csv](moorings.csv).\n",
+          },
+        ],
+      ],
+    ],
+  ];
+  for (const [name, branch, m, end, commits] of inGit) {
+    const member = mate(name, "lead", end);
+    if (end === "running") crewLive.push(member);
+    at(m, `make ${name}`, () => makeCrewmate(name, "lead", 6, false));
+    at(m - 1, `start ${name}`, () => start(member));
+    at(m - 6, `${name} pushes to ${branch}`, async () => {
+      const author = { login: login(name), token: tok(name) };
+      git("remote", "set-url", "origin", authed(author));
+      git("fetch", "-q", "origin");
+      git("checkout", "-q", "-B", `seed/${name}`, "origin/main");
+      commits.forEach(([title, files], i) =>
+        commit(author, title, files, ago(m - 4 - i * 2)),
+      );
+      push(author, branch);
+      await crewSpend(name, 1.4, m - 6);
+      await call("POST", "/api/v3/user/statuses", await asAgent(name), {
+        text:
+          branch === "main"
+            ? "Fixed the mooring list's link on main."
+            : "Two commits on agents/tide-tables: the tide table reads in the harbor's own zone. Reading what's left before I open a pull request.",
+      });
+    });
+    if (end === "ended") {
+      // Asked for, said done and called done: its goal reads finished.
+      at(m - 2, `goal ${name}`, async () => {
+        await call(
+          "PUT",
+          `/api/v3/users/${login(name)}/goal`,
+          await asAgent("lead"),
+          {
+            sentence: "The harbor docs link only to pages that are there",
+          },
+        );
+      });
+      at(m - 8, `goal claim ${name}`, async () => {
+        await call(
+          "POST",
+          `/api/v3/users/${login(name)}/goal/claim`,
+          await asAgent(name),
+          {},
+        );
+      });
+      at(m - 9, `goal call ${name}`, async () => {
+        await call(
+          "POST",
+          `/api/v3/users/${login(name)}/goal/calls`,
+          await asAgent("lead"),
+          {
+            verdict: "done",
+            reason: "Checked every link in docs/: they all open.",
+          },
+        );
+      });
+    }
+    if (end === "ended")
+      at(m - 10, `end ${name}`, async () => {
+        const s = String(sessions.get(name));
+        await call(
+          "POST",
+          `/api/v3/users/${login(name)}/sessions/${s}/cancel`,
+          tok("lead"),
+        );
+        await take(s, { ok: true, kept: [] });
+      });
+  }
   at(12, "status replay-diff", async () => {
     await call("POST", "/api/v3/user/statuses", await asAgent("replay-diff"), {
       text: `Comparing what a search returns before and after the index moves: 214 of 220 queries match, and I'm reading the six that don't (${HOST}#${String(issueNumbers.get("floor"))}).`,

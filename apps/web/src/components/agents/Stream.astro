@@ -93,8 +93,9 @@ const moment = (e: Session): { icon: IconName; words: string; tone: "quiet" | "a
           ? { icon: "alert", words: "Its computer wouldn't wake it", tone: "attention" }
           : { icon: "alert", words: "A turn failed, so its session can't go on", tone: "danger" };
     case "ended":
+      // Its session ended, which isn't stopping the agent: the header says "Session ended" too.
       return e.why === "stopped"
-        ? { icon: "x-circle", words: "Stopped", tone: "quiet" }
+        ? { icon: "x-circle", words: "Session ended", tone: "quiet" }
         : e.why === "budget"
           ? { icon: "stop", words: "Stopped: its budget ran out", tone: "attention" }
           : e.why === "runner-lost"
