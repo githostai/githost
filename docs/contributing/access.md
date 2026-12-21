@@ -55,6 +55,7 @@ What access is for someone using githost is in [Access control](../using/access.
 A grant heard before its turn is the exception. Until its rows follow, its home answers the list, so what the grant takes away is refused at once (`served`, `narrowTo`).
 
 **Where a grant is kept.** A grant's JSON, with its permissions (`scopes`), is stored in these places, and no others:
+
 - auth's `AgentGrant.limits`, and the grant inside its `chosen` (`$.grant`);
 - the agent's home Tenant's `agent_grants`, in four columns: `limits` (in force), `given` (as auth sent it), `in_turn` (the last heard in turn, or the text `'null'`) and `before_end` (the last that allowed something).
 
@@ -161,6 +162,7 @@ A repository's topics are metadata, as GitHub's `metadata: read`: any credential
 
 **`tests/system/repository-access.test.ts` proves it.** It walks every route, page, list, search, feed, MCP tool,
 GraphQL query and git operation on a private repository:
+
 - signed out;
 - as a stranger;
 - as its owner's token for another repository;
