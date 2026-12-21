@@ -491,8 +491,8 @@ try {
     );
   if (REFUSED && (await ended(bob, `${ORG}/vault`)).length > 0)
     fail("the organization's rule didn't hold the ended/ branch");
-  const otherClone = "/home/agent/notes"; // paths-ok: inside the container
-  if (at(otherClone, "own") !== undefined)
+  const other = "/home/agent/notes"; // paths-ok: inside the container
+  if (at(other, "own") !== undefined)
     fail("a clone of another repository says it's the codespace's own");
 
   // The person is told what was saved: an Account notice, delivered by their Account's queue.

@@ -3,22 +3,13 @@
 # no sandbox, an agent working without one. No other suite can: the sandbox
 # doesn't start inside the ones our tests run in, and it differs between the two systems.
 #
-# It runs when main gains a change to these files. If you change walls.rs, how githostd starts a session, or
-# the plugin's hooks, start it on your own branch before you merge:
-#   gh workflow run walls.yml --ref <branch on GitHub>
-# It doesn't run on every push to every branch, because each run takes two of the few machines everyone's
-# tests share, one of them a Mac.
+# Started by hand only. The walls are coming out (githost/program#474), and on every change to githostd this took three
+# machines to test what's being removed.
 #
 # It uses no secret. The credentials, githost and the model are all made up (tests/walls.rs).
 name: walls
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - crates/githostd/**
-      - plugins/githost/**
-      - .github/workflows/walls.yml
   workflow_dispatch:
 
 permissions:
