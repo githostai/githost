@@ -48,7 +48,7 @@ const [it, its, it2] = one === undefined ? ["They", "their", "them"] : ["It", "i
   {one !== undefined && one.accessEnded === null && one.state !== "Failed" && kept.length > 0 && (
     <form slot="first" method="get" action={ownCodespacePath(one.name)}><button class="btn btn-primary" data-push-first>Open it to push first</button></form>
   )}
-  {names.length > 4 && <>{names.join(", ")}.{" "}</>}{it} can't be brought back. Nobody can open {it2} from then on, you included, and githost then erases {its} saved disk{one === undefined && "s"}.{of.some((c) => c.repo !== null) && <>{" "}{one === undefined ? "Their repositories" : "Its repository"}, and everything pushed there, stay as they are.</>}
+  {names.length > 4 && <>{names.join(", ")}.{" "}</>}{it} can't be brought back. Nobody can open {it2} from then on, you included, and githost erases {its} saved disk{one === undefined && "s"} soon after.{of.some((c) => c.repo !== null) && <>{" "}{one === undefined ? "Their repositories" : "Its repository"}, and everything pushed there, stay as they are.</>}
   <Fragment slot="fields">
     {of.map((c) => <input type="hidden" name="name" value={c.name} />)}
     {one !== undefined && <input type="hidden" name="said" value={one.displayName} />}

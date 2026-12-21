@@ -88,8 +88,8 @@ codespace's, so it isn't at that address.
 
 ## Deleting
 
-Deleting can't be undone. Nobody can open a deleted codespace, you included, and githost erases its saved
-disk. Before it's done, the question names each codespace and what goes with it:
+Deleting can't be undone. Nobody can open a deleted codespace, you included. githost erases its saved disk soon
+after, and always within 30 days. Before it's done, the question names each codespace and what goes with it:
 
 - **Work that was never pushed,** in each repository cloned there: commits on any branch, changed files and
   stashes. githost looks as the codespace goes to sleep, and afresh when you ask to delete one that's awake. When it
@@ -97,7 +97,7 @@ disk. Before it's done, the question names each codespace and what goes with it:
   For one codespace, it offers to open it first so you can push.
 - **What's only on that disk,** once your access to its repository ended: work githost couldn't save there, and
   clones it can't push for you. Deleting loses it for good, and the codespace's own page says so beside Delete.
-- **Everything else on its disk:** files outside the repository, and the tools installed there.
+- **Any other files in it:** those outside its repositories, ignored ones such as `.env`, and the tools installed there.
 - **Agents there:** they stop. Their conversations are kept.
 - **Its Claude sign-in:** only that codespace's. Your other codespaces stay signed in.
 
