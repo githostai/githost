@@ -288,11 +288,15 @@ async function receiveStart(
   const { context } = access;
   const { sql, entity } = context;
   const key = keyOf(entity.repoId, m.run);
-  /** Refused here: answered, so auth's late answer changes nothing, and said on the run. */
-  const refuse = (agent: string, why: string): void =>
+  /**
+   * Refused here: answered, so auth's late answer changes nothing, and said on the run. `about`: the
+   * reason tells of the agent itself, so the run names it and keeps why apart (refuseStart).
+   */
+  const refuse = (agent: string, why: string, about = false): void =>
     context.storage.transactionSync(() => {
       PushHooksSql.answerStart(sql, m.run, Date.now());
-      PushHooksSql.headRun(sql, m.run, `didn't start ${agent}: ${why}`);
+      if (about) PushHooksSql.refuseStart(sql, m.run, agent, why);
+      else PushHooksSql.headRun(sql, m.run, `didn't start ${agent}: ${why}`);
       QueueSql.finish(sql);
     });
   try {
@@ -329,7 +333,8 @@ async function receiveStart(
     let picker: Inbound.ModStartPerson | undefined;
     if (pick === undefined) {
       const id = ids.get(m.agent.toLowerCase());
-      if (id === undefined) return refuse(m.agent, "there's no such agent");
+      if (id === undefined)
+        return refuse(m.agent, "there's no such agent", true);
       agentId = id;
     } else {
       const got = picked(
@@ -425,10 +430,11 @@ function answerStart(
         `asked githost to start ${agent} (session ${answer.session})`,
       );
     else
-      PushHooksSql.headRun(
+      PushHooksSql.refuseStart(
         sql,
         run,
-        `didn't start ${agent}: ${answer.why ?? "auth refused it"}`,
+        agent,
+        answer.why ?? "auth refused it",
       );
   });
 }

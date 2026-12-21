@@ -5290,6 +5290,10 @@ describe("what a move writes (#373)", () => {
       "2 INSERT INTO actor_queue",
     ]);
     expect(first.written).toBe(4);
+    // What it reads (#373): the agent, its session, its open session once for the compact state, the
+    // run and what stops it, the stream's cursor and the queue. Before the open session was read once
+    // and the run's delivery queued without reading the cursor again: 28, 28 and 27.
+    expect([asleep.read, running.read, first.read]).toEqual([19, 19, 19]);
   });
 });
 

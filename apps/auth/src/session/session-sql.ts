@@ -298,7 +298,15 @@ function selectLastEnded(sql: SqlStorage, accountId: number): number | null {
  * one it stops), `unheard` for a running one nothing takes for, else `none` since the last ended.
  */
 function selectCompact(sql: SqlStorage, accountId: number): Session.Compact {
-  const open = selectOpen(sql, accountId);
+  return compactOf(sql, accountId, selectOpen(sql, accountId));
+}
+
+/** selectCompact, from the newest session not ended (selectOpen) where it's read already. */
+function compactOf(
+  sql: SqlStorage,
+  accountId: number,
+  open: Session.Val | undefined,
+): Session.Compact {
   return open === undefined
     ? { state: "none", since: selectLastEnded(sql, accountId), session: null }
     : open.state === "running" && open.unheardAt !== null
@@ -1826,6 +1834,7 @@ export {
   setHeld,
   setStopped,
   setWakeRefused,
+  compactOf,
   isMomentTold,
   markMomentTold,
   setWaitsUntil,
