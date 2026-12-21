@@ -2491,9 +2491,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Money from another budget (auth `budget`): a share handed to this agent, or one given out from here coming back, when it was lowered, retired or never made. Once by its entry's id, however often it's sent. Or `ask`: the budget it goes to instead, when this account spends from another's.",
-    // Measured in the agents system suite: 15 written. The entry (2, with its index), the standing
-    // beside it (1), and the queued messages that tell who it concerns, 2 rows each: three there.
-    rows: { read: 30, written: 16 },
+    // Measured in the agents system suite at 52 read and 28 written. The entry (2, with its index), the
+    // standing beside it (1), the queued messages that tell who it concerns, 2 rows each, and once for
+    // each landing its record in the audit log (githost#732): the entry with its indexes (8), the name it
+    // keeps (2) and the act it joins (2).
+    rows: { read: 52, written: 28 },
   },
   {
     aspect: "budget",
@@ -2513,7 +2515,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Fund this agent: its person owner, a person in its chain or an owner of its organization (the organization's Tenant says, 1), or an administrator (the caller's Account says it is one, 1). One with no budget of its own gets one, and whether the one it spent from was spent is asked there first (1, and 1 for each it's passed on to). Never itself: an agent hands on its own (PUT /budget/children/:id). It's told on its own Inbox from its queue (budget/tell), after the answer, so its session goes on. The owner's list hears the change from the agent's queue (session/listed).",
-    rows: { read: 35, written: 10 },
+    // Measured at 47 read and 21 written: 35 and 10 as it was, and once for each funding its record in
+    // the audit log (githost#732), as for /budget/land.
+    rows: { read: 47, written: 22 },
   },
   {
     aspect: "budget",
