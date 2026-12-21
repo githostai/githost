@@ -97,4 +97,4 @@ async function tell(
 }
 
 export type { ToldMessage };
-export { queue, queueBy, tell };
+export { actorOf, queue, queueBy, tell };

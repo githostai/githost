@@ -469,6 +469,18 @@ describe("an agent's session on a person's own machine", () => {
       state: "ended",
       endedWhy: "moved to another window",
     });
+    // Its list leads with A, live again though B began after it, and pages on without showing it twice.
+    const list = async (query: string) =>
+      (await call(AGENT, await person(), "GET", "/session/list" + query, null))
+        .body as { sessions: { id: string }[]; next: number | null };
+    const ids = (l: { sessions: { id: string }[] }) =>
+      l.sessions.map((s) => s.id);
+    expect(ids(await list(""))).toEqual([a.session, b.session]);
+    const one = await list("?limit=1");
+    expect(ids(one)).toEqual([a.session]);
+    const two = await list(`?limit=1&before=${String(one.next)}`);
+    expect(ids(two)).toEqual([b.session]);
+    expect(two.next).toBeNull();
 
     // And in B again: still one session for each conversation.
     const again = await begin(OTHER);
