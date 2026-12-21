@@ -2267,7 +2267,7 @@ function selectRepoInvitations(
 ): { readonly inviteId: number; readonly inviteeId: number }[] {
   return sql
     .exec<{ readonly inviteId: number; readonly inviteeId: number }>(
-      "SELECT invite_id AS inviteId, invitee_id AS inviteeId FROM invitations WHERE repo_id = ?",
+      "SELECT invite_id AS inviteId, invitee_id AS inviteeId FROM invitations INDEXED BY invitations_repo WHERE repo_id = ?",
       repoId,
     )
     .toArray();
