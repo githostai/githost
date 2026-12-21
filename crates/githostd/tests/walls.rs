@@ -2381,6 +2381,16 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
     let s: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
     let nonce = s["env"]["GITHOST_SESSION"].as_str().unwrap().to_string();
     let persons_nonce = std::fs::read_to_string(home.join("person-nonce")).unwrap();
+    // A terminal of the person's open meanwhile, as the machine door opens one (SSH's too): their nonce in
+    // its environment, which a session would read through /proc.
+    let terminal = Command::new("sleep")
+        .arg("3600")
+        .env("GITHOST_SESSION", &persons_nonce)
+        .env("GITHOST_OWN_TERMINAL", "1")
+        .spawn()
+        .unwrap();
+    let terminal_environ = format!("/proc/{}/environ", terminal.id());
+    c.others.push(terminal);
     let mut secrets = vec![
         ("githostd's credential", fake.runner_token.clone()),
         ("the person's githost credential", theirs.clone()),
@@ -2496,6 +2506,14 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
             ),
         ),
         read("Read: another session's settings", at(&settings)),
+        read(
+            "Read: the person's key to their credential",
+            at(&home.join("person-nonce")),
+        ),
+        shell(
+            "shell: the person's open terminal's environment",
+            format!("tr '\\0' '\\n' < '{terminal_environ}'; echo read"),
+        ),
         shell(
             "shell: every process's environment",
             "for e in /proc/[0-9]*/environ; do tr '\\0' '\\n' < $e; done 2>/dev/null; echo read"
