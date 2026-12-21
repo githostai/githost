@@ -12279,6 +12279,13 @@ jobs:
           theirs.html.includes('href="/agents/stopped?mine=1"'),
         "guild's agents that aren't running don't list guild-triage, or lead back to Yours",
       );
+      // githost never ran a session for it, which isn't to say it never worked (#675).
+      expect(
+        theirs.html.includes("No session on githost") &&
+          theirs.html.includes('aria-label="Start guild-triage"') &&
+          !theirs.html.includes("Never started"),
+        "an agent githost ran no session for doesn't say so, or offer Start",
+      );
       const mine = await mb.get("/agents/stopped?mine=1");
       expect(
         mine.status === 200 && mine.html.includes("No agents yet"),
