@@ -290,7 +290,7 @@ async function askSiteAdmin(
  * an id (on any credential, a fine-grained token's included) ever opens these reads. That claim carries no seal of theirs: api sends it for the instance's
  * scheduled backup, which holds no credential (api's admin/instance-export.ts), and for its reads
  * alone. The id is held to the same test as a person's (their Account's row, 1), never taken on
- * api's word. Only GET /, /rate, /caps, /grant and /plan/usage ask this, the reads whose rows take that
+ * api's word. Only GET /, /rate, /caps, /grant, /tree and /plan/usage ask this, the reads whose rows take that
  * claim; a write asks isSiteAdmin, which never counts it.
  */
 async function isSiteAdminReading(
@@ -590,7 +590,17 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         throw invalid("a person has no owner");
       if (grant !== undefined || creatorId !== undefined || chain !== undefined)
         throw invalid("grant, creatorId, chain: agents only");
-      return { accountId, login, type, name, bio, createdAt };
+      if (body["madeBy"] !== undefined && !isId(body["madeBy"]))
+        throw invalid("madeBy: the administrator who made it, by id");
+      return {
+        accountId,
+        login,
+        type,
+        name,
+        bio,
+        createdAt,
+        madeBy: body["madeBy"],
+      };
     case "Organization":
       // No owner: the acceptance org (directory id 1), or a site administrator's (auth checked).
       if (!(isId(firstOwner) || firstOwner === null))

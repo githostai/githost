@@ -720,7 +720,7 @@ describe("a token of an agent that ended", () => {
         .map((sent) => JSON.stringify(sent.body))
         .filter((body) => body.includes("was retired"));
     for (let i = 0; i < 10 && (await told()).length === 0; i++)
-      await runDurableObjectAlarm(agentStub(one.id));
+      await settle(one.id, 1);
     expect(await told()).toHaveLength(1);
     expect((await told())[0]).toContain('"title":"mona/one was retired"');
     expect((await told())[0]).toContain('"reason":"state_change"');
@@ -760,9 +760,22 @@ describe("revoking a person", () => {
   });
 });
 
+/** Make `id`'s next step due now, as waiting for it would. */
+const stepDue = (id: number): Promise<void> =>
+  runInDurableObject(agentStub(id), async (_instance, state) => {
+    state.storage.sql
+      .exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'tree/step' RETURNING messageId",
+      )
+      .toArray();
+    if ((await state.storage.getAlarm()) !== null)
+      await state.storage.setAlarm(Date.now());
+  });
+
 /** Run `id`'s alarms until its saga owes nothing (or `max` runs). */
 async function settle(id: number, max = 8): Promise<void> {
   for (let i = 0; i < max; i++) {
+    await stepDue(id);
     const ran = await runDurableObjectAlarm(agentStub(id));
     if (!ran) return;
   }
@@ -960,6 +973,52 @@ describe("retiring an agent", () => {
         (await call(agentStub(lead.id), "person", "GET", path)).status,
         path,
       ).toBe(200);
+  });
+
+  it("hands back what was asked of it just before it retired, and a second retirement changes nothing", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const { person } = ACCOUNTS;
+    const lead = await makeAgent("lead");
+    const retire = () =>
+      call(agentStub(lead.id), "person", "POST", "/retire", { reason: null });
+    expect((await retire()).status).toBe(202);
+    // Everything due at once is done: a review asked of it a moment ago is still on its way to its Inbox.
+    for (let i = 0; i < 8; i++) await runDurableObjectAlarm(agentStub(lead.id));
+    await runInDurableObject(
+      env.InboxDomain.getByName("i" + String(lead.id)),
+      async (_instance, state) => {
+        await state.storage.put("openWork", [{ repoId: 51, key: "1" }]);
+      },
+    );
+    await settle(lead.id);
+    const handed = async () =>
+      (await sentTo(env.RepoDomain, "r51")).filter(
+        (t) => t.path === "/hand-back",
+      );
+    expect(await handed()).toHaveLength(1);
+    const told = async () =>
+      (await sentTo(env.InboxDomain, "i" + String(person)))
+        .map((sent) => JSON.stringify(sent.body))
+        .filter((body) => body.includes("was retired"));
+    expect(await told()).toHaveLength(1);
+    expect((await told())[0]).toContain("1 open item was handed to you");
+
+    // One that left nothing behind, retired twice: its maker still hears once.
+    const idle = await makeAgent("idle");
+    for (let i = 0; i < 2; i++) {
+      const again = await call(
+        agentStub(idle.id),
+        "person",
+        "POST",
+        "/retire",
+        { reason: null },
+      );
+      expect(again.status).toBe(202);
+      await settle(idle.id);
+    }
+    expect(
+      (await told()).filter((body) => body.includes("mona/idle was retired")),
+    ).toHaveLength(1);
   });
 
   it("names the person above a maker who's an agent, and tells each what came to them", async () => {
