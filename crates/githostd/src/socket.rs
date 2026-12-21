@@ -58,6 +58,12 @@ struct Frame {
     kind: String,
     #[serde(default)]
     job: Option<Job>,
+    /// A `door`'s: which page request to dial back for (door_bridge.rs).
+    #[serde(default)]
+    id: Option<String>,
+    /// A `door`'s: what that request asks of this computer's machine door.
+    #[serde(default)]
+    head: Option<crate::door_bridge::Asked>,
 }
 
 /// The socket's thread, as the main loop sees it.
@@ -178,7 +184,21 @@ impl Reach {
     }
 }
 
-type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
+pub(crate) type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
+
+/// Where a `door` frame's request is dialed back to: beside the channel, `/api/runner/door/<id>`.
+/// Where to dial back for `id`, or nothing for an id that could name some other path.
+fn door_url(channel: &str, id: &str) -> Option<String> {
+    if id.is_empty()
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return None;
+    }
+    let base = channel.strip_suffix("/channel").unwrap_or(channel);
+    Some(format!("{base}/door/{id}"))
+}
 
 /// A TCP connection to the host `uri` names, with every later read and write bounded.
 fn dial(uri: &tungstenite::http::Uri) -> Result<TcpStream, String> {
@@ -205,7 +225,7 @@ fn dial(uri: &tungstenite::http::Uri) -> Result<TcpStream, String> {
     Err(last)
 }
 
-fn connect(url: &str, token: &str) -> Result<Socket, String> {
+pub(crate) fn connect(url: &str, token: &str) -> Result<Socket, String> {
     let mut req = url.into_client_request().map_err(|e| e.to_string())?;
     let auth = format!("Bearer {token}")
         .parse()
@@ -255,7 +275,7 @@ fn hold(
                 let since = Instant::now();
                 connects.fetch_add(1, Ordering::Relaxed);
                 connected.store(true, Ordering::Relaxed);
-                let end = serve(&mut ws, jobs, asked, stopping);
+                let end = serve(&mut ws, (url, token), jobs, asked, stopping);
                 connected.store(false, Ordering::Relaxed);
                 // One that drops as soon as it opens waits longer each time, as one refused does.
                 if since.elapsed() >= LIVED {
@@ -288,6 +308,7 @@ fn hold(
 /// Read jobs until the socket closes or githostd stops, pinging on time. Ok when it closed as asked.
 fn serve(
     ws: &mut Socket,
+    (url, token): (&str, &str),
     jobs: &Sender<Job>,
     asked: &AtomicBool,
     stopping: &AtomicBool,
@@ -339,6 +360,7 @@ fn serve(
                     Ok(Frame {
                         kind,
                         job: Some(job),
+                        ..
                     }) if kind == "job" => {
                         if jobs.send(job).is_err() {
                             return Ok(());
@@ -347,6 +369,17 @@ fn serve(
                     Ok(Frame { kind, .. }) if kind == "report" => {
                         asked.store(true, Ordering::Relaxed);
                     }
+                    // A page's call into this computer's machine door: answered on a connection of its own,
+                    // dialed back once, so nothing here waits on it (door_bridge.rs).
+                    Ok(Frame {
+                        kind,
+                        id: Some(id),
+                        head: Some(head),
+                        ..
+                    }) if kind == "door" => match door_url(url, &id) {
+                        Some(to) => crate::door_bridge::answer(to, token.to_string(), head),
+                        None => eprintln!("githost-runner: a door frame with an id it can't dial"),
+                    },
                     Ok(_) => {}
                     Err(e) => return Err(format!("a frame githost-runner can't read: {e}")),
                 }

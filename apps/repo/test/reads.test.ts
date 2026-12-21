@@ -518,7 +518,7 @@ describe("the merged reads", () => {
     ): Ingest.StreamEvent => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
-      text: "",
+      text: { body: "", comments: "" },
       seq: number + 1,
       at: updatedAt,
       entry: {
@@ -597,6 +597,20 @@ describe("the merged reads", () => {
       count: 0,
       capped: false,
     });
+    // user: or org: an owner whose own Tenant the reader has reads that Tenant alone (#669): the
+    // others hold none of its repositories, and walking them would only stop short.
+    const owned = await service(
+      "GET",
+      "/reads/reviews?filter=all&state=all&limit=1&ownerId=" + String(A.org),
+      await readsClaim("member"),
+    );
+    const page = await owned.json<Reads.ReviewsAnswer>();
+    expect(page.reviews.map((r) => [r.repoId, r.number])).toEqual([
+      [REPOS.orgRepo, 2],
+    ]);
+    expect([...Merge.decodeCursor(page.cursor).keys()]).toEqual([A.org]);
+    expect(page).not.toHaveProperty("incomplete");
+    expect(await search("ownerId=" + String(A.member))).toEqual([[601, 1]]);
     expect(
       (
         await service(
@@ -622,7 +636,7 @@ describe("the merged reads", () => {
     ): Ingest.StreamEvent => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
-      text: "",
+      text: { body: "", comments: "" },
       seq: number + 1,
       at: updatedAt,
       entry: {
@@ -735,7 +749,7 @@ describe("the merged reads", () => {
     ): Ingest.StreamEvent => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
-      text: "",
+      text: { body: "", comments: "" },
       seq: number + 1,
       at,
       entry: {

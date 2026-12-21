@@ -642,6 +642,12 @@ void describe("server rendering", () => {
     // Deleting asks first, then the replaced text is gone.
     const asked = await (await fetch(`${at}&delete=1`, { headers: as })).text();
     assert.match(asked, /Delete version 1 from the history\?/);
+    // A deleted comment is a line in the timeline, with a way back to it for who may restore it.
+    assert.match(issue, /deleted their comment/);
+    assert.match(
+      issue,
+      /href="[^"]*\/history\?thing=comment%2F77[^"]*"[^>]*>Restore it from its history</,
+    );
     const done = await fetch(at, {
       method: "POST",
       body: new URLSearchParams({ action: "delete-version", version: "1" }),
@@ -664,6 +670,34 @@ void describe("server rendering", () => {
     ).text();
     assert.match(after, /Version 1 is deleted from the history\./);
     assert.doesNotMatch(after, /Rows with quotes break\./);
+  });
+
+  void test("a discarded review's notice links its history, to restore it (githost#416)", async () => {
+    const at = `${base}/acceptance/atlas/pull/2`;
+    const done = await fetch(at, {
+      method: "POST",
+      body: new URLSearchParams({ action: "discard-review", pending: "9" }),
+      headers: {
+        cookie: `githost_session=${SESSION}`,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.equal(done.status, 303);
+    const flashed =
+      /githost_flash=[^;]*/.exec(done.headers.get("set-cookie") ?? "")?.[0] ??
+      "";
+    const page = await (
+      await fetch(new URL(done.headers.get("location") ?? "", base), {
+        headers: { cookie: `githost_session=${SESSION}; ${flashed}` },
+      })
+    ).text();
+    assert.match(page, /Review discarded, and nobody saw it\./);
+    assert.match(
+      page,
+      /href="[^"]*\/history\?thing=pending%2F9[^"]*"[^>]*>Restore it</,
+    );
   });
 
   void test("/issues lists your issues across repositories, by whose they are (githost#359)", async () => {
@@ -1860,10 +1894,10 @@ void describe("server rendering", () => {
       main,
       /href="\/acceptance\/atlas\/pull\/8"[^>]*>Time the header row</,
     );
-    // An issue it closed says so before its title, with its closing words and what closed it.
+    // A bug it fixed says so before its title, with its closing words and what closed it.
     assert.match(
       main,
-      />Closed<\/span> <a href="\/acceptance\/atlas\/issues\/6"[^>]*>The header row is read twice</,
+      />Fixed<\/span> <a href="\/acceptance\/atlas\/issues\/6"[^>]*>The header row is read twice</,
     );
     assert.match(main, /It(&#39;|')s read once now\./);
     assert.match(main, /closed by <a[^>]*>pull request #8</);
@@ -5696,6 +5730,12 @@ void describe("server rendering", () => {
     );
     assert.match(kept, /Nobody has looked for work that was never pushed/);
     assert.match(kept, /Given <code[^>]*>NPM_TOKEN<\/code>/);
+    // Its size and last use, which tell an owner which to stop.
+    assert.match(kept, /½-core<\/span>\s*<span[^>]*>Last used/);
+    assert.match(
+      kept,
+      /1-core<\/span>\s*<span[^>]*>Last used[\s\S]*?2[01](?:\s|&nbsp;|\u00a0)days ago/,
+    );
     assert.match(kept, /\?stop=1#stop-codespace/);
     assert.doesNotMatch(kept, /stop=3[23]/);
     assert.match(await get(`${C}?stop=1`), /Stop ada(?:'|&#39;)s codespace\?/);
@@ -6455,9 +6495,9 @@ void describe("server rendering", () => {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(res.status, 200);
-    // However many agents (lib/account/spoke.ts), and one more where a row asked her in a comment
-    // (lib/account/asked-in.ts).
-    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 19);
+    // However many agents (lib/account/spoke.ts), and what's ready for her where a row asked her in a
+    // comment, 3 (lib/account/asked-in.ts).
+    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 21);
     const mine = await res.text();
     // One waiting for her answer first, under its own heading, and not again under its day (githost#653);
     // then what each agent last said, newest first.
@@ -8562,6 +8602,16 @@ void describe("server rendering", () => {
       /href="\/codespaces\/ledger-5{16}"|Let agents work|value="start"/,
     );
     assert.doesNotMatch(list, /still opens as yours/);
+    // What isn't saved anywhere else is on its disk alone: Delete, and the question it asks, say so plainly.
+    const ledgerSettings = `${C}/ledger-5555555555555555/settings`;
+    assert.match(
+      await text(send(ledgerSettings)),
+      /<strong[^>]*>Only this disk has what(?:'|&#39;)s in grace\/scratch-notes\.<\/strong> Deleting it loses that for good/,
+    );
+    assert.match(
+      await text(send(`${ledgerSettings}?confirm=delete`)),
+      /<strong[^>]*>Only on this disk:<\/strong> what(?:'|&#39;)s in grace\/scratch-notes\. Deleting loses it for good\./,
+    );
     // Agents are at work in harbor, so stopping it asks; nobody is in docs, so it doesn't.
     assert.match(list, new RegExp(`ask=stop&(?:amp;|#38;)?name=${HARBOR}`));
     assert.doesNotMatch(list, /ask=stop&(?:amp;|#38;)?name=docs/);

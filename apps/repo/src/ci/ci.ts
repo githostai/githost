@@ -159,6 +159,16 @@ interface CiWait {
   readonly error: string | null;
 }
 
+/**
+ * The computer a `self-hosted` job was sent to (githost#463): its name then, and the labels it ran
+ * under as GitHub spells them (`self-hosted`, and the system it asked for). Null for a job in a
+ * Container, and for a check run.
+ */
+interface CiRanOn {
+  readonly name: string;
+  readonly labels: readonly string[];
+}
+
 interface CheckVal extends CheckRef, Repo.Versioned {
   readonly kind: "job" | "check";
   readonly runId: number | null;
@@ -195,6 +205,8 @@ interface CheckVal extends CheckRef, Repo.Versioned {
   readonly summaryBytes: number | null;
   /** What a queued job waits for; null once it runs, and for a check run. */
   readonly waitsFor: CiWait | null;
+  /** The computer it was sent to, once one was. */
+  readonly ranOn: CiRanOn | null;
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis;
 }
@@ -669,6 +681,7 @@ interface CiWorkflowDispatched {
 export type {
   CiCancelWhy as CancelWhy,
   CiWait as Wait,
+  CiRanOn as RanOn,
   WorkflowState,
   CiWorkflowDispatchAsk as WorkflowDispatchAsk,
   CiWorkflowDispatched as WorkflowDispatched,

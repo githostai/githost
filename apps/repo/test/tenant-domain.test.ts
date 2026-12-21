@@ -8,6 +8,7 @@
 // in a few calls.
 import type { Cause } from "@githost/lib/causes";
 import checkedMigration from "../migrations/audit-checked/0001-names.sql";
+import wordsMigration from "../migrations/reviews/0018-words.sql";
 import * as MachineTimeOps from "../src/tenant/machine-time/machine-time-ops.ts";
 import * as FactsSql from "../src/tenant/facts/facts-sql.ts";
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
@@ -9741,7 +9742,7 @@ describe("the feed and reviews, as a reader sees them", () => {
   ): Ingest.StreamEvent => ({
     type: "review/upsert",
     added: { mentioned: [], commenter: null },
-    text: "",
+    text: { body: "", comments: "" },
     seq,
     at: T0 + seq,
     entry: {
@@ -11296,7 +11297,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         type: "review/upsert",
         seq: 4,
         added: { mentioned: [], commenter: null },
-        text: "",
+        text: { body: "", comments: "" },
         at: now,
         entry: {
           repoId: REPOS.orgRepo,
@@ -11402,7 +11403,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const pull = (number: number, has: object, more: object = {}) => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
-      text: "",
+      text: { body: "", comments: "" },
       at: updated,
       entry: {
         repoId,
@@ -13690,11 +13691,20 @@ describe("the feed and reviews, as a reader sees them", () => {
       revision: 1,
       verdicts: [],
     };
-    const said = (e: Ingest.StreamEvent, text: string): Ingest.StreamEvent =>
-      e.type === "review/upsert" ? { ...e, text } : e;
+    const said = (
+      e: Ingest.StreamEvent,
+      text: Reviews.Text,
+    ): Ingest.StreamEvent => (e.type === "review/upsert" ? { ...e, text } : e);
+    // The issue says it in its body; the pull request in a comment.
     await deliver(t, orgStream, [
-      said(review(2, 1, { kind: "issue", authorId: A.member }), "zanzibar"),
-      said(review(3, 2, { pull, authorId: A.member }), "zanzibar"),
+      said(review(2, 1, { kind: "issue", authorId: A.member }), {
+        body: "zanzibar",
+        comments: "",
+      }),
+      said(review(3, 2, { pull, authorId: A.member }), {
+        body: "",
+        comments: "zanzibar",
+      }),
     ]);
     type Scopes = Readonly<Record<string, "read" | "write">>;
     const token = (scopes: Scopes): Principal => ({
@@ -13772,11 +13782,16 @@ describe("the feed and reviews, as a reader sees them", () => {
         total: { count: 2, capped: false },
         withheld: undefined,
       });
-      // in:title: a word in the conversation alone isn't in a title.
-      expect(
-        (await read(principal("member"), all + "&q=zanzibar&inTitle=1"))
-          .numbers,
-      ).toEqual([]);
+      // in:title: a word in the conversation alone isn't in a title; in:body and in:comments
+      // find it where it was said (#585).
+      const within = async (where: string) =>
+        (await read(principal("member"), all + "&q=zanzibar&in=" + where))
+          .numbers;
+      expect(await within("title")).toEqual([]);
+      expect(await within("body")).toEqual([1]);
+      expect(await within("comments")).toEqual([2]);
+      expect(await within("title,comments")).toEqual([2]);
+      expect(await within("body,comments")).toEqual([2, 1]);
     }
     expect(
       await read(token({ issues: "read" }), "/feed/pull?kind=waiting"),
@@ -14929,7 +14944,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         > = {};
         for (const size of [1500, 6000]) {
           sql.exec("DELETE FROM reviews");
-          sql.exec("DELETE FROM reviews_fts");
+          sql.exec("DELETE FROM reviews_words");
           sql.exec(
             "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
               "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ?) " +
@@ -14940,8 +14955,8 @@ describe("the feed and reviews, as a reader sees them", () => {
           );
           // Every entry says "common", and only the five oldest say "rare".
           sql.exec(
-            "INSERT INTO reviews_fts (rowid, title, text) " +
-              "SELECT rowid, 'common' || CASE WHEN number <= 5 THEN ' rare' ELSE '' END, '' FROM reviews",
+            "INSERT INTO reviews_words (rowid, title, body, comments) " +
+              "SELECT rowid, 'common' || CASE WHEN number <= 5 THEN ' rare' ELSE '' END, '', '' FROM reviews",
           );
           for (const [where, repoId] of [
             ["one", REPOS.orgRepo],
@@ -15196,19 +15211,20 @@ describe("the feed and reviews, as a reader sees them", () => {
     const withText = (
       seq: number,
       number: number,
-      text: string,
+      body: string,
+      comments: string,
       over: Partial<Reviews.Entry> = {},
     ): Ingest.StreamEvent => {
       const e = review(seq, number, over);
       if (e.type !== "review/upsert") throw new Error("not a review");
-      return { ...e, text };
+      return { ...e, text: { body, comments } };
     };
     await deliver(t, orgStream, [
-      withText(2, 1, "The token expires\nSeen on staging too", {
+      withText(2, 1, "The token expires", "Seen on staging too", {
         kind: "issue",
         title: "Login fails",
       }),
-      withText(3, 2, "x ".repeat(8_000) + "zeppelin"),
+      withText(3, 2, "x ".repeat(8_000), "zeppelin"),
       // No body and no comments: found by its title.
       review(4, 3, { title: "Quiet one" }),
     ]);
@@ -15227,14 +15243,50 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await found("login tok", "&prefix=1")).toEqual([1]);
     expect(await found("staging login")).toEqual([1]);
     expect(await found("quiet")).toEqual([3]);
-    // Past 16,000 characters the text isn't kept.
+    // Past 16,000 characters, body and comments together, the text isn't kept.
     expect(await found("zeppelin")).toEqual([]);
     // A new comment arrives as the item's next update: its words replace the old text's.
     await deliver(t, orgStream, [
-      withText(5, 1, "The token expires\nFixed by rotating keys"),
+      withText(5, 1, "The token expires", "Fixed by rotating keys"),
     ]);
     expect(await found("rotating")).toEqual([1]);
     expect(await found("staging")).toEqual([]);
+    expect(await found("rotating", "&in=body")).toEqual([]);
+    expect(await found("rotating", "&in=comments")).toEqual([1]);
+
+    // A Tenant from before reviews_words (reviews 0018) held the body and comments in one column of
+    // reviews_fts: its titles come across, under the same rowids, and the rest waits for each
+    // entry's next update (#585).
+    await runInDurableObject(
+      env.TenantDomain.getByName(t),
+      (_: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        sql.exec(
+          "CREATE VIRTUAL TABLE reviews_fts USING fts5(title, text, tokenize = 'unicode61 remove_diacritics 2')",
+        );
+        sql.exec(
+          "INSERT INTO reviews_fts (rowid, title, text) SELECT rowid, title, body || char(10) || comments FROM reviews_words",
+        );
+        sql.exec("DROP TABLE reviews_words");
+        sql.exec(wordsMigration);
+        expect(
+          sql
+            .exec(
+              "SELECT count(*) AS n FROM sqlite_master WHERE name = 'reviews_fts'",
+            )
+            .one()["n"],
+        ).toBe(0);
+      },
+    );
+    expect(await found("quiet")).toEqual([3]);
+    // Before the entry's next update its text isn't searchable, and asking isn't an error.
+    expect(await found("rotating")).toEqual([]);
+    expect(await found("rotating", "&in=comments")).toEqual([]);
+    await deliver(t, orgStream, [
+      withText(6, 1, "The token expires", "Fixed by rotating keys"),
+    ]);
+    expect(await found("rotating", "&in=comments")).toEqual([1]);
+    expect(await found("quiet")).toEqual([3]);
   });
 
   it("lists an invitee's own pending invitations at the org, and no one else's", async () => {
@@ -16404,7 +16456,7 @@ describe("retention", () => {
       {
         type: "review/upsert",
         added: { mentioned: [A.member], commenter: null },
-        text: "",
+        text: { body: "", comments: "" },
         seq: 4,
         at: old,
         entry: {
@@ -16436,7 +16488,7 @@ describe("retention", () => {
       {
         type: "review/upsert",
         added: { mentioned: [], commenter: null },
-        text: "",
+        text: { body: "", comments: "" },
         seq: 5,
         at: old,
         entry: {
@@ -16478,7 +16530,7 @@ describe("retention", () => {
         .map((r) => r.title),
       // The search index lets go of what was pruned.
       indexed: sql
-        .exec<{ title: string }>("SELECT title FROM reviews_fts")
+        .exec<{ title: string }>("SELECT title FROM reviews_words")
         .toArray()
         .map((r) => r.title),
       // And so do the people of what was pruned.
@@ -19035,6 +19087,41 @@ describe("an agent an agent made", () => {
         ),
       ).toEqual({ grants: [], next: CHILD });
     });
+  });
+
+  it("lets anyone an agent answers to take its role away, administrator or not (githost#686)", async () => {
+    // hubot administers nothing at the org; its own agent there was given a role by someone who does.
+    const KIT = 2 ** 40 + 950;
+    const repo = REPOS.orgRepo;
+    await runInDurableObject(
+      env.TenantDomain.getByName(org),
+      (_: TenantDomain, state: DurableObjectState) => {
+        AuditSql.act(
+          state.storage,
+          { actor: Audit.NOBODY, admin: false, now: 1 },
+          () =>
+            state.storage.sql.exec(
+              "INSERT INTO access (repo_id, account_id, role, creator_path, given_at) VALUES (?, ?, 'write', ?, 1)",
+              repo,
+              KIT,
+              creatorPath(A.stranger, [A.stranger], KIT, () => false),
+            ),
+        );
+      },
+    );
+    const at = "/reach/access/" + String(repo) + "/" + String(KIT);
+    // Someone it doesn't answer to, who doesn't administer the repository, is refused.
+    const byOther = await call(org, "DELETE", at, as("member"));
+    expect(byOther.status).toBe(403);
+    await byOther.text();
+    // Its own person is not.
+    await ok(org, "DELETE", at, as("stranger"));
+    expect(
+      await rowsAt(
+        org,
+        "SELECT 1 FROM access WHERE account_id = " + String(KIT),
+      ),
+    ).toEqual([]);
   });
 });
 
