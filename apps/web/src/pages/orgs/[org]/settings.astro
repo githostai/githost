@@ -81,7 +81,7 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
     {left !== null && (left > 0
-      ? <Flash title="Stopping." focus>{o.login}'s {plural(left, "working agent")} {left === 1 ? "is pushing its" : "are pushing their"} work and stopping. Reload to see how many are left.</Flash>
+      ? <Flash title="Stopping." focus>{o.login}'s {plural(left, "working agent")}{" "}{left === 1 ? "is pushing its" : "are pushing their"} work and stopping. Reload to see how many are left.</Flash>
       : <Flash variant="success" title="Done." focus>{o.login}'s agents have stopped.</Flash>)}
     <section class="set-sec" aria-labelledby="desc-h">
       <h2 id="desc-h">Description</h2>
