@@ -317,7 +317,11 @@ try {
   if (running === null) throw new Error("the rest would prove nothing");
 
   // The token its Claude Code holds, from githostd's helper while it answers, as Claude Code caches it.
-  type Roster = { cwd: string; flags: { mcpConfig?: string } }[];
+  type Roster = {
+    cwd: string;
+    pid?: number;
+    flags: { mcpConfig?: string };
+  }[];
   const row = (
     JSON.parse(
       readFileSync(join(home, "claude", "fake", "roster.json"), "utf8"),
@@ -327,12 +331,23 @@ try {
     mcpServers: Record<string, { headersHelper?: string }>;
   };
   const helper = mcp.mcpServers["githost"]?.headersHelper ?? "";
-  const headers = JSON.parse(
-    spawnSync("/bin/sh", ["-c", helper], {
-      encoding: "utf8",
-      env: { ...process.env, CLAUDE_CODE_MCP_SERVER_NAME: "githost" },
-    }).stdout,
-  ) as { Authorization?: string };
+  // As the session runs it: in its own environment, which carries its nonce (Linux's /proc).
+  const sessionEnv = Object.fromEntries(
+    readFileSync(`/proc/${String(row?.pid ?? 0)}/environ`, "utf8")
+      .split("\0")
+      .filter((kv) => kv.includes("="))
+      .map((kv) => [
+        kv.slice(0, kv.indexOf("=")),
+        kv.slice(kv.indexOf("=") + 1),
+      ]),
+  );
+  const asked = spawnSync("/bin/sh", ["-c", helper], {
+    encoding: "utf8",
+    env: { ...sessionEnv, CLAUDE_CODE_MCP_SERVER_NAME: "githost" },
+  });
+  if (asked.stdout.trim() === "")
+    throw new Error(`the helper said nothing: ${helper}: ${asked.stderr}`);
+  const headers = JSON.parse(asked.stdout) as { Authorization?: string };
   const held = headers.Authorization ?? "";
   const comment = async (): Promise<number> =>
     (
