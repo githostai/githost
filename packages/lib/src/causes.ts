@@ -26,6 +26,12 @@ interface CauseRow {
    * carries it on. False where a message waits for someone's act or for time to pass.
    */
   readonly messageWakes?: true;
+  /**
+   * Its session was given what waited, and tried again, and never took it: only something newer than its
+   * stop wakes it, or a person starting it. Whoever answers for it was told once and decides; what waited
+   * is kept for its next start. Without this, the same words would start it again and again.
+   */
+  readonly needsNews?: true;
 }
 
 const asked: CauseRow = {
@@ -106,7 +112,7 @@ const CAUSE_TABLE = {
   /** Its provider refused its last turn for good. */
   "turn-refused": waits,
   /** It was started or woken, and again by its runner, and never began on what it was told: started again, it's told it again. */
-  unanswered: waits,
+  unanswered: { ...waits, needsNews: true },
   /** Every command it ran failed, since Claude Code's sandbox can't run on its computer: started again once that's put right. */
   "sandbox-failed": waits,
   /** There's no model by the name it was started with, or none it can use: it's started again on another. */

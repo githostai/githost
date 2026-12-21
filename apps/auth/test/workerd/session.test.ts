@@ -4342,6 +4342,37 @@ describe("a wake its runner refused", () => {
     expect(told).toMatchObject([{ body: { sessionId: id } }]);
   });
 
+  it("wakes one whose session never began only for something new since it gave up (#240)", async () => {
+    await world();
+    const id = await started();
+    const gaveUp = "failed: it hasn't answered since it was last started";
+    await move(moveOf(id, 1, "asleep", { why: gaveUp }));
+    const since = async (): Promise<number> =>
+      Number(field(await newest(), "since"));
+    const first = await since();
+    // What waited before is offered again as it sleeps: it had its try.
+    expect(await wakeCheck({ newest: first - 5_000 })).toEqual({
+      wake: false,
+      why: "tried",
+    });
+    expect(await wakeCheck({ newest: first + 1 })).toMatchObject({
+      wake: true,
+      session: id,
+    });
+    // Woken for that, it never began again: that has had its try too, whether or not it said it ran.
+    await new Promise((r) => setTimeout(r, 20));
+    await move(moveOf(id, 2, "asleep", { why: gaveUp }));
+    expect(await since()).toBeGreaterThan(first + 1);
+    expect(await wakeCheck({ newest: first + 1 })).toEqual({
+      wake: false,
+      why: "tried",
+    });
+    // One asleep for anything else still wakes for what it was handed before.
+    await move(moveOf(id, 3, "running"));
+    await move(moveOf(id, 4, "asleep"));
+    expect(await wakeCheck({ newest: 1 })).toMatchObject({ wake: true });
+  });
+
   it("tells the Inbox a session ended, so nothing it still says takes a message, but not a renew's old one (#279)", async () => {
     await world();
     const first = await started({ runner: "r1" });

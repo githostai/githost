@@ -983,12 +983,21 @@ function markWoken(
   );
 }
 
-/** The wake it was asked came to nothing: no longer woken by anyone. */
-function clearWoken(sql: SqlStorage, ref: Session.Ref): void {
+/**
+ * The wake it was asked came to nothing: no longer woken by anyone. `gaveUpAt`: it was given what it was
+ * woken for and never took it, so its sleep counts from then (session-ops.ts triedAlready).
+ */
+function clearWoken(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  gaveUpAt?: number,
+): void {
   sql
     .exec(
-      "UPDATE Session SET wokenBy = NULL, wokenAt = NULL, wokenFrom = NULL, wokenAlso = NULL " +
+      "UPDATE Session SET wokenBy = NULL, wokenAt = NULL, wokenFrom = NULL, wokenAlso = NULL, " +
+        "since = coalesce(?, since) " +
         "WHERE accountId = ? AND id = ? AND wokenAt IS NOT NULL RETURNING id",
+      gaveUpAt ?? null,
       ref.accountId,
       ref.id,
     )
