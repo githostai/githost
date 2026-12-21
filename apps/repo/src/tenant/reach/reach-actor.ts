@@ -118,17 +118,19 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     cost: AccessSetOps.PATHS_PAGE,
     // CASCADE_PAGE (50) rows a page, each with its indexes and audit entry: 8 written a row, and 9 more
     // where its agent has "all of" here and takes an exception. A page of a leaving person's places on
-    // teams is a step of its own: measured 596 read and 356 written for a full one (reach-rows.test.ts).
+    // teams is a step of its own: measured 469 read and 406 written for a full one, 57 and 38 for 5 places
+    // (reach-rows.test.ts, which before #685 also counted its own scan of the queue in each step).
     rows: { read: 1200, written: 900 },
   },
   "reach/team-gone": {
     kind: "must-not-be-lost",
     why: "Queued with a team's removal, one page of what it left a message: lost, its memberships and grants would stay, refused by every reader (the team is gone) but never deleted, and the team's note with them. The page and the next message are one transaction, so a step that throws runs again.",
     cost: 0,
-    // TEAM_GONE_PAGE (50) rows a page, each with its indexes and its audit entry: measured 547 read and
-    // 307 written for a full page of a team's 120 members and 120 grants, 228 and 68 for the whole of one
-    // with 5 of each (reach-rows.test.ts), the message's own dispatch included.
-    rows: { read: 700, written: 400 },
+    // TEAM_GONE_PAGE (50) rows a page, each with its indexes, its audit entry and reach/0033's triggers,
+    // which note each person's and repository's ranks to be worked out again (about 3 more reads a row):
+    // measured 465 read and 357 written for a full page of a team's 120 members and 120 grants, 101 and 78
+    // for the whole of one with 5 of each (reach-rows.test.ts), the message's own dispatch included.
+    rows: { read: 600, written: 400 },
   },
   "reach/brought-ended": {
     kind: "must-not-be-lost",
@@ -143,11 +145,12 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     kind: "must-not-be-lost",
     why: "Queued in the act that changes a team's place or grant, one page of one change a message: lost, someone added to a team, or a team granted a repository, wouldn't hold what it gives until another change there queues it again (a removal is exact from its act whatever this does, read from the person's places until then). The page and the next message are one transaction, so a step that throws runs again.",
     cost: 0,
-    // STEP_WORK (50): that many rows raised, or as many written again as read about 500 rows. Measured 352
-    // read and 53 written for people on 5 teams, 625 and 80 on 120 (reach-rows.test.ts); 726 read on 120 on later main.
-    // What passes STEP_WORK's ~500 is the one row that ends a step, written again whole: TeamRanksSql.refresh
-    // reads about 2 rows for each team its person is on, so this grows with that person's teams (#685).
-    rows: { read: 850, written: 200 },
+    // STEP_WORK (50): that many rows raised, or as many written again as read about 500 rows. Measured 225
+    // read and 53 written for people on 5 teams, 498 and 80 on 120 (reach-rows.test.ts). Of the 498, 456 is
+    // the one row that ends the step, written again whole: TeamRanksSql.refresh reads about 4 rows for
+    // each team its person is on, so a step passes STEP_WORK by that one row, which grows with that
+    // person's teams (#685). 700 holds to about 170 teams for one person.
+    rows: { read: 700, written: 200 },
   },
   "reach/limited": {
     kind: "must-not-be-lost",

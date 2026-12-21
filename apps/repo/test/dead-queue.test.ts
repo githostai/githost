@@ -121,7 +121,7 @@ describe("githost-dead", () => {
     for (const [body, says] of KNOWN) expect(Dead.describe(body)).toBe(says);
   });
 
-  it("logs a line for each message in a batch, with nothing private in it", () => {
+  it("logs a line for each message in a batch, with nothing private in it", async () => {
     const lines: string[] = [];
     vi.spyOn(console, "error").mockImplementation((line: unknown) => {
       lines.push(String(line));
@@ -139,12 +139,37 @@ describe("githost-dead", () => {
     const batch: Pick<MessageBatch<unknown>, "messages"> = {
       messages: bodies.map((b, i) => message(b, "m" + String(i))),
     };
-    Dead.processBatch(batch as MessageBatch<unknown>);
+    const told: number[][] = [];
+    await Dead.processBatch(batch as MessageBatch<unknown>, (ids) => {
+      told.push([...ids]);
+      return Promise.resolve();
+    });
+    // The one well-formed wake's agent is told its wake was lost, once (githost#668).
+    expect(told).toEqual([[41]]);
     expect(lines).toHaveLength(bodies.length);
     expect(lines.join("\n")).not.toContain("PRIVATE");
     expect(lines[0]).toBe(
       "githost-dead: a wake: agent 41 (message m0, sent 2026-12-15T10:00:00.000Z)",
     );
     expect(lines.at(-1)).toContain("a message of no known shape (message m15");
+  });
+
+  it("tells each agent once however many of its wakes a batch holds, and nobody when none is a wake", async () => {
+    const told: number[][] = [];
+    const lost: Dead.LostWakes = (ids) => {
+      told.push([...ids]);
+      return Promise.resolve();
+    };
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const batchOf = (bodies: unknown[]) =>
+      ({
+        messages: bodies.map((b, i) => message(b, "m" + String(i))),
+      }) as Pick<MessageBatch<unknown>, "messages"> as MessageBatch<unknown>;
+    await Dead.processBatch(
+      batchOf([wake, { ...wake, agentId: 42 }, wake, took]),
+      lost,
+    );
+    await Dead.processBatch(batchOf([took, moved]), lost);
+    expect(told).toEqual([[41, 42]]);
   });
 });

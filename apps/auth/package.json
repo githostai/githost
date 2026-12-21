@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./routes": "./src/routes.ts",
+    "./address": "./src/address/address.ts",
     "./account": "./src/account/account.ts",
     "./names": "./src/account/names.ts",
     "./credential": "./src/credential/credential.ts",

@@ -1,26 +1,42 @@
 ---
 /**
  * An audit log's entries, newest first: an organization's (Settings › Audit log) and a person's own
- * (Settings › Security log). Each is a sentence, its kind (a filter), when, where it can be changed, and
- * below it what moved.
+ * (Settings › Security log). Under each of the reader's days (Today, Yesterday, Dec 18), each is a
+ * sentence, its kind (a filter), its time of day (the zone in its hover, as every time on githost is the reader's), where it can be changed, and
+ * below it what moved. A log is read to answer "what happened that day?" and "was that me at 3 AM?":
+ * the day and the hour answer both, where "4 days ago" hides the hour.
  *
  * @example <AuditList rows={page.items} />
  */
 import Time from "./Time.astro";
 import Value from "./AuditValue.astro";
 import type { AuditRow } from "../lib/account/audit";
+import { dayOf, momentDay } from "../lib/format";
 
 interface Props {
   rows: readonly AuditRow[];
 }
 const { rows } = Astro.props;
+const now = Date.now();
+const today = dayOf(now);
+const yesterday = dayOf(now - 86_400_000);
+const days: { name: string; rows: AuditRow[] }[] = [];
+for (const r of rows) {
+  const d = dayOf(r.at);
+  const name = d === today ? "Today" : d === yesterday ? "Yesterday" : momentDay(r.at, now);
+  const last = days.at(-1);
+  if (last?.name === name) last.rows.push(r);
+  else days.push({ name, rows: [r] });
+}
 ---
-<ol class="set-rows">
-  {rows.map((r) => (
+{days.map((day, i) => (
+<h2 id={`al-day-${String(i)}`} class="al-day">{day.name}</h2>
+<ol class="set-rows" aria-labelledby={`al-day-${String(i)}`}>
+  {day.rows.map((r) => (
     <li id={`entry-${r.seq}`} class="al-entry">
       <p class="al-line">
         <span class="al-sentence">{r.sentence}{r.through !== null && ` ${r.through}`}{r.admin && r.what !== "site-admin" && ", as a site administrator"}{r.whyWords !== null && <>, <a href={`?why=${encodeURIComponent(r.why ?? "")}`}>{r.whyWords}</a></>}</span>
-        <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what" title={`Show only ${r.whatWords} entries`} aria-label={`${r.whatWords}: show only these entries`}>{r.whatWords}</a> · <Time at={r.at} />{r.restored && " · from a backup"}{r.place !== null && <> · <a href={r.place.href} aria-label={`${r.place.label}, where this can be changed`}>{r.place.label}</a></>}</span>
+        <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what" title={`Show only ${r.whatWords} entries`} aria-label={`${r.whatWords}: show only these entries`}>{r.whatWords}</a> · <Time at={r.at} format="time" />{r.restored && " · from a backup"}{r.place !== null && <> · <a href={r.place.href} aria-label={`${r.place.label}, where this can be changed`}>{r.place.label}</a></>}</span>
       </p>
       {r.changes.length > 0 && (
         <table class="al-changes">
@@ -35,7 +51,11 @@ const { rows } = Astro.props;
     </li>
   ))}
 </ol>
+))}
 <style>
+  /* A day: a quiet band across the sheet, its rows below it. */
+  .al-day { margin: 0; padding: var(--space-pair) var(--pad-inline); font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); background: var(--bg-subtle); border-block: 1px solid var(--border-muted); }
+  .al-day:first-child { border-block-start: 0; } /* the sheet clips its corners */
   /* An entry: its sentence in ink, then its kind (a filter) and when, then what moved, quiet below it. */
   .al-entry { padding: var(--pad-row); }
   .al-entry + .al-entry { border-top: 1px solid var(--border-muted); }

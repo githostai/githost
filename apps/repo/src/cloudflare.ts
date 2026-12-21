@@ -47,6 +47,8 @@ interface RepoEnv {
   readonly reads: KVNamespace;
   /** Webhook deliveries, consumed by this Worker. */
   readonly HookDeliveriesQueue: Queue;
+  /** Hooks that may call out, each run by itself (src/pushhooks/pushhooks-queue.ts). */
+  readonly ModRunsQueue: Queue;
   /** RunnerQueue's session moves, consumed in auth (Account applies each past its last seq). */
   readonly SessionMovedQueue: Queue;
   /** The Inbox's wakes and "took"s, consumed in auth. */
