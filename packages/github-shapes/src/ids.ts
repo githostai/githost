@@ -21,6 +21,7 @@ const PREFIX = {
   Artifact: "AR",
   Workflow: "W",
   Ref: "REF",
+  Tag: "TAG",
   MergeQueue: "MQ",
   MergeQueueEntry: "MQE",
   RepositoryInvitation: "RI",

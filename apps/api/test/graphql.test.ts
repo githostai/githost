@@ -4177,3 +4177,128 @@ describe("projectsV2: an owner's and a repository's Projects (listedProjects)", 
     expect(await repoList(w, hubot(w))).toContain('"totalCount":1');
   });
 });
+
+describe("a repository's refs (#396: branches and tags by name)", () => {
+  const repoCalls = (w: FakeWorld) =>
+    w.sent
+      .filter((s) => s.to === "repo" && s.path !== "/")
+      .map((s) => s.method + " " + s.path);
+  const REFS =
+    'query($q:String,$a:String,$n:Int,$p:String!){ repository(owner:"acceptance",name:"pin"){ refs(refPrefix:$p,query:$q,first:$n,after:$a){ totalCount nodes{ name prefix target{ __typename oid ...on Tag{ target{ oid } } } } pageInfo{ hasNextPage endCursor } } } }';
+  type RefsAnswer = {
+    readonly repository: {
+      readonly refs: {
+        readonly totalCount: number;
+        readonly nodes: readonly { readonly name: string }[];
+        readonly pageInfo: {
+          readonly hasNextPage: boolean;
+          readonly endCursor: string | null;
+        };
+      };
+    };
+  };
+  const refsOf = (r: Gql): RefsAnswer["repository"]["refs"] => {
+    const a = answerOf(r);
+    expect(a.errors).toEqual([]);
+    return (a.data as RefsAnswer).repository.refs;
+  };
+
+  it("finds branches whose name holds the words, ignoring case, in one read", async () => {
+    const w = world();
+    const r = await gql(w, REFS, { p: "refs/heads/", q: "FIX", n: 30 });
+    expect(answerOf(r)).toEqual({
+      data: {
+        repository: {
+          refs: {
+            totalCount: 2,
+            nodes: [
+              {
+                name: "Fix-typo",
+                prefix: "refs/heads/",
+                target: { __typename: "Commit", oid: "2".repeat(40) },
+              },
+              {
+                name: "fix-login",
+                prefix: "refs/heads/",
+                target: { __typename: "Commit", oid: "3".repeat(40) },
+              },
+            ],
+            pageInfo: { hasNextPage: false, endCursor: expect.any(String) },
+          },
+        },
+      },
+      errors: [],
+    });
+    expect(repoCalls(w)).toEqual([
+      "GET /refs?prefix=refs%2Fheads%2F&limit=30&contains=FIX",
+    ]);
+    bounded(r);
+  });
+
+  it("pages every branch by its cursor, and counts past a first page only when asked", async () => {
+    const w = world();
+    const first = refsOf(await gql(w, REFS, { p: "refs/heads/", n: 3 }));
+    expect(first.nodes.map((n) => n.name)).toEqual([
+      "Fix-typo",
+      "feature-x",
+      "fix-login",
+    ]);
+    expect(first.totalCount).toBe(4);
+    expect(first.pageInfo.hasNextPage).toBe(true);
+    const rest = refsOf(
+      await gql(w, REFS, {
+        p: "refs/heads/",
+        n: 3,
+        a: first.pageInfo.endCursor,
+      }),
+    );
+    expect(rest.nodes.map((n) => n.name)).toEqual(["main"]);
+    expect(rest.pageInfo.hasNextPage).toBe(false);
+  });
+
+  it("lists tags, an annotated one's target the tag object that names its commit", async () => {
+    const w = world();
+    const r = await gql(w, REFS, { p: "refs/tags/", n: 10 });
+    expect(answerOf(r).data).toEqual({
+      repository: {
+        refs: {
+          totalCount: 2,
+          nodes: [
+            {
+              name: "v1",
+              prefix: "refs/tags/",
+              target: {
+                __typename: "Tag",
+                oid: "e".repeat(40),
+                target: { oid: "1".repeat(40) },
+              },
+            },
+            {
+              name: "v2",
+              prefix: "refs/tags/",
+              target: { __typename: "Commit", oid: "2".repeat(40) },
+            },
+          ],
+          pageInfo: { hasNextPage: false, endCursor: expect.any(String) },
+        },
+      },
+    });
+  });
+
+  it("refuses an order by tag date and a prefix that isn't a kind of ref, reading nothing", async () => {
+    const w = world();
+    const date = await gql(
+      w,
+      '{ repository(owner:"acceptance",name:"pin"){ refs(refPrefix:"refs/tags/",first:5,orderBy:{field:TAG_COMMIT_DATE,direction:DESC}){ totalCount } } }',
+    );
+    expect(JSON.stringify(answerOf(date).errors)).toContain("by name");
+    const bare = await gql(
+      w,
+      '{ repository(owner:"acceptance",name:"pin"){ refs(refPrefix:"refs/heads",first:5){ totalCount } } }',
+    );
+    expect(JSON.stringify(answerOf(bare).errors)).toContain(
+      "ending in a slash",
+    );
+    expect(repoCalls(w)).toEqual([]);
+  });
+});
