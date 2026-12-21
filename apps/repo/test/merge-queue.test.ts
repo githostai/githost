@@ -1346,7 +1346,15 @@ describe("merge queue: building and landing", () => {
     expect(out.shown).toEqual({
       state: "pending",
       waiting: false,
-      contexts: [{ context: "ci/test", state: "pending", runner: false }],
+      contexts: [
+        // Nothing has reported it yet, so the page doesn't say it's running.
+        {
+          context: "ci/test",
+          state: "pending",
+          unreported: true,
+          runner: false,
+        },
+      ],
     });
     expect(out.ticks.map((t) => t.scheduled)).toContain(out.due);
     expect(out.after).toBeUndefined();

@@ -1840,7 +1840,7 @@ function selectLiveRootsAfter(
 }
 
 /**
- * One page of pack_roots held against the root queries (ReclaimOps.wrongRoots): the next `limit`
+ * One page of pack_roots held against the root queries (ReclaimOps.wrongPage): the next `limit`
  * live roots after `after`, by oid, and every root `queries` and `visible` find in the same stretch,
  * each read by its column's index. → the ids the two disagree on (a root missing, one that isn't a
  * root, one on the wrong side) that the log doesn't explain, and where the next page starts,

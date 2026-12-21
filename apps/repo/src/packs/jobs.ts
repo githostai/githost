@@ -42,11 +42,14 @@ interface PacksCommitsMessage {
 
 /**
  * packs/swap: a job's report recorded (enqueued with it), or its deadline (scheduled at start).
- * Must not be lost: it ends the job, and only it puts the output in or makes it garbage.
+ * Must not be lost: it ends the job, and only it puts the output in or makes it garbage. A rewrite's
+ * sends itself again, `after` the last root it checked, until its roots are checked (JobsOps.swap).
  */
 interface PacksSwapMessage {
   readonly type: "packs/swap";
   readonly jobId: string;
+  /** Where a rewrite's check of its roots goes on from (ReclaimOps.wrongPage); absent, the start. */
+  readonly after?: string | undefined;
 }
 
 export type {
