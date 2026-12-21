@@ -13,6 +13,7 @@
 // It joins a terminal that githostd keeps (terminals.rs), so its end isn't the terminal's, and a page left
 // open with nobody using it is nobody in the machine: only what's typed or printed counts.
 
+import * as AgentGithost from "./agent-githost.ts";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 
 /** The door's port in the container (machine_door.rs). */
@@ -21,6 +22,19 @@ const DOOR_PORT = 7703;
 const DOOR_HEADER = "x-githost-door";
 /** Who a machine call is by: the person auth let in, carried by repo beside its seal for the agent. */
 const BY_HEADER = "x-githost-by";
+
+/**
+ * Whether a call sealed for `acting`, asked by `by` (BY_HEADER), is for whose container this is: an agent's by
+ * the seal alone, since repo decided who may; a person's own codespace only when the seal acts for them and
+ * they're who asked. Nobody named is nobody.
+ */
+const isFor = (
+  of: AgentGithost.MachineOf,
+  acting: number,
+  by: string | null,
+): boolean =>
+  acting === AgentGithost.accountOf(of) &&
+  ("agentId" in of || by === String(of.ownerId));
 
 /**
  * Whether a call `by` (BY_HEADER's value) may open a machine whose start opened `holds`'s own codespace
@@ -388,6 +402,7 @@ export {
   relayApp,
   VISIT_HEADER,
   BY_HEADER,
+  isFor,
   mayOpenHolding,
   DOOR_HEADER,
   DOOR_PORT,
