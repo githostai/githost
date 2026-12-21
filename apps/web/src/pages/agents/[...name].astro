@@ -410,7 +410,7 @@ const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
 const now = Date.now();
-const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now });
+const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now }, a.runners);
 const canAct = head?.canAct === true;
 const runners = a?.runners ?? [];
 const owner = a?.agent.owner ?? null;

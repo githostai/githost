@@ -58,7 +58,50 @@ export interface AgentStateFacts {
    */
   readonly fundedAt?: number | null;
   readonly now?: number;
+  /**
+   * The name of the computer its current session is on, where the page's own runners say it's offline; null
+   * where it's online, githost's, or not among them.
+   */
+  readonly off?: string | null;
 }
+
+/**
+ * The name of the computer `s` is on, where `runners` (what the page already read) says it's offline; else null.
+ */
+export function offOf(
+  s: Pick<AgentSession, "runner"> | undefined,
+  runners: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly online: boolean;
+  }[],
+): string | null {
+  const r =
+    s === undefined ? undefined : runners.find((x) => x.id === s.runner);
+  return r !== undefined && !r.online ? r.name : null;
+}
+
+/**
+ * Asleep on a computer that's off (`off`, offOf's): with nothing against it, or only its person having stopped
+ * that computer (repo link-actor.ts stoppedWhy). Nothing reaching it wakes it until githost-runner runs there
+ * again, so it's never said to be done for now, or that a message wakes it. A computer that went offline without
+ * a word (lostWhy) is its own case: a wake may start it elsewhere (githost#237).
+ */
+export const asleepOff = (
+  s: Pick<AgentSession, "state" | "asleepWhy" | "queued">,
+  off: string | null,
+): boolean =>
+  off !== null &&
+  s.state === "asleep" &&
+  s.queued !== true &&
+  (s.asleepWhy === null ||
+    s.asleepWhy.detail === `${off} was stopped by its person`);
+
+/** What's said of an agent asleep on a computer that's off: its state's word, and what starts it again. */
+export const offWords = (off: string) => ({
+  label: `Asleep: ${off} is off`,
+  goesOn: `It goes on once githost-runner runs on ${off} again`,
+});
 
 /**
  * How fast an agent answers when it's reached (githost#145; these numbers are
@@ -207,6 +250,23 @@ export function agentState(f: AgentStateFacts): AgentState {
         session: compact.session,
         next: "none",
         waiting: true,
+      };
+    // Asleep on a computer its person stopped: nothing wakes it until githost-runner runs there again.
+    if (
+      !out &&
+      newest?.id === compact.session &&
+      compact.state === "asleep" &&
+      asleepOff(newest, f.off ?? null)
+    )
+      return {
+        state: "asleep",
+        label: offWords(f.off ?? "").label,
+        at: compact.since,
+        live: true,
+        by: null,
+        why: offWords(f.off ?? "").goesOn,
+        session: compact.session,
+        next: "none",
       };
     // Asleep with something against it isn't done for now: its last turn was refused, or it waits
     // on its Claude usage. Why is its session's to say, as its session page does.

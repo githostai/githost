@@ -7,6 +7,7 @@ import { test } from "node:test";
 import {
   agentState,
   agentWord,
+  offOf,
   restingSince,
   stateWords,
   UNHEARD,
@@ -69,6 +70,38 @@ void test("asleep with nothing against it is done for now", () => {
   assert.equal(s.state, "done");
   assert.equal(s.why, null);
   assert.equal(s.next, "none");
+});
+
+void test("asleep on a computer that's off, it says so and what starts it again, never done for now", () => {
+  const on = (why: AsleepWhy | null, online: boolean) =>
+    agentState({
+      compact: { state: "asleep", since: 5, session: "s1" },
+      newest: Object.assign(session(why), { state: "asleep" as const }),
+      budget: null,
+      gone: null,
+      off: offOf(session(why), [{ id: "r1", name: "laptop", online }]),
+    });
+  const off = on(null, false);
+  assert.equal(off.state, "asleep");
+  assert.equal(off.label, "Asleep: laptop is off");
+  assert.equal(off.why, "It goes on once githost-runner runs on laptop again");
+  assert.equal(off.next, "none");
+  // Stopped by its person while it worked: the same, not a failure.
+  const stopped: AsleepWhy = {
+    cause: "wake-refused",
+    why: "its computer wouldn't wake it",
+    until: null,
+    next: "restart",
+    detail: "laptop was stopped by its person",
+  };
+  assert.equal(on(stopped, false).label, "Asleep: laptop is off");
+  // On, it's done for now; gone without a word is its own case (githost#237).
+  assert.equal(on(null, true).state, "done");
+  assert.equal(
+    on({ ...stopped, detail: "machine-lost: laptop went offline" }, false)
+      .label,
+    "Failed",
+  );
 });
 
 void test("asleep on a person's own machine, it says githost can't start it there", () => {
