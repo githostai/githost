@@ -649,6 +649,7 @@ function moveSession(
         "nativeId = coalesce(?, nativeId), workdir = coalesce(?, workdir), " +
         // Only an end sets endedAt, and only a stop stoppingAt: Session's indexes are by them
         // (session-open/0002), so a column named here, even to the same value, rewrites them.
+        // Every end sets untold with endedAt (takeUntold).
         (to === "ended" ? "endedAt = ?, endedWhy = ?, " : "") +
         "endedBy = coalesce(endedBy, ?), kept = coalesce(?, kept), " +
         (to === "stopping"
@@ -1636,31 +1637,13 @@ function setResting(
     .toArray();
 }
 
-/** What its home is told stopped it (JSON), or null. */
-function setStopped(
-  sql: SqlStorage,
-  accountId: number,
-  stopped: string | null,
-  /** What its home is told now. */
-  told: Session.Told,
-): void {
-  sql
-    .exec(
-      "UPDATE SessionState SET stopped = ?1, " +
-        toldSet(3) +
-        " WHERE accountId = ?2 RETURNING accountId",
-      stopped,
-      accountId,
-      ...toldParams(told),
-    )
-    .toArray();
-}
-
 /**
  * The sessions that moved since its home was last told (`untold`), told now: each flag cleared, and
  * the ended ones answered oldest first, so each end is told once. They're found by Session's indexes,
  * reading only the open sessions and the ends back to the newest told one: a telling clears every
- * flag, so every end after a told one is untold.
+ * flag, so every end after a told one is untold. So whatever ends a session sets `untold` with its
+ * `endedAt` (moveSession does): an end that didn't would stand as told, and hide every untold end
+ * older than it behind the boundary for good.
  */
 function takeUntold(
   sql: SqlStorage,
@@ -2004,7 +1987,6 @@ export {
   setGoal,
   setResumed,
   setHeld,
-  setStopped,
   takeUntold,
   setWakeRefused,
   compactOf,

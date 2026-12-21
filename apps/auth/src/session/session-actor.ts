@@ -165,8 +165,10 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     kind: "must-not-be-lost",
     why: "Ensured with a runner's move, one at a time per agent, to tell its home's lists, REST's run and Home what the move did. Lost, they'd say what the agent last did before it until its next change: a session that ended would show as working. It carries nothing, since the moved sessions are marked untold on their rows and the next telling of any kind (this, or a change that tells in place) tells them, each end once; so a repeat tells nothing new. The receiver writes in one transaction and never calls out or throws.",
     cost: 0,
-    // The open session, the untold ends, the state row, what stops it, and the home's stream record.
-    rows: { read: 14, written: 5 },
+    // The open session, the untold ends, the state row, what stops it, and the home's stream record:
+    // measured at 18 and 3 (5 with the delivery queued), and 24 and 7 telling an end and a start
+    // (session.test, "what a move writes").
+    rows: { read: 24, written: 7 },
   },
   "session/line": {
     kind: "must-not-be-lost",
