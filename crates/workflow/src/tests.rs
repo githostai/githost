@@ -195,7 +195,13 @@ fn unsupported_and_ignored() {
     assert_eq!(w.jobs[0].services, [("db".to_string(), json!({"image": "postgres:${{ matrix.v }}", "ports": [5432]}))]);
     let e = errs("on: push\njobs:\n  a:\n    runs-on: x\n    services: {db: {ports: 5432, img: x}}\n    steps: [{run: x}]\n");
     assert!(e.contains("ports must be a list") && e.contains("unknown key jobs.a.services.db.img") && e.contains("needs an image"), "{e}");
-    assert!(w.jobs[1].unsupported.as_ref().unwrap().contains("reusable"));
+    assert_eq!(w.jobs[1].call.as_ref().map(|c| c.uses.as_str()), Some("./.github/workflows/other.yml"));
+    assert_eq!(w.jobs[1].unsupported, None);
+    let e = errs("on: push\njobs:\n  a:\n    uses: ./.github/workflows/x.yml\n    runs-on: x\n    steps: [{run: x}]\n  b:\n    runs-on: x\n    with: {a: 1}\n    steps: [{run: x}]\n");
+    assert!(e.contains("has no runs-on of its own") && e.contains("has no steps of its own") && e.contains("with and secrets go with uses"), "{e}");
+    let w = ok("on:\n  workflow_call:\n    inputs: {n: {type: number, default: 2}}\n    secrets: {key: {required: true}}\n    outputs: {o: {value: x}}\njobs: {a: {runs-on: x, steps: [{run: x}]}}\n");
+    let c = w.on.workflow_call.unwrap();
+    assert_eq!((c.inputs[0].kind.as_str(), &c.secrets[0], &c.outputs[0].0), ("number", &("KEY".to_string(), true), &"o".to_string()));
     let w = ok("on: push\npermissions: read-all\nconcurrency: x\njobs:\n  a:\n    runs-on: x\n    environment: prod\n    concurrency: y\n    steps: [{uses: actions/setup-node@v4}]\n");
     assert_eq!(w.jobs[0].ignored, vec!["environment".to_string()]);
     assert_eq!(w.concurrency, Some(Concurrency { group: "x".into(), cancel_in_progress: None }));
