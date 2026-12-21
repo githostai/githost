@@ -125,7 +125,10 @@ void describe("listOwnCodespaces", () => {
     );
     assert.equal(page.body.codespaces[0]?.billable_owner.login, "octo-org");
     // Her own Tenant, and each organization she belongs to; one she only collaborates with isn't asked.
-    assert.deepEqual(asked.sort(), [MONA, ACME, ORG].sort());
+    assert.deepEqual(
+      asked.toSorted((a, b) => a - b),
+      [MONA, ACME, ORG].toSorted((a, b) => a - b),
+    );
     assert.ok(total(counts) <= BOUNDS.listOwnCodespaces);
     // An organization that doesn't answer is left out; her own not answering fails the list.
     const orgDown = world(mona, {
