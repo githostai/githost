@@ -15,6 +15,7 @@ pub mod commit;
 pub mod config;
 pub mod devcontainer;
 pub mod disk;
+pub mod disk_save;
 pub mod ended;
 mod find;
 pub mod follow;
