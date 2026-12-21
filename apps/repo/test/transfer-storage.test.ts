@@ -16,7 +16,11 @@ import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as StoredSql from "../src/stored/stored-sql.ts";
 import * as UsageOps from "../src/tenant/usage/usage-ops.ts";
 import * as DirectorySql from "../src/tenant/directory/directory-sql.ts";
-import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
+import {
+  MIGRATIONS as TENANT_MIGRATIONS,
+  type TenantDomain,
+} from "../src/tenant/tenant-domain.ts";
+import * as UsageSql from "../src/tenant/usage/usage-sql.ts";
 import { addAccount, addRepo, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -533,5 +537,66 @@ describe("whose storage a repository counts against", () => {
         ).toEqual([]);
       },
     );
+  });
+
+  it("sums a payer's total from its rows, whether its repositories' totals are told before or after (usage/10)", async () => {
+    const settle = async (
+      toldFirst: boolean,
+    ): Promise<{ storage: number; images: number }> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(
+          "t" + String(next++),
+        ) as DurableObjectStub<TenantDomain>,
+        (_i: TenantDomain, state) => {
+          const { sql } = state.storage;
+          applyAspectMigrations(
+            state.storage,
+            TENANT_MIGRATIONS.filter(
+              (m) => !(m.aspect === "usage" && m.version >= 10),
+            ),
+          );
+          // As on githost.ai before: 300 bytes counted for repository 2, whose row is gone.
+          sql.exec(
+            "INSERT INTO usage_repos (repo_id, bytes, told_at) VALUES (1, 100, 0)",
+          );
+          sql.exec("INSERT INTO usage_images (repo_id, bytes) VALUES (9, 100)");
+          sql.exec(
+            "INSERT INTO usage (id, storage_bytes, image_bytes) VALUES (1, 500, 100) " +
+              "ON CONFLICT (id) DO UPDATE SET storage_bytes = 500, image_bytes = 100",
+          );
+          // What a told total does to the payer (UsageOps.told).
+          const tell = (repoId: number, bytes: number): void => {
+            UsageSql.addTotals(
+              sql,
+              UsageSql.setRepoBytes(sql, repoId, { bytes, at: 1 }),
+              0,
+            );
+          };
+          const told = (): void => {
+            tell(2, 300);
+            tell(1, 150);
+          };
+          if (toldFirst) told();
+          applyAspectMigrations(state.storage, TENANT_MIGRATIONS);
+          if (!toldFirst) told();
+          const t = UsageSql.selectTotals(sql);
+          return { storage: t.storageBytes, images: t.imageBytes };
+        },
+      );
+    // Both orders end at the rows' sum: 300 and 150 told, and 100 of images.
+    expect(await settle(false)).toEqual({ storage: 550, images: 100 });
+    expect(await settle(true)).toEqual({ storage: 550, images: 100 });
+    // A new payer has no row to sum: the migration writes none.
+    const fresh = await runInDurableObject(
+      env.TenantDomain.getByName(
+        "t" + String(next++),
+      ) as DurableObjectStub<TenantDomain>,
+      (_i: TenantDomain, state) => {
+        applyAspectMigrations(state.storage, TENANT_MIGRATIONS);
+        return state.storage.sql.exec("SELECT count(*) AS n FROM usage").one()
+          .n;
+      },
+    );
+    expect(fresh).toBe(0);
   });
 });

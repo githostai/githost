@@ -15,6 +15,8 @@ import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
 import type { Env } from "../../src/cloudflare.ts";
+import * as Codespace from "../../src/codespace/codespace.ts";
+import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Credential from "../../src/credential/credential.ts";
 import type { Caller } from "../../src/route-guard.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
@@ -1020,6 +1022,84 @@ describe("pick", () => {
       runners: [{ id: a.id, name: "a" }],
     });
     expect((await pick(null)).body).toMatchObject({ id: a.id });
+  });
+
+  it("starts in its person's own codespace by name, and with none named only once they've offered it (program#474)", async () => {
+    await world();
+    const laptop = await register("person", "person", "laptop");
+    const id = "rharbor0123456789";
+    const name = Codespace.nameOf("harbor");
+    await inAccount("person", (context) => {
+      const now = Date.now();
+      RunnerSql.insert(context.sql, {
+        accountId: ACCOUNTS.person,
+        id,
+        name,
+        kind: "codespace",
+        capacity: 2,
+        hash: null,
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+        createdAt: now,
+      });
+      CodespaceSql.insert(
+        context.sql,
+        {
+          id,
+          number: Codespace.newNumber(),
+          name,
+          displayName: "harbor",
+          on: null,
+          size: "standard-1",
+          idleMinutes: 30,
+          retentionMinutes: 60,
+          standingBy: false,
+          key: null,
+        },
+        now,
+      );
+    });
+    const offered = (standingBy: boolean, choice: number) =>
+      inAccount("person", (context) => {
+        CodespaceSql.setStandingBy(context.sql, id, { standingBy, choice });
+      });
+    // Named, it's picked though nobody has said agents may work there yet: the start waits there for that.
+    expect((await pick(name)).body).toMatchObject({ picked: true, id });
+    // Not named, it's passed over while its person hasn't offered it, however much room it has.
+    await standing(laptop.id, 24 * 60 * 60_000, 2);
+    await standing(id, 1000, 0);
+    expect((await pick(null)).body).toMatchObject({ id: laptop.id });
+    await offered(true, 1);
+    expect((await pick(null)).body).toMatchObject({ id, online: true });
+    await offered(false, 2);
+    expect((await pick(null)).body).toMatchObject({ id: laptop.id });
+    // An agent of theirs that isn't at work in it can't put another there, and isn't told it exists.
+    const byAgent = await call(
+      "person",
+      await serviceSeal("auth", "session", { for: ACCOUNTS.agent }),
+      "POST",
+      "/runners/pick",
+      { agentId: ACCOUNTS.agent, by: ACCOUNTS.agent, runner: name },
+    );
+    expect(byAgent.body).toMatchObject({ picked: false, why: "unknown" });
+    expect(JSON.stringify(byAgent.body)).not.toContain(id);
+    // One at work in it starts helpers beside itself.
+    await inAccount("person", (context) => {
+      RunnerSql.place(context.sql, {
+        accountId: ACCOUNTS.person,
+        agentId: ACCOUNTS.agent,
+        runnerId: id,
+        since: Date.now(),
+      });
+    });
+    const beside = await call(
+      "person",
+      await serviceSeal("auth", "session", { for: ACCOUNTS.agent }),
+      "POST",
+      "/runners/pick",
+      { agentId: ACCOUNTS.agent, by: ACCOUNTS.agent, runner: name },
+    );
+    expect(beside.body).toMatchObject({ picked: true, id });
   });
 
   it("takes a computer by its name, in any case, and refuses a name two share, with both ids", async () => {

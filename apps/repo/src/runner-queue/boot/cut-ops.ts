@@ -98,8 +98,9 @@ function stopped(
       "asleep",
       now,
       cuts < MAX_CUTS
-        ? { cut: how }
+        ? { cut: how, cause }
         : {
+            cause,
             why: `failed: stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`,
           },
     ),
@@ -141,8 +142,9 @@ function cut(
     "asleep",
     now,
     wakes
-      ? { cut: how }
+      ? { cut: how, cause: "machine-stopped" }
       : {
+          cause: "machine-stopped",
           why:
             "failed: " +
             (cuts < MAX_CUTS
