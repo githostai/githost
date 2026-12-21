@@ -1752,15 +1752,12 @@ async function main(): Promise<void> {
     },
   );
 
-  await check(
-    "started again, githostd is back online",
-    async () => {
-      current = startGithostd();
-      await until("back online", 60, async () =>
-        (await runnerView()).online ? true : undefined,
-      );
-    },
-  );
+  await check("started again, githostd is back online", async () => {
+    current = startGithostd();
+    await until("back online", 60, async () =>
+      (await runnerView()).online ? true : undefined,
+    );
+  });
 
   await check(
     "versions: the page says what runs, and an upgrade where it was run from is taken up once",
