@@ -169,8 +169,17 @@ pub fn stamp(t: i64) -> String {
     )
 }
 
+/// Whether records are echoed to stderr: in a container, where its output is its log. On a person's
+/// computer the terminal is theirs, for the lines meant for them, and the record stays in its file.
+static ECHO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Echo records to stderr, or don't (`ECHO`).
+pub fn echo_records(on: bool) {
+    ECHO.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Append one JSON line to the runner's record of what it did (`records.jsonl`), and echo
-/// [`echo`]'s outline of it to stderr.
+/// [`echo`]'s outline of it to stderr where that's its log (`ECHO`).
 pub fn record(home: &Path, v: serde_json::Value) {
     let mut v = v;
     v["at"] = serde_json::json!(now());
@@ -181,7 +190,9 @@ pub fn record(home: &Path, v: serde_json::Value) {
     {
         let _ = writeln!(f, "{v}");
     }
-    eprintln!("githost-runner: {}", echo(&v));
+    if ECHO.load(std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("githost-runner: {}", echo(&v));
+    }
 }
 
 /// Fields whose values are ids, counts or githostd's own words, and so may be echoed.
@@ -371,6 +382,16 @@ pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
         f.write_all(data)?;
     }
     std::fs::rename(&tmp, path)
+}
+
+/// As `write_private`, but only if nothing is at `path` yet: `AlreadyExists` if something is. Whole
+/// from its first appearance, since it's linked in place, never written there.
+pub fn create_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension(format!("new{}", std::process::id()));
+    write_private(&tmp, data)?;
+    let linked = std::fs::hard_link(&tmp, path);
+    let _ = std::fs::remove_file(&tmp);
+    linked
 }
 
 #[cfg(test)]

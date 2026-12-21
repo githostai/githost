@@ -302,7 +302,7 @@ fn it_names_whose_agents_would_run_here_and_enter_is_a_no() {
         // What a yes would change, the person's own file included, and how to undo it.
         for change in [
             "It makes ~/.githost-runner",
-            "~/claude/.claude.json it marks the agents' folders as trusted",
+            "~/claude/.claude.json, Claude Code's own settings, it marks the agents' folders as trusted",
             "`githost-runner leave` takes both back",
         ] {
             assert!(unwrapped(&said).contains(change), "{change}: {said}");
@@ -475,7 +475,7 @@ fn where_the_sandbox_cant_run_join_says_so_and_asks_nothing_more() {
     let (ok, said) = at_a_terminal(other.join(&g.url, "7QK2-M4XD-9TWH"), "y");
     assert!(ok, "{said}");
     assert!(
-        unwrapped(&said).contains("install the packages `bubblewrap` and `socat`"),
+        unwrapped(&said).contains("Install the packages `bubblewrap` and `socat`"),
         "{said}"
     );
 }

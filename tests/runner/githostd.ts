@@ -2337,7 +2337,9 @@ async function main(): Promise<void> {
             setTimeout(() => c.stdin.end(), 300);
           }, 1000);
         }
-        words ||= /three words:\n\n\s+(\S+ \S+ \S+)\n/.exec(shown)?.[1] ?? "";
+        // The words come with the question; the page can add it once githost has the yes.
+        if (shown.includes("Waiting for the page"))
+          words ||= /three words:\n\n\s+(\S+ \S+ \S+)\n/.exec(shown)?.[1] ?? "";
       });
       c.stderr.on("data", (d: Buffer) => (shown += d.toString()));
       const ended = new Promise<number | null>((done) => c.on("close", done));
