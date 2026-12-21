@@ -50,6 +50,7 @@ import * as Collaborator from "../src/rest/collaborator-ops.ts";
 import * as Reach from "../src/rest/reach-ops.ts";
 import * as OrgPeople from "../src/rest/org-people-ops.ts";
 import * as AdminOwners from "../src/admin/admin-owners.ts";
+import * as OrgCodespaces from "../src/rest/org-codespaces-ops.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
 import * as ProjectsOps from "../src/rest/projects-ops.ts";
 import * as AdminOrgs from "../src/admin/admin-orgs.ts";
@@ -2103,6 +2104,34 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/issue-types/1",
       undefined,
       OrgV3.BOUNDS.deleteIssueType,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/codespaces/access",
+      "/api/v3/orgs/acceptance/codespaces/access",
+      undefined,
+      OrgCodespaces.BOUNDS.getAccess,
+    ],
+    [
+      "PUT",
+      "/api/v3/orgs/:org/codespaces/access",
+      "/api/v3/orgs/acceptance/codespaces/access",
+      { visibility: "selected_members", selected_usernames: ["mona"] },
+      OrgCodespaces.BOUNDS.putAccess,
+    ],
+    [
+      "POST",
+      "/api/v3/orgs/:org/codespaces/access/selected_users",
+      "/api/v3/orgs/acceptance/codespaces/access/selected_users",
+      { selected_usernames: ["mona"] },
+      OrgCodespaces.BOUNDS.changeUsers,
+    ],
+    [
+      "DELETE",
+      "/api/v3/orgs/:org/codespaces/access/selected_users",
+      "/api/v3/orgs/acceptance/codespaces/access/selected_users",
+      { selected_usernames: ["mona"] },
+      OrgCodespaces.BOUNDS.changeUsers,
     ],
     [
       "PUT",

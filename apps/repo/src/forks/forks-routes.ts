@@ -43,6 +43,16 @@ const FORKS_ROUTES: readonly Route[] = [
   {
     aspect: "forks",
     method: "GET",
+    path: "/forks/above",
+    accepts: [service(["repo"], "codespace-use")],
+    subrequests: 0,
+    summary:
+      "For the owner's Tenant (org-codespaces): {above}, the repository this one was forked from and the one its forks all come from (≤2, each once); none for one that's no fork.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "forks",
+    method: "GET",
     path: "/forks/refs",
     accepts: [FORK],
     subrequests: 0,
