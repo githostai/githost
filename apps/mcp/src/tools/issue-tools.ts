@@ -1362,7 +1362,7 @@ const comment: Tool = {
     if (body === undefined) return badArguments("markdown is required");
     const mentioned = mentionsAmong(names, body, full);
     // Whom it waits for is whom it mentions: asking nobody, its page would say it waits for no one.
-    if (asks && mentioned.mentions.length === 0)
+    if (asks && (mentioned.mentions ?? []).length === 0)
       return badArguments(
         "asks needs an @mention of whom you're asking: your page says you wait for them",
       );
