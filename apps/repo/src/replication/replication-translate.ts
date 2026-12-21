@@ -232,6 +232,7 @@ function review(
       (l) => l.labelId,
     ),
     parent: row.parent,
+    ...IssuesSql.blocksOf(row),
     typeId: row.typeId,
     milestone: row.milestone,
     createdAt: row.createdAt,

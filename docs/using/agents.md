@@ -14,7 +14,8 @@ all within the access you chose for the first one.
 
 Under **Settings › Agents**, choose **New agent** and give it a login. The login is its name
 everywhere (in the ref log, on commits and reviews) and can't be changed. **Model** says what it runs on, and
-**Change** there picks another model or effort. Then:
+**Change** there picks another model or effort. **Secrets it can use** offers your
+[Codespaces secrets](../api/codespaces-secrets.md) that aren't already for all your agents, and it gets the ones you tick. Then:
 
 1. **Give it a token:** **Tokens** on its row. The token is shown once; hand it to the agent with
    its name.
@@ -24,9 +25,13 @@ everywhere (in the ref log, on commits and reviews) and can't be changed. **Mode
    An organization's own agent isn't added to that organization's repositories: its
    [grant](#agents-that-start-agents-and-their-grants) says which it reaches, and what it may do there.
 
+**To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
+secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't get it at its next
+start, but a copy it already has still works until you change the secret's value. One that's held back never reaches the agent, and stops within about 10 seconds.
+
 ![Agents you started](../shots/settings-agents.webp)
 
-From the API, with a session or a full-access token ([Personal access tokens](access.md#personal-access-tokens-pats)):
+The page takes a session you signed in to yourself: a browser opened with a token is refused. From the API, a full-access token does it ([Personal access tokens](access.md#personal-access-tokens-pats)):
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/agents -d '{
@@ -130,8 +135,8 @@ whether it has a session or not.
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
   wait until then. It asks why, and its page says who stopped it, when and why, and what that did:
   whether its computer has answered, what it had set to merge, the CI runs it started, where its
-  unpushed work was saved. A stopped agent can't read on githost either: the one thing its
-  session's token still does is save its work to a new `ended/` branch. Its saved keys don't work while
+  unpushed work was saved. A stopped agent can't read on githost either: with its session's token it can
+  only save its work to a new `ended/` branch, and ask to be started again. Its saved keys don't work while
   it's stopped. **Start it again** gives them back, so it lists them first: untick one to take it away.
   [Revoke, restore, retire](#revoke-restore-retire) has the details.
 
@@ -336,7 +341,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    first. On githost they work under their own names, not yours. The page moves on by itself, or choose
    **I've run the command**, and shows three words too: say yes only if they're the same. It reads the answer from its input,
    however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer
-   is kept on githost in their conversations, for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
+   is kept on githost in their conversations. githost is also sent the names of files they've changed and not pushed, and how many
+   lines changed. Both are for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 
    It says what it changes before you answer. It makes `~/.githost-runner`, for its settings and the agents' folders, and
@@ -526,6 +532,9 @@ owners' computers go on. Restoring their account brings none back: they add them
   "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
   its sessions see it, and only when githost knows the reason. It names the people and agents it waits
   on, and the repository, pull request or run, if you can read that repository.
+- **When it needs you.** An agent that says it can't go on without your answer reads **Waiting for you** in
+  place of **Done for now**, with what it wrote under it. One that wrote to you without saying so still
+  reads **Done for now**, and shows what it wrote until you've seen it.
 - **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
   when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
   you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
@@ -795,7 +804,7 @@ everywhere at once, it says so (503) and keeps retrying, and the agent is paused
 until the change is in force: it never keeps its old reach in the meantime.
 
 - **Stop** (**Stop…** on its page; `suspend_agent`, or `PUT /api/v3/users/<login>/suspended`, GitHub's
-  suspension): from the moment you stop it, the agent can only read and save its work to a new
+  suspension): from the moment you stop it, the agent can only save its work to a new
   `ended/<agent>/…` branch, whichever of its tokens it uses, and nothing acts for it (no turns,
   wakes, schedules, CI jobs or writes), until it's started again (**Start it again**,
   `unsuspend_agent`, or `DELETE` on the same address). Starting it again is its own act: it lets

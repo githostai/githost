@@ -1,0 +1,509 @@
+// Who may use codespaces on a repository (tenant/org-codespaces): the rule for each kind of repository,
+// person and setting, a private fork's original answering too, the setting's own routes, who stops being
+// chosen, the audit log, and what each costs in rows with few and many chosen.
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import type { DurableObjectState } from "@cloudflare/workers-types";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
+import type { Principal } from "@githost/lib/claims";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import * as OrgCodespaces from "../src/tenant/org-codespaces/org-codespaces.ts";
+import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
+import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
+import { addAccount, applyDirectory } from "./directory.ts";
+import { TEST_KEYS } from "./keys.ts";
+import { ownRowsOf } from "./rows-of.ts";
+import { testSeal } from "./seal.ts";
+
+const OWNER = 9301;
+const MEMBER = 9302;
+/** A collaborator on SHUT, and no member. */
+const OUTSIDE = 9303;
+const STRANGER = 9304;
+const ORG = 9310;
+const AGENT = 2 ** 40 + 9300;
+const SHUT = 9701;
+const OPEN = 9702;
+const WITHIN = 9703;
+/** MEMBER's private fork of SHUT, in their own account. */
+const FORK = 9704;
+/** OWNER's private fork of FORK, in their own account. */
+const AGAIN = 9706;
+/** MEMBER's own private repository, which is nobody's fork. */
+const OWN = 9705;
+
+const repo = (id: number) => env.RepoDomain.getByName("r" + String(id));
+const tenant = (id: number) => env.TenantDomain.getByName("t" + String(id));
+
+const service = (purpose: string): Promise<string> =>
+  testSeal({
+    iss: "auth",
+    key: TEST_KEYS.authPrivate,
+    sub: { kind: "service", purpose, anonymous: true },
+  });
+
+const signedIn = (id: number): Promise<string> => {
+  const sub: Principal = {
+    kind: "user",
+    id,
+    login: "p" + String(id),
+    owner: null,
+    chain: [],
+    token: null,
+    credential: { kind: "signed-in" },
+    session: null,
+    grantVersion: null,
+  };
+  return testSeal({ iss: "auth", key: TEST_KEYS.authPrivate, sub });
+};
+
+const send = (
+  id: number,
+  seal: string,
+  method: string,
+  path: string,
+  body: unknown = null,
+) =>
+  tenant(id).fetch("https://tenant.local" + path, {
+    method,
+    headers: {
+      Authorization: "Bearer " + seal,
+      ...(body === null ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(body === null ? {} : { body: JSON.stringify(body) }),
+  });
+
+async function status(
+  who: number,
+  method: string,
+  path: string,
+  body: unknown = null,
+): Promise<number> {
+  const res = await send(ORG, await signedIn(who), method, path, body);
+  await res.arrayBuffer();
+  return res.status;
+}
+
+/** The rule's answer for `who` on `repoId`, asked at `at`, its owner's Tenant. */
+async function use(
+  who: number,
+  repoId: number,
+  at: number = ORG,
+): Promise<unknown> {
+  const seal = await testSeal({
+    iss: "auth",
+    key: TEST_KEYS.authPrivate,
+    sub: { kind: "service", purpose: "codespace-use", for: who },
+  });
+  const res = await send(
+    at,
+    seal,
+    "GET",
+    "/codespaces/use?repoId=" + String(repoId),
+  );
+  return res.ok ? await res.json() : res.status;
+}
+
+const access = async (): Promise<unknown> =>
+  (await send(ORG, await signedIn(OWNER), "GET", "/codespaces/access")).json();
+
+const put = (id: number, ...queries: readonly string[]): Promise<void> =>
+  runInDurableObject(
+    tenant(id),
+    (_: TenantDomain, state: DurableObjectState) => {
+      AuditSql.act(
+        state.storage,
+        { actor: Audit.NOBODY, admin: false, now: 1 },
+        () => {
+          for (const query of queries) state.storage.sql.exec(query);
+        },
+      );
+    },
+  );
+
+const rowsOf = <T extends Record<string, string | number | null>>(
+  id: number,
+  query: string,
+): Promise<T[]> =>
+  runInDurableObject(tenant(id), (_: TenantDomain, state: DurableObjectState) =>
+    state.storage.sql.exec<T>(query).toArray(),
+  );
+
+const set = (
+  visibility: OrgCodespaces.Visibility,
+  chosen?: readonly number[],
+): Promise<number> =>
+  status(OWNER, "PUT", "/codespaces/access", { visibility, chosen });
+
+const YES = { may: true };
+const HIDDEN = { may: false, why: "no-access" };
+const no = (why: "off" | "not-chosen", owner = false) => ({
+  may: false,
+  why,
+  by: ORG,
+  owner,
+});
+
+// The private repositories themselves, which say whether they're forks. The Tenant's rows never say it:
+// a new fork's hears of its parent only after it's there to use.
+beforeAll(async () => {
+  await applyDirectory(env.directory);
+  const seal = await testSeal({
+    iss: "repo",
+    key: TEST_KEYS.repoPrivate,
+    sub: { kind: "service", purpose: "construct", anonymous: true },
+  });
+  const make = async ([repoId, ownerId, visibility, parentId]: readonly [
+    number,
+    number,
+    string,
+    number | null,
+  ]): Promise<void> => {
+    const made = await repo(repoId).fetch("https://repo/", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + seal,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        repoId,
+        ownerId,
+        tenantId: ownerId,
+        name: "r" + String(repoId),
+        visibility,
+        parentId,
+      }),
+    });
+    if (parentId !== null)
+      await runInDurableObject(
+        repo(repoId),
+        (_: RepoDomain, state: DurableObjectState) => {
+          state.storage.sql.exec(
+            "INSERT INTO fork_network (one, network_id) VALUES (1, ?)",
+            SHUT,
+          );
+        },
+      );
+    await env.directory
+      .prepare("INSERT OR REPLACE INTO repo_tenants (id, tenant) VALUES (?, ?)")
+      .bind(repoId, ownerId)
+      .run();
+    expect(made.status, await made.text()).toBe(201);
+  };
+  await Promise.all(
+    (
+      [
+        [SHUT, ORG, "private", null],
+        [WITHIN, ORG, "internal", null],
+        [FORK, MEMBER, "private", SHUT],
+        [AGAIN, OWNER, "private", FORK],
+        [OWN, MEMBER, "private", null],
+      ] as const
+    ).map(make),
+  );
+}, 60_000);
+
+beforeEach(async () => {
+  await applyDirectory(env.directory);
+  for (const id of [OWNER, MEMBER, OUTSIDE, STRANGER])
+    await addAccount(env.directory, { id, login: "p" + String(id) });
+  for (const [id, kind] of [
+    [MEMBER, "User"],
+    [OWNER, "User"],
+    [ORG, "Organization"],
+  ] as const) {
+    await (
+      await send(id, await service("delete"), "DELETE", "/")
+    ).arrayBuffer();
+    const made = await send(id, await service("construct"), "POST", "/", {
+      tenantId: id,
+      kind,
+      firstOwner: kind === "User" ? null : OWNER,
+    });
+    expect(made.status, await made.text()).toBeLessThan(300);
+  }
+  await put(
+    ORG,
+    `INSERT OR IGNORE INTO accounts (account_id, login, kind, name, owner_id, chain)
+      VALUES (${String(ORG)}, 'octo-org', 'Organization', '', NULL, NULL)`,
+    `INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES
+      (${String(SHUT)}, 'shut', ${String(ORG)}, 'private'),
+      (${String(OPEN)}, 'open', ${String(ORG)}, 'public'),
+      (${String(WITHIN)}, 'within', ${String(ORG)}, 'internal')`,
+    `INSERT INTO members (account_id, role) VALUES (${String(MEMBER)}, 'member')`,
+    `INSERT INTO access (repo_id, account_id, role, given_at) VALUES
+      (${String(SHUT)}, ${String(OUTSIDE)}, 'read', 1),
+      (${String(SHUT)}, ${String(MEMBER)}, 'read', 1),
+      (${String(WITHIN)}, ${String(MEMBER)}, 'read', 1)`,
+  );
+  await put(
+    MEMBER,
+    `INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES
+      (${String(FORK)}, 'shut', ${String(MEMBER)}, 'private'),
+      (${String(OWN)}, 'own', ${String(MEMBER)}, 'private')`,
+  );
+});
+
+describe("who may use codespaces on a repository", () => {
+  it("answers by the setting, for whoever has a role there, and hides the rest", async () => {
+    expect(await use(MEMBER, SHUT)).toEqual(YES);
+    expect(await use(OUTSIDE, SHUT)).toEqual(YES);
+    expect(await set("disabled")).toBe(204);
+    expect(await use(MEMBER, SHUT)).toEqual(no("off"));
+    expect(await use(MEMBER, WITHIN)).toEqual(no("off"));
+    expect(await use(OWNER, SHUT)).toEqual(no("off", true));
+    expect(await set("all_members")).toBe(204);
+    expect(await use(MEMBER, SHUT)).toEqual(YES);
+    expect(await use(OUTSIDE, SHUT)).toEqual(no("not-chosen"));
+    expect(await set("selected_members", [OUTSIDE])).toBe(204);
+    expect(await use(OUTSIDE, SHUT)).toEqual(YES);
+    expect(await use(MEMBER, SHUT)).toEqual(no("not-chosen"));
+    expect(await use(OWNER, SHUT)).toEqual(no("not-chosen", true));
+    // Anyone signed in reads an internal repository, so there they're refused by the setting alone.
+    for (const [v, may] of [
+      ["disabled", no("off")],
+      ["selected_members", no("not-chosen")],
+      ["all_members", no("not-chosen")],
+      ["all_members_and_outside_collaborators", YES],
+    ] as const) {
+      expect(await set(v, [])).toBe(204);
+      expect(await use(STRANGER, WITHIN), v).toEqual(may);
+    }
+    // Whatever the setting: a public repository is anyone's, and the setting is never told to someone
+    // who can't read the repository, nor is one that isn't here told from it.
+    for (const v of OrgCodespaces.VISIBILITIES) {
+      expect(await set(v)).toBe(204);
+      for (const who of [STRANGER, OUTSIDE, MEMBER, OWNER])
+        expect(await use(who, OPEN), v).toEqual(YES);
+      expect(await use(STRANGER, SHUT), v).toEqual(HIDDEN);
+      expect(await use(MEMBER, 9799), v).toEqual(HIDDEN);
+    }
+  });
+
+  it("is no one's while the organization is deleted, and the setting's again once it's restored", async () => {
+    const mark = (set: string) => put(ORG, `UPDATE tenant SET ${set}`);
+    await mark(
+      `deleted_at = 1, deleted_by = ${String(OWNER)}, restorable_until = 9999999999999`,
+    );
+    for (const who of [OWNER, MEMBER, OUTSIDE, STRANGER])
+      for (const r of [SHUT, OPEN, WITHIN])
+        expect(await use(who, r), `${String(who)} on ${String(r)}`).toEqual(
+          HIDDEN,
+        );
+    // A fork of one of its repositories hears the same from it.
+    expect(await use(MEMBER, FORK, MEMBER)).toEqual({
+      may: false,
+      why: "original",
+    });
+    await mark("deleted_at = NULL, deleted_by = NULL, restorable_until = NULL");
+    expect(await use(MEMBER, SHUT)).toEqual(YES);
+    expect(await use(STRANGER, OPEN)).toEqual(YES);
+  });
+
+  it("asks only about the person the claim is for, and never an agent", async () => {
+    expect(await use(AGENT, SHUT)).toBe(422);
+    const path = "/codespaces/use?repoId=" + String(SHUT);
+    expect(await status(OWNER, "GET", path)).toBe(401);
+    const res = await send(ORG, await service("codespace-use"), "GET", path);
+    expect(res.status).toBe(401);
+  });
+
+  it("lets a private fork's original answer too", async () => {
+    expect(await use(MEMBER, FORK, MEMBER)).toEqual(YES);
+    expect(await use(MEMBER, OWN, MEMBER)).toEqual(YES);
+    expect(await set("disabled")).toBe(204);
+    expect(await use(MEMBER, FORK, MEMBER)).toEqual(no("off"));
+    expect(await use(MEMBER, OWN, MEMBER)).toEqual(YES);
+    expect(await use(STRANGER, FORK, MEMBER)).toEqual(HIDDEN);
+    expect(await set("all_members_and_outside_collaborators")).toBe(204);
+    // Deleted, and still able to be undeleted: it's off the Tenant's list, and its fork is refused.
+    await put(ORG, `DELETE FROM repos WHERE repo_id = ${String(SHUT)}`);
+    expect(await use(MEMBER, FORK, MEMBER)).toEqual({
+      may: false,
+      why: "original",
+    });
+    await put(
+      ORG,
+      `INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES
+        (${String(SHUT)}, 'shut', ${String(ORG)}, 'private')`,
+    );
+    expect(await use(MEMBER, FORK, MEMBER)).toEqual(YES);
+    await put(
+      ORG,
+      `DELETE FROM access WHERE account_id = ${String(MEMBER)}`,
+      `DELETE FROM members WHERE account_id = ${String(MEMBER)}`,
+    );
+    expect(await use(MEMBER, FORK, MEMBER)).toEqual({
+      may: false,
+      why: "original",
+    });
+  });
+
+  it("asks a fork of a fork's parent, and the first original", async () => {
+    await put(
+      OWNER,
+      `INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES
+        (${String(AGAIN)}, 'shut', ${String(OWNER)}, 'private')`,
+    );
+    const mine = () => use(OWNER, AGAIN, OWNER);
+    // They own the first original's organization, and can't read the one between.
+    expect(await mine()).toEqual({ may: false, why: "original" });
+    await put(
+      MEMBER,
+      `INSERT INTO access (repo_id, account_id, role, given_at) VALUES
+        (${String(FORK)}, ${String(OWNER)}, 'read', 1)`,
+    );
+    expect(await mine()).toEqual(YES);
+    expect(await set("disabled")).toBe(204);
+    expect(await mine()).toEqual(no("off", true));
+  });
+});
+
+describe("the setting", () => {
+  it("is an owner's to read and change, by people who are here", async () => {
+    expect(await access()).toEqual({
+      visibility: "all_members_and_outside_collaborators",
+      chosen: [],
+      total: 0,
+      next: null,
+    });
+    const body = { visibility: "disabled" };
+    expect(await status(MEMBER, "GET", "/codespaces/access")).toBe(403);
+    expect(await status(STRANGER, "GET", "/codespaces/access")).toBe(404);
+    expect(await status(MEMBER, "PUT", "/codespaces/access", body)).toBe(403);
+    expect(await status(OWNER, "PUT", "/codespaces/access", {})).toBe(400);
+    const users = "/codespaces/access/users";
+    expect(await status(OWNER, "POST", users, { ids: [MEMBER] })).toBe(422);
+    for (const id of [STRANGER, AGENT])
+      expect(await set("selected_members", [MEMBER, id])).toBe(400);
+    expect(await access()).toMatchObject({ total: 0 });
+    expect(await set("selected_members", [MEMBER])).toBe(204);
+    expect(await status(OWNER, "POST", users, { ids: [OUTSIDE] })).toBe(204);
+    expect(await status(OWNER, "DELETE", users, { ids: [MEMBER] })).toBe(204);
+    expect(await status(MEMBER, "POST", users, { ids: [MEMBER] })).toBe(403);
+    // Another setting keeps who was chosen, for when an owner goes back.
+    expect(await set("disabled")).toBe(204);
+    expect(await access()).toEqual({
+      visibility: "disabled",
+      chosen: [OUTSIDE],
+      total: 1,
+      next: null,
+    });
+    expect(
+      await rowsOf(
+        ORG,
+        `SELECT json_extract(entry, '$.who.kind') AS who, json_extract(entry, '$.who.id') AS id,
+          json_extract(entry, '$.before') AS before, json_extract(entry, '$.after') AS after,
+          json_extract(entry, '$.by.id') AS by
+          FROM audit_log WHERE json_extract(entry, '$.what') = 'codespaces' ORDER BY seq`,
+      ),
+    ).toEqual(
+      [
+        { who: "account", id: MEMBER, before: null, after: '{"chosen":true}' },
+        {
+          who: "everyone",
+          id: ORG,
+          before: '{"visibility":"all_members_and_outside_collaborators"}',
+          after: '{"visibility":"selected_members"}',
+        },
+        { who: "account", id: OUTSIDE, before: null, after: '{"chosen":true}' },
+        { who: "account", id: MEMBER, before: '{"chosen":true}', after: null },
+        {
+          who: "everyone",
+          id: ORG,
+          before: '{"visibility":"selected_members"}',
+          after: '{"visibility":"disabled"}',
+        },
+      ].map((e) => ({ ...e, by: OWNER })),
+    );
+  });
+
+  it("forgets whoever leaves or loses their last role, so being added back doesn't choose them", async () => {
+    expect(await set("selected_members", [MEMBER, OUTSIDE])).toBe(204);
+    expect(
+      await status(OWNER, "DELETE", "/reach/members/" + String(MEMBER)),
+    ).toBeLessThan(300);
+    expect(await access()).toMatchObject({ chosen: [OUTSIDE] });
+    await put(ORG, `DELETE FROM access WHERE account_id = ${String(OUTSIDE)}`);
+    expect(await access()).toMatchObject({ chosen: [] });
+  });
+});
+
+it("costs what its routes declare, with few chosen and with the most there can be", async () => {
+  const declared = (method: string, path: string) => {
+    const rows = TENANT_ROUTES.find(
+      (r) => r.method === method && r.path === path,
+    )?.rows;
+    if (rows === undefined) throw new Error("no rows for " + path);
+    return rows;
+  };
+  const users = Array.from(
+    { length: OrgCodespaces.MAX_CHOSEN - 1 },
+    (_, i) => 50_000 + i,
+  );
+  await put(
+    ORG,
+    `INSERT INTO members (account_id, role) VALUES ${users.map((id) => `(${String(id)}, 'member')`).join(", ")}`,
+  );
+  for (const n of [4, users.length]) {
+    expect(await set("selected_members", [MEMBER])).toBe(204);
+    await put(
+      ORG,
+      `INSERT INTO codespaces_users (account_id) VALUES ${users
+        .slice(0, n)
+        .map((id) => `(${String(id)})`)
+        .join(", ")}`,
+    );
+    const page = users.slice(-100);
+    const owner = await signedIn(OWNER);
+    const uses = [
+      ["GET", "/codespaces/use", 0, () => use(MEMBER, SHUT)],
+      ["GET", "/codespaces/access", n, () => access()],
+      [
+        "DELETE",
+        "/codespaces/access/users",
+        100,
+        () =>
+          send(ORG, owner, "DELETE", "/codespaces/access/users", { ids: page }),
+      ],
+      [
+        "POST",
+        "/codespaces/access/users",
+        n + 100,
+        () =>
+          send(ORG, owner, "POST", "/codespaces/access/users", { ids: page }),
+      ],
+      [
+        "PUT",
+        "/codespaces/access",
+        n + 100,
+        () =>
+          send(ORG, owner, "PUT", "/codespaces/access", {
+            visibility: "all_members",
+            chosen: page,
+          }),
+      ],
+    ] as const;
+    for (const [method, path, items, act] of uses) {
+      const rows = await ownRowsOf(tenant(ORG), act);
+      const d = declared(method, path);
+      const each = "each" in d ? d.each : { read: 0, written: 0 };
+      expect(rows.read, method + path).toBeLessThanOrEqual(
+        d.read + items * each.read,
+      );
+      expect(rows.written, method + path).toBeLessThanOrEqual(
+        d.written + items * each.written,
+      );
+    }
+  }
+  const path = "/codespaces/access/users";
+  expect(await set("selected_members", users.slice(0, 1))).toBe(204);
+  await put(
+    ORG,
+    `INSERT OR IGNORE INTO codespaces_users (account_id) VALUES ${users.map((id) => `(${String(id)})`).join(", ")}`,
+  );
+  expect(await status(OWNER, "POST", path, { ids: [MEMBER] })).toBe(204);
+  expect(await status(OWNER, "POST", path, { ids: [OUTSIDE] })).toBe(422);
+});
