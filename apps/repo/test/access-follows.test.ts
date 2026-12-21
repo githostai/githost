@@ -1692,6 +1692,42 @@ describe("an agent of another owner's, by its request here", () => {
   });
 });
 
+describe("a deleted repository's role, for whoever deleted it", () => {
+  it("is what they'd hold were it live, as it stands now, and nobody's by its listing", async () => {
+    const wide = grantOf([R1, R2]);
+    await made(MAKER, {
+      ...wide,
+      scopes: { ...wide.scopes, administration: "write" },
+    });
+    await made(CHILD, wide);
+    await made(TWIN, grantOf([R2]));
+    await give(MAKER, R1, "admin");
+    await deliver({ kind: "repo", id: R1 }, [
+      { type: "repo/deleted", seq: 2, at: 0, repoId: R1 },
+    ]);
+    const deleted = async (id: number): Promise<Reach.Role | null> =>
+      (
+        (await ok(
+          await service("repo", "authorize"),
+          "GET",
+          `/reach/role?repoId=${String(R1)}&accountId=${String(id)}&chain=${(CHAINS.get(id) ?? []).join(",")}&deletedOwner=${String(ORG)}` +
+            (id === PERSON ? "" : `&homeId=${String(ORG)}`),
+        )) as Answer
+      ).role;
+    expect(await role(MAKER, R1)).toBe(null);
+    expect(await deleted(MAKER)).toBe("admin");
+    expect(await deleted(CHILD)).toBe("write");
+    expect(await deleted(TWIN)).toBe(null);
+    // An organization's owner has every role there, by the owner its row names.
+    expect(await deleted(PERSON)).toBe("admin");
+    // Everything taken from the agent meanwhile takes this too.
+    await put(
+      `INSERT INTO withdrawals (repo_id, path, role, excepts, at) SELECT 0, creator_path, NULL, 1, given_at FROM access WHERE repo_id = ${String(R1)} AND account_id = ${String(MAKER)}`,
+    );
+    expect(await deleted(MAKER)).toBe(null);
+  });
+});
+
 describe("a key given to an agent an agent made", () => {
   it("is its to use where its own row stands, though its maker has none there", async () => {
     await made(MAKER, grantOf([R1, R2]));

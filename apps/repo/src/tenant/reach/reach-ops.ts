@@ -181,6 +181,7 @@ function narrowing(
   repoId: number,
   accountId: number,
   grant: { readonly refs: string | null; readonly paths: string | null },
+  deletedOwner?: number,
 ): {
   readonly refs: readonly string[] | null;
   readonly paths: readonly string[] | null;
@@ -188,10 +189,13 @@ function narrowing(
   // A grant without limits keeps to none, so the rank isn't read.
   if (grant.refs === null && grant.paths === null)
     return { refs: null, paths: null };
-  const others = ReachSql.rankOn(sql, repoId, accountId, {
-    public: true,
-    direct: false,
-  });
+  const others = ReachSql.rankOn(
+    sql,
+    repoId,
+    accountId,
+    { public: true, direct: false },
+    deletedOwner,
+  );
   return others >= ReachSql.rankOf("write")
     ? { refs: null, paths: null }
     : {
@@ -210,6 +214,7 @@ function judged(
   context: Tenant.Context,
   repoId: number,
   accounts: readonly number[],
+  deletedOwner?: number,
 ): ReachSql.Judged {
   const [principal] = accounts;
   const { entity } = context;
@@ -221,7 +226,7 @@ function judged(
       entity.tenantId;
   return unrooted
     ? { lowest: 0, own: 0 }
-    : ReachSql.judgedOn(context.sql, repoId, accounts);
+    : ReachSql.judgedOn(context.sql, repoId, accounts, deletedOwner);
 }
 
 /** `judged`'s lowest rank alone. */
@@ -236,7 +241,8 @@ const judgedRank = (
  * still is (repo/can.ts adds that floor; this Tenant hears of a change later). Else the lowest role
  * over the principal and each link of its chain, each link's direct-grant narrowing where its other
  * sources give less than write, the principal's teams, and an agent's grant version (read at its home
- * when that isn't this Tenant: one call).
+ * when that isn't this Tenant: one call). Of a deleted repository, what it would be were it live
+ * (RoleQuery.deletedOwner).
  */
 async function role(
   context: Tenant.Context,
@@ -252,14 +258,20 @@ async function role(
   const accounts = [q.accountId, ...q.chain];
   // A row reach 0022 couldn't give a path takes the one this request names, once.
   AccessSetOps.fillPathOnUse(context, q.repoId, q.accountId, q.homeId, q.chain);
-  const ranks = judged(context, q.repoId, accounts);
+  const ranks = judged(context, q.repoId, accounts, q.deletedOwner);
   const { lowest } = ranks;
   const refs: GrantScope[] = [];
   const paths: GrantScope[] = [];
   for (const id of accounts) {
     const grant = ReachSql.selectAccess(sql, q.repoId, id);
     if (grant === undefined) continue;
-    const { refs: r, paths: p } = narrowing(sql, q.repoId, id, grant);
+    const { refs: r, paths: p } = narrowing(
+      sql,
+      q.repoId,
+      id,
+      grant,
+      q.deletedOwner,
+    );
     if (r !== null)
       refs.push({ accountId: id, login: loginOf(context, id), patterns: r });
     if (p !== null)

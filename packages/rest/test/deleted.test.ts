@@ -6,6 +6,7 @@ import {
   listDeletedRepos,
   purgeDeletedRepo,
   restoreDeletedRepo,
+  restoreRepoNamed,
   viewerDeletedRepos,
 } from "../src/deleted.ts";
 import {
@@ -113,6 +114,22 @@ void describe("listDeletedRepos", () => {
     const repo = await restoreDeletedRepo(back.deps, DELETED.monaSite);
     assert.equal(repo.full_name.endsWith("/" + repo.name), true);
     assert.ok(total(back.counts) <= BOUNDS.restoreDeletedRepo);
+    // By the name it was deleted under, in any case; a name nothing has is a missing page.
+    const named = world(mona);
+    await restoreRepoNamed(named.deps, "Octo-Org", "OLD");
+    assert.deepEqual(
+      named.collabCalls.map((c) => [c.object, c.method, c.path]),
+      [["r" + String(DELETED.orgOld), "POST", "/restore"]],
+    );
+    assert.ok(total(named.counts) <= BOUNDS.restoreRepoNamed);
+    await assert.rejects(
+      restoreRepoNamed(world(mona).deps, "octo-org", "never"),
+      (e) => status(e) === 404,
+    );
+    await assert.rejects(
+      restoreRepoNamed(world().deps, "octo-org", "old"),
+      (e) => status(e) === 401,
+    );
     for (const act of [restoreDeletedRepo, purgeDeletedRepo])
       await assert.rejects(act(world().deps, 1), (e) => status(e) === 401);
   });

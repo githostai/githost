@@ -1110,6 +1110,86 @@ describe("Repo shell", () => {
     expect(f.stored.size).toBe(6);
   });
 
+  it("lets whoever deleted it restore it while they could still delete it, and tells nobody else it's there", async () => {
+    const [ANOTHER, AGENT] = [44, 2 ** 30 + 5];
+    const roles = new Map<number, Reach.RoleAnswer["role"]>([
+      [OTHER, "admin"],
+      [ANOTHER, "admin"],
+      [AGENT, "admin"],
+    ]);
+    // What an id nothing has answers: every refusal below is the same.
+    const missing = await (
+      env.RepoDomain.getByName("r987655") as DurableObjectStub<RepoDomain>
+    ).fetch("https://repo/restore", {
+      method: "POST",
+      headers: await as(OTHER),
+    });
+    const NOTHING = { status: 404, body: await missing.json() };
+    const agent = async (
+      grantVersion: number,
+      token: Principal["token"] = null,
+    ): Promise<Record<string, string>> => ({
+      Authorization:
+        "Bearer " +
+        (await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: {
+            ...user(AGENT),
+            kind: "agent",
+            owner: OTHER,
+            chain: [OTHER],
+            grantVersion,
+            token,
+            credential: { kind: "token", id: "t1", expiresAt: null },
+          },
+        })),
+    });
+    for (const [deleter, others] of [
+      [await as(OTHER), [await as(ANOTHER), await agent(0)]],
+      // An agent, and the person it answers to, who didn't delete it.
+      [await agent(0), [await as(ANOTHER), await as(OTHER)]],
+    ] as const) {
+      const f = fakes(roles);
+      const { stub } = await repo("private", f);
+      const restore = async (
+        headers: Record<string, string>,
+      ): Promise<{ status: number; body: unknown }> => {
+        const res = await stub.fetch("https://repo/restore", {
+          method: "POST",
+          headers,
+        });
+        return { status: res.status, body: await res.json() };
+      };
+      const gone = await stub.fetch("https://repo/", {
+        method: "DELETE",
+        headers: deleter,
+      });
+      expect(gone.status).toBe(204);
+      // While it settles too: only who may restore it hears that it's there.
+      for (const other of others) expect(await restore(other)).toEqual(NOTHING);
+      expect((await restore(deleter)).status).toBe(409);
+      await drain(stub);
+      for (const other of others) expect(await restore(other)).toEqual(NOTHING);
+      // No longer its administrator, they're anyone else.
+      for (const lowered of ["maintain", null] as const) {
+        for (const id of [OTHER, AGENT]) roles.set(id, lowered);
+        expect(await restore(deleter)).toEqual(NOTHING);
+      }
+      for (const id of [OTHER, AGENT]) roles.set(id, "admin");
+      // Deleting it for good stays its owner's.
+      const purge = await stub.fetch("https://repo/purge", {
+        method: "POST",
+        headers: deleter,
+      });
+      expect(purge.status).toBe(403);
+      expect(await restore(deleter)).toMatchObject({
+        status: 200,
+        body: { state: "live" },
+      });
+    }
+  });
+
   it("ends a purged repository's open imports: an upload aborted, a completed object deleted", async () => {
     const f = fakes();
     const { stub, repoId } = await repo("private", f);
