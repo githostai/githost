@@ -299,8 +299,6 @@ export async function run(t: Helpers): Promise<void> {
               permissions: {
                 contents: "write",
                 metadata: "read",
-                // making agents is a permission (docs/api/accounts.md): the worker holds it, to be refused wider
-                agents: "write",
               },
               repositories: [`acceptance/${R}`],
               paths: ["projects/geo/tiles/"],

@@ -61,8 +61,19 @@ export interface Stub {
   readonly acks: string[];
   /** Every `send`'s arguments, in order. */
   readonly sent: Record<string, unknown>[];
-  /** Every delivery handed out, in order. */
-  readonly taken: { id: string; threads: string[] }[];
+  /** Every delivery handed out, in order, with the window generation it went to. */
+  readonly taken: { id: string; threads: string[]; live: number | undefined }[];
+  /** Every begin_session (githost#315), in order: its conversation, and the run and generation it got. */
+  readonly begun: {
+    native: string;
+    session: string;
+    live: number;
+    again: boolean;
+  }[];
+  /** Every take answered `moved`, with the generation it named. */
+  readonly moved: number[];
+  /** Every commit_files' arguments, in order. */
+  readonly commits: Record<string, unknown>[];
   close(): Promise<void>;
 }
 
@@ -77,11 +88,66 @@ export async function startStub(
   const sent: Record<string, unknown>[] = [];
   const usage: { session: string; turns: unknown[] }[] = [];
   let live: Record<string, unknown> | null = null;
+  // Every session it has answered with: a report for any other is refused as githost refuses one it
+  // doesn't have, so a turn another githost's session left in the machine's store is never taken
+  // as counted here (#541).
+  const known = new Set<string>();
   let person = false;
   let budget: Record<string, unknown> | null = null;
   let turnEnd: Record<string, unknown> = { goal: null, waiting: [] };
   const ends: { tool: string; args: Record<string, unknown> }[] = [];
-  const taken: { id: string; threads: string[] }[] = [];
+  const taken: { id: string; threads: string[]; live: number | undefined }[] =
+    [];
+  // githost#315, as the Account and the Inbox keep it: each conversation's run, the generation it
+  // last became live at, and the newest generation (the window the agent is live in).
+  const runs = new Map<string, { session: string; live: number }>();
+  const begun: {
+    native: string;
+    session: string;
+    live: number;
+    again: boolean;
+  }[] = [];
+  const moved: number[] = [];
+  const commits: Record<string, unknown>[] = [];
+  let newest = 0;
+  /** A conversation's run begins, or is taken back, and becomes the live one (beginOnMachine). */
+  function begin(native: string): Record<string, unknown> {
+    const had = runs.get(native);
+    const again = had !== undefined;
+    const run =
+      had !== undefined && had.live === newest
+        ? had
+        : {
+            session:
+              had?.session ??
+              createHash("sha256").update(native).digest("hex").slice(0, 20),
+            live: ++newest,
+          };
+    runs.set(native, run);
+    begun.push({ native, session: run.session, live: run.live, again });
+    live = {
+      id: run.session,
+      started_at: new Date().toISOString(),
+      started_by: "owner",
+      message: "",
+    };
+    // A take waiting in another window hears it has moved.
+    const w = waiters;
+    waiters = [];
+    for (const wake of w) wake();
+    return {
+      session: run.session,
+      transcripts: "machine",
+      again,
+      live: run.live,
+      login: "acme/walker",
+      agent_id: 7,
+      origin: "http://githost.stub",
+    };
+  }
+  /** Whether a take naming `gen` comes from a window the agent left (the Inbox's windowOf). */
+  const leftBehind = (gen: number | undefined): boolean =>
+    gen !== undefined && gen < newest;
   /** Each delivery's (thread, now) pairs, for its ack. */
   const deliveries = new Map<string, [string, string][]>();
   let waiters: (() => void)[] = [];
@@ -91,7 +157,7 @@ export async function startStub(
       (s) => s.now !== s.delivered && s.leaseUntil <= t,
     );
 
-  function take(): { delivery: Record<string, unknown> | null } {
+  function take(gen?: number): { delivery: Record<string, unknown> | null } {
     const t = Date.now();
     const all = ready(t);
     if (all.length === 0) return { delivery: null };
@@ -113,7 +179,7 @@ export async function startStub(
       s.leaseUntil = t + leaseMs;
     }
     deliveries.set(id, pairs);
-    taken.push({ id, threads: lines.map((s) => s.line.thread) });
+    taken.push({ id, threads: lines.map((s) => s.line.thread), live: gen });
     return {
       delivery: {
         id,
@@ -125,10 +191,15 @@ export async function startStub(
 
   async function takeWaiting(
     wait: number,
-  ): Promise<{ delivery: Record<string, unknown> | null }> {
+    gen?: number,
+  ): Promise<{ delivery: Record<string, unknown> | null; moved?: true }> {
     const deadline = Date.now() + Math.min(Math.max(wait, 0), 50) * 1000;
     for (;;) {
-      const r = take();
+      if (leftBehind(gen)) {
+        moved.push(gen ?? 0);
+        return { delivery: null, moved: true };
+      }
+      const r = take(gen);
       const left = deadline - Date.now();
       if (r.delivery !== null || left <= 0) return r;
       // Wake on a settle, or when the earliest lease runs out.
@@ -179,7 +250,40 @@ export async function startStub(
         "For githost's plugin: what has settled for you, as one delivery, leased until acknowledged.",
       inputSchema: {
         type: "object",
-        properties: { wait: { type: "integer", minimum: 0, maximum: 50 } },
+        properties: {
+          wait: { type: "integer", minimum: 0, maximum: 50 },
+          live: { type: "integer", minimum: 1 },
+        },
+      },
+    },
+    {
+      name: "begin_session",
+      description:
+        "For githost's plugin, on a person's own machine with no runner: your run for this Claude Code session.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          native_id: { type: "string" },
+          machine_id: { type: "string" },
+          machine_name: { type: "string" },
+        },
+        required: ["native_id", "machine_id", "machine_name"],
+      },
+    },
+    {
+      name: "commit_files",
+      description: "One commit of files on a branch.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+          branch: { type: "string" },
+          from: { type: "string" },
+          message: { type: "string" },
+          edits: { type: "array" },
+          session: { type: "string" },
+        },
+        required: ["repo", "message", "edits"],
       },
     },
     {
@@ -297,8 +401,25 @@ export async function startStub(
         const a = m.params?.arguments ?? {};
         if (m.params?.name === "take_delivery")
           return text(
-            await takeWaiting(typeof a.wait === "number" ? a.wait : 0),
+            await takeWaiting(
+              typeof a.wait === "number" ? a.wait : 0,
+              typeof a.live === "number" ? a.live : undefined,
+            ),
           );
+        if (
+          m.params?.name === "begin_session" &&
+          typeof a.native_id === "string"
+        )
+          return text(begin(a.native_id));
+        if (m.params?.name === "commit_files") {
+          commits.push(a);
+          return text({
+            commit: "c".repeat(40),
+            tree: "t".repeat(40),
+            old: null,
+            blobs: {},
+          });
+        }
         if (m.params?.name === "ack_delivery" && typeof a.id === "string")
           return text(ack(a.id));
         if (m.params?.name === "session")
@@ -330,6 +451,18 @@ export async function startStub(
         }
         if (m.params?.name === "report_usage") {
           const turns = Array.isArray(a.turns) ? (a.turns as unknown[]) : [];
+          if (!known.has(String(a.session))) {
+            const no = {
+              status: 404,
+              error: "No such session",
+              type: "no-session",
+            };
+            return {
+              isError: true,
+              structuredContent: no,
+              content: [{ type: "text", text: JSON.stringify(no) }],
+            };
+          }
           usage.push({ session: String(a.session), turns });
           return text({ recorded: turns.length, repeats: 0, budget });
         }
@@ -404,6 +537,7 @@ export async function startStub(
     },
     setSession: (v) => {
       live = v;
+      if (typeof v?.id === "string") known.add(v.id);
     },
     setBudget: (v) => {
       budget = v;
@@ -416,6 +550,9 @@ export async function startStub(
     sent,
     usage,
     taken,
+    begun,
+    moved,
+    commits,
     close: () =>
       new Promise<void>((resolve) => {
         for (const wake of waiters) wake();

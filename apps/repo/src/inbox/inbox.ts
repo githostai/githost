@@ -453,6 +453,11 @@ interface Withheld {
 /** `POST /deliveries/take`: what was ready, handed to the taker; null when nothing is. */
 interface TakeAnswer extends Withheld {
   readonly delivery: Taken | null;
+  /**
+   * The taker's window isn't the agent's live one any more (githost#315): the agent went on in
+   * another, and nothing was handed over. Absent otherwise.
+   */
+  readonly moved?: true | undefined;
 }
 
 type ChannelFrame =

@@ -49,6 +49,8 @@ type Edit = CommitFileEdit | ReplaceEdit;
 
 const isReplace = (e: Edit): e is ReplaceEdit => "replace" in e;
 const OID = /^[0-9a-f]{40}$/;
+/** A run's id, as auth makes it (commits-http.ts checks it again). */
+const RUN_ID = /^[0-9a-f]{20}$/;
 
 const EDIT = {
   type: "object",
@@ -324,6 +326,12 @@ const commitFiles: Tool = {
       },
       message: { type: "string" },
       edits: { type: "array", items: EDIT, minItems: 1, maxItems: MAX_EDITS },
+      session: {
+        type: "string",
+        pattern: "^[0-9a-f]{20}$",
+        description:
+          "githost's plugin fills this in: your run in the window this commit comes from, on your person's computer. Leave it out.",
+      },
     },
     ["repo", "message", "edits"],
   ),
@@ -343,6 +351,12 @@ const commitFiles: Tool = {
       return badArguments("from needs branch: the new branch's name");
     const message = str(a, "message");
     if (message === undefined) return badArguments("message is required");
+    // The run the plugin named, as a push names its session (githost#315).
+    const session = str(a, "session");
+    if (session !== undefined && !RUN_ID.test(session))
+      return badArguments(
+        "session must be your run's id, as begin_session answered it",
+      );
     const req = requestOf(a);
     if (typeof req === "string") return badArguments(req);
     const names = await resolve(ctx, r.owner, r.name, []);
@@ -362,6 +376,7 @@ const commitFiles: Tool = {
         ...(from !== undefined ? { from } : {}),
         message,
         edits,
+        ...(session !== undefined ? { session } : {}),
       }),
     );
     const full = names.repo.owner + "/" + names.repo.name;

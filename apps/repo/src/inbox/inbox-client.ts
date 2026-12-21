@@ -178,18 +178,31 @@ async function markInboxSubjectsRead(
 
 // slots and wake
 
-/** `POST /deliveries/take` (the owner): what's ready now, leased; no wait. `turn`: one is starting. */
+/** `?turn=1` and `?live=`, as a take or a channel says them. */
+function takeQuery(turn: boolean, live: number | undefined): string {
+  const p = new URLSearchParams();
+  if (turn) p.set("turn", "1");
+  if (live !== undefined) p.set("live", String(live));
+  return p.size === 0 ? "" : "?" + p.toString();
+}
+
+/**
+ * `POST /deliveries/take` (the owner): what's ready now, leased; no wait. `turn`: one is starting.
+ * `live`: the live generation of the window taking (githost#315), answered `moved` when the agent went
+ * on in a later one.
+ */
 async function takeInboxDeliveries(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
   turn = false,
+  live?: number,
 ): Promise<Inbox.TakeAnswer> {
   return (
     await callInbox(
       access,
       ref,
       "POST",
-      "/deliveries/take" + (turn ? "?turn=1" : ""),
+      "/deliveries/take" + takeQuery(turn, live),
     )
   ).json<Inbox.TakeAnswer>();
 }
@@ -233,7 +246,10 @@ interface ChannelSocket {
   close(code?: number, reason?: string): void;
   addEventListener(
     type: "message" | "close" | "error",
-    listener: (event: { readonly data?: unknown }) => void,
+    listener: (event: {
+      readonly data?: unknown;
+      readonly code?: number;
+    }) => void,
   ): void;
 }
 
@@ -262,29 +278,43 @@ const withheldOf = (v: unknown): Inbox.Withheld =>
     ? { withheld: v.withheld.filter((p) => typeof p === "string") }
     : {};
 
+/** The Inbox's close code for a channel whose window the agent moved from (githost#315). */
+const MOVED_CODE = 4001;
+
 /**
  * What's ready, or the first to be within `ms`: one subrequest, `GET /channel` (the owner). The
  * Inbox sends what's ready as the channel opens, else when something settles, leased as a take's is,
  * and hibernates meanwhile, so the wait is held here and not in the object. Null when `ms` pass, or
- * the Inbox closes the channel (the agent's session went to sleep).
+ * the Inbox closes the channel (the agent's session went to sleep). `live`: the generation of the
+ * window waiting (githost#315); `moved` when the agent went on in a later one, before or during the wait.
  */
 async function waitForInboxDelivery(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
   ms: number,
+  live?: number,
 ): Promise<Inbox.TakeAnswer> {
   const stub = access.InboxDomain.getByName(objectName(ref));
-  const response = await fetchDomain(stub, "https://inbox.local/channel", {
-    headers: { ...formatAuthorization(access.token), Upgrade: "websocket" },
-  });
+  const response = await fetchDomain(
+    stub,
+    "https://inbox.local/channel" + takeQuery(false, live),
+    {
+      headers: { ...formatAuthorization(access.token), Upgrade: "websocket" },
+    },
+  );
   const socket: unknown = Reflect.get(response, "webSocket");
-  if (!isChannelSocket(socket)) throw await fromHttpErrorResponse(response);
+  if (!isChannelSocket(socket)) {
+    const error = await fromHttpErrorResponse(response);
+    if (error.status === 409 && error.type === "moved")
+      return { delivery: null, moved: true };
+    throw error;
+  }
   try {
     return await new Promise<Inbox.TakeAnswer>((resolve) => {
       let held: Inbox.Withheld = {};
-      const done = (delivery: Inbox.Taken | null): void => {
+      const done = (delivery: Inbox.Taken | null, moved = false): void => {
         clearTimeout(timer);
-        resolve({ delivery, ...held });
+        resolve({ delivery, ...held, ...(moved ? { moved: true } : {}) });
       };
       const timer = setTimeout(() => done(null), ms);
       socket.addEventListener("message", (event) => {
@@ -293,7 +323,9 @@ async function waitForInboxDelivery(
         if (isReady(frame)) done(frame.delivery);
         else held = { ...held, ...withheldOf(frame) };
       });
-      socket.addEventListener("close", () => done(null));
+      socket.addEventListener("close", (event) =>
+        done(null, event.code === MOVED_CODE),
+      );
       socket.addEventListener("error", () => done(null));
       socket.accept();
     });

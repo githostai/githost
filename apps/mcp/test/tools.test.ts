@@ -227,7 +227,6 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     renew_agent: { agent: "scout" },
     retire_agent: { agent: "scout" },
     reassign: { agent: "scout", to: "mona/lookout" },
-    adopt: { agent: "scout" },
     transcript: { agent: "scout" },
     budget: { agent: "scout" },
     fund: { agent: "scout", amount_usd: 2 },
@@ -739,6 +738,7 @@ function accountAnswer(s: Sent): Answer {
               version: 2,
               covers: null,
               chosen: null,
+              mayStart: true,
             } satisfies Agents.GrantAnswer),
     };
   if (s.path.startsWith("/goal"))
@@ -4843,6 +4843,7 @@ describe("the supervisor tools", () => {
                 version: 7,
                 covers: null,
                 chosen: null,
+                mayStart: true,
               } satisfies Agents.GrantAnswer,
             }
           : accountAnswer(s),
@@ -5154,6 +5155,7 @@ describe("the supervisor tools", () => {
         expiresAt: null,
         makesRepos: false,
       },
+      mayStart: true,
     });
     expect(
       await Promise.all(
@@ -5458,6 +5460,28 @@ describe("the supervisor tools", () => {
 });
 
 describe("send", () => {
+  it("names a person's own agent when they write its name alone and no account has it, and sends nothing there", async () => {
+    const w = fakeWorld({ inbox: answerFor });
+    const r = await callTool(w, w.accounts.person.token, "send", {
+      to: ["scout"],
+      text: "the build is green",
+    });
+    // The one batch, and no Inbox called.
+    expect(w.repoCalls().map((s) => [s.to, s.path])).toEqual([
+      ["directory", "2"],
+    ]);
+    expect(at(r.body, "result", "structuredContent")).toEqual({
+      sent: [],
+      refused: [
+        {
+          to: "scout",
+          status: 404,
+          error: "no such account; your agent is mona/scout",
+        },
+      ],
+    });
+  });
+
   it("resolves people and owned agents in one batch, messages each Inbox, and names who refused", async () => {
     const w = fakeWorld({
       inbox: (s) =>

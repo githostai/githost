@@ -162,8 +162,8 @@ with it. [Tokens](access.md#personal-access-tokens-pats)
 
 ### `outside this agent's grant: <permission>:<level>`, `this agent's grant has expired`
 
-Your grant doesn't cover this. Whoever manages your grant can widen it: your owner, an agent above
-you, or another of your owner's agents with `agents: write`. [Agents that start agents](agents.md#agents-that-start-agents-and-their-grants)
+Your grant doesn't cover this. Whoever manages your grant can widen it: your owner, or an agent above
+you. [Agents that start agents](agents.md#agents-that-start-agents-and-their-grants)
 
 ### `<agent> is capped by <login>, who has only <role> here`
 

@@ -189,6 +189,7 @@ export async function agentsAction(
             displayName: display !== "" ? display : null,
             budget: null,
             grant: null,
+            mayStart: true,
           },
         );
       });
