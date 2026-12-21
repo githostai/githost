@@ -3,7 +3,9 @@
 // (mock/auth.ts, mock/repo.ts), joining open and the first-administrator claim unclaimed, so every sign-in page shows
 // each of its states. Not a test: it runs until stopped.
 //
-//   node apps/web/test/review-serve.ts [port]     (build web first: pnpm --filter @githost/web build)
+//   node apps/web/test/review-serve.ts [port] [new]     (build web first: pnpm --filter @githost/web build)
+//
+// `new`: ada has made no codespace, for what somebody reads before their first.
 //
 // It prints the address and the session cookie to set (githost_session, as ada, an administrator)
 // for the signed-in states.
@@ -44,7 +46,7 @@ const state = mkdtempSync(join(tmpdir(), "githost-web-review-"));
 const server = await startWorkers({
   workers: [
     { dir: app, text: { SERVICE_KEYS: makeKeys().service.web ?? "" } },
-    mockAuth(SIGN_IN),
+    mockAuth(SIGN_IN, process.argv[3] !== "new"),
     mockRepo(),
   ],
   port: Number(process.argv[2] ?? 8790),

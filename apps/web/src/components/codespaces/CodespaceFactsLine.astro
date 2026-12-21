@@ -1,0 +1,37 @@
+---
+/**
+ * What a codespace holds and when it was last used, on one line: its repository and branch, its size, and
+ * what matters about it now (why it couldn't start, or when it goes for age, once that's near).
+ *
+ * @example <CodespaceFactsLine c={codespace} />
+ */
+import { machineOf } from "@githost/lib/codespace-machines";
+import Icon from "../Icon.astro";
+import Time from "../Time.astro";
+import type { OwnCodespace } from "../../lib/account/codespaces";
+import { repoPath } from "../../lib/format";
+
+interface Props {
+  c: OwnCodespace;
+}
+const { c } = Astro.props;
+const DAY = 24 * 3_600_000;
+/** Deleted for age within the week: from here on the row says so. */
+const soon = c.expiresAt !== null && c.expiresAt - Date.now() < 7 * DAY ? c.expiresAt : null;
+---
+<p class="cs-facts">
+  <span>
+    {c.repo === null ? "No repository" : c.repo === "lost" ? "A repository you can't open any more" : <><Icon name="repo" inline />{" "}<a href={repoPath(c.repo.name)}>{c.repo.name}</a></>}
+    {c.repo !== null && c.repo !== "lost" && c.ref !== null && <> on <code>{c.ref}</code></>}
+  </span>
+  <span>{machineOf(c.size).display_name.split(",")[0]}</span>
+  <span>Last used <Time at={c.lastUsedAt} /></span>
+</p>
+{c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
+{soon !== null && <p class="cs-note">It's deleted <Time at={soon} format="moment" /> unless you use it before then.</p>}
+<style>
+  .cs-facts { display: flex; flex-wrap: wrap; gap: var(--space-line) var(--gap-rows); margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .cs-facts > span { min-width: 0; overflow-wrap: anywhere; }
+  .cs-facts a { color: var(--fg-default); }
+  .cs-note { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
+</style>

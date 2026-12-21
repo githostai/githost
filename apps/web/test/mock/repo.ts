@@ -4633,6 +4633,21 @@ const TENANTS: Record<
     return undefined;
   },
   t101: (method, url, _body, agent) => {
+    // Her month's machine time, at Cloudflare's own prices (repo machine-time-ops.ts).
+    if (method === "GET" && url.pathname === "/usage/machines")
+      return json({
+        period: "2026-12",
+        endsAt: Date.UTC(2027, 0, 1),
+        limitMicros: 20_000_000,
+        usedMicros: 4_310_000,
+        running: 2,
+        rates: {
+          "standard-1": 74_016,
+          "standard-2": 129_024,
+          "standard-3": 220_032,
+          "standard-4": 401_040,
+        },
+      });
     // Her agents as they started one another (/agents/tree), or those below one.
     if (
       method === "GET" &&

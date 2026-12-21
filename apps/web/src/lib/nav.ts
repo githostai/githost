@@ -8,6 +8,8 @@ import { viewerCan } from "./can.ts";
 import {
   activityPath,
   agentsPath,
+  codespacesPath,
+  newCodespacePath,
   branchesPath,
   releasesPath,
   deploymentsPath,
@@ -84,6 +86,12 @@ export function createMenu(me: Me): MenuLink[] {
       enabled: true,
     },
     {
+      label: "New codespace",
+      href: newCodespacePath(),
+      icon: "terminal",
+      enabled: true,
+    },
+    {
       label: "New organization",
       href: newOrgPath(),
       icon: "organization",
@@ -96,6 +104,8 @@ export function createMenu(me: Me): MenuLink[] {
     (l) =>
       l.enabled &&
       (l.href !== newRepoPath() || me.kind !== "admin") &&
+      // Only a person has codespaces of their own.
+      (l.href !== newCodespacePath() || me.kind === "user") &&
       (l.href !== newOrgPath() || me.kind === "user"),
   );
 }
@@ -114,6 +124,12 @@ export function avatarMenu(me: Me): MenuLink[] {
       href: reposPath(),
       icon: "repo",
       enabled: true,
+    },
+    {
+      label: "Your codespaces",
+      href: codespacesPath(),
+      icon: "terminal",
+      enabled: me.kind === "user",
     },
     {
       label: "Your organizations",
@@ -341,6 +357,7 @@ export const TOP_LEVEL = [
   "activity",
   "agents",
   "changelog",
+  "codespaces",
   "connect",
   "docs",
   "features",

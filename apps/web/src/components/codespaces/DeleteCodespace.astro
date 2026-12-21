@@ -1,0 +1,39 @@
+---
+/**
+ * Asks before a codespace is deleted, saying what goes with it: work that was never pushed first, since
+ * that's what nobody can bring back. When there may be some, opening it comes first.
+ *
+ * @example <DeleteCodespace c={codespace} action={here} cancel={here} />
+ */
+import Confirm from "../Confirm.astro";
+import Time from "../Time.astro";
+import type { OwnCodespace } from "../../lib/account/codespaces";
+import { ownCodespacePath, plural } from "../../lib/format";
+
+interface Props {
+  c: OwnCodespace;
+  action: string;
+  cancel: string;
+}
+const { c, action, cancel } = Astro.props;
+const u = c.unpushed;
+const commits = u === null || u.commits === 0 ? null : plural(u.commits, "commit");
+/** Nothing to lose is said only when somebody looked. */
+const clean = u !== null && commits === null && !u.uncommitted;
+---
+<Confirm id="delete-codespace" title={`Delete ${c.displayName}?`} action={action} value="delete" confirm={`Delete ${c.displayName}`} cancel={cancel}>
+  {c.repo !== null && !clean && (
+    <form slot="first" method="get" action={ownCodespacePath(c.name)}><button class="btn btn-primary">Open it to push first</button></form>
+  )}
+  It can't be brought back. Nobody can open it from then on, you included, and githost then erases its saved disk.
+  <Fragment slot="facts">
+    {c.repo !== null && (
+      <li>
+        <strong>Never pushed:</strong>{" "}
+        {u === null ? "githost hasn't been able to look, so there may be work here that's nowhere else." : clean ? <>nothing, when githost looked <Time at={u.at} />.</> : <>{commits}{commits !== null && u.branch !== null && <> on <code>{u.branch}</code></>}{commits !== null && u.uncommitted && ", and "}{u.uncommitted && "changes that aren't committed"}, when githost looked <Time at={u.at} />.</>}
+      </li>
+    )}
+    <li><strong>Everything else on its disk:</strong> files outside the repository, and the tools installed there.</li>
+    {c.everSignedIn && <li><strong>Its Claude sign-in:</strong> only this one. Your other codespaces stay signed in.</li>}
+  </Fragment>
+</Confirm>

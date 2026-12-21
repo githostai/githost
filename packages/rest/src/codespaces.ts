@@ -198,7 +198,7 @@ export type CodespaceShape = ReturnType<typeof codespaceShape>;
  * can't read shows no repository (#394): its name, owner and clone URL are not theirs to
  * learn here.
  */
-async function reposWith(
+export async function reposWith(
   deps: Deps,
   asked: readonly (number | null)[],
 ): Promise<Map<number, DirectoryRepo>> {

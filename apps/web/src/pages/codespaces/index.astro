@@ -1,0 +1,108 @@
+---
+// Your codespaces (githost/program#474), at GitHub's address: the computers of yours that githost runs, last
+// used first, each with how it stands and Open, Start or Stop. Those waiting for a sign-in are counted at the
+// top, with the way to all their terminals.
+//
+// Calls: a page of them and their repositories (3, lib/account/codespaces.ts), beside the shell's.
+import * as Codespace from "@githost/auth/codespace";
+import Blankslate from "../../components/Blankslate.astro";
+import Button from "../../components/Button.astro";
+import CodespaceFactsLine from "../../components/codespaces/CodespaceFactsLine.astro";
+import Flash from "../../components/Flash.astro";
+import Icon from "../../components/Icon.astro";
+import Menu from "../../components/Menu.astro";
+import PageHeader from "../../components/PageHeader.astro";
+import Pagination from "../../components/Pagination.astro";
+import StateLabel from "../../components/StateLabel.astro";
+import Layout from "../../layouts/Layout.astro";
+import { ownCodespaces } from "../../lib/account/codespaces";
+import { codespaceOffers } from "../../lib/codespace-words";
+import { codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, terminalsPath } from "../../lib/format";
+import { flash } from "../../lib/page";
+import { keyAt, keyLinks } from "../../lib/paging";
+
+const { services, me } = Astro.locals;
+if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(codespacesPath())}`, 303);
+// Only a person has codespaces of their own.
+if (me.kind !== "user") return Astro.rewrite("/404");
+const here = codespacesPath();
+const at = keyAt(Astro.url, (k) => Codespace.parseCursor(k) !== undefined);
+const page = await ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) });
+const links = keyLinks(Astro.url, at, page.next);
+const note = flash(Astro.url);
+const said = (c: Codespace.Count): string => `${String(c.count)}${c.more ? "+" : ""}`;
+const waiting = page.waiting.count;
+/** The one that waits, by name, when it's on this page. */
+const only = waiting === 1 ? page.rows.find((c) => c.standing === "sign_in") : undefined;
+---
+<Layout title="Your codespaces">
+  <PageHeader title="Your codespaces">
+    {page.all.count > 0 && <Fragment slot="description">Computers of yours on githost, where your agents work. Only you can open them.</Fragment>}
+    {page.all.count > 0 && (
+      <Fragment slot="actions">
+        <Button href={terminalsPath()} icon="terminal">All terminals</Button>
+        <Button href={newCodespacePath()} variant="primary" icon="plus">New codespace</Button>
+      </Fragment>
+    )}
+  </PageHeader>
+  <div class="stack">
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
+    {page.all.count === 0 ? (
+      <Blankslate icon="terminal" title="Your agents can work while your laptop is closed" level={2}>
+        A codespace is a computer of yours on githost, where your agents work. Sign in to Claude there with the plan you already have, and they keep working after you close your laptop, each under its own name. Only you can open it.
+        <Button slot="action" variant="primary" href={newCodespacePath()}>New codespace</Button>
+      </Blankslate>
+    ) : (
+      <>
+        {waiting > 0 && (
+          <Flash variant="attention" title={`${only?.displayName ?? said(page.waiting)} ${waiting === 1 ? "is" : "are"} waiting for you to sign in to Claude.`} live={false}>
+            Agents can start there once you have. <a href={terminalsPath()}>{waiting === 1 ? "Open its terminal" : "Open their terminals"}</a>
+          </Flash>
+        )}
+        <section aria-labelledby="cs-h">
+          <h2 id="cs-h" class="sr-only">Codespaces</h2>
+          <Pagination label="Codespaces pages" newest={at.trail.length > 0 ? here : undefined} newer={links.previous} older={links.next}>
+            <ul class="set-sheet set-rows">
+              {page.rows.map((c) => {
+                const offers = codespaceOffers(c.state);
+                return (
+                  <li class="set-row cs-row">
+                    <div class="set-row-main cs-main">
+                      <p class="cs-title"><a href={ownCodespacePath(c.name)} class="cs-name">{c.displayName}</a> <StateLabel kind="codespace" state={c.standing} size="sm" /></p>
+                      <CodespaceFactsLine c={c} />
+                    </div>
+                    <div class="cs-acts">
+                      {offers !== undefined && (
+                        <form method="post" action={here}>
+                          <input type="hidden" name="name" value={c.name} />
+                          <Button type="submit" size="sm" name="action" value={offers} aria-label={`${offers === "stop" ? "Stop" : "Start"} ${c.displayName}`}>{offers === "stop" ? "Stop" : "Start"}</Button>
+                        </form>
+                      )}
+                      <Button href={ownCodespacePath(c.name)} size="sm" aria-label={`Open ${c.displayName}`}>Open</Button>
+                      <Menu label={`More for ${c.displayName}`} icon="kebab-horizontal" align="end" summaryClass="icon-btn">
+                        <ul class="menu-list">
+                          <li><a href={codespaceSettingsPath(c.name)}><Icon name="gear" />Settings</a></li>
+                          <li><a href={`${codespaceSettingsPath(c.name)}?confirm=delete`}><Icon name="trash" />Delete…</a></li>
+                        </ul>
+                      </Menu>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </Pagination>
+        </section>
+      </>
+    )}
+  </div>
+</Layout>
+<style>
+  .cs-row { align-items: center; }
+  .cs-main { flex: 1; gap: var(--space-pair); }
+  .cs-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-inline); }
+  .cs-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
+  .cs-acts { display: flex; align-items: center; gap: var(--space-inline); }
+  @media (max-width: 40rem) {
+    .cs-row { flex-direction: column; align-items: stretch; }
+  }
+</style>

@@ -516,7 +516,11 @@ function agents(): {
 }
 
 /** The stand-in auth Worker, answering `signIn` for the sign-in info. */
-export function mockAuth(signIn: Service.SignInInfo): WorkerOptions {
+export function mockAuth(
+  signIn: Service.SignInInfo,
+  /** Whether ada has made any codespaces. */
+  codespaces = true,
+): WorkerOptions {
   return {
     config: {
       name: "githost-auth",
@@ -545,6 +549,7 @@ export function mockAuth(signIn: Service.SignInInfo): WorkerOptions {
           value: JSON.stringify({ ...verifiedAgent(), seal: "v2.seal.run" }),
         },
         SIGN_IN: { type: "text", value: JSON.stringify(signIn) },
+        CODESPACES: { type: "text", value: codespaces ? "some" : "none" },
         TOKEN: { type: "text", value: TOKEN },
         ACCOUNT: { type: "text", value: JSON.stringify(account()) },
         RUNNER: { type: "text", value: JSON.stringify(runner()) },

@@ -371,6 +371,14 @@ export const settingsPath = (
 ) => `/settings${section !== undefined ? `/${section}` : ""}`;
 /** The notifications inbox (platform). */
 export const notificationsPath = () => "/notifications";
+/** A person's own codespaces, at GitHub's address; each one's own page, and its settings. */
+export const codespacesPath = () => "/codespaces";
+export const newCodespacePath = (repo?: string) =>
+  `/codespaces/new${repo === undefined ? "" : `?${new URLSearchParams({ repo }).toString()}`}`;
+export const terminalsPath = () => "/codespaces/terminals";
+export const ownCodespacePath = (name: string) => `/codespaces/${seg(name)}`;
+export const codespaceSettingsPath = (name: string) =>
+  `${ownCodespacePath(name)}/settings`;
 /** Search (search stream); `q` is the query. */
 /** A repository's own search (`/:owner/:repo/search`), with a query and a kind. */
 export function repoSearchPath(
