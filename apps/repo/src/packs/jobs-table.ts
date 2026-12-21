@@ -107,9 +107,18 @@ const PACKS_CONSUMERS: readonly Consumer[] = [
  */
 const LISTED_MOST = 128;
 
+/**
+ * The most packs one merge takes, visible or hidden: the oldest of its plan first, and the next
+ * merge takes the rest. Each is an index the engine opens and three rows its swap writes
+ * (packs-actor.ts's rows for packs/swap), so a repository that piled up hundreds can't make one
+ * job, or one swap, as large as its pile. Here, with LISTED_MOST, so the route tables can name it.
+ */
+const MAX_MERGE = 64;
+
 export {
   CHECK,
   LISTED_MOST,
+  MAX_MERGE,
   PACK_JOBS,
   PACKS_CONSUMERS,
   PACKS_OBJECT_ROUTES,
