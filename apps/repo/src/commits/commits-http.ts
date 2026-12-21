@@ -212,6 +212,21 @@ async function routeCommits(
         leaked,
         b["more"] === true,
       );
+    // Another service's key in it, which its writer took no bypass for: refused, its receive ended.
+    const outside = b["outside"];
+    if (
+      Array.isArray(outside) &&
+      (outside.length > 0 || b["outsideMore"] === true)
+    ) {
+      const refusal = await CommitsStage.refuseOutside(
+        access,
+        answer,
+        url.pathname.slice("/commits/staged/".length),
+        outside,
+        b["outsideMore"] === true,
+      );
+      if (refusal !== null) throw refusal;
+    }
     CommitsStage.stored(
       context,
       answer,

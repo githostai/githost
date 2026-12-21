@@ -736,6 +736,65 @@ describe("POST /commits", () => {
     expect(out.garbage).toBe(1);
   });
 
+  it("refuses an upload holding another service's key unless its writer took the bypass, its receive ended only when refused", async () => {
+    const hash = "b".repeat(64);
+    const key = { type: "npm_access_token", hash, line: 3 };
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      await first(w);
+      const ctx = w.access.context;
+      const receives = (id: string) =>
+        ctx.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM receives WHERE id = ?",
+            id,
+          )
+          .one().n;
+      const one = await CommitsStage.stage(ctx, owner(), 1_000);
+      const error = await CommitsStage.refuseOutside(
+        w.access,
+        owner(),
+        one.id,
+        [key],
+        false,
+      );
+      const placeholder = /unblock-secret\/([0-9A-Za-z]{27})/.exec(
+        error?.message ?? "",
+      )?.[1];
+      if (placeholder !== undefined)
+        SecretScanningSql.takeBypass(
+          ctx.sql,
+          placeholder,
+          "used_in_tests",
+          Date.now(),
+          Date.now() + 60_000,
+        );
+      const two = await CommitsStage.stage(ctx, owner(), 1_000);
+      const allowed = await CommitsStage.refuseOutside(
+        w.access,
+        owner(),
+        two.id,
+        [key],
+        false,
+      );
+      return {
+        error,
+        placeholder,
+        refusedKept: receives(one.id),
+        allowed,
+        allowedKept: receives(two.id),
+      };
+    });
+    expect(out.error?.status).toBe(422);
+    expect(out.error?.message).toContain(
+      "Push protection refused this upload, and none of it was kept: it holds another service's key: a npm Access Token in the uploaded file line 3",
+    );
+    expect(out.placeholder).toBeDefined();
+    expect(out.refusedKept).toBe(0);
+    expect(out.allowed).toBeNull();
+    expect(out.allowedKept).toBe(1);
+  });
+
   it("marks a commit's pack as overlapping the listed ones, with the repack that clears it queued", async () => {
     const out = await withCollab(async (base) => {
       const w = world(base);

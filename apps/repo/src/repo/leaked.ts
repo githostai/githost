@@ -272,17 +272,39 @@ async function refuseOutside(
   writer: number | null,
   now: number,
 ): Promise<void> {
+  if (!access.context.entity.settings.secretScanningPushProtection) return;
+  const refusal = await outsideRefusal(
+    access,
+    await outsideInFiles(message, files),
+    writer,
+    now,
+    "this commit",
+  );
+  if (refusal !== null) throw refusal;
+}
+
+/**
+ * The refusal for what a write held (refuseOutside's, or an upload's as RepoService streamed it), or null when every
+ * key in it was allowed or push protection is off. Its placeholders are inserted here. ≤1 call, only to refuse.
+ */
+async function outsideRefusal(
+  access: Repo.ContextAccess,
+  scanned: { readonly found: readonly OutsideFound[]; readonly more: boolean },
+  writer: number | null,
+  now: number,
+  /** "this commit", "this upload". */
+  what: string,
+): Promise<HttpError | null> {
   const { context } = access;
   const repo = context.entity;
   const { sql } = context;
-  if (!repo.settings.secretScanningPushProtection) return;
-  const scanned = await outsideInFiles(message, files);
+  if (!repo.settings.secretScanningPushProtection) return null;
   const allowed =
     writer === null
       ? new Set<string>()
       : new Set(SecretScanningSql.allowedFor(sql, writer, now));
   const found = scanned.found.filter((k) => !allowed.has(k.hash));
-  if (found.length === 0 && !scanned.more) return;
+  if (found.length === 0 && !scanned.more) return null;
   const pusher = scanned.more ? null : writer;
   const placed = found.map((k) => ({
     ...k,
@@ -330,11 +352,11 @@ async function refuseOutside(
   const ends = [...new Set(placed.map((k) => kindOf(k.type)?.end))].flatMap(
     (end) => (end === undefined ? [] : [end]),
   );
-  throw new HttpError({
+  return new HttpError({
     status: 422,
     type: "credential-found",
     message:
-      `Push protection refused this commit, and none of it was kept: it holds another service's key: ${each.join("; ")}` +
+      `Push protection refused ${what}, and none of it was kept: it holds another service's key: ${each.join("; ")}` +
       (scanned.more ? "; and more beyond these, so none can be allowed" : "") +
       ". Remove it, or allow it and send the same request again. " +
       (ends.length === 0
@@ -343,5 +365,16 @@ async function refuseOutside(
   });
 }
 
-export { foundIn, inFiles, outsideInFiles, refuseOutside, places, refusal, refusedFor, send, WHAT_ENDS };
-export type { Found };
+export {
+  foundIn,
+  inFiles,
+  outsideInFiles,
+  outsideRefusal,
+  refuseOutside,
+  places,
+  refusal,
+  refusedFor,
+  send,
+  WHAT_ENDS,
+};
+export type { Found, OutsideFound };

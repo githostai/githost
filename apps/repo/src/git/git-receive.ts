@@ -369,7 +369,6 @@ function tokensWords(
 const TOKENS_UNSENT =
   "githost: this push holds a githost token, which couldn't be sent to be revoked just now, so none of the push was kept. Push again.";
 
-
 /** What opening a receive answers: as git's push is told, but a plan's refusal as the Tenant gave it. */
 type ReceiveOpened =
   | ReceiveStarted
