@@ -109,6 +109,7 @@ void test("words are said, a pause says since when, and what it doesn't know is 
     turn: 1,
     thinking: 4,
     waiting: undefined,
+    writing: false,
   });
   assert.equal(f.hear({ away: "It's asleep." }).away, "It's asleep.");
   for (const odd of [null, 3, "x", {}, { step: 4 }, { changed: 1 }])
