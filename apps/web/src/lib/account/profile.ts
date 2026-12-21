@@ -1542,7 +1542,8 @@ async function profileOf(
     started: made.map((m): StartedAgent => ({
       login: `${agent.owner}/${m.login}`,
       name: m.login,
-      state: m.run.state,
+      // Between turns, it's at rest as an asleep one is (githost#470).
+      state: m.run.resting === null ? m.run.state : "asleep",
       spent: m.spend === null ? null : m.spend.spent / 1_000_000,
       budget:
         m.spend === null || m.spend.budget === null

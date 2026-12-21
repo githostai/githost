@@ -1,5 +1,6 @@
 # What keeps agents on a person's own computer to their own files (crates/githostd/src/walls.rs), tried
-# by a real Claude Code in its real sandbox, on Linux and on a Mac. No other suite can: the sandbox
+# by a real Claude Code in its real sandbox, on Linux and on a Mac; and on Windows, where Claude Code has
+# no sandbox, an agent working without one. No other suite can: the sandbox
 # doesn't start inside the ones our tests run in, and it differs between the two systems.
 #
 # It runs when main gains a change to these files. If you change walls.rs, how githostd starts a session, or
@@ -37,10 +38,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        # Git Bash on Windows.
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -52,11 +57,22 @@ jobs:
           rustup default 1.98.1
       # The version the agents' image has (crates/githostd/Dockerfile).
       - name: Claude Code
+        if: runner.os != 'Windows'
         run: |
           v=$(sed -n 's/^ARG CLAUDE_CODE=\([0-9][0-9.]*\)$/\1/p' crates/githostd/Dockerfile)
           test -n "$v" || { echo "no ARG CLAUDE_CODE=<version> in crates/githostd/Dockerfile" >&2; exit 1; }
           npm install -g "@anthropic-ai/claude-code@$v"
           claude --version
+      # On Windows by its own installer, as the guide says: npm's is a .cmd, which githost-runner finds too.
+      - name: Claude Code (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path crates/githostd/Dockerfile -Pattern '^ARG CLAUDE_CODE=([0-9.]+)$').Matches[0].Groups[1].Value
+          & ([scriptblock]::Create((irm https://claude.ai/install.ps1))) $v
+          $bin = Join-Path $env:USERPROFILE ".local\bin"
+          Add-Content $env:GITHUB_PATH $bin
+          & (Join-Path $bin claude.exe) --version
       - name: Sandbox
         if: runner.os == 'Linux'
         run: |
@@ -84,6 +100,8 @@ jobs:
       - name: Walls
         if: "!cancelled()"
         run: cargo test --locked -p githostd --test walls -- --ignored --nocapture --test-threads=1
+      # Windows has no sandbox: an agent's session started, stopped, resumed and stopped, working
+      # without one, as the person said yes to at join (githost#542).
       - name: Tests
         if: "!cancelled()"
         run: cargo test --locked -p githostd

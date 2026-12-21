@@ -6622,6 +6622,100 @@ describe("the owner's list", () => {
     return (await runsTold()).at(-1);
   };
 
+  it("is told a running agent is between turns once that has lasted, and at once that it's in a turn again", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+    let n = 0;
+    const report = async (state: "working" | "idle"): Promise<void> => {
+      n += 1;
+      const answer = await call(
+        AGENT,
+        await seal("agent"),
+        "POST",
+        "/session/usage",
+        {
+          session: id,
+          turns: [{ turn: "t" + String(n), state, at: Date.now(), usage: [] }],
+        },
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    };
+    /** When the session's rest began, as the session keeps it. */
+    const restSince = async (): Promise<number> =>
+      (
+        await inAccount(AGENT, (c) =>
+          SessionSql.select(c.sql, { accountId: AGENT, id }),
+        )
+      )?.doing?.activitySince ?? 0;
+    /** When each rest check waiting falls due. */
+    const checks = (): Promise<number[]> =>
+      inAccount(AGENT, (c) =>
+        c.sql
+          .exec<{ scheduled: number }>(
+            "SELECT scheduled FROM actor_queue WHERE type = 'session/resting' ORDER BY scheduled",
+          )
+          .toArray()
+          .map((r) => r.scheduled),
+      );
+    /** The check, run as if at `at`. */
+    const check = (at: number): Promise<void> =>
+      inAccount(AGENT, (c) => {
+        SessionOps.tellResting(c, { session: id }, at);
+      });
+    const told = async (): Promise<number> => {
+      await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
+      return (await runsTold()).length;
+    };
+    const R = Session.RESTING_TOLD_MS;
+
+    // In a turn: nothing to check.
+    await report("working");
+    expect(await checks()).toEqual([]);
+    // Its turn ends: one check waits for most of a minute later, and nobody is told yet.
+    await report("idle");
+    const first = await restSince();
+    expect(await checks()).toEqual([first + R]);
+    const before = await told();
+    // Run early, it tells nothing and waits on for when the rest will have lasted.
+    await check(first + 1_000);
+    expect(await told()).toBe(before);
+    expect(await checks()).toEqual([first + R]);
+    // Still between turns when it falls due: its home is told, since the turn's end, once.
+    await check(first + R);
+    expect(await lastRun()).toMatchObject({
+      state: "running",
+      session: id,
+      resting: first,
+    });
+    await check(first + R);
+    expect(await told()).toBe(before + 1);
+    // The next turn starts: its home is told at once.
+    await report("working");
+    expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+    expect(await told()).toBe(before + 2);
+    // Short turns, one after another: still one check waiting, and run in a turn it tells nothing.
+    await report("idle");
+    await report("working");
+    await report("idle");
+    await report("working");
+    expect(await checks()).toHaveLength(1);
+    await check(Date.now() + R);
+    expect(await told()).toBe(before + 2);
+    // A turn's end told, then its session goes to sleep: the home hears asleep, and between turns no more.
+    await report("idle");
+    const third = await restSince();
+    await check(third + R);
+    expect(await lastRun()).toMatchObject({ resting: third });
+    await move(moveOf(id, 2, "asleep"));
+    expect(await lastRun()).toMatchObject({ state: "asleep", resting: null });
+    // Woken, its old turn's end isn't this session's rest.
+    await move(moveOf(id, 3, "running"));
+    await check(Date.now() + R);
+    expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+  });
+
   it("says what stopped the agent that nobody chose, and what would put it right, as that changes", async () => {
     await world();
     const id = await started();

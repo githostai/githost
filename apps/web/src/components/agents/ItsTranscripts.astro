@@ -26,7 +26,7 @@ interface Props {
 const { short, machines, labelledby, page, open } = Astro.props;
 const computerPage = (m: Machine.Choice) => `/settings/runners/computers/${encodeURIComponent(m.machineId)}`;
 const where = (m: Machine.Choice) =>
-  m.choice === "githost" ? `kept on githost, for ${short} alone`
+  m.choice === "githost" ? (m.earlier ? `kept on githost, earlier ones included, for ${short} alone` : `kept on githost from when you said yes, for ${short} alone`)
   : m.choice === "machine" ? `kept only on the computer, for ${short} alone`
   : m.transcripts === "githost" ? "kept on githost, as you chose for that computer"
   : m.transcripts === "machine" ? "kept only on the computer, as you chose for it"
@@ -49,7 +49,8 @@ const where = (m: Machine.Choice) =>
           <fieldset class="tr-choices">
             <legend>Where {short}'s transcripts go from {m.name}</legend>
             <label class="tr-choice"><input type="radio" name="transcripts" value="follow" checked={m.choice === null} /><span>Follow the computer: what you choose on <a href={computerPage(m)}>its page</a></span></label>
-            <label class="tr-choice"><input type="radio" name="transcripts" value="githost" checked={m.choice === "githost"} /><span>Keep them on githost</span></label>
+            <label class="tr-choice"><input type="radio" name="transcripts" value="githost" checked={m.choice === "githost"} /><span>Keep them on githost: what's said from now on</span></label>
+            <label class="tr-choice tr-sub"><input type="checkbox" name="earlier" value="1" checked={m.choice === "githost" && m.earlier} /><span>With that, also send its earlier conversations still on {m.name}, including any from while your answer was no</span></label>
             <label class="tr-choice"><input type="radio" name="transcripts" value="machine" checked={m.choice === "machine"} /><span>Only on {m.name}</span></label>
           </fieldset>
         </div>
@@ -68,5 +69,6 @@ const where = (m: Machine.Choice) =>
   .tr-choices > legend { padding: 0; margin-bottom: var(--space-inline); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
   .tr-choice { display: flex; align-items: flex-start; gap: var(--space-inline); font-size: var(--text-sm); overflow-wrap: anywhere; }
   .tr-choice > input { flex: none; }
+  .tr-sub { padding-inline-start: var(--space-parts); }
   .tr-acts { display: flex; gap: var(--space-inline); margin-inline-start: auto; }
 </style>

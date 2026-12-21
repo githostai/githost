@@ -1648,6 +1648,7 @@ describe("an organization's agent on a member's own machine (requirements §7)",
       name: MACHINE.name,
       transcripts: "machine",
       choice: "machine",
+      earlier: false,
     });
     expect(await append(made.id, made.token, session, 7)).toEqual({
       refused: "not-chosen",

@@ -9,12 +9,12 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import {
-  chromium,
   webkit,
   type Browser,
   type BrowserContext,
   type Page,
 } from "playwright-core";
+import { chrome as launchChrome } from "./chrome.ts";
 import { servePort } from "../port.ts";
 import {
   claimFirstAdminSession,
@@ -98,7 +98,7 @@ const check = (what: string, ok: boolean, saw?: unknown) => {
 };
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
-const chrome = await chromium.launch({ channel: "chrome" });
+const chrome = await launchChrome();
 // Safari's engine, for a picture or two (WALK_WEBKIT=1, after `playwright install --with-deps webkit`).
 const safari: Browser | null =
   process.env["WALK_WEBKIT"] === "1" ? await webkit.launch() : null;
