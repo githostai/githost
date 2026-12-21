@@ -154,7 +154,7 @@ async function make(
     throw refused(
       403,
       "codespaces-closed",
-      "Codespaces of your own aren't made on this instance",
+      "Codespaces aren't available on this githost.",
     );
   const madeBefore = (): readonly Codespace.Val[] =>
     body.key === null ? [] : CodespaceSql.selectMade(context.sql, body.key);
