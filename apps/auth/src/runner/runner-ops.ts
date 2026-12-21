@@ -37,6 +37,7 @@ import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as CodespaceActOps from "../codespace/codespace-act-ops.ts";
+import * as CodespaceOps from "../codespace/codespace-ops.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Credential from "../credential/credential.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
@@ -256,7 +257,43 @@ async function listRunners(
       accountId,
       now - Runner.REMOVED_SHOWN_MS,
     ).map(view),
+    codespaces: CodespaceOps.seesCodespaces(access)
+      ? codespacesOf(context)
+      : [],
   };
+}
+
+/** Its person's own codespaces as places a start can go, by name (MAX_RUNNERS, two reads). */
+function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
+  const { sql, entity } = context;
+  const records = new Map(
+    CodespaceSql.list(sql, {
+      repoId: null,
+      waiting: false,
+      after: null,
+      limit: Runner.MAX_RUNNERS,
+    }).map((c) => [c.id, c] as const),
+  );
+  return RunnerSql.selectCodespaceLoads(sql, entity.accountId)
+    .toSorted((a, b) => a.runner.name.localeCompare(b.runner.name))
+    .flatMap(({ runner, live }) => {
+      const c = records.get(runner.id);
+      return c === undefined
+        ? []
+        : [
+            {
+              id: runner.id,
+              name: runner.name,
+              displayName: c.displayName,
+              capacity: runner.capacity,
+              live,
+              standingBy: c.standingBy,
+              state: c.state,
+              signedIn: c.signedIn,
+              sandboxRefused: c.sandboxRefused,
+            },
+          ];
+    });
 }
 
 /**
