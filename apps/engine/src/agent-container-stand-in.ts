@@ -88,6 +88,7 @@ class AgentContainerStandIn {
       instance: options?.instance ?? null,
       internet: options?.enableInternet ?? false,
       disk: options?.containerSnapshot?.id ?? null,
+      entrypoint: options?.entrypoint ?? null,
       https: [...this.#out.keys()].flatMap((o) =>
         o.startsWith("https://") ? [o.slice("https://".length)] : [],
       ),
