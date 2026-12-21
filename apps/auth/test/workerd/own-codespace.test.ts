@@ -177,7 +177,12 @@ describe("whose a codespace is", () => {
       ),
     };
     for (const [who, bearer] of Object.entries(seals)) {
-      for (const path of ["/codespaces/" + name, "/codespaces"]) {
+      for (const path of [
+        "/codespaces/" + name,
+        // gh's read before it connects, which mints its tunnel tokens.
+        "/codespaces/" + name + "?internal=1",
+        "/codespaces",
+      ]) {
         const refused = await get(bearer, path);
         // A connected app is stopped before any route none of its tools use.
         expect(refused.status, who + " " + path).toBe(
