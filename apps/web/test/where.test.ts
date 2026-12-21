@@ -44,17 +44,17 @@ const offered = (
   });
 
 void describe("what a form offers", () => {
-  void it("says of a computer whose agents run without Claude Code's sandbox what that means, before anyone starts one there", () => {
+  void it("says that a computer's agents run without Claude Code's sandbox, before anyone starts one there", () => {
     const bare: WhereRunner = {
       ...laptop,
       conditions: [
-        "Agents here run without Claude Code's sandbox, which can't start on this computer, so they can change any file the person who joined it can, and reach any host. That includes githost-runner's own credential and the other agents' tokens, so any agent here could act as any other.",
+        "Agents here run without Claude Code's sandbox, which can't start on this computer.",
       ],
     };
     const line = offered([bare], kept).find((c) => c.value === "r2");
     assert.match(
       line?.detail ?? "",
-      /Without Claude Code's sandbox.*change any file the person who joined it can.*any agent there could act as any other/,
+      /Without Claude Code's sandbox, which can't start there\.$/,
     );
     assert.doesNotMatch(
       offered([laptop], kept).find((c) => c.value === "r2")?.detail ?? "",

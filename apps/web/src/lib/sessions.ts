@@ -2,7 +2,7 @@
 // shapes and their words. lib/account/sessions.ts and runners.ts read and write them.
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
-import type { RunsOnFrom } from "@githost/lib/agent-model";
+import type { RanOn, RunsOnFrom } from "@githost/lib/agent-model";
 import { issuePath } from "./format";
 import { usd, usdDown, usdExact, usdRow } from "./money";
 import type { Goal } from "./goal";
@@ -115,6 +115,8 @@ export interface AgentSession {
   effort: string | null;
   modelFrom: RunsOnFrom | null;
   effortFrom: RunsOnFrom | null;
+  /** What its newest answer really ran on, which can differ (runs-on.ts `ranWords`); null until a turn has said. */
+  ran: RanOn | null;
   /** Its claude.ai/code link, given only to the person whose Claude login it runs on; null otherwise. */
   remoteControlUrl: string | null;
 }

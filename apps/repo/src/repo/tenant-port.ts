@@ -81,6 +81,11 @@ interface TenantPort {
   /** Idempotent by `s.id`. */
   settle(tenantId: Repo.AccountId, s: Usage.SettleBody): Promise<void>;
   /**
+   * `POST /usage/images`, at an uploader's payer: the bytes of its images here now. A total, so a
+   * repeat is a no-op.
+   */
+  countImages(tenantId: Repo.AccountId, body: Usage.ImagesBody): Promise<void>;
+  /**
    * `POST /replication/deliver`: a batch of this repository's stream (replication-ops.ts). 410
    * `stream-superseded` for an epoch the Tenant has moved past; 404 when the Tenant is gone.
    */
