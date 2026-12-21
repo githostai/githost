@@ -180,11 +180,14 @@ export default function Machine(props: Props): ReactNode {
     return () => window.clearTimeout(t);
   }, [state, tick, arrive]);
 
-  // Starting, held until it may stand by, or on a computer that's offline: asked again now and then, while
-  // the page is seen, and opened once it runs. Nothing to press, and nothing that would start a second machine.
+  // Starting, held until it may stand by, on a computer that's offline, or up with nothing in it answering yet:
+  // asked again now and then, while the page is seen, and opened once it runs. Nothing to press, and nothing that
+  // would start a second machine.
   const waits =
     state.kind === "refused" &&
-    (state.refusal.kind === "starting" || state.refusal.kind === "offline")
+    (state.refusal.kind === "starting" ||
+      state.refusal.kind === "offline" ||
+      state.refusal.kind === "unreachable")
       ? state.refusal.kind
       : undefined;
   useEffect(() => {
@@ -520,7 +523,11 @@ export default function Machine(props: Props): ReactNode {
         <>
           <h1 id="mc-refused-h">{placeOf(whose, short)} didn't answer</h1>
           <p>
-            Nothing in its machine answered just now. Try again in a minute.
+            {whose.agent === undefined
+              ? "Nothing in it answered just now."
+              : "Nothing in its machine answered just now."}{" "}
+            This page asks again every few seconds, and opens it when it
+            answers.
           </p>
           <div className="mc-acts">
             <button
