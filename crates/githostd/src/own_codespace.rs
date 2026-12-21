@@ -1,0 +1,519 @@
+//! A person's codespace made ready to work in (program#474): its repository cloned at the branch they
+//! chose, and the setup they said to run, its devcontainer.json, applied.
+//!
+//! - **Once for a codespace.** Its whole disk is saved when it sleeps and comes back whole, so what the
+//!   setup installed is still there. An agent's machine keeps only its home folder, and is set up again in
+//!   each container (runner.rs `apply_codespace`). Only `postStartCommand` runs at every start.
+//! - **The disk says whether it's set up, never githost's record.** A machine that dies before its disk is
+//!   first saved comes back empty, and is set up again whatever githost was told.
+//! - **It ends `done` or `failed`,** with nothing to run too. Agents start here after that, and the disk is
+//!   first saved then. A failure keeps nobody out: the terminal opens from the start, and
+//!   agents still work here.
+//! - **It goes on where it stopped** when githostd is started again partway, after the last step done.
+//!   A clone cut short starts over, since it's put in its place only when whole.
+//!
+//! How far it got is in githostd's own folder, and what it printed in the creation log. No credential is
+//! in either.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+
+use crate::devcontainer::{self, Devcontainer, Env, Log, Phase, Place, Registry, Res};
+
+/// What githost says a codespace is opened on.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct Opened {
+    /// What its person calls it.
+    pub name: String,
+    pub repository: Option<Repository>,
+    /// The setup its person said to run, as it was at the commit they saw.
+    pub devcontainer: Option<Devcontainer>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Repository {
+    /// `heron/harbor`.
+    pub name: String,
+    pub url: String,
+    /// The branch, by name.
+    #[serde(rename = "ref")]
+    pub branch: String,
+}
+
+/// How its setup stands, as githostd reports it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum Setup {
+    Cloning,
+    /// `step`: `features`, or the devcontainer.json command it's at.
+    Running {
+        step: String,
+    },
+    /// Finished, or there was nothing to run.
+    Done,
+    /// `why`, in a sentence, and the file that says more.
+    Failed {
+        why: String,
+        log: PathBuf,
+    },
+}
+
+impl Setup {
+    /// Whether it's over, so agents may start and the disk may be saved.
+    pub fn over(&self) -> bool {
+        matches!(self, Setup::Done | Setup::Failed { .. })
+    }
+}
+
+/// What's kept between githostd's starts.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Kept {
+    setup: Setup,
+    /// Its repository's clone, once it's whole.
+    workspace: Option<PathBuf>,
+    /// The setup it began with, which a later start goes on with.
+    devcontainer: Option<Devcontainer>,
+    /// The last phase done (`Phase::name`).
+    phase: Option<String>,
+    /// The environment its features added, as written.
+    feature_env: Env,
+    /// The container start (`container_start`) `postStartCommand` last ran in.
+    started_in: String,
+}
+
+/// What only githostd knows of the machine.
+pub struct Machine<'a> {
+    /// Where its repository's folder goes: `/workspaces`, as in Codespaces.
+    pub root: PathBuf,
+    /// This container start's name.
+    pub start: String,
+    /// The creation log's files.
+    pub logs: Vec<PathBuf>,
+    /// Where features are kept once fetched.
+    pub cache: PathBuf,
+    /// Clone a repository's branch into a folder that isn't there yet, as the codespace's person.
+    pub clone: &'a dyn Fn(&Repository, &Path) -> Res<()>,
+    /// Where and as whom the setup's commands run, in this workspace.
+    pub place: &'a dyn Fn(&Path) -> Place,
+    /// Told each time the setup's state changes.
+    pub told: &'a dyn Fn(&Setup),
+}
+
+pub struct OwnCodespace {
+    file: PathBuf,
+    kept: Mutex<Option<Kept>>,
+}
+
+fn hold<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl OwnCodespace {
+    /// As it was left, from githostd's own folder.
+    pub fn load(home: &Path) -> Res<OwnCodespace> {
+        let file = home.join("own-codespace.json");
+        let kept = match std::fs::read(&file) {
+            // One that can't be read isn't a new codespace: setting up again would run over its person's work.
+            Ok(b) => {
+                Some(serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", file.display()))?)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("{}: {e}", file.display())),
+        };
+        Ok(OwnCodespace {
+            file,
+            kept: Mutex::new(kept),
+        })
+    }
+
+    /// How its setup stands; None before it began.
+    pub fn setup(&self) -> Option<Setup> {
+        hold(&self.kept).as_ref().map(|k| k.setup.clone())
+    }
+
+    /// Its repository's folder, once it's there.
+    pub fn workspace(&self) -> Option<PathBuf> {
+        hold(&self.kept)
+            .as_ref()
+            .and_then(|k| k.workspace.clone())
+            .filter(|w| w.is_dir())
+    }
+
+    fn keep(&self, k: &Kept, told: &dyn Fn(&Setup)) -> Res<()> {
+        let b = serde_json::to_vec(k).map_err(|e| e.to_string())?;
+        crate::util::write_private(&self.file, &b)
+            .map_err(|e| format!("{}: {e}", self.file.display()))?;
+        let before = hold(&self.kept).replace(k.clone());
+        if before.is_none_or(|b| b.setup != k.setup) {
+            told(&k.setup);
+        }
+        Ok(())
+    }
+
+    /// Make it ready, or go on making it ready, and at a later start run what each start runs. Called
+    /// once at each of githostd's, off its main thread, since a setup may take many minutes.
+    pub fn open(&self, opened: &Opened, m: &Machine) -> Res<()> {
+        let log = Log::open(&m.logs);
+        let mut k = hold(&self.kept).clone().unwrap_or(Kept {
+            setup: Setup::Cloning,
+            workspace: None,
+            devcontainer: opened.devcontainer.clone(),
+            phase: None,
+            feature_env: Vec::new(),
+            started_in: String::new(),
+        });
+        if !k.setup.over() {
+            let r = self.set_up(&mut k, opened, m, &log);
+            k.setup = match r {
+                Ok(()) => Setup::Done,
+                Err(why) => {
+                    log.line(&why);
+                    Setup::Failed {
+                        why,
+                        log: log.paths().first().cloned().unwrap_or_default(),
+                    }
+                }
+            };
+            return self.keep(&k, m.told);
+        }
+        if k.setup == Setup::Done && k.started_in != m.start {
+            // It's set up already, whatever this does: a start's own command that fails is in the log.
+            if let Err(why) = self.start(&mut k, m, &log) {
+                log.line(&why);
+            }
+            return self.keep(&k, m.told);
+        }
+        Ok(())
+    }
+
+    fn set_up(&self, k: &mut Kept, opened: &Opened, m: &Machine, log: &Log) -> Res<()> {
+        let Some(repo) = &opened.repository else {
+            return Ok(());
+        };
+        let workspace = match &k.workspace {
+            Some(w) => w.clone(),
+            None => {
+                self.keep(k, m.told)?;
+                let w = self.clone_of(repo, m, log)?;
+                k.workspace = Some(w.clone());
+                w
+            }
+        };
+        let Some(dc) = k.devcontainer.clone() else {
+            return self.keep(k, m.told);
+        };
+        let place = (m.place)(&workspace);
+        let done = k.phase.as_deref().and_then(Phase::of_name);
+        if done < Some(Phase::PostCreated) {
+            k.setup = step_after(&dc, done);
+            self.keep(k, m.told)?;
+            let done = done.map(|p| (p, k.feature_env.clone()));
+            let mut lost = None;
+            let mut at = |phase: Phase, env: &Env| {
+                k.phase = Some(phase.name().into());
+                k.feature_env = env.clone();
+                k.setup = step_after(&dc, Some(phase));
+                if let Err(e) = self.keep(k, m.told) {
+                    lost = Some(e);
+                }
+            };
+            let registry = Registry::new();
+            let env = devcontainer::create(&dc, &place, &m.cache, &registry, log, done, &mut at)?;
+            if let Some(e) = lost {
+                return Err(e);
+            }
+            k.feature_env = env;
+        }
+        self.start(k, m, log)
+    }
+
+    /// Its repository, cloned beside where it goes and moved there whole.
+    fn clone_of(&self, repo: &Repository, m: &Machine, log: &Log) -> Res<PathBuf> {
+        let dir = repo.name.rsplit('/').next().unwrap_or_default();
+        if matches!(dir, "" | "." | "..") {
+            return Err(format!("{:?} isn't a repository's name", repo.name));
+        }
+        let to = m.root.join(dir);
+        if to.exists() {
+            // Its person made it meanwhile, in a terminal that opened before this was done.
+            return Err(format!(
+                "{} was there already, so {} wasn't cloned into it",
+                to.display(),
+                repo.name
+            ));
+        }
+        let from = m.root.join(".codespaces").join("cloning").join(dir);
+        let _ = std::fs::remove_dir_all(&from);
+        devcontainer::ensure_dir(from.parent().unwrap_or(&m.root))?;
+        log.line(&format!("Cloning {} at {}...", repo.name, repo.branch));
+        let cloned = (m.clone)(repo, &from).and_then(|()| {
+            if to.exists() {
+                return Err(format!("{} was made meanwhile", to.display()));
+            }
+            std::fs::rename(&from, &to).map_err(|e| format!("{}: {e}", to.display()))
+        });
+        let _ = std::fs::remove_dir_all(&from);
+        cloned.map_err(|e| format!("{} couldn't be cloned: {}", repo.name, e.trim()))?;
+        log.line(&format!("Cloned into {}", to.display()));
+        Ok(to)
+    }
+
+    /// What runs at each start of its container.
+    fn start(&self, k: &mut Kept, m: &Machine, log: &Log) -> Res<()> {
+        k.started_in = m.start.clone();
+        let (Some(dc), Some(workspace)) = (&k.devcontainer, &k.workspace) else {
+            return Ok(());
+        };
+        if dc.recovery || dc.post_start_command.is_none() {
+            return Ok(());
+        }
+        if !workspace.is_dir() {
+            return Err(format!(
+                "{} isn't there any more, so postStartCommand didn't run",
+                workspace.display()
+            ));
+        }
+        let place = (m.place)(workspace);
+        let env = devcontainer::env_of(dc, &place, &k.feature_env);
+        devcontainer::start(dc, &place, &env, log)
+    }
+}
+
+/// What a setup is at once `done` is done.
+fn step_after(dc: &Devcontainer, done: Option<Phase>) -> Setup {
+    let steps = [
+        (Phase::Created, "onCreateCommand", &dc.on_create_command),
+        (
+            Phase::Updated,
+            "updateContentCommand",
+            &dc.update_content_command,
+        ),
+        (
+            Phase::PostCreated,
+            "postCreateCommand",
+            &dc.post_create_command,
+        ),
+        (Phase::Started, "postStartCommand", &dc.post_start_command),
+    ];
+    let step = if done.is_none() && !dc.features.is_empty() {
+        "features"
+    } else {
+        steps
+            .iter()
+            .find(|(phase, _, cmd)| cmd.is_some() && Some(*phase) > done)
+            .map_or("postStartCommand", |(_, name, _)| name)
+    };
+    Setup::Running { step: step.into() }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    struct Try {
+        d: PathBuf,
+        told: RefCell<Vec<Setup>>,
+        start: RefCell<String>,
+        clones: Cell<u32>,
+        refused: Cell<Option<&'static str>>,
+    }
+
+    impl Try {
+        fn new(name: &str) -> Try {
+            let d =
+                std::env::temp_dir().join(format!("githostd-own-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(d.join("home")).unwrap();
+            Try {
+                d,
+                told: RefCell::default(),
+                start: RefCell::new("one".into()),
+                clones: Cell::new(0),
+                refused: Cell::new(None),
+            }
+        }
+
+        /// githostd starts and opens it.
+        fn open(&self, opened: &Opened) -> OwnCodespace {
+            let own = OwnCodespace::load(&self.d.join("home")).unwrap();
+            let clone = |r: &Repository, to: &Path| {
+                self.clones.set(self.clones.get() + 1);
+                std::fs::create_dir_all(to).unwrap();
+                if let Some(why) = self.refused.get() {
+                    return Err(why.to_string());
+                }
+                std::fs::write(to.join("branch"), &r.branch).map_err(|e| e.to_string())
+            };
+            let place = |w: &Path| Place {
+                workspace: w.to_path_buf(),
+                user: "me".into(),
+                home: self.d.join("home"),
+                id: "id".into(),
+                base_env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+                pass_env: Vec::new(),
+            };
+            let machine = Machine {
+                root: self.d.join("workspaces"),
+                start: self.start.borrow().clone(),
+                logs: vec![self.d.join("creation.log")],
+                cache: self.d.join("features"),
+                clone: &clone,
+                place: &place,
+                told: &|s| self.told.borrow_mut().push(s.clone()),
+            };
+            own.open(opened, &machine).unwrap();
+            own
+        }
+
+        fn ran(&self) -> String {
+            std::fs::read_to_string(self.d.join("workspaces/harbor/ran")).unwrap_or_default()
+        }
+
+        fn told(&self) -> Vec<String> {
+            let told = self.told.borrow_mut().drain(..).collect::<Vec<_>>();
+            told.iter()
+                .map(|s| match s {
+                    Setup::Cloning => "cloning".into(),
+                    Setup::Running { step } => step.clone(),
+                    Setup::Done => "done".into(),
+                    Setup::Failed { why, .. } => format!("failed: {why}"),
+                })
+                .collect()
+        }
+    }
+
+    impl Drop for Try {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.d);
+        }
+    }
+
+    fn harbor(setup: Option<serde_json::Value>) -> Opened {
+        serde_json::from_value(serde_json::json!({
+            "name": "harbor",
+            "repository": {
+                "name": "heron/harbor", "url": "https://githost.example/heron/harbor", "ref": "weeks"
+            },
+            "devcontainer": setup,
+        }))
+        .unwrap()
+    }
+
+    fn commands() -> serde_json::Value {
+        serde_json::json!({
+            "onCreateCommand": "echo create >> ran",
+            "postCreateCommand": "echo post >> ran; test ! -f ../fail",
+            "postStartCommand": "echo start >> ran",
+        })
+    }
+
+    #[test]
+    fn a_new_one_is_cloned_and_set_up_once_and_each_start_runs_only_its_own() {
+        let t = Try::new("once");
+        let own = t.open(&harbor(Some(commands())));
+        let w = t.d.join("workspaces/harbor");
+        assert_eq!(own.workspace(), Some(w.clone()));
+        assert_eq!(std::fs::read_to_string(w.join("branch")).unwrap(), "weeks");
+        assert_eq!(t.ran(), "create\npost\nstart\n");
+        assert_eq!(
+            t.told(),
+            [
+                "cloning",
+                "onCreateCommand",
+                "postCreateCommand",
+                "postStartCommand",
+                "done"
+            ]
+        );
+        // githostd started again in the same container: nothing runs.
+        t.open(&harbor(Some(commands())));
+        assert_eq!(t.ran(), "create\npost\nstart\n");
+        // Asleep and woken, disk whole: only what each start runs, and nobody is told it's done again.
+        *t.start.borrow_mut() = "two".into();
+        let own = t.open(&harbor(Some(commands())));
+        assert_eq!(t.ran(), "create\npost\nstart\nstart\n");
+        assert_eq!((t.told(), t.clones.get()), (vec![], 1));
+        assert_eq!(own.setup(), Some(Setup::Done));
+    }
+
+    #[test]
+    fn one_with_nothing_to_run_is_done_too() {
+        let t = Try::new("nothing");
+        t.open(&harbor(None));
+        assert_eq!(t.told(), ["cloning", "done"]);
+        let t = Try::new("no-repository");
+        let own = t.open(&Opened::default());
+        assert_eq!(t.told(), ["done"]);
+        assert_eq!((own.workspace(), t.clones.get()), (None, 0));
+    }
+
+    #[test]
+    fn a_failure_is_said_once_with_where_to_read_and_isnt_tried_again() {
+        let t = Try::new("failed");
+        std::fs::create_dir_all(t.d.join("workspaces")).unwrap();
+        std::fs::write(t.d.join("workspaces/fail"), "").unwrap();
+        let own = t.open(&harbor(Some(commands())));
+        let Some(Setup::Failed { why, log }) = own.setup() else {
+            panic!("{:?}", own.setup());
+        };
+        assert_eq!(why, "postCreateCommand failed");
+        assert!(std::fs::read_to_string(log).unwrap().contains(&why));
+        // The clone is there to work in.
+        assert!(own.workspace().is_some());
+        t.told();
+        *t.start.borrow_mut() = "two".into();
+        t.open(&harbor(Some(commands())));
+        assert_eq!((t.ran(), t.told()), ("create\npost\n".into(), vec![]));
+
+        let t = Try::new("refused");
+        t.refused
+            .set(Some("codespaces aren't allowed on heron/harbor"));
+        let own = t.open(&harbor(Some(commands())));
+        let why =
+            "failed: heron/harbor couldn't be cloned: codespaces aren't allowed on heron/harbor";
+        assert_eq!(t.told(), ["cloning", why]);
+        assert_eq!(own.workspace(), None);
+        assert!(!t.d.join("workspaces/harbor").exists());
+    }
+
+    #[test]
+    fn one_cut_short_goes_on_after_the_last_step_done() {
+        let t = Try::new("cut");
+        t.open(&harbor(Some(commands())));
+        let file = t.d.join("home/own-codespace.json");
+        let mut kept: Kept = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        kept.setup = Setup::Running {
+            step: "postCreateCommand".into(),
+        };
+        kept.phase = Some("updated".into());
+        std::fs::write(&file, serde_json::to_vec(&kept).unwrap()).unwrap();
+        t.told();
+        t.open(&harbor(Some(commands())));
+        assert_eq!(t.ran(), "create\npost\nstart\npost\nstart\n");
+        assert_eq!(
+            (t.told(), t.clones.get()),
+            (vec!["postStartCommand".into(), "done".into()], 1)
+        );
+        // A clone cut short begins again.
+        let t = Try::new("cut-clone");
+        std::fs::create_dir_all(t.d.join("workspaces/.codespaces/cloning/harbor/old")).unwrap();
+        t.open(&harbor(None));
+        assert!(!t.d.join("workspaces/harbor/old").exists());
+        // A record that can't be read is never taken for a new codespace.
+        std::fs::write(t.d.join("home/own-codespace.json"), "{").unwrap();
+        assert!(OwnCodespace::load(&t.d.join("home")).is_err());
+    }
+
+    #[test]
+    fn what_its_person_made_there_first_is_left_alone() {
+        let t = Try::new("theirs");
+        std::fs::create_dir_all(t.d.join("workspaces/harbor")).unwrap();
+        std::fs::write(t.d.join("workspaces/harbor/mine"), "mine").unwrap();
+        t.open(&harbor(Some(commands())));
+        assert_eq!((t.clones.get(), t.ran()), (0, String::new()));
+        assert!(t.d.join("workspaces/harbor/mine").exists());
+    }
+}

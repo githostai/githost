@@ -16,6 +16,7 @@ pub mod join;
 pub mod kit;
 pub mod machine_door;
 pub mod memory;
+pub mod own_codespace;
 pub mod plugin;
 pub mod runner;
 #[cfg(unix)]

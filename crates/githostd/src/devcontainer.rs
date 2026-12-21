@@ -224,7 +224,7 @@ impl Log {
 }
 
 /// A folder made, by sudo when the user can't (/workspaces is root's on our image).
-fn ensure_dir(dir: &Path) -> Res<()> {
+pub(crate) fn ensure_dir(dir: &Path) -> Res<()> {
     if std::fs::create_dir_all(dir).is_ok() {
         return Ok(());
     }
