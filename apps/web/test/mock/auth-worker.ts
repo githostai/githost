@@ -137,8 +137,8 @@ function tokens(): {
             accountId: 101,
             tokenId: "t2",
             name: "ci",
-            // atlas, and a repository since deleted (the directory no longer names it).
-            repositories: [7, 999],
+            // atlas, hopper's private diary, which ada can't see, and a repository since deleted.
+            repositories: [7, 9, 999],
             createdAt: at,
             // In its last two weeks: its row warns.
             expiresAt: Date.now() + 6 * 86_400_000,
@@ -354,6 +354,24 @@ function sessions(): Record<
     wakeRefused: null,
     waitsUntil: null,
   });
+  // Couldn't start, set on nothing but its first words; its computer says why, and what to do.
+  const s13 = waiting("s13", {
+    state: "ended",
+    goal: null,
+    message: "Say hello, then wait.\nNothing else.",
+    endedAt: at - 1_700_000,
+    endedWhy: `failed: claude --bg exited 1: Workspace not trusted. Run \`claude\` in /srv/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`,
+  });
+  // Another conversation ada started on her machine, after s8's.
+  const s12 = waiting("s12", {
+    state: "asleep",
+    runner: "machine:laptop-0001",
+    goal: null,
+    message: null,
+    renews: "s8",
+    wakeRefused: null,
+    waitsUntil: null,
+  });
   // Asleep on a computer its person stopped: before the stop, and at work as it came.
   const s10 = waiting("s10", {
     state: "asleep",
@@ -379,7 +397,7 @@ function sessions(): Record<
   const budget = SESSION_FIXTURES.budgetView.answer.state;
   return {
     [`a${String(AGENT + 1)}`]: {
-      byId: { s1, s2, s3, s4, s6, s7, s8, s10, s11 },
+      byId: { s1, s2, s3, s4, s6, s7, s8, s10, s11, s12, s13 },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
     // scout's one session waits for budget: its $5 spent.

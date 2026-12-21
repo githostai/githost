@@ -56,6 +56,16 @@ interface TenantDomainAccess {
 }
 
 /**
+ * An organization an owner deleted and can still restore, as its auth Account sent it
+ * (`account/deletion`, githost/githost#362): when, by whom, and until when.
+ */
+interface TenantDeletion {
+  readonly at: number;
+  readonly by: number;
+  readonly until: number;
+}
+
+/**
  * What the Domain keeps between units of work (backend-types): what every aspect's ops read and
  * write. Never a directory Reads, which would carry one unit's session into the next.
  */
@@ -64,7 +74,11 @@ interface TenantKept {
   readonly storage: DurableObjectStorage;
   readonly sql: SqlStorage;
   /** The entity row and its epoch; aspects reassign it after a write that changes it. */
-  entity: TenantVal & { readonly epoch: number };
+  entity: TenantVal & {
+    readonly epoch: number;
+    /** Undefined while the organization stands. */
+    readonly deletion: TenantDeletion | undefined;
+  };
   /** Set while a queue message runs (lib/queue.ts). */
   activeStream: AbortController | undefined;
   /** The repositories that may hold a role this Tenant answered (reach-askers-ops.ts). */
@@ -84,7 +98,7 @@ interface TenantContextAccess {
   readonly context: TenantContext;
   readonly opened: OpenedClaims | undefined;
   /** The acting agent's grant, read at its home on this call; null: no agent acts, or it's unrestricted. */
-  readonly grant: Reach.AgentGrant | null;
+  readonly grant: Reach.ServedGrant | null;
 }
 
 /** `GET /`: the entity, and an org's base role (null: none, and always for a person). */
@@ -109,6 +123,7 @@ export type {
   TenantRef as Ref,
   TenantKind as Kind,
   TenantDef as Def,
+  TenantDeletion as Deletion,
   TenantConstruct as Construct,
   TenantVal as Val,
   TenantAnswer as Answer,

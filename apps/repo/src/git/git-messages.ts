@@ -413,6 +413,10 @@ function parseReceiveCommit(body: unknown): ReceiveCommit {
     propose: proposeOptions(body.propose),
     repoPath: nullableStr(body.repoPath, "repoPath"),
     staged: bool(body.staged, "staged"),
+    check:
+      body.check === undefined
+        ? undefined
+        : (count(body.check, "check") ?? contract("check must be a count")),
   };
 }
 

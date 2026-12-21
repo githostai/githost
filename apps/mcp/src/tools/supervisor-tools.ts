@@ -36,7 +36,6 @@ import {
   accountsByLogins,
   agentsByLogins,
   namedByIds,
-  reposByIds,
   type Named,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -64,6 +63,7 @@ import {
   type ToolContext,
   type ToolResult,
 } from "./tool.ts";
+import { namesNow } from "./names-now.ts";
 
 /** Dollars as set or given: to the cent, or as much finer as they were ($0.097, never "$0.10"). */
 const asSet = (usd: number): string => {
@@ -531,7 +531,12 @@ interface Making {
   readonly grant: GrantBody;
   /** Whether it may make and start agents itself (githost#530): on unless said. */
   readonly mayStart: boolean;
+  /** Which of its person's Codespaces secrets it's given (githost#159). */
+  readonly secrets: readonly string[];
 }
+
+const isNames = (v: unknown): v is readonly string[] =>
+  Array.isArray(v) && v.every((n) => typeof n === "string");
 
 /** start_agent's `grant` and `name`: null for none given, or the message why they aren't right. */
 function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
@@ -546,16 +551,26 @@ function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
   const mayStart = a.may_start ?? true;
   if (typeof mayStart !== "boolean") return "may_start is true or false";
   if (grant === null)
-    return a.name === undefined && a.may_start === undefined
+    return a.name === undefined &&
+      a.may_start === undefined &&
+      a.secrets === undefined
       ? null
-      : "name and may_start go with a grant";
+      : "name, may_start and secrets go with a grant";
+  const secrets = a.secrets ?? [];
+  if (!isNames(secrets)) return "secrets is a list of secrets' names";
   const given = str(a, "agent");
   if (given === undefined || !LOGIN.test(given)) return "agent is a login";
   const slash = given.indexOf("/");
   const owner = ownerLogin(ctx);
   if (slash >= 0 && given.slice(0, slash).toLowerCase() !== owner.toLowerCase())
     return "an agent you make is " + owner + "'s: name it " + owner + "/<name>";
-  return { name: given.slice(slash + 1), displayName, grant, mayStart };
+  return {
+    name: given.slice(slash + 1),
+    displayName,
+    grant,
+    mayStart,
+    secrets,
+  };
 }
 
 /**
@@ -596,6 +611,7 @@ async function makeAgent(ctx: ToolContext, making: Making): Promise<Report> {
                 displayName: making.displayName,
                 ...given,
                 mayStart: making.mayStart,
+                secrets: making.secrets,
               },
             ),
           "agents",
@@ -821,7 +837,7 @@ const agent: Tool = {
   name: "agent",
   title: "One report",
   description:
-    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), and its grant as set_grant takes it, with the version to give set_grant (`grant: null` when it has none and reaches what its roles do; left out when you may not read it). With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
+    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), and its grant as set_grant takes it, with the version to give set_grant (`repositories_not_found`: how many of its repositories are gone or you can't open, which giving the grant back leaves out; `grant: null` when it has none and reaches what its roles do; left out when you may not read it, or when its repositories couldn't be read just now: ask again). With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
   inputSchema: object(
     {
       agent: AGENT,
@@ -837,7 +853,7 @@ const agent: Tool = {
   annotations: { title: "One report", ...READ },
   purpose: "session",
   // Its grant is auth's `agents` route, as set_grant reads it.
-  otherPurposes: ["agents", "tree"],
+  otherPurposes: ["agents", "tree", "reads"],
   // The directory read, its sessions, their people's names, its grant, its suspension (its tree),
   // its repositories' names.
   bound: 6,
@@ -866,6 +882,10 @@ const agent: Tool = {
     const newest = list.sessions[0];
     const live =
       newest !== undefined && newest.state !== "ended" ? newest : undefined;
+    const grant =
+      held === undefined || held.grant === null
+        ? null
+        : await grantView(ctx, held.grant);
     return toolResult(false, {
       agent: report.login,
       state: live?.state ?? "none",
@@ -875,15 +895,9 @@ const agent: Tool = {
       // What its next session starts on; null where nobody chose.
       chosen: list.chosen,
       sessions: list.sessions.map((s) => sessionView(s, named)),
-      ...(held === undefined
+      ...(held === undefined || grant === undefined
         ? {}
-        : {
-            grant_version: held.version,
-            grant:
-              held.grant === null
-                ? null
-                : await grantView(ctx.directory, held.grant),
-          }),
+        : { grant_version: held.version, grant }),
     });
   },
 };
@@ -940,21 +954,20 @@ async function grantOf(
 
 /**
  * A grant as set_grant's `grant` takes it, so a caller can change one part and give the rest back:
- * repositories by name (one directory read). One gone since, or not ready, is left out of
- * `repositories` and counted in `repositories_not_found`.
+ * repositories by name, as the caller reads them now (one read). One gone since, or that the caller
+ * can't open, is left out of `repositories` and counted in `repositories_not_found`. Undefined when some
+ * couldn't be read just now: given back without them, it would take them from the agent.
  */
 async function grantView(
-  directory: ToolContext["directory"],
+  ctx: ToolContext,
   grant: Agents.Grant,
-): Promise<Record<string, unknown>> {
+): Promise<Record<string, unknown> | undefined> {
   let repositories: readonly string[] | "all" = "all";
   let missing = 0;
   if (grant.repos !== "all") {
-    const found = await reposByIds(directory, grant.repos);
-    repositories = grant.repos.flatMap((id) => {
-      const r = found.get(id);
-      return r === undefined ? [] : [r.owner + "/" + r.name];
-    });
+    const { names, unread } = await namesNow(ctx, grant.repos);
+    if (unread) return undefined;
+    repositories = grant.repos.flatMap((id) => names.get(id) ?? []);
     missing = grant.repos.length - repositories.length;
   }
   return {
@@ -1021,6 +1034,12 @@ const startAgent: Tool = {
         type: "boolean",
         description:
           "With `grant`: whether it may make and start agents itself. On unless you say false. It applies to it alone.",
+      },
+      secrets: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "With `grant`: which of its person's Codespaces secrets it's given, by name, out of those you use yourself. Left out, it uses only those for all of that person's agents. If one is taken back from you, it goes from this agent too, unless your person leaves it there. Not for an organization's agent, which uses its repositories' secrets.",
       },
       goal: GOAL,
       message: MESSAGE,
@@ -1266,7 +1285,7 @@ const suspendAgent: Tool = {
   name: "suspend_agent",
   title: "Suspend an agent",
   description:
-    "Suspend an agent, as GitHub suspends a user (pages say Stop): from its next request, wherever it runs, it can only read, and save its work to an ended branch in a repository it can write to. Nothing acts for it (no turns, wakes, schedules, CI jobs or writes) and it isn't started, until `unsuspend_agent`. Its session, if it has one, ends too, its work pushed first. The agents it made stay its own, and work on; `everyone_below` suspends them too, however many, and says how that stands: `counts`, `done`, and by name who is still ending and why, who is working outside githost, and who was spared (another owner's that you may not suspend). It goes on after this answers: `agent` with `everyone_below` reads it again. Who suspended it, when and the reason show on its page and in `agent`. Only someone who outranks whoever suspended it may unsuspend it, so a person's suspension holds against its lead.",
+    "Suspend an agent, as GitHub suspends a user (pages say Stop): from its next request, wherever it runs, it can only save its work, to an ended branch in a repository it can write to. Nothing acts for it (no turns, wakes, schedules, CI jobs or writes) and it isn't started, until `unsuspend_agent`. Its session, if it has one, ends too, its work pushed first. The agents it made stay its own, and work on; `everyone_below` suspends them too, however many, and says how that stands: `counts`, `done`, and by name who is still ending and why, who is working outside githost, and who was spared (another owner's that you may not suspend). It goes on after this answers: `agent` with `everyone_below` reads it again. Who suspended it, when and the reason show on its page and in `agent`. Only someone who outranks whoever suspended it may unsuspend it, so a person's suspension holds against its lead.",
   inputSchema: object(
     {
       agent: AGENT,
