@@ -728,6 +728,8 @@ interface MessageBody {
   readonly text: string;
   /** The repository it's about, if any. */
   readonly repoId: number | null;
+  /** The sender can't go on without an answer, by its own word (githost/githost#653). Absent: it didn't say. */
+  readonly asks?: true | undefined;
 }
 
 interface MessageAnswer {

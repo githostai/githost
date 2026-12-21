@@ -101,6 +101,7 @@ interface Word {
   readonly repoId: number | null;
   readonly thing: string | null;
   readonly at: number;
+  readonly asks?: true | undefined;
 }
 
 /** `GET /waiting`: what the agent acting waits on. */
@@ -126,13 +127,14 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
   let lapsed: Word | undefined;
   for (const w of words) {
     const until = untilOf(w.account, w.at);
-    const { on, account, repoId, thing } = w;
+    const { on, account, repoId, thing, asks } = w;
     if (until > now)
       facts.push({
         on,
         person: !isAgentId(account),
         until,
         what: { account, repoId, thing },
+        ...(asks === true ? { asks } : {}),
       });
     else if (
       until > now - LAPSED_MS &&
@@ -140,13 +142,16 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
     )
       lapsed = w;
   }
-  // One of each kind: the one that counts longest, and people's alone only if every one of them is.
+  // One of each kind: one it asked in first, then the one that counts longest, and people's alone only if
+  // every one of them is.
   const byKind = new Map<Waiting.On, Waiting.Fact>();
   for (const f of facts) {
     const was = byKind.get(f.on);
     const last =
       was === undefined ||
-      (was.until !== null && f.until !== null && f.until > was.until)
+      (f.asks === was.asks
+        ? was.until !== null && f.until !== null && f.until > was.until
+        : f.asks === true)
         ? f
         : was;
     byKind.set(f.on, { ...last, person: f.person && (was?.person ?? true) });
@@ -198,9 +203,18 @@ function reviewersOf(stored: string): number[] {
 function spoken(rows: ReturnType<typeof WaitingSql.selectSpoken>): Word[] {
   const last = new Map<number, (typeof rows)[number]>();
   for (const r of rows) if (!last.has(r.otherId)) last.set(r.otherId, r);
-  return [...last].flatMap(([account, { direction, at }]) =>
+  return [...last].flatMap(([account, { direction, at, asks }]) =>
     direction === "sent"
-      ? [{ on: "message" as const, account, repoId: null, thing: null, at }]
+      ? [
+          {
+            on: "message" as const,
+            account,
+            repoId: null,
+            thing: null,
+            at,
+            ...(asks === 1 ? { asks: true as const } : {}),
+          },
+        ]
       : [],
   );
 }

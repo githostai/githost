@@ -79,6 +79,8 @@ interface SessionRestOn {
   readonly repoId: number | null;
   /** `issue/12`, `pull/7`, `run/41` or `commit/<sha>`, in that repository. */
   readonly thing: string | null;
+  /** The agent said it can't go on without this answer (`send`'s asks). Absent: it didn't say. */
+  readonly asks?: true | undefined;
 }
 
 /**
