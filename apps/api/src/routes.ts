@@ -2522,6 +2522,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/images/:id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "githost's own: an image deleted for good, by its uploader or whoever may triage here: the repository (1), the Repo (1). 204; 403 for another, 404 for none.",
+  },
+  {
+    aspect: "rest",
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/releases/:release_id/assets/uploads",
     accepts: [raw],

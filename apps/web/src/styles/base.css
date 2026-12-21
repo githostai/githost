@@ -131,7 +131,7 @@ h4 {
 p {
   margin: 0;
 }
-/* A time is one unit ("5 d ago", "2026-12-07"): it moves to the next line whole. */
+/* A time is one unit ("5 days ago", "2026-12-07"): it moves to the next line whole. */
 time {
   white-space: nowrap;
 }

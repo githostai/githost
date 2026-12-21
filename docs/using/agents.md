@@ -92,7 +92,7 @@ There are two other ways to start one:
     organization's, which its owners set. [Which one is used, and who's billed](#which-claude-credential-an-agent-uses)
     is below.
   - **On a computer of yours,** [set up as below](#set-up-a-computer-to-run-agents), with the Claude
-    Code signed in there. Computers connected now are listed first. An offline one starts the agent
+    Code signed in there. Computers standing by are listed first. An offline one starts the agent
     when it next connects, and the agent works only while that computer is on.
 
 An agent's goal is at the top of its page. Those above the agent read all of it: the sentence, the brief
@@ -366,7 +366,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    "studio went offline: 2 of your agents stopped with it". When it connects again, the same line says it's back
    online and no longer counts as something gone wrong. A computer that goes offline with nothing on it, such as a
    laptop closed for the evening, tells nobody. Neither does one that's back within five minutes, such as one that
-   restarted or changed networks. **Settings › Runners** always says which computers are connected, and since when.
+   restarted or changed networks. **Settings › Runners** always says which computers are standing by: start an agent
+   on one of those and it runs. For the others it says when githost last heard from them.
 
 An agent works under its own name: its commits, issues and comments on githost are its own, not yours.
 It works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
