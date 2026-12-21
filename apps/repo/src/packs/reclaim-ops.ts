@@ -126,8 +126,16 @@ const COPY_PAGE = 4_096;
 const FOLD_PAGE = 512;
 /** Roots and changes one step of a sync takes, before its caller's message is sent again. */
 const SYNC_ROWS = 4_096;
-/** Live roots a page of the comparison before a rewrite's swap takes (wrongRoots). */
-const COMPARE_PAGE = 2_048;
+/**
+ * Live roots a page of the comparison before a rewrite's swap takes (wrongPage): one page a packs/swap
+ * message, so a repository of any size checks in bounded steps.
+ */
+const COMPARE_PAGE = 512;
+/**
+ * Rows a page of that comparison reads at most: under 6 a root, its pack_roots row and each root
+ * query's index in the same stretch, held by roots-log.test.ts at 5,000 and 20,000 roots.
+ */
+const COMPARE_ROWS = 6 * COMPARE_PAGE;
 /**
  * What a sync costs for each of its items: the rows its pages take, and every root a new base lists
  * (rebase). Measured beside 5,000 branches (check.test.ts): a root seeded reads 6 and writes 3 (its
@@ -174,7 +182,8 @@ const isOid = (o: string): boolean => /^[0-9a-f]{40}$/.test(o);
  *    fold runs while a job other than `self` (the caller's own) runs: the caller's start finds that
  *    job and waits for it.
  * 4. A rewrite drops what the list doesn't reach, so before its swap the whole list is held against
- *    the queries (wrongRoots). A list that's wrong keeps the old pack, and is seeded again.
+ *    the queries, a page a packs/swap message (wrongPage). A list that's wrong keeps the old pack, and
+ *    is seeded again.
  *
  * The first time, after a list found wrong, and after a deploy that changes the queries, pack_roots
  * is seeded from every root there is (seedPage): what changes meanwhile is logged, and folded after. After a new base is stored, its rows settle a page at a time
@@ -337,28 +346,27 @@ const rootsChanged = (sql: SqlStorage, repoId: number): boolean =>
   PacksSql.selectRootsChanged(sql, ROOT_QUERIES, queriesText(repoId));
 
 /**
- * The roots pack_roots has wrong, held against every root the queries find: none, unless a change
- * went unlogged. Asked before a rewrite is swapped in, which is when what the list misses would be
- * lost. Nothing folds while the rewrite's job is there, so this is the list it was given, and each
- * page is judged with the log as it stands. Reads every root, a page at a time, letting requests run
- * between pages; stops at the first page that's wrong.
+ * One page of the roots pack_roots has wrong, held against every root the queries find: none, unless
+ * a change went unlogged. Asked before a rewrite is swapped in, which is when what the list misses
+ * would be lost, one page a packs/swap message from `after` ("" first), so each message reads at most
+ * COMPARE_ROWS however many roots there are (JobsOps.swap). Nothing folds while the rewrite's job is
+ * there, so every page is held against the list it was given, with the log as it stands. A root made
+ * between pages, or after the last, is in the log, and the swap asks it in the same transaction
+ * (rootsChanged, in swapRewrite). → the ids wrong, and where the next page starts, undefined past
+ * the last.
  */
-async function wrongRoots(context: Repo.Context): Promise<readonly string[]> {
-  const { sql } = context;
-  const shown = visibleQueries(context.entity.repoId);
-  for (let after: string | undefined = ""; after !== undefined;) {
-    if (after !== "") await scheduler.wait(0);
-    const page = PacksSql.compareRootsPage(
-      sql,
-      ROOT_QUERIES,
-      shown,
-      after,
-      COMPARE_PAGE,
-    );
-    if (page.wrong.length > 0) return page.wrong;
-    after = page.next;
-  }
-  return [];
+function wrongPage(
+  sql: SqlStorage,
+  repoId: number,
+  after: string,
+): { readonly wrong: readonly string[]; readonly next: string | undefined } {
+  return PacksSql.compareRootsPage(
+    sql,
+    ROOT_QUERIES,
+    visibleQueries(repoId),
+    after,
+    COMPARE_PAGE,
+  );
 }
 
 /**
@@ -1331,7 +1339,7 @@ function adoptReach(
  * while it ran: collected again, at once. Else the output replaces the pack in place, the extras
  * are listed after the rest (holding only what the old pack alone held, so none overlaps), and the
  * old pack is garbage, which engines are told to forget (PacksSql.selectForgetNow). `wrong`: the
- * roots the list it walked from has wrong (wrongRoots); with any, the old pack stays, the list is
+ * roots the list it walked from has wrong (wrongPage); with any, the old pack stays, the list is
  * seeded again, and the rewrite is collected again from that. Undefined, they weren't checked:
  * collected again too. → whether it swapped, for the caller's repack check.
  */
@@ -1538,6 +1546,7 @@ function refused(sql: SqlStorage, now: number): void {
 
 export type { HoldStep };
 export {
+  COMPARE_ROWS,
   COPY_PAGE,
   copying,
   held,
@@ -1558,7 +1567,7 @@ export {
   stepPriority,
   copyRoots,
   rootsChanged,
-  wrongRoots,
+  wrongPage,
   foldLong,
   jobRoots,
   markReclaim,
