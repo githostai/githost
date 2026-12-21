@@ -1,0 +1,83 @@
+---
+// Issues across every repository you can read, beside /pulls: those assigned to you (the default, as
+// GitHub's /issues), those you opened, or those that mention you, most recently updated first. Each
+// is a search (lib/search/read.ts searchIssues) for `is:issue` and `assignee:@me`, `author:@me` or
+// `mentions:@me`, so its bounds are search's: at most 4 subrequests here (the one directory batch
+// for @me, the merged reviews, the people they name, their repositories). The search page takes the
+// same query with every other qualifier.
+import Blankslate from "../components/Blankslate.astro";
+import Icon from "../components/Icon.astro";
+import Label from "../components/Label.astro";
+import PageHeader from "../components/PageHeader.astro";
+import Pagination from "../components/Pagination.astro";
+import SubNav from "../components/SubNav.astro";
+import ListState from "../components/ListState.astro";
+import Time from "../components/Time.astro";
+import Who from "../components/Who.astro";
+import ListRow from "../components/collab/ListRow.astro";
+import ListSheet from "../components/collab/ListSheet.astro";
+import Layout from "../layouts/Layout.astro";
+import { issuePath, issuesPath, repoPath, searchPath, type IssuesFilter } from "../lib/format";
+import { loadFound } from "../lib/page";
+import { issueQuery, leftOut, searchIssues } from "../lib/search/read";
+
+const s = Astro.locals.services;
+const sp = Astro.url.searchParams;
+const filter: IssuesFilter = sp.get("filter") === "created" ? "created" : sp.get("filter") === "mentioned" ? "mentioned" : "assigned";
+const state = sp.get("state") === "closed" ? "closed" : sp.get("state") === "all" ? "all" : "open";
+const after = sp.get("after");
+const who = filter === "created" ? "author:@me" : filter === "mentioned" ? "mentions:@me" : "assignee:@me";
+const typed = `is:issue${state === "all" ? "" : ` is:${state}`} ${who}`;
+const query = { ...issueQuery(typed, { filter: "all", kind: "issue", state: "all" }), kind: "issue" as const };
+const found = await loadFound(Astro, "Your issues", () => searchIssues(s, query, null, after));
+if (found instanceof Response) return found;
+const items = found.page.items;
+const cut = leftOut(query, false);
+const at = (cursor?: string) => issuesPath(filter, state, cursor);
+const FILTERS: readonly { key: IssuesFilter; label: string; none: string }[] = [
+  { key: "assigned", label: "Assigned", none: "assigned to you" },
+  { key: "created", label: "Created", none: "opened by you" },
+  { key: "mentioned", label: "Mentioned", none: "mentioning you" },
+];
+const shown = FILTERS.find((f) => f.key === filter) ?? FILTERS[0];
+const noun = state === "open" ? "open issues" : state === "closed" ? "closed issues" : "issues";
+const caption = `${noun[0]?.toUpperCase()}${noun.slice(1)} ${shown?.none ?? ""}, across your repositories, most recently updated first`;
+---
+<Layout title="Issues" section="pulls">
+  <div class="stack-lg">
+    <PageHeader title="Issues" description="Assigned to you, opened by you or mentioning you, across the repositories you can read, most recently updated first." />
+    <div class="issues-filters">
+      <SubNav label="Whose issues" items={FILTERS.map((f) => ({ label: f.label, href: issuesPath(f.key, state), current: f.key === filter }))} />
+      <a class="issues-search" href={searchPath(typed, "issues")}><Icon name="search" size={16} />Search with more filters</a>
+    </div>
+    {cut.length > 0 && <p class="hint">Not applied: {cut.join(", ")}</p>}
+    <Pagination label="Issue pages" newest={after !== null ? at() : undefined} older={found.next !== null ? at(found.next) : undefined}>
+      <ListSheet caption={caption} empty={items.length === 0}>
+        <ListState slot="tabs" label="Issue state" items={[
+          { label: "Open", href: issuesPath(filter, "open"), icon: "issue-opened", current: state === "open" },
+          { label: "Closed", href: issuesPath(filter, "closed"), icon: "check", current: state === "closed" },
+          { label: "All", href: issuesPath(filter, "all"), current: state === "all" },
+        ]} />
+        <Blankslate slot="empty" level={2} icon="issue-opened" title={`No ${noun} ${shown?.none ?? ""}`}>
+          The other tabs above may have some.
+        </Blankslate>
+        {items.map((i) => {
+          const repo = i.repository.full_name;
+          return (
+            <ListRow kind="issue" state={i.state === "open" ? "open" : "closed"} reason={i.state_reason} href={issuePath(repo, i.number)} title={i.title}>
+              <Fragment slot="labels">{i.labels.map((l) => <Label size="sm">{l.name}</Label>)}</Fragment>
+              <Fragment slot="meta"><a href={repoPath(repo)}>{repo}</a><span>#{i.number}</span>{i.user && <span>opened by <Who name={i.user.login} kind={i.user.type} size={16} forWhom={i.user.agent_owner?.login} /></span>}<span>updated <Time at={Date.parse(i.updated_at)} /></span></Fragment>
+              {i.comments > 0 && <a slot="side" class="issues-comments" href={`${issuePath(repo, i.number)}#comments`}><Icon name="comment" size={16} />{i.comments}<span class="sr-only"> {i.comments === 1 ? "comment" : "comments"}</span></a>}
+            </ListRow>
+          );
+        })}
+      </ListSheet>
+    </Pagination>
+  </div>
+</Layout>
+<style>
+  .issues-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline); }
+  .issues-search { display: inline-flex; align-items: center; gap: var(--space-pair); font-size: var(--text-sm); }
+  .issues-comments { display: inline-flex; align-items: baseline; gap: var(--space-pair); min-height: 24px; color: var(--fg-muted); font-size: var(--text-sm); text-decoration: none; }
+  .issues-comments:hover { color: var(--fg-default); }
+</style>
