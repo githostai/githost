@@ -48,7 +48,7 @@ const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
   <p class="set-sub">The time {whose} agents and codespaces spend on this githost's own machines. Time on {computer} isn't counted.</p>
   {reached && (
     <Flash variant="attention" title={`${month}'s limit is reached.`} live={false}>
-      Nothing new starts on a cloud machine until <Time at={t.endsAt} format="moment" />, or until {ours ? <>{whose} limit is <a href="#machine-limit">raised</a></> : "whoever runs this githost raises the limit"}. Agents then carry on by themselves, and a codespace waits to be opened. Until then, agents can run on {computer}.
+      Nothing new starts on a cloud machine until <Time at={t.endsAt} format="moment" />, or until {ours ? <>{whose} limit is <a href="#machine-limit">raised</a></> : "whoever runs this githost raises the limit"}. Agents then carry on by themselves, and a codespace stays asleep until {org ? "someone opens" : "you open"} it. Until then, agents can run on {computer}.
     </Flash>
   )}
   <dl class="set-sheet mt-facts">
@@ -56,9 +56,9 @@ const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
       <dt class="set-row-main">
         <span class="set-row-h">Used in {month}</span>
         {site !== null && own !== null && (
-          <span class="set-row-d">{ours ? `${Whose} own limit applies. It's lower than the ${money(site)} whoever runs this githost allows.` : own === site ? "The limit is the one whoever runs this githost set." : `The limit is the one whoever runs this githost set. It's lower than ${whose} own, ${money(own)}.`}</span>
+          <span class="set-row-d">{ours ? `${Whose} own limit applies. It's lower than this githost's, ${money(site)}.` : own === site ? `This githost's limit applies. ${Whose} own is the same.` : `This githost's limit applies. It's lower than ${org ? "this organization's" : "yours"}, ${money(own)}.`}</span>
         )}
-        {site !== null && own === null && <span class="set-row-d">Whoever runs this githost set the limit.</span>}
+        {site !== null && own === null && <span class="set-row-d">This githost's limit applies.</span>}
       </dt>
       <dd class="mt-val">
         <span>{t.usedMicros === 0 ? `Nothing yet${limit === null ? ", no limit" : `, of ${money(limit)}`}` : <>{usdDown(t.usedMicros / 1e6)}{limit === null ? ", no limit" : <> of {money(limit)}</>}</>}</span>
@@ -68,7 +68,7 @@ const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
     {t.running > 0 && (
       <div class="set-row">
         <dt class="set-row-h">Running now</dt>
-        <dd class="mt-val"><span>{t.running.toLocaleString("en-US")}</span></dd>
+        <dd class="mt-val"><span>{t.running.toLocaleString("en-US")}{reached && ", finishing up"}</span></dd>
       </div>
     )}
     <div class="set-row">
