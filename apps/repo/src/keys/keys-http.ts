@@ -38,8 +38,8 @@ import { REPO_KEYS_ROUTES } from "./keys-routes.ts";
 
 /**
  * 403 unless the caller is a person: signed in, on a token of theirs, or in a browser one opened. A
- * fine-grained token reaches only as far as its scopes, which the route checks (secrets:write). Never
- * an agent, a connected app or a codespace's keep, whatever they were given.
+ * fine-grained token reaches only as far as its scopes, which the route checks (secrets:write). An app
+ * they connected is them (githost#583). Never an agent or a codespace's keep, whatever they were given.
  */
 function requirePerson(access: Repo.ContextAccess): void {
   const { claims } = access;
@@ -49,14 +49,16 @@ function requirePerson(access: Repo.ContextAccess): void {
       : claims;
   if (
     who?.kind === "user" &&
-    (who.credential.kind === "signed-in" || who.credential.kind === "token")
+    (who.credential.kind === "signed-in" ||
+      who.credential.kind === "token" ||
+      who.credential.kind === "connector")
   )
     return;
   throw new HttpError({
     status: 403,
     type: "sign-in-needed",
     message:
-      "This takes a person, signed in to githost or on a token of their own: not an agent or a connected app.",
+      "This takes a person, signed in to githost, on a token of their own or in an app they connected: not an agent.",
   });
 }
 

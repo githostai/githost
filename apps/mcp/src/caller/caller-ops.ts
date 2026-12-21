@@ -87,9 +87,7 @@ async function openedPrincipal(
     const opened = await openClaims(seal, { keys, self: "mcp", now });
     const { claims } = opened;
     return opened.iss === "auth" &&
-      (claims.kind === "user" ||
-        claims.kind === "agent" ||
-        claims.kind === "connector")
+      (claims.kind === "user" || claims.kind === "agent")
       ? claims
       : claims.kind + " claims from " + opened.iss;
   } catch (error) {

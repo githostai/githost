@@ -124,6 +124,30 @@
   color: var(--fg-default);
 }
 
+/* What a codespace was asked to run on and isn't, until it's put away. */
+.mc-note.mc-image {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-parts);
+  padding-block: var(--space-inline);
+  color: var(--fg-default);
+}
+/* Large enough for a finger, and level with the first line. */
+.mc-image .mc-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-inline-size: 1.75rem;
+  min-block-size: 1.75rem;
+  margin-block: -0.25rem;
+}
+.mc-image p {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* Files: the tree beside the view. */
 .mc-body {
   flex: 1;
