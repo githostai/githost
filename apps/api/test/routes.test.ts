@@ -291,6 +291,12 @@ const HOOK_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ["GET", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", undefined],
   ["PATCH", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", { active: false }],
   ["DELETE", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", undefined],
+  [
+    "DELETE",
+    "/api/v3/admin/users/:username",
+    "/api/v3/admin/users/mona",
+    undefined,
+  ],
   ["GET", R_ + "/hooks/:hook_id/config", PIN_ + "/hooks/1/config", undefined],
   [
     "PATCH",
@@ -846,6 +852,7 @@ const RELEASE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     { bytes: "x" },
   ],
   ["POST", R_ + "/images", PIN_ + "/images?alt=A+shot", { bytes: "x" }],
+  ["DELETE", R_ + "/images/:id", PIN_ + "/images/img1", undefined],
   [
     "POST",
     R_ + "/releases/:release_id/assets/uploads",
@@ -5414,6 +5421,8 @@ describe("each route's subrequest bound", () => {
         CALLER + Overlaps.BOUNDS.listOverlaps,
       // The repository by name, then RepoService's upload stream (images-ops.ts).
       "/api/v3/repos/:owner/:repo/images": CALLER + 2,
+      // The repository by name, then its object.
+      "/api/v3/repos/:owner/:repo/images/:id": CALLER + 2,
       "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":
         CALLER + SecretScanning.BOUNDS.createPushProtectionBypass,
       "/api/v3/repos/:owner/:repo/watches": CALLER + Watches.BOUNDS.repoWatches,
