@@ -18588,7 +18588,7 @@ describe("an agent an agent made", () => {
 
   it("tells an agent below, in one line that wakes nobody, that it lost what came through the one above (githost#686)", async () => {
     const told = vi
-      .spyOn(ReachAgentToldOps, "tell")
+      .spyOn(ReachAgentToldOps, "tellBelow")
       .mockResolvedValue(undefined);
     try {
       await desk();
@@ -18601,25 +18601,30 @@ describe("an agent an agent made", () => {
       told.mockClear();
       expect((await all("DELETE", WORKER)).status).toBe(204);
       await drainHome();
-      const below = told.mock.calls
-        .map((c) => c[1])
-        .filter((m) => m.came !== undefined);
-      expect(below).toHaveLength(1);
-      expect(below[0]).toMatchObject({
-        accountId: CHILD,
-        repoId: null,
-        from: "maintain",
-        to: null,
-        came: WORKER,
-      });
+      const below = told.mock.calls.map((c) => c[1]);
+      expect(below).toEqual([
+        expect.objectContaining({
+          came: WORKER,
+          to: null,
+          agents: [{ accountId: CHILD, repoId: null, from: "maintain" }],
+        }),
+      ]);
       const m = below[0];
-      if (m === undefined) throw new Error("no line");
+      const agent = m?.agents[0];
+      if (m === undefined || agent === undefined) throw new Error("no line");
       await runInDurableObject(
         env.TenantDomain.getByName(home),
         async (instance: TenantDomain) => {
           const context = instance.context;
           if (context === undefined) throw new Error("no context");
-          const lines = ReachAgentToldOps.deliveriesOf(context, m);
+          const lines = ReachAgentToldOps.deliveriesOf(context, {
+            type: "told/agent-role",
+            ...agent,
+            to: m.to,
+            by: m.by,
+            at: m.at,
+            came: m.came,
+          });
           // Only the agent hears it, nothing wakes, and it names no repository to hold it from one that
           // can no longer read there.
           expect(
@@ -18633,6 +18638,46 @@ describe("an agent an agent made", () => {
     } finally {
       told.mockRestore();
     }
+  });
+
+  it("tells a few agents below a message and queues the rest as the next (githost#686)", async () => {
+    await desk();
+    await made(WORKER, [A.agent, A.person]);
+    await drainHome();
+    const agents = Array.from({ length: 6 }, (_, i) => ({
+      accountId: WORKER + 1000 + i,
+      // A repository the Tenant doesn't know: each line is let go without a call.
+      repoId: 999_999,
+      from: "write" as const,
+    }));
+    const queued = await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      async (instance: TenantDomain, state: DurableObjectState) => {
+        const context = instance.initContext(directoryReads(env.directory));
+        if (context === undefined) throw new Error("no context");
+        const { sql } = state.storage;
+        sql.exec("DELETE FROM actor_queue WHERE type = 'told/below'");
+        await ReachAgentToldOps.tellBelow(context, {
+          type: "told/below",
+          came: WORKER,
+          to: null,
+          by: A.person,
+          at: 1,
+          agents,
+        });
+        const rest = sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'told/below'",
+          )
+          .toArray()
+          .map((r) => JSON.parse(r.payload) as ReachAgentToldOps.BelowMessage);
+        sql.exec("DELETE FROM actor_queue WHERE type = 'told/below'");
+        return rest;
+      },
+    );
+    expect(queued.map((m) => m.agents)).toEqual([
+      agents.slice(ReachAgentToldOps.BELOW_EACH),
+    ]);
   });
 
   it("takes all of away from those below in the same act", async () => {

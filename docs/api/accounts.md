@@ -60,9 +60,9 @@ If one owner is revoked in the same instant another leaves, neither may be told 
 is left without one. The list shows it all the same. A revoked owner keeps their place among the
 owners, so if their account works again, they own the organization beside whoever was named.
 
-**Deleting an organization** is an owner's, signed in to githost themselves: `DELETE /api/v3/orgs/:org`
-from a session they opened, answered `202`, or the end of the organization's General settings. A token is
-refused `403 sign-in-required`, whoever's it is. From then on:
+**Deleting an organization** is an owner's, as themselves: `DELETE /api/v3/orgs/:org` signed in or on
+their full-access token, answered `202`, or the end of the organization's General settings. A fine-grained
+token, an agent's and a connected app's are refused `403 sign-in-required`. From then on:
 
 - its name, repositories, Projects and pages answer `404` to everyone, over the API and git. Its members
   still see on its page who deleted it and until when it can be restored;

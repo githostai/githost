@@ -69,6 +69,7 @@ type ReachMessage =
   | ReachInvitedOps.InvitedMessage
   | ReachToldOps.ToldMessage
   | ReachAgentToldOps.AgentRoleMessage
+  | ReachAgentToldOps.BelowMessage
   | ReachAgentToldOps.BroughtLimitsMessage;
 
 const reachPolicies: Queue.Policies<ReachMessage> = {
@@ -116,11 +117,12 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     kind: "must-not-be-lost",
     why: "Queued with the withdrawal mark, one page of its subtree a message: until the cascade clears the mark, the rows below it stay, refused by the mark but listed at their agents' homes. A step that throws leaves its cursor where it was, and the drain tries it again. Before the first page, it asks the directory for the paths of rows that lack one, at most PATHS_PAGE reads a message.",
     cost: AccessSetOps.PATHS_PAGE,
-    // CASCADE_PAGE (50) rows a page, audited as one entry (githost#686): a row on one repository is about 7
-    // written (removals-paged.test.ts, 2026-12-21), its delete with its logins count, the shut_out that keeps
-    // its agent out, and its agent's line; 364 for a full page, 956 when each row had its own audit entry.
-    // MECHANISMS.md §2 designs ≤ 4 an agent. A person's own rows, as they leave, are still audited one by one. A page of a leaving person's
-    // places on teams is a step of its own: measured 469 read and 406 written for a full one.
+    // CASCADE_PAGE (50) rows a page, audited as one entry and told in one message (githost#686): a row on one
+    // repository is about 5 written (removals-paged.test.ts, 2026-12-21), its delete with its logins count and
+    // the shut_out that keeps its agent out; 266 for a full page, 956 when each row had its own audit entry
+    // and line. MECHANISMS.md §2 designs ≤ 4 an agent. What holds the ceiling up is a person's own rows as they
+    // leave, still audited one by one, and a page of their places on teams, a step of its own: measured 469
+    // read and 406 written for a full one.
     rows: { read: 1200, written: 1000 },
   },
   "reach/team-gone": {
@@ -215,6 +217,15 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // Worked out from the code, not measured.
     rows: { read: 12, written: 2 },
   },
+  "told/below": {
+    kind: "must-not-be-lost",
+    why: "Queued in the act of one page of a withdrawal's cascade: the only way the agents below whose roles it took or lowered hear why (githost#686). A failed call throws with nothing more queued, and the drain tries it again; the Inbox keeps one line per event.",
+    cost: ReachAgentToldOps.BELOW_EACH,
+    // For each of BELOW_EACH agents, told/agent-role's reads (the owner, the repository, the agent, who did
+    // it, the one above and the agent's tree, each by its key); the queue's own, and the rest queued as one
+    // row. Worked out from the code, not measured.
+    rows: { read: 14 * ReachAgentToldOps.BELOW_EACH + 2, written: 4 },
+  },
   "told/brought-limits": {
     kind: "must-not-be-lost",
     why: "Queued in the transaction that narrowed a person's branches or folders on a repository: the only way the agents they brought there hear that their own work there narrowed with it (githost#648). It only queues one told/agent-role each, so it can't fail halfway.",
@@ -278,6 +289,9 @@ async function receiveReachMessage(
       return;
     case "told/agent-role":
       await ReachAgentToldOps.tell(access.context, message);
+      return;
+    case "told/below":
+      await ReachAgentToldOps.tellBelow(access.context, message);
       return;
     case "told/brought-limits":
       ReachAgentToldOps.narrowed(access.context, message);

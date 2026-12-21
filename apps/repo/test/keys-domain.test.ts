@@ -1062,7 +1062,7 @@ describe("who may", () => {
     expiresAt: null,
   };
 
-  it("give a key or change one: only a person signed in, never a token or an agent", async () => {
+  it("give a key or change one: only a person, never an agent", async () => {
     const { repoId, agent, key } = await ready();
     const path = "/keys/" + String(key.number);
     const asAgent: Principal = {
@@ -1072,7 +1072,7 @@ describe("who may", () => {
       chain: agent.chain,
       grantVersion: versions.get(agent.id) ?? 0,
     };
-    for (const who of [person(OWNER, TOKEN), asAgent]) {
+    for (const who of [asAgent]) {
       for (const [p, body] of [
         [path, { where: WHERE }],
         [
@@ -1099,25 +1099,13 @@ describe("who may", () => {
     }
   });
 
-  it("by name, as a program would: a token its person made signed in may, and nothing else changes", async () => {
+  it("by name, as a program would: a person's own token may, and nothing else changes", async () => {
     const repoId = await makeRepo();
     const agent = await makeAgent(repoId);
-    const chosen = person(OWNER, { ...TOKEN, madeSignedIn: true });
+    const chosen = person(OWNER, TOKEN);
     const named = "/keys/named/MAPS_TOKEN";
     const as = <T>(method: string, path: string, body?: unknown) =>
       asPerson<T>(repoId, method, path, body, chosen);
-    // A token that isn't one: refused, before anything is kept.
-    expect(
-      (
-        await asPerson<{ type: string }>(
-          repoId,
-          "PUT",
-          named,
-          { value: VALUE, where: WHERE },
-          person(OWNER, TOKEN),
-        )
-      ).body.type,
-    ).toBe("sign-in-needed");
     expect((await as("GET", named)).status).toBe(404);
     const saved = await as<Keys.View>("PUT", named, {
       value: VALUE,
@@ -2463,18 +2451,6 @@ describe("an agent asks for a key it lacks", () => {
         .status,
     ).toBe(404);
     const path = "/keys/asks/" + String(asked.body.id);
-    // A token its person didn't make signed in can't answer: answering gives a key.
-    expect(
-      (
-        await asPerson<{ type: string }>(
-          repoId,
-          "PUT",
-          path,
-          { value: VALUE },
-          person(OWNER, { kind: "token", id: "t1", expiresAt: null }),
-        )
-      ).body.type,
-    ).toBe("sign-in-needed");
     // Where it goes is the person's to say: the ask's place is only the agent's suggestion.
     expect(
       (
@@ -3038,19 +3014,16 @@ describe("a CI job", () => {
       false,
     ]);
     const path = "/keys/" + String(ci.number) + "/workflows";
-    // Giving it takes someone who may give a key: not a token its person didn't make signed in.
-    expect(
-      (
-        await asPerson<{ type: string }>(
-          repoId,
-          "PUT",
-          path,
-          {},
-          person(OWNER, { kind: "token", id: "t1", expiresAt: null }),
-        )
-      ).body.type,
-    ).toBe("sign-in-needed");
-    const given = await ok(asPerson<Keys.View>(repoId, "PUT", path, {}));
+    // Giving it takes someone who may give a key: a person, here on their own token.
+    const given = await ok(
+      asPerson<Keys.View>(
+        repoId,
+        "PUT",
+        path,
+        {},
+        person(OWNER, { kind: "token", id: "t1", expiresAt: null }),
+      ),
+    );
     expect(given.workflows).toMatchObject({
       givenBy: OWNER,
       until: null,
@@ -3181,18 +3154,15 @@ describe("the mirror", () => {
     const key = await save(repoId, { name: "MIRROR_TOKEN", where: GITHUB });
     expect(key.mirror).toBeNull();
     const path = "/keys/" + String(key.number) + "/mirror";
-    expect(
-      (
-        await asPerson<{ type: string }>(
-          repoId,
-          "PUT",
-          path,
-          {},
-          person(OWNER, { kind: "token", id: "t1", expiresAt: null }),
-        )
-      ).body.type,
-    ).toBe("sign-in-needed");
-    const given = await ok(asPerson<Keys.View>(repoId, "PUT", path, {}));
+    const given = await ok(
+      asPerson<Keys.View>(
+        repoId,
+        "PUT",
+        path,
+        {},
+        person(OWNER, { kind: "token", id: "t1", expiresAt: null }),
+      ),
+    );
     expect(given.mirror).toMatchObject({ givenBy: OWNER, lastUsedAt: null });
     expect(given.mirror?.givenAt).toBeTypeOf("number");
     const listed = await ok(asPerson<Keys.Answer>(repoId, "GET", "/keys"));
@@ -3449,16 +3419,6 @@ describe("a key an agent saved", () => {
     expect(
       (await call(repoOf(repoId), service, "POST", "/keys", body)).status,
     ).toBeGreaterThanOrEqual(401);
-    // A person's token they didn't make signed in, as before.
-    expect(
-      (
-        await saveAs(
-          repoId,
-          person(OWNER, { kind: "token", id: "t1", expiresAt: null }),
-          { name: "TOKEN_TOKEN" },
-        )
-      ).body.type,
-    ).toBe("sign-in-needed");
     // Never to workflows; and a value that looks like another service's waits for `sure`.
     expect(
       (

@@ -3,6 +3,7 @@
 // never from a field of the request; authority (an administrator, an owner) is read from rows: this
 // Account's, or the caller's own Account's, asked by auth.
 import {
+  actsAsPerson,
   MAX_CLAIMS_CHAIN,
   type Principal,
   type Token as ClaimsToken,
@@ -246,10 +247,9 @@ async function isChainMember(
  */
 async function isSiteAdmin(access: Account.ContextAccess): Promise<boolean> {
   const principal = principalOf(access);
-  if (principal === undefined || principal.kind !== "user") return false;
-  // An administrator's authority goes only with a full credential: a fine-grained token of theirs
-  // is as narrow as it says, never an administrator's.
-  if (principal.token !== null) return false;
+  // An administrator's authority goes only with the person themselves (actsAsPerson): a fine-grained
+  // token of theirs is as narrow as it says, never an administrator's.
+  if (principal === undefined || !actsAsPerson(principal)) return false;
   return await isSiteAdminId(access, principal.id);
 }
 
@@ -325,69 +325,28 @@ function requireFullCredential(access: Account.ContextAccess): void {
 }
 
 /**
- * No credential from a browser a token opened, whoever's: an agent's own browser (docs/api/runners.md)
- * is that agent and nothing more, so the one sitting at it gets no bearer token that outlives it or
- * that its token's revoke doesn't end. A person's is refused already (requireSignedIn); this holds
- * for an agent's, whose own token-making otherwise takes any credential of its own. 403.
+ * What a person alone does (make their personal token): the person themselves (lib's actsAsPerson),
+ * signed in or on a full-access token of theirs, or in a browser such a token opened. 403
+ * sign-in-required for a fine-grained token, a connected app or an agent.
  */
-function refuseOpenedMaking(access: Account.ContextAccess): void {
-  const credential = principalOf(access)?.credential;
-  if (credential?.kind === "token" && credential.opened === true)
-    throw new HttpError({
-      status: 403,
-      type: "forbidden",
-      message:
-        "A browser a token signed in makes no token: make it with the token itself",
-    });
-}
-
-/**
- * A session the person signed in to themselves: what a person's personal token is made from, so
- * revoking a leaked token ends every credential it could have made in their name. Never a token, a
- * session a token opened, or a connector. 403 otherwise.
- */
-function requireSignedIn(access: Account.ContextAccess): void {
+function requirePerson(access: Account.ContextAccess, what: string): void {
   const principal = principalOf(access);
-  if (
-    principal === undefined ||
-    principal.kind !== "user" ||
-    principal.credential.kind !== "signed-in"
-  )
-    throw signInRequired(
-      "A personal token is made by its person, signed in: go to Settings → Tokens.",
-    );
-}
-
-/**
- * What a person does to an agent's access, budget or goal, or to their computers, takes the person: a
- * web session a token opened is refused (403 sign-in-required), so a copied token's browser can't
- * give an agent more reach or money, or steer it. `what` says what it takes them for, as a sentence.
- * An agent acting within its own rights, and every other credential, goes on to the act's own checks.
- */
-function refuseTokenOpened(access: Account.ContextAccess, what: string): void {
-  const principal = principalOf(access);
-  if (
-    principal?.kind === "user" &&
-    principal.credential.kind === "token" &&
-    principal.credential.opened === true
-  )
+  if (principal === undefined || !actsAsPerson(principal))
     throw signInRequired(what);
 }
 
 /**
- * Letting someone else start agents on a person's computer takes the person, signed in themselves
- * (requireSignedIn's rule): never a token, a session a token opened, or a connected app. An agent's
- * own calls go on to the act's own checks.
+ * What a person does to their agents or computers takes the person themselves (actsAsPerson): 403
+ * sign-in-required for a fine-grained token or a connected app. An agent acting within its own
+ * rights, and a service's own call, go on to the act's own checks, which never count an agent as
+ * its person.
  */
-function requireSignedInPerson(
-  access: Account.ContextAccess,
-  what: string,
-): void {
+function refuseNarrowPerson(access: Account.ContextAccess, what: string): void {
   const principal = principalOf(access);
   if (
     principal !== undefined &&
     principal.kind !== "agent" &&
-    principal.credential.kind !== "signed-in"
+    !actsAsPerson(principal)
   )
     throw signInRequired(what);
 }
@@ -429,29 +388,13 @@ async function requireSelfOwnerOrAdmin(
 }
 
 /**
- * Whether the caller may act on another account's agent's tokens as a site administrator: one signed in
- * to githost themselves. 403 sign-in-required for an administrator on a token, whose revoke wouldn't end
- * what it was given; false for anyone else (1). Ask it last, after whoever is nearer the agent.
- */
-async function isSiteAdminInPerson(
-  access: Account.ContextAccess,
-): Promise<boolean> {
-  if (!(await isSiteAdmin(access))) return false;
-  if (principalOf(access)?.credential.kind !== "signed-in")
-    throw signInRequired(
-      "Making or restoring an agent's token as a site administrator takes signing in to githost yourself.",
-    );
-  return true;
-}
-
-/**
- * Who makes, widens or rotates this account's tokens: as requireSelfOwnerOrAdmin, with a site
- * administrator signed in (isSiteAdminInPerson): 403 otherwise.
+ * Who makes, widens or rotates this account's tokens: as requireSelfOwnerOrAdmin, a site
+ * administrator as themselves (isSiteAdmin): 403 otherwise.
  */
 async function requireTokenMaker(access: Account.ContextAccess): Promise<void> {
   if (isSelf(access) || isPersonOwner(access)) return;
   if (await isOrgOwner(access)) return;
-  if (await isSiteAdminInPerson(access)) return;
+  if (await isSiteAdmin(access)) return;
   throw FORBIDDEN();
 }
 
@@ -899,8 +842,7 @@ function isClaim(access: Account.ContextAccess): boolean {
 
 /**
  * Make or unmake this person a site administrator: auth's first-administrator claim, or an
- * administrator in a session they signed in to or through the instance's own restore (never a token,
- * which would otherwise outlive its revoke as another administrator), read from their own Account
+ * administrator as themselves (isSiteAdmin: signed in, or on their full-access token), read from their own Account
  * (1 subrequest). The row first, then signin's list of administrators (1), then the
  * directory's display copy (1), which every Users list shows: a repeat brings both in line if it
  * stopped between them.
@@ -915,10 +857,9 @@ async function putSiteAdmin(
   if (!claimed) {
     const principal = principalOf(access);
     if (principal === undefined || principal.kind !== "user") throw FORBIDDEN();
-    // Any token, full or fine-grained, is told to sign in, as the route says.
-    if (principal.token !== null || principal.credential.kind !== "signed-in")
+    if (!actsAsPerson(principal))
       throw signInRequired(
-        "A site administrator is made or unmade by another, signed in to githost themselves.",
+        "A site administrator is made or unmade by another administrator themselves.",
       );
     if (!(await isSiteAdmin(access))) throw FORBIDDEN();
   }
@@ -984,12 +925,9 @@ export {
   readsWhole,
   requireProfileEditor,
   requireSelf,
-  refuseTokenOpened,
-  requireSignedIn,
-  refuseOpenedMaking,
-  requireSignedInPerson,
+  refuseNarrowPerson,
+  requirePerson,
   agentsTokenOf,
-  isSiteAdminInPerson,
   requireSelfOwnerOrAdmin,
   requireTokenMaker,
   setProfile,

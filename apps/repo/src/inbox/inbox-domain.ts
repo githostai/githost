@@ -405,6 +405,13 @@ function asleepOf(body: Json): Inbox.AsleepBody {
   };
 }
 
+function waitsBodyOf(body: Json): Inbox.WaitsBody {
+  const waits = body["waits"];
+  if ((waits !== null && !isStr(waits)) || !isInt(body.at))
+    return contract("waits takes {waits: a cause or null, at}");
+  return { waits, at: body.at };
+}
+
 function markOf(body: Json): Inbox.MarkBody {
   if (!isInt(body.at) || body.at < 0)
     return contract("mark takes {at}, a time or 0");
@@ -903,6 +910,18 @@ class InboxDomain extends DurableObject<Env> {
           console.log(
             "inbox: a lost wake is asked again later",
             context.entity.accountId,
+          );
+          return noContent();
+        }
+        if (key === "POST /waits") {
+          const body = waitsBodyOf(await readObject(request));
+          context.storage.transactionSync(() =>
+            WakeSql.setWaits(context.sql, body.waits, body.at),
+          );
+          console.log(
+            "inbox: a message to the agent would wait",
+            context.entity.accountId,
+            body.waits ?? "no longer",
           );
           return noContent();
         }
