@@ -326,7 +326,7 @@ It never shows a status that the repository's own list wouldn't show a stranger.
   of its repositories is on that repository's list.
 
 It's the same for the organization's members, who read the rest with
-[`statuses/latest`](#who-reads-them). An organization with nothing to show answers `[]`.
+[`statuses/latest`](#get-apiv3usersloginstatuseslatest). An organization with nothing to show answers `[]`.
 
 ## Remove a status
 

@@ -5378,6 +5378,8 @@ describe("each route's subrequest bound", () => {
     ).toEqual({
       "/api/v3": CALLER,
       "/api/v3/orgs/:org/audit-log": CALLER + OrgPeople.ROUTE_CALLS.auditLog,
+      // The organization, the shared copy, and on a miss its Tenant, the names and keeping it.
+      "/api/v3/orgs/:org/agents/now": CALLER + 5,
       "/api/v3/user": CALLER + Users.BOUNDS.getViewer,
       "/api/v3/user/plan": CALLER + Plans.BOUNDS.viewerPlan,
       "/api/v3/users/:username": CALLER + Users.BOUNDS.getUser,
