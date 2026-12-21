@@ -143,7 +143,7 @@ function causeOfWire(v: unknown): Cause | null {
   if (isCause(v)) return v;
   console.warn(
     "causes: a cause this table doesn't have",
-    String(v).slice(0, 40),
+    typeof v === "string" ? v.slice(0, 40) : typeof v,
   );
   return null;
 }
