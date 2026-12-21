@@ -9,8 +9,8 @@
 // more than SHARED, the file is a helper everyone uses, and being near it says little: only the tests named for it
 // run, and the types hold the rest.
 //
-// A test can also read files rather than import them: tests/backup/image.test.ts reads what the backup's entry
-// points import, to hold the image's COPY lines to it. A test file that names a path in the repository, as a string,
+// A test can also read files rather than import them, as one that holds an image's COPY lines to what its entry
+// points import does. A test file that names a path in the repository, as a string,
 // bears on that file and on everything it imports, wherever the test is in the import graph.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -20,7 +20,7 @@ export const SHARED = 12;
 
 /** Test files that run alone, serving nothing. */
 const TEST =
-  /^(?:(?:apps|packages)\/[^/]+\/test\/.*|tests\/(?:build|paths|data|backup)\/[^/]+|brand\/test\/[^/]+|plugins\/githost\/test\/[^/]+)\.test\.tsx?$/;
+  /^(?:(?:apps|packages)\/[^/]+\/test\/.*|tests\/(?:build|paths|data)\/[^/]+|brand\/test\/[^/]+|plugins\/githost\/test\/[^/]+)\.test\.tsx?$/;
 const LEFT_OUT = new Set(["node_modules", "dist", "target"]);
 const TOPS = [
   "apps",

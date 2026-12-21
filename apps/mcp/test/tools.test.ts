@@ -740,6 +740,7 @@ function accountAnswer(s: Sent): Answer {
         next: null,
         chosen: { model: null, effort: null },
         yourLogin: false,
+        held: null,
         prunedBefore: null,
       } satisfies Session.List,
     };
@@ -811,8 +812,12 @@ function accountAnswer(s: Sent): Answer {
         session: null,
       } satisfies Session.Stopped,
     };
+  // The Account says whether it was retired already: ranger, as the directory has it too.
   if (s.path === "/retire" && s.method === "POST")
-    return { status: 202, body: null };
+    return {
+      status: 202,
+      body: { already: s.name === "a" + String(2 ** 40 + 3) },
+    };
   if (s.path === "/grant")
     return {
       status: 200,
@@ -5084,6 +5089,7 @@ describe("the supervisor tools", () => {
                 next: null,
                 chosen: { model: null, effort: null },
                 yourLogin: false,
+                held: null,
                 prunedBefore: null,
               } satisfies Session.List,
             };
@@ -5124,6 +5130,7 @@ describe("the supervisor tools", () => {
                   next: null,
                   chosen: { model: null, effort: null },
                   yourLogin: false,
+                  held: null,
                   prunedBefore: null,
                 } satisfies Session.List,
               }
@@ -5144,6 +5151,84 @@ describe("the supervisor tools", () => {
     );
     expect(await said({ waitsUntil: Date.now() + 60_000 })).toMatch(
       /^scout is asleep until its Claude limit resets, and nothing wakes it before then\./,
+    );
+  });
+
+  it("agent says what a start held on its person waits for, and where only to them (program#474)", async () => {
+    const said = async (
+      held: Session.ListHeld,
+    ): Promise<{ text: string; held: unknown }> => {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path.startsWith("/session/list")
+            ? {
+                status: 200,
+                body: {
+                  sessions: [
+                    {
+                      ...SCOUT_SESSION,
+                      state: "starting",
+                      usage: null,
+                      renewedBy: null,
+                    },
+                  ],
+                  next: null,
+                  chosen: { model: null, effort: null },
+                  yourLogin: false,
+                  held,
+                  prunedBefore: null,
+                } satisfies Session.List,
+              }
+            : accountAnswer(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, "agent", {
+        agent: "scout",
+      });
+      return {
+        text: String(at(r.body, "result", "content", 0, "text")),
+        held: at(r.body, "result", "structuredContent", "held"),
+      };
+    };
+    const machine = { name: "garden-x1", displayName: "garden" };
+    const since = 1_700_000_000_000;
+    const yours = await said({
+      person: 101,
+      on: "codespace",
+      reason: "sign-in",
+      machine,
+      since,
+    });
+    expect(yours.text).toContain(
+      "It hasn't started: you haven't signed in to Claude in your codespace garden yet.",
+    );
+    expect(yours.held).toEqual({
+      person: "mona",
+      on: "codespace",
+      reason: "sign-in",
+      machine: "garden",
+      since: new Date(since).toISOString(),
+    });
+    const standing = await said({
+      person: 101,
+      on: "codespace",
+      reason: "runner",
+      machine,
+      since,
+    });
+    expect(standing.text).toContain(
+      "githost-runner isn't standing by in your codespace garden.",
+    );
+    // Someone else's codespace: whose, and not which.
+    const theirs = await said({
+      person: 102,
+      on: "codespace",
+      reason: "sign-in",
+      machine: null,
+      since,
+    });
+    expect(theirs.text).not.toContain("garden");
+    expect(theirs.text).toMatch(
+      /It hasn't started: .+ hasn't signed in to Claude/,
     );
   });
 
@@ -5689,6 +5774,26 @@ describe("the supervisor tools", () => {
       "mona/ranger is already retired",
     );
     expect(w.repoCalls().filter((c) => c.to === "account")).toHaveLength(2);
+    // Retired a moment ago, before the directory heard: the Account's answer says so all the same.
+    const late = fakeWorld({
+      account: (s) =>
+        s.path === "/retire"
+          ? { status: 202, body: { already: true } }
+          : accountAnswer(s),
+    });
+    const quick = await callTool(
+      late,
+      late.accounts.person.token,
+      "retire_agent",
+      {
+        agent: "scout",
+      },
+    );
+    expect(at(quick.body, "result", "structuredContent")).toEqual({
+      agent: "mona/scout",
+      retired: true,
+      already: true,
+    });
     // To the tools that steer one, it's no longer there.
     const steered = await callTool(w, token, "suspend_agent", {
       agent: "ranger",

@@ -302,10 +302,13 @@ export interface HookGithost {
  * scopes, of `count` in all; any makes repo refuse the push, so the rest are only for the message
  * (the whole set is a code read: `compare`). `unknown`: couldn't tell; repo refuses. `excused`:
  * something outside them didn't count because `base`, the merge base with the default branch, has it
- * too: the first such path. Repo asks whether `base` was ever accepted.
+ * too: the first such path. Repo asks whether `base` was ever accepted. `crissCross`: the branch and
+ * the default branch have more than one best merge base, so nothing was excused, and `outside` may
+ * hold paths the writer never changed.
  */
 export interface PathsOutside {
   excused?: { base: string; path: string } | undefined;
+  crissCross?: boolean | undefined;
   ref: string;
   outside?: string[] | undefined;
   count?: number | undefined;

@@ -252,6 +252,9 @@ may steer, while it's working or asleep, choose **Open its machine**.
   filling the page. They go on when you close the page, and are there when you come back, until the machine
   sleeps. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
   it, and closing it leaves it working.
+- **An app a command starts** shows beside the terminals' tabs, named as you'd know it (`node vite 5173`). Press it
+  to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
+  command that brings it to your own computer, with Copy.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
@@ -282,6 +285,12 @@ page. Either way the choice is kept:
   move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
+- **On your own codespace,** for your own agents, with the Claude signed in there. A start you make, or an issue
+  you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
+  message waking the agent or another agent starting it, waits until you let agents work there. A start also
+  waits while nobody is signed in to Claude there, and the agent's page says so. Agents there work under their
+  own names. Otherwise it's as your own computer is: where Claude Code's sandbox can't start, they run without
+  it.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
 An agent can't choose another place, for itself or for one it starts.
@@ -294,6 +303,8 @@ organization's computers. So:
 - An agent that ran on a computer doesn't go to githost and spend your credential while you have a computer. With your
   computers off, its start waits as above. With all of them removed, it starts on githost, where it could have started
   when it was made. Choose a computer for it on its page to keep it on one.
+- Removing a computer you chose for an agent ends that choice. Chosen to run only there, it goes by what's chosen
+  for the agent that started it, else as though you hadn't chosen; chosen there or else on githost, it keeps that, on any of your computers.
 - Its page, the start form and every start agree, whether you press Start, assign it an issue or write to it.
 
 A start that resumes a stopped session goes on with its conversation on the machine that has it. While

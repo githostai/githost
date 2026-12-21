@@ -948,6 +948,8 @@ async function runnerRoutes(
                 },
               ]
             : [],
+        // A person's own codespaces (program#474): ada has none here.
+        codespaces: [],
       }),
     );
   // A code to add a computer, and the one computer that answered it, ready for the page's yes.
@@ -1267,7 +1269,7 @@ async function agentRoutes(
   if (method === "POST" && path === "/revoke")
     return json(JSON.stringify({ accountId: id, revokedAt: Date.now() }));
   if (method === "POST" && path === "/retire")
-    return new Response(null, { status: 202 });
+    return Response.json({ already: false }, { status: 202 });
   if (method === "POST" && path === "/restore")
     return json(
       JSON.stringify({ agent: { ...key, revoked: false }, token: token(id) }),

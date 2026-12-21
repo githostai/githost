@@ -37,7 +37,7 @@ async function list(
   url: URL,
 ): Promise<Audit.Page> {
   if (!TenantAuth.isSiteAdmin(access)) TenantAuth.requireOwner(access, "read");
-  // Any seq: one a restore put back is below zero (audit-backup-ops.ts). Absent: from the newest.
+  // Absent: from the newest.
   const before = url.searchParams.has("before")
     ? requiredIntParam(url, "before")
     : undefined;

@@ -485,40 +485,26 @@ async function routes(n: number): Promise<void> {
     ],
     [
       "",
-      use("PUT", "/reach/restore/base", () =>
-        ok(api, "PUT", "/reach/restore/base", {
-          base: "read",
-          why: "restored",
-        }),
+      use("PUT", "/reach/by-admin/base", () =>
+        ok(api, "PUT", "/reach/by-admin/base", { base: "read" }),
       ),
     ],
     [
       "",
-      use("PUT", "/reach/members/:accountId/restore", () =>
-        ok(api, "PUT", `/reach/members/${String(READER)}/restore`, {
+      use("PUT", "/reach/by-admin/members/:accountId", () =>
+        ok(api, "PUT", `/reach/by-admin/members/${String(READER)}`, {
           role: "member",
         }),
       ),
     ],
     [
       ", a person's grant",
-      use("PUT", "/reach/restore/:repoId/:accountId", () =>
-        ok(api, "PUT", `/reach/restore/${String(REPO + 1)}/${String(READER)}`, {
-          role: "read",
-          refs: null,
-          paths: null,
-          giverRoot: null,
-        }),
-      ),
-    ],
-    [
-      ", an agent shut out",
-      use("PUT", "/reach/restore/:repoId/:accountId", () =>
+      use("PUT", "/reach/by-admin/access/:repoId/:accountId", () =>
         ok(
           api,
           "PUT",
-          `/reach/restore/${String(REPO + 2)}/${String(AGENT + 2)}`,
-          { role: null },
+          `/reach/by-admin/access/${String(REPO + 1)}/${String(READER)}`,
+          { role: "read", refs: null, paths: null },
         ),
       ),
     ],

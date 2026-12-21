@@ -913,10 +913,10 @@ const agent: Tool = {
         GoalClient.getGoal(at(ctx, token), { accountId: report.id }),
       ),
     ]);
-    const named = await namedByIds(
-      ctx.directory,
-      list.sessions.flatMap(sessionIds),
-    );
+    const named = await namedByIds(ctx.directory, [
+      ...list.sessions.flatMap(sessionIds),
+      ...(list.held === null ? [] : [list.held.person]),
+    ]);
     const newest = list.sessions[0];
     const live =
       newest !== undefined && newest.state !== "ended" ? newest : undefined;
@@ -946,6 +946,8 @@ const agent: Tool = {
                 may_answer: on.mayCall,
               },
         waiting_for_you_since: waitingSince,
+        // What its starting session waits on a person for, on their machine; null when nothing holds it.
+        held: heldView(list.held, named),
         // What its next session starts on; null where nobody chose.
         chosen: list.chosen,
         sessions: list.sessions.map((s) => sessionView(s, named)),
@@ -953,10 +955,64 @@ const agent: Tool = {
           ? {}
           : { grant_version: held.version, grant }),
       },
-      standsWords(ctx, report.login, live, suspended, on, waitingSince),
+      [
+        standsWords(ctx, report.login, live, suspended, on, waitingSince),
+        ...(list.held === null ? [] : [heldWords(ctx, list.held, named)]),
+      ].join(" "),
     );
   },
 };
+
+/** What a starting session waits on its person for, as `agent` answers it. */
+function heldView(
+  held: Session.ListHeld | null,
+  named: Named,
+): Record<string, unknown> | null {
+  return held === null
+    ? null
+    : {
+        person: loginOf(named, held.person),
+        on: held.on,
+        reason: held.reason,
+        machine: held.machine?.displayName ?? null,
+        since: iso(held.since),
+      };
+}
+
+/** Why it hasn't started, in words: what its person has to do, and where, when that's the reader. */
+function heldWords(
+  ctx: ToolContext,
+  held: Session.ListHeld,
+  named: Named,
+): string {
+  const yours = held.person === ctx.principal.id;
+  const who = yours ? "you" : (loginOf(named, held.person) ?? "its person");
+  const where =
+    held.machine === null
+      ? held.on === "codespace"
+        ? "codespace"
+        : "computer"
+      : held.on + " " + held.machine.displayName;
+  const their = yours ? "your " + where : who + "'s " + where;
+  const need =
+    held.reason === "sign-in"
+      ? (yours ? "You haven't" : who + " hasn't") +
+        " signed in to Claude in " +
+        their +
+        " yet. It starts once " +
+        (yours ? "you have" : "they have") +
+        "."
+      : held.reason === "runner"
+        ? "githost-runner isn't standing by in " +
+          their +
+          ". It starts when " +
+          (yours ? "you run" : who + " runs") +
+          " `githost-runner` there, or starts it again."
+        : (yours ? "Your " : who + "'s ") +
+          where +
+          " is offline. It starts when it's back.";
+  return "It hasn't started: " + lowerFirst(need);
+}
 
 /** A sentence's words after a colon, its first letter lowercased. */
 const lowerFirst = (said: string): string =>
@@ -1985,15 +2041,16 @@ const retireAgent: Tool = {
     const report = await reportOf(ctx, a, "retired-too");
     if (!isReport(report)) return report;
     // The Account decides who may (its owner, its chain, an organization's owner, an
-    // administrator), of one retired already too: a repeat changes nothing there.
-    await ctx.call("auth", (token) =>
+    // administrator), of one retired already too: a repeat changes nothing there, and it says so.
+    // The directory hears of a retirement a moment after, so only the Account's answer is sure.
+    const answer = await ctx.call("auth", (token) =>
       AgentsClient.retireAgent(
         at(ctx, token),
         { accountId: report.id },
         { reason: null },
       ),
     );
-    if (report.retired)
+    if (answer.already)
       return toolResult(
         false,
         { agent: report.login, retired: true, already: true },

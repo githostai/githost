@@ -702,6 +702,12 @@ describe("a token of an agent that ended", () => {
       reason: null,
     });
     expect(retired.status).toBe(202);
+    // The answer says whether it was retired already, so a repeat can say so at once.
+    expect(retired.body).toEqual({ already: false });
+    const again = await call(agentStub(one.id), "person", "POST", "/retire", {
+      reason: null,
+    });
+    expect([again.status, again.body]).toEqual([202, { already: true }]);
     const ended = await refusal(one.id, one.token);
     expect(field(ended, "type")).toBe("agent-retired");
     expect(field(ended, "message")).toMatch(
@@ -1781,12 +1787,6 @@ describe("an organization's agents whose creator leaves", () => {
     const why = {
       reason: "creator_left",
       orgId: ACCOUNTS.org,
-      stop: {
-        at: expect.any(Number) as number,
-        by: "octo-org",
-        rank: "owner",
-        why: "the person it worked for left the organization",
-      },
     };
     expect([await tree(lead.id), await tree(workerId)]).toEqual([why, why]);
     const org = "octo-org";

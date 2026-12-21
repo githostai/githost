@@ -404,6 +404,37 @@ void describe("threads", () => {
 });
 
 void describe("the summary", () => {
+  void it("says work no longer blocked first, so a one-change line keeps it (githost#640)", () => {
+    const facts = {
+      reason: "assign",
+      change: {
+        by: ["ana"],
+        items: [
+          {
+            kind: "referenced" as const,
+            from: "here" as const,
+            number: 718,
+            title: "Blocker",
+            words: "Closing it.",
+          },
+          {
+            kind: "unblocked" as const,
+            number: 718,
+            title: "Blocker",
+            how: "closed" as const,
+          },
+        ],
+      },
+    };
+    assert.equal(
+      changeWords(facts, undefined, 1),
+      "Nothing blocks this now: #718 “Blocker” closed from ana",
+    );
+    assert.equal(
+      changeWords(facts),
+      "Nothing blocks this now: #718 “Blocker” closed, mentioned in #718 “Blocker” from ana",
+    );
+  });
   void it("names where a reference was written by its number and title, and the other repository by name", () => {
     const ref = (from: "here" | "public", repoId?: number) =>
       changeWords({

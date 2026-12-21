@@ -2,8 +2,8 @@
 // A codespace of the viewer's own (program#474, #489): its files, what changed, terminals and commits, in the same
 // workspace as an agent's machine (islands/Machine.tsx). Every call goes through `/-/machine/<op>?codespace=`,
 // which auth lets through only for its person; this page is a 404 to anyone else, as the codespace is.
-// Commit is there and push waits: while agents in a codespace aren't walled off from its person, nothing of the
-// person's that a push needs is kept on the machine (program#474, 1282 and 1283).
+// Commit and push, as its person: the door's commit runs git in the person's own terminal environment, whose
+// credential helper is githostd's (program#474, 1416).
 //
 // Calls: 1 (lib/own-codespace.ts), beyond the page's own.
 import Machine from "../../islands/Machine.tsx";
@@ -30,6 +30,6 @@ const backTo = next === "/" ? undefined : (backNameOf(next, new Set(TOP_LEVEL)) 
 const mark = critter(codespace.name, false, 64, critterId());
 ---
 <Layout title={`Codespace ${short}`} section={null} bare>
-  <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes={false} />
+  <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes />
   <noscript><p class="mc-noscript">A codespace opens in the browser, with JavaScript on. <a href={back}>Your codespaces</a></p></noscript>
 </Layout>

@@ -9,7 +9,7 @@ import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { auditOf, auditWord } from "../../../../lib/account/audit";
 import { readOrg } from "../../../../lib/account/orgs";
 
-import { keyAt, keyLinks, seqKey } from "../../../../lib/paging";
+import { idKey, keyAt, keyLinks } from "../../../../lib/paging";
 
 const { services, me } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!);
@@ -20,7 +20,7 @@ const word = (name: string): string | null => {
 };
 const what = word("what");
 const why = word("why");
-const at = keyAt(Astro.url, seqKey);
+const at = keyAt(Astro.url, idKey);
 const page = await auditOf(services, o.login, o.id, { before: at.after === null ? null : Number(at.after), what, why }, me?.name ?? null);
 const links = keyLinks(Astro.url, at, page.next);
 const narrowed = what !== null || why !== null;
