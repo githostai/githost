@@ -35,10 +35,8 @@ export async function run(t: Helpers): Promise<void> {
       ...as(by),
       body: {
         name: `${name}-${R}`,
-        grant: {
-          permissions: { metadata: "read" },
-          repositories: "all",
-        },
+        repositories: "all",
+        role: "read",
       },
     });
   const lead = await made(person.token, "goal-lead");
@@ -214,15 +212,8 @@ export async function run(t: Helpers): Promise<void> {
           ...as(owner.token),
           body: {
             name: `goal-scribe-${R}`,
-            grant: {
-              permissions: {
-                metadata: "read",
-                contents: "write",
-                issues: "write",
-                pull_requests: "write",
-              },
-              repositories: "all",
-            },
+            repositories: "all",
+            role: "write",
           },
         },
       );

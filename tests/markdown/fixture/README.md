@@ -46,10 +46,10 @@ an outside host (tests/images/service.ts), so they reach the page through the im
 
 ## Tables
 
-| Left | Center | Right |
-|:-----|:------:|------:|
-| `git push` | pushes | 1 |
-| a longer cell that wraps when the column is narrow | ✓ | 1,024 |
+| Left                                               | Center | Right |
+| :------------------------------------------------- | :----: | ----: |
+| `git push`                                         | pushes |     1 |
+| a longer cell that wraps when the column is narrow |   ✓    | 1,024 |
 
 <table>
   <tr>

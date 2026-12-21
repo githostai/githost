@@ -218,10 +218,8 @@ try {
     field(
       await rest("POST", "/user/agents", {
         name: "resting",
-        grant: {
-          permissions: { contents: "write", issues: "write" },
-          repositories: [SHOP],
-        },
+        repositories: [SHOP],
+        role: "write",
       }),
       "login",
     ),

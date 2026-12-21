@@ -99,7 +99,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await says(
     "it's taken away",
-    /wren can't work in harbor\/books now\. Add it again/,
+    /wren has no role in harbor\/books now\. Add it again/,
   );
   check(
     "harbor/books isn't offered any more",
@@ -192,7 +192,7 @@ export default async function walk(w: Walk): Promise<void> {
     await page.waitForLoadState("load");
     await says(
       "its own person, not an administrator there, takes it away",
-      /kit can't work in harbor\/trials now\. Add it again/,
+      /kit has no role in harbor\/trials now\. Add it again/,
     );
   }
 }
