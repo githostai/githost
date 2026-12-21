@@ -30,7 +30,8 @@
 //!   and goes on if githost can't be reached. Refused while `githostd run` holds the same home.
 //! - `githostd status`: sessions, folders and disk, from the runner's own record.
 //! - `githostd credential <get|store|erase> --socket <path>`: git's credential helper for the session
-//!   whose nonce is in GITHOST_SESSION (the session's settings name both).
+//!   whose nonce is in GITHOST_SESSION (the session's settings name both), or with none, a codespace's
+//!   person.
 //! - `githostd guard --rules <file>`: asked before each tool call of a session on a person's computer
 //!   (walls.rs); exits 2 to refuse it.
 //! - `githostd token --socket <path>`: the session's MCP `headersHelper`, the same way.
@@ -594,9 +595,11 @@ fn internal(cmd: &str, mut args: Vec<String>) {
     let rules = opt("--rules").map(PathBuf::from);
     match cmd {
         "credential" => {
-            let (Some(s), Some(n)) = (socket, nonce) else {
-                die("credential needs --socket and GITHOST_SESSION")
+            // With no session, it asks as none: in a codespace, its person's.
+            let Some(s) = socket else {
+                die("credential needs --socket")
             };
+            let n = nonce.unwrap_or_default();
             std::process::exit(helper::credential(
                 args.get(1).map(String::as_str).unwrap_or("get"),
                 &s,

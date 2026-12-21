@@ -114,13 +114,13 @@ export type MachineRefusal =
   | { readonly kind: "secrets" }
   /** No live session to wake from: none, or one still starting or stopping. */
   | { readonly kind: "no-machine" }
+  /** It runs in Claude Code on its person's computer through githost's plugin: nothing here to open. */
+  | { readonly kind: "in-claude-code" }
   /**
    * A month's limit is reached, its machine time's or its CI minutes', so githost starts no machine of its
    * own for it. `line` is the server's sentence, which says which, and until when.
    */
   | { readonly kind: "limit"; readonly line: string }
-  /** It runs on a computer of someone's, which githost doesn't open. */
-  | { readonly kind: "own-computer" }
   /**
    * It runs on its person's own computer, which isn't connected now: githost can't wake a computer, so
    * there's nothing to press, and the page looks again. Only the computer's person is told this.
@@ -130,6 +130,8 @@ export type MachineRefusal =
   | { readonly kind: "not-yours" }
   /** Signed out since the page opened. */
   | { readonly kind: "signed-out" }
+  /** One's own codespace, whose person's access to its repository ended: it doesn't start or open again. */
+  | { readonly kind: "access-ended" }
   | { readonly kind: "unreachable"; readonly status: number };
 
 /**
@@ -143,7 +145,8 @@ export function refusalOf(
   body?: unknown,
 ): MachineRefusal {
   if (type === "no-machine") return { kind: "no-machine" };
-  if (type === "own-computer") return { kind: "own-computer" };
+  if (type === "access-ended") return { kind: "access-ended" };
+  if (type === "in-claude-code") return { kind: "in-claude-code" };
   if (type === "over-limit") {
     const why = message ?? "its account reached a limit for the month";
     return {

@@ -902,15 +902,8 @@ pub struct Runner {
     workflows: crate::workflows::Workflows,
     /// Whether somebody is signed in to Claude here, unless this is an agent's own container.
     sign_in: Mutex<SignIn>,
-    /// In a codespace, why Claude Code's sandbox can't start there, while it can't (`check_sandbox`): no
-    /// agent starts, and its report says so (`sandbox_refused`), for githost to hold its starts.
-    no_sandbox: Mutex<Option<String>>,
-    /// In a codespace, whether Claude Code's sandbox was seen to start at the last `check_sandbox`: until it
-    /// has, its person's terminal is given no credential (`persons_credential`).
-    sandbox_seen: AtomicBool,
     /// In a codespace, what its person's own terminals present for their credential (`GITHOST_SESSION`), one
     /// for each disk, kept in githostd's own folder, which no agent here reads. Empty elsewhere.
-    person_nonce: String,
     /// Their credential while it has time left, as githost last gave it.
     persons: Mutex<Option<(String, crate::api::Token)>>,
     /// In a codespace, whether it stands by for its person's agents (choice.rs), kept on its disk; and
@@ -1216,38 +1209,6 @@ pub fn exports(vars: &[(String, String)]) -> String {
 const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's clones were back from its saved \
                        folder, so the job is left to the next one";
 
-/// Marks a person's own terminal in their own codespace (gh.sh).
-pub(crate) const OWN_TERMINAL: &str = "GITHOST_OWN_TERMINAL";
-
-/// What a codespace's person's terminal hears while its agents can't be shown to be behind the walls.
-const PERSONS_UNWALLED: &str = "githost-runner gives this terminal your credential once Claude Code's sandbox \
-                                starts here, so that no agent here can use it; it hasn't yet";
-
-/// What a codespace's person's terminal hears where githostd's own helper isn't a Unix socket.
-const PERSONS_OVER_TCP: &str = "githost-runner gives your credential only at its own socket, and its helpers \
-                                here are on a network port (`helper` in config.json or GITHOSTD_HELPER)";
-
-/// Where a codespace keeps its person's nonce, in githostd's own folder.
-const PERSON_NONCE: &str = "person-nonce";
-
-/// The codespace's person's nonce: made once for its disk, which keeps it.
-fn persons_nonce(home: &Path) -> String {
-    let file = home.join(PERSON_NONCE);
-    if let Ok(kept) = std::fs::read_to_string(&file)
-        && kept.trim().len() >= 32
-    {
-        return kept.trim().to_string();
-    }
-    let made = crate::util::hex(&crate::util::rand_bytes::<24>());
-    if let Err(e) = crate::util::write_private(&file, made.as_bytes()) {
-        record(
-            home,
-            json!({ "warning": format!("{}: {e}", file.display()) }),
-        );
-    }
-    made
-}
-
 /// Why githost gives a codespace's person no credential, in words.
 fn persons_refusal(why: &str, by: Option<&str>) -> String {
     match (why, by) {
@@ -1489,7 +1450,6 @@ const GITHOSTD_OWN: &[&str] = &[
     "githostd.sock",
     "helper-addr",
     SANDBOX_HELPER_FILE,
-    PERSON_NONCE,
     "records.jsonl",
     "browsers.log",
     LEASE_FILE,
@@ -1538,14 +1498,12 @@ fn entries(dir: &Path) -> Vec<std::ffi::OsString> {
 }
 
 /// What githostd keeps that a session may not even read: its own credential to githost, the
-/// address of the helper that answers for it, the login's lease, and what a codespace's person's
-/// terminal presents for their credential.
+/// address of the helper that answers for it, and the login's lease.
 const GITHOSTD_SECRET: &[&str] = &[
     "runner-token",
     "helper-addr",
     SANDBOX_HELPER_FILE,
     LEASE_FILE,
-    PERSON_NONCE,
 ];
 
 /// Where githostd keeps the sandboxed sessions' helper address (`sandbox_helper`).
@@ -2022,9 +1980,6 @@ fn home_as_tilde(said: &str, home: &Path) -> String {
 const UNSANDBOXED: &str = "Agents here run without Claude Code's sandbox, which can't start on this \
                            computer.";
 
-/// Why no agent starts in a codespace whose sandbox can't: there it would run as its person.
-const NO_SANDBOX_HERE: &str = "No agent can start in this codespace: Claude Code's sandbox, which keeps \
-                               agents from your sign-ins here, can't start";
 
 /// A job under way, counted (`Runner::at_work`) until it's dropped.
 struct AtWork(Arc<Runner>);
@@ -2089,11 +2044,7 @@ impl Runner {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        let mut cfg_secrets = crate::secrets::usable(&cfg.pass_env);
-        if cfg.codespace() {
-            // Claude Code would use one of these in place of the person's sign-in, unasked.
-            cfg_secrets.retain(|(k, _)| !CLAUDE_SIGN_IN.contains(&k.as_str()));
-        }
+        let cfg_secrets = crate::secrets::usable(&cfg.pass_env);
         // On a person's computer every session is walled (walls.rs), and runs in `acceptEdits`
         // whatever the config asked. githostd says so at startup when it changed the mode.
         // (`default` and `dontAsk` are no use with nobody there to answer, and the others let a
@@ -2115,15 +2066,9 @@ impl Runner {
             strict_mcp: cfg.strict_mcp,
             resume_repeats_flags: cfg.resume_repeats_flags,
             no_caps: std::sync::atomic::AtomicBool::new(false),
-            bare: cfg.codespace(),
         };
         let api = Client::new(cfg.runner_host(), runner_token);
         let exe = crate::walls::this_program(&home, &cfg.root(&home));
-        let person_nonce = if codespace {
-            persons_nonce(&home)
-        } else {
-            String::new()
-        };
         // A refusal's body says why (stopped, not in the grant): ended.rs reads it.
         let disk = crate::disk_save::DiskSave::new(
             cfg.container
@@ -2193,9 +2138,6 @@ impl Runner {
             behind: Mutex::default(),
             workflows,
             sign_in: Mutex::default(),
-            no_sandbox: Mutex::new(None),
-            sandbox_seen: AtomicBool::new(false),
-            person_nonce,
             persons: Mutex::default(),
             choice: Mutex::new(choice),
             known: AtomicBool::new(!codespace),
@@ -2531,7 +2473,7 @@ impl Runner {
         let mut last = String::new();
         for a in tries {
             let me = self.clone();
-            match crate::helper::serve(&a, move |n, by| me.lookup_with_person(n, by)) {
+            match crate::helper::serve(&a, move |n, by| me.lookup(n, by)) {
                 Ok(bound) => {
                     let _ = std::fs::write(&saved, &bound);
                     let unix = !crate::helper::is_tcp(&bound);
@@ -2783,33 +2725,24 @@ impl Runner {
                 env.push((k.clone(), v.to_string()));
             }
         }
-        // Every secret in an agent's machine, the sign-in ones too, over whatever stand-in the session's
-        // settings had. In a codespace Claude Code would use one in place of its person's own sign-in.
-        if !self.cfg.codespace() {
-            for (k, v) in self.sign_in_secrets() {
-                env.retain(|(n, _)| *n != k);
-                env.push((k, v));
-            }
+        // Every secret, the sign-in ones too, over whatever stand-in the session's settings had.
+        for (k, v) in self.sign_in_secrets() {
+            env.retain(|(n, _)| *n != k);
+            env.push((k, v));
         }
-        // A person's own terminal in their codespace, where gh.sh tells them why it can't sign in yet. It
-        // chooses words only: gh.sh never uses a saved sign-in, marked or not, and an agent can set it too.
-        env.retain(|(n, _)| n != OWN_TERMINAL);
         // Never a session's: marked as that (sweep.rs), it'd be ended when the agent sleeps.
         env.retain(|(n, _)| n != "CLAUDE_ENV_FILE" && n != "GITHOST_SESSION");
         if self.cfg.codespace() && asked.is_none() {
             env.retain(|(n, _)| n != "GITHOST_URL");
             env.push(("GITHOST_URL".into(), self.cfg.host().to_string()));
-            env.push((OWN_TERMINAL.into(), "1".into()));
             env.extend(self.persons_git());
         }
         Ok(env)
     }
 
-    /// How git in a codespace's person's own terminal, and gh through it (gh.sh), signs in to githost as them:
-    /// it asks githostd at its own address, presenting the person's nonce (`persons_credential`). Only for
-    /// githost: every helper configured before it is cleared for githost's host, so nothing saved answers there,
-    /// and their helpers for anywhere else stay. Nothing is written to disk; the nonce is in the terminal's
-    /// environment, which no agent here reads (walls.rs).
+    /// How git in a codespace's person's terminal, and gh through it (gh.sh), signs in to githost as them: it
+    /// asks githostd at its own address, as no session (`persons_credential`). Only for githost: every helper
+    /// configured before it is cleared for githost's host, and their helpers for anywhere else stay.
     fn persons_git(&self) -> Vec<(String, String)> {
         let host = self.cfg.host();
         let helper = format!(
@@ -2818,7 +2751,6 @@ impl Runner {
             quote(&self.helper_addr())
         );
         [
-            ("GITHOST_SESSION", self.person_nonce.clone()),
             ("GIT_CONFIG_COUNT", "2".into()),
             ("GIT_CONFIG_KEY_0", format!("credential.{host}.helper")),
             ("GIT_CONFIG_VALUE_0", String::new()),
@@ -2920,27 +2852,17 @@ impl Runner {
         Ok(t)
     }
 
-    /// For the helpers at githostd's own address, which only its user's processes outside the sandbox reach: a
-    /// session's, as `lookup`, and in a codespace its person's own terminal's too (`persons_credential`). The
-    /// loopback port sandboxed sessions' git asks at answers sessions only.
-    pub fn lookup_with_person(
-        &self,
-        nonce: &str,
-        asker: crate::helper::Asker,
-    ) -> Result<(String, String), String> {
-        if !self.person_nonce.is_empty() && nonce == self.person_nonce {
-            return self.persons_credential();
-        }
-        self.lookup(nonce, asker)
-    }
-
-    /// For the helpers: the login and token of the session whose nonce this is.
-    /// It reads the snapshot (`creds`): no job, reconcile or state write delays it.
+    /// For the helpers: the login and token of the session whose nonce this is, and in a codespace, asked as no
+    /// session, its person's (`persons_credential`). It reads the snapshot (`creds`): no job, reconcile or state
+    /// write delays it.
     pub fn lookup(
         &self,
         nonce: &str,
         asker: crate::helper::Asker,
     ) -> Result<(String, String), String> {
+        if nonce.is_empty() && self.cfg.codespace() {
+            return self.persons_credential();
+        }
         let (session, login) = self
             .creds
             .read()
@@ -2960,25 +2882,10 @@ impl Runner {
         Ok((login, t.token))
     }
 
-    /// What `git` and `gh` use in a codespace's person's own terminal: their own credential, for its one
-    /// repository, renewed when it has less than ten minutes left. Given only while every agent here is
-    /// behind the walls: githostd starts none outside Claude Code's sandbox in a codespace, and none while it
-    /// can't start (`check_sandbox`), so until the sandbox has been seen to start, nothing is given. Not yet
-    /// seen, it's looked at again first: the setup's clone can ask before `run` has. What githost says instead
-    /// is said in words; githost not answering is said as that, never as access ended.
+    /// What `git` and `gh` use in a codespace as its person: their own credential, for its one repository,
+    /// renewed when it has less than ten minutes left. What githost says instead is said in words; githost not
+    /// answering is said as that, never as access ended.
     fn persons_credential(&self) -> Result<(String, String), String> {
-        if self.cfg.codespace() && !self.sandbox_seen.load(Ordering::SeqCst) {
-            let _ = self.check_sandbox();
-        }
-        if !(self.cfg.codespace() && self.cfg.walled() && self.sandbox_seen.load(Ordering::SeqCst))
-        {
-            return Err(PERSONS_UNWALLED.into());
-        }
-        // Only at a Unix socket, whose peer is this user: over TCP the nonce would be all that stood between
-        // the person's credential and whatever on the machine can reach the port.
-        if crate::helper::is_tcp(&self.helper_addr()) {
-            return Err(PERSONS_OVER_TCP.into());
-        }
         let mut held = self.persons.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((login, t)) = held.as_ref()
             && t.expires_at - now() > 600
@@ -3203,13 +3110,13 @@ impl Runner {
             let w = crate::walls::Walls::new(&crate::walls::Places {
                 home: &self.home,
                 others: &others,
-                person: self.cfg.codespace().then_some(self.person.as_path()),
                 root: &self.root(),
                 claude: &claude_dir(),
                 workdir: &s.workdir,
                 tmp: &tmp,
                 files: &dir,
                 exe: &self.exe,
+                person: None,
             });
             // There before the session is, so a Mac's disk, which takes `.CLAUDE` for `.claude`,
             // has only the one that can't be written.
@@ -3313,7 +3220,7 @@ impl Runner {
         // Where the sandbox can't run and the person said agents may work without it (check_sandbox,
         // just before): the same walls and permissions, with nothing holding the shell. `allow` has
         // Bash, so no command waits on a prompt.
-        if self.cfg.container.is_none() && self.unsandboxed.load(Ordering::Relaxed) {
+        if self.cfg.walled() && self.unsandboxed.load(Ordering::Relaxed) {
             settings["sandbox"] = json!({ "enabled": false });
         }
         if let Some(c) = &self.cfg.container {
@@ -3340,25 +3247,6 @@ impl Runner {
                 if let Some(deny) = settings["permissions"]["deny"].as_array_mut() {
                     deny.push(json!(format!("WebFetch(domain:{})", host_of(&c.gateway))));
                 }
-                // Nor does the person's own memory reach it: Claude Code reads it as the session starts, with
-                // no tool call for the guard to see. It reads it from each folder above the session's, and
-                // those in their home are theirs, wherever the agents' folders are kept; and their user
-                // memory and rules (access-set, program#474). The session's own folder keeps its own.
-                let real = |p: PathBuf| p.real().unwrap_or(p);
-                let (home, claude) = (real(self.person.clone()), real(claude_dir()));
-                let workdir = real(s.workdir.clone());
-                let mut excludes: Vec<String> = workdir
-                    .ancestors()
-                    .skip(1)
-                    .take_while(|a| a.starts_with(&home))
-                    .flat_map(|a| {
-                        ["CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md"]
-                            .map(|n| a.join(n).display().to_string())
-                    })
-                    .collect();
-                excludes.push(claude.join("CLAUDE.md").display().to_string());
-                excludes.push(format!("{}/**", claude.join("rules").display()));
-                settings["claudeMdExcludes"] = json!(excludes);
             } else if s.agent.remote_control {
                 // Claude Code signs in with the owner's login (claude_login.rs) and talks to
                 // Anthropic itself: Remote Control refuses a token and any other base URL, and
@@ -4872,18 +4760,6 @@ impl Runner {
         let env = self.base_env();
         crate::walls::claude_ready(&self.cfg.claude, &env)?;
         let no = crate::walls::sandbox_runs(&env, self.claude.caps(false)).err();
-        if self.cfg.codespace() {
-            // No agent works here unwalled: the person's own terminal and sign-ins share this machine,
-            // and nobody is here to choose otherwise. Said in the report too (`sandbox_refused`), so githost
-            // holds its starts until it can, rather than handing them here to be refused.
-            let why = no.map(|n| n.why().to_string());
-            self.sandbox_seen.store(why.is_none(), Ordering::SeqCst);
-            *self.no_sandbox.lock().unwrap() = why.clone();
-            return match why {
-                None => Ok(()),
-                Some(why) => Err(format!("{NO_SANDBOX_HERE}: {why}")),
-            };
-        }
         let without = no.is_some();
         if self.unsandboxed.swap(without, Ordering::Relaxed) != without {
             let mut conditions = self.conditions.lock().unwrap();
@@ -7503,13 +7379,6 @@ impl Runner {
         if self.tells_sign_in() {
             said["claude_signed_in"] = json!(signed_in);
         }
-        // Present on every report while no agent can start in a codespace, the sandbox's own reason in
-        // its words. githost reads one without it as "it runs" and lets go of the starts it held.
-        if self.cfg.codespace()
-            && let Some(why) = self.no_sandbox.lock().unwrap().clone()
-        {
-            said["sandbox_refused"] = json!(why);
-        }
         if let Some(setup) = self.own.as_ref().and_then(|o| o.setup()) {
             said["setup"] = json!(setup);
         }
@@ -7577,7 +7446,7 @@ impl Runner {
         let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"], "workflows": said["workflows"], "platform": said["platform"] });
         // Not in `said`: a job starting or ending is no reason of its own to report.
         body["workflows"]["running"] = json!(self.workflows.here());
-        for k in ["claude_signed_in", "sandbox_refused", "setup"] {
+        for k in ["claude_signed_in", "setup"] {
             if let Some(v) = said.get(k) {
                 body[k] = v.clone();
             }
@@ -8367,10 +8236,7 @@ impl Runner {
         if let Err(w) = self.check_sandbox() {
             eprintln!("githost-runner: {w}");
             record(&self.home, json!({ "warning": w }));
-            // A codespace's report says it as `sandbox_refused` (`check_sandbox`).
-            if !self.cfg.codespace() {
-                self.conditions.lock().unwrap().push(homeless(&w));
-            }
+            self.conditions.lock().unwrap().push(homeless(&w));
         }
         self.tick();
         let me = self.clone();
@@ -9847,9 +9713,7 @@ mod tests {
         assert!(door.contains(&("ANTHROPIC_API_KEY".into(), "sk-it's".into())));
         assert!(!door.iter().any(|(k, _)| k == "CLAUDE_ENV_FILE"));
         assert_eq!(r.door_folder(None).unwrap(), s.workdir);
-        let of_agents_machine = door;
-        // In a person's codespace the machine's own shell has nothing of the agent's, and nobody's has a
-        // sign-in Claude Code would use in place of the person's.
+        // In a person's codespace the machine's own shell has nothing of the agent's.
         let value = |env: &[(String, String)], name: &str| {
             let found = env.iter().find(|(k, _)| k == name);
             found.map(|(_, v)| v.clone())
@@ -9888,17 +9752,11 @@ mod tests {
         );
         for env in [&mine, &agents] {
             assert_eq!(value(env, "DB_URL").as_deref(), Some("postgres://s3cret"));
-            assert_eq!(value(env, "ANTHROPIC_API_KEY"), None);
+            assert_eq!(value(env, "ANTHROPIC_API_KEY").as_deref(), Some("sk-it's"));
         }
-        // Only the person's own terminal in their codespace is marked as theirs, and what they save there
-        // goes in their home, never an agent's folder.
-        assert_eq!(value(&mine, OWN_TERMINAL).as_deref(), Some("1"));
+        // What the person saves in their terminal goes in their home, never an agent's folder.
         assert_eq!(value(&mine, "GITHOST_URL"), value(&agents, "GITHOST_URL"));
         assert!(value(&mine, "GITHOST_URL").is_some());
-        for env in [&agents, &of_agents_machine, &launch] {
-            assert_eq!(value(env, OWN_TERMINAL), None);
-        }
-        assert!(!of_agent.contains_key(OWN_TERMINAL));
         for k in ["XDG_CONFIG_HOME", "GH_CONFIG_DIR"] {
             assert!(of_agent.contains_key(k), "{k}");
             assert_eq!(value(&mine, k), None, "{k}");
@@ -9936,9 +9794,6 @@ mod tests {
         let mut r = Runner::new(d.join("person/.githostd"), cfg, "t", None);
         Arc::get_mut(&mut r).unwrap().person = d.join("person");
         assert!(r.cfg.walled());
-        // Every claude command there, and so each session, with no capabilities and none to gain.
-        assert_eq!(r.claude.caps(false), crate::caps::Caps::None);
-        assert_eq!(r.claude.caps(true), crate::caps::Caps::None);
         *r.mcp.lock().unwrap() = Some("http://127.0.0.1:9/mcp".into());
         let s: Session = serde_json::from_value(json!({
             "session": "s1", "agent": { "login": "o/a" },
@@ -9962,8 +9817,8 @@ mod tests {
             "{deny:?}"
         );
         assert!(deny.contains(&json!("Read(//proc/**)")) || !cfg!(target_os = "linux"));
-        // The person's home whole, their sign-ins in it, and githostd's own folder; the session's
-        // own given back.
+        // githostd's own folder is hidden, with the session's own given back. Nothing of the person's is:
+        // their agents read their home, sign-ins and memory as Claude Code does on their laptop.
         let list = |k: &str| -> Vec<String> {
             sandbox["filesystem"][k]
                 .as_array()
@@ -9974,18 +9829,13 @@ mod tests {
         };
         let (hidden, read) = (list("denyRead"), list("allowRead"));
         let real = |p: &str| d.join(p).real().unwrap().display().to_string();
-        assert!(hidden.contains(&real("person")), "{hidden:?}");
         let home = real("person/.githostd");
         assert!(
-            hidden
-                .iter()
-                .any(|h| home.starts_with(h.as_str()) && *h != real("person")),
+            hidden.iter().any(|h| home.starts_with(h.as_str())),
             "{home} in {hidden:?}"
         );
+        assert!(!hidden.contains(&real("person")), "{hidden:?}");
         assert!(read.contains(&real("person/work")), "{read:?}");
-        // A Read rule for the home would refuse the session's own too: the guard holds it instead.
-        let person = format!("Read(/{})", real("person"));
-        assert!(!deny.iter().any(|r| r == &json!(person)), "{deny:?}");
         let walls: crate::walls::Walls =
             serde_json::from_slice(&std::fs::read(sp.with_file_name("walls.json")).unwrap())
                 .unwrap();
@@ -9993,38 +9843,13 @@ mod tests {
             let at = d.join(p).real().unwrap_or_else(|_| d.join(p));
             walls.refuse("Read", &json!({ "file_path": at }), &d.join("person/work"))
         };
-        assert!(reads("person/.git-credentials").is_some());
-        assert!(
-            reads("person/notes.txt").is_some(),
-            "anything of theirs, not a list"
-        );
+        assert!(reads("person/.githostd/state.json").is_some());
+        assert_eq!(reads("person/.git-credentials"), None);
+        assert_eq!(reads("person/notes.txt"), None);
         assert_eq!(reads("person/work/README.md"), None);
-        // While its sandbox can't start, every report says so: githost reads a report without it as
-        // "it runs", and lets go of the starts it was holding.
-        assert!(r.said().get("sandbox_refused").is_none());
-        *r.no_sandbox.lock().unwrap() = Some("bwrap: no user namespaces".into());
-        for _ in 0..2 {
-            assert_eq!(r.said()["sandbox_refused"], "bwrap: no user namespaces");
-        }
-        // Nor the person's own memory, which Claude Code reads with no tool call.
-        let excludes = v["claudeMdExcludes"].to_string();
-        for mine in [
-            "person/CLAUDE.md",
-            "person/CLAUDE.local.md",
-            "person/.claude/CLAUDE.md",
-        ] {
-            let (up, name) = mine.split_once('/').unwrap();
-            let mine = format!("{}/{name}", real(up));
-            assert!(
-                excludes.contains(&format!("\"{mine}\"")),
-                "{mine} in {excludes}"
-            );
-        }
-        let own = format!("\"{}/CLAUDE.md\"", real("person/work"));
-        assert!(
-            !excludes.contains(&own),
-            "the session's own memory is its own: {excludes}"
-        );
+        assert!(v.get("claudeMdExcludes").is_none(), "{v}");
+        // Where its sandbox can't start, its agents run without it, as on a laptop, and the page says so.
+        assert!(!r.said().to_string().contains("sandbox_refused"));
         // Its program's settings, hooks included, aren't taken in here, as on a person's computer.
         assert_eq!(v["permissions"]["defaultMode"], "acceptEdits");
         let _ = std::fs::remove_dir_all(&d);
@@ -10201,8 +10026,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// A codespace's person's own terminal signs in to githost as them, through githostd at its own address
-    /// only, and only once agents there are shown to be behind the walls.
+    /// A codespace's person's own terminal signs in to githost as them, through githostd at its own address.
     /// The page's Commit and push (the machine door's commit, commit.rs) runs git with the person's own terminal's
     /// environment, so its push signs in to githost as them through githostd's socket, as their terminal's does.
     #[cfg(unix)]
@@ -10272,7 +10096,6 @@ mod tests {
             .join("githost-runner");
         assert!(built.exists(), "{} isn't built", built.display());
         Arc::get_mut(&mut r).unwrap().exe = built;
-        r.sandbox_seen.store(true, Ordering::SeqCst);
         r.bind_helper().unwrap();
         let clone = d.join("work");
         let git = |args: &[&str]| {
@@ -10307,7 +10130,7 @@ mod tests {
     }
 
     #[test]
-    fn a_codespaces_person_gets_their_credential_only_behind_the_walls() {
+    fn a_codespaces_person_gets_their_own_credential_from_githostd() {
         let d = std::env::temp_dir().join(format!("githostd-persons-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("githostd")).unwrap();
@@ -10352,56 +10175,34 @@ mod tests {
             ..Config::default()
         };
         let r = Runner::new(d.join("githostd"), cfg(true), "t", None);
-        let nonce = r.person_nonce.clone();
-        assert!(nonce.len() >= 32);
-        let v = std::fs::metadata(d.join("githostd").join(PERSON_NONCE))
-            .unwrap()
-            .permissions();
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(v.mode() & 0o777, 0o600);
-        // Until Claude Code's sandbox is seen to start here, nothing is asked of githost or given.
         let by = crate::helper::Asker::Git;
-        assert_eq!(
-            r.lookup_with_person(&nonce, by).unwrap_err(),
-            PERSONS_UNWALLED
-        );
-        r.sandbox_seen.store(true, Ordering::SeqCst);
         let given = Ok(("ada".to_string(), "ghm_theirs".to_string()));
-        assert_eq!(r.lookup_with_person(&nonce, by), given);
+        // Asked as no session, at either of githostd's addresses.
+        assert_eq!(r.lookup("", by), given);
         // Kept while it has time left.
-        assert_eq!(r.lookup_with_person(&nonce, by), given);
-        // The loopback port sandboxed sessions' git asks at never answers for the person.
-        assert_eq!(r.lookup(&nonce, by).unwrap_err(), crate::helper::NOT_HERE);
+        assert_eq!(r.lookup("", by), given);
         assert_eq!(
-            r.lookup_with_person("", by).unwrap_err(),
+            r.lookup("someone-else", by).unwrap_err(),
             crate::helper::NOT_HERE
         );
-        // Nor githostd's own helper where it's on a network port, whose peer isn't checked.
-        let unix = r.helper.lock().unwrap().clone();
-        *r.helper.lock().unwrap() = "tcp:127.0.0.1:1".into();
-        assert_eq!(
-            r.lookup_with_person(&nonce, by).unwrap_err(),
-            PERSONS_OVER_TCP
-        );
-        *r.helper.lock().unwrap() = unix;
         // A refusal says who decided; githost not answering says to try again, never that access ended.
         r.persons.lock().unwrap().as_mut().unwrap().1.expires_at = now() + 60;
         assert_eq!(
-            r.lookup_with_person(&nonce, by).unwrap_err(),
+            r.lookup("", by).unwrap_err(),
             "acme doesn't allow codespaces on this repository"
         );
-        let e = r.lookup_with_person(&nonce, by).unwrap_err();
+        let e = r.lookup("", by).unwrap_err();
         assert!(e.contains("try again"), "{e}");
         assert_eq!(
             asked.join().unwrap(),
             vec!["POST /api/runner/credential"; 3]
         );
-        // Its terminal presents the nonce, and git there asks githostd for githost only; an agent's never.
+        // Git in its terminal asks githostd for githost only.
         let mine = r.door_env(None).unwrap();
         let value = |env: &[(String, String)], name: &str| {
             env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
         };
-        assert_eq!(value(&mine, "GITHOST_SESSION"), Some(nonce.clone()));
+        assert_eq!(value(&mine, "GITHOST_SESSION"), None);
         let host = r.cfg.host().to_string();
         assert_eq!(value(&mine, "GIT_CONFIG_COUNT").as_deref(), Some("2"));
         for i in 0..2 {
@@ -10412,17 +10213,12 @@ mod tests {
         }
         assert_eq!(value(&mine, "GIT_CONFIG_VALUE_0").as_deref(), Some(""));
         let helper = value(&mine, "GIT_CONFIG_VALUE_1").unwrap();
-        assert!(helper.contains(" credential --socket ") && !helper.contains(&nonce));
-        // The disk keeps it.
-        drop(r);
-        let again = Runner::new(d.join("githostd"), cfg(true), "t", None);
-        assert_eq!(again.person_nonce, nonce);
-        // Anywhere but a codespace there's no person's terminal to give anything to.
+        assert!(helper.contains(" credential --socket "));
+        // Anywhere but a codespace there's no person to give anything for.
         let elsewhere = Runner::new(d.join("elsewhere"), cfg(false), "t", None);
-        assert_eq!(elsewhere.person_nonce, "");
         assert_eq!(
-            value(&elsewhere.door_env(None).unwrap(), "GITHOST_SESSION"),
-            None
+            elsewhere.lookup("", by).unwrap_err(),
+            crate::helper::NOT_HERE
         );
         let _ = std::fs::remove_dir_all(&d);
     }

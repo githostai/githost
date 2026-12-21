@@ -1107,6 +1107,43 @@ function selectWaiting(
     }));
 }
 
+/** The most of a workflow's runs a pass looks back over for failures it puts right. */
+const PUT_RIGHT_WINDOW = 50;
+
+/** A run as a pass weighs it (ci-jobs-ops.ts putRightBy). */
+interface RecentRun {
+  readonly runId: number;
+  readonly workflowId: number;
+  readonly headBranch: string | null;
+  readonly pulls: readonly number[];
+  readonly conclusion: string | null;
+  readonly triggeredBy: Repo.AccountId;
+  /** When it last changed: for a finished run, when it finished. */
+  readonly updatedAt: Repo.Millis;
+}
+
+/** The newest PUT_RIGHT_WINDOW runs of `workflowId`, whatever their branch: one index range. */
+function selectRecent(sql: SqlStorage, workflowId: number): RecentRun[] {
+  return sql
+    .exec<{
+      readonly runId: number;
+      readonly workflowId: number;
+      readonly headBranch: string | null;
+      readonly pulls: string;
+      readonly conclusion: string | null;
+      readonly triggeredBy: number;
+      readonly updatedAt: number;
+    }>(
+      "SELECT run_id AS runId, workflow_id AS workflowId, head_branch AS headBranch, pulls, conclusion, " +
+        "triggering_actor_id AS triggeredBy, updated_at AS updatedAt FROM ci_runs " +
+        "WHERE workflow_id = ? ORDER BY run_id DESC LIMIT ?",
+      workflowId,
+      PUT_RIGHT_WINDOW,
+    )
+    .toArray()
+    .map((r) => ({ ...r, pulls: numbers(r.pulls) }));
+}
+
 /** Who approved a held run, and when (CiControlOps.approve): the run's `approved`. */
 function setApproved(
   sql: SqlStorage,
@@ -1133,6 +1170,7 @@ export {
   setApprovers,
   selectApprovers,
   selectWaiting,
+  selectRecent,
   RUN_WINDOW,
   setJobLog,
   carryJobLog,
