@@ -311,21 +311,21 @@ describe("a self-hosted job", () => {
 
   it("goes to another once whoever offered its computer administers the repository no more", async () => {
     const w = await world();
+    // Offered by someone who administers the repository by a role, not by owning it.
     w.roles.set(PUSHER, "admin");
-    await offered(w);
-    const jobId = await selfHosted(w, { accountId: PUSHER, ownerId: null });
-    expect(w.toComputers).toEqual([{ runnerId: "rstudio", jobId }]);
     await inRepo(w, (ctx) =>
       CiComputersSql.putComputer(ctx.sql, {
         ...offer,
-        runnerId: "rspare",
-        name: "spare",
-        ownerId: PUSHER,
+        runnerId: "rstudio",
         offeredBy: PUSHER,
         offeredAt: Date.now(),
       }),
     );
-    w.roles.set(OWNER, "write");
+    const jobId = await selfHosted(w, { accountId: PUSHER, ownerId: null });
+    expect(w.toComputers).toEqual([{ runnerId: "rstudio", jobId }]);
+    await offered(w, "rspare", { ...offer, name: "spare" });
+    // Their role is cut to write: they can still push, and set the job going, but not offer.
+    w.roles.set(PUSHER, "write");
     const take = (runner: string) =>
       runnerSeal(runner).then((seal) =>
         call(w, "POST", "/ci/computer-jobs/" + String(jobId) + "/take", seal),
