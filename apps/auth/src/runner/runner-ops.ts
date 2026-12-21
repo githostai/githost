@@ -1119,8 +1119,13 @@ async function pickRunner(
   );
   const may = (load: Runner.Load): boolean =>
     Runner.mayStartOn(load.runner, body.by, (id) => listed.has(id), beside);
+  // A codespace is only ever its person's own (selectCodespaceLoads, at this owner), so one they chose for
+  // this agent, or its conversation is on, is where they put it: whoever wakes it, it goes back there.
+  // A codespace has no list, so nobody else could be let in (program#474).
+  const kept = (load: Runner.Load): boolean =>
+    may(load) || load.runner.kind === "codespace";
   const one = (load: Runner.Load): Runner.Pick =>
-    may(load) ? Runner.pickedOf(load, now) : notAllowed(context, load.runner);
+    kept(load) ? Runner.pickedOf(load, now) : notAllowed(context, load.runner);
   if (runner !== null) {
     const [named, ...more] = matches.filter(may);
     const [other] = matches.filter((load) => load.runner.kind !== "codespace");
@@ -1163,13 +1168,14 @@ async function pickRunner(
     // The one its conversation is on, while it's there; gone, a new conversation on another goes on
     // with its role and goal sooner than this one waits for a computer that may not come back.
     if (conversation !== undefined)
-      return !may(conversation) || online(conversation)
+      return !kept(conversation) || online(conversation)
         ? one(conversation)
         : (elsewhere() ?? one(conversation));
     // Beside the agent that starts it, while that computer is on and has room.
     if (home !== undefined && online(home) && home.live < home.runner.capacity)
       return Runner.pickedOf(home, now);
-    const first = loads[0];
+    // Refused as a computer they could be put on the list of; a codespace has none, so it's as no computer.
+    const first = loads.find((load) => load.runner.kind !== "codespace");
     return allowed.length === 0 && first !== undefined
       ? notAllowed(context, first.runner)
       : Runner.choose(allowed, now);
