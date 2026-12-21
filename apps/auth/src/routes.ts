@@ -2029,6 +2029,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "transcript",
+    method: "GET",
+    path: "/transcripts/:session/changes",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 2,
+    rows: { read: 10, written: 0 },
+    summary:
+      "What the session's agent had changed and not pushed when its runner last looked, by file name and line count: {at, clones}, `at` null where it never did. To whoever may read its transcript, checked the same way (1).",
+  },
+  {
+    aspect: "transcript",
+    method: "PUT",
+    path: "/transcripts/:session/changes",
+    accepts: [runner, principal, service(FRONTS, "session")],
+    // A machine's session: its person still in the organization (1), and their answer (1).
+    subrequests: 2,
+    summary:
+      "{clones}, replacing what was there: from whoever may append the session's transcript, refused where that's not kept, deleted, or its session ended over a day ago. 413 past MAX_CHANGES_BYTES; 422 a path outside the agent's folder.",
+  },
+  {
+    aspect: "transcript",
     method: "DELETE",
     path: "/transcripts/:session",
     accepts: [principal, service(FRONTS, "session")],
