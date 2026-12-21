@@ -180,8 +180,9 @@ export function Changes({
             {held.length > 0 && (
               <>
                 <h2>
-                  In its {many(c.commits.length, "commit")}
-                  {c.against !== null && <> since {c.against}</>}
+                  {waiting.length === c.commits.length
+                    ? "Changed in those commits"
+                    : `Changed in its ${many(c.commits.length, "commit")}`}
                 </h2>
                 <Files
                   clone={c}

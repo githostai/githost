@@ -491,6 +491,7 @@ function Open({
           />
           {limit?.stopped === true ? "stopped" : "running"}
         </span>
+        {following.line}
       </div>
       <div role="status">
         {limit !== null && (
@@ -504,7 +505,6 @@ function Open({
           </p>
         )}
       </div>
-      {following.line}
       <div className="mc-with">
         <Workspace
           ref={workspace}

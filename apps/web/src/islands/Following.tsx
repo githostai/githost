@@ -347,7 +347,7 @@ export function useFollowing({
               workspace.current?.openFile({ path: face.path, follow: true });
           }}
         >
-          Back to {short}
+          Follow {short}
         </button>
       )}
     </div>
@@ -391,8 +391,9 @@ export function useFollowing({
 /** The caption: what it's doing, in words. Its command itself is in front, in the terminals. */
 function Words({ doing, short }: { doing: Doing; short: string }): ReactNode {
   switch (doing.kind) {
+    // The bar already says it's running: nothing more to say until it does something.
     case "idle":
-      return <p className="fl-w">{short}</p>;
+      return <p className="fl-w" />;
     case "thinking":
       return (
         <p className="fl-w">

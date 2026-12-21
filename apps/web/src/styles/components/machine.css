@@ -1093,13 +1093,13 @@ tr.ch-del {
 
 /* Following the agent (islands/Following.tsx): one line over its files saying what it's doing, with its face while
    it runs something. */
+/* What it's doing, in the one bar at the top, after whether it's running. */
 .fl {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-inline);
-  min-height: var(--control-md);
-  padding: 0 var(--space-parts);
-  border-block-end: 1px solid var(--border-muted);
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
@@ -1117,6 +1117,21 @@ tr.ch-del {
   align-items: baseline;
   gap: var(--space-inline);
   white-space: nowrap;
+  overflow: hidden;
+}
+@media (max-width: 47.99rem) {
+  /* One bar on a phone too: the agent, whether it runs and what it's doing. The page's name stays for readers. */
+  .mc-slash {
+    display: none;
+  }
+  .mc-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 .fl-why {
   flex: none;
