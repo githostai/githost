@@ -4,7 +4,6 @@
 // and dark. Only made-up people and repositories.
 //
 //   node scripts/look.ts --walk scripts/walk-codespace-held.ts
-import { signInAgain } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
 
 const SIZES = [1440, 390] as const;
@@ -62,6 +61,12 @@ export default async function walk(w: Walk): Promise<void> {
     `${String(started.status)} ${await started.text()}`,
   );
 
+  // Held once the codespace's queue has said why it waits, a moment after the start.
+  for (let i = 0; i < 20; i++) {
+    await page.goto(`${base}/agents/mara/tern`);
+    if (/Waiting/.test(await main())) break;
+    await page.waitForTimeout(1000);
+  }
   const views = async (who: string, says: RegExp): Promise<void> => {
     for (const width of SIZES)
       for (const scheme of SCHEMES) {
@@ -83,8 +88,29 @@ export default async function walk(w: Walk): Promise<void> {
   };
   // To her: her codespace by name, and what brings it up.
   await views("hers", /Waiting/);
-  // To someone else who reads the page: only that it waits on her.
-  const other = await signInAgain(base, "ines");
+  // To someone else who reads the page, one of the organization's agents: only that it waits on her.
+  const kept: unknown = seed;
+  const tokens =
+    typeof kept === "object" && kept !== null && "agents" in kept
+      ? kept.agents
+      : undefined;
+  const token =
+    typeof tokens === "object" && tokens !== null && "harbor/lead" in tokens
+      ? tokens["harbor/lead"]
+      : undefined;
+  check("the seed kept harbor/lead's token", typeof token === "string");
+  if (typeof token !== "string") return;
+  const signedIn = await fetch(`${base}/signin`, {
+    method: "POST",
+    headers: { origin: base },
+    body: new URLSearchParams({ name: "harbor/lead", token }),
+    redirect: "manual",
+  });
+  const other = /githost_session=([^;]+)/.exec(
+    signedIn.headers.get("set-cookie") ?? "",
+  )?.[1];
+  check("harbor/lead signs in", other !== undefined, signedIn.status);
+  if (other === undefined) return;
   await context.clearCookies();
   await context.addCookies([
     { name: "githost_session", value: other, url: base },
