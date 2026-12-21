@@ -77,7 +77,7 @@ export async function seedMore({
   // A page's form takes a signed-in session, and the seed keeps only root's: so root, a site administrator,
   // adds itself as an owner here.
   await asRoot.json("PUT", `/api/admin/orgs/${PROJECT_OWNER}/members/root`, {
-    body: { role: "admin" },
+    body: { role: "owner" },
   });
   const page = async (
     path: string,
