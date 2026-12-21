@@ -63,6 +63,16 @@ const LED_SCAN = 20;
 /** How long an agent not at work and asking nobody has been still before Home folds it into a count. */
 const QUIET_MS = 24 * 3_600_000;
 
+/** Whether a stored value is a run's state. */
+const isRunState = (v: unknown): v is ListingRunState =>
+  v === "starting" ||
+  v === "running" ||
+  v === "asleep" ||
+  v === "stopping" ||
+  v === "ended" ||
+  v === "unheard" ||
+  v === "none";
+
 /** Whether a run is live: starting, at work or between turns, asleep. */
 const isLiveRun = (state: ListingRunState): boolean =>
   state === "starting" || state === "running" || state === "asleep";
@@ -467,7 +477,7 @@ function isHeld(
   );
 }
 
-export { isHeld, isHeldOn, isLiveRun, RUN_WITHHELD };
+export { isHeld, isHeldOn, isLiveRun, isRunState, RUN_WITHHELD };
 export { LED_SCAN, QUIET_MS };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {

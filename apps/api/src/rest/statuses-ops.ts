@@ -160,17 +160,14 @@ function statusOut(
   };
 }
 
-/** Where the session a status was said in stands now: live, waiting until a time, failed or ended. */
+/**
+ * Where the session a status was said in stands now: its run's state (running, asleep, or none once
+ * it ended), why it isn't working as a key of the causes table, and since when.
+ */
 function sessionNowOut(now: TenantClient.Status.SessionNow | null) {
   return now === null
     ? null
-    : {
-        moment: now.moment,
-        why: now.why,
-        until: now.until === null ? null : iso(now.until),
-        detail: now.detail,
-        at: iso(now.at),
-      };
+    : { state: now.state, cause: now.cause, at: iso(now.at) };
 }
 
 /**

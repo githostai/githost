@@ -282,6 +282,32 @@ describe("stopping an agent with everyone under it", () => {
     });
   });
 
+  it("keeps one stopped by itself stopped when the stop is pressed twice, and what each was doing as the first found it", async () => {
+    const { lead, scout, relay, deep } = await team();
+    const under = [scout, relay, deep];
+    expect((await as("person", relay, "PUT", "/stop")).status).toBe(200);
+    await as("person", lead, "PUT", "/stop/tree");
+    await settle(lead, under);
+    const first = await as("person", lead, "GET", "/stop/tree?which=all");
+    // Pressed again on a stopped tree: everyone is asked again, and nobody's state is read anew.
+    await as("person", lead, "PUT", "/stop/tree");
+    await settle(lead, under);
+    const again = await as("person", lead, "GET", "/stop/tree?which=all");
+    expect(field(again.body, "counts")).toEqual(field(first.body, "counts"));
+    expect(again.body).toMatchObject({
+      done: true,
+      counts: { agents: 4, stopped: 4, own: 1, working: 0 },
+    });
+    await as("person", lead, "DELETE", "/stop/tree");
+    await settle(lead, under);
+    expect(await stoppedOf([lead, scout, relay, deep])).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ]);
+  });
+
   it("brings the top back too when it was stopped alone first", async () => {
     const { lead, scout, relay, deep } = await team();
     await as("person", lead, "PUT", "/stop");
