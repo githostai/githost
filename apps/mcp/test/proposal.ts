@@ -20,6 +20,7 @@ const PROPOSAL: Proposal.View = {
   plan: null,
   pressedAt: null,
   made: {},
+  stopped: null,
   doneAt: null,
   state: "open",
 };

@@ -88,6 +88,29 @@ async function getPlace(
   return await viewOf(access, agentId);
 }
 
+/** Whether `by` may have an agent of this owner run there: a computer named is one of its own (RunnerOps). */
+function requirePlaceable(
+  { context }: Pick<Account.ContextAccess, "context">,
+  choice: Place.Choice,
+  by: number,
+): void {
+  if (choice.runner !== null)
+    RunnerOps.requirePlaceable(context, choice.runner, by);
+}
+
+/** The choice, kept; whoever calls judged `by` and the place first. */
+function choose(
+  context: Account.Context,
+  agentId: number,
+  choice: Place.Choice | null,
+  by: number,
+  now: number,
+): void {
+  context.storage.transactionSync(() =>
+    PlaceSql.set(context.sql, agentId, choice, { id: by, at: now }),
+  );
+}
+
 /**
  * PUT /places/:agentId: choose where an agent runs. A person's to say, as a computer is (RunnerOps): it
  * decides whose machine the work is on and whose money it spends. Read at each start, so a session that
@@ -102,12 +125,15 @@ async function setPlace(
   const by = await RunnerOps.requireRole(access, "owner");
   const { context } = access;
   requireOwned(context, agentId);
-  if (choice !== null && choice.runner !== null)
-    RunnerOps.requirePlaceable(context, choice.runner, by);
-  context.storage.transactionSync(() =>
-    PlaceSql.set(context.sql, agentId, choice, { id: by, at: now }),
-  );
+  if (choice !== null) requirePlaceable(access, choice, by);
+  choose(context, agentId, choice, by, now);
   return await viewOf(access, agentId);
 }
 
-export { getPlace as get, parseChoice, setPlace as set };
+export {
+  choose,
+  getPlace as get,
+  parseChoice,
+  requirePlaceable,
+  setPlace as set,
+};

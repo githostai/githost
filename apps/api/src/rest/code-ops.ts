@@ -3,7 +3,7 @@
 // read and resolves the ref.
 //
 // Subrequests: the caller (CALLER_CALLS), then rest's own (BOUNDS.getCommit 5, getProvenance 2,
-// searchCode and searchCommits 6: one a repository searched, and org:'s or user:'s list).
+// searchCode and searchCommits 7: one a repository searched, and org:'s or user:'s owner and list).
 import { repoByName } from "@githost/directory/read";
 import * as SearchClient from "@githost/repo/search-client";
 import { signedIn } from "@githost/rest/names";

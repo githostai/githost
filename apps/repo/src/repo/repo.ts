@@ -8,6 +8,7 @@
 // These are Repo's own shapes. GitHub's REST and webhook shapes are built from them by
 // @githost/github-shapes, in the fronts and in the webhook delivery consumer, never here.
 
+import type * as Audit from "@githost/lib/audit";
 import type { HooksService } from "@githost/hooks/client";
 import type * as Inbound from "@githost/lib/inbound";
 import type * as ForksPort from "../forks/forks-port.ts";
@@ -416,6 +417,8 @@ interface RepoCreateBody {
   readonly homepage?: string | null | undefined;
   /** Settings that differ from the defaults. */
   readonly settings?: Partial<RepoSettings> | undefined;
+  /** From a program's start alone (repo/program.ts): the press's act, which the audit entry joins. */
+  readonly cause?: Audit.Cause | undefined;
 }
 
 /** What RepoService's create answers: 201. */

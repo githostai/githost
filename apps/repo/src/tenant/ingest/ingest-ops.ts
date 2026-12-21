@@ -579,7 +579,17 @@ function parseEvent(v: unknown): StreamEvent | null {
     case "account/plan": {
       const limits = parseLimits(v.limits);
       return isInt(v.accountId) && limits !== null
-        ? { ...base, type: v.type, accountId: v.accountId, limits }
+        ? {
+            ...base,
+            type: v.type,
+            accountId: v.accountId,
+            // A fact from before it said which plan was given names only the one in force.
+            assigned:
+              v.assigned === null || isStr(v.assigned)
+                ? v.assigned
+                : limits.plan,
+            limits,
+          }
         : null;
     }
     case "account/deletion": {
@@ -981,10 +991,15 @@ function applyEvent(
           name: e.name,
           at: e.createdAt ?? e.at,
         });
+      if (e.accountId === owner)
+        UsageOps.followPlan(sql, UsageOps.payerOf(context));
       return true;
     case "account/renamed":
       DirectorySql.renameAccount(sql, e.accountId, e.login);
       ListingSql.setNames(sql, e.accountId, { login: e.login });
+      // Its limits' refusals and warnings name the payer, and link its plan page.
+      if (e.accountId === owner)
+        UsageOps.followPlan(sql, UsageOps.payerOf(context));
       return true;
     case "account/profile":
       DirectorySql.setAccountName(sql, e.accountId, e.name);
@@ -1088,7 +1103,7 @@ function applyEvent(
     case "account/plan":
       // The payer's limits: only this Tenant's own account pays here.
       if (e.accountId !== context.entity.tenantId) return false;
-      UsageOps.setLimits(sql, e.limits);
+      UsageOps.assignPlan(sql, UsageOps.payerOf(context), e.assigned);
       return true;
     case "account/deletion":
       // Only an organization's own Tenant holds its mark. Everyone's role goes with it, or comes back,

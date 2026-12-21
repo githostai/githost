@@ -2,6 +2,7 @@
 // runners, what they used, and what they said. A session's job queue is its runner's RunnerQueue,
 // in repo; its record is here, at the agent.
 
+import type * as Audit from "@githost/lib/audit";
 import * as Started from "./started.ts";
 import {
   remoteControlLinkOf,
@@ -127,6 +128,18 @@ interface SessionAssignmentCause {
   /** It's a pull request. Absent: an issue. */
   readonly pull?: true;
   readonly by: { readonly accountId: number; readonly login: string };
+}
+
+/** POST /session/program: a program's lead started for the person who pressed Start (proposal-steps.ts). */
+interface SessionProgramStart {
+  /** The start's id: asked again, it answers the session it began. */
+  readonly id: string;
+  /** The person's login, for who the session says started it. */
+  readonly login: string;
+  readonly goal: SessionGoal;
+  readonly message: string;
+  readonly role: NonNullable<SessionStartBody["role"]>;
+  readonly cause: Audit.Cause;
 }
 
 /**
@@ -749,6 +762,8 @@ interface SessionWakeCheckBody {
   readonly count?: number | undefined;
   /** The newest its owner, or someone in its chain, addressed to it: what starts it again once canceled. */
   readonly asked?: Inbound.WakeAsked | undefined;
+  /** When the newest of what waits happened; absent: judged as new. */
+  readonly newest?: number | undefined;
   readonly at: number;
 }
 
@@ -785,10 +800,17 @@ type SessionWakeCheck =
       /**
        * `running`: nothing takes its deliveries, so it's marked unheard; never woken twice.
        * `waiting`: asleep on its owner's Claude limit, until githost wakes it when that resets.
+       * `tried`: asleep on what waits already, having never taken it (causes.ts needsNews).
        * `started`: its session was canceled, and a new one goes on with the conversation: its start
        * queues its own runner's job.
        */
-      readonly why: "no-session" | "budget" | "running" | "waiting" | "started";
+      readonly why:
+        | "no-session"
+        | "budget"
+        | "running"
+        | "waiting"
+        | "tried"
+        | "started";
     };
 
 /** POST /session/covered's answer: whether a budget with something left covers the agent. */
@@ -1753,6 +1775,7 @@ export type {
   SessionModCause as ModCause,
   SessionAssignmentCause as AssignmentCause,
   SessionModStart as ModStart,
+  SessionProgramStart as ProgramStart,
   SessionGuide as Guide,
   SessionStopped as Stopped,
   SessionView as View,

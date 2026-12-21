@@ -13,7 +13,7 @@ import * as TenantClient from "@githost/repo/tenant";
 import * as AccountOps from "../account/account-ops.ts";
 import type * as Account from "../account/account.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
-import * as PlanConfig from "../plan/plan-config.ts";
+import * as PlanConfig from "@githost/lib/plan-config";
 import * as PlanOps from "../plan/plan-ops.ts";
 import * as PlanSql from "../plan/plan-sql.ts";
 import type * as Plan from "../plan/plan.ts";
