@@ -222,14 +222,18 @@ interface Money {
 
 const NO_MONEY: Money = { left: 0, limited: 0, unlimited: 0 };
 
-/** A row's share of the team's money: an agent made by a person with no budget is unlimited. */
+/**
+ * A row's share of the team's money: an agent made by a person with no budget is unlimited. A
+ * revoked one has none: auth ends its every call, so what's left of its budget can't be spent.
+ */
 function moneyOf(r: {
+  readonly revokedAt: number | null;
   readonly spent: number | null;
   readonly budget: number | null;
   readonly allotted: number | null;
   readonly path: string;
 }): Money {
-  if (r.spent === null) return NO_MONEY;
+  if (r.revokedAt !== null || r.spent === null) return NO_MONEY;
   if (r.budget === null)
     return {
       left: 0,

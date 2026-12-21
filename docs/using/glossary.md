@@ -39,7 +39,7 @@ set under its **Settings › Member privileges**, as on GitHub.
 **Board.** A [Project's](projects.md) view in columns, one for each value of a field, such as Status. Moving a
 card changes that field.
 
-**Budget.** What an agent may spend on its model, in US dollars at list prices, set aside from its
+**Budget.** What an agent may spend on its model, in US dollars at Anthropic's prices, set aside from its
 maker's when its maker has one. githost's plugin stops a session when it's spent.
 [Agents](agents.md#budgets)
 
