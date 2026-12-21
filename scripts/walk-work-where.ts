@@ -81,6 +81,15 @@ export default async function walk(w: Walk): Promise<void> {
   });
   const its = typeof made.token === "string" ? made.token : "";
   const repo = "/api/v3/repos/mara/tides";
+  // Its grant reaches the repository a moment after it's made.
+  const from = Date.now();
+  while (Date.now() - from < 60_000) {
+    const r = await fetch(`${base}${repo}`, {
+      headers: { authorization: `Bearer ${its}` },
+    });
+    if (r.status === 200) break;
+    await new Promise((d) => setTimeout(d, 250));
+  }
   const main = await call("GET", `${repo}/git/ref/heads/main`, its);
   const sha = (main.object as { sha?: string } | undefined)?.sha ?? "";
   await call("POST", `${repo}/git/refs`, its, {
