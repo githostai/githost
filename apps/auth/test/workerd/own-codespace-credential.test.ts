@@ -1,6 +1,6 @@
 // What `git` and `gh` use in a codespace's terminal: whose it is, what it's for, who may have it, and when
 // it ends.
-import { env, runInDurableObject } from "cloudflare:test";
+import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
@@ -286,6 +286,37 @@ describe("a codespace's credential", () => {
     expect((await verify(token)).status).toBe(200);
     await standing(false);
     expect((await verify(token)).status).toBe(200);
+  });
+
+  // git caches verify's seal and charges each later request of a push on it (apps/git deps.ts), and that
+  // charge asks whether the credential still stands, by its hash.
+  it("is charged on git's cached seal for as long as it stands, and refused once its access ends", async () => {
+    await world();
+    const token = await given();
+    const verified = await verify(token);
+    expect(verified.status).toBe(200);
+    const seal = String(field(verified.body, "seal"));
+    const charge = async (): Promise<number> => {
+      const response = await SELF.fetch("https://auth/service/rate/charge", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " + (await serviceSeal("git", "rate", { on: seal })),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          meter: { resource: "core", cost: 1, write: true, conditional: false },
+          credential: await Credential.hash(token),
+        }),
+      });
+      await response.body?.cancel();
+      return response.status;
+    };
+    expect(await charge()).toBe(200);
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = 2000 WHERE id = ?", ID);
+    });
+    expect(await charge()).toBe(401);
   });
 
   it("is none for a codespace with no repository", async () => {
