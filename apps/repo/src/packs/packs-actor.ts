@@ -544,11 +544,11 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     // through its pack_garbage row. A merge takes at most MAX_MERGE. Each input reads about 6: 4 to
     // tell which side of a scan it's on (selectMergeJudged), its row out of the list, and its last
     // scan, for whether reclaim owed it (ReclaimOps.noteMerged). A merge of 33 read 348 in all. And
-    // the list, read again after the swap writes it: for its log line, and to plan the next merge
-    // and the next reclaim step. Each input wrote 4.4 in a merge of 64 (commit-removed's system test).
+    // the list, read again after each write to it: for its log line, and to plan the next merge and
+    // the next reclaim step, up to five times (723 read beside 85 listed). Each input wrote 4.4 in a merge of 64 (commit-removed's system test).
     // A scan's swap writes each listed pack's row of what it found (pack_live), whatever its inputs.
     rows: {
-      read: 170 + 3 * LISTED_MOST,
+      read: 170 + 5 * LISTED_MOST,
       written: 21 + LISTED_MOST,
       each: { read: 6, written: 5, most: JobsOps.MAX_MERGE },
     },
