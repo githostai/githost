@@ -7838,6 +7838,7 @@ function endOnMachine(
 }
 
 export {
+  relayShell,
   goOnAfterStop,
   chainOf,
   enqueueLine,

@@ -213,6 +213,7 @@ export {
   held,
   list,
   personSeal,
+  livePerson,
   requireLivePerson,
   requireOwn,
   requirePerson,
