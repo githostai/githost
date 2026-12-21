@@ -2,7 +2,7 @@
 // administrator, with plans on.
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { servePort } from "../port.ts";
@@ -42,6 +42,13 @@ const PLANS = {
 };
 
 /** What serves instances with their logs in `work`, and stops every one still up. */
+/** The last lines of a serve's log, so a failure on a machine whose files are gone says why. */
+function tail(path: string): string {
+  return existsSync(path)
+    ? readFileSync(path, "utf8").trimEnd().split("\n").slice(-40).join("\n")
+    : "(no log)";
+}
+
 export function instances({
   work,
   root,
@@ -119,7 +126,7 @@ export function instances({
         clearTimeout(timer);
         fail(
           new Error(
-            `${label}: serve exited (${String(sig ?? code)}) before ready; log ${logPath}`,
+            `${label}: serve exited (${String(sig ?? code)}) before ready; log ${logPath}, ending:\n${tail(logPath)}`,
           ),
         );
       });
