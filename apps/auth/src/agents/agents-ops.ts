@@ -2800,6 +2800,7 @@ async function listedOf(
       unavailable,
       goal: row?.goal ?? null,
       stop: reads ? (row?.stop ?? null) : null,
+      asks: reads ? (row?.asks ?? null) : null,
       changedAt: row?.changedAt ?? 0,
       readyForYou: reads && (row?.readyForYou ?? false),
       path: agent.path,
