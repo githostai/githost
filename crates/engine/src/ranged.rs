@@ -1420,6 +1420,8 @@ mod tests {
         let mut reach: Vec<String> = String::from_utf8(git(&src, &["rev-list", "--objects", "--no-object-names", &tip], b"")).unwrap().lines().map(str::to_owned).collect();
         reach.sort();
         let reach: Vec<u8> = reach.iter().flat_map(|id| gix::ObjectId::from_hex(id.as_bytes()).unwrap().as_bytes().to_vec()).collect();
+        // What its scan computed of it: a set is read only with its hash.
+        let sha256 = crate::checked::hex(&<sha2::Sha256 as sha2::Digest>::digest(&reach));
         let gone = root.join("gone.pack");
         std::fs::write(&gone, packed(&[&again])).unwrap();
         git(&src, &["index-pack", gone.to_str().unwrap()], b"");
@@ -1448,7 +1450,7 @@ mod tests {
             both
         };
         // The tree is in the set, so its kept copy will do; the commit let go of isn't.
-        let (said, held) = merge("r/m.pack", r#", "readable": {"reach": "r/set.reach", "fresh": []}"#);
+        let (said, held) = merge("r/m.pack", &format!(r#", "readable": {{"reach": "r/set.reach", "reachSha256": "{sha256}", "fresh": []}}"#));
         assert_eq!((said["duplicates"].as_u64(), held), (Some(1), both));
         // A set that isn't what its scan stored vouches for nothing: the tree's copy stays too.
         let other = format!(r#", "readable": {{"reach": "r/changed.reach", "reachSha256": "{}", "fresh": []}}"#, "0".repeat(64));
