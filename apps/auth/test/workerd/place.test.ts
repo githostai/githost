@@ -562,6 +562,8 @@ const harbor = async (is: {
         retentionMinutes: 60,
         standingBy: is.standingBy,
         key: null,
+        madeWith: "signed-in",
+        madeWithId: null,
       },
       Date.now(),
     );

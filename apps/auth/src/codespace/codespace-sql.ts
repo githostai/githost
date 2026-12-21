@@ -11,7 +11,7 @@ import migration0005 from "../../migrations/codespace/0005-credential.sql";
 import migration0006 from "../../migrations/codespace/0006-keep.sql";
 import migration0007 from "../../migrations/codespace/0007-image.sql";
 import migration0008 from "../../migrations/codespace/0008-image-asked.sql";
-import migration0009 from "../../migrations/codespace/0009-made-with.sql";
+import migration0010 from "../../migrations/codespace/0010-made-with.sql";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { Maker } from "../audit/audit-acts.ts";
 import * as Codespace from "./codespace.ts";
@@ -35,7 +35,7 @@ const migrations: readonly Migration[] = [
     name: "image-asked",
     sql: migration0008,
   },
-  { aspect: "codespace", version: 9, name: "made-with", sql: migration0009 },
+  { aspect: "codespace", version: 10, name: "made-with", sql: migration0010 },
 ];
 
 const COLUMNS =
