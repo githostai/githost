@@ -3,6 +3,7 @@
     "AccountDomain scan: SELECT 1 FROM audit_out LIMIT 1": "reads one row: the first, in key order",
     "AccountDomain scan: SELECT accountId, login, type, name, bio, siteAdmin, ownerId, createdAt, revokedAt, retiredAt, placeholder FROM Account": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
     "AccountDomain scan: SELECT childId FROM TreeMove LIMIT 1": "reads one row: the first, in key order",
+    "AccountDomain scan: SELECT 1 FROM TokenRunner LIMIT 1": "reads one row: the first, in key order",
     "AccountDomain scan: UPDATE ConnectorGrant SET revokedAt = ? WHERE revokedAt IS NULL RETURNING id": "once, as the agent retires: every connector grant it was ever given",
     "AccountDomain scan: UPDATE ConnectorToken SET revokedAt = ? WHERE revokedAt IS NULL RETURNING hash": "once, as the agent retires: every connector token it was ever given",
     "AccountDomain sort: SELECT name FROM audit_names WHERE kind = ? AND id = ? ORDER BY since <= ? DESC, CASE WHEN since <= ? THEN -since ELSE since END, rowid DESC LIMIT 1": "one subject's names, a few: one for each rename",
