@@ -171,6 +171,7 @@ describe("agents", () => {
           makesRepos: false,
         },
         mayStart: true,
+        secrets: [],
       });
     }
   });
@@ -275,6 +276,7 @@ describe("managing an organization's agents", () => {
         makesRepos: false,
       },
       mayStart: true,
+      secrets: [],
     });
     // What it may start agents on goes as given, for auth to check the names.
     expect(
@@ -429,6 +431,30 @@ describe("managing an organization's agents", () => {
       expect(await status("manager", path), path).toBe(403);
     for (const path of [made, agent + "/token", agent + "/revoke"])
       expect(await status("wide", path), path).toBe(403);
+  });
+});
+
+describe("DELETE /api/v3/admin/users/:username", () => {
+  it("asks the account's own object on the caller's seal, and answers 204", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "DELETE", "/api/v3/admin/users/mona", {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(r.status).toBe(204);
+    const sent = w.sent.find((s) => s.method === "DELETE" && s.path === "/");
+    expect(sent?.name).toBe("a101");
+  });
+
+  it("answers 404 for no such login and 401 for a stranger, asking no account", async () => {
+    const w = fakeWorld();
+    const none = await call(w, "DELETE", "/api/v3/admin/users/nobody", {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(none.status).toBe(404);
+    expect(
+      (await call(w, "DELETE", "/api/v3/admin/users/mona", {})).status,
+    ).toBe(401);
+    expect(w.sent.filter((s) => s.method === "DELETE")).toEqual([]);
   });
 });
 

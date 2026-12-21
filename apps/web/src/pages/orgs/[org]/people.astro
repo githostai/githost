@@ -18,6 +18,7 @@ import IdentityMark from "../../../components/IdentityMark.astro";
 import InvitedRow from "../../../components/InvitedRow.astro";
 import Label from "../../../components/Label.astro";
 import Pagination from "../../../components/Pagination.astro";
+import LeavingKeys from "../../../components/keys/LeavingKeys.astro";
 import OrgFacts from "../../../components/OrgFacts.astro";
 import ProfileLayout from "../../../layouts/ProfileLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
@@ -27,6 +28,7 @@ import { unsent } from "../../../lib/form-fields";
 import { flash } from "../../../lib/page";
 import { orgMembers, orgPublicMembers, readOrg, setOwnPublic } from "../../../lib/account/orgs";
 import { cancelInvite, leaving, ownerCount, removeMember, setMember, settingsPeople } from "../../../lib/account/org-settings";
+import { leftAcross, takeUses, unticked } from "../../../lib/repo/key-uses";
 import { atLeast, exactly, keyAt, keyLinks, keyQuery, loginKey } from "../../../lib/paging";
 
 const { services, me } = Astro.locals;
@@ -69,7 +71,12 @@ if (Astro.request.method === "POST") {
       case "cancel-invite":
         await cancelInvite(services, o, Number(form.get("id")));
         return go(`${login}'s invitation is canceled.`);
+      // Their saved keys, a page at a time: what's unticked here goes, and the same question asks about the rest.
+      case "keys-next":
+        await takeUses(services, unticked(form));
+        return Astro.redirect(`${back({ confirm: "remove-member", login, keys: String(form.get("keys_next") ?? "") })}#remove-member`, 303);
       case "remove-member":
+        await takeUses(services, unticked(form));
         const keep = form.get("keep") === "on" && !login.includes("/");
         await removeMember(services, o, login, keep);
         return go(`${login} is no longer a member, and has left its teams. ${login.includes("/") ? `It lost every role it had here, and so did any agents it made.` : `${keep ? "They keep the repositories they were given directly." : "They lost every role they had here."} Any agents of theirs lost theirs, and agents of ${o.login}'s that they made have stopped until an owner adopts them.`}`);
@@ -93,7 +100,8 @@ const links = keyLinks(Astro.url, at, list === null ? null : list.next);
 const q = Astro.url.searchParams;
 const removing = owner && q.get("confirm") === "remove-member" ? members?.find((m) => m.login === q.get("login")) : undefined;
 // Taking anyone off takes the roles of the agents below them too, so the question says what goes.
-const goes = removing === undefined ? undefined : await leaving(services, o, removing.login);
+const keysAfter = q.get("keys");
+const [goes, left] = removing === undefined ? [undefined, null] : await Promise.all([leaving(services, o, removing.login), leftAcross(services, o, removing.login, keysAfter)]);
 const agentsGone =
   goes === undefined || goes.agents === 0 ? null : goes.more ? `more than ${goes.agents} agents` : goes.agents === 1 ? "the agent" : `the ${goes.agents} agents`;
 const one = goes?.agents === 1 && !goes.more;
@@ -178,6 +186,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
                   ? `It loses every role it has here${alsoLose}. You can give roles back by hand.`
                   : `They lose every role they have here${alsoLose}. Agents of ${o.login}'s that they made stop until an owner adopts them.`}
                 {keepWords !== null && <label slot="fields" class="choice"><input type="checkbox" name="keep" /> {keepWords}</label>}
+                <LeavingKeys slot="fields" who={m.login} left={left} first={keysAfter === null} />
                 <input slot="fields" type="hidden" name="login" value={m.login} />
               </Confirm>
             )}

@@ -256,8 +256,7 @@ These run the **default branch's** workflow files at its last commit, so a workf
 listening once it's on the default branch.
 
 - **Who a scheduled run is for:** whoever pushed the last change to that `cron` line, or whoever made
-  its branch the default. After a backup is restored it can be the repository's owner, because
-  githost doesn't go back through a long history to find out.
+  its branch the default.
 - **When an agent retires,** its schedules go on: they're the repository's now, and run with the same
   token and secrets as before. A run that fails tells whoever stands in for the agent: the nearest
   active agent above it, or its person. While an agent is suspended, or once it's revoked, the jobs

@@ -42,6 +42,8 @@ export interface ClaudeHere {
 export const ON_GITHOST = "githost";
 /** A computer, and githost when it's off or full: this alone for any of the owner's, or with ":" and the computer's id. */
 const EITHER = "computer-or-githost";
+/** The same, as a choice names it. */
+export const EITHER_PLACE = EITHER;
 /** Any of the owner's computers: a line of its own when there are several. */
 const ANY = "computer";
 
@@ -110,7 +112,7 @@ export function whereChoices(of: {
             value: ANY,
             label: `On any of ${whose} computers`,
             detail:
-              "The one its last conversation is on, else one that's connected and has room. With the Claude Code signed in there.",
+              "The one its last conversation is on, else one that's standing by. With the Claude Code signed in there.",
             spend:
               "At Anthropic's prices, billed to whoever that computer's Claude is signed in as. It stops there with its work saved, and you can give it more.",
           },
@@ -144,7 +146,7 @@ export function whereChoices(of: {
       label: `On ${r.name}`,
       detail:
         (r.online
-          ? `With the Claude Code signed in there. Connected now, up to ${r.capacity} at once.`
+          ? `With the Claude Code signed in there. Standing by, up to ${r.capacity} at once.`
           : starting
             ? `Offline. It starts if ${r.name} connects within 15 minutes.`
             : "Offline now.") +

@@ -1,5 +1,5 @@
 // Point-in-time recovery of one Durable Object, the routes each recoverable Domain serves to api's
-// S(api, admin) (docs/selfhost/backup.md, "On a bad day"). Cloudflare keeps
+// S(api, admin) (docs/selfhost/data.md, "On a bad day"). Cloudflare keeps
 // 30 days of every SQLite-backed object's history. Recovery is two calls on the object:
 // - `POST /pitr {at} | {bookmark}` → 200 {bookmark, undo}: the next session starts at that moment
 //   (a time in ms, or a bookmark such as an earlier recovery's `undo`); nothing changes yet. A

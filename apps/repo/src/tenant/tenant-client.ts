@@ -19,6 +19,7 @@ import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
 import type * as Ingest from "./ingest/ingest.ts";
 import type * as IssueTypes from "./issue-types/issue-types.ts";
+import type * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
 import type * as SettingsBackup from "./settings/settings-backup.ts";
 import type * as Projects from "../projects/projects.ts";
 import type * as Reach from "./reach/reach.ts";
@@ -404,6 +405,23 @@ async function tenantAgentKeyUses(
       "/reach/agent-keys/" + seg(accountId) + "/uses" + query({ after }),
     )
   ).json<Reach.AgentKeyUses>();
+}
+
+/** `GET /reach/keys-by/:accountId` (an owner): what somebody saved and gave in this Tenant's repositories. */
+async function tenantKeysBy(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  after: string | null = null,
+): Promise<Reach.KeysBy> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/keys-by/" + seg(accountId) + query({ after }),
+    )
+  ).json<Reach.KeysBy>();
 }
 
 /** `POST /reach/members/which` (auth `members`, or a principal). 422 `too-many-ids` past MAX_WHICH. */
@@ -1668,6 +1686,16 @@ async function getTenantUsage(
   ).json<Usage.UsageAnswer>();
 }
 
+/** `GET /usage/deletion` (an organization's owner): what deleting it stops. */
+async function getTenantDeletionFacts(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Usage.DeletionFacts> {
+  return (
+    await callTenant(access, ref, "GET", "/usage/deletion")
+  ).json<Usage.DeletionFacts>();
+}
+
 // feed
 
 /** `GET /feed/pull`, or `/feed/wikis` for kind wikis (a principal): one source's page for the merge. */
@@ -1945,6 +1973,16 @@ async function tenantReceivedInvitations(
   ).json<Views.ReceivedAnswer>();
 }
 
+/** `GET /views/held` (S(auth, remove)): what the person whose home this is holds elsewhere. */
+async function tenantHeld(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Views.HeldAnswer> {
+  return (
+    await callTenant(access, ref, "GET", "/views/held")
+  ).json<Views.HeldAnswer>();
+}
+
 /** `GET /views/sources` (a principal). */
 async function tenantViewSources(
   access: Tenant.DomainAccess,
@@ -2055,6 +2093,77 @@ async function deleteIssueType(
   typeId: number,
 ): Promise<void> {
   await callTenant(access, ref, "DELETE", "/issue-types/" + seg(typeId));
+}
+
+/**
+ * `GET /codespaces/use` (S(auth, codespace-use), for the person asked about): whether they may use
+ * codespaces on this owner's repository. An owner that can't be reached throws, which is never a yes.
+ */
+async function codespacesUse(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<OrgCodespaces.Use> {
+  return (
+    await callTenant(access, ref, "GET", "/codespaces/use" + query({ repoId }))
+  ).json<OrgCodespaces.Use>();
+}
+
+/** `GET /codespaces/use/here` (S(repo, codespace-use)): that owner's answer alone, for a private fork of `repoId`. */
+async function codespacesUseHere(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<OrgCodespaces.Use> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/codespaces/use/here" + query({ repoId }),
+    )
+  ).json<OrgCodespaces.Use>();
+}
+
+/** `GET /codespaces/access` (an org owner): the setting, and a page of the people chosen. */
+async function codespacesAccess(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  page: { readonly after: number; readonly limit: number },
+): Promise<OrgCodespaces.Page> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/codespaces/access" + query({ after: page.after, limit: page.limit }),
+    )
+  ).json<OrgCodespaces.Page>();
+}
+
+/** `PUT /codespaces/access` (an org owner). */
+async function setCodespacesAccess(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: OrgCodespaces.Set,
+): Promise<void> {
+  await callTenant(access, ref, "PUT", "/codespaces/access", body);
+}
+
+/** `POST` or `DELETE /codespaces/access/users` (an org owner). */
+async function changeCodespacesUsers(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  act: "add" | "remove",
+  ids: readonly number[],
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    act === "add" ? "POST" : "DELETE",
+    "/codespaces/access/users",
+    { ids },
+  );
 }
 
 /** An issue type's wire body: GitHub's names. */
@@ -2342,6 +2451,11 @@ export {
   createIssueType,
   putIssueType,
   deleteIssueType,
+  codespacesUse,
+  codespacesUseHere,
+  codespacesAccess,
+  setCodespacesAccess,
+  changeCodespacesUsers,
   listTenantGrants as grants,
   listTenantShutOut as shutOut,
   createTenantTeam as createTeam,
@@ -2374,6 +2488,7 @@ export {
   getTenant as get,
   getTenantLeaving as leaving,
   getTenantUsage as usage,
+  getTenantDeletionFacts as deletionFacts,
   hideTenantView as hideView,
   listTenantInvitations as invitations,
   listTenantMembers as members,
@@ -2416,6 +2531,7 @@ export {
   tenantFeedHead as head,
   tenantGrant as grant,
   tenantAgentKeyUses as agentKeyUses,
+  tenantKeysBy as keysBy,
   tenantAgentKeys as agentKeys,
   tenantKeyGrant as keyGrant,
   tenantKeySaver as keySaver,
@@ -2466,6 +2582,7 @@ export {
   bulkTenantAccess as bulkAccess,
   tenantReceivedInvitations as receivedInvitations,
   tenantViewSources as viewSources,
+  tenantHeld as held,
   unlistTenantRepo as unlist,
   keepTenantAudit as audit,
   listTenantAudit as auditLog,
