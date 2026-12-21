@@ -57,6 +57,95 @@ export const EITHER_PLACE = EITHER;
 /** Any of the owner's computers: a line of its own when there are several. */
 const ANY = "computer";
 
+/**
+ * Why a start waits where it was sent: a computer offline or running as many as it may, or a person's own codespace
+ * that's waking, can't start Claude Code's sandbox (with the sandbox's own reason: nothing typed there fixes it, so
+ * it's said first), isn't standing by (nobody has typed `githost-runner` there, or pressed for it), or has nobody
+ * signed in to Claude. `name` is the place's name, or
+ * "its computer" where the page doesn't know it; `running` and `capacity` say how full, where known.
+ */
+export type Held =
+  | {
+      readonly on: "computer";
+      readonly name: string;
+      readonly waits: "offline" | "full";
+      /** The viewer's own computer: offline, it waits for them, said as "Waiting for you…". */
+      readonly mine?: boolean | undefined;
+      readonly running?: number | undefined;
+      readonly capacity?: number | undefined;
+    }
+  | {
+      readonly on: "codespace";
+      readonly name: string;
+      readonly waking: boolean;
+      readonly standingBy: boolean;
+      readonly sandboxRefused: string | null;
+      readonly signedIn: boolean;
+    };
+
+/** What a held start waits for, said once for every page: `head` for a header's state ("Waiting for studio"), `line`
+ * for the sentence beside it, with what to do where the person can do something, and that it starts by itself. */
+export interface HeldWords {
+  readonly head: string;
+  readonly line: string;
+}
+
+/**
+ * A held start that gave up, for the page that said it was waiting: a start on a computer that never took it ends
+ * after 15 minutes out of touch (repo's runner queue, `never-taken`). It didn't run, so it says so and what to do,
+ * never what the computer "said": the computer said nothing.
+ */
+export function didntStartWords(name: string, mine: boolean): HeldWords {
+  return {
+    head: "Didn't start",
+    line: `It didn't start: ${name} wasn't on within 15 minutes. Start it again once ${mine ? `you've turned ${name} on` : `${name} is back`}.`,
+  };
+}
+
+/** Whether a never-started session's detail is repo's "no runner took it", the end of a held start. */
+export const neverTaken = (detail: string | null): boolean =>
+  detail !== null && /^never started: no runner took it/i.test(detail);
+
+export function heldWords(h: Held): HeldWords {
+  const n = h.name;
+  if (h.on === "computer" && h.waits === "offline" && h.mine === true)
+    return {
+      head: `Waiting for you to start ${n}`,
+      line: `Waiting for you to start ${n}: turn it on and run githost-runner there. It starts by itself if ${n} connects within 15 minutes.`,
+    };
+  if (h.on === "computer")
+    return h.waits === "offline"
+      ? {
+          head: `Waiting for ${n}`,
+          line: `Waiting for ${n} to come back. It starts by itself if ${n} connects within 15 minutes.`,
+        }
+      : {
+          head: `Waiting for room on ${n}`,
+          line: `Waiting for room on ${n}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes.`,
+        };
+  if (h.waking)
+    return {
+      head: `Waking ${n}`,
+      line: `Waking ${n}. It starts by itself then.`,
+    };
+  if (h.sandboxRefused !== null)
+    return {
+      head: `Waiting: Claude Code's sandbox can't start in ${n}`,
+      line: `Waiting in ${n}: Claude Code's sandbox can't start there (${h.sandboxRefused.replace(/\.$/, "")}). It starts by itself once it can.`,
+    };
+  if (!h.standingBy)
+    return {
+      head: `Waiting for you to run githost-runner in ${n}`,
+      line: `Waiting for you to run githost-runner in ${n}. Type githost-runner in its terminal, or press Let agents work here on its page. It starts by itself then.`,
+    };
+  if (!h.signedIn)
+    return {
+      head: `Waiting for you to sign in to Claude in ${n}`,
+      line: `Waiting for you to sign in to Claude in ${n}. Type githost-runner in its terminal, which opens the sign-in. It starts by itself then.`,
+    };
+  return { head: `Starting in ${n}`, line: `Starting in ${n}.` };
+}
+
 /** A form's value as the choice it makes; null for nothing a form offers. */
 export function choiceOf(where: string): Place.Choice | null {
   if (where === "") return null;

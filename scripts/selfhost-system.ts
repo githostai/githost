@@ -1305,10 +1305,8 @@ const NS: Record<string, number> = {
   CredentialLimiter: 1,
   GitLimiter: 2,
   GitStartLimiter: 3,
-  RawLimiter: 4,
   VerifyLimiter: 5,
   NowLimiter: 6,
-  PageLimiter: 7,
 };
 /** What a deploy would leave a Worker without, or pointing at this machine; all said at once. */
 const problems: string[] = [];

@@ -135,6 +135,39 @@ const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.
   const filled = cols?.querySelector<HTMLElement>(":scope > .pj-slot[data-filled]");
   if (landed === null && cols != null && filled != null && cols.scrollWidth > cols.clientWidth && matchMedia("(max-width: 719.98px)").matches)
     cols.scrollLeft = filled.offsetLeft - parseFloat(getComputedStyle(cols).paddingInlineStart);
+  // A title a phone cuts at two lines is a toggle: a tap shows it whole, another cuts it again. One
+  // that fits stays plain text.
+  const title = document.querySelector<HTMLElement>(".pj-title-text");
+  const toggle = (): void => {
+    if (title === null) return;
+    const open = title.dataset.whole !== "true";
+    title.dataset.whole = String(open);
+    title.setAttribute("aria-expanded", String(open));
+  };
+  const clamp = (): void => {
+    if (title === null || title.dataset.whole === "true") return;
+    if (title.scrollHeight > title.clientHeight + 1) {
+      title.setAttribute("role", "button");
+      title.tabIndex = 0;
+      title.setAttribute("aria-expanded", "false");
+      title.title = "Show the whole title";
+    } else {
+      title.removeAttribute("role");
+      title.removeAttribute("tabindex");
+      title.removeAttribute("aria-expanded");
+      title.removeAttribute("title");
+    }
+  };
+  clamp();
+  addEventListener("resize", clamp);
+  title?.addEventListener("click", () => {
+    if (title.getAttribute("role") === "button") toggle();
+  });
+  title?.addEventListener("keydown", (e) => {
+    if (title.getAttribute("role") !== "button" || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    toggle();
+  });
 </script>
 <style>
   .pj-view { min-width: 0; }
@@ -149,6 +182,8 @@ const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.
     .pj-head-line { flex-wrap: wrap; }
     .pj-title { flex-basis: 100%; font-size: var(--text-lg); }
     .pj-title-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+    .pj-title-text[role="button"] { cursor: pointer; }
+    .pj-title-text[data-whole="true"] { display: block; -webkit-line-clamp: none; line-clamp: none; }
   }
   .pj-desc { margin: 0; }
   .pj-readme { font-size: var(--text-sm); }

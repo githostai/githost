@@ -45,6 +45,7 @@ import type { Caller } from "../../src/route-guard.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as Session from "../../src/session/session.ts";
+import * as Ending from "../../src/session/ending.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
@@ -5840,6 +5841,48 @@ describe("an agent whose session was canceled", () => {
     expect(await asking()).toEqual({ wake: false, why: "started" });
   });
 
+  it("keeps the cause its runner named with a refused wake and with an end, and reads it over the words (#209)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "failed: its last turn failed: something nobody's words name",
+        cause: "no-model",
+      }),
+    );
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      stopCause: "no-model",
+    });
+    await move(moveOf(id, 3, "running"));
+    await move(
+      moveOf(id, 4, "ended", {
+        why: "failed: the runner's own words",
+        cause: "disk-full",
+      }),
+    );
+    const ended = await newest();
+    expect(ended).toMatchObject({ state: "ended", stopCause: "disk-full" });
+    const view = ended as Session.View;
+    expect(
+      Ending.endedOf(view.endedWhy, null, null, null, view.stopCause),
+    ).toMatchObject({ cause: "disk-full", detail: "the runner's own words" });
+  });
+
+  it("ends a session whose move names a cause its table doesn't have, read as none (#209)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "ended", {
+        why: "failed: no space left on device",
+        cause: "not-a-cause",
+      }),
+    );
+    expect(await newest()).toMatchObject({ state: "ended", stopCause: null });
+  });
+
   it("stays canceled for what came before, what nobody addressed to it, a stranger, and an agent beside it", async () => {
     await world();
     const before = Date.now() - 1000;
@@ -8132,6 +8175,64 @@ describe("an agent's machine (program#394)", () => {
     );
     return { status: answer.status, type: field(answer.body, "type") };
   };
+
+  it("says which of its person's codespaces holds a start, and why, to that person alone", async () => {
+    await world();
+    await started();
+    const made = await stubOf("person").fetch("https://auth/codespaces", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + (await principalSeal("person", "session")),
+      },
+      body: JSON.stringify({
+        displayName: "wren",
+        count: 1,
+        repoId: null,
+        ref: null,
+        devcontainerPath: null,
+        setup: false,
+        size: "standard-1",
+        idleMinutes: 30,
+        retentionMinutes: 60,
+        standingBy: false,
+        key: null,
+      }),
+    });
+    expect(made.status).toBe(201);
+    const [wren] = await made.json<readonly { id: string; name: string }[]>();
+    if (wren === undefined) throw new Error("none made");
+    const onRunner = (owner: number) =>
+      inAccount(AGENT, (c) => {
+        c.sql.exec(
+          "UPDATE Session SET runner = ?, runnerOwnerId = ? WHERE accountId = ? AND state = 'starting'",
+          wren.id,
+          owner,
+          AGENT,
+        );
+      });
+    const said = async () => {
+      const answer = await call(
+        AGENT,
+        await seal("person"),
+        "GET",
+        "/machine/ls?path=",
+        null,
+      );
+      expect(answer.status).toBe(409);
+      return field(answer.body, "codespace");
+    };
+    await onRunner(ACCOUNTS.person);
+    expect(await said()).toEqual({
+      name: wren.name,
+      displayName: "wren",
+      held: "not-standing-by",
+      why: null,
+    });
+    // Someone else's computer: whoever opens it doesn't learn its name or why.
+    await onRunner(ACCOUNTS.stranger);
+    expect(await said()).toBeUndefined();
+  });
 
   it("opens only for a person who may steer it, only while it runs, and records each arrival", async () => {
     await world();

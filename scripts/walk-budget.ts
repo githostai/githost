@@ -101,6 +101,10 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("button", { name: /^Start/ }).click();
   await page.waitForLoadState("load");
   await says("it started", /Tidy the README/);
+  await says(
+    "it says it asked studio, and what it waits for",
+    /Asked studio to start it\. Waiting for you to start studio: turn it on and run githost-runner there\. It starts by itself if studio connects within 15 minutes\./,
+  );
   await four("started");
   await page.goto(`${base}/agents/mara/tender?tab=sessions`);
   await says("its budget is named", /Budget/);

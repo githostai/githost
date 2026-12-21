@@ -85,3 +85,25 @@ void test("the owners named are each counted once, whatever their case, and a na
   );
   assert.deepEqual(ownersOf([]), []);
 });
+
+void test("an organization's agent: its own missing repository, and another owner's that isn't public", () => {
+  const missing = (id: number) => ({
+    resource: "Repository",
+    field: String(id),
+    code: "missing" as const,
+  });
+  const [own, other] = whyNotGiven(
+    ["harbor/gone", "ada/private"],
+    [5, 6],
+    [missing(5), missing(6)],
+    "harbor",
+  );
+  assert.equal(
+    own?.why,
+    "harbor has no repository called harbor/gone that you can see.",
+  );
+  assert.match(
+    other?.why ?? "",
+    /^There's no public ada\/private that you can see\. In another owner's repositories, harbor's agents are named only where they're public\./,
+  );
+});
