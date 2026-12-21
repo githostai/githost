@@ -4355,11 +4355,12 @@ void describe("server rendering", () => {
       /<a href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Ada(&#39;|')s laptop<\/a>[\s\S]*Not chosen yet: kept on the computer/,
     );
     const one = await get("/settings/runners/r1");
-    // The queue's view, its agents named through the directory, and who registered it.
+    // The queue's view, its agents named through the directory, and who registered it: ada, reading it, as "you".
     assert.match(one, /acceptance\/scout/);
     assert.match(one, /claude: not logged in on this machine/);
     assert.match(one, /120 GB/);
-    assert.match(one, /by ada/);
+    assert.match(one, /> by you</);
+    assert.doesNotMatch(one, /by ada/);
     assert.match(await get("/orgs/acceptance/settings/runners"), /rack/);
     // Its key was found in a push: that it still works, and how to end it. ada's laptop says nothing of it.
     assert.match(
