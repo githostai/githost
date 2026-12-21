@@ -35,6 +35,7 @@ const first = days[0]?.entries[0]?.e.id;
       <p class="cl-lede">githost is a git host where people and AI agents work from the same repositories. Here's what's new, newest first: {totals(entries)}.</p>
       <p class="cl-feed"><a href="/changelog/feed.atom">Follow it in a feed reader</a></p>
       <p class="cl-since" data-since hidden></p>
+      <template data-new><span class="label label-accent label-sm cl-new">New</span></template>
     </header>
     <div class="cl-days">
       {days.map((day) => (
@@ -68,10 +69,53 @@ const first = days[0]?.entries[0]?.e.id;
 </Layout>
 
 <script>
-  // Where the reader last read to, and this read recorded, in one call: null on a first read, 401 signed out.
+  // What's new since the reader last looked: a line at the top, to the first of them on the page, and "New"
+  // on each, since one added later can sit anywhere. Where they'd read to, and this read recorded, come in
+  // one call: null on a first read, 401 signed out.
   const line = document.querySelector<HTMLElement>("[data-since]");
   const entries = [...document.querySelectorAll<HTMLElement>(".cl-entry[data-at]")];
   const newest = Math.max(...entries.map((e) => Number(e.dataset["at"])));
+
+  // The read counts as soon as the page opens, so what was new stays marked for the visit, through a reload or
+  // Back: this tab keeps where the visit began, until it's been away from the page for VISIT.
+  const VISIT = 30 * 60_000;
+  const KEY = "githost:changelog:visit";
+  const visitBegan = (): number | undefined => {
+    try {
+      const [was, left] = (sessionStorage.getItem(KEY) ?? "").split(" ").map(Number);
+      return was !== undefined && left !== undefined && Date.now() - left < VISIT ? was : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const keepVisit = (was: number): void => {
+    try {
+      sessionStorage.setItem(KEY, `${String(was)} ${String(Date.now())}`);
+    } catch {
+      // Nothing is kept here, so a reload shows only what's new since this read.
+    }
+  };
+
+  const show = (was: number): void => {
+    const since = entries.filter((e) => Number(e.dataset["at"]) > was);
+    const [top] = since;
+    if (line === null || top === undefined) return;
+    const link = document.createElement("a");
+    link.href = `#${top.id}`;
+    link.textContent = top.querySelector(".cl-title")?.textContent ?? "";
+    line.replaceChildren(
+      since.length === 1 ? "1 new since you last looked: " : `${String(since.length)} new since you last looked, starting with `,
+      link,
+      ".",
+    );
+    line.hidden = false;
+    const label = document.querySelector<HTMLTemplateElement>("template[data-new]");
+    if (label !== null)
+      for (const e of since) e.querySelector(".cl-title")?.append(" ", label.content.cloneNode(true));
+    keepVisit(was);
+    addEventListener("pagehide", () => { keepVisit(was); });
+  };
+
   if (line !== null && entries.length > 0) {
     void fetch("/-/read/changelog", {
       method: "POST",
@@ -81,20 +125,7 @@ const first = days[0]?.entries[0]?.e.id;
       .then(async (r) => (r.ok ? ((await r.json()) as { previous: number | null }) : undefined))
       .then((seen) => {
         if (seen === undefined || seen.previous === null) return;
-        const previous = seen.previous;
-        const since = entries.filter((e) => Number(e.dataset["at"]) > previous);
-        const last = since.at(-1);
-        if (last === undefined) return;
-        const title = last.querySelector(".cl-title")?.textContent ?? "";
-        const link = document.createElement("a");
-        link.href = `#${last.id}`;
-        link.textContent = title;
-        line.replaceChildren(
-          `${String(since.length)} new since you last looked, down to `,
-          link,
-          ".",
-        );
-        line.hidden = false;
+        show(visitBegan() ?? seen.previous);
       })
       .catch(() => undefined);
   }
@@ -233,6 +264,11 @@ const first = days[0]?.entries[0]?.e.id;
   }
   .cl-began-title {
     font-weight: 600;
+  }
+  /* On the title's line, in the page's own text. */
+  .cl-new {
+    font-family: var(--font-sans);
+    vertical-align: middle;
   }
   .cl-title code {
     font-size: 0.85em;

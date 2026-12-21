@@ -29,6 +29,23 @@ export default async function walk(w: Walk): Promise<void> {
     `[...document.querySelectorAll(".cl-entry[data-at]")].map((e) => Number(e.dataset.at))`,
   );
   if (!Array.isArray(stamps)) throw new Error("no entries");
+
+  // For real: that mark is older than every entry, so all are new, and stay so through a reload, though
+  // opening the page has already stored the read.
+  const marked = async (when: string) => {
+    await page.locator(".cl-since:not([hidden])").waitFor();
+    const n = await page.locator(".cl-title .label").count();
+    check(`${when}, each new entry says New`, n === stamps.length, String(n));
+  };
+  await marked("on opening");
+  const stored = await mark(1);
+  check(
+    "the read is stored as the page opens",
+    stored === Math.max(...stamps.map(Number)),
+    String(stored),
+  );
+  await page.reload({ waitUntil: "load" });
+  await marked("after a reload");
   const fourth: unknown = stamps.map(Number).sort((a, b) => b - a)[3];
   if (typeof fourth !== "number") throw new Error("fewer than four entries");
   const unread = stamps.filter((s) => Number(s) > fourth).length;
@@ -44,10 +61,20 @@ export default async function walk(w: Walk): Promise<void> {
       said?.startsWith(`${String(unread)} new since you last looked`) === true,
       said ?? "",
     );
+    const to = await p.locator(".cl-since a").getAttribute("href");
+    const top = await p
+      .locator(".cl-entry", { has: p.locator(".cl-title .label") })
+      .first()
+      .getAttribute("id");
+    check("it goes to the first new entry", to === `#${top ?? ""}`, to ?? "");
   };
   await cut("changelog-since", "/changelog", {
     el: ".cl-lede, .cl-feed, .cl-since",
     // The heading is as wide as the column; the words under it are held to 36em.
+    ready: earlier,
+  });
+  await cut("changelog-new", "/changelog", {
+    el: ".cl-day:first-child .cl-entry:nth-child(-n+2) :is(.cl-title, .cl-body, .cl-docs)",
     ready: earlier,
   });
 }
