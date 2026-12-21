@@ -3332,14 +3332,17 @@ async function main() {
         eq(anon.status, 404, "anonymous, private");
         // By its owner, it isn't there: no match, no name, and nothing said to be left unindexed. Its
         // members find the word in it (above).
-        for (const kind of ["code", "commits"])
+        for (const [kind, words] of [
+          ["code", "zebra_unicorn"],
+          ["commits", '"search fixture"'],
+        ] as const)
           for (const [who, auth] of [
             ["outsider", bearer(olga)],
             ["anonymous", null],
           ] as const) {
             const owned = await call<Search>(
               "GET",
-              `/api/v3/search/${kind}?q=zebra_unicorn+org:acceptance`,
+              `/api/v3/search/${kind}?q=${encodeURIComponent(words + " org:acceptance")}`,
               { auth },
             );
             eq(
