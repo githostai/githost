@@ -1096,6 +1096,38 @@ async function listMilestones(
   ).json<Repo.Page<Issues.MilestoneVal>>();
 }
 
+/** `GET /issues/deleted/labels`: deleted labels still restorable, newest deleted first (triage). */
+async function listDeletedLabels(
+  access: CollabAccess,
+  repoId: number,
+  page: { readonly limit?: number } = {},
+): Promise<Issues.Restorable<Issues.LabelVal>> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/issues/deleted/labels" + query({ limit: page.limit ?? null }),
+    )
+  ).json<Issues.Restorable<Issues.LabelVal>>();
+}
+
+/** `GET /issues/deleted/milestones`: deleted milestones still restorable, newest deleted first (triage). */
+async function listDeletedMilestones(
+  access: CollabAccess,
+  repoId: number,
+  page: { readonly limit?: number } = {},
+): Promise<Issues.Restorable<Issues.MilestoneVal>> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/issues/deleted/milestones" + query({ limit: page.limit ?? null }),
+    )
+  ).json<Issues.Restorable<Issues.MilestoneVal>>();
+}
+
 /** `POST /milestones` (no number) or `PATCH /milestones/:n`. */
 async function saveMilestone(
   access: CollabAccess,
@@ -1199,6 +1231,8 @@ export {
   restoreIssue,
   purgeIssue,
   deleteRevision,
+  listDeletedLabels,
+  listDeletedMilestones,
   subscribeIssue,
   listSubscriptions,
   callRepo,
