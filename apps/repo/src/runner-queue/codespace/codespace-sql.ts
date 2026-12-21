@@ -6,7 +6,8 @@ import migration0001 from "../../../migrations/runner-queue/codespace/0001-table
 import migration0002 from "../../../migrations/runner-queue/codespace/0002-standing-by.sql";
 import migration0003 from "../../../migrations/runner-queue/codespace/0003-sandbox.sql";
 import migration0004 from "../../../migrations/runner-queue/codespace/0004-setup.sql";
-import migration0005 from "../../../migrations/runner-queue/codespace/0005-keep.sql";
+import migration0005 from "../../../migrations/runner-queue/codespace/0005-display.sql";
+import migration0006 from "../../../migrations/runner-queue/codespace/0006-keep.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import type * as RunnerQueue from "../runner-queue.ts";
 
@@ -15,7 +16,8 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 2, name: "standing-by", sql: migration0002 },
   { aspect: "codespace", version: 3, name: "sandbox", sql: migration0003 },
   { aspect: "codespace", version: 4, name: "setup", sql: migration0004 },
-  { aspect: "codespace", version: 5, name: "keep", sql: migration0005 },
+  { aspect: "codespace", version: 5, name: "display", sql: migration0005 },
+  { aspect: "codespace", version: 6, name: "keep", sql: migration0006 },
 ];
 
 interface CodespaceVal {
@@ -31,6 +33,8 @@ interface CodespaceVal {
   readonly choice: number;
   /** How its setup stands; null: githostd hasn't said. */
   readonly setup: MachineSetup | null;
+  /** The name its person gave it; null: auth hasn't said since it was made. */
+  readonly displayName: string | null;
 }
 
 function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
@@ -43,8 +47,9 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly standingBy: number;
       readonly choice: number;
       readonly setup: string | null;
+      readonly displayName: string | null;
     }>(
-      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, signed_in AS signedIn, sandbox_refused AS sandboxRefused, standing_by AS standingBy, choice, setup FROM codespace WHERE k = 1",
+      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, signed_in AS signedIn, sandbox_refused AS sandboxRefused, standing_by AS standingBy, choice, setup, display_name AS displayName FROM codespace WHERE k = 1",
     )
     .toArray()[0];
   return row === undefined
@@ -60,16 +65,17 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       };
 }
 
-/** Its setting, as its person has it now; made with the choice their record of it has. */
+/** Its settings and name, as its person has them now; made with the choice their record of it has. */
 function putSettings(
   sql: SqlStorage,
-  idleMinutes: number,
+  settings: { readonly idleMinutes: number; readonly displayName: string },
   made: RunnerQueue.StandingBy,
 ): void {
   sql.exec(
-    "INSERT INTO codespace (k, idle_minutes, standing_by, choice) VALUES (1, ?, ?, ?) " +
-      "ON CONFLICT (k) DO UPDATE SET idle_minutes = excluded.idle_minutes",
-    idleMinutes,
+    "INSERT INTO codespace (k, idle_minutes, display_name, standing_by, choice) VALUES (1, ?, ?, ?, ?) " +
+      "ON CONFLICT (k) DO UPDATE SET idle_minutes = excluded.idle_minutes, display_name = excluded.display_name",
+    settings.idleMinutes,
+    settings.displayName,
     made.on ? 1 : 0,
     made.choice,
   );

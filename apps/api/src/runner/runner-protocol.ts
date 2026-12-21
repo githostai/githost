@@ -78,6 +78,7 @@ import * as Credential from "@githost/auth/credential";
 import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
 import { machineSetupOf } from "@githost/lib/machine-setup";
 import { ranOnOf } from "@githost/lib/agent-model";
+import { isCause, type Cause } from "@githost/lib/causes";
 import { BodyChanged } from "@githost/lib/body-changed";
 import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
 import { HttpError } from "@githost/lib/http-error";
@@ -94,6 +95,7 @@ import { remoteControlLinkOf } from "@githost/lib/remote-control";
 import { versionsOf } from "@githost/lib/runner-versions";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** The longest a take waits for a job, seconds (main's WAIT_MAX_S). */
 const WAIT_MAX_S = 50;
@@ -171,7 +173,10 @@ function containerOf(
 /** A credential that doesn't verify charges its address, as everywhere: past the limit, 429. */
 async function badCredential(call: ProtocolCall): Promise<HttpError> {
   const ip = call.request.headers.get("cf-connecting-ip");
-  return (await chargeVerify(call.env.VerifyLimiter, ip))
+  return (await chargeVerify(
+    limitOn(call.env.LimitDomain, "VerifyLimiter"),
+    ip,
+  ))
     ? refuse(401, "bad runner credential")
     : refuse(429, "too many bad runner credentials from this address");
 }
@@ -567,6 +572,12 @@ function renewedOf(value: unknown): RunnerQueue.RenewedOld | undefined {
     : undefined;
 }
 
+/**
+ * A runner's `cause`, when the causes table has it: passed on, so what it named reaches the session
+ * before its words do. One the table doesn't have is none.
+ */
+const causeOf = (v: unknown): Cause | undefined => (isCause(v) ? v : undefined);
+
 /** A job's answer, checked as main checked it: only what the protocol names crosses into storage. */
 function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
   if (typeof b["ok"] !== "boolean")
@@ -597,6 +608,7 @@ function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
     error: str(b["error"], 2000),
     resumed: typeof resumed === "boolean" ? resumed : undefined,
     why: str(b["why"], 500),
+    cause: causeOf(b["cause"]),
     kept: keptOf(b["kept"]),
     swept,
     reclaimed,
@@ -665,6 +677,7 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
         remote_control_link: remoteControlLinkOf(o["remote_control_link"]),
         ran: ranOnOf(o["ran"]),
         why: str(o["why"], 500),
+        cause: causeOf(o["cause"]),
       };
     }),
     folders: folders.map((f: unknown) => {
@@ -999,6 +1012,7 @@ async function state(
       {
         state: to,
         why: to === "asleep" ? str(b["why"], 500) : undefined,
+        cause: to === "asleep" ? causeOf(b["cause"]) : undefined,
         until: to === "asleep" ? untilOf(b["until"]) : undefined,
         cut:
           to === "asleep" &&

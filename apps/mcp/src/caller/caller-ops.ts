@@ -40,11 +40,10 @@ import {
   MAX_CREDENTIAL_LENGTH,
   ANON_PERIOD_S,
   VERIFY_PERIOD_S,
-  CREDENTIAL_PERIOD_S,
   chargeVerify,
-  chargeCredential,
 } from "@githost/lib/shed";
 import { VERIFY_AUD, type Caller, type CallerOutcome } from "./caller.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** Seals per isolate; past it the least recently used goes. */
 const SEAL_CACHE_MAX = 10_000;
@@ -201,8 +200,8 @@ const isGrantStale = (error: unknown): boolean =>
   error.type === "grant-stale";
 
 /**
- * Who presents `credential`: from the seal cache, charged to the credential's bucket; or, charged
- * to the address first, from auth. Each await is a limiter, auth or crypto: none touches state but
+ * Who presents `credential`: from the seal cache, charged by auth to its account; or, charged to
+ * the address first, from auth. Each await is a limiter, auth or crypto: none touches state but
  * the per-isolate caches, which hold only what any request could put there.
  */
 async function authenticate(
@@ -213,8 +212,6 @@ async function authenticate(
   const sealKey = await sealCacheKey(credential);
   const cached = getCached(sealCache, sealKey, req.now);
   if (cached !== undefined) {
-    if (!(await chargeCredential(env.CredentialLimiter, sealKey)))
-      return { kind: "limited", retryAfter: CREDENTIAL_PERIOD_S };
     const principal = await principalOf(env, cached, req.now);
     if (principal !== undefined) {
       // Charged as verify charged the first: every request is charged, however warm the cache. auth refuses a
@@ -242,7 +239,7 @@ async function authenticate(
     // A cached seal that no longer opens (a key rotated away): verify afresh, as a miss.
     await forget(sealCache, credential);
   }
-  if (!(await chargeVerify(env.VerifyLimiter, req.ip)))
+  if (!(await chargeVerify(limitOn(env.LimitDomain, "VerifyLimiter"), req.ip)))
     return { kind: "limited", retryAfter: VERIFY_PERIOD_S };
   return await verify(env, credential, sealKey, req);
 }

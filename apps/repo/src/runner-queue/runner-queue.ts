@@ -38,6 +38,8 @@ interface CodespaceBody extends RunnerQueueRef {
   readonly ownerId: number;
   /** Its address, which its machine time is counted under. */
   readonly name: string;
+  /** The name its person gave it, which a start it holds says it waits in. */
+  readonly displayName: string;
   /** Most sessions it runs at once, as it's made; after that, its machine's own setting. */
   readonly capacity: number;
   /** What its next start is. */
