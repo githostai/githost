@@ -1,4 +1,4 @@
-// An organization backed up and restored (admin/admin-orgs.ts), as scripts/backup.ts asks, and its
+// An organization and its people as a site administrator reads and sets them (admin/admin-orgs.ts), and its
 // audit log (rest/org-people-ops.ts). The fake world's org is `acceptance` (1): hubot (102) is its
 // member, mona (101) the site administrator outside it, and its one team is `core` (7), with mona
 // on it.
@@ -22,10 +22,10 @@ function bound(method: string, path: string): number {
 const tenantCalls = (w: FakeWorld): string[] =>
   w.sent.filter((s) => s.to === "tenant").map((s) => s.method + " " + s.path);
 
-describe("an administrator's restored member (PUT /api/admin/orgs/:org/members/:login)", () => {
+describe("an administrator's member (PUT /api/admin/orgs/:org/members/:login)", () => {
   const PATH = "/api/admin/orgs/acceptance/members/Acceptance-Agents";
 
-  it("adds the member with their role, with no invitation, on the Tenant's restore route", async () => {
+  it("adds the member with their role, with no invitation, on the Tenant's by-admin route", async () => {
     const w = fakeWorld();
     const r = await call(w, "PUT", PATH, {
       auth: "Bearer " + w.accounts.admin.token,
@@ -33,9 +33,9 @@ describe("an administrator's restored member (PUT /api/admin/orgs/:org/members/:
     });
     expect([r.status, r.body]).toEqual([
       200,
-      { login: "acceptance-agents", role: "owner", restore: true },
+      { login: "acceptance-agents", role: "owner" },
     ]);
-    expect(tenantCalls(w)).toEqual(["PUT /reach/members/2/restore"]);
+    expect(tenantCalls(w)).toEqual(["PUT /reach/by-admin/members/2"]);
     const put = w.sent.at(-1);
     if (put === undefined) throw new Error("no call");
     expect(put.name).toBe("t1");
@@ -156,7 +156,7 @@ describe("an org's audit log (GET /api/v3/orgs/:org/audit-log)", () => {
   });
 });
 
-describe("an organization backed up and restored (/api/admin/orgs, admin/admin-orgs.ts)", () => {
+describe("an organization a site administrator makes and reads (/api/admin/orgs, admin/admin-orgs.ts)", () => {
   const AT = "/api/admin/orgs/acceptance";
   const AS_ADMIN = { iss: "api", purpose: "admin", acting: "for" } as const;
 
@@ -258,8 +258,8 @@ describe("an organization backed up and restored (/api/admin/orgs, admin/admin-o
     if (base === undefined) throw new Error("no call");
     expect([base.name, base.path, base.body]).toEqual([
       "t" + String(MADE_ACCOUNT_ID),
-      "/reach/restore/base",
-      { base: "read", why: "restored" },
+      "/reach/by-admin/base",
+      { base: "read" },
     ]);
     expect(await claimAt(base, "repo")).toEqual(AS_ADMIN);
     const none = await call(w, "POST", "/api/admin/orgs", {
@@ -267,10 +267,7 @@ describe("an organization backed up and restored (/api/admin/orgs, admin/admin-o
       body: { login: "quiet", baseRole: "none" },
     });
     expect(none.body).toMatchObject({ baseRole: "none" });
-    expect(w.sent.at(-1)?.body).toEqual({
-      base: null,
-      why: "restored",
-    });
+    expect(w.sent.at(-1)?.body).toEqual({ base: null });
     for (const [body, status] of [
       [{}, 400],
       [{ login: "not a login" }, 400],

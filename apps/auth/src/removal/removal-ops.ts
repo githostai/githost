@@ -92,7 +92,6 @@ function heldRefusal(held: AccountHeld): HttpError {
     held.projects ? "Projects" : "",
     held.organizations ? "organizations" : "",
     held.siteAdmin ? "a site administrator's access" : "",
-    held.formerIds ? "history from the githost it was restored from" : "",
   ].filter((what) => what !== "");
   return refused(
     "This account has " +

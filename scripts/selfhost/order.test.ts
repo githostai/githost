@@ -50,15 +50,12 @@ void describe("deployOrder", () => {
 });
 
 void describe("first", () => {
-  void it("has hooks and engine up first without the edge only when api isn't live, and they're in the deploy", () => {
-    assert.deepEqual(against(), [
-      { role: "hooks", to: "api" },
-      { role: "engine", to: "api" },
-    ]);
+  void it("has hooks up first without the edge only when api isn't live, and they're in the deploy", () => {
+    assert.deepEqual(against(), [{ role: "hooks", to: "api" }]);
     const all = deployOrder();
     assert.deepEqual(
       first(all, () => false),
-      ["hooks", "engine"],
+      ["hooks"],
     );
     assert.deepEqual(
       first(all, (r) => r === "api"),
@@ -70,11 +67,11 @@ void describe("first", () => {
     );
   });
 
-  void it("after their first upload, uploads each again with the edge once api is up", () => {
+  void it("after their first upload, uploads it again with the edge once api is up", () => {
     const order = deployOrder();
-    const again = afterFirst(order, ["hooks", "engine"]);
+    const again = afterFirst(order, ["hooks"]);
     assert.equal(again.length, order.length);
-    for (const role of ["hooks", "engine"] as const)
+    for (const role of ["hooks"] as const)
       assert.ok(again.indexOf(role) > again.indexOf("api"), role);
     assert.deepEqual(afterFirst(order, []), order);
   });

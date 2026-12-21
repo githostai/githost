@@ -11,7 +11,7 @@ import * as SignInChanges from "../../src/signin/signin-changes.ts";
 import * as SignInOps from "../../src/signin/signin-ops.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
-import { makeWorld, send, stubOf } from "./replay.ts";
+import { makeWorld, stubOf } from "./replay.ts";
 import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 
 const NOW = 1_800_000_000_000;
@@ -178,7 +178,7 @@ describe("a way to sign in", () => {
       });
   });
 
-  it("says it came with joining, or from a backup an administrator restored", async () => {
+  it("says it came with joining", async () => {
     await SignInOps.joinIdentity(
       signin(),
       ACCOUNTS.person,
@@ -186,12 +186,10 @@ describe("a way to sign in", () => {
       null,
       NOW,
     );
-    await send(SERVICE_FIXTURES.identityRestore);
     await deliver();
     const { entries } = await recorded();
     expect(entries).toMatchObject([
       { by: { id: ACCOUNTS.person }, admin: false, from: { why: "joined" } },
-      { by: { id: ACCOUNTS.admin }, admin: true, from: { why: "restored" } },
     ]);
   });
 });
