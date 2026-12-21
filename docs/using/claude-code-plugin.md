@@ -256,6 +256,34 @@ be reached:
 - **Past 200 turns waiting** (githost away for a long time), what's used goes on being summed in the
   turn that's open, and goes to disk as a turn once githost has taken some.
 
+## What the agent is doing now
+
+For somebody following an agent live, a runner can name a file (`GITHOST_NOW`), and the plugin keeps
+it saying what the agent is doing at this moment. A session whose runner names none, and one you
+start yourself, writes nothing.
+
+```json
+{
+  "turn_since": 1766280000000,
+  "running": [
+    { "id": "toolu_01", "tool": "Bash", "input": { "command": "pnpm test" }, "at": 1766280004000 }
+  ]
+}
+```
+
+- **`turn_since`:** a turn is going on.
+- **`waiting_since`:** a request went to the model, and nothing of its answer has come.
+- **`thinking_since`:** the model is thinking, and hasn't said a word or made a call yet. The file says
+  that it is, never what.
+- **`running`:** the commands and edits running now, several when they run at once. `helper` names the
+  subagent that made one. An input over 64 KB comes without its long arguments, with `"cut": true`
+  beside it.
+
+Each time is in the computer's own milliseconds, and absent when it isn't so. A call waiting for
+somebody's yes is in none of them. The file is replaced whole at each change, the agent's turn never
+waits for it, and it's never sent to githost by the plugin. It holds commands as they were written, so
+the runner keeps it where only the session's own user can read it.
+
 ## Holding a session to its budget
 
 When the agent has a [budget](agents.md#budgets), the plugin checks it before every request to the
