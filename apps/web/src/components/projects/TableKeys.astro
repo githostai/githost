@@ -3,8 +3,11 @@
  * A Project's table as a spreadsheet, for someone who may change it (GitHub's table): one stop in the
  * tab order, the arrow keys moving between cells, Enter (or F2, or typing) editing a cell and Escape
  * leaving it, Shift with an arrow or a click choosing several cells down a column, and copy, paste
- * and Delete on the chosen cells. A paste or a clear is one write (`op=paste`, at most MAX_PASTE
- * cells), whatever the number of cells, posted in place by ProjectDrag; its outcome has Undo.
+ * and Delete on the chosen cells. The chosen cells' fill handle, dragged up or down the column, repeats
+ * their values into the cells it passes over (Ctrl or ⌘ with D fills the chosen cells from the first,
+ * by keyboard). A paste, a fill or a clear is one write (`op=paste`, at most MAX_PASTE cells), whatever
+ * the number of cells, posted in place by ProjectDrag, each cell with the value the page drew in it
+ * (`was`), so one someone changed since is left as it is; its outcome has Undo.
  *
  * Without JavaScript none of this is here: each cell's own form edits it, as before. Pasted text
  * takes an option or an iteration by its name (a multi-select's options with commas between), a number, a date as YYYY-MM-DD, or text; one line
@@ -80,7 +83,69 @@
     const on = new Set(chosen().length > 1 ? chosen() : []);
     for (const c of board.querySelectorAll<HTMLElement>("[aria-selected]")) if (!on.has(c as HTMLTableCellElement)) c.removeAttribute("aria-selected");
     for (const c of on) c.setAttribute("aria-selected", "true");
+    placeHandle();
   }
+
+  // The fill handle: on the chosen cells' last one, where githost sets the field. Dragged along the
+  // column, the cells it passes over take the chosen values in turn, as a spreadsheet's does.
+  const handle = document.createElement("span");
+  handle.className = "pj-fill";
+  handle.setAttribute("aria-hidden", "true");
+  handle.title = "Drag to fill the cells above or below";
+  function placeHandle() {
+    const cells = chosen();
+    const last = cells[cells.length - 1];
+    if (last === undefined || setKey(last) === undefined || last.querySelector(EDIT + ", [data-pj-multi]") === null) handle.remove();
+    else if (handle.parentElement !== last) last.append(handle);
+  }
+  let fill: { readonly from: HTMLTableCellElement[]; readonly lo: number; readonly hi: number; readonly col: number; to: number } | null = null;
+  /** The cells a fill reaches, outside the chosen ones, nearest first. */
+  function filled(): HTMLTableCellElement[] {
+    if (fill === null) return [];
+    const out: HTMLTableCellElement[] = [];
+    if (fill.to > fill.hi) for (let r = fill.hi + 1; r <= fill.to; r++) { const c = cellAt({ row: r, col: fill.col }); if (c !== undefined) out.push(c); }
+    if (fill.to < fill.lo) for (let r = fill.lo - 1; r >= fill.to; r--) { const c = cellAt({ row: r, col: fill.col }); if (c !== undefined) out.push(c); }
+    return out;
+  }
+  function paintFill() {
+    const on = new Set(filled());
+    for (const c of document.querySelectorAll<HTMLElement>("[data-pj-filling]")) if (!on.has(c as HTMLTableCellElement)) delete c.dataset.pjFilling;
+    for (const c of on) c.dataset.pjFilling = "";
+  }
+  handle.addEventListener("pointerdown", (e) => {
+    const from = chosen();
+    const first = from[0];
+    const p = first === undefined ? null : atOf(first);
+    if (p === null) return;
+    // Not the cell's own click, which would choose it alone.
+    e.preventDefault();
+    e.stopPropagation();
+    handle.setPointerCapture(e.pointerId);
+    fill = { from, lo: p.row, hi: p.row + from.length - 1, col: p.col, to: p.row };
+  });
+  handle.addEventListener("pointermove", (e) => {
+    if (fill === null) return;
+    const over = document.elementFromPoint(e.clientX, e.clientY);
+    const cell = over === null ? null : cellOf(over);
+    const p = cell === null ? null : atOf(cell);
+    if (p === null || p.row === fill.to) return;
+    fill.to = p.row;
+    paintFill();
+    cell?.scrollIntoView({ block: "nearest" });
+  });
+  const endFill = (commit: boolean) => {
+    const was = fill;
+    const targets = filled();
+    fill = null;
+    paintFill();
+    if (!commit || was === null || targets.length === 0) return;
+    // Away from the chosen cells, the values repeat in their order going down, and in reverse going up.
+    const from = was.to > was.hi ? was.from : [...was.from].reverse();
+    post(targets, targets.map((_, n) => { const c = from[n % from.length]; return c === undefined ? "" : drawn(c); }));
+  };
+  handle.addEventListener("pointerup", () => endFill(true));
+  handle.addEventListener("pointercancel", () => endFill(false));
+  handle.addEventListener("lostpointercapture", () => endFill(false));
 
   /** One tab stop: the focused cell's target; every other cell and its controls reached by the keys. */
   function arm() {
@@ -338,6 +403,17 @@
         post(cells, cells.map(() => ""));
         return;
       }
+      case "d":
+      case "D": {
+        // Fill down: the chosen cells below the first take its value.
+        if (!mod || e.altKey) break;
+        const cells = chosen();
+        const top = cells[0];
+        if (cells.length < 2 || top === undefined || setKey(top) === undefined) return;
+        e.preventDefault();
+        post(cells.slice(1), cells.slice(1).map(() => drawn(top)));
+        return;
+      }
       case "Enter":
       case "F2":
         if (e.key === "Enter" && targetOf(cell) !== cell) return; // a title's link opens it
@@ -397,9 +473,14 @@
     if (keep !== null && document.activeElement === document.body) go(keep, false);
   });
 </script>
-<p id="pj-grid-help" class="sr-only">Arrow keys move between cells; Enter edits one, Escape leaves it. Shift and an arrow chooses cells down a column, to copy, paste or clear together.</p>
+<p id="pj-grid-help" class="sr-only">Arrow keys move between cells; Enter edits one, Escape leaves it. Shift and an arrow chooses cells down a column, to copy, paste or clear together, or Control D to fill them from the first.</p>
 <style is:global>
   [data-pj-board="table"] table[data-grid] :is(td, th)[tabindex]:focus-visible,
   [data-pj-board="table"] table[data-grid] .pj-t-title a:focus-visible { outline: 2px solid var(--fg-accent); outline-offset: -2px; box-shadow: none; }
   [data-pj-board="table"] table[data-grid] [aria-selected="true"] { background: color-mix(in srgb, var(--fg-accent) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg-accent) 45%, transparent); }
+  /* The fill handle: a small square on the chosen cells' corner, its target larger than it looks. */
+  [data-pj-board="table"] table[data-grid] td:has(> .pj-fill) { position: relative; }
+  .pj-fill { position: absolute; right: -4px; bottom: -4px; z-index: 1; width: 8px; height: 8px; border: 1px solid var(--bg-default); background: var(--fg-accent); cursor: ns-resize; touch-action: none; }
+  .pj-fill::before { content: ""; position: absolute; inset: -8px; }
+  [data-pj-board="table"] table[data-grid] [data-pj-filling] { box-shadow: inset 0 0 0 1px var(--fg-accent); outline: 1px dashed var(--fg-accent); outline-offset: -3px; }
 </style>
