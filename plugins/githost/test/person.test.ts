@@ -281,7 +281,7 @@ void describe("a person's own session", () => {
   });
 });
 
-describe("a person's agents, named at the session's start (#636)", () => {
+void describe("a person's agents, named at the session's start (#636)", () => {
   const agent = (login: string, state: string, moment?: string) => ({
     login,
     name: login,

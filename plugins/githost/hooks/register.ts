@@ -4945,7 +4945,7 @@ let courier: Courier | undefined;
 /** A person's own session: their agents, read once, the first time the prompt is composed. */
 let personNamed: Promise<string | undefined> | undefined;
 const personAgents = ($: Host): Promise<string | undefined> =>
-  (personNamed ??= callWithin($, ANSWER_MS, "agents", {}).then(
+  (personNamed ??= callWithin($, COMPOSE_MS, "agents", {}).then(
     (x) => {
       const p = parseAgents(x);
       return p === undefined ? undefined : personSection(p.agents, p.more);
