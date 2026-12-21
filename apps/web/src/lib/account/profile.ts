@@ -80,6 +80,7 @@ import {
 } from "./page-parts";
 import { viewerRef } from "./read";
 import { needsYou, spokeOfListed } from "./spoke";
+import { workingIn } from "./stopped-together";
 import { outranOf, workSeen, type Outran } from "./spend-since";
 import type { Spoke } from "./spoke-words";
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
@@ -586,6 +587,8 @@ export interface AgentProfile {
   readonly needsYou: readonly Spoke[];
   /** More agents are below it than the page read (BELOW_READ), so `needsYou` may not be all of them. */
   readonly belowMore: boolean;
+  /** How many of those below it are working now; null off the overview, or past what the page read. */
+  readonly belowWorking: number | null;
   /**
    * What it has spent since its work last showed, where that has outrun the work (spend-since.ts):
    * overview only, from its own budget, and never for one with agents below it, whose work is theirs.
@@ -733,6 +736,12 @@ export interface AgentHalt {
   readonly by: string;
   /** In the suspender's words: '' when they gave none. */
   readonly why: string;
+  /** Every stop on it: its own first, then those it's under with others (githost#428). */
+  readonly stops: readonly {
+    readonly at: number;
+    readonly by: string;
+    readonly top: string | null;
+  }[];
   /** From its home; null off the overview, or where its home doesn't answer the viewer. */
   readonly left: {
     /** Every repository it worked in lately answered; otherwise the counts are so far. */
@@ -1402,6 +1411,7 @@ async function profileOf(
             at: halted.at,
             by: halted.by,
             why: halted.why,
+            stops: halted.stops.map(({ at, by, top }) => ({ at, by, top })),
             left:
               left === null
                 ? null
@@ -1522,6 +1532,8 @@ async function profileOf(
         : { ...spoke, said: { ...said, issue: null } };
     }),
     belowMore: belowRead !== null && belowRead.next !== null,
+    belowWorking:
+      belowRead === null || belowRead.next !== null ? null : workingIn(below),
     outran:
       tab !== "overview" ||
       budget === null ||
