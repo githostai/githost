@@ -204,12 +204,65 @@ describe("places", () => {
                 .length === 1,
           ),
       ).toEqual(ids.slice(100, 110));
-      const asked = sql.exec(
-        "SELECT COUNT(*) AS n FROM places WHERE kind = 'session' AND holder IS NOT 's50'",
+      // How many are held is a row, however many run.
+      const counted = sql.exec(
+        "SELECT taken FROM place_counts WHERE kind = 'session'",
       );
-      asked.one();
-      // What an ask costs grows with what runs, never faster.
-      expect(asked.rowsRead).toBeLessThanOrEqual(210);
+      expect(counted.one().taken).toBe(100);
+      expect(counted.rowsRead).toBe(1);
+      expectCounts(sql);
+    });
+  });
+
+  it("keeps its counts true however places are taken, given back, run out and waited for", async () => {
+    await withPlaces((sql) => {
+      ask(sql, "1", [], names("j", 25), T0);
+      ask(sql, "2", [], names("k", 7), T0 + 1);
+      expectCounts(sql);
+      ask(sql, "1", names("j", 12), [], T0 + MIN);
+      expectCounts(sql);
+      // More run out than one ask takes out: the rest go as asks and the queue's lapse come.
+      for (let i = 0; i < 3; i++)
+        PlacesOps.lapse(sql, "job", T0 + MIN + PlacesOps.LEASE_MS + i);
+      expectCounts(sql);
+      ask(sql, "3", [], names("m", 4), T0 + 2 * MIN + PlacesOps.QUIET_MS * 2);
+      expectCounts(sql);
+      expect(
+        PlacesOps.state(sql, T0 + 2 * MIN + PlacesOps.QUIET_MS * 2).job,
+      ).toEqual({ places: 20, taken: 4, waiting: 0 });
+    });
+  });
+
+  it("lets one further back in line than it reads wait its turn", async () => {
+    await withPlaces((sql) => {
+      ask(sql, "1", [], names("j", 20), T0);
+      const line = names("w", PlacesOps.AHEAD + 1);
+      line.forEach((h, i) => ask(sql, h, [], ["x"], T0 + 1 + i));
+      PlacesOps.set(sql, { kind: "job", places: 1000 }, T0 + 500);
+      // Places are free, but more wait ahead than it reads: it waits, and those ahead go first.
+      expect(ask(sql, "late", [], ["x"], T0 + 600).granted).toEqual([]);
+      expect(ask(sql, "w1", [], ["x"], T0 + 601).granted).toEqual(["x"]);
+      expect(ask(sql, "w2", [], ["x"], T0 + 602).granted).toEqual(["x"]);
+      // With fewer ahead than it reads, it's served from what's free.
+      expect(ask(sql, "late", [], ["x"], T0 + 603).granted).toEqual(["x"]);
+      expectCounts(sql);
     });
   });
 });
+
+/** The counts are what the rows add up to. */
+function expectCounts(sql: SqlStorage): void {
+  expect(
+    sql
+      .exec("SELECT kind, taken, wanted FROM place_counts ORDER BY kind")
+      .toArray(),
+  ).toEqual(
+    sql
+      .exec(
+        "SELECT k.kind, (SELECT COUNT(*) FROM places WHERE kind = k.kind) AS taken, " +
+          "(SELECT COALESCE(SUM(wanted), 0) FROM place_waits WHERE kind = k.kind) AS wanted " +
+          "FROM (SELECT 'job' AS kind UNION ALL SELECT 'session') AS k ORDER BY kind",
+      )
+      .toArray(),
+  );
+}

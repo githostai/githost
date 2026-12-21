@@ -40,6 +40,7 @@ async function receiveTenantMessage(
     case "machines/lapsed":
       return MachineTimeActor.receive(access, message);
     case "places/free":
+    case "places/lapsed":
       return PlacesActor.receive(access, message);
     case "reach/logins":
     case "reach/audit-names":

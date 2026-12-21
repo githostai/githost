@@ -2,12 +2,30 @@
 // statement names its kind, so jobs and sessions never count against each other.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../../migrations/places/0001-places.sql";
+import migration0002 from "../../../migrations/places/0002-counts.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Places from "./places.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "places", version: 1, name: "places", sql: migration0001 },
+  { aspect: "places", version: 2, name: "counts", sql: migration0002 },
 ];
+
+/** `kind`'s counts move: places held and places wanted (place_counts), with the rows that moved them. */
+function bump(
+  sql: SqlStorage,
+  kind: Places.Kind,
+  taken: number,
+  wanted: number,
+): void {
+  if (taken === 0 && wanted === 0) return;
+  sql.exec(
+    "UPDATE place_counts SET taken = taken + ?, wanted = wanted + ? WHERE kind = ?",
+    taken,
+    wanted,
+    kind,
+  );
+}
 
 /** The operator's number for `kind`; undefined while it's the default. */
 function selectLimit(sql: SqlStorage, kind: Places.Kind): number | undefined {
@@ -41,7 +59,7 @@ function dropLapsed(
   now: number,
   limit: number,
 ): string[] {
-  return sql
+  const gone = sql
     .exec<{ holder: string }>(
       "DELETE FROM places WHERE (kind, holder, name) IN " +
         "(SELECT kind, holder, name FROM places WHERE kind = ? AND until <= ? ORDER BY until LIMIT ?) " +
@@ -52,6 +70,8 @@ function dropLapsed(
     )
     .toArray()
     .map((r) => r.holder);
+  bump(sql, kind, -gone.length, 0);
+  return gone;
 }
 
 /** The names `holder` has places for. */
@@ -79,6 +99,7 @@ function putHeld(
   until: number,
 ): void {
   const list = JSON.stringify(names);
+  const before = countHeld(sql, kind, holder);
   sql.exec(
     "DELETE FROM places WHERE kind = ? AND holder = ? AND name NOT IN (SELECT value FROM json_each(?))",
     kind,
@@ -93,23 +114,36 @@ function putHeld(
     until,
     list,
   );
+  bump(sql, kind, new Set(names).size - before, 0);
 }
 
-/** How many have a place that hasn't run out, `except` holder's left out. */
+/** How many places `holder` has: its own, as many as it names (MAX_NAMES). */
+function countHeld(sql: SqlStorage, kind: Places.Kind, holder: string): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM places WHERE kind = ? AND holder = ?",
+      kind,
+      holder,
+    )
+    .one().n;
+}
+
+/**
+ * How many places are held, `except` holder's left out: a row, however many. Places that ran out count
+ * until they're taken out, which every ask does first (places-ops.ts LAPSE) and the queue finishes.
+ */
 function countTaken(
   sql: SqlStorage,
   kind: Places.Kind,
   except: string | null,
-  now: number,
 ): number {
-  return sql
-    .exec<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM places WHERE kind = ? AND until > ? AND holder IS NOT ?",
+  const taken = sql
+    .exec<{ taken: number }>(
+      "SELECT taken FROM place_counts WHERE kind = ?",
       kind,
-      now,
-      except,
     )
-    .one().n;
+    .one().taken;
+  return except === null ? taken : taken - countHeld(sql, kind, except);
 }
 
 function selectWait(
@@ -135,6 +169,7 @@ interface PlaceWait {
 }
 
 function putWait(sql: SqlStorage, w: PlaceWait): void {
+  const was = selectWanted(sql, w.kind, w.holder);
   sql.exec(
     "INSERT INTO place_waits (kind, holder, wanted, since, asked_at, told_at) VALUES (?, ?, ?, ?, ?, NULL) " +
       "ON CONFLICT (kind, holder) DO UPDATE SET wanted = excluded.wanted, since = excluded.since, " +
@@ -145,29 +180,63 @@ function putWait(sql: SqlStorage, w: PlaceWait): void {
     w.since,
     w.askedAt,
   );
+  bump(sql, w.kind, 0, w.wanted - was);
+}
+
+/** How many `holder` waits for; 0 when it doesn't. */
+function selectWanted(
+  sql: SqlStorage,
+  kind: Places.Kind,
+  holder: string,
+): number {
+  return (
+    sql
+      .exec<{ wanted: number }>(
+        "SELECT wanted FROM place_waits WHERE kind = ? AND holder = ?",
+        kind,
+        holder,
+      )
+      .toArray()[0]?.wanted ?? 0
+  );
 }
 
 function dropWait(sql: SqlStorage, kind: Places.Kind, holder: string): void {
-  sql.exec(
-    "DELETE FROM place_waits WHERE kind = ? AND holder = ?",
-    kind,
-    holder,
-  );
+  const gone = sql
+    .exec<{ wanted: number }>(
+      "DELETE FROM place_waits WHERE kind = ? AND holder = ? RETURNING wanted",
+      kind,
+      holder,
+    )
+    .toArray();
+  bump(sql, kind, 0, -gone.reduce((sum, w) => sum + w.wanted, 0));
 }
 
-/** Waits not asked about since `before`: whoever it was is gone. */
-function dropQuiet(sql: SqlStorage, kind: Places.Kind, before: number): void {
-  sql.exec(
-    "DELETE FROM place_waits WHERE kind = ? AND asked_at <= ?",
-    kind,
-    before,
-  );
+/** Up to `limit` waits not asked about since `before`, the quietest first: whoever it was is gone. */
+function dropQuiet(
+  sql: SqlStorage,
+  kind: Places.Kind,
+  before: number,
+  limit: number,
+): void {
+  const gone = sql
+    .exec<{ wanted: number }>(
+      "DELETE FROM place_waits WHERE (kind, holder) IN (SELECT kind, holder FROM place_waits " +
+        "WHERE kind = ? AND asked_at <= ? ORDER BY asked_at LIMIT ?) RETURNING wanted",
+      kind,
+      before,
+      limit,
+    )
+    .toArray();
+  bump(sql, kind, 0, -gone.reduce((sum, w) => sum + w.wanted, 0));
 }
 
 /** Still in line: not told yet, or told so lately that its ask may be on its way (told after `told`). */
 const IN_LINE = "(told_at IS NULL OR told_at > ?)";
 
-/** How many places those who have waited since before `since` want, `holder` left out. */
+/**
+ * How many places those who have waited since before `since` want, `holder` left out, reading at most
+ * `ahead` of them in line order; undefined when more than that wait ahead, so it waits its turn.
+ */
 function wantedBefore(
   sql: SqlStorage,
   p: {
@@ -175,18 +244,24 @@ function wantedBefore(
     readonly holder: string;
     readonly since: number;
     readonly told: number;
+    readonly ahead: number;
   },
-): number {
-  return sql
-    .exec<{ n: number }>(
-      "SELECT COALESCE(SUM(wanted), 0) AS n FROM place_waits WHERE kind = ? AND holder != ? AND since < ? AND " +
-        IN_LINE,
-      p.kind,
-      p.holder,
-      p.since,
+): number | undefined {
+  const rows = sql
+    .exec<{ wanted: number; inLine: number }>(
+      "SELECT wanted, " +
+        IN_LINE +
+        " AS inLine FROM place_waits WHERE kind = ? AND since < ? AND holder != ? " +
+        "ORDER BY since LIMIT ?",
       p.told,
+      p.kind,
+      p.since,
+      p.holder,
+      p.ahead + 1,
     )
-    .one().n;
+    .toArray();
+  if (rows.length > p.ahead) return undefined;
+  return rows.reduce((sum, r) => sum + (r.inLine === 1 ? r.wanted : 0), 0);
 }
 
 /** The `most` holders that have waited longest and weren't told since they asked, `except` left out, marked told. */
@@ -211,14 +286,14 @@ function takeUntold(
     .map((r) => r.holder);
 }
 
-/** How many wait, every holder's together. */
+/** How many places those who wait want, every holder's together: a row. */
 function countWaiting(sql: SqlStorage, kind: Places.Kind): number {
   return sql
-    .exec<{ n: number }>(
-      "SELECT COALESCE(SUM(wanted), 0) AS n FROM place_waits WHERE kind = ?",
+    .exec<{ wanted: number }>(
+      "SELECT wanted FROM place_counts WHERE kind = ?",
       kind,
     )
-    .one().n;
+    .one().wanted;
 }
 
 export type { PlaceWait as Wait };

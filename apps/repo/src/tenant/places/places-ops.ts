@@ -29,6 +29,13 @@ const MAX_NAME = 64;
 const MAX_PLACES = 10_000;
 /** The most places that ran out one call removes; what's left goes in the next (`lapse`). */
 const LAPSE = 10;
+/** The most quiet waits one call removes, the quietest first. */
+const QUIET = 20;
+/**
+ * How far down the line an ask reads. One further back waits its turn: those ahead are told first, a few
+ * at a time, and it moves up as they're answered or go quiet.
+ */
+const AHEAD = 100;
 
 const KINDS: readonly Places.Kind[] = ["job", "session"];
 
@@ -67,7 +74,7 @@ function ask(
   // Each name it sends (at most MAX_NAMES) is an item: read, held and kept.
   countItems(body.holds.length + body.wants.length);
   const lapsed = lapse(sql, kind, now);
-  PlacesSql.dropQuiet(sql, kind, now - QUIET_MS);
+  PlacesSql.dropQuiet(sql, kind, now - QUIET_MS, QUIET);
   const places = placesOf(sql, kind);
   const until = now + LEASE_MS;
   const had = new Set(PlacesSql.selectHeld(sql, kind, holder));
@@ -77,12 +84,21 @@ function ask(
   const kept = wants.filter((n) => had.has(n));
   const more = wants.filter((n) => !had.has(n));
   const since = PlacesSql.selectWait(sql, kind, holder)?.since ?? now;
+  const ahead = PlacesSql.wantedBefore(sql, {
+    kind,
+    holder,
+    since,
+    told: now - ANSWER_MS,
+    ahead: AHEAD,
+  });
   const free =
-    places -
-    PlacesSql.countTaken(sql, kind, holder, now) -
-    holds.size -
-    kept.length -
-    PlacesSql.wantedBefore(sql, { kind, holder, since, told: now - ANSWER_MS });
+    ahead === undefined
+      ? 0
+      : places -
+        PlacesSql.countTaken(sql, kind, holder) -
+        holds.size -
+        kept.length -
+        ahead;
   const taken = more.slice(0, Math.max(0, free));
   const granted = wants.filter((n) => had.has(n) || taken.includes(n));
   const held = [...holds, ...granted];
@@ -98,7 +114,7 @@ function ask(
       since: taken.length > 0 ? now : since,
       askedAt: now,
     });
-  const all = PlacesSql.countTaken(sql, kind, null, now);
+  const all = PlacesSql.countTaken(sql, kind, null);
   // The asker has just heard: what's free now is for those ahead of it, or for anyone.
   const tell =
     places > all ? PlacesSql.takeUntold(sql, kind, TELL, holder, now) : [];
@@ -117,8 +133,7 @@ function set(
   now: number,
 ): readonly string[] {
   PlacesSql.putLimit(sql, body);
-  return placesOf(sql, body.kind) >
-    PlacesSql.countTaken(sql, body.kind, null, now)
+  return placesOf(sql, body.kind) > PlacesSql.countTaken(sql, body.kind, null)
     ? PlacesSql.takeUntold(sql, body.kind, TELL, null, now)
     : [];
 }
@@ -126,10 +141,10 @@ function set(
 /** Both kinds as they stand. */
 function state(sql: SqlStorage, now: number): Places.State {
   const of = (kind: Places.Kind) => {
-    PlacesSql.dropQuiet(sql, kind, now - QUIET_MS);
+    PlacesSql.dropQuiet(sql, kind, now - QUIET_MS, QUIET);
     return {
       places: placesOf(sql, kind),
-      taken: PlacesSql.countTaken(sql, kind, null, now),
+      taken: PlacesSql.countTaken(sql, kind, null),
       waiting: PlacesSql.countWaiting(sql, kind),
     };
   };
@@ -137,6 +152,7 @@ function state(sql: SqlStorage, now: number): Places.State {
 }
 
 export {
+  AHEAD,
   ANSWER_MS,
   DEFAULT_PLACES,
   KINDS,
@@ -145,6 +161,7 @@ export {
   MAX_NAME,
   MAX_NAMES,
   MAX_PLACES,
+  QUIET,
   QUIET_MS,
   TELL,
   ask,
