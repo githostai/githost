@@ -6,6 +6,7 @@
 // tests/system/erased-words.test.ts the whole system's.
 import { describe, expect, it } from "vitest";
 import type { SqlStorage } from "@cloudflare/workers-types";
+import eventTitles from "../migrations/event-titles/0001-out-of-the-log.sql";
 import * as EventsSql from "../src/events/events-sql.ts";
 import { mentionedBy, replacedTitle } from "../src/events/words.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
@@ -305,5 +306,92 @@ describe("words taken back leave every copy", () => {
     expect(out.kept).toEqual([]);
     expect(out.was).toEqual([SECRET, "Fix it", SECRET]);
     expect(out.by).toEqual([SECRET + " again", SECRET]);
+  });
+
+  it("an event recorded with a title loses it, and says where it's kept (migrations/event-titles)", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const number = openIssue(access);
+      IssuesOps.editIssue(
+        access,
+        owner,
+        { number, patch: { title: SECRET, body: "Worse" }, mentions: [] },
+        T0 + 1,
+      );
+      IssuesXref.received(
+        access.context,
+        number,
+        {
+          repoId: 77,
+          number: 5,
+          isPull: false,
+          said: { title: SECRET, sentence: "" },
+        },
+        T0 + 2,
+      );
+      const blocked = openIssue(access);
+      IssuesOps.unblocked(
+        access,
+        blocked,
+        { number, how: "closed" },
+        null,
+        T0 + 3,
+      );
+      const rows = () =>
+        EventsSql.selectAfter(sql, 0, 200).map((e) => ({
+          seq: e.seq,
+          type: e.type,
+          payload: e.payload,
+        }));
+      const now = rows();
+      // As the log held them, and two whose titles aren't an issue's.
+      const put = (type: string, set: string): void => {
+        sql.exec(
+          "UPDATE repo_events SET payload = " + set + " WHERE type = ?",
+          type,
+        );
+      };
+      put("issues.opened", "json_object('title', 'It breaks')");
+      put(
+        "issues.renamed",
+        "json_object('event', 'renamed', 'from', 'It breaks', 'to', '" +
+          SECRET +
+          "')",
+      );
+      put(
+        "issues.edited",
+        "json_set(payload, '$.changes.title', json_object('from', 'It breaks'))",
+      );
+      put(
+        "issues.cross_referenced",
+        "json_set(json_remove(payload, '$.timeline'), '$.sourceTitle', '" +
+          SECRET +
+          "')",
+      );
+      put("issues.unblocked", "json_set(payload, '$.title', '" + SECRET + "')");
+      const other = [
+        ["issues.milestone_edited", { changes: { title: { from: "Beta" } } }],
+        ["runs.completed", { title: "ci workflow run failed" }],
+      ] as const;
+      for (const [type, payload] of other)
+        sql.exec(
+          "INSERT INTO repo_events (type, subject_kind, subject_id, payload, at) VALUES (?, 'x', '1', ?, ?)",
+          type,
+          JSON.stringify(payload),
+          T0,
+        );
+      const before = rows();
+      sql.exec(eventTitles);
+      const after = rows();
+      // Run on a log with none, it changes nothing.
+      const { rowsWritten } = sql.exec(eventTitles);
+      return { now, before, after, rowsWritten, other };
+    });
+    expect(out.before.slice(0, out.now.length)).not.toEqual(out.now);
+    expect(out.after.slice(0, out.now.length)).toEqual(out.now);
+    expect(
+      out.after.slice(out.now.length).map((e) => [e.type, e.payload]),
+    ).toEqual(out.other);
+    expect(out.rowsWritten).toBe(0);
   });
 });
