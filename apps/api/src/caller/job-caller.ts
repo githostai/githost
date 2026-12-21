@@ -7,7 +7,6 @@
 // "Calling out").
 import { chargeJob } from "@githost/repo/ci-client";
 import { chargeMod } from "@githost/repo/pushhooks-client";
-import { sealCacheKey } from "@githost/lib/claims-cache";
 import {
   importIssuerKeys,
   openClaims,
@@ -16,13 +15,9 @@ import {
 } from "@githost/lib/claims";
 import { statusOf } from "@githost/lib/domain-fetch";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
-import {
-  VERIFY_PERIOD_S,
-  CREDENTIAL_PERIOD_S,
-  chargeCredential,
-  chargeVerify,
-} from "@githost/lib/shed";
+import { VERIFY_PERIOD_S, chargeVerify } from "@githost/lib/shed";
 import type { Bindings } from "../cloudflare.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** What repo signs for work of a repository's own: a CI job, or a mod's run. No account. */
 type WorkClaims = JobClaims | ModClaims;
@@ -90,13 +85,12 @@ async function authenticateJob(
 ): Promise<JobOutcome> {
   const job = await jobOf(env, seal, req.now);
   if (job === undefined)
-    return (await chargeVerify(env.VerifyLimiter, req.ip))
+    return (await chargeVerify(
+      limitOn(env.LimitDomain, "VerifyLimiter"),
+      req.ip,
+    ))
       ? { kind: "refused" }
       : { kind: "limited", retryAfter: VERIFY_PERIOD_S };
-  if (
-    !(await chargeCredential(env.CredentialLimiter, await sealCacheKey(seal)))
-  )
-    return { kind: "limited", retryAfter: CREDENTIAL_PERIOD_S };
   try {
     // A run that asked for anything but a read is never tried again, so it's judged by the method and
     // not by what a route says it costs.
