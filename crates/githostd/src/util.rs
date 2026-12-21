@@ -53,19 +53,25 @@ use std::path::{Path, PathBuf};
 
 /// The time of day here, as a person reads it beside a line: `14:05`, in this computer's own zone.
 pub fn clock() -> String {
-    let t = now() as libc::time_t;
-    // SAFETY: tm is plain data, which the call fills in.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     #[cfg(unix)]
-    // SAFETY: both pointers are to live locals.
-    let found = !unsafe { libc::localtime_r(&t, &mut tm) }.is_null();
-    #[cfg(windows)]
-    // SAFETY: both pointers are to live locals.
-    let found = unsafe { libc::localtime_s(&mut tm, &t) } == 0;
-    if !found {
-        return String::new();
+    {
+        let t = now() as libc::time_t;
+        // SAFETY: tm is plain data, which the call fills in.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: both pointers are to live locals.
+        if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+            return String::new();
+        }
+        format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
     }
-    format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+    #[cfg(windows)]
+    {
+        // SAFETY: SYSTEMTIME is plain data, which the call fills in.
+        let mut st: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
+        // SAFETY: a pointer to a live local.
+        unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut st) };
+        format!("{:02}:{:02}", st.wHour, st.wMinute)
+    }
 }
 
 pub fn now() -> i64 {
