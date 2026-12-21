@@ -1334,6 +1334,7 @@ describe("what a codespace's machine makes ready", () => {
     });
     expect((await asked((await makeOne()).id, "person")).body).toEqual({
       name: "harbor-3",
+      login,
       git,
       on: null,
       refused: null,
