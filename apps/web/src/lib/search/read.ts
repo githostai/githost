@@ -18,7 +18,12 @@ import type { SearchIssue, SearchPage, SearchRepo } from "../api";
 import { repoPath } from "../format";
 import { repoAndLogins } from "@githost/directory/read";
 import { reviewsPage } from "../reviews/read";
-import { readOrder, type IssueQuery, type RepoQuery, type WikiQuery } from "./issue-query";
+import {
+  readOrder,
+  type IssueQuery,
+  type RepoQuery,
+  type WikiQuery,
+} from "./issue-query";
 import { wikisFound, type WikiResults } from "../wiki-search";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
