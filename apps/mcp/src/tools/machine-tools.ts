@@ -76,6 +76,62 @@ const beginSession: Tool = {
   },
 };
 
+const comeBack: Tool = {
+  name: "come_back",
+  title: "Come back to this window",
+  description:
+    "For githost's plugin, at a turn's end in a window you were moved from: your run here begins again, as `begin_session` begins it, only where nothing else holds you. That's when no session of yours is live, or the live one is another window of yours gone quiet (asleep on a machine): windows settle among themselves. Another window still heard, or a session on a runner, keeps you there: `back` false, with `held` saying where (`place` codespace or computer, its `state`, and `since`, milliseconds), and nothing changes. With `back` true, the rest is begin_session's answer.",
+  inputSchema: object(
+    {
+      native_id: { type: "string", description: "Claude Code's session id." },
+      machine_id: {
+        type: "string",
+        description: "This machine's id, as the plugin keeps it.",
+      },
+      machine_name: {
+        type: "string",
+        description: "The machine's name, as its person knows it.",
+      },
+    },
+    ["native_id", "machine_id", "machine_name"],
+  ),
+  annotations: { title: "Come back to this window", ...PLUGIN },
+  purpose: PURPOSE,
+  bound: 1,
+  write: true,
+  async handler(a, ctx) {
+    const { native_id: nativeId, machine_id: id, machine_name: name } = a;
+    if (typeof nativeId !== "string" || !ID.test(nativeId))
+      return badArguments("native_id is Claude Code's session id");
+    if (typeof id !== "string" || !ID.test(id))
+      return badArguments("machine_id is 8 to 64 letters, digits or dashes");
+    if (typeof name !== "string" || name.trim() === "")
+      return badArguments("machine_name is the machine's name");
+    const begun: Machine.Back = await ctx.call("auth", (token) =>
+      MachineClient.backOnMachine(
+        { AccountDomain: ctx.bindings.AccountDomain, token },
+        { accountId: ctx.principal.id },
+        { nativeId, machine: { id, name } },
+      ),
+    );
+    // Whose run it is, on which githost: the plugin keeps every agent's conversations on a machine in
+    // one store, and sends only its own (plugins/githost/hooks/register.ts parseBegun).
+    if (!begun.back)
+      return toolResult(false, { back: false, held: begun.held });
+    return toolResult(false, {
+      back: true,
+      session: begun.session,
+      transcripts: begun.transcripts,
+      earlier: begun.earlier,
+      again: begun.again,
+      live: begun.live,
+      login: ctx.principal.login,
+      agent_id: ctx.principal.id,
+      origin: ctx.links,
+    });
+  },
+};
+
 const endSession: Tool = {
   name: "end_session",
   title: "End your session on this machine",
@@ -178,4 +234,4 @@ const appendTranscript: Tool = {
   },
 };
 
-export { appendTranscript, beginSession, endSession };
+export { appendTranscript, beginSession, comeBack, endSession };

@@ -13,7 +13,6 @@ void test("a refusal is read by its type, before its status", () => {
   const kinds = [
     [409, "no-machine", "no-machine"],
     [409, "not-running", "asleep"],
-    [409, "own-computer", "own-computer"],
     [403, "over-limit", "limit"],
     [403, "machine-login-person-only", "login"],
     [403, "machine-secrets-person-only", "secrets"],
@@ -116,4 +115,13 @@ void test("a computer that's offline is named, for its person, as auth writes it
   assert.equal(computerOf(body({ id: "", name: "x" })), undefined);
   assert.equal(computerOf(body({ id: "rn_7" })), undefined);
   assert.equal(computerOf(null), undefined);
+});
+
+void test("no session is no machine, and a session in Claude Code through the plugin has none here either", () => {
+  assert.deepEqual(refusalOf(409, "no-machine", "m"), { kind: "no-machine" });
+  assert.deepEqual(refusalOf(409, "in-claude-code", "m"), {
+    kind: "in-claude-code",
+  });
+  // Only an asleep machine reads as asleep, which is the one a page offers to wake.
+  assert.deepEqual(refusalOf(409, "not-running", "m"), { kind: "asleep" });
 });

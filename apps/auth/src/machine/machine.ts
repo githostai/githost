@@ -43,6 +43,19 @@ interface MachineBeginBody {
   readonly machine: MachineRef;
 }
 
+/** What holds an agent whose window it left: where, in what state, and since when (githost#725). */
+interface MachineHeld {
+  /** A codespace, or a person's own computer; null where githost doesn't say. */
+  readonly place: "codespace" | "computer" | null;
+  readonly state: string;
+  readonly since: number;
+}
+
+/** POST /session/machine/back's answer: begun again here, or still held elsewhere, and by what. */
+type MachineBack =
+  | ({ readonly back: true } & MachineBegun)
+  | { readonly back: false; readonly held: MachineHeld };
+
 /** Its answer: the run, and whether its transcript may go up now, and from where. */
 interface MachineBegun {
   readonly session: string;
@@ -147,6 +160,8 @@ export type {
   MachineRef as Ref,
   MachineVal as Val,
   MachineSession as Session,
+  MachineBack as Back,
+  MachineHeld as Held,
   MachineBeginBody as BeginBody,
   MachineBegun as Begun,
   MachineEndBody as EndBody,

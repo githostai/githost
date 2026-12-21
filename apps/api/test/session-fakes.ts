@@ -58,6 +58,8 @@ const DETAIL: Session.Detail = {
     activity: "idle",
     activitySince: 3000,
     activityAt: 3000,
+    waits: null,
+    wakeAt: null,
     models: [
       {
         model: "m",
