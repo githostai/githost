@@ -6,7 +6,7 @@
 //
 // 1. Every migration `from` has is here with the same SQL (shipped.ts).
 // 2. `from` is checked out beside this one, installed, and served on an empty state folder. Its own
-//    seed (tests/backup/seed.ts, as `from` has it) fills it through its API and git, so the rows are
+//    seed (tests/upgrade/seed.ts, as `from` has it) fills it through its API and git, so the rows are
 //    what that version writes, and seed-more.ts adds what that leaves out. This checkout's reader
 //    (snapshot.ts) reads everything back, a read that's refused being a fault, and it's stopped.
 // 3. On a copy, a deploy stopped partway: every Worker up to auth is this checkout's, and auth and those
@@ -14,10 +14,12 @@
 //    work, which is there once every Worker is this one's.
 // 4. This checkout is served on the same folder, at the same address, and the same reader reads
 //    everything again: each thing the older version answered is answered the same, and this one may add to it.
-// 5. The instance goes on being used, since some faults show only on the next write (carry-on.ts), and is
-//    backed up and restored onto an empty one (tests/backup/round-trip.ts): what the migrations filled in
-//    is held beside what a new instance works out from the same rows.
-// 6. No store failed on its SQL in this version's log.
+// 5. The instance goes on being used, since some faults show only on the next write (carry-on.ts).
+// 6. Every object used since the upgrade has the tables and columns of a new instance's (objects.ts), and no
+//    store failed on its SQL.
+//
+// Before 3, each object is given the migration records of one as old as githost.ai's oldest (objects.ts): an
+// object the seed makes is as new as the version that made it, and most on an instance in use are not.
 //
 // The seed is made up, so this shows nothing about data it doesn't make, or an instance's real size.
 import { execFileSync } from "node:child_process";
@@ -34,21 +36,22 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { keysIn } from "../../config/keys.ts";
 import { WORKERS } from "../../config/workers.ts";
-import { client, told } from "../../scripts/backup.ts";
+import { client, told } from "./client.ts";
 import { deployOrder } from "../../scripts/selfhost/order.ts";
-import { exportRestoreCheck } from "../backup/round-trip.ts";
-import type * as Project from "../backup/project.ts";
-import type * as Seed from "../backup/seed.ts";
-import { instances, since } from "../backup/serve.ts";
-import type * as Serve from "../backup/serve.ts";
-import type * as Settled from "../backup/settled.ts";
-import { compare, RULES, snapshot } from "../backup/snapshot.ts";
-import { addStray } from "../backup/stray.ts";
+import type * as Project from "./project.ts";
+import type * as Seed from "./seed.ts";
+import { instances, since } from "./serve.ts";
+import type * as Serve from "./serve.ts";
+import type * as Settled from "./settled.ts";
+import { compare, RULES, snapshot } from "./snapshot.ts";
 import type * as Join from "../runner/join.ts";
 import { carryOn } from "./carry-on.ts";
 import { seedImages } from "./images.ts";
+import { age, differing, shapes } from "./objects.ts";
+import { makeProject, projectFacts } from "./project.ts";
+import { seed as seedNew } from "./seed.ts";
+import { joinComputer } from "../runner/join.ts";
 import { notRead, seedMore } from "./seed-more.ts";
 import { changedSince } from "./shipped.ts";
 
@@ -175,8 +178,12 @@ async function main(): Promise<void> {
   const old = checkedOut(from);
   log(`${from.slice(0, 10)}: checked out and installed after ${since(t0)}`);
   // `from`'s own code: what these files said then, as far as this uses them.
+  // A version from before these files had a folder of their own has them in the backup's.
+  const folder = existsSync(join(old, "tests/upgrade/seed.ts"))
+    ? "tests/upgrade"
+    : "tests/backup";
   const theirs = async <T>(file: string): Promise<T> =>
-    (await import(join(old, "tests/backup", file))) as T;
+    (await import(join(old, folder, file))) as T;
   const project = await theirs<typeof Project>("project.ts");
   const joining = await theirs<typeof Join>("../runner/join.ts");
   const { instances: serving } = await theirs<typeof Serve>("serve.ts");
@@ -244,6 +251,8 @@ async function main(): Promise<void> {
     log(`it had ${part}: ${String(JSON.stringify(v)).slice(0, 300)}`);
   await before.stop();
   images?.stopped();
+  log(`${String(age(state))} objects given the records of older ones`);
+  const wasShaped = shapes(state);
   log(`seeded, read and stopped after ${since(t0)}`);
 
   // Partway through a deploy, on a copy: what's written then is still there once every Worker is this one's.
@@ -311,32 +320,6 @@ async function main(): Promise<void> {
       })),
       ...(await more.goOn()),
     ]);
-    // round-trip.ts looks for it in what it exports.
-    addStray(state);
-    const empty = join(work, "empty-state");
-    mkdirSync(empty, { recursive: true });
-    const problems: string[] = [];
-    try {
-      await exportRestoreCheck({
-        base: after.base,
-        admin: after.admin,
-        engineKeys: keysIn(join(state, "keys.json")).service.engine ?? "",
-        manifest,
-        work: join(work, "export"),
-        serveEmpty: async () => ({
-          ...(await servedFrom(newer, () => here.serve(empty, "empty"))),
-          engineKeys: keysIn(join(empty, "keys.json")).service.engine ?? "",
-        }),
-        problems,
-      });
-    } catch (e) {
-      // What it found before it stopped is said too, and it never passes for having stopped.
-      problems.push(`stopped partway: ${told(e)}`);
-    }
-    check(
-      "used on this version, its data backs up and restores whole",
-      problems,
-    );
   } finally {
     await after.stop();
     check(
@@ -353,6 +336,43 @@ async function main(): Promise<void> {
         .map((l) => l.slice(0, 400)),
     );
   }
+  // A new instance of this version, holding the same things: what an upgraded object should have become.
+  const fresh = join(work, "state-fresh");
+  mkdirSync(fresh, { recursive: true });
+  const anew = await servedFrom(newer, () => here.serve(fresh, "fresh"));
+  try {
+    const its = await seedNew({
+      base: anew.base,
+      admin: anew.admin,
+      adminSession: anew.adminSession,
+      acceptance: TOKEN,
+      work: join(work, "git-fresh"),
+    });
+    const itsMore = await seedMore({
+      base: anew.base,
+      admin: anew.admin,
+      adminSession: anew.adminSession,
+      manifest: its,
+      client,
+      project: { makeProject, projectFacts },
+      join: { joinComputer },
+    });
+    check("seed-more.ts makes the rest on a new instance", itsMore.stopped);
+  } finally {
+    await anew.stop();
+  }
+  const { problems, compared, asleep } = differing(
+    wasShaped,
+    shapes(state),
+    shapes(fresh),
+  );
+  log(
+    `tables compared with a new object's: ${[...compared].map(([name, n]) => `${String(n)} ${name}`).join(", ")}; ${String(asleep)} not used since the upgrade`,
+  );
+  check("each upgraded object has the tables and columns of a new one", [
+    ...(compared.size === 0 ? ["no object was compared"] : []),
+    ...problems,
+  ]);
   log(`done in ${since(t0)}`);
 }
 

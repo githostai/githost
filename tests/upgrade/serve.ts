@@ -1,5 +1,5 @@
-// githost served for the backup's suites (run.ts, plain.ts): this code on a state directory, claimed by
-// its first administrator, with plans on.
+// githost served for the upgrade test (run.ts): this code on a state directory, claimed by its first
+// administrator, with plans on.
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";

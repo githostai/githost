@@ -2,9 +2,9 @@
 // (run.ts): a Project with a chart and a changed workflow, a key given to two agents, a watch on paths and
 // one that answers once, and a session in each state, one with a transcript. `facts` reads them all back,
 // on either version, by routes the older one has.
-import type { Client } from "../../scripts/backup.ts";
-import type * as Project from "../backup/project.ts";
-import type { Manifest } from "../backup/seed.ts";
+import type { Client } from "./client.ts";
+import type * as Project from "./project.ts";
+import type { Manifest } from "./seed.ts";
 import type * as Join from "../runner/join.ts";
 
 const PROJECT_OWNER = "uporg";
@@ -91,7 +91,7 @@ export async function seedMore({
   readonly adminSession: string;
   readonly manifest: Manifest;
   readonly client: (base: string, token: string) => Client;
-  /** The older version's tests/backup/project.ts and tests/runner/join.ts. */
+  /** The older version's tests/upgrade/project.ts and tests/runner/join.ts. */
   readonly project: Pick<typeof Project, "makeProject" | "projectFacts">;
   readonly join: Pick<typeof Join, "joinComputer">;
 }): Promise<More> {

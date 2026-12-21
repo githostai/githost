@@ -6,7 +6,7 @@
 // Totals are read from the state's Durable Object SQLite files: no API says what each repository or
 // image adds to an account's storage.
 import { DatabaseSync } from "node:sqlite";
-import { files } from "../backup/settled.ts";
+import { files } from "./settled.ts";
 import { signInAgain } from "../signin/claim.ts";
 
 const field = (o: unknown, ...keys: readonly string[]): unknown =>

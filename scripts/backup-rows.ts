@@ -71,8 +71,6 @@ const ITS_OWN: Readonly<Record<string, ReadonlySet<string>>> = {
   pulls: new Set(["version"]),
   // The repositories a status names, by their ids here: whether each is shown is the round trip's to read.
   said: new Set(["names"]),
-  // Whose storage an outsider's image counts against stays behind: restored, it's the repository's own.
-  images: new Set(["payer_id"]),
   // A segment's key starts with its repository's id.
   event_segments: new Set(["key"]),
 };

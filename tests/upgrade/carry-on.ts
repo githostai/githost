@@ -1,10 +1,10 @@
 // An instance used on after its upgrade (run.ts): a push, a pull request opened and merged, a workflow
 // run, an issue and its answers, an agent made and revoked, all on what the older version's seed left
-// (tests/backup/seed.ts). A store whose tables changed wrongly may read well and fail on its next write.
+// (tests/upgrade/seed.ts). A store whose tables changed wrongly may read well and fail on its next write.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Manifest } from "../backup/seed.ts";
+import type { Manifest } from "./seed.ts";
 
 /** How long the workflow's run may take. */
 const RUN_MS = 300_000;
