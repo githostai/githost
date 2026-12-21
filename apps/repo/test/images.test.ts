@@ -16,6 +16,7 @@ import migration0001 from "../migrations/images/0001-tables.sql";
 import migration0002 from "../migrations/images/0002-gone.sql";
 import migration0003 from "../migrations/images/0003-allowance.sql";
 import migration0004 from "../migrations/images/0004-payers.sql";
+import { HttpError } from "@githost/lib/http-error";
 import * as ImagesActor from "../src/images/images-actor.ts";
 import * as ImagesSql from "../src/images/images-sql.ts";
 import type * as Images from "../src/images/images.ts";
@@ -39,6 +40,8 @@ const OWNER = 11;
 const STRANGER = 22;
 const TRIAGER = 33;
 const OTHER = 44;
+/** A payer whose Tenant is gone. */
+const GONE = 2;
 /** Someone whose storage plan is full. */
 const FULL = 55;
 /** STRANGER's agent: agents' ids start at 2^30. */
@@ -96,6 +99,12 @@ function fakes(
             : { ok: true, reservationId: t === OWNER ? "" : "res-1" };
         },
         countImages: async (t, b) => {
+          if (t === GONE)
+            throw new HttpError({
+              status: 404,
+              type: "not-found",
+              message: "Not Found",
+            });
           calls.push(
             "count " +
               String(b.bytes) +
@@ -677,7 +686,7 @@ describe("images", () => {
     expect(f.calls.filter((c) => c.startsWith("settle"))).toEqual([]);
   });
 
-  it("tells every payer a purged repository holds none of theirs, two a step", async () => {
+  it("tells every payer a purged repository holds none of theirs, two a step, and one that's gone stops nothing", async () => {
     const f = fakes();
     const repoId = nextRepo++;
     const stub = await repo(repoId, f);
@@ -697,7 +706,6 @@ describe("images", () => {
     expect(steps).toEqual([false, false, true]);
     expect(f.calls.filter((c) => c.startsWith("count"))).toEqual([
       "count 0 of 1 -",
-      "count 0 of 2 -",
       "count 0 of 3 -",
     ]);
   });

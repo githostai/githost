@@ -11,6 +11,7 @@
 // - images/forget, UPLOADS_WINDOW_MS after a removed image was reserved: its row, kept as gone so
 //   the uploader's daily cap still counts it (deleting an image doesn't give the upload back),
 //   deleted. No call of its own.
+import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as PacksActor from "../packs/packs-actor.ts";
@@ -166,6 +167,28 @@ function expireUpload(context: Repo.Context, imageId: string): void {
 }
 
 /**
+ * Tell `payerId`'s Tenant its images here come to `bytes`. One that's gone (its account deleted for
+ * good) answers 404 every time, and has no storage left to count against: that's taken as told, so
+ * it can't keep a repository from being purged. Any other failure throws, to be tried again.
+ */
+async function tell(
+  context: Repo.Context,
+  payerId: Repo.AccountId,
+  bytes: number,
+  reservationId?: string | undefined,
+): Promise<void> {
+  try {
+    await context.ports.tenant.countImages(payerId, {
+      repoId: context.entity.repoId,
+      bytes,
+      ...(reservationId === undefined ? {} : { reservationId }),
+    });
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status === 404)) throw error;
+  }
+}
+
+/**
  * Tell a payer what its images here come to, and forget one with none. Once a purge has begun it's
  * the purge's to tell (uncountStep), and an answer then would count again what the purge let go of.
  */
@@ -177,11 +200,7 @@ async function count(
   if (deletion !== undefined && deletion.purgedAt !== null) return;
   const { payerId, reservationId } = message;
   const bytes = ImagesSql.selectPayerBytes(context.sql, payerId);
-  await context.ports.tenant.countImages(payerId, {
-    repoId: context.entity.repoId,
-    bytes,
-    ...(reservationId === undefined ? {} : { reservationId }),
-  });
+  await tell(context, payerId, bytes, reservationId);
   if (bytes === 0 && ImagesSql.selectPayerBytes(context.sql, payerId) === 0)
     ImagesSql.deletePayer(context.sql, payerId);
 }
@@ -194,10 +213,7 @@ async function count(
 async function uncountStep(context: Repo.Context): Promise<boolean> {
   const payers = ImagesSql.selectPayers(context.sql, UNCOUNT_PAGE);
   for (const payerId of payers) {
-    await context.ports.tenant.countImages(payerId, {
-      repoId: context.entity.repoId,
-      bytes: 0,
-    });
+    await tell(context, payerId, 0);
     ImagesSql.deletePayer(context.sql, payerId);
   }
   return payers.length === 0;
