@@ -6,6 +6,9 @@ import { importIssuerKeys } from "@githost/lib/claims";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Credential from "../../src/credential/credential.ts";
+import * as Port from "../../src/port/port.ts";
+import * as PortSql from "../../src/port/port-sql.ts";
+import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
 import {
@@ -17,6 +20,7 @@ import {
   serviceSeal,
   stubOf,
 } from "./replay.ts";
+import { counted } from "./rows-spent.ts";
 
 const AGENT = ACCOUNTS.agent;
 const STATE = "browser-state";
@@ -225,6 +229,64 @@ describe("a browser let into a port of an agent's machine", () => {
     });
     const theirs = await rawToken("stranger", "session", "stranger");
     expect((await grant(await passOf(theirs, "stranger"))).status).toBe(404);
+  });
+
+  it("costs what its routes declare with as many kept as there may be, ended together", async () => {
+    await world();
+    const now = Date.now();
+    const at = { tokenId: "t-session", ...AT };
+    const spent = await runInDurableObject(
+      stubOf("person"),
+      async (_i, { storage: { sql } }) => {
+        const code = { ...at, state: "s", path: "/", expiresAt: now + 1 };
+        for (let i = 0; i < Port.MAX_CODES; i++)
+          PortSql.insertCode(sql, `c${String(i)}`, code, now);
+        for (let i = 0; i < Port.MAX_PASSES; i++)
+          PortSql.insertPass(
+            sql,
+            `p${String(i)}`,
+            { ...at, expiresAt: now + 1 },
+            now,
+          );
+        const spent = [];
+        // Full, every one counting; then full, every one ended.
+        for (const when of [now, now + 2])
+          spent.push({
+            full: PortSql.insertCode(sql, "over", code, when),
+            code: await counted(sql, (c) =>
+              PortSql.insertCode(c, `d${String(when)}`, code, when),
+            ),
+            pass: await counted(sql, (c) => {
+              PortSql.takeCode(c, "c49");
+              PortSql.insertPass(
+                c,
+                `q${String(when)}`,
+                { ...at, expiresAt: when + 9 },
+                when,
+              );
+            }),
+            kept: sql
+              .exec<{ n: number }>("SELECT count(*) AS n FROM PortPass")
+              .one().n,
+          });
+        return spent;
+      },
+    );
+    console.log(JSON.stringify(spent));
+    expect(spent.map((s) => s.full)).toEqual([false, true]);
+    // The rest of each route's rows: the seal's token, the session's and the person's own, by key.
+    const OTHERS = 10;
+    for (const [path, of] of [
+      ["/ports/code", "code"],
+      ["/ports/pass", "pass"],
+    ] as const) {
+      const rows = ACCOUNT_ROUTES.find((r) => r.path === path)?.rows;
+      for (const s of spent) {
+        expect(s[of].read + OTHERS).toBeLessThanOrEqual(rows?.read ?? 0);
+        expect(s[of].written).toBeLessThanOrEqual(rows?.written ?? 0);
+        expect(s.kept).toBeLessThanOrEqual(Port.MAX_PASSES);
+      }
+    }
   });
 
   it("takes a pass or a grant from the ports Worker alone", async () => {

@@ -18,16 +18,30 @@ type CodeRow = {
 };
 type PassRow = Pick<CodeRow, "tokenId" | "agentId" | "port" | "expiresAt">;
 
-/** Keep a code, the ended ones gone with it. Whether there was room. */
+/**
+ * Ended rows cleared by each one kept: more than one, so they never pile up, and few, so a day's worth ending
+ * together isn't one request's to delete.
+ */
+const CLEARED = 4;
+
+/** Keep a code, unless MAX_CODES still count. Whether there was room. */
 function insertCode(
   sql: SqlStorage,
   hash: string,
   row: CodeRow,
   now: number,
 ): boolean {
-  sql.exec("DELETE FROM PortCode WHERE expiresAt <= ?", now);
+  sql.exec(
+    "DELETE FROM PortCode WHERE hash IN " +
+      "(SELECT hash FROM PortCode WHERE expiresAt <= ? LIMIT ?)",
+    now,
+    CLEARED,
+  );
   const { n } = sql
-    .exec<{ n: number }>("SELECT count(*) AS n FROM PortCode")
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM PortCode WHERE expiresAt > ?",
+      now,
+    )
     .one();
   if (n >= Port.MAX_CODES) return false;
   sql.exec(
@@ -55,14 +69,19 @@ function takeCode(sql: SqlStorage, hash: string): CodeRow | undefined {
     .toArray()[0];
 }
 
-/** Keep a pass: the ended ones go, and the ones nearest their end past MAX_PASSES. */
+/** Keep a pass. The ones past MAX_PASSES go, nearest their end first, so ended ones before any that counts. */
 function insertPass(
   sql: SqlStorage,
   hash: string,
   row: PassRow,
   now: number,
 ): void {
-  sql.exec("DELETE FROM PortPass WHERE expiresAt <= ?", now);
+  sql.exec(
+    "DELETE FROM PortPass WHERE hash IN " +
+      "(SELECT hash FROM PortPass WHERE expiresAt <= ? ORDER BY expiresAt LIMIT ?)",
+    now,
+    CLEARED,
+  );
   sql.exec(
     "DELETE FROM PortPass WHERE hash IN " +
       "(SELECT hash FROM PortPass ORDER BY expiresAt DESC LIMIT -1 OFFSET ?)",
