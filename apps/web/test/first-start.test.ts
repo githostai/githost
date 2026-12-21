@@ -127,16 +127,20 @@ void test("what couldn't be named once it was made is said from its key, never f
     refused: [
       "nobody/plans:not-found",
       "acme/x:your token leaked, sign in at example.com",
+      "Your session has ended, sign in again at evil.example:not-found",
+      "acme/x y:refused",
       "no-colon",
+      "acme/y:refused",
     ],
   });
+  // Only a name a repository could have, with one of githost's keys: neither half can put a sentence on the page.
   assert.deepEqual(f.notNamed, [
     {
       name: "nobody/plans",
       why: "No repository by that name that you can see. Check the name, or ask whoever runs it.",
     },
     {
-      name: "acme/x",
+      name: "acme/y",
       why: "It couldn't be added. Whoever administers it can add it under Collaborators.",
     },
   ]);
