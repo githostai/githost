@@ -341,7 +341,10 @@ export async function getReadme(
   );
   if (q.as === "html")
     return {
-      html: '<div id="readme" class="markdown-body">' + r.html + "</div>",
+      html:
+        '<div id="readme" class="markdown-body">' +
+        (await deps.wholeImages(r.html)) +
+        "</div>",
       truncated: r.truncated,
     };
   // The file as read at the README's commit, so both reads see the same tree.
