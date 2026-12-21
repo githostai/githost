@@ -42,9 +42,10 @@ const isForm = (f: string): boolean =>
 /** A front matter value as a list: `[a, b]`, `- a` items, or a comma-separated string. */
 function listOf(v: string | readonly string[] | undefined): string[] {
   const all = v === undefined ? [] : typeof v === "string" ? v.split(",") : v;
-  return [
-    ...new Set(all.map((x) => x.trim()).filter((x) => x !== "")),
-  ].slice(0, Issues.MAX_LABELS);
+  return [...new Set(all.map((x) => x.trim()).filter((x) => x !== ""))].slice(
+    0,
+    Issues.MAX_LABELS,
+  );
 }
 
 function stringOf(v: string | readonly string[] | undefined): string {
@@ -68,7 +69,10 @@ function templateOf(
     name,
     about,
     // Untrimmed: "[bug] " leaves its space for what's typed after it.
-    title: (typeof front.title === "string" ? front.title : "").slice(0, Issues.MAX_TITLE),
+    title: (typeof front.title === "string" ? front.title : "").slice(
+      0,
+      Issues.MAX_TITLE,
+    ),
     labels: listOf(front.labels),
     assignees: listOf(front.assignees).slice(0, Issues.MAX_ASSIGNEES),
     type: type === "" ? null : type,
@@ -89,21 +93,28 @@ function configOf(
     doc = parse(text);
   } catch (error) {
     return {
-      why: "doesn't parse: " + (error instanceof Error ? error.message : ""),
+      // The parser's first line: what and where. The excerpt under it is the file's own.
+      why:
+        "doesn't parse: " +
+        (error instanceof Error ? (error.message.split("\n")[0] ?? "") : ""),
     };
   }
   if (doc === null || doc === undefined) return { blank: true, links: [] };
   if (typeof doc !== "object" || Array.isArray(doc))
     return { why: "isn't a map of settings" };
   const c = doc as { blank_issues_enabled?: unknown; contact_links?: unknown };
-  const raw = Array.isArray(c.contact_links) ? (c.contact_links as unknown[]) : [];
+  const raw = Array.isArray(c.contact_links)
+    ? (c.contact_links as unknown[])
+    : [];
   const links = raw.flatMap((l): Issues.ContactLink[] => {
     if (typeof l !== "object" || l === null) return [];
     const o = l as { name?: unknown; url?: unknown; about?: unknown };
     const name = textOf(o.name);
     const url = textOf(o.url);
     const about = textOf(o.about);
-    return name !== "" && /^https?:\/\//i.test(url) ? [{ name, url, about }] : [];
+    return name !== "" && /^https?:\/\//i.test(url)
+      ? [{ name, url, about }]
+      : [];
   });
   return {
     blank: c.blank_issues_enabled !== false,
@@ -133,7 +144,9 @@ function templatesOf(
   }
   const configFile = CONFIGS.find((f) => names.includes(f));
   const config = configOf(
-    configFile === undefined ? null : (texts.get(FOLDER + "/" + configFile) ?? null),
+    configFile === undefined
+      ? null
+      : (texts.get(FOLDER + "/" + configFile) ?? null),
   );
   if ("why" in config && configFile !== undefined)
     wrong.push({ file: configFile, why: config.why });
@@ -144,7 +157,10 @@ function templatesOf(
     single:
       templates.length > 0 || singleFile === undefined
         ? null
-        : { file: singleFile, body: (texts.get(singleFile) ?? "").slice(0, Issues.MAX_BODY) },
+        : {
+            file: singleFile,
+            body: (texts.get(singleFile) ?? "").slice(0, Issues.MAX_BODY),
+          },
     ...("why" in config ? { blank: true, links: [] } : config),
     forms: sorted.filter(isForm),
     wrong,

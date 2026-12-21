@@ -90,9 +90,15 @@ describe("issue templates", () => {
           "blank_issues_enabled: false\ncontact_links:\n  - name: Ask\n    url: https://example.com/ask\n    about: Questions go here\n  - name: Bad\n    url: javascript:alert(1)\n    about: no\n",
         "ISSUE_TEMPLATE.md": "The lone one\n",
       };
-      const before = await IssuesTemplates.templates(holding(access, files, calls), null);
+      const before = await IssuesTemplates.templates(
+        holding(access, files, calls),
+        null,
+      );
       push(access);
-      const after = await IssuesTemplates.templates(holding(access, files, calls), null);
+      const after = await IssuesTemplates.templates(
+        holding(access, files, calls),
+        null,
+      );
       return { before, after };
     });
     expect(out.before).toMatchObject({ commit: null, templates: [] });
@@ -123,11 +129,20 @@ describe("issue templates", () => {
       // The folder offers templates, so the lone file isn't read.
       single: null,
       blank: false,
-      links: [{ name: "Ask", url: "https://example.com/ask", about: "Questions go here" }],
+      links: [
+        {
+          name: "Ask",
+          url: "https://example.com/ask",
+          about: "Questions go here",
+        },
+      ],
       forms: ["form.yml"],
       wrong: [
         { file: "huge.md", why: "isn't text githost can read" },
-        { file: "no-front.md", why: "needs a name and an about in its front matter" },
+        {
+          file: "no-front.md",
+          why: "needs a name and an about in its front matter",
+        },
       ],
       more: false,
     });

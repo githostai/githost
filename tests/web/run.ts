@@ -9577,18 +9577,38 @@ jobs:
       });
       const put = (path: string, text: string) =>
         api("PUT", `${R}/contents/${path}`, {
-          body: { message: `Add ${path}`, content: Buffer.from(text).toString("base64") },
+          body: {
+            message: `Add ${path}`,
+            content: Buffer.from(text).toString("base64"),
+          },
         });
       // No templates yet: New issue is the form.
       const plainForm = await b.get("/ada/forms/issues/new");
-      expect(plainForm.status === 200 && plainForm.html.includes("Title"), `plain: ${plainForm.status}`);
+      expect(
+        plainForm.status === 200 && plainForm.html.includes("Title"),
+        `plain: ${plainForm.status}`,
+      );
       const none = await b.get("/ada/forms/issues/new/choose");
-      expect(none.status === 303 && (none.location ?? "").startsWith("/ada/forms/issues/new?blank=1"), `nothing to choose: ${none.status} ${none.location ?? ""}`);
-      await put(".github/ISSUE_TEMPLATE/bug.md", "---\nname: Bug report\nabout: Something broke\ntitle: '[bug] '\nlabels: bug\n---\n## What happened\n");
+      expect(
+        none.status === 303 &&
+          (none.location ?? "").startsWith("/ada/forms/issues/new?blank=1"),
+        `nothing to choose: ${none.status} ${none.location ?? ""}`,
+      );
+      await put(
+        ".github/ISSUE_TEMPLATE/bug.md",
+        "---\nname: Bug report\nabout: Something broke\ntitle: '[bug] '\nlabels: bug\n---\n## What happened\n",
+      );
       await put(".github/ISSUE_TEMPLATE/idea.md", "No front matter\n");
-      await put(".github/ISSUE_TEMPLATE/config.yml", "contact_links:\n  - name: Ask a question\n    url: https://example.com/ask\n    about: Questions go here\n");
+      await put(
+        ".github/ISSUE_TEMPLATE/config.yml",
+        "contact_links:\n  - name: Ask a question\n    url: https://example.com/ask\n    about: Questions go here\n",
+      );
       const first = await b.get("/ada/forms/issues/new");
-      expect(first.status === 303 && first.location === "/ada/forms/issues/new/choose", `New issue: ${first.status} ${first.location ?? ""}`);
+      expect(
+        first.status === 303 &&
+          first.location === "/ada/forms/issues/new/choose",
+        `New issue: ${first.status} ${first.location ?? ""}`,
+      );
       const choose = await b.get("/ada/forms/issues/new/choose");
       expect(
         choose.status === 200 &&
@@ -9613,18 +9633,42 @@ jobs:
       v = await audit("/ada/forms/issues/new?template=bug.md", filled.html);
       expect(v.length === 0, v.join("\n    "));
       const blank = await b.get("/ada/forms/issues/new?blank=1");
-      expect(blank.status === 200 && !blank.html.includes("From the template"), `blank: ${blank.status}`);
+      expect(
+        blank.status === 200 && !blank.html.includes("From the template"),
+        `blank: ${blank.status}`,
+      );
       const unknown = await b.get("/ada/forms/issues/new?template=gone.md");
-      expect(unknown.status === 200 && unknown.html.includes("no issue template called"), "an unknown template isn't said");
+      expect(
+        unknown.status === 200 &&
+          unknown.html.includes("no issue template called"),
+        "an unknown template isn't said",
+      );
       // config.yml turns blank issues off: the chooser doesn't offer one, and ?blank=1 goes back to it.
-      const sha = (await api<{ sha: string }>("GET", `${R}/contents/.github/ISSUE_TEMPLATE/config.yml`)).sha;
+      const sha = (
+        await api<{ sha: string }>(
+          "GET",
+          `${R}/contents/.github/ISSUE_TEMPLATE/config.yml`,
+        )
+      ).sha;
       await api("PUT", `${R}/contents/.github/ISSUE_TEMPLATE/config.yml`, {
-        body: { message: "No blank issues", sha, content: Buffer.from("blank_issues_enabled: false\n").toString("base64") },
+        body: {
+          message: "No blank issues",
+          sha,
+          content: Buffer.from("blank_issues_enabled: false\n").toString(
+            "base64",
+          ),
+        },
       });
       const closed = await b.get("/ada/forms/issues/new/choose");
-      expect(closed.status === 200 && !closed.html.includes("Open a blank issue"), "blank issues are still offered");
+      expect(
+        closed.status === 200 && !closed.html.includes("Open a blank issue"),
+        "blank issues are still offered",
+      );
       const back = await b.get("/ada/forms/issues/new?blank=1");
-      expect(back.status === 303 && back.location === "/ada/forms/issues/new/choose", `?blank=1: ${back.status} ${back.location ?? ""}`);
+      expect(
+        back.status === 303 && back.location === "/ada/forms/issues/new/choose",
+        `?blank=1: ${back.status} ${back.location ?? ""}`,
+      );
     },
   );
 

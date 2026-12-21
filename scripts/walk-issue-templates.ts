@@ -8,14 +8,22 @@ const REPO = "harbor/requests";
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
   page.setDefaultTimeout(20_000);
-  const api = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+  const api = async <T>(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<T> => {
     const r = await fetch(`${base}/api/v3${path}`, {
       method,
-      headers: { authorization: `Bearer ${seed.token}`, "content-type": "application/json" },
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const text = await r.text();
-    if (!r.ok) throw new Error(`${method} ${path}: ${String(r.status)} ${text}`);
+    if (!r.ok)
+      throw new Error(`${method} ${path}: ${String(r.status)} ${text}`);
     return (text === "" ? {} : JSON.parse(text)) as T;
   };
   const put = (path: string, text: string) =>
@@ -25,9 +33,16 @@ export default async function walk(w: Walk): Promise<void> {
     });
   const me = (await api<{ login: string }>("GET", "/user")).login;
 
-  await api("POST", "/orgs/harbor/repos", { name: "requests", description: "What the harbor asks for." });
+  await api("POST", "/orgs/harbor/repos", {
+    name: "requests",
+    description: "What the harbor asks for.",
+  });
   await put("README.md", "# requests\n\nWhat the harbor asks for.\n");
-  for (const [name, color] of [["bug", "d73a4a"], ["dock", "0e8a16"], ["idea", "a2eeef"]] as const)
+  for (const [name, color] of [
+    ["bug", "d73a4a"],
+    ["dock", "0e8a16"],
+    ["idea", "a2eeef"],
+  ] as const)
     await api("POST", `/repos/${REPO}/labels`, { name, color });
   const T = ".github/ISSUE_TEMPLATE/";
   await put(
@@ -38,26 +53,52 @@ export default async function walk(w: Walk): Promise<void> {
     T + "new-berth.md",
     "---\nname: Ask for a berth\nabout: Room for a boat that isn't moored here yet\nlabels: [idea]\n---\n**Boat:** \n\n**Length overall:** \n\n**From, and until:** \n",
   );
-  await put(T + "scratch.md", "Notes for a template, without its front matter.\n");
-  await put(T + "survey.yml", "name: Survey\ndescription: How was your stay?\nbody:\n  - type: textarea\n    attributes:\n      label: Tell us\n");
+  await put(
+    T + "scratch.md",
+    "Notes for a template, without its front matter.\n",
+  );
+  await put(
+    T + "survey.yml",
+    "name: Survey\ndescription: How was your stay?\nbody:\n  - type: textarea\n    attributes:\n      label: Tell us\n",
+  );
   await put(
     T + "config.yml",
-    "blank_issues_enabled: true\ncontact_links:\n  - name: Harbor master on duty\n    url: https://example.com/harbor-master\n    about: For anything that can't wait for an issue: a boat adrift, a fuel spill\n",
+    'blank_issues_enabled: true\ncontact_links:\n  - name: Harbor master on duty\n    url: https://example.com/harbor-master\n    about: "For anything that can\'t wait for an issue: a boat adrift, a fuel spill"\n',
   );
 
-  const four = async (name: string, at: string, sees: readonly RegExp[], after?: string) => {
+  const four = async (
+    name: string,
+    at: string,
+    sees: readonly RegExp[],
+    after?: string,
+  ) => {
     for (const colorScheme of ["light", "dark"] as const)
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });
         await page.emulateMedia({ colorScheme });
         await page.goto(`${base}${at}`);
         const url = new URL(page.url());
-        if (after !== undefined) check(`${name} lands on ${after}`, url.pathname + url.search === after, url.pathname + url.search);
-        const text = (await page.locator("main").innerText()).replace(/\s+/g, " ");
-        for (const r of sees) check(`${name} says ${r.source} at ${String(width)} ${colorScheme}`, r.test(text), text.slice(0, 1500));
+        if (after !== undefined)
+          check(
+            `${name} lands on ${after}`,
+            url.pathname + url.search === after,
+            url.pathname + url.search,
+          );
+        const text = (await page.locator("main").innerText()).replace(
+          /\s+/g,
+          " ",
+        );
+        for (const r of sees)
+          check(
+            `${name} says ${r.source} at ${String(width)} ${colorScheme}`,
+            r.test(text),
+            text.slice(0, 1500),
+          );
         check(
           `${name} fits ${String(width)}`,
-          await page.evaluate<boolean>("document.documentElement.scrollWidth <= document.documentElement.clientWidth"),
+          await page.evaluate<boolean>(
+            "document.documentElement.scrollWidth <= document.documentElement.clientWidth",
+          ),
         );
         await shot(`${name}-${String(width)}-${colorScheme}`, true);
       }
@@ -74,19 +115,45 @@ export default async function walk(w: Walk): Promise<void> {
     ],
     `/${REPO}/issues/new/choose`,
   );
-  await four("from-template", `/${REPO}/issues/new?template=broken-light.md`, [/From the template A light is out/, /Which pier or buoy/]);
+  await four("from-template", `/${REPO}/issues/new?template=broken-light.md`, [
+    /From the template A light is out/,
+  ]);
+  const body = await page.locator("#body").inputValue();
+  check(
+    "the text starts as the template's",
+    body.startsWith("## Where\n\nWhich pier or buoy"),
+    body.slice(0, 200),
+  );
   const title = await page.locator("#title").inputValue();
   check("the title starts as the template's", title === "[light] ", title);
-  const ticked = await page.locator('input[name="label"]:checked').evaluateAll((xs) => xs.map((x) => (x as HTMLInputElement).value));
-  check("its labels are chosen", ticked.join(",") === "bug,dock", ticked.join(","));
-  const assigned = await page.locator('input[name="assignee"]:checked').evaluateAll((xs) => xs.map((x) => (x as HTMLInputElement).value));
+  const ticked = await page
+    .locator('input[name="label"]:checked')
+    .evaluateAll((xs) => xs.map((x) => x.getAttribute("value") ?? ""));
+  check(
+    "its labels are chosen",
+    ticked.join(",") === "bug,dock",
+    ticked.join(","),
+  );
+  const assigned = await page
+    .locator('input[name="assignee"]:checked')
+    .evaluateAll((xs) => xs.map((x) => x.getAttribute("value") ?? ""));
   check("its assignee is chosen", assigned.includes(me), assigned.join(","));
   // Opened as it was filled in.
   await page.locator("#title").fill("[light] Pier 4's lamp is out");
   await page.getByRole("button", { name: "Open issue" }).click();
   await page.waitForURL(/\/issues\/\d+/);
   const opened = (await page.locator("main").innerText()).replace(/\s+/g, " ");
-  check("the issue has the template's labels", /bug/.test(opened) && /dock/.test(opened), opened.slice(0, 800));
-  check("the issue has the template's text", /Which pier or buoy/.test(opened), opened.slice(0, 800));
-  await four("unknown-template", `/${REPO}/issues/new?template=gone.md`, [/no issue template called gone\.md/]);
+  check(
+    "the issue has the template's labels",
+    /bug/.test(opened) && /dock/.test(opened),
+    opened.slice(0, 800),
+  );
+  check(
+    "the issue has the template's text",
+    /Which pier or buoy/.test(opened),
+    opened.slice(0, 800),
+  );
+  await four("unknown-template", `/${REPO}/issues/new?template=gone.md`, [
+    /no issue template called gone\.md/,
+  ]);
 }
