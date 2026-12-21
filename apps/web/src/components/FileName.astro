@@ -19,5 +19,5 @@ const hidden = parts.some((p) => "code" in p);
 <style>
   /* Isolated, so its letters can't reorder what's around it, and laid out left to right as paths are. */
   .file-name { font-family: var(--font-mono); font-size: 0.9em; unicode-bidi: isolate; overflow-wrap: anywhere; }
-  .file-name-hidden { padding-inline: 0.15em; border-radius: var(--radius-control); background: var(--bg-attention-subtle); color: var(--fg-default); }
+  .file-name-hidden { padding-inline: var(--space-line); border-radius: var(--radius-control); background: var(--bg-attention-subtle); color: var(--fg-default); }
 </style>

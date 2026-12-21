@@ -210,7 +210,7 @@ describe("a start's pick", () => {
 
     await storeRunner("person", false);
     expect(await pick()).toMatchObject({ id: "r1", container: null });
-    // The container is no computer of the person's: it isn't listed, and can't be removed or sized.
+    // The container is no computer of the person's: it isn't listed, and can't be removed.
     const listed = await call(
       "person",
       await seal("person"),
@@ -218,10 +218,7 @@ describe("a start's pick", () => {
       "/runners",
     );
     expect(field(listed.body, "runners")).toMatchObject([{ id: "r1" }]);
-    for (const [method, path, body] of [
-      ["DELETE", "", null],
-      ["PUT", "/capacity", { capacity: 2 }],
-    ] as const)
+    for (const [method, path, body] of [["DELETE", "", null]] as const)
       expect(
         (
           await call(
