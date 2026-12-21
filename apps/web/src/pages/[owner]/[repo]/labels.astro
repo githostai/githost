@@ -98,7 +98,7 @@ const data = await loadFound(Astro, "This repository's labels", () =>
 if (data instanceof Response) return data;
 // Those deleted lately, under the whole list's first page, for whoever may restore one.
 const deleted =
-  may && form === undefined && q === "" && pageAt.cursor === undefined
+  may && form === undefined && editing === undefined && q === "" && pageAt.cursor === undefined
     ? await loadFound(Astro, "This repository's deleted labels", () => onRepo(s, "repo labels deleted", (a) => IssuesClient.listDeletedLabels(a, found.repoId)))
     : undefined;
 if (deleted instanceof Response) return deleted;
@@ -219,5 +219,5 @@ const preview = form === undefined ? undefined : { name: form.name === "" ? "Lab
   .lb-fields { display: flex; flex-wrap: wrap; gap: var(--space-parts) var(--gap-columns); align-items: flex-start; }
   .lb-fields .field { flex: 0 1 14rem; }
   .lb-fields .lb-grow { flex: 1 1 18rem; }
-  .lb-color { width: 9ch; }
+  .lb-color { width: 8rem; }
 </style>

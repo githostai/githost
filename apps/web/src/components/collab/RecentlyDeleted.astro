@@ -36,7 +36,7 @@ const nameOf = (l: Props["items"][number]["label"]): string => (typeof l === "st
   </section>
 )}
 <style>
-  .rd-main { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-line) var(--gap-rows); }
+  .rd-main { display: flex; flex-flow: row wrap; align-items: center; gap: var(--space-line) var(--gap-rows); }
   .rd-title { overflow-wrap: anywhere; }
   .rd-when, .rd-note { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .rd-note { padding-inline: var(--head-inset); }
