@@ -367,6 +367,9 @@ function revokeTokensMadeBy(
  * what an earlier one ended and goes past it; it stops at one ended otherwise, since a token's revoke
  * ended what it made then, and one that ran out has nothing live below it (a made token ends no later
  * than its maker, endGivenBy). Same account only: madeWithToken names a token in its maker's account.
+ * Another token revoked in the same millisecond is walked through too, which is harmless: what it made,
+ * its own revoke ended. The walk reads the whole line below `root` before the page's limit, so a page's
+ * reads grow with how many tokens came from it, bounded by the account's token cap; a real line is a few.
  */
 function revokeTokensMadeWith(
   sql: SqlStorage,

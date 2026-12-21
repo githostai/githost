@@ -2693,6 +2693,8 @@ async function replaceTokens(
   const next = await fresh(context, "p");
   return AuditActs.act(context, { actor: by.actor, now }, () => {
     check();
+    // Every token of the account ends, so what any of them made ends too: nothing is left to move to
+    // the new one, as rotation moves what its old token made.
     CredentialSql.revokeAll(context.sql, context.entity.accountId, now);
     ConnectorSql.revokeAll(context.sql, now);
     const minted = store(

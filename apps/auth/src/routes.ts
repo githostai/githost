@@ -356,6 +356,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tokens/:tokenId",
     // The token and the web sessions it opened, about 13 rows read and 1 written each, as many as it opened within a session's life (tests/system/rows.json): 101 R, 45 W beside 20 of them.
     // And the first page of the tokens it made, all the way down (MADE_WITH_PAGE, 20), each as the token itself; the rest from the queue (credential/made-with-end).
+    // The walk to them reads every token that came from this one before the page's limit: not a fixed bound, but the account's token cap at most, and a real line is a few.
     rows: { read: 600, written: 300 },
     accepts: [principal],
     subrequests: 3,
