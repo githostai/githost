@@ -5632,7 +5632,11 @@ function secretsAnswer(method: string, path: string): Response {
       ? json({ totalCount: 2, repoIds: [7, 9] })
       : json({ totalCount: 1, repoIds: [7] });
   if (rest === "agents")
-    return json({ totalCount: 1, agentIds: [2 ** 40 + 1] });
+    return json({
+      totalCount: 1,
+      agentIds: [2 ** 40 + 1],
+      passedOn: false,
+    });
   return json(secret);
 }
 

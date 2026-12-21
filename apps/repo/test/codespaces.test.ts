@@ -748,7 +748,11 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
       "GET",
       "/secrets/CLOUDFLARE_API_TOKEN/agents",
     );
-    expect(listed.body).toEqual({ totalCount: 1, agentIds: [AGENT] });
+    expect(listed.body).toEqual({
+      totalCount: 1,
+      agentIds: [AGENT],
+      passedOn: false,
+    });
   });
 
   it("says which secrets an agent uses, and gives a newly made one the named secrets in one call", async () => {
@@ -848,12 +852,14 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     expect((await gives(A, B, ["DEPLOY", "EVERY"])).status).toBe(204);
     expect((await gives(B, C, ["DEPLOY"])).status).toBe(204);
     expect((await gives(A, D, ["DEPLOY"])).status).toBe(204);
-    // The person gives D it too.
+    // In place of the one it had. The person gives D both, too.
+    expect(await uses(D)).toEqual(["DEPLOY", "EVERY"]);
     expect((await one("PUT", D)).status).toBe(204);
+    await call(p.name, p.token, "PUT", "/secrets/PRIVATE/agents/" + String(D));
     expect(await uses(C)).toEqual(["DEPLOY", "EVERY"]);
     expect(
       (await call(p.name, p.token, "GET", "/secrets/DEPLOY/agents")).body,
-    ).toEqual({ totalCount: 4, agentIds: [A, B, C, D] });
+    ).toEqual({ totalCount: 4, agentIds: [A, B, C, D], passedOn: true });
 
     // Taken from A, it goes from B and C below it, and stays with D, by the person.
     expect((await one("DELETE", A)).status).toBe(204);
@@ -875,6 +881,13 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     expect(await uses(A)).toEqual(["DEPLOY", "EVERY"]);
     expect(await uses(B)).toEqual(["EVERY"]);
     expect(await uses(C)).toEqual(["DEPLOY", "EVERY"]);
+    expect(
+      (await call(p.name, p.token, "GET", "/secrets/DEPLOY/agents")).body,
+    ).toEqual({ totalCount: 2, agentIds: [A, C], passedOn: false });
+    // An agent whose making is tried again has what that try names, and nothing of the first's.
+    await gives(A, B, ["DEPLOY"]);
+    await gives(A, B, []);
+    expect(await uses(B)).toEqual(["EVERY"]);
     // C has it by the person now, whatever becomes of A.
     await one("DELETE", A);
     expect(await uses(C)).toEqual(["DEPLOY", "EVERY"]);

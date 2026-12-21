@@ -395,6 +395,7 @@ export interface Chosen {
 export const NONE_CHOSEN: Chosen = {
   repos: { total: 0, items: [] },
   agents: { total: 0, items: [] },
+  passedOn: false,
 };
 
 /** The repositories and the agents a secret is selected for, each only when asked. */
@@ -419,12 +420,13 @@ export async function chosenFor(
       ? onKeys(s, "keys selected agents", access, (a) =>
           CodespacesClient.selectedAgents(a, scope, name, CHOICES_LISTED, 0),
         )
-      : { totalCount: 0, agentIds: [] },
+      : { totalCount: 0, agentIds: [], passedOn: false },
   ]);
   if (repos.repoIds.length + agents.agentIds.length === 0)
     return {
       repos: { total: repos.totalCount, items: [] },
       agents: { total: agents.totalCount, items: [] },
+      passedOn: agents.passedOn,
     };
   const agentNames = async () => {
     if (agents.agentIds.length === 0) return undefined;
@@ -454,6 +456,7 @@ export async function chosenFor(
         return a === undefined ? [] : [{ id, name: a.login }];
       }),
     },
+    passedOn: agents.passedOn,
   };
 }
 

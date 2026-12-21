@@ -146,12 +146,12 @@ function keysToken(access: Account.ContextAccess): Promise<string> {
 
 /**
  * The claim to give this person's secrets to an agent as it's made (githost#159). A person needs what managing
- * their secrets needs. An agent (`byAgent`) was found to make agents for them, and the keys object holds it to
- * the secrets it uses itself. 422 at an organization, whose agents have none to choose.
+ * their secrets needs (`asPerson`). An agent was found to make agents for them, and the keys object holds it to
+ * the secrets it uses itself. Giving none takes no more than making the agent did. 422 at an organization, whose agents have none to choose.
  */
 async function givingToken(
   access: Account.ContextAccess,
-  byAgent: boolean,
+  asPerson: boolean,
 ): Promise<string> {
   if (access.context.entity.type !== "User")
     throw new HttpError({
@@ -160,7 +160,7 @@ async function givingToken(
       message:
         "secrets: an organization's agent uses the secrets of the organization and of the repositories it works in, so there are none to choose",
     });
-  if (byAgent) return await keysToken(access);
+  if (!asPerson) return await keysToken(access);
   return (await claim(access, { for: "codespaces", write: true })).token;
 }
 

@@ -1736,11 +1736,6 @@ async function makeOwned(
   if (firstToken) AccountOps.refuseOpenedMaking(access);
   const owner = context.entity;
   const login = owner.login + "/" + body.name;
-  // Asked before anything is written: whoever may make an agent mayn't always give a secret.
-  const secretsToken =
-    body.secrets.length === 0
-      ? null
-      : await CodespacesOps.givingToken(access, by === "agent");
   let held = AgentsSql.selectLiveByName(context.sql, body.name);
   if (
     held !== undefined &&
@@ -1752,6 +1747,25 @@ async function makeOwned(
       message: login + " already exists",
     });
   const inserted = held === undefined;
+  // Asked before anything is written: whoever may make an agent mayn't always give a secret. One an earlier
+  // try left half made is given exactly what this one names, none included: that try may have named others.
+  const secretsToken =
+    body.secrets.length > 0 || (!inserted && owner.type === "User")
+      ? await CodespacesOps.givingToken(
+          access,
+          by === "person" && body.secrets.length > 0,
+        )
+      : null;
+  const give = async (names: readonly string[], id: number): Promise<void> => {
+    if (secretsToken === null) return;
+    await CodespacesClient.selectAgent(
+      { KeysDomain: context.env.KeysDomain, token: secretsToken },
+      { kind: "account", accountId: owner.accountId },
+      id,
+      names,
+      by === "agent" ? creatorId : null,
+    );
+  };
   if (held === undefined) {
     const most = CapsOps.capOf(context, "agents");
     if (
@@ -1820,27 +1834,20 @@ async function makeOwned(
         inserted,
       ));
   // Before it exists, so one refused leaves no agent made without what was asked for.
-  if (secretsToken !== null)
-    try {
-      await CodespacesClient.selectAgent(
-        { KeysDomain: context.env.KeysDomain, token: secretsToken },
-        { kind: "account", accountId: owner.accountId },
-        held.accountId,
-        body.secrets,
-        by === "agent" ? creatorId : null,
-      );
-    } catch (error) {
-      if (inserted && isRefusal(error)) {
-        if (by === "agent")
-          await AgentsClient.cancelMaking(
-            await makerAccess(access, creatorId),
-            { accountId: creatorId },
-            String(held.accountId),
-          );
-        AgentsSql.deleteUnmade(context.sql, held.accountId);
-      }
-      throw error;
+  try {
+    await give(body.secrets, held.accountId);
+  } catch (error) {
+    if (inserted && isRefusal(error)) {
+      if (by === "agent")
+        await AgentsClient.cancelMaking(
+          await makerAccess(access, creatorId),
+          { accountId: creatorId },
+          String(held.accountId),
+        );
+      AgentsSql.deleteUnmade(context.sql, held.accountId);
     }
+    throw error;
+  }
   const construct = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "create",
@@ -1880,6 +1887,8 @@ async function makeOwned(
           String(held.accountId),
         );
         AgentsSql.deleteUnmade(context.sql, held.accountId);
+        // Its secrets, too. An id is never used twice, so any left behind are nobody's: what's said is the refusal.
+        await give([], held.accountId).catch(() => undefined);
       }
       throw error;
     }

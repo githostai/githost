@@ -275,6 +275,20 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     { names, makerId: null },
     names.length,
   );
+  // A try that finishes making it replaces them all: with as many, then with none.
+  for (const [what, again] of [
+    ["again", names],
+    ["none", []],
+  ] as const)
+    await at(
+      "POST /codespaces/agents/:agentId(\\d+)/select " + what,
+      name,
+      user,
+      "POST",
+      "/agents/" + String(2 ** 40 + 77) + "/select",
+      { names: again, makerId: null },
+      again.length,
+    );
   // The same by the agent making it, which has each looked up for itself first; then taken back from it with
   // all it gave: every agent a secret can be for, but the one that gives.
   await call(name, user, "PUT", "/secrets/T/agents", { agentIds: [AGENT] });

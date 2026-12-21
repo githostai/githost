@@ -536,6 +536,7 @@ function listSelectedAgents(
       limit,
       offset,
     ),
+    passedOn: CodespacesSql.passedOn(context.sql, name),
   };
 }
 
@@ -566,8 +567,9 @@ function addSelectedAgent(
   chosenPerAgent(name);
   context.storage.transactionSync(() => {
     if (
+      !CodespacesSql.isGiven(context.sql, name, agentId) &&
       CodespacesSql.countSelectedAgents(context.sql, name) >=
-      Codespaces.MAX_SELECTED_AGENTS
+        Codespaces.MAX_SELECTED_AGENTS
     )
       tooManyAgents();
     CodespacesSql.addSelectedAgent(context.sql, name, agentId, BY_PERSON);
@@ -594,7 +596,8 @@ function removeSelectedAgent(
  * POST /codespaces/agents/:agentId/select: give an agent being made each named secret of its person's
  * (githost#159). `makerId`: the agent making it, which gives only what it uses itself, checked here in the
  * transaction that gives, so it can't lose one in between; null for the person. A secret for all their agents
- * needs nothing. If one is refused, none is given.
+ * needs nothing. If one is refused, none is given. They replace what it was given before: an earlier try at
+ * making it, that failed partway, may have named others.
  */
 function selectAgent(
   context: Context,
@@ -611,6 +614,7 @@ function selectAgent(
   countItems(names.length);
   const { sql } = context;
   context.storage.transactionSync(() => {
+    CodespacesSql.takeAll(sql, agentId);
     for (const name of names) {
       // One it doesn't use and one that isn't there answer the same: it isn't told which names there are.
       if (makerId !== null && !CodespacesSql.usesSecret(sql, name, makerId))

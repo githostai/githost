@@ -192,11 +192,11 @@ const CODESPACES_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "codespaces-user")],
     subrequests: 0,
     summary:
-      "A person's own account only: give an agent being made each named secret, {names, makerId} (a secret for all their agents needs nothing). makerId is the agent making it, which gives only what it uses, or null for the person. 204; 404 for a name that isn't there, or 403 where an agent gives it, giving none.",
-    // Rows: 12 R / 4 W for 3 names by an agent, 345 R / 100 W for 98 where few have each, and 1,001 R for one name MAX_SELECTED_AGENTS have, all counted against the cap (codespaces-rows.test.ts), and a quarter more.
+      "A person's own account only: give an agent being made each named secret, {names, makerId} (a secret for all their agents needs nothing). makerId is the agent making it, which gives only what it uses, or null for the person. In place of any it was given before. 204; 404 for a name that isn't there, or 403 where an agent gives it, giving none.",
+    // Rows: 17 R / 4 W for 3 names by an agent, 446 R / 100 W for 98 where few have each, and 1,001 R for one name MAX_SELECTED_AGENTS have, all counted against the cap; 250 R / 50 W to take back 50 and give none, and twice the writes for ones an agent gave, which are in its index too: 100 at most (codespaces-rows.test.ts), and a quarter more.
     rows: {
-      read: 10,
-      written: 10,
+      read: 380,
+      written: 250,
       each: { read: 1_300, written: 3, most: 100 /* MAX_SECRETS */ },
     },
   },

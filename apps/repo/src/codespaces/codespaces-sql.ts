@@ -437,6 +437,33 @@ const countSelectedAgents = (sql: SqlStorage, name: string): number =>
     )
     .one().n;
 
+/** Whether an agent gave the secret to one it made. */
+const passedOn = (sql: SqlStorage, name: string): boolean =>
+  sql
+    .exec(
+      "SELECT 1 FROM codespaces_agent_givings WHERE name = ? AND giver_id <> 0 LIMIT 1",
+      name,
+    )
+    .toArray().length > 0;
+
+/** Whether the secret was given to this agent, by anyone. */
+const isGiven = (sql: SqlStorage, name: string, agentId: number): boolean =>
+  sql
+    .exec(
+      "SELECT 1 FROM codespaces_agent_givings WHERE name = ? AND agent_id = ? LIMIT 1",
+      name,
+      agentId,
+    )
+    .toArray().length > 0;
+
+/** Every secret this agent was given, taken back: one still being made, that gave none itself. */
+function takeAll(sql: SqlStorage, agentId: number): void {
+  sql.exec(
+    "DELETE FROM codespaces_agent_givings WHERE agent_id = ? AND name IN (SELECT name FROM codespaces_secrets)",
+    agentId,
+  );
+}
+
 /**
  * Exactly these agents. One listed keeps it by whoever gave it, while that one is listed too; one left with
  * nobody who gave it is listed by the person, so it's given by them.
@@ -599,6 +626,9 @@ export {
   addSelected,
   addSelectedAgent,
   countSelectedAgents,
+  isGiven,
+  passedOn,
+  takeAll,
   takeFrom,
   usesSecret,
   selectApplying,

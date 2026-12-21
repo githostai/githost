@@ -2355,6 +2355,43 @@ describe("the secrets an agent is given as it's made", () => {
     madeOf(await makes(maker, body("second", READ)));
   });
 
+  it("are what the try that finishes making it names, and nothing an earlier one did", async () => {
+    await world();
+    const seal = await principalSeal("person", "session");
+    const maker = await lead();
+    for (const [name, by] of [
+      ["mine", null],
+      ["worker", maker.id],
+    ] as const) {
+      const tries = async (secrets: readonly string[]) => {
+        const asked = { ...body(name, READ), secrets };
+        return madeOf(
+          by === null
+            ? await send(ACCOUNTS.person, seal, "POST", "/agents", asked)
+            : await makes(maker, asked),
+        );
+      };
+      const before = (await given()).length;
+      const made = await tries(["DEPLOY", "NPM"]);
+      // Fewer, then none: each try is given to the keys object whole, and it replaces what was there.
+      for (const secrets of [["DEPLOY"], []]) {
+        await runInDurableObject(stubOf("person"), (_, state) => {
+          state.storage.sql.exec(
+            "UPDATE OwnedAgent SET made = 0 WHERE accountId = ?",
+            made.id,
+          );
+        });
+        expect((await tries(secrets)).id).toBe(made.id);
+      }
+      expect((await given()).slice(before)).toEqual(
+        [["DEPLOY", "NPM"], ["DEPLOY"], []].map((names) => ({
+          path: selectOf(made.id),
+          body: { names, makerId: by },
+        })),
+      );
+    }
+  });
+
   it("are none at an organization, and a list of names", async () => {
     await world();
     const seal = await principalSeal("person", "session");
