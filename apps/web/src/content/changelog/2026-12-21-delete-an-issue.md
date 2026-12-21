@@ -2,6 +2,7 @@
 title: "Delete an issue"
 date: "2026-12-21"
 order: 1
+added: "2026-12-21T20:59:37Z"
 docs:
   label: "Delete an issue"
   href: "/docs/using/issues#delete-an-issue"

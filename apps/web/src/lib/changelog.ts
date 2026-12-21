@@ -36,20 +36,16 @@ export const dayHead = (date: string): Omit<Day, "entries"> => ({
   label: fmt(date, { month: "long", day: "numeric" }),
 });
 
-/**
- * When an entry counts as made, in ms: noon UTC on its day, a minute earlier for each place down, so a
- * day's entries keep the page's order. The feed's <updated> and the page's "since you last looked" use it.
- */
-export const madeAt = (date: string, order: number): number =>
-  at(date).getTime() - order * 60_000;
+/** The page's order, and the feed's: newest day first, and within a day by its order (1 the newest). */
+export const newestFirst = (
+  a: { readonly date: string; readonly order: number },
+  b: { readonly date: string; readonly order: number },
+): number =>
+  a.date === b.date ? a.order - b.order : b.date.localeCompare(a.date);
 
-/** Newest day first, and within a day by its order (1 the newest). */
+/** The entries by day, in the page's order. */
 export function byDay(entries: Entry[]): Day[] {
-  const sorted = [...entries].sort((a, b) =>
-    a.data.date === b.data.date
-      ? a.data.order - b.data.order
-      : b.data.date.localeCompare(a.data.date),
-  );
+  const sorted = [...entries].sort((a, b) => newestFirst(a.data, b.data));
   const days: Day[] = [];
   for (const e of sorted) {
     const last = days.at(-1);

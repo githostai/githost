@@ -1368,7 +1368,7 @@ const AREAS: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^$|^\/(mirror|export|collaborators|invitations)\b/, ["administration"]],
   // Asking for a key the agent lacks reads none, so anyone with a role there may ask; answering takes secrets.
   [/^\/keys\/asks\b/, ["contents", "secrets"]],
-  [/^\/(actions|codespaces)\/secrets|^\/keys\b/, ["secrets"]],
+  [/^\/(actions|codespaces|mods)\/secrets|^\/keys\b/, ["secrets"]],
   [/^\/actions\/variables/, ["variables"]],
   [
     /^\/actions\/(permissions|cache\/usage-policy)/,
