@@ -6,7 +6,13 @@
 // reaches it too; on githost's own pages a codespace is one that a person made.
 // The shell is islands/MachineShell.tsx, loaded only once someone opens one.
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { sessionsPath } from "../lib/format";
 import {
   limitedAtOf,
@@ -17,7 +23,8 @@ import {
   type MachineRefusal,
   refusalOf,
 } from "../lib/machine-view";
-import Workspace from "./workspace/Workspace.tsx";
+import { useFollowing } from "./Following.tsx";
+import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
 interface Props {
   /** The agent, `owner/name`. */
@@ -442,8 +449,24 @@ function Open({
   limitedAt: limitedAtFirst,
 }: Props & Opened): ReactNode {
   const limit = useLimit(agent, limitedAtFirst);
+  const workspace = useRef<WorkspaceHandle>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const following = useFollowing({
+    agent,
+    short,
+    mark: (
+      <span
+        className="mark critter square"
+        style={{ "--size": "16px" } as React.CSSProperties}
+        aria-hidden="true"
+        dangerouslySetInnerHTML={{ __html: mark.day + mark.night }}
+      />
+    ),
+    workspace,
+    root,
+  });
   return (
-    <div className="mc">
+    <div className="mc" ref={root} data-doing={following.doing}>
       <div className="mc-strip">
         <a className="mc-back" href={back} aria-label={`Back to ${short}`}>
           <span
@@ -478,16 +501,25 @@ function Open({
           </p>
         )}
       </div>
-      <Workspace
-        agent={agent}
-        short={short}
-        back={back}
-        login={login}
-        folder={folder}
-        lately={lately}
-        now={now}
-        pushes={pushes === true}
-      />
+      {following.line}
+      <div className="mc-with">
+        <Workspace
+          ref={workspace}
+          beside={following.beside}
+          onTheirOwn={following.theirOwn}
+          following={following.following}
+          run={following.run}
+          agent={agent}
+          short={short}
+          back={back}
+          login={login}
+          folder={folder}
+          lately={lately}
+          now={now}
+          pushes={pushes === true}
+        />
+        {following.words}
+      </div>
     </div>
   );
 }

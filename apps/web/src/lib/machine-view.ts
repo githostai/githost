@@ -95,6 +95,7 @@ export function machineUrl(
     | "names"
     | "search"
     | "watch"
+    | "follow"
     | "shell"
     | "wake",
   query: Readonly<Record<string, string>> = {},

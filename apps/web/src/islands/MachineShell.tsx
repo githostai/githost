@@ -2,7 +2,7 @@
 // machine's (githostd's terminals.rs): they go on when the page closes and are here when it's opened again, so the
 // tabs are the machine's own list. One shows at a time, on one socket, and another is joined as its tab is
 // pressed: joining draws its whole screen. islands/TerminalView.tsx is the terminal itself.
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ICONS, type IconName } from "../components/icons";
 import { machineUrl } from "../lib/machine-view";
 import TerminalView, { type TerminalHere } from "./TerminalView.tsx";
@@ -13,8 +13,18 @@ interface Props {
   /** On the page now, filling it or beside the files. */
   shown: boolean;
   full: boolean;
+  /** The command the agent is writing or running, while somebody follows it. */
+  run?: AgentRun | undefined;
   onFill: () => void;
   onBeside: () => void;
+}
+
+/** The agent's command, as a tab of its own: it reads as the agent's, with its face, and is never a shell. */
+export interface AgentRun {
+  /** Its step: a new one is chosen for the person, unless they're typing in a terminal of theirs. */
+  readonly id: string;
+  readonly face: ReactNode;
+  readonly view: ReactNode;
 }
 
 function Ico({ name }: { name: IconName }): ReactNode {
@@ -43,6 +53,7 @@ export default function MachineShell({
   short,
   shown,
   full,
+  run,
   onFill,
   onBeside,
 }: Props): ReactNode {
@@ -52,28 +63,70 @@ export default function MachineShell({
   /** Ending the one showing: asked about first, since what runs in it stops too. */
   const [end, setEnd] = useState<"no" | "asking" | "yes">("no");
   const ender = useRef<HTMLButtonElement>(null);
+  /** The agent's command is what shows, in place of a terminal. */
+  const [onRun, setOnRun] = useState(false);
+  /** Its newest command hasn't been looked at. */
+  const [unseen, setUnseen] = useState(false);
+  const box = useRef<HTMLElement>(null);
+  const runId = run?.id;
+  useEffect(() => {
+    if (runId === undefined) {
+      setOnRun(false);
+      setUnseen(false);
+      return;
+    }
+    // Somebody typing in a terminal keeps it: the command waits as a tab with a dot.
+    const typing =
+      document.activeElement !== null &&
+      box.current?.querySelector(".xterm")?.contains(document.activeElement) ===
+        true;
+    if (typing) setUnseen(true);
+    else setOnRun(true);
+  }, [runId]);
   const own = list.filter((t) => t.agent !== true);
   const session = list.find((t) => t.agent === true);
   const inSession =
     asked.join === "agent" || (here !== null && here === session?.id);
   const open = (join: string, take: boolean): void => {
+    setOnRun(false);
     setHere(null);
     setEnd("no");
     setAsked((a) => ({ n: a.n + 1, join, take }));
   };
   return (
     <section
+      ref={box}
       className={`mc-term${full ? " full" : ""}`}
       aria-label={`Terminals on ${short}'s machine`}
       aria-describedby="mc-term-as"
     >
       <div className="mc-term-h">
         <div className="mc-term-tabs" role="group" aria-label="Which terminal">
+          {run !== undefined && (
+            <button
+              type="button"
+              className="mc-term-run"
+              aria-pressed={onRun}
+              onClick={() => {
+                setOnRun(true);
+                setUnseen(false);
+              }}
+            >
+              {run.face}
+              {short}'s command
+              {unseen && !onRun && (
+                <span className="ws-dot" title="Not looked at yet">
+                  <span className="sr-only">, not looked at yet</span>
+                </span>
+              )}
+            </button>
+          )}
           <button
             type="button"
-            aria-pressed={inSession}
+            aria-pressed={!onRun && inSession}
             onClick={() => {
-              if (!inSession) open(session?.id ?? "agent", false);
+              if (onRun && inSession) setOnRun(false);
+              else if (!inSession) open(session?.id ?? "agent", false);
             }}
           >
             {short}'s session
@@ -82,10 +135,11 @@ export default function MachineShell({
             <button
               key={t.id}
               type="button"
-              aria-pressed={!inSession && t.id === here}
+              aria-pressed={!onRun && !inSession && t.id === here}
               title={t.title}
               onClick={() => {
                 if (t.id !== here) open(t.id, false);
+                else setOnRun(false);
               }}
             >
               Terminal {i + 1}
@@ -123,7 +177,14 @@ export default function MachineShell({
           <Ico name={full ? "screen-normal" : "screen-full"} />
         </button>
       </div>
-      <p className="mc-term-as" id="mc-term-as">
+      {onRun && run !== undefined && (
+        <div className="mc-term-runs">{run.view}</div>
+      )}
+      <p
+        className="mc-term-as"
+        id="mc-term-as"
+        hidden={onRun && run !== undefined}
+      >
         {inSession
           ? `This is ${short} at work. What you type is its next turn, and closing this leaves it running.`
           : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}
@@ -156,7 +217,7 @@ export default function MachineShell({
         url={machineUrl(agent, "shell")}
         join={asked.join}
         place={`${short}'s machine`}
-        shown={shown}
+        shown={shown && !(onRun && run !== undefined)}
         take={asked.take}
         end={end === "yes"}
         typeWords={

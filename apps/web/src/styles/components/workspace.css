@@ -933,3 +933,18 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Following somebody: the lines that just landed show arriving, then settle into being theirs (.cm-theirs). */
+.ws-follows .ws-cm .cm-landed {
+  animation: cm-land 1.8s ease-out;
+}
+@keyframes cm-land {
+  from {
+    background: color-mix(in oklab, var(--fg-agent) 32%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-follows .ws-cm .cm-landed {
+    animation: none;
+  }
+}
