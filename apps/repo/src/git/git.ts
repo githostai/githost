@@ -14,6 +14,7 @@ import type {
   ReceiveHead as EngineReceiveHead,
   TailRequest,
   TipInfo,
+  OutsideFound,
   TokensFound,
   UploadPackHead,
 } from "@githost/engine/contract";
@@ -217,6 +218,9 @@ type ReceiveOutcome =
       readonly tokens: readonly TokensFound[];
       /** There were more tokens than `tokens` names. */
       readonly tokensMore: boolean;
+      /** Other services' keys that refused the push (outside.rs Found, never a key), and whether there were more. */
+      readonly outsideKeys: readonly OutsideFound[];
+      readonly outsideMore: boolean;
     };
 
 /** One pushed branch's changed paths as the commit step reads them; `changed` null: unknown. */

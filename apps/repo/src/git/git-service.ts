@@ -1130,6 +1130,8 @@ function outcomeOf(a: ReceiveAnswer): ReceiveOutcome {
     githost: a.hooks?.githost?.ref ?? null,
     tokens: a.tokens ?? [],
     tokensMore: a.tokens_more ?? false,
+    outsideKeys: a.outside_found ?? [],
+    outsideMore: a.outside_more ?? false,
   };
 }
 

@@ -70,7 +70,8 @@ import * as RefsOps from "../refs/refs-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Leaked from "../repo/leaked.ts";
 import * as SecretScanningSql from "../secret-scanning/secret-scanning-sql.ts";
-import { TOKEN_TYPE_NAME } from "../secret-scanning/secret-scanning.ts";
+import { kindOf } from "@githost/lib/outside-tokens";
+import { TOKEN_TYPE, typeName } from "../secret-scanning/secret-scanning.ts";
 import * as ObjectsSql from "../objects/objects-sql.ts";
 import { readPrefixes, storageKey } from "./git-fetch.ts";
 import {
@@ -293,7 +294,7 @@ function gh013(ref: string): string[] {
 }
 
 /** A location as GitHub's push protection lists one: the commit (9 characters), and `path:line` when in a file. */
-function tokenLocation(f: TokensFound): string[] {
+function tokenLocation(f: Omit<TokensFound, "account">): string[] {
   const at =
     f.commit === undefined
       ? `- object: ${f.object.slice(0, 9)}`
@@ -306,25 +307,37 @@ function tokenLocation(f: TokensFound): string[] {
       ];
 }
 
+/** What to do with other services' keys, a line a kind: githost can't end them, so whoever has them does. */
+const endOutside = (types: readonly string[]): string[] =>
+  [...new Set(types)].flatMap((type) => {
+    const kind = kindOf(type);
+    return kind === undefined
+      ? []
+      : [
+          `If it's a live ${kind.name}, end it too, since it's already left the place it was kept: ${kind.end}`,
+        ];
+  });
+
 /**
- * What to tell someone whose push holds githost credentials, in GitHub's shape: a block for each, its locations,
- * and the URL where its pusher may allow it (`unblock`, its placeholder's page; null when there's none to give).
- * Never whose it is or whether it's live (the refusal is by form alone, so a push is no oracle for a
- * live token).
+ * What to tell someone whose push holds credentials, in GitHub's shape: a block for each, its locations,
+ * and the URL where its pusher may allow it (`unblock`, its placeholder's page; null when there's none to give);
+ * then `ends`, what becomes of them. Never whose it is or whether it's live (the refusal is by form alone, so a
+ * push is no oracle for a live token).
  */
 function tokensWords(
   ref: string,
   found: readonly {
-    readonly token: TokensFound;
+    readonly type: string;
+    readonly token: Omit<TokensFound, "account">;
     readonly unblock: string | null;
   }[],
   more: boolean,
-  sent: boolean,
+  ends: readonly string[],
 ): string[] {
   return [
     ...gh013(ref),
-    ...found.flatMap(({ token, unblock }) => [
-      `      —— ${TOKEN_TYPE_NAME} ——————————————————————`,
+    ...found.flatMap(({ type, token, unblock }) => [
+      `      —— ${typeName(type)} ——————————————————————`,
       "       locations:",
       ...tokenLocation(token).map((w) => "         " + w),
       "",
@@ -337,11 +350,7 @@ function tokensWords(
       "",
     ]),
     ...(more ? ["      And more beyond these: none of it was kept.", ""] : []),
-    ...(sent
-      ? Leaked.WHAT_ENDS.map((w) => "      " + w)
-      : [
-          "      It couldn't be sent to be revoked just now: push again so it is.",
-        ]),
+    ...ends.map((w) => "      " + w),
   ];
 }
 
@@ -540,8 +549,8 @@ async function openReceive(
         head: headOid === undefined ? null : { ref: headRef, oid: headOid },
         hooks: PushHooksJudge.specOf(hooks.registration),
         pathGrant: engineScopes(paths.scopes),
-        // Push protection for githost's own tokens: those this pusher took a bypass for don't refuse it, and with
-        // the repository's push protection off none does (they're still revoked).
+        // Push protection, for githost's own tokens and other services' keys: those this pusher took a bypass for
+        // don't refuse it, and with the repository's push protection off none does (githost's are still revoked).
         tokens: {
           allow:
             subject.accountId === null
@@ -552,6 +561,7 @@ async function openReceive(
                   now,
                 ),
           report: !repo.settings.secretScanningPushProtection,
+          outside: true,
         },
       },
       refused,
@@ -752,27 +762,37 @@ function applyReceive(
     if (o.kind === "stalled") return end("push stalled", "stalled", o.error);
     if (o.kind === "too-large")
       return end("engine class too small", PUSH_AGAIN, o.error);
-    // Push protection: a githost credential refused the whole push, nothing kept; its holders' Accounts end it.
-    // Each gets a placeholder its pusher may take a bypass for (GitHub's unblock URL), but only once its
-    // revocation is queued, and not when there were more than could be named: no bypass lets those through.
-    if (o.tokens.length > 0 && o.error !== null) {
-      const pusher = sent && !o.tokensMore ? subject.accountId : null;
+    // Push protection's refusal, nothing kept. Each credential gets a placeholder its pusher may take a bypass for
+    // (GitHub's unblock URL), when `bypassable`, and not when there were more than could be named: no bypass lets
+    // those through.
+    const declined = (
+      found: readonly {
+        readonly type: string;
+        readonly token: Omit<TokensFound, "account">;
+      }[],
+      more: boolean,
+      bypassable: boolean,
+      reason: string,
+      ends: readonly string[],
+    ): Report => {
+      const pusher = bypassable && !more ? subject.accountId : null;
       const origin = context.env.PUBLIC_ORIGIN.replace(/\/+$/, "");
-      const placed = o.tokens.map((token) => ({
-        token,
+      const placed = found.map((f) => ({
+        ...f,
         placeholder: pusher === null ? null : placeholderId(),
       }));
       if (pusher !== null) {
         SecretScanningSql.prune(sql, now);
         SecretScanningSql.insertPlaceholders(
           sql,
-          placed.flatMap(({ token, placeholder }) =>
+          placed.flatMap(({ type, token, placeholder }) =>
             placeholder === null
               ? []
               : [
                   {
                     placeholder,
                     hash: token.hash,
+                    type,
                     pusher,
                     commit: token.commit ?? null,
                     path: token.path ?? null,
@@ -784,13 +804,14 @@ function applyReceive(
         );
       }
       return end(
-        "githost credentials found",
+        reason,
         PUSH_DECLINED,
         "ok",
         [],
         tokensWords(
           req.commands[0]?.ref ?? "this push",
-          placed.map(({ token, placeholder }) => ({
+          placed.map(({ type, token, placeholder }) => ({
+            type,
             token,
             unblock:
               placeholder === null
@@ -799,11 +820,33 @@ function applyReceive(
                   ? `${origin}/api/v3 (POST /repos/{owner}/{repo}/secret-scanning/push-protection-bypasses, placeholder_id ${placeholder})`
                   : `${origin}/${req.repoPath}/security/secret-scanning/unblock-secret/${placeholder}`,
           })),
-          o.tokensMore,
-          sent,
+          more,
+          ends,
         ),
       );
-    }
+    };
+    // A githost credential refused it; its holders' Accounts end it, and only once that's queued may it be bypassed.
+    if (o.tokens.length > 0 && o.error !== null)
+      return declined(
+        o.tokens.map((token) => ({ type: TOKEN_TYPE, token })),
+        o.tokensMore,
+        sent,
+        "githost credentials found",
+        sent
+          ? Leaked.WHAT_ENDS
+          : [
+              "It couldn't be sent to be revoked just now: push again so it is.",
+            ],
+      );
+    // Another service's key refused it, and there's nothing githost can end.
+    if ((o.outsideKeys.length > 0 || o.outsideMore) && o.error !== null)
+      return declined(
+        o.outsideKeys.map(({ type, ...token }) => ({ type, token })),
+        o.outsideMore,
+        true,
+        "other services' keys found",
+        endOutside(o.outsideKeys.map((k) => k.type)),
+      );
     // Tokens the engine let through (a bypass, or push protection off) land only with their revocation queued.
     if (o.tokens.length > 0 && !sent)
       return end(

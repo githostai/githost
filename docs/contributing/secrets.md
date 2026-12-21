@@ -1,6 +1,6 @@
 ---
 title: How secrets and keys are kept
-description: "For contributors: where each kind of secret is sealed and who can open it, how an agent uses a key it never holds, and how a leaked githost token is ended."
+description: "For contributors: where each kind of secret is sealed and who can open it, how an agent uses a key it never holds, and what happens to a token or key that leaks."
 order: 22
 ---
 
@@ -89,7 +89,18 @@ githost looks for its own tokens in everything a write would store, whether it's
 - **A write that holds more than `MAX_LEAKS` is refused whatever was allowed,** because a token that isn't named can't be ended.
 - **In a transcript, every token is written over before it's stored** (`apps/auth/src/transcript/transcript-leaks.ts`). The agent's own, and those of the people it answers to, go on working, since whoever reads the transcript already answers for the agent. Anyone else's is ended, and its holder is told. A token split across two appends is ended whoever's it is, because its first half is already stored.
 
-Only githost's own tokens are recognized. Test a change with a live token: it should work before the write, and answer 401 after.
+Test a change with a live token: it should work before the write, and answer 401 after.
+
+## Another service's key that leaks
+
+A push that holds another service's key is refused the same way, under the same bypass, and a transcript that prints one stores it starred out. githost can't end those, so it says where whoever holds the key can.
+
+- **The formats are one list,** `crates/engine/outside-tokens.json`, read by the engine's scan of a push (`outside.rs`) and lib's of a transcript (`outside-tokens.ts`).
+- **A wrong match refuses somebody's honest push,** so a format is listed only if it can hardly be anything else: a fixed start and an exact shape, with the service's own checksum where there is one, and otherwise enough different characters that a placeholder isn't taken for a key. A format that only looks random isn't listed. Neither is one that's meant to be public, such as a Google browser key.
+- **One already in that file where the push began isn't new,** so a made-up key in a test is allowed once and doesn't refuse every later edit beside it.
+- **An import isn't refused for one.** Its history was published somewhere else already, and refusing it protects nothing.
+- **What's kept is a hash, a type and a place,** and only for a refusal's bypass. A key that was let through is recorded nowhere but in the audit log's entry for the bypass, which doesn't name it.
+- **Never write a whole made-up key in this repository.** Put it together as the test runs, or GitHub's push protection refuses the mirror.
 
 ## The instance's own keys
 

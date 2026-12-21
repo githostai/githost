@@ -47,7 +47,11 @@ export function nativeHead(
       ...(readable === undefined ? {} : { readable }),
       ...(tokens === undefined
         ? {}
-        : { tokens_allow: tokens.allow, tokens_report: tokens.report }),
+        : {
+            tokens_allow: tokens.allow,
+            tokens_report: tokens.report,
+            outside_keys: tokens.outside === true,
+          }),
     }),
   );
   const out = new Uint8Array(4 + json.byteLength);
