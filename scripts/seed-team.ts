@@ -1919,9 +1919,12 @@ function morning(): void {
       makeCrewmate(name, by, 60 - i * 8, true),
     ),
   );
-  const deep = mate("replay-diff", "checks-replay", "running");
-  crewLive.push(deep);
-  at(1050, "start replay-diff", () => start(deep));
+  // Each is started from the top down: an agent starts others only on a computer it's running on itself.
+  chain.forEach(([name, by], i) => {
+    const m = mate(name, by, "running");
+    crewLive.push(m);
+    at(1060 - i * 4, `start ${name}`, () => start(m));
+  });
   at(12, "status replay-diff", async () => {
     await call("POST", "/api/v3/user/statuses", await asAgent("replay-diff"), {
       text: `Comparing what a search returns before and after the index moves: 214 of 220 queries match, and I'm reading the six that don't (${HOST}#${String(issueNumbers.get("floor"))}).`,
@@ -1971,6 +1974,8 @@ function morning(): void {
         text: answer,
       });
     });
+    // Still listening at the day's end, as lead is, or its row says nothing sent to it gets through.
+    if (to !== "lead") hears(1, to);
   }
 }
 
