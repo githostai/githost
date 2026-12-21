@@ -32,6 +32,7 @@ import machineAsk0001 from "../../migrations/session-machine-ask/0001-ask.sql";
 import stopCause0001 from "../../migrations/session-stop-cause/0001-stop-cause.sql";
 import told0001 from "../../migrations/session-told/0001-told.sql";
 import waits0001 from "../../migrations/session-waits/0001-waits.sql";
+import activityWaits0001 from "../../migrations/session-activity-waits/0001-waits.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import * as Session from "./session.ts";
@@ -70,7 +71,12 @@ const sessionMigrations: readonly Migration[] = [
     sql: stopCause0001,
   },
   // What a session between turns still has going of its own: columns of Session, an aspect of their own.
-  { aspect: "session-waits", version: 1, name: "waits", sql: waits0001 },
+  {
+    aspect: "session-activity-waits",
+    version: 1,
+    name: "waits",
+    sql: activityWaits0001,
+  },
 ];
 
 /**
@@ -100,6 +106,8 @@ const fromMigrations: readonly Migration[] = [
   // What its home was last told, and which sessions moved since: columns of SessionState and Session,
   // after session-machine-ask.
   { aspect: "session-told", version: 1, name: "told", sql: told0001 },
+  // Why a message would wait, as its Inbox was told (githost#200): a column of SessionState, after session-told.
+  { aspect: "session-waits", version: 1, name: "waits", sql: waits0001 },
 ];
 
 const COLUMNS =
@@ -121,7 +129,7 @@ const SELECT =
 
 const STATE_COLUMNS =
   "accountId, heardAt, prunedBefore, listedGeneration, listedDirty, stopped, heldAt, restingSince, " +
-  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer";
+  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits";
 
 const LIVE = "('starting', 'running', 'asleep')";
 /**
@@ -1557,7 +1565,7 @@ function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
     .exec<Session.StateRow>(
       "INSERT INTO SessionState (" +
         STATE_COLUMNS +
-        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
+        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
         STATE_COLUMNS,
       accountId,
     )
@@ -1638,6 +1646,21 @@ function toldParams(
 }
 
 /** Since when its home was told it's between turns (session/resting), or null: it's in a turn again. */
+/** Why a message would wait, as the agent's Inbox is now told (githost#200): 1 W. */
+function setToldWaits(
+  sql: SqlStorage,
+  accountId: number,
+  waits: string | null,
+): void {
+  sql
+    .exec(
+      "UPDATE SessionState SET toldWaits = ? WHERE accountId = ? RETURNING accountId",
+      waits,
+      accountId,
+    )
+    .toArray();
+}
+
 function setResting(
   sql: SqlStorage,
   accountId: number,
@@ -1944,6 +1967,7 @@ export {
   selectLastMetered,
   setActivity,
   setResting,
+  setToldWaits,
   fillRunsOn,
   selectModelChoice,
   selectRunsOn,

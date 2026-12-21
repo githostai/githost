@@ -1,5 +1,4 @@
--- What a session between turns still has going of its own, as its plugin said at the turn's end: 'started'
--- (a build, a server or a time it set to look again), else null. Cleared by the next turn's start.
-ALTER TABLE Session ADD COLUMN activityWaits TEXT;
--- When it set itself to look again, ms since the epoch; null when it didn't.
-ALTER TABLE Session ADD COLUMN activityWakeAt INTEGER;
+-- Why a message to the agent would wait, as its Inbox was last told it (githost#200): a key of the
+-- causes table, or null while what's sent to it is taken up. Written only when it changes
+-- (session-ops.ts recompact). Nothing to fill: null is "nothing told", and the next change tells it.
+ALTER TABLE SessionState ADD COLUMN toldWaits TEXT;

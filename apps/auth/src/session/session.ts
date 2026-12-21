@@ -1599,6 +1599,8 @@ type SessionStateRow = {
   readonly toldLast: string | null;
   /** The computer the live session it was told runs on (session-ops.ts computerOf). */
   readonly toldComputer: string | null;
+  /** Why a message would wait, as its Inbox was last told (githost#200): a cause, or null. */
+  readonly toldWaits: string | null;
 };
 
 /**
