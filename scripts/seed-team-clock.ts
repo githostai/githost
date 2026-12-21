@@ -126,6 +126,29 @@ for (const f of files) {
         ).run();
     }
   }
+  // A session's rest is JSON text (Session.Rest), and its `at` is when it began to wait: what a page
+  // says an agent has waited "for" since. Its wakeAt and lookAt schedule something, and stay.
+  if (tables.some((t) => t.name === "GoalRest")) {
+    const rows = db
+      .prepare(
+        "SELECT accountId, session, rest FROM GoalRest WHERE rest IS NOT NULL",
+      )
+      .all() as { accountId: number; session: string; rest: string }[];
+    const set = db.prepare(
+      "UPDATE GoalRest SET rest = ? WHERE accountId = ? AND session = ?",
+    );
+    for (const r of rows) {
+      const rest = JSON.parse(r.rest) as Record<string, unknown>;
+      const at = rest["at"];
+      if (typeof at !== "number" || at < lo || at > hi) continue;
+      set.run(
+        JSON.stringify({ ...rest, at: toStory(at) }),
+        r.accountId,
+        r.session,
+      );
+      moved += 1;
+    }
+  }
   db.exec("COMMIT");
   db.close();
 }
