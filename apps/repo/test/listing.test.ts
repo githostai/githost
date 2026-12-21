@@ -1032,14 +1032,14 @@ describe("the owner's listing row", () => {
             { state: "asleep", since: 5, session: "s", resting: null },
             null,
             {
-          account: null,
-          at: null,
-          on: null,
-          repoId: null,
-          thing: null,
-          machine: null,
-          machineName: null,
-        },
+              account: null,
+              at: null,
+              on: null,
+              repoId: null,
+              thing: null,
+              machine: null,
+              machineName: null,
+            },
             s,
             5,
           );
@@ -2280,6 +2280,7 @@ describe("the owner's listing row", () => {
       seq: number,
       state: "starting" | "running",
       reason: string | null,
+      account: number = A.person,
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq,
@@ -2289,7 +2290,7 @@ describe("the owner's listing row", () => {
       since: 20,
       session: "s1",
       resting: null,
-      asks: reason === null ? null : A.person,
+      asks: reason === null ? null : account,
       asksAt: reason === null ? null : 24,
       asksOn: reason === null ? null : "codespace",
       asksRepo: null,
@@ -2324,10 +2325,28 @@ describe("the owner's listing row", () => {
     });
     // Waiting on them puts it where a list by who spoke last looks first (githost#681).
     expect((await row())?.saidAt).toBe(24);
+    // Their list says it to them.
+    const seal = await personSeal();
+    const listed = async (): Promise<unknown> => {
+      const page = await ok("GET", "/agents/listing?sort=changed", seal);
+      const agents: unknown = Reflect.get(Object(page), "agents");
+      return Array.isArray(agents)
+        ? (agents.find(
+            (a) => Reflect.get(Object(a), "accountId") === AGENT,
+          ) as unknown)
+        : undefined;
+    };
+    expect(await listed()).toMatchObject({
+      asks: { account: A.person, thing: "sign-in", machineName: "garden" },
+    });
+    // Held on someone else, the owner who reads its words is told nothing of their machine or why.
+    await deliver(AGENT, [held(3, "starting", "runner", A.person + 1)]);
+    expect((await row())?.asks).toMatchObject({ account: A.person + 1 });
+    expect(await listed()).toMatchObject({ asks: null });
     // Running, nothing holds it: a held ask is said while it's starting alone.
-    await deliver(AGENT, [held(3, "running", "sign-in")]);
+    await deliver(AGENT, [held(4, "running", "sign-in")]);
     expect((await row())?.asks).toBeNull();
-    await deliver(AGENT, [held(4, "starting", null)]);
+    await deliver(AGENT, [held(5, "starting", null)]);
     expect((await row())?.asks).toBeNull();
   });
 

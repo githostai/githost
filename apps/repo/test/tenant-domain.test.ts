@@ -7382,12 +7382,14 @@ describe("a writer bringing their own agent (githost#648)", () => {
     // The owner narrows the member to docs/: each agent they brought hears it, and only it.
     await limit(["docs/"], null);
     const lines = await queued();
-    expect(lines.map((l) => [l.to, l.reach, l.repo]).sort()).toEqual(
-      [
-        [BROUGHT, "send", REPOS.orgRepo],
-        [BROUGHT + 1, "send", REPOS.orgRepo],
-      ].sort(),
-    );
+    expect(
+      lines
+        .map((l) => [l.to, l.reach, l.repo])
+        .toSorted((a, b) => Number(a[0]) - Number(b[0])),
+    ).toEqual([
+      [BROUGHT, "send", REPOS.orgRepo],
+      [BROUGHT + 1, "send", REPOS.orgRepo],
+    ]);
     expect(lines[0]?.title).toMatch(
       /^member's access to \S+\/\S+ now covers only docs\/, so yours reaches no further\.$/,
     );
@@ -21782,14 +21784,14 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             { state: run, since: 1, session: null, resting: null },
             null,
             {
-          account: null,
-          at: null,
-          on: null,
-          repoId: null,
-          thing: null,
-          machine: null,
-          machineName: null,
-        },
+              account: null,
+              at: null,
+              on: null,
+              repoId: null,
+              thing: null,
+              machine: null,
+              machineName: null,
+            },
             null,
             1,
           );
@@ -21816,14 +21818,14 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
           { state: "ended", since: 2, session: null, resting: null },
           null,
           {
-          account: null,
-          at: null,
-          on: null,
-          repoId: null,
-          thing: null,
-          machine: null,
-          machineName: null,
-        },
+            account: null,
+            at: null,
+            on: null,
+            repoId: null,
+            thing: null,
+            machine: null,
+            machineName: null,
+          },
           null,
           2,
         );

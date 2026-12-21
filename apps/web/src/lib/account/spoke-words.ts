@@ -47,7 +47,10 @@ export interface Spoke {
      * For a start held on their codespace or computer (on "codespace" or "computer", `thing` its
      * reason), which machine: its name, for the link, and the name it shows. Null otherwise.
      */
-    readonly machine: { readonly name: string; readonly displayName: string } | null;
+    readonly machine: {
+      readonly name: string;
+      readonly displayName: string;
+    } | null;
   } | null;
   readonly retired: boolean;
   readonly trouble: Trouble | null;
@@ -92,7 +95,11 @@ export function asksYou(a: Spoke, selfId: number | null): boolean {
  */
 export function heldAsk(
   asks: Spoke["asks"],
-): { readonly head: string; readonly href: string; readonly place: string } | null {
+): {
+  readonly head: string;
+  readonly href: string;
+  readonly place: string;
+} | null {
   if (asks === null || asks.machine === null) return null;
   const d = asks.machine.displayName;
   const head =
@@ -107,7 +114,11 @@ export function heldAsk(
             : null;
   if (head === null) return null;
   return asks.on === "codespace"
-    ? { head, href: `/codespaces/${encodeURIComponent(asks.machine.name)}`, place: d }
+    ? {
+        head,
+        href: `/codespaces/${encodeURIComponent(asks.machine.name)}`,
+        place: d,
+      }
     : { head, href: "/settings/runners", place: d };
 }
 

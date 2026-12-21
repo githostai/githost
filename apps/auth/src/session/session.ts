@@ -1442,7 +1442,9 @@ function machineAskOf(v: unknown): SessionMachineAsk | null {
   if (typeof v !== "object" || v === null) return null;
   const account: unknown = Reflect.get(v, "account");
   const on: unknown = Reflect.get(v, "on");
-  const reason = MACHINE_ASK_REASONS.find((r) => r === Reflect.get(v, "reason"));
+  const reason = MACHINE_ASK_REASONS.find(
+    (r) => r === Reflect.get(v, "reason"),
+  );
   const at: unknown = Reflect.get(v, "at");
   const runner: unknown = Reflect.get(v, "runner");
   if (
@@ -1669,7 +1671,14 @@ export type {
   SessionFailed as Failed,
   SessionFailedWhy as FailedWhy,
 };
-export { failedOf, machineAskOf, refusalOf, waitsOnBudget, waitsOnKey, wordsOf };
+export {
+  failedOf,
+  machineAskOf,
+  refusalOf,
+  waitsOnBudget,
+  waitsOnKey,
+  wordsOf,
+};
 export { MACHINE_ASK_REASONS, MAX_MACHINE_NAME };
 export {
   MAX_REST_ON,

@@ -304,7 +304,9 @@ async function putMachineAsk(
 ): Promise<Response> {
   const body = await AccountOps.readJson(request);
   const raw: unknown =
-    typeof body === "object" && body !== null ? Reflect.get(body, "ask") : undefined;
+    typeof body === "object" && body !== null
+      ? Reflect.get(body, "ask")
+      : undefined;
   const ask = raw === null ? null : Session.machineAskOf(raw);
   if (raw === undefined || (raw !== null && ask === null))
     throw new HttpError({

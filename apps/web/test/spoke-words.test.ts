@@ -313,7 +313,14 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   });
   // Words it said aren't a held start.
   assert.equal(
-    heldAsk({ id: 7, since: 5, on: "message", repoId: null, thing: null, machine: null }),
+    heldAsk({
+      id: 7,
+      since: 5,
+      on: "message",
+      repoId: null,
+      thing: null,
+      machine: null,
+    }),
     null,
   );
 });
