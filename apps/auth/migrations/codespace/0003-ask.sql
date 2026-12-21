@@ -25,6 +25,7 @@ ALTER TABLE Codespace ADD COLUMN limited INTEGER NOT NULL DEFAULT 0 CHECK (limit
 -- When it was last known up, or made: its saved disk lasts so long from then, however often a start has
 -- failed since.
 ALTER TABLE Codespace ADD COLUMN upAt INTEGER NOT NULL DEFAULT 0;
+UPDATE Codespace SET upAt = max(createdAt, lastUsedAt);
 
 -- When its person is told that it's deleted soon: two days before, where it's kept four days or longer; null
 -- once they were, while it's up, and where they keep it for less, which is a choice to hear nothing.

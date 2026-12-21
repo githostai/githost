@@ -304,6 +304,46 @@ describe("whose a codespace is", () => {
     ]);
   });
 
+  it("made before the disk was counted from when it was last up, is kept from when it last came up", async () => {
+    const day = 24 * 60 * 60_000;
+    const now = Date.now();
+    const seen = await runInDurableObject(
+      env.AccountDomain.getByName("codespace-before-0003"),
+      (_i, state) => {
+        const { sql } = state.storage;
+        const run = (version: number): void => {
+          const m = CodespaceSql.migrations.find((x) => x.version === version);
+          if (m === undefined || !("sql" in m)) throw new Error("no migration");
+          sql.exec(m.sql);
+        };
+        run(1);
+        run(2);
+        sql.exec(
+          "INSERT INTO Codespace (id, number, name, displayName, size, idleMinutes, retentionMinutes, " +
+            "createdAt, lastUsedAt, state, stateAt) VALUES ('r1', ?, 'harbor-0123456789abcdef', 'harbor', " +
+            "'standard-2', 30, 43200, ?, ?, 'Shutdown', ?)",
+          Codespace.FIRST_NUMBER,
+          now - 3 * day,
+          now - day,
+          now - day,
+        );
+        run(3);
+        CodespaceSql.setState(sql, "r1", {
+          state: "Shutdown",
+          at: now,
+          why: null,
+          stoppedBy: null,
+          limited: false,
+        });
+        return {
+          expiresAt: CodespaceSql.selectById(sql, "r1")?.expiresAt,
+          gone: CodespaceSql.listExpired(sql, now + day, 10).length,
+        };
+      },
+    );
+    expect(seen).toEqual({ expiresAt: now - day + Codespace.KEPT_MS, gone: 0 });
+  });
+
   it("is kept some days when it fails or somebody else stops it, however short it's set to", async () => {
     await world();
     const name = await made();
