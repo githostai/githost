@@ -2437,6 +2437,24 @@ describe("the owner's listing row", () => {
     await set({});
     expect(await mayCall(personSeal())).toEqual({ worker: true, lead: false });
     expect(await mayCall(lead)).toEqual({ worker: true, lead: false });
+    // Asked by a chat (mcp's waiting_for_me), it's the person asking: the goal's words, and whether they call it.
+    const throughMcp = testSeal({
+      iss: "mcp",
+      key: TEST_KEYS.mcpPrivate,
+      sub: { kind: "service", purpose: "status", on: await personSeal() },
+    });
+    expect(await mayCall(throughMcp)).toEqual({ worker: true, lead: false });
+    const heard = await call(
+      "GET",
+      "/agents/listing?sort=changed",
+      await throughMcp,
+    );
+    const { agents: told } = await heard.json<Listing.Page>();
+    expect(told.find((a) => a.login === "worker")).toMatchObject({
+      statusWithheld: false,
+      held: { sentence: "Keep main green" },
+      status: { text: "worker spoke" },
+    });
     // Set by the person: an agent never stands over a person.
     await set({ setBy: A.person });
     expect(await mayCall(lead)).toMatchObject({ worker: false });
