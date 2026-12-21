@@ -35,6 +35,7 @@ function stopped(
     if (agent === undefined) continue;
     const m = SessionsOps.moveSession(context, s.id, "asleep", now, {
       why: "failed: " + LIMITED,
+      cause: "machine-limit",
     });
     if (m !== undefined) moved.push(m);
     JobsSql.insertJob(
