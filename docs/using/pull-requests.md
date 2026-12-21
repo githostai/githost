@@ -47,6 +47,8 @@ pull request needs now, in one sentence. Below it:
   Line comments stay on their lines either way. githost remembers both choices for you, on a commit
   and a comparison too, and the address carries them as `?w=1` and `?diff=split`, as GitHub's
   does, so a link you share shows the same thing.
+  From the keyboard, a diff's lines are one Tab stop: the arrow keys move between them, and Home and End go
+  to the first and the last.
 - **Other branches changing these files:** other branches changing the same paths (see below).
 - The merge panel: what the base's rule asks for, what's satisfied, and what's missing.
 

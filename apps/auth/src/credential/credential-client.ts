@@ -200,6 +200,26 @@ async function createFullToken(
 }
 
 /**
+ * `POST /tokens/:tokenId/runners`: whether the person's token still stands to add computer `runnerId`
+ * of the owner the seal acts for (`S(auth, token-runner)`), kept if so; its end. 404 otherwise.
+ */
+async function holdRunner(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  tokenId: string,
+  body: Credential.TokenRunnerBody,
+): Promise<Credential.TokenRunnerHeld> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/tokens/" + segment(tokenId) + "/runners",
+    { json: body },
+  );
+  return response.json<Credential.TokenRunnerHeld>();
+}
+
+/**
  * `POST /tokens/made-by` for someone who left the organization, or `/tokens/owner-demoted` for a former
  * owner of it: end the tokens `memberId` made here by `at` (`S(auth, member-left)`). {more} while there may
  * be others, so it's to be asked again; undefined: there are none.
@@ -416,6 +436,7 @@ async function endCredentials(
 }
 
 export {
+  holdRunner,
   postLeaked,
   verifyCredential,
   verifyForFront,

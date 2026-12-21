@@ -652,6 +652,28 @@ interface CredentialTokenAgentBody {
   readonly agentId: number;
 }
 
+/**
+ * POST /tokens/:tokenId/runners's body (githost#549): the computer collecting its credential on a yes
+ * said with this token, by its owner, its id and its name.
+ */
+interface CredentialTokenRunnerBody {
+  readonly ownerId: number;
+  readonly runnerId: string;
+  readonly name: string;
+}
+
+/** POST /tokens/:tokenId/runners's answer: when the token ends, which the computer ends by. */
+interface CredentialTokenRunnerHeld {
+  readonly endsAt: number;
+}
+
+/** A TokenRunner row: a computer a token of this person's added. */
+type CredentialTokenRunner = {
+  readonly tokenId: string;
+  readonly ownerId: number;
+  readonly runnerId: string;
+};
+
 /** POST /tokens' answer: the token's text, shown once, and the token. */
 interface CredentialTokenCreated {
   readonly token: string;
@@ -790,6 +812,9 @@ export type {
   TokenOrigin as Origin,
   MadeWith,
   CredentialTokenAgent as TokenAgent,
+  CredentialTokenRunner as TokenRunner,
+  CredentialTokenRunnerBody as TokenRunnerBody,
+  CredentialTokenRunnerHeld as TokenRunnerHeld,
   CredentialTokenAgents as TokenAgents,
   CredentialApp as App,
   CredentialTokenAgentBody as TokenAgentBody,

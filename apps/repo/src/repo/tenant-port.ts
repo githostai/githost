@@ -32,8 +32,15 @@ interface TenantOverLimit {
   readonly limit?: PlanLimit | undefined;
 }
 
-/** `POST /usage/ci/admit`'s answer, with its 403 `over-limit` as a value. */
-type TenantAdmitted = { readonly ok: true } | TenantOverLimit;
+/** The repository's organization was deleted (githost/githost#362): nothing of it starts. */
+interface TenantDeleted {
+  readonly ok: false;
+  readonly reason: "org-deleted";
+  readonly message: string;
+}
+
+/** `POST /usage/ci/admit`'s answer, with its 403 `over-limit` and `org-deleted` as values. */
+type TenantAdmitted = { readonly ok: true } | TenantOverLimit | TenantDeleted;
 
 interface TenantPort {
   /** `GET /reach/role`: the principal's role here, capped by every link of its chain. */

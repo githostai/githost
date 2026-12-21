@@ -84,6 +84,22 @@ describe("PUT /api/admin/accounts/:name", () => {
     expect(w.sent[3]?.body).toEqual({ siteAdmin: true });
   });
 
+  it("makes a site administrator for one signed in, and no one at all on a token", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.adminToken.token;
+    const refused = await put(w, {
+      auth,
+      body: { name: "octocat", admin: true },
+    });
+    expect([refused.status, refused.body]).toMatchObject([
+      403,
+      { type: "sign-in-required" },
+    ]);
+    expect(w.sent.map((s) => s.path)).not.toContain("/service/accounts");
+    const person = await put(w, { auth, body: { name: "octocat" } });
+    expect(person.status).toBe(201);
+  });
+
   it("makes a person in one request without their token, which only they make, and points to their sign-in link", async () => {
     for (const asked of [{}, { token: true }]) {
       const w = fakeWorld();
@@ -281,6 +297,44 @@ describe("PUT /api/admin/accounts/:name", () => {
     expect(w.sent.filter((s) => s.path === "/agents/restore")).toEqual([]);
   });
 
+  it("makes an administrator and links an identity for the instance's restore while it runs, and nothing after", async () => {
+    let running = true;
+    const w = fakeWorld({
+      engine: (s) =>
+        s.path.startsWith("/restore/running")
+          ? { status: 200, body: { running } }
+          : undefined,
+    });
+    const auth =
+      "Bearer " +
+      (await instanceExportSeal({
+        purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d11",
+        forId: 101,
+      }));
+    const both = async () => [
+      (await put(w, { auth, body: { name: "octocat", admin: true } })).status,
+      (
+        await call(w, "POST", "/api/admin/accounts/mona/identities", {
+          auth,
+          body: {
+            provider: "github",
+            issuer: "https://github.com",
+            subject: "583231",
+          },
+        })
+      ).status,
+    ];
+    expect(await both()).toEqual([201, 201]);
+    running = false;
+    const sent = w.sent.length;
+    expect(await both()).toEqual([403, 403]);
+    // The engine is asked each time, and nothing goes on to auth or an account.
+    expect(w.sent.slice(sent).map((s) => s.path.split("?")[0])).toEqual([
+      "/restore/running",
+      "/restore/running",
+    ]);
+  });
+
   it("never gives the instance's restore an agent's token, though it asks for one", async () => {
     const w = fakeWorld({
       engine: (s) =>
@@ -476,6 +530,7 @@ describe("POST /api/admin/accounts/:login/settings", () => {
     jobs: 40,
     sessions: null,
     machineMicros: null,
+    ownMachineMicros: null,
   };
   const issueTypes = { last: 3, types: [] };
   const running = () =>
@@ -512,7 +567,12 @@ describe("POST /api/admin/accounts/:login/settings", () => {
         "/settings/backup",
         {
           issueTypes,
-          limits: { jobs: 40, sessions: null, machineMicros: null },
+          limits: {
+            jobs: 40,
+            sessions: null,
+            machineMicros: null,
+            ownMachineMicros: null,
+          },
         },
       ],
     ]);

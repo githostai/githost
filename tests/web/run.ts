@@ -7069,8 +7069,8 @@ jobs:
       const page = await hb.get(path);
       const text = page.html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
       expect(
-        /hale took this on, handed back from [\w/]*porter/.test(text) &&
-          /hale unassigned [\w/]*porter( \(agent\))?, who was retired/.test(
+        /You took this on, handed back from [\w/]*porter/.test(text) &&
+          /You unassigned [\w/]*porter( \(agent\))?, who was retired/.test(
             text,
           ) &&
           !/self-assigned this/.test(text),
@@ -9706,10 +9706,33 @@ jobs:
       expect(
         shows(usage.html, "Cloud machines") &&
           shows(usage.html, "Nothing yet, no limit") &&
-          shows(usage.html, "An hour of standard-1") &&
+          shows(usage.html, "What an hour costs") &&
+          shows(usage.html, "standard-1") &&
           shows(usage.html, "Nobody is charged by this.") &&
           !shows(usage.html, "CI minutes"),
         "/settings/billing without plans: the month's cloud machines, and no plan",
+      );
+      // The person's own limit: set, shown, refused in words when it isn't money, and removed.
+      const limited = async (limit: string) => {
+        const to = (
+          await b.post("/settings/billing", { action: "machine-limit", limit })
+        ).location;
+        expect(to !== null, `a limit of "${limit}" doesn't redirect`);
+        return (await b.get(to)).html;
+      };
+      expect(
+        shows(await limited("12.50"), "Nothing yet, of $12.50"),
+        "/settings/billing doesn't take a limit of $12.50",
+      );
+      const wrong = await limited("lots");
+      expect(
+        shows(wrong, "Nothing changed.") &&
+          shows(wrong, "Nothing yet, of $12.50"),
+        "/settings/billing doesn't say what a limit is, or changed it",
+      );
+      expect(
+        shows(await limited(""), "Nothing yet, no limit"),
+        "/settings/billing doesn't remove the limit",
       );
       const unclear = await audit("/settings/billing", usage.html);
       expect(
@@ -11730,6 +11753,96 @@ jobs:
   );
 
   await check(
+    "an agent is stopped with everyone under it, and all of a person's at once, and started again (githost#428)",
+    async () => {
+      const helper = "/agents/ada/ada-helper";
+      for (const [asks, here, stops, title] of [
+        [
+          `${helper}?confirm=stop`,
+          `${helper}/stopped`,
+          "Stop ada-helper",
+          "ada-helper and everyone under it",
+        ],
+        [
+          "/agents/stop-all",
+          "/agents/stop-all",
+          /Stop all \d+ agents?\?/,
+          "All of your agents",
+        ],
+      ] as const) {
+        const asked = await b.get(asks);
+        const askedAudit = await audit(asks, asked.html);
+        expect(
+          asked.status === 200 &&
+            askedAudit.length === 0 &&
+            (typeof stops === "string"
+              ? asked.html.includes(stops)
+              : stops.test(asked.html)),
+          `${asks}: ${String(asked.status)} ${askedAudit.join("\n    ")}`,
+        );
+        const pressed = await b.post(here, {
+          action: "stop",
+          why: "Budget review",
+        });
+        expect(
+          pressed.status === 303 &&
+            !(pressed.location ?? "").includes("failed"),
+          `stop from ${here}: ${String(pressed.status)} ${pressed.location ?? ""}`,
+        );
+        const stands = async (words: RegExp): Promise<string> => {
+          const until = Date.now() + 20_000;
+          for (;;) {
+            const r = await b.get(here);
+            expect(
+              r.status === 200 && r.html.includes(title),
+              `${here}: ${String(r.status)} ${r.location ?? ""}`,
+            );
+            if (words.test(r.html)) return r.html;
+            expect(Date.now() < until, `${here} never said ${String(words)}`);
+            await new Promise((d) => setTimeout(d, 200));
+          }
+        };
+        const stopped = await stands(/data-state="\d+ agents? stopped/);
+        const stoppedAudit = await audit(here, stopped);
+        expect(
+          stoppedAudit.length === 0 &&
+            stopped.includes("Budget review") &&
+            /Start \d+ agents? again/.test(stopped),
+          `${here}, stopped: ${stoppedAudit.join("\n    ")}`,
+        );
+        expect(
+          (await b.get(helper)).html.includes("Start only this one"),
+          `${helper} doesn't say it was stopped with others`,
+        );
+        const everyone = await b.get(`${here}?all=1`);
+        expect(
+          everyone.html.includes("Everyone") &&
+            everyone.html.includes('href="/agents/ada/ada-helper"'),
+          `${here}?all=1 doesn't list ada-helper`,
+        );
+        await b.post(here, { action: "start" });
+        await stands(/data-state="\d+ agents? started again/);
+      }
+      // Nobody else learns how it stands, or stops it.
+      const other = browser();
+      await other.post("/signin", {
+        name: AGENT_LOGIN("builder"),
+        token: builder.token,
+      });
+      const theirs = await other.get(`${helper}/stopped`);
+      expect(
+        theirs.status !== 200,
+        `someone else reads ${helper}/stopped: ${String(theirs.status)}`,
+      );
+      await other.post(`${helper}/stopped`, { action: "stop", why: "" });
+      expect(
+        !(await b.get(helper)).html.includes('id="halt-h"'),
+        "someone else stopped ada's agent",
+      );
+    },
+  );
+
+  await check(
     'feeds say "created" for a new ref, never a zero oid',
     async () => {
       for (const path of [
@@ -12778,7 +12891,7 @@ jobs:
         about.status === 303,
         `what it's for: ${about.status} ${about.location}`,
       );
-      // A signed-out copy of the page is kept for a few seconds (STRANGER_TTL_S), so it may be the one
+      // A signed-out copy of the page is kept for a few seconds (STRANGER_PROFILE_TTL_S), so it may be the one
       // from before.
       await until(
         () => browser().get("/agents/ada/ada-runs"),
@@ -12863,6 +12976,75 @@ jobs:
         !(await b.get(home)).html.includes('id="halt-h"'),
         `${home}: still stopped after Start it again`,
       );
+
+      // A program started from one page, on that computer (githost/program#191): what's wrong is said with everything
+      // written kept, then one press makes it all and lands on its first page. The system walk
+      // (tests/system/walk-start-program.ts) reads what each start really made.
+      const program = "/new/program";
+      const blank = await b.get(program);
+      v = await audit(program, blank.html);
+      expect(
+        blank.status === 200 && v.length === 0,
+        `${program}: ${blank.status} ${v.join("\n    ")}`,
+      );
+      const start = {
+        id: /name="id" value="([0-9a-f]{32})"/.exec(blank.html)?.[1] ?? "",
+        version: "",
+        shown: "",
+        action: "start",
+        kind: "new",
+        owner: "ada",
+        visibility: "private",
+        words: "A field guide to the birds of our valley.",
+        lead: "birds-lead",
+        amount: "5",
+        where: id,
+      };
+      const unnamed = await b.post(program, { ...start, name: "" });
+      expect(
+        unnamed.status === 422 &&
+          unnamed.html.includes('value="field-guide-birds-valley"') &&
+          unnamed.html.includes(start.words),
+        `${program} with no name: ${unnamed.status}, no name suggested or the words gone`,
+      );
+      v = await audit(program, unnamed.html);
+      expect(v.length === 0, `${program} (refused): ${v.join("\n    ")}`);
+      // A press is two requests: the first makes the repository, its files and the issue, and sends the same form on
+      // (a 307, as a browser follows it) to the page after Start, which makes the lead and starts it.
+      const minute = `${program}/${start.id}`;
+      const began = await b.post(program, { ...start, name: "valley-birds" });
+      expect(
+        began.status === 307 && began.location === minute,
+        `${program}: ${began.status} ${began.location}`,
+      );
+      const rest = await b.post(minute, { ...start, name: "valley-birds" });
+      expect(
+        rest.status === 303 && rest.location === minute,
+        `${minute} (the press's second part): ${rest.status} ${rest.location}`,
+      );
+      const fresh = await b.get(minute);
+      v = await audit(minute, fresh.html);
+      expect(
+        fresh.status === 200 &&
+          fresh.html.includes(start.words) &&
+          fresh.html.includes("ada/valley-birds") &&
+          v.length === 0,
+        `${minute}: ${fresh.status} ${v.join("\n    ")}`,
+      );
+      expect(
+        (await b.post(program, { ...start, name: "valley-birds" })).location ===
+          minute,
+        `${program}: pressed again, it doesn't go to the program it started`,
+      );
+      const told = await b.post(minute, { body: "Only the ones that nest." });
+      expect(
+        told.status === 303 && (told.location ?? "").includes("done="),
+        `${minute}: ${told.status} ${told.location}`,
+      );
+      await b.post("/agents/ada/birds-lead", {
+        action: "suspend",
+        why: "a web check",
+      });
 
       const one = `${list}/${id}`;
       for (const path of [one, `${one}?confirm=remove`]) {
