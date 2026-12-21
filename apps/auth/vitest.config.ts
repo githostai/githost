@@ -67,6 +67,9 @@ export default defineConfig({
         ],
         durableObjects: {
           AccountDomain: { className: "AccountDomain", useSQLite: true },
+          AddressDomain: { className: "AddressDomain", useSQLite: true },
+          // The same objects, bound untyped, for the test that puts one to sleep (evictDurableObject).
+          AddressDomainAsIs: { className: "AddressDomain", useSQLite: true },
           TenantDomain: { className: "FakeTenantDomain", useSQLite: true },
           InboxDomain: { className: "FakeInboxDomain", useSQLite: true },
           RepoDomain: { className: "FakeRepoDomain", useSQLite: true },
@@ -107,6 +110,7 @@ export default defineConfig({
           PRINCIPAL_PUBLIC_KEYS: keys.principalPublic,
           SERVICE_PUBLIC_KEYS: keys.servicePublic,
           AGENT_CONTAINERS: "on",
+          PEOPLES_CODESPACES: "open",
           PUBLIC_ORIGIN: "http://127.0.0.1:8787",
           MCP_ORIGIN: "http://127.0.0.1:8787",
           // GitHub is the one provider on, as the service fixtures list it.

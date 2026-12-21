@@ -124,6 +124,32 @@ async function mintJobClaims(
   });
 }
 
+/** How long a computer's job's report claims live: as long as the engine gives a Container's job (JOB_LIMIT_MS). */
+const COMPUTER_REPORT_MS = (6 * 60 + 30) * 60_000;
+
+/**
+ * A job's report claims (`{kind: "report"}`), for a job handed to a person's own computer (githost#463).
+ * For a Container's job the engine signs them, having started its machine; a computer's is handed out
+ * here, so here is where it can be said which job is calling. The report routes take repo's only for a
+ * job its row says went to a computer, and the engine's only for one that didn't (ci-http.ts
+ * runningJob), and githost refuses them once the job is over.
+ */
+async function mintComputerReport(
+  serviceKeys: string,
+  job: { readonly repoId: number; readonly jobId: number },
+): Promise<string> {
+  const key = await importSigningKey(serviceKeys, {
+    iss: "repo",
+    ring: "service",
+  });
+  return signClaims(key, {
+    sub: { kind: "report", repoId: job.repoId, job: job.jobId },
+    aud: ["api", "repo"],
+    exp: Date.now() + COMPUTER_REPORT_MS,
+    rid: crypto.randomUUID(),
+  });
+}
+
 /**
  * One try of a mod's run, to call githost with while it runs (`{kind: "mod"}`): which run, and nothing
  * of what it may do. It lives a request's time, longer than a hook may run; what ends it is its run's
@@ -152,6 +178,7 @@ async function mintModClaims(
 export {
   JOB_GRANT_MS,
   REQUEST_GRANT_MS,
+  mintComputerReport,
   mintPacksGrant,
   mintRepoSeal,
   mintJobClaims,

@@ -26,6 +26,8 @@ interface FakeJob {
   readonly allSecrets?: boolean;
   /** The size its `runs-on` names. */
   readonly instance?: Plan.Instance;
+  /** `runs-on: self-hosted`: what it asks of a computer. */
+  readonly computer?: Plan.Computer;
   readonly permissions?: { readonly [scope: string]: string };
 }
 
@@ -253,6 +255,7 @@ function step(i: Plan.Step): Plan.Stepped {
           secrets: def.secrets ?? [],
           allSecrets: def.allSecrets ?? false,
           ...(def.instance === undefined ? {} : { instance: def.instance }),
+          ...(def.computer === undefined ? {} : { computer: def.computer }),
         });
       }
     }

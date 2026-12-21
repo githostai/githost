@@ -14,6 +14,7 @@
 // open with nobody using it is nobody in the machine: only what's typed or printed counts.
 
 import * as AgentGithost from "./agent-githost.ts";
+import type { Used } from "./codespace-awake.ts";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 
 /** The door's port in the container (machine_door.rs). */
@@ -64,6 +65,7 @@ const OPS = new Set([
   "search",
   "ports",
   "watch",
+  "follow",
   "draft",
   "commit",
   "health",
@@ -81,6 +83,7 @@ type MachineOp =
   | "search"
   | "ports"
   | "watch"
+  | "follow"
   | "draft"
   | "commit"
   | "health";
@@ -88,7 +91,8 @@ type MachineOp =
 /**
  * What a page left open asks by itself (what changed lately, to hear of
  * the month's limit; the agent's changes; what's listening; the files' names), and its terminal joined
- * again when a connection drops, and hearing when what it has open changes: that's nobody in it.
+ * again when a connection drops, and hearing when what it has open changes or what an agent is doing:
+ * that's nobody in it.
  */
 const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
   "lately",
@@ -97,6 +101,7 @@ const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
   "names",
   "shell",
   "watch",
+  "follow",
 ]);
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
@@ -143,13 +148,8 @@ const PASSED = [
   "cols",
   "rows",
   "auto",
-  "act",
-  "from",
-  "tab",
-  "saved",
-  "author_name",
-  "author_email",
-  "asked",
+  // Whose work `follow` tells of: the session's id (crates/githostd/src/follow.rs).
+  "session",
   // How `names` and `search` look (crates/githostd/src/find.rs); what for is a header (relay).
   "case",
   "word",
@@ -157,6 +157,13 @@ const PASSED = [
   "include",
   "ignored",
   "page",
+  "act",
+  "from",
+  "tab",
+  "saved",
+  "author_name",
+  "author_email",
+  "asked",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {
@@ -261,7 +268,7 @@ async function relay(
   // Whose terminals, unsaved words and saves: githostd shows a person only their own.
   const by = request.headers.get(BY_HEADER);
   if (by !== null) headers.set(BY_HEADER, by);
-  if (op === "shell" || op === "tunnel" || op === "watch") {
+  if (op === "shell" || op === "tunnel" || op === "watch" || op === "follow") {
     headers.set("Upgrade", "websocket");
     const res = await port.fetch(url, { headers });
     const door: unknown = Reflect.get(res, "webSocket");
@@ -394,7 +401,79 @@ async function relayApp(
   );
 }
 
+/** The door of a running machine, and its key. */
+interface Door {
+  readonly port: DoorPort;
+  readonly key: string;
+}
+
+/** How long githostd has to come to rest: it waits up to a minute for the jobs under way itself. */
+const REST_MS = 2 * 60_000;
+
+const ask = (door: Door, path: string): Promise<Response> =>
+  door.port.fetch("http://door/machine/" + path, {
+    method: "POST",
+    headers: { [DOOR_HEADER]: door.key },
+    signal: AbortSignal.timeout(REST_MS),
+  });
+
+/**
+ * Have a codespace's githostd come to rest before its disk is saved: it takes no more jobs, puts its agents
+ * to sleep and writes everything out. "busy" when it said it can't yet, and it has gone on working then.
+ * "unanswered" when it isn't there to ask: the disk is saved as it is.
+ */
+async function rest(door: Door): Promise<"rested" | "busy" | "unanswered"> {
+  try {
+    const answer = await ask(door, "rest");
+    await answer.body?.cancel();
+    if (answer.ok) return "rested";
+    return answer.status === 503 ? "busy" : "unanswered";
+  } catch (error) {
+    console.error("machine door: rest", error);
+    return "unanswered";
+  }
+}
+
+/** How long githostd has to say when it was last used: it only reads two clocks. */
+const USED_MS = 10_000;
+
+/** When a codespace was last used, by this clock; undefined when githostd can't be asked. Asking isn't use. */
+async function used(door: Door, now: () => number): Promise<Used | undefined> {
+  try {
+    const answer = await door.port.fetch("http://door/used", {
+      headers: { [DOOR_HEADER]: door.key },
+      signal: AbortSignal.timeout(USED_MS),
+    });
+    if (!answer.ok) {
+      await answer.body?.cancel();
+      return undefined;
+    }
+    const said: unknown = await answer.json();
+    const act: unknown = Reflect.get(Object(said), "acted_secs");
+    const sign: unknown = Reflect.get(Object(said), "stirred_secs");
+    if (typeof act !== "number" || typeof sign !== "number") return undefined;
+    return { actAt: now() - act * 1000, signAt: now() - sign * 1000 };
+  } catch (error) {
+    console.error("machine door: used", error);
+    return undefined;
+  }
+}
+
+/** It isn't stopping after all: githostd takes jobs again. Asked twice, the second changes nothing. */
+async function rise(door: Door): Promise<void> {
+  try {
+    const answer = await ask(door, "rise");
+    await answer.body?.cancel();
+  } catch (error) {
+    console.error("machine door: rise", error);
+  }
+}
+
 export {
+  type Door,
+  rest,
+  rise,
+  used,
   APP,
   appRefusal,
   appTarget,

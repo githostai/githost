@@ -133,5 +133,20 @@ const isCause = (v: unknown): v is Cause =>
 /** A cause's row. */
 const causeRow = (cause: Cause): CauseRow => CAUSE_TABLE[cause];
 
+/**
+ * A cause as a runner says it, at the edge: a key of this table, or null. One this table doesn't have
+ * yet (a runner newer than githost) is logged and read as none, so the move it came with is never
+ * refused for it: its words still say why.
+ */
+function causeOfWire(v: unknown): Cause | null {
+  if (v === undefined || v === null) return null;
+  if (isCause(v)) return v;
+  console.warn(
+    "causes: a cause this table doesn't have",
+    String(v).slice(0, 40),
+  );
+  return null;
+}
+
 export type { AuditedCause, Cause, CauseConclusion, CauseNext, CauseRow };
-export { CAUSES, causeRow, isCause };
+export { CAUSES, causeOfWire, causeRow, isCause };

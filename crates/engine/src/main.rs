@@ -2541,11 +2541,13 @@ struct Found {
 /// and decoded once. Found clean, `clean` runs (the
 /// pack's upload, so the cache never holds what isn't stored), then its pack and index move into `into`, the
 /// repository's pack folder, and the outcome names them there: indexed once, not again to store it.
-/// Refused, or `clean` failing, they're removed with `scratch`.
+/// Refused, or `clean` failing, they're removed with `scratch`. With `outside` (the hashes its writer took a bypass for),
+/// another service's key refuses it too (outside.rs), as one in a push does: an object made over the git database API.
 fn look_made(
     scratch: &Path,
     pack: &Path,
     into: &Path,
+    outside: Option<&[String]>,
     clean: impl FnOnce() -> Res<()>,
 ) -> Res<gix_pack::bundle::write::Outcome> {
     struct Gone<'a>(&'a Path);
@@ -2561,11 +2563,20 @@ fn look_made(
         clean()?;
         return Ok(out);
     };
-    let found = references(&idx_path, &data_path, false, false)?;
+    let found = references(&idx_path, &data_path, false, outside.is_some())?;
     let db = gix::odb::at(scratch, gix::hash::Kind::Sha1)?;
     let commits: Vec<ObjectId> = found.commits.iter().filter_map(|c| ObjectId::from_hex(c.as_bytes()).ok()).collect();
     if !found.tokens.is_empty() {
         return Err(Box::new(leaked::TokensFound { found: found.tokens.found(&db, &commits)?, more: found.tokens.more }));
+    }
+    if let Some(allow) = outside {
+        let refusing = found.outside.refusing(allow);
+        if !refusing.is_empty() {
+            let keys = refusing.found(&db, &commits, &db, &[])?;
+            if !keys.found.is_empty() || keys.more {
+                return Err(Box::new(keys));
+            }
+        }
     }
     clean()?;
     // The data first, then the index that makes a reader see it, as indexing in place writes them. Both under
