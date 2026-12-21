@@ -211,6 +211,7 @@ const TENANT_TABLES: OwnerTables = {
     usage_periods: "the time the source spent for it each month",
     usage_applied: "which changes to usage are counted: with usage",
     reservations: "bytes held for pushes in flight",
+    reserved_totals: "what those hold: with reservations",
     ci_charges: "which CI charges are counted: with usage_periods",
     machine_months: "what its cloud machines cost each month on the source",
     machine_spend: "the same for each agent",
@@ -221,6 +222,7 @@ const TENANT_TABLES: OwnerTables = {
     ci_notices: "which warnings about its CI limit were sent",
     places: "what is running now",
     place_waits: "what is waiting to run now",
+    place_counts: "how many run and wait now: with places and place_waits",
     agent_spend_total:
       "the team's money left and what it spent over the last nine days: derived from its agents' listing rows, and started afresh on the target as they spend",
   },

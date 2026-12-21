@@ -2686,6 +2686,7 @@ function standsByHash(
 }
 
 export {
+  refreshEntity,
   originOf,
   isEnded,
   mintBrowserCode,

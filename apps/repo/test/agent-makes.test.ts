@@ -497,8 +497,11 @@ describe("an agent that makes a repository", () => {
     expect(await roleOn(own.repoId, agent(LISTED, PERSON, [PERSON], 2))).toBe(
       "admin",
     );
-    // An older revocation arriving late changes nothing: what it made stays its.
-    await resend(6, 1, { ...LIST, scopes: {}, repos: [], makesRepos: false });
+    // An older revocation in turn (its account went back before the newer grant) is refused, so the
+    // account starts over past it; it changes nothing here: what it made stays its.
+    await expect(
+      resend(6, 1, { ...LIST, scopes: {}, repos: [], makesRepos: false }),
+    ).rejects.toThrow(/grant-held/);
     expect(await roleOn(own.repoId, agent(LISTED, PERSON, [PERSON], 2))).toBe(
       "admin",
     );
