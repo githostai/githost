@@ -653,9 +653,13 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.equal(done.status, 303);
+    // The outcome shows only after githost's own redirect, which stamps it in a cookie.
+    const flashed =
+      /githost_flash=[^;]*/.exec(done.headers.get("set-cookie") ?? "")?.[0] ??
+      "";
     const after = await (
       await fetch(new URL(done.headers.get("location") ?? "", base), {
-        headers: as,
+        headers: { cookie: `${as.cookie}; ${flashed}` },
       })
     ).text();
     assert.match(after, /Version 1 is deleted from the history\./);
