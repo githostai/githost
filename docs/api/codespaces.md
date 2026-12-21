@@ -31,7 +31,9 @@ githost answers 401.
 
 A codespace of your own is yours alone. Only you see it, open it, start, stop or delete it, by any path. An
 organization's owner, a site administrator and an agent get 404 for it, as anyone else does. Making one takes
-you signed in or on a full-access token: a fine-grained token gets 403, and an agent can't make one. An
+you signed in or on a full-access token: a fine-grained token gets 403, and an agent can't make one. A
+fine-grained token lists and reads only those on repositories it reads, and gets 404 for the rest. A
+codespace's `repository` is `null` where you no longer read it. An
 instance that doesn't offer codespaces of people's own answers a make with 403 `codespaces-closed`.
 
 Seeing an agent's machine takes the same as opening its machine. That's the agent's person, or a person in its chain,

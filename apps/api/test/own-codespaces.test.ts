@@ -329,6 +329,71 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     ).toBe(422);
   });
 
+  it("names a repository only as its caller reads it, and a fine-grained token sees none on one it doesn't", async () => {
+    const ELSEWHERE = "quay-abcdefgh23456789";
+    const elsewhere = {
+      ...VAL,
+      id: "r-quay",
+      number: 17,
+      name: ELSEWHERE,
+      on: { ...VAL.on, repoId: 777 },
+    };
+    const none = { count: 0, more: false };
+    const w = fakeWorld({
+      account: (s: Sent): Answer | undefined =>
+        s.method === "GET" && s.path.startsWith("/codespaces?")
+          ? {
+              status: 200,
+              body: {
+                codespaces: [VAL, elsewhere],
+                next: null,
+                all: { count: 2, more: false },
+                waiting: none,
+                up: none,
+              },
+            }
+          : s.method === "GET" && s.path === "/codespaces/" + ELSEWHERE
+            ? { status: 200, body: elsewhere }
+            : undefined,
+    });
+    // Signed in or on a full-access token: all of their own, 777's repository null, as they don't read it.
+    for (const who of ["admin", "adminToken"] as const) {
+      const all = await call(w, "GET", "/api/v3/user/codespaces", {
+        auth: "Bearer " + w.accounts[who].token,
+      });
+      expect(all.status, who).toBe(200);
+      expect(all.body, who).toMatchObject({
+        codespaces: [
+          { name: NAME, repository: { full_name: "acceptance/pin" } },
+          { name: ELSEWHERE, repository: null },
+        ],
+      });
+      const one = await call(w, "GET", "/api/v3/user/codespaces/" + ELSEWHERE, {
+        auth: "Bearer " + w.accounts[who].token,
+      });
+      expect(one.body, who).toMatchObject({
+        name: ELSEWHERE,
+        repository: null,
+      });
+    }
+    // A fine-grained token: only the one on a repository it reads, and 404 for the other.
+    const narrow = await call(w, "GET", "/api/v3/user/codespaces", {
+      auth: "Bearer " + w.accounts.adminNarrow.token,
+    });
+    expect(narrow.status).toBe(200);
+    expect(narrow.body).toMatchObject({ codespaces: [{ name: NAME }] });
+    expect(Reflect.get(Object(narrow.body), "codespaces")).toHaveLength(1);
+    const hidden = await call(
+      w,
+      "GET",
+      "/api/v3/user/codespaces/" + ELSEWHERE,
+      {
+        auth: "Bearer " + w.accounts.adminNarrow.token,
+      },
+    );
+    expect(hidden.status).toBe(404);
+  });
+
   it("is made only signed in or on a full-access token, never a fine-grained one, by either path", async () => {
     for (const path of [
       "/api/v3/user/codespaces",

@@ -320,7 +320,7 @@ describe("keeping its work once its person's access ended", () => {
       await kept(id, {
         clones: [
           {
-            path: "/home/agent/notes",
+            path: "/workspaces/notes",
             repository: "mona/notes",
             failed: "http status 401 at http://127.0.0.1:1/mona/notes.git",
           },
@@ -350,7 +350,7 @@ describe("keeping its work once its person's access ended", () => {
             failed: "refused",
           },
           {
-            path: "/home/agent/notes",
+            path: "/workspaces/notes",
             repository: "mona/notes",
             failed: "refused too",
           },
@@ -385,22 +385,22 @@ describe("keeping its work once its person's access ended", () => {
             kept: { ref, sha: "c0ffee" },
           },
           {
-            path: "/home/agents/a/harbor",
+            path: "/workspaces/a/harbor",
             repository: "acme/harbor",
             kept: { ref: ref + "-a", sha: "beef" },
           },
           {
-            path: "/home/mine",
+            path: "/workspaces/mine",
             repository: "mona/mine",
             kept: { ref, sha: "f00d" },
           },
           {
-            path: "/home/agents/b/harbor",
+            path: "/workspaces/b/harbor",
             repository: "acme/harbor",
             nothing: true,
           },
           {
-            path: "/home/other",
+            path: "/workspaces/other",
             url: "https://example.test/other.git",
             unkept: "its remote isn't on githost",
           },

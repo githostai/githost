@@ -331,8 +331,7 @@ function answer(
       const unsaved = clones.filter((one) => "failed" in one);
       // Its owners hear only when the work in their own repository is what wasn't kept, or nothing was.
       const owners =
-        said.failed !== undefined ||
-        unsaved.some((one) => "own" in one && one.own === true);
+        said.failed !== undefined || unsaved.some((one) => "own" in one);
       if (c !== undefined)
         failed(
           context,
