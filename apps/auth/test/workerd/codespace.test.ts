@@ -399,7 +399,12 @@ describe("an agent's codespace (program#394)", () => {
       (
         await TunnelToken.mintTunnelToken(
           env.SERVICE_KEYS,
-          { purpose, agentId: AGENT, by: ACCOUNTS.person },
+          {
+            purpose,
+            accountId: AGENT,
+            codespace: undefined,
+            by: ACCOUNTS.person,
+          },
           Date.now(),
         )
       ).token;

@@ -31,6 +31,13 @@ const VAL = {
   git: { ref: "main", ahead: 1, behind: 0, uncommitted: true, at: 4000 },
 };
 
+/** Its tunnel tokens, as its Account mints them for its person. */
+const TUNNEL = {
+  connect: "ght1.connect.sig",
+  ports: "ght1.ports.sig",
+  expiresAt: 9000,
+};
+
 /** The Account's two pages of mona's own: VAL, then another, last used earlier. */
 function listed(later: boolean) {
   const none = { count: 0, more: false };
@@ -66,6 +73,8 @@ function world(inside: boolean, acted: { done: boolean } = { done: true }) {
       return { status: 200, body: [VAL] };
     if (s.method === "GET" && s.path === "/codespaces/" + NAME)
       return { status: 200, body: VAL };
+    if (s.method === "GET" && s.path === "/codespaces/" + NAME + "?internal=1")
+      return { status: 200, body: { ...VAL, tunnel: TUNNEL } };
     if (s.method === "GET" && s.path.startsWith("/codespaces/"))
       return { status: 404, body: { message: "Not Found" } };
     if (
@@ -224,6 +233,34 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     expect(new Set(codespaceCalls(w).map((s) => s.name))).toEqual(
       new Set(["a101"]),
     );
+  });
+
+  it("gives gh its connection on ?internal=true, never kept, and never to a fine-grained token", async () => {
+    const w = world(true);
+    const read = (token: string) =>
+      call(w, "GET", "/api/v3/user/codespaces/" + NAME + "?internal=true", {
+        auth: "Bearer " + token,
+      });
+    const one = await read(w.accounts.admin.token);
+    expect(one.status).toBe(200);
+    expect(one.headers.get("cache-control")).toBe("no-store");
+    expect(Reflect.get(Object(one.body), "connection")).toEqual({
+      tunnelProperties: {
+        connectAccessToken: TUNNEL.connect,
+        managePortsAccessToken: TUNNEL.ports,
+        serviceUri: expect.stringMatching(/\/$/) as unknown,
+        tunnelId: NAME,
+        clusterId: expect.any(String) as unknown,
+        domain: expect.any(String) as unknown,
+      },
+    });
+    const narrow = await read(w.accounts.adminNarrow.token);
+    expect(narrow.status).toBe(200);
+    expect("connection" in Object(narrow.body)).toBe(false);
+    expect(codespaceCalls(w).map((s) => s.path)).toEqual([
+      "/codespaces/" + NAME + "?internal=1",
+      "/codespaces/" + NAME,
+    ]);
   });
 
   it("lists its person's own first, last used first, then their agents' machines, by one cursor", async () => {

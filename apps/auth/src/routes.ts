@@ -1219,7 +1219,27 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 10, written: 0 },
     summary:
-      "One of this person's own codespaces: its settings, repository, state, sign-in and what git last said of its clone. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
+      "One of this person's own codespaces: its settings, repository, state, sign-in and what git last said of its clone. ?internal=1 adds its tunnel tokens (tunnel-token.ts, signed, not stored), for gh's `connection`, while it's theirs to be in. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/tunnel",
+    accepts: [service(["api"], "tunnel")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{name, token, ports?}: a Dev Tunnels management call on one of this person's own codespaces (api's /tunnels/{id}), the token its only credential: a `ports` tunnel token this Account minted for that codespace and this person (tunnel-token.ts, no calls), who may still be in it. {by, ports}, `ports` what listens in its machine where the call asks for it, read from its door through its queue (1), none while it isn't up; else null. 404 for anything wrong.",
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/relay",
+    accepts: [service(FRONTS, "tunnel")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "?name=: `gh codespace ssh` and `cp` into one of this person's own codespaces, the Dev Tunnels relay WebSocket gh dials, web's claim for no one, its only credential the `connect` tunnel token in `x-githost-tunnel` (tunnel-token.ts, no calls) minted for that codespace and this person, who may still be in it. Carried through its queue to its door's `tunnel` (1) and relayed here; it ends once the codespace is deleted, its access ends or the account does. 404 for a token that isn't right.",
   },
   {
     aspect: "codespace",

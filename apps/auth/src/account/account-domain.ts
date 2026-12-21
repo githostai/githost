@@ -633,7 +633,15 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /codespaces/use":
         return await CodespaceDomain.use(access, new URL(request.url));
       case "GET /codespaces/:name":
-        return CodespaceDomain.get(access, params["name"] ?? "");
+        return await CodespaceDomain.get(
+          access,
+          params["name"] ?? "",
+          new URL(request.url),
+        );
+      case "POST /codespaces/tunnel":
+        return await CodespaceDomain.tunnel(access, request);
+      case "GET /codespaces/relay":
+        return await CodespaceDomain.relay(access, request);
       case "POST /codespaces":
         return await CodespaceDomain.make(access, request);
       case "PATCH /codespaces/:name":
