@@ -7309,6 +7309,8 @@ describe("commit_files", () => {
         },
         { path: "c.md", delete: true, base: HEAD },
       ],
+      // Its answer says which starts a register.ts names would be refused.
+      starts: true,
     });
     const out = at(r.body, "result", "structuredContent");
     expect(at(out, "commit")).toBe("c".repeat(40));
@@ -7526,6 +7528,8 @@ describe("commit_files' replace", () => {
         { path: "b.md", content: "new", base: OID },
         { path: "c.md", content: "whole", base: null },
       ],
+      // Its answer says which starts a register.ts names would be refused.
+      starts: true,
     });
   });
 
