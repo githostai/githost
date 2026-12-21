@@ -1429,7 +1429,7 @@ async function statusSinceOfAgent(
   ).json<Status.Since>();
 }
 
-/** `GET /waiting` (mcp, for the agent acting), at its home: what it's waiting on there. */
+/** `GET /waiting` (mcp, for the agent acting), at its home or another owner's: what it's waiting on there. */
 async function waitingOfAgent(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
