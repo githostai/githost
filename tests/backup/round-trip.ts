@@ -211,7 +211,8 @@ const BIG = (64 << 20) + 1;
  * reach one): an agent of hal's, revoked; hal's rate limit and plan, set by an administrator; a
  * saved key on a repository of hal's; a release asset too big for one request; what an agent said
  * there, naming a repository that's public and one that's private; invitations to uporg and to that
- * repository which upid hasn't answered; and a repository one of hal's agents made.
+ * repository which upid hasn't answered; a repository one of hal's agents made; and what an agent of
+ * hal's committed and said there before it was retired.
  */
 async function seedRestoreCases(
   admin: ReturnType<typeof client>,
@@ -364,7 +365,64 @@ async function seedRestoreCases(
       content: Buffer.from("made by an agent\n").toString("base64"),
     },
   });
+  const left = await hal.json<{ token: string }>(
+    "POST",
+    "/api/v3/user/agents",
+    {
+      body: {
+        name: "tr-left",
+        grant: {
+          permissions: { contents: "write", issues: "write", metadata: "read" },
+          repositories: [`hal/${CASES}`],
+        },
+      },
+    },
+  );
+  const leftC = client(admin.base, left.token);
+  await leftC.json("PUT", `/api/v3/repos/hal/${CASES}/contents/left.md`, {
+    body: {
+      message: LEFT_SAID,
+      content: Buffer.from("by an agent retired since\n").toString("base64"),
+    },
+  });
+  await leftC.json(
+    "POST",
+    `/api/v3/repos/hal/${CASES}/issues/${String(issue.number)}/comments`,
+    { body: { body: LEFT_SAID } },
+  );
+  await hal.json("POST", `/api/v3/users/${encodeURIComponent(LEFT)}/retire`, {
+    body: {},
+  });
+  problems.push(...(await leftNamed(hal, "before the backup")));
   return problems;
+}
+
+/** An agent of hal's own, retired before the backup, and the words of its commit and its comment. */
+const LEFT = "hal/tr-left";
+const LEFT_SAID = "Said by an agent that has since been retired";
+
+/** Whether tr-left's commit and comment on restore-cases are still under its name (githost#596). */
+async function leftNamed(
+  hal: ReturnType<typeof client>,
+  when: string,
+): Promise<string[]> {
+  const at = `/api/v3/repos/hal/${CASES}`;
+  const commits = await hal.json<
+    { commit: { message: string }; author: { login: string } | null }[]
+  >("GET", `${at}/commits?per_page=100`);
+  const comments = await hal.json<
+    { body: string; user: { login: string } | null }[]
+  >("GET", `${at}/issues/comments?per_page=100`);
+  const commit = commits.find((c) => c.commit.message === LEFT_SAID);
+  const comment = comments.find((c) => c.body === LEFT_SAID);
+  return [
+    ["commit", commit?.author?.login],
+    ["comment", comment?.user?.login],
+  ].flatMap(([what, login]) =>
+    login === LEFT
+      ? []
+      : [`${when}: ${LEFT}'s ${String(what)} is ${String(login)}'s`],
+  );
 }
 
 /** What a backup has of who was invited to a repository and which agents made it. */
@@ -1816,6 +1874,7 @@ export async function exportRestoreCheck({
       problems.push(`restored on another instance: ${p}`);
     problems.push(...(await saysShown(halReads, "restored, published", true)));
     problems.push(...(await mentionFound(halReads, "restored")));
+    problems.push(...(await leftNamed(halReads, "restored")));
     for (const p of await putAwayBack(
       other.base,
       o,

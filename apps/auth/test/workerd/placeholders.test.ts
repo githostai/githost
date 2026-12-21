@@ -6,7 +6,7 @@
 // refuses it.
 import { env, runInDurableObject } from "cloudflare:test";
 import { reads } from "@githost/directory/d1";
-import { placeholdersByNames } from "@githost/directory/read";
+import { formerIdsOf, placeholdersByNames } from "@githost/directory/read";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
@@ -328,6 +328,69 @@ describe("a placeholder agent", () => {
     }
   });
 
+  it("is made at a person by a restore alone, with the ids it had, which only a restore says", async () => {
+    const restore = await serviceSeal("api", "admin", { for: ACCOUNTS.admin });
+    const body = {
+      name: "left",
+      createdAt: null,
+      formerIds: [2 ** 40 + 3],
+    };
+    const made = await send(
+      ACCOUNTS.person,
+      restore,
+      "POST",
+      "/agents/placeholders",
+      body,
+    );
+    expect(made.status).toBe(201);
+    const id = idOf(made);
+    const entity = await entityOf(id);
+    expect(entity).toMatchObject({
+      ownerId: ACCOUNTS.person,
+      placeholder: true,
+    });
+    expect(entity.retiredAt).not.toBeNull();
+    const row = await env.directory
+      .prepare("SELECT former_ids, retired_at FROM agents WHERE id = ?")
+      .bind(id)
+      .first<{ former_ids: string; retired_at: number | null }>();
+    expect(formerIdsOf(row?.former_ids ?? null)).toEqual(body.formerIds);
+    expect(row?.retired_at).not.toBeNull();
+    // Its person can't start it, or use its name again.
+    const seal = await owner();
+    const grant = await send(id, seal, "PUT", "/grant", {
+      version: 0,
+      grant: WRITES,
+    });
+    expect(grant.status).toBe(409);
+    const twin = await send(ACCOUNTS.person, seal, "POST", "/agents", {
+      name: "left",
+      displayName: null,
+      budget: null,
+      grant: null,
+      mayStart: true,
+    });
+    expect(twin.status).toBe(422);
+
+    // An organization's owner makes one, and never says what ids it had.
+    const refused = await send(
+      ACCOUNTS.org,
+      seal,
+      "POST",
+      "/agents/placeholders",
+      body,
+    );
+    expect(refused.status).toBe(403);
+    const malformed = await send(
+      ACCOUNTS.person,
+      restore,
+      "POST",
+      "/agents/placeholders",
+      { ...body, name: "other", formerIds: ["1"] },
+    );
+    expect(malformed.status).toBe(422);
+  });
+
   it("is refused every path that could revive or empower it", async () => {
     const id = idOf(await placeholder(await owner(), "old-bot"));
     const seal = await owner();
@@ -361,7 +424,7 @@ describe("a placeholder agent", () => {
       grant: WRITES,
     });
     expect(field(grant.body, "message")).toBe(
-      "octo-org/old-bot is a placeholder for an imported identity: it never acts here",
+      "octo-org/old-bot is only a name, for what was done before it was here: it never acts here",
     );
     // A site administrator's restore sets a restored agent's empty grant once: never a placeholder's.
     const restored = await send(
