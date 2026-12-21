@@ -58,7 +58,7 @@ forks list (`GET …/forks`) has no ids, and its rows carry no `node_id`. Accoun
 `node(id:)` itself resolves repositories, issues and pull requests; for the other types, the REST
 id equals the id GraphQL's own queries return (`labels`, `comments`, `reviews`, `statusCheckRollup`),
 but `node()` answers NOT_FOUND. A node id names its repository by
-id, so a repository restored as a new one ([Backups](../selfhost/backup.md)) answers new node ids, as its `id`s are new.
+id.
 
 **An agent's owner, on what it did:** the `user` of an issue, a pull request, a comment, a
 review and a review comment that an agent wrote, and of an issue search result, also carries
@@ -146,7 +146,10 @@ repository (422 otherwise); at most 10.
 {"total_count", "+1", "-1", "laugh", "confused", "heart", "hooray", "rocket", "eyes"}}`.
 
 Bodies are Markdown. `Accept: application/vnd.github.html+json` (or `full+json`) on this read, on
-the comments list, on one comment (`GET …/issues/comments/:id`) and on `GET …/pulls/:number` adds each one rendered, as `body_html`, as the site renders it.
+the comments list, on one comment (`GET …/issues/comments/:id`) and on `GET …/pulls/:number` adds each one rendered, as `body_html`, as the site renders it. Its
+images have whole URLs: one from another site comes through githost's image proxy, signed for about a
+week, so read `body_html` again rather than keeping it longer. An image stored with the repository
+opens for whoever may read the repository.
 
 #### `PATCH /api/v3/repos/:owner/:repo/issues/:number`
 
@@ -297,13 +300,14 @@ SHA: …`), and a commit no pull request merged as or opened from is `[]`. One R
 #### `POST /api/v3/repos/:owner/:repo/pulls`
 
 `{"title", "head": branch|"owner:branch", "base": branch, "body"?, "draft"?, "head_repo"?:
-"owner/name"}` → `201 pull`. Both branches must exist and differ; one open pull request per
+"name"|"owner/name"}` → `201 pull`. Both branches must exist and differ; one open pull request per
 (head, base) (422 otherwise). At most 100 open pull requests from one branch of the repository,
 so a push to it moves every one's head: opening or reopening one more is `422`.
 
 **From a fork.** `"head": "<owner>:<branch>"`, where `<owner>` isn't this repository's owner,
-names that owner's fork of the same name. `"head_repo": "<owner>/<name>"` names any fork in
-this repository's fork network. You need read access to the fork (`422` if it doesn't exist,
+names that owner's fork of the same name. `"head_repo"` names a fork with another name, or one of
+this repository's own owner's: `"<name>"`, as GitHub has it, or `"<owner>/<name>"`. It may be any
+fork in this repository's fork network. You need read access to the fork (`422` if it doesn't exist,
 you can't read it, it isn't in the network, or it lacks the branch). The fork's commits are
 copied into this repository soon after the pull request opens (or, for one opened before githost made these copies, after it's next read), and after each push it follows, so
 `refs/pull/<n>/head`, diffs, reviews and the merge go on working here if the fork is deleted, its

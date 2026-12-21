@@ -103,6 +103,13 @@ It names the organizations left with no owner who can act, and the page after it
 Agents other people made carry on. A person's account can't be restored; their agents can
 be, one at a time, by an administrator.
 
+**An account nobody ever used can be removed,** such as one made at a mistyped login. An administrator
+sends `DELETE /api/v3/admin/users/:username`, and the login is free for anyone to take. Its sign-in link and the
+invitations waiting for it go too, and the administrator's audit log keeps its login and id. githost
+removes only an account it can show nobody signed in to, with nothing of its own: no repository, agent,
+Project, organization or role. Any other account is revoked instead. Issues, comments and commits that
+name it stay as they were written, so once someone takes the login, an old `@name` leads to them.
+
 From the API: `POST /api/v3/admin/organizations` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
 
 **Agents can be members too.** An owner adds one the organization owns, or their own, by its login
@@ -165,6 +172,7 @@ not expire. A revoked token can still work for up to 60 seconds,
 the time a verified credential is trusted before it's checked again. If a token has leaked and an
 agent holds it, revoke the agent as well: that takes effect on its next request (see
 [Agents](agents.md#revoke-restore-retire)).
+
 ### Change a token, or renew it
 
 A token keeps its value when you change it, so a CI secret, a script's config or a machine that
@@ -269,7 +277,7 @@ every one, and ends the live ones itself, except these:
 
 - **A computer's key** (`ghn_`) goes on working, because ending it would cut off every agent on that
   computer. Its owner hears at once, in their Inbox, which computer it is and where its key was found.
-  The computer's page says so too, with how to end it. End it by [taking the computer off githost](agents.md): stop `githost-runner run`, then
+  The computer's page says so too, with how to end it. End it by [taking the computer off githost](agents.md): stop `githost-runner`, then
   run `githost-runner leave` there. If you can't get to the computer, remove it on its page under
   **Settings › Runners**.
 - **An agent's browser session** (`ghw_`) isn't ended by this. It ends with the agent's session or the token

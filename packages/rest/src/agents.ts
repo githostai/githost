@@ -4,6 +4,7 @@
 // owner's Account's (auth's agents aspect), which decides who may; what each reaches and did is the
 // owner's Tenant's (its feed), read only for the owner's own list.
 
+import { waitsForPlace } from "@githost/lib/machine-state";
 import { getAccount } from "@githost/auth/account-client";
 import {
   listAgents,
@@ -505,12 +506,20 @@ const RUN_STATUS = {
  * message aren't on the row yet (null), until step 5's run transitions replace this mapping. None:
  * null.
  */
-function runOf(r: Tenant.Listing.Run) {
+function runOf({
+  run: r,
+  machine,
+}: Pick<Tenant.Listing.Listed, "run" | "machine">) {
   if (r.state === "none" || r.session === null) return null;
   return {
     id: r.session,
-    // Between turns, a running session waits for what comes next, as an asleep one does.
-    status: r.resting === null ? RUN_STATUS[r.state] : "waiting",
+    // Asked awake and waiting for a place to run in, it's queued, as a start is. Between turns, a running
+    // session waits for what comes next, as an asleep one does.
+    status: waitsForPlace(r.state, machine?.state ?? null)
+      ? "queued"
+      : r.resting === null
+        ? RUN_STATUS[r.state]
+        : "waiting",
     conclusion: null,
     cause: null,
     until: null,
@@ -672,6 +681,8 @@ export function listedShape(
             cause: "suspended" as const,
             by: a.stop.by,
             reason: a.stop.why ?? null,
+            // The agent, or person, it was suspended with; null for a suspension of its own.
+            top: a.stop.top ?? null,
           }
         : b !== null && b.exhaustedAt !== null
           ? {
@@ -679,9 +690,10 @@ export function listedShape(
               cause: "budget" as const,
               by: null,
               reason: null,
+              top: null,
             }
           : null,
-    run: runOf(a.run),
+    run: runOf(a),
     // What stopped it that nobody chose, as GET /user/home/stops counts it; null when nothing did.
     stopped_by:
       a.incident === null

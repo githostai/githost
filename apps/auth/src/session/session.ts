@@ -763,6 +763,22 @@ interface SessionCodespaceTunnel {
   readonly expiresAt: number;
 }
 
+/** A port something listens on in an agent's machine, as githostd reads it (ports.rs), githost's own left out. */
+interface SessionOpenPort {
+  readonly port: number;
+  /** The program's name; null for another user's there, which githostd can't look into. */
+  readonly program: string | null;
+  /** When that program started, in ms; null likewise. */
+  readonly since: number | null;
+}
+
+/** POST /codespace/tunnel: a `ports` token's tunnel, whose it is now, and the ports where they were asked for. */
+interface SessionOpenedTunnel {
+  readonly agentId: number;
+  readonly by: number;
+  readonly ports: readonly SessionOpenPort[] | null;
+}
+
 /** A stop as the owner's list shows it (its home Tenant's listing): when, whose login, and why in their words (absent where they gave none). */
 interface SessionListedStop {
   readonly at: number;
@@ -1508,6 +1524,8 @@ export type {
   SessionMachineListed as MachineListed,
   SessionCodespace as Codespace,
   SessionCodespaceTunnel as CodespaceTunnel,
+  SessionOpenPort as OpenPort,
+  SessionOpenedTunnel as OpenedTunnel,
   SessionJobAgent as JobAgent,
   UsageActivity as Activity,
   UsageTokens as Tokens,

@@ -1,7 +1,7 @@
 ---
 /**
  * Runners in settings, a person's or an organization's (as GitHub's self-hosted runners): each
- * machine's name, whether it's online, how many sessions it takes at once; Add a computer makes a code and
+ * machine's name, whether it's standing by, how many sessions it takes at once; Add a computer makes a code and
  * shows it once, in the command to run there, then the page that adds the computer that answers it. The pages own the layout
  * (SettingsLayout for a person, the org's Settings tab) and the POST (lib/sessions.ts runnersPost).
  *
@@ -13,7 +13,7 @@ import Icon from "../Icon.astro";
 import Label from "../Label.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
-import type { Runner } from "../../lib/sessions";
+import { RUNNER_KIND, type Runner } from "../../lib/sessions";
 import type { RemovedRunner } from "../../lib/account/runners";
 import { joinCommand, UNINSTALL, type JoinMade } from "../../lib/account/join";
 
@@ -49,8 +49,8 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
             </div>
             <p class="rl-hint">The code works once, for 15 minutes, and is shown only here. Don't send it to anyone. Joining marks the agents' folders as trusted in Claude Code's settings there (<code>~/.claude.json</code>); <code>githost-runner leave</code> undoes it.</p>
           </li>
-          <li><p>githost-runner asks whether {whose === "you" ? "your" : `${whose}'s`} agents may work on the computer. Answer yes. Agents work there while githost-runner is running, and stop when it stops.</p></li>
-          <li><p>This page moves on by itself once the computer reaches githost. githost-runner shows three words with its question: add the computer only if they're the same three words as this page shows.</p></li>
+          <li><p>githost-runner shows three words and asks whether {whose === "you" ? "your" : `${whose}'s`} agents may work on the computer. This page moves on by itself and shows three words too. If they're the same, answer yes there. If not, answer no.</p></li>
+          <li><p>Add the computer here. Agents work there while githost-runner is running, and stop when it stops.</p></li>
         </ol>
         <p class="rl-hint">To take the computer off later, run <code>{UNINSTALL}</code> there.</p>
       </div>
@@ -74,7 +74,7 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
   <div class="set-head">
     <h2 id="runners-h">{whose === "you" ? "Computers that run your agents" : `Computers that run ${whose}'s agents`}</h2>
     <div class="rl-head-end">
-      {runners.some((r) => r.online) && <p class="set-count">{runners.filter((r) => r.online).length} online</p>}
+      {runners.some((r) => r.online) && <p class="set-count">{runners.filter((r) => r.online).length} standing by</p>}
     </div>
   </div>
   <div class="set-sheet">
@@ -88,7 +88,7 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
                 <div class="set-who">
                   <span class="set-icon" aria-hidden="true"><Icon name="device-desktop" /></span>
                   <div class="set-row-main">
-                    <p class="set-row-h"><a href={`${here}/${encodeURIComponent(r.id)}`} class="rl-name">{r.name}</a> <Label size="sm">{r.kind}</Label></p>
+                    <p class="set-row-h"><a href={`${here}/${encodeURIComponent(r.id)}`} class="rl-name">{r.name}</a>{r.kind !== "local" && <> <Label size="sm">{RUNNER_KIND[r.kind] ?? r.kind}</Label></>}</p>
                     <dl class="set-facts">
                       <div><dt>Status</dt><dd><StateLabel kind="runner" state={on ? "online" : "offline"} size="sm" /></dd></div>
                       {!on && last !== null && <div><dt>Last heard from</dt><dd><Time at={last} /></dd></div>}

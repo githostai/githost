@@ -35,7 +35,7 @@ import {
   agentSizesSaid,
   isAgentSize,
 } from "@githost/lib/agent-size";
-import type { MachineState } from "@githost/lib/machine-state";
+import { waitsForPlace, type MachineState } from "@githost/lib/machine-state";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { accountsByIds, isAgentId, repoByName } from "@githost/directory/read";
 import { meetEffort, meetModels } from "@githost/lib/grant";
@@ -577,6 +577,8 @@ function recompact(context: Account.Context): void {
     SessionSql.setResting(sql, accountId, null);
   if (listed && row.listedDirty === 0) queueListed(context);
   if (!told) return;
+  // Whoever stopped it with the agents around it hears that its session ended.
+  if (moved && before.state === "stopping") StopOps.tellRoots(context);
   if (moved && next.state === "none") BudgetToldOps.ended(context);
   recordRun(context, next, stopped, resting);
 }
@@ -1110,6 +1112,8 @@ async function enqueueWake(
   // A session on a person's own machine has no runner githost can ask: it wakes when they resume it.
   if (Machine.onMachine(session.runner)) return;
   const agent = refreshAgent(context);
+  // What its runner had last said of it before this wake is asked.
+  const heard = SessionSql.select(context.sql, session)?.lastMoveSeq;
   const queue = await runnerQueueAccess(access, "session");
   await RunnerQueueClient.enqueue(
     queue,
@@ -1126,9 +1130,14 @@ async function enqueueWake(
       ownerId: agent.ownerId,
     },
   );
-  // Queued: the session says who woke it ("Woken by …").
+  // Queued: the session says who woke it ("Woken by …"). Unless it was refused already, which can come
+  // back while the queue is still answering: nothing woke it, and the mark would read as a wake still
+  // on its way (the page's Waking).
   const now = Date.now();
   context.storage.transactionSync(() => {
+    const s = SessionSql.select(context.sql, session);
+    if (s === undefined || (s.state === "asleep" && s.lastMoveSeq !== heard))
+      return;
     SessionSql.markWoken(context.sql, session, by.id, now);
   });
 }
@@ -1400,15 +1409,7 @@ async function startSession(
   const again = startedAgain(access, key);
   if (again !== undefined) return again;
   const budget = await BudgetSpendOps.standing(context, access.rid);
-  return await startAs(
-    access,
-    by,
-    body,
-    { mark, budget, limit },
-    null,
-    now,
-    key,
-  );
+  return await startAs(access, by, body, { budget, limit }, null, now, key);
 }
 
 /**
@@ -1485,8 +1486,8 @@ type PrepareJob = Parameters<typeof RunnerQueueClient.enqueue>[2];
 
 /**
  * The start itself, once whoever starts it (`by`) is known to be allowed to: the same for a start by
- * hand and a mod's (startByMod). `was`: the stop read before `by` was judged, which a stop made
- * meanwhile mustn't be confused with, and the budget it spends from as it stood. `cause`: a mod's, recorded on the session. `key`: a start by
+ * hand and a mod's (startByMod), when nothing stopped it; a stop made meanwhile refuses it. `was`:
+ * the budget it spends from as it stood. `cause`: a mod's, recorded on the session. `key`: a start by
  * hand's (startKey).
  */
 async function startAs(
@@ -1494,7 +1495,6 @@ async function startAs(
   by: Stop.Standing,
   body: Session.StartBody,
   was: {
-    readonly mark: Stop.Mark | undefined;
     readonly budget: Budget.Standing;
     /** What the agent that starts it may start agents on; undefined where nothing limits it. */
     readonly limit: Session.ModelLimit | undefined;
@@ -1711,7 +1711,8 @@ async function startAs(
         }),
   };
   const lifted = AuditActs.byCaller(access, now, () => {
-    StopOps.requireSameStop(context, was.mark);
+    // Stopped while it was being started: it stays stopped.
+    StopOps.requireSameStops(context, []);
     // Started on a goal, that's the agent's: the one it has already isn't set again.
     if (
       body.goal !== null &&
@@ -2547,7 +2548,7 @@ async function assignStart(
     access,
     by,
     body,
-    { mark: undefined, budget, limit },
+    { budget, limit },
     cause,
     now,
     undefined,
@@ -2677,7 +2678,7 @@ async function modStart(
     access,
     lander,
     body,
-    { mark: undefined, budget, limit },
+    { budget, limit },
     cause,
     now,
     undefined,
@@ -3129,10 +3130,11 @@ async function stopAgent(
   if (open !== undefined && !overdue) await queueStop(access, open, by.login);
   if (delivered === "failed") throw undelivered("The agent is stopped");
   // Whose stop stands: this one, or one above it made before.
-  const stopped = StopOps.saidOf(context) ?? {
+  const stopped = StopOps.homeFactOf(context) ?? {
     at: now,
     by: by.login,
     why: params.why,
+    top: null,
   };
   const last =
     open === undefined ? undefined : SessionSql.select(context.sql, open);
@@ -3251,7 +3253,8 @@ const undelivered = (saved: string): HttpError =>
 /**
  * DELETE /stop: let a stopped agent work again without starting a session, as one working outside
  * githost on its own token does. Whoever may start it again may (StopOps.requireMayLift). Its home
- * hears before this answers (1). Nothing when it isn't stopped. A retired agent's stays (422): it's
+ * hears before this answers (1). A stop it's under with the agents around it is lifted from it alone.
+ * Nothing when it isn't stopped. A retired agent's stays (422): it's
  * what keeps its last session to saving its work.
  */
 async function liftStop(
@@ -3259,14 +3262,20 @@ async function liftStop(
   now: number,
 ): Promise<void> {
   const { context } = access;
-  const held = StopOps.markOf(context);
+  const held = StopOps.marksOf(context);
   const by = await StopOps.standingOf(access);
-  if (held === undefined) return;
-  StopOps.requireMayLift(context, by, held);
+  if (held.length === 0) return;
   const lifted = AuditActs.byCaller(access, now, () => {
     requireNotRetired(refreshAgent(context));
-    StopOps.requireSameStop(context, held);
-    const lifted = StopOps.lift(context, "");
+    StopOps.requireSameStops(context, held);
+    // Its own, and each it's under with the agents around it, which stay stopped: all or none.
+    const trees = StopSql.selectTrees(context.sql, context.entity.accountId);
+    for (const mark of StopOps.marksOf(context))
+      StopOps.requireMayLift(context, by, mark);
+    const roots = trees.map((t) => t.root.id);
+    for (const root of roots) StopOps.liftTree(context, root);
+    const lifted = StopOps.lift(context, "") || roots.length > 0;
+    if (roots.length > 0) StopOps.tellRoots(context, roots);
     if (lifted) AgentsOps.bumpGrantVersion(context, now);
     return lifted;
   });
@@ -4437,12 +4446,13 @@ async function tunnelTokens(
  * The agent's tunnel, for the Dev Tunnels management routes (api's `/tunnels/{id}`, program#394): `token`
  * must be a `ports` tunnel token for this agent (tunnel-token.ts), and the person it names must pass the
  * machine rule now (requireMachineOpenerFor). 404 otherwise, whatever was wrong. Answers the agent and
- * the person, for the management call to go on.
+ * the person, for the management call to go on, and what listens in the machine where the call asks for it.
  */
 async function tunnelOf(
   access: Account.ContextAccess,
   token: string,
-): Promise<{ readonly agentId: number; readonly by: number }> {
+  ports: boolean,
+): Promise<Session.OpenedTunnel> {
   const { context } = access;
   const opened = await TunnelToken.verifyTunnelToken(
     context.env.SERVICE_KEYS,
@@ -4452,7 +4462,76 @@ async function tunnelOf(
   );
   if (opened === undefined) throw notFound();
   const agent = await requireMachineOpenerFor(access, opened.by);
-  return { agentId: agent.accountId, by: opened.by };
+  return {
+    agentId: agent.accountId,
+    by: opened.by,
+    ports: ports ? await portsOpen(access, opened.by, agent) : null,
+  };
+}
+
+/** Most ports a machine's answer is read for: more than anyone would look through. */
+const MAX_PORTS = 1000;
+
+/**
+ * What listens in the agent's machine now, for person `by`, whom the machine rule let in: asked of its
+ * door through its runner's queue (1). None while its machine isn't up, since nothing listens there then.
+ */
+async function portsOpen(
+  access: Account.ContextAccess,
+  by: number,
+  agent: ReturnType<typeof refreshAgent>,
+): Promise<readonly Session.OpenPort[]> {
+  let res: Response;
+  try {
+    res = await carryMachine(
+      access,
+      by,
+      agent,
+      "ports",
+      new Request("https://account.local/machine/ports"),
+      Date.now(),
+      () => Promise.resolve(),
+    );
+  } catch (error) {
+    if (error instanceof HttpError && error.type === "not-running") return [];
+    throw error;
+  }
+  const body: unknown = await res.json().catch(() => null);
+  const said = Session.isRecord(body) ? body : {};
+  if (res.ok && Array.isArray(said.ports))
+    return said.ports.slice(0, MAX_PORTS).flatMap(openPortOf);
+  if (said.type === "not-running") return [];
+  if (res.status === 403 && typeof said.message === "string")
+    throw new HttpError({
+      status: 403,
+      type: typeof said.type === "string" ? said.type : "forbidden",
+      message: said.message,
+    });
+  throw new HttpError({
+    status: 502,
+    type: "machine-unanswered",
+    message: "Its machine didn't say which ports are open: try again",
+  });
+}
+
+/** One port as the door says it; none for anything else. */
+function openPortOf(value: unknown): Session.OpenPort[] {
+  if (!Session.isRecord(value)) return [];
+  const { port, program, since } = value;
+  if (
+    typeof port !== "number" ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535
+  )
+    return [];
+  return [
+    {
+      port,
+      program: typeof program === "string" ? program.slice(0, 64) : null,
+      since: typeof since === "number" ? since : null,
+    },
+  ];
 }
 
 /**
@@ -4690,8 +4769,10 @@ function viewFor(
   // Its place in githost's container: one started since on a computer waits for none.
   const queued =
     session.place === "codespace" &&
-    (session.state === "starting" || session.state === "asleep") &&
-    SessionSql.selectMachine(sql, entity.accountId).state === "Queued";
+    waitsForPlace(
+      session.state,
+      SessionSql.selectMachine(sql, entity.accountId).state,
+    );
   const view: Session.View = {
     ...Session.viewOf(session),
     ...(queued ? { queued } : {}),
@@ -6160,16 +6241,19 @@ async function sessionMoved(
     if (after === undefined)
       SessionSql.advanceMoveSeq(context.sql, ref, body.seq);
     // Asleep already, and now refused a wake: the sleep hasn't changed, but why it goes on has.
+    // The wake it was asked is over, refused as before or not: nothing woke it, so nothing says so.
     if (
       after === undefined &&
       !notRenewed &&
       session.state === "asleep" &&
       body.state === "asleep" &&
-      body.why !== null &&
-      body.why !== session.wakeRefused
+      body.why !== null
     ) {
-      SessionSql.setWakeRefused(context.sql, ref, body.why);
-      caught.resaid = true;
+      SessionSql.clearWoken(context.sql, ref);
+      if (body.why !== session.wakeRefused) {
+        SessionSql.setWakeRefused(context.sql, ref, body.why);
+        caught.resaid = true;
+      }
     }
     // Put back to work: whoever made it, told its renewal didn't start, hears this one goes on. One
     // put back to sleep did no work, so nobody's told it's back at it. The revert already moved it,
@@ -6561,7 +6645,7 @@ async function wakeCanceled(
         fresh: false,
         resume: true,
       },
-      { mark: undefined, budget, limit },
+      { budget, limit },
       null,
       now,
       undefined,
@@ -6585,6 +6669,100 @@ async function wakeCanceled(
       error instanceof HttpError ? error.type : "",
     );
     return none;
+  }
+}
+
+/**
+ * Started again after a stop of everyone under one above it (stop-walk-ops.ts resume): the session
+ * that stop ended at work, `stopped`, goes on with its conversation, on the standing of whoever started
+ * it as they stand now, as after a cancel (wakeCanceled). `ending`: that session hasn't ended yet. Why
+ * it couldn't, for a person to read. Undefined when it went on, or there's nothing to go on with: it
+ * was stopped again, or has a newer session.
+ *
+ * `null`: it wasn't working, so its Inbox is asked to judge what came while it was stopped (1).
+ */
+async function goOnAfterStop(
+  context: Account.Context,
+  stopped: string | null,
+  now: number,
+): Promise<"ending" | { readonly refused: string } | undefined> {
+  const { sql, entity } = context;
+  const rid = crypto.randomUUID();
+  if (entity.type !== "Bot") return undefined;
+  if (stopped === null) {
+    const last = SessionSql.selectNewest(sql, entity.accountId);
+    if (last === undefined || StopOps.markOf(context) !== undefined)
+      return undefined;
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "asleep",
+      aud: ["repo"],
+      acting: { for: entity.accountId },
+      rid,
+    });
+    await InboxClient.asleep(
+      { InboxDomain: context.env.InboxDomain, token },
+      { accountId: entity.accountId },
+      { sessionId: last.id, at: now, again: true },
+    );
+    return undefined;
+  }
+  const due = (): Session.Val | "ending" | undefined => {
+    if (entity.retiredAt !== null || entity.revokedAt !== null)
+      return undefined;
+    if (StopOps.markOf(context) !== undefined) return undefined;
+    const open = SessionSql.selectOpen(sql, entity.accountId);
+    if (open !== undefined)
+      return open.state === "stopping" ? "ending" : undefined;
+    const last = resumable(sql, entity.accountId, { resume: true });
+    return last?.id === stopped ? last : undefined;
+  };
+  const last = due();
+  if (last === undefined || last === "ending") return last;
+  const access: Account.ContextAccess = {
+    context,
+    caller: { kind: "anonymous" },
+    rid,
+  };
+  const budget = await BudgetSpendOps.standing(context, rid);
+  if (budget.spentAt !== null) return { refused: "its budget is spent" };
+  const starter = last.startedBy;
+  const login = (await accountsByIds(context.directory, [starter])).get(
+    starter,
+  )?.login;
+  const agent = isAgentId(starter);
+  const [by] =
+    login === undefined
+      ? []
+      : await StopOps.standingsOf(access, [
+          { id: starter, kind: agent ? "agent" : "user", login },
+        ]);
+  if (by === null || by === undefined)
+    return {
+      refused: (login ?? "whoever started it") + " may not start it any more",
+    };
+  try {
+    const limit =
+      by.rank === "agent"
+        ? limitOf(await AgentsOps.requireStartsAgents(access, by, now))
+        : undefined;
+    // After the awaits: started, stopped or retired meanwhile, it's left as it is.
+    const still = due();
+    if (still === "ending" || still?.id !== last.id) return undefined;
+    await startAs(
+      access,
+      by,
+      { runner: null, goal: null, message: null, fresh: false, resume: true },
+      { budget, limit },
+      null,
+      now,
+      undefined,
+      { owner: agent ? entity.ownerId : null },
+    );
+    return undefined;
+  } catch (error) {
+    if (!isFinalRefusal(error) || !(error instanceof HttpError)) throw error;
+    return { refused: error.message };
   }
 }
 
@@ -6648,7 +6826,7 @@ async function startElsewhere(
         fresh: false,
         resume: false,
       },
-      { mark: undefined, budget, limit },
+      { budget, limit },
       null,
       now,
       undefined,
@@ -7362,6 +7540,7 @@ function endOnMachine(
 }
 
 export {
+  goOnAfterStop,
   chainOf,
   enqueueLine,
   enqueueRestedWake,

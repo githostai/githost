@@ -873,6 +873,18 @@ function markWoken(
   );
 }
 
+/** The wake it was asked came to nothing: no longer woken by anyone. */
+function clearWoken(sql: SqlStorage, ref: Session.Ref): void {
+  sql
+    .exec(
+      "UPDATE Session SET wokenBy = NULL, wokenAt = NULL, wokenFrom = NULL, wokenAlso = NULL " +
+        "WHERE accountId = ? AND id = ? AND wokenAt IS NOT NULL RETURNING id",
+      ref.accountId,
+      ref.id,
+    )
+    .toArray();
+}
+
 /** Its deliveries are taken again: no longer unheard. True when it was. */
 function markHeard(sql: SqlStorage, ref: Session.Ref): boolean {
   noteCompact(sql, ref.accountId);
@@ -1782,6 +1794,7 @@ export {
   advanceMoveSeq,
   clearGuide,
   clearListed,
+  clearWoken,
   ensureState,
   insertSession as insert,
   selectModStart,
