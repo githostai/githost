@@ -2228,7 +2228,7 @@ async function giveNamed(
   body: NamedBody,
 ): Promise<NamedAnswer> {
   const { context } = access;
-  const { agentId, role } = body;
+  const { agentId, role, making } = body;
   if (body.repos.length > MAX_BULK_GRANTS)
     refuse(
       422,
@@ -2297,8 +2297,20 @@ async function giveNamed(
           path,
           undefined,
           p.id,
+          making,
         );
-      else writeAccess(access, repoId, agentId, { role }, home, path);
+      else
+        writeAccess(
+          access,
+          repoId,
+          agentId,
+          { role },
+          home,
+          path,
+          undefined,
+          undefined,
+          making,
+        );
   return answer;
 }
 
@@ -2504,6 +2516,8 @@ function writeAccess(
    * the write's own synchronous step: never past a removal, which only an administrator lifts.
    */
   broughtBy?: number,
+  /** The agent is being made with it: no news to it (reach-agent-told-ops.ts). */
+  making = false,
 ): GrantPut {
   const { context } = access;
   const { sql } = context;
@@ -2579,6 +2593,7 @@ function writeAccess(
         repoId,
         { accountId, from, to: grant.role },
         now,
+        making,
       );
       if (!isAgentId(accountId))
         narrowedFor(access, repoId, accountId, stood, grant, now);

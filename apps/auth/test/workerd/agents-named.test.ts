@@ -104,8 +104,8 @@ describe("the repositories a person names as they make an agent", () => {
     expect(field(made.body, "notGiven")).toEqual([]);
     const agentId = field(made.body, "agent", "accountId");
     const asked = (repos: number[]) => [
-      { repos, role: "write", agentId: null },
-      { repos, role: "write", agentId },
+      { repos, role: "write", agentId: null, making: false },
+      { repos, role: "write", agentId, making: true },
     ];
     expect((await named(ACCOUNTS.person)).slice(person)).toEqual(
       asked([501, 502]),
@@ -171,7 +171,7 @@ describe("the repositories a person names as they make an agent", () => {
     expect(said(1)).toBe(said(2));
     expect(await there("finder")).toBe(false);
     expect((await named(ACCOUNTS.person)).slice(before)).toEqual([
-      { repos: [501], role: "write", agentId: null },
+      { repos: [501], role: "write", agentId: null, making: false },
     ]);
   });
 
@@ -201,8 +201,8 @@ describe("the repositories a person names as they make an agent", () => {
     const agentId = field(made.body, "agent", "accountId");
     // The one it may be given is; the other is never asked for again.
     expect((await named(ACCOUNTS.org)).slice(before)).toEqual([
-      { repos: [601, 602], role: "write", agentId: null },
-      { repos: [602], role: "write", agentId },
+      { repos: [601, 602], role: "write", agentId: null, making: false },
+      { repos: [602], role: "write", agentId, making: true },
     ]);
     // Taken from its person between the two asks: it takes part there too, with nothing to try again.
     await set(ACCOUNTS.org, "refusedLater", [
@@ -233,8 +233,8 @@ describe("the repositories a person names as they make an agent", () => {
     const before = (await named(ACCOUNTS.person)).length;
     expect((await make("finder", { repos: [501] })).status).toBe(201);
     expect((await named(ACCOUNTS.person)).slice(before)).toEqual([
-      { repos: [501], role: "write", agentId: null },
-      { repos: [501], role: "write", agentId },
+      { repos: [501], role: "write", agentId: null, making: false },
+      { repos: [501], role: "write", agentId, making: true },
     ]);
     // Its person can't give it any more: the retry is refused at the check, and nothing is given.
     await unmake();
@@ -244,7 +244,7 @@ describe("the repositories a person names as they make an agent", () => {
     const again = (await named(ACCOUNTS.person)).length;
     expect((await make("finder", { repos: [501] })).status).toBe(422);
     expect((await named(ACCOUNTS.person)).slice(again)).toEqual([
-      { repos: [501], role: "write", agentId: null },
+      { repos: [501], role: "write", agentId: null, making: false },
     ]);
   });
 
@@ -305,7 +305,7 @@ describe("the repositories a person names as they make an agent", () => {
       [501],
     ]);
     expect((await named(ACCOUNTS.person)).slice(asked)).toEqual([
-      { repos: [501], role: "write", agentId: null },
+      { repos: [501], role: "write", agentId: null, making: false },
     ]);
     expect((await named(ACCOUNTS.org)).slice(before)).toEqual([]);
   });
@@ -346,8 +346,8 @@ describe("the repositories a person names for an agent that's made", () => {
       expect(field(answer.body, "takesPart")).toEqual([]);
     }
     expect((await named(ACCOUNTS.org)).slice(before, before + 2)).toEqual([
-      { repos: [601, 602], role: "write", agentId: null },
-      { repos: [601, 602], role: "write", agentId },
+      { repos: [601, 602], role: "write", agentId: null, making: false },
+      { repos: [601, 602], role: "write", agentId, making: false },
     ]);
     // Two owners at once is two requests.
     const both = await nameFor(agentId, [502, 601]);
