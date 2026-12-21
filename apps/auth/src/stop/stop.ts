@@ -13,6 +13,8 @@ interface StopStanding {
   readonly id: number;
   readonly login: string;
   readonly rank: StopRank;
+  /** They're found to be one as a site administrator, who may stop anyone's. */
+  readonly admin?: true | undefined;
 }
 
 /** A stop: when, by whom, and why in their words ('' when they gave none). */
@@ -20,6 +22,25 @@ interface StopMark {
   readonly at: number;
   readonly by: StopStanding;
   readonly why: string;
+}
+
+/** The agent a stop of everyone under it began at, or the person whose agents they all are. */
+interface StopRoot {
+  readonly id: number;
+  /** As it was then. */
+  readonly login: string;
+}
+
+/**
+ * A stop this agent is under with the agents around it (githost#428), beside its own: starting them
+ * again takes this one alone.
+ */
+interface StopTreeMark extends StopMark {
+  readonly root: StopRoot;
+  /** The session it ended at work, which goes on once this is lifted; null when it wasn't working. */
+  readonly resume: string | null;
+  /** It was working outside githost, where this can't stop it. */
+  readonly outside: boolean;
 }
 
 /** A stop as the agent's seal, its home Tenant and its page have it. */
@@ -58,6 +79,8 @@ export type {
   StopKeyStanding as KeyStanding,
   StopMark as Mark,
   StopRank as Rank,
+  StopRoot as Root,
+  StopTreeMark as TreeMark,
   StopSaid as Said,
   StopStanding as Standing,
 };

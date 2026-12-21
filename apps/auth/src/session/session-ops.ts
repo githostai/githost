@@ -577,6 +577,8 @@ function recompact(context: Account.Context): void {
     SessionSql.setResting(sql, accountId, null);
   if (listed && row.listedDirty === 0) queueListed(context);
   if (!told) return;
+  // Whoever stopped it with the agents around it hears that its session ended.
+  if (moved && before.state === "stopping") StopOps.tellRoots(context);
   if (moved && next.state === "none") BudgetToldOps.ended(context);
   recordRun(context, next, stopped, resting);
 }
@@ -3260,7 +3262,8 @@ const undelivered = (saved: string): HttpError =>
 /**
  * DELETE /stop: let a stopped agent work again without starting a session, as one working outside
  * githost on its own token does. Whoever may start it again may (StopOps.requireMayLift). Its home
- * hears before this answers (1). Nothing when it isn't stopped. A retired agent's stays (422): it's
+ * hears before this answers (1). A stop it's under with the agents around it is lifted from it alone.
+ * Nothing when it isn't stopped. A retired agent's stays (422): it's
  * what keeps its last session to saving its work.
  */
 async function liftStop(
@@ -3271,11 +3274,18 @@ async function liftStop(
   const held = StopOps.markOf(context);
   const by = await StopOps.standingOf(access);
   if (held === undefined) return;
-  StopOps.requireMayLift(context, by, held);
   const lifted = AuditActs.byCaller(access, now, () => {
     requireNotRetired(refreshAgent(context));
     StopOps.requireSameStop(context, held);
-    const lifted = StopOps.lift(context, "");
+    // Its own, and each it's under with the agents around it, which stay stopped: all or none.
+    const own = StopOps.ownOf(context);
+    const trees = StopSql.selectTrees(context.sql, context.entity.accountId);
+    for (const mark of [...(own === undefined ? [] : [own]), ...trees])
+      StopOps.requireMayLift(context, by, mark);
+    const roots = trees.map((t) => t.root.id);
+    for (const root of roots) StopOps.liftTree(context, root);
+    const lifted = StopOps.lift(context, "") || roots.length > 0;
+    if (roots.length > 0) StopOps.tellRoots(context, roots);
     if (lifted) AgentsOps.bumpGrantVersion(context, now);
     return lifted;
   });
@@ -6605,6 +6615,100 @@ async function wakeCanceled(
   }
 }
 
+/**
+ * Started again after a stop of everyone under one above it (stop-walk-ops.ts resume): the session
+ * that stop ended at work, `stopped`, goes on with its conversation, on the standing of whoever started
+ * it as they stand now, as after a cancel (wakeCanceled). `ending`: that session hasn't ended yet. Why
+ * it couldn't, for a person to read. Undefined when it went on, or there's nothing to go on with: it
+ * was stopped again, or has a newer session.
+ *
+ * `null`: it wasn't working, so its Inbox is asked to judge what came while it was stopped (1).
+ */
+async function goOnAfterStop(
+  context: Account.Context,
+  stopped: string | null,
+  now: number,
+): Promise<"ending" | { readonly refused: string } | undefined> {
+  const { sql, entity } = context;
+  const rid = crypto.randomUUID();
+  if (entity.type !== "Bot") return undefined;
+  if (stopped === null) {
+    const last = SessionSql.selectNewest(sql, entity.accountId);
+    if (last === undefined || StopOps.markOf(context) !== undefined)
+      return undefined;
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "asleep",
+      aud: ["repo"],
+      acting: { for: entity.accountId },
+      rid,
+    });
+    await InboxClient.asleep(
+      { InboxDomain: context.env.InboxDomain, token },
+      { accountId: entity.accountId },
+      { sessionId: last.id, at: now, again: true },
+    );
+    return undefined;
+  }
+  const due = (): Session.Val | "ending" | undefined => {
+    if (entity.retiredAt !== null || entity.revokedAt !== null)
+      return undefined;
+    if (StopOps.markOf(context) !== undefined) return undefined;
+    const open = SessionSql.selectOpen(sql, entity.accountId);
+    if (open !== undefined)
+      return open.state === "stopping" ? "ending" : undefined;
+    const last = resumable(sql, entity.accountId, { resume: true });
+    return last?.id === stopped ? last : undefined;
+  };
+  const last = due();
+  if (last === undefined || last === "ending") return last;
+  const access: Account.ContextAccess = {
+    context,
+    caller: { kind: "anonymous" },
+    rid,
+  };
+  const budget = await BudgetSpendOps.standing(context, rid);
+  if (budget.spentAt !== null) return { refused: "its budget is spent" };
+  const starter = last.startedBy;
+  const login = (await accountsByIds(context.directory, [starter])).get(
+    starter,
+  )?.login;
+  const agent = isAgentId(starter);
+  const [by] =
+    login === undefined
+      ? []
+      : await StopOps.standingsOf(access, [
+          { id: starter, kind: agent ? "agent" : "user", login },
+        ]);
+  if (by === null || by === undefined)
+    return {
+      refused: (login ?? "whoever started it") + " may not start it any more",
+    };
+  try {
+    const limit =
+      by.rank === "agent"
+        ? limitOf(await AgentsOps.requireStartsAgents(access, by, now))
+        : undefined;
+    // After the awaits: started, stopped or retired meanwhile, it's left as it is.
+    const still = due();
+    if (still === "ending" || still?.id !== last.id) return undefined;
+    await startAs(
+      access,
+      by,
+      { runner: null, goal: null, message: null, fresh: false, resume: true },
+      { mark: undefined, budget, limit },
+      null,
+      now,
+      undefined,
+      { owner: agent ? entity.ownerId : null },
+    );
+    return undefined;
+  } catch (error) {
+    if (!isFinalRefusal(error) || !(error instanceof HttpError)) throw error;
+    return { refused: error.message };
+  }
+}
+
 /** A move that doesn't happen, said in the log: the wake goes to its computer as any other. */
 function stays(why: string): undefined {
   console.info(
@@ -7379,6 +7483,7 @@ function endOnMachine(
 }
 
 export {
+  goOnAfterStop,
   chainOf,
   enqueueLine,
   enqueueRestedWake,

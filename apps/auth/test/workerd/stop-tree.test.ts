@@ -1,0 +1,517 @@
+// Stopping an agent with everyone under it, and starting exactly those again (githost#428), in
+// workerd: what the walk reaches, who may ask it, what it leaves alone, and that a step's calls don't
+// grow with the tree.
+import { reads } from "@githost/directory/d1";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import * as Account from "../../src/account/account.ts";
+import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as AgentsSql from "../../src/agents/agents-sql.ts";
+import * as SessionSql from "../../src/session/session-sql.ts";
+import * as StopOps from "../../src/stop/stop-ops.ts";
+import * as StopSql from "../../src/stop/stop-sql.ts";
+import * as WalkSql from "../../src/stop/stop-walk-sql.ts";
+import * as TreeSql from "../../src/tree/tree-sql.ts";
+import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
+import {
+  ACCOUNTS,
+  type Account as FixtureAccount,
+} from "../fixtures/fixture.ts";
+import {
+  construct,
+  makeWorld,
+  principalSeal,
+  serviceSeal,
+  setMembers,
+  storeRunner,
+} from "./replay.ts";
+
+const stub = (id: number) =>
+  env.AccountDomain.getByName(Account.objectName({ accountId: id }));
+
+function field(value: unknown, ...path: string[]): unknown {
+  let at: unknown = value;
+  for (const key of path) at = Reflect.get(Object(at), key);
+  return at;
+}
+
+interface Answer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+async function send(
+  id: number,
+  bearer: string,
+  method: string,
+  path: string,
+  body: unknown = null,
+): Promise<Answer> {
+  const response = await stub(id).fetch("https://auth" + path, {
+    method,
+    headers: {
+      Authorization: "Bearer " + bearer,
+      ...(body === null ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(body === null ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: text === "" ? null : JSON.parse(text),
+  };
+}
+
+const as = (
+  who: FixtureAccount,
+  id: number,
+  method: string,
+  path: string,
+  body: unknown = null,
+): Promise<Answer> =>
+  principalSeal(who, "session").then((s) => send(id, s, method, path, body));
+
+function within<R>(
+  id: number,
+  run: (context: Account.Context) => R,
+): Promise<R> {
+  return runInDurableObject(stub(id), (instance) => {
+    if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
+    const context = instance.initContext(
+      reads(env.directory),
+      reads(env.signin),
+    );
+    if (context === undefined) throw new Error("not constructed");
+    return run(context);
+  });
+}
+
+const chainOf = (id: number): Promise<readonly number[]> =>
+  within(id, (c) => AgentsSql.selectTree(c.sql, id)?.chain ?? []);
+
+/** An agent of `owner`'s, made by them. */
+async function make(name: string, owner: "person" | "org" = "person") {
+  const made = await as("person", ACCOUNTS[owner], "POST", "/agents", {
+    name,
+    displayName: null,
+    budget: null,
+    grant: null,
+  });
+  expect(made.status, JSON.stringify(made.body)).toBe(201);
+  const id = field(made.body, "agent", "accountId");
+  if (typeof id !== "number") throw new Error("no agent");
+  return id;
+}
+
+/** Put `child` under `parent`, on both their rows, as a making or a finished move leaves them. */
+async function put(child: number, parent: number): Promise<void> {
+  const chain = [parent, ...(await chainOf(parent))];
+  const [from] = await chainOf(child);
+  if (from !== undefined)
+    await within(from, (c) => TreeSql.deleteChild(c.sql, child));
+  await within(parent, (c) => TreeSql.insertChild(c.sql, child, 1));
+  await within(child, (c) => {
+    c.sql
+      .exec(
+        "UPDATE AgentTree SET creatorId = ?, chain = ? WHERE accountId = ? RETURNING accountId",
+        parent,
+        JSON.stringify(chain),
+        child,
+      )
+      .one();
+  });
+}
+
+const world = async (): Promise<void> => {
+  await makeWorld(AGENTS_FIXTURES.create);
+};
+
+/** Run what's due at each of `ids` until the walk at `top` waits on none, or `rounds` pass. */
+async function settle(
+  top: number,
+  ids: readonly number[],
+  rounds = 40,
+): Promise<number> {
+  for (let round = 0; round < rounds; round++) {
+    let ran = false;
+    for (const id of [top, ...ids])
+      ran = (await runDurableObjectAlarm(stub(id))) || ran;
+    const due = await within(top, (c) => WalkSql.nextDue(c.sql, top));
+    if (due === undefined && round > 1) return round;
+    if (!ran) return round;
+  }
+  return rounds;
+}
+
+const isStopped = (id: number): Promise<boolean> =>
+  within(id, (c) => StopOps.markOf(c) !== undefined);
+
+const stoppedOf = async (ids: readonly number[]): Promise<boolean[]> => {
+  const all: boolean[] = [];
+  for (const id of ids) all.push(await isStopped(id));
+  return all;
+};
+
+/** lead over two, one of them over a third; and one beside them. */
+async function team() {
+  await world();
+  const lead = await make("lead");
+  const scout = await make("scout");
+  const relay = await make("relay");
+  const deep = await make("deep");
+  const beside = await make("beside");
+  await put(scout, lead);
+  await put(relay, lead);
+  await put(deep, scout);
+  return { lead, scout, relay, deep, beside };
+}
+
+describe("stopping an agent with everyone under it", () => {
+  it("stops them all and nobody else, says so, and starts exactly those again", async () => {
+    const { lead, scout, relay, deep, beside } = await team();
+    const under = [scout, relay, deep];
+    const stop = await as("person", lead, "PUT", "/stop/tree", {
+      why: "a pause",
+    });
+    expect(stop.status).toBe(202);
+    // The top at once; the rest from its queue.
+    expect(await isStopped(lead)).toBe(true);
+    expect(stop.body).toMatchObject({
+      going: "stop",
+      by: "mona",
+      why: "a pause",
+      done: false,
+      counts: { agents: 3, waiting: 2, stopped: 1 },
+    });
+    await settle(lead, under);
+    expect(await stoppedOf([lead, ...under, beside])).toEqual([
+      true,
+      true,
+      true,
+      true,
+      false,
+    ]);
+    const all = await as("person", lead, "GET", "/stop/tree?which=all");
+    expect(all.body).toMatchObject({
+      done: true,
+      counts: { agents: 4, waiting: 0, stopped: 4 },
+      agents: [
+        { stands: { login: "mona/lead" } },
+        { stands: { login: "mona/scout" } },
+        { stands: { login: "mona/relay" } },
+        { stands: { login: "mona/deep" } },
+      ],
+    });
+    // Nothing starts one of them by itself, or lets it make another.
+    const start = await as("person", deep, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: null,
+      fresh: false,
+      resume: false,
+    });
+    expect([start.status, field(start.body, "type")]).toEqual([
+      409,
+      "suspended",
+    ]);
+
+    expect((await as("person", lead, "DELETE", "/stop/tree")).status).toBe(202);
+    await settle(lead, under);
+    expect(await stoppedOf([lead, ...under])).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      going: "start",
+      done: true,
+      counts: { started: 4 },
+    });
+  });
+
+  it("leaves one somebody stopped by itself stopped, before it or after", async () => {
+    const { lead, scout, relay, deep } = await team();
+    expect((await as("person", relay, "PUT", "/stop")).status).toBe(200);
+    await as("person", lead, "PUT", "/stop/tree");
+    await settle(lead, [scout, relay, deep]);
+    expect((await as("person", deep, "PUT", "/stop")).status).toBe(200);
+    await settle(lead, [scout, relay, deep]);
+    // Both are said beside the stop.
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      counts: { own: 2 },
+      agents: [
+        { memberId: relay, stands: { own: { by: "mona" } } },
+        { memberId: deep, stands: { own: { by: "mona" } } },
+      ],
+    });
+    await as("person", lead, "DELETE", "/stop/tree");
+    await settle(lead, [scout, relay, deep]);
+    expect(await stoppedOf([lead, scout, relay, deep])).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+  });
+
+  it("brings the top back too when it was stopped alone first", async () => {
+    const { lead, scout, relay, deep } = await team();
+    await as("person", lead, "PUT", "/stop");
+    await as("person", lead, "PUT", "/stop/tree");
+    await settle(lead, [scout, relay, deep]);
+    await as("person", lead, "DELETE", "/stop/tree");
+    await settle(lead, [scout, relay, deep]);
+    expect(await isStopped(lead)).toBe(false);
+  });
+
+  it("starts one of them by itself, the others left stopped", async () => {
+    const { lead, scout, relay, deep } = await team();
+    await as("person", lead, "PUT", "/stop/tree");
+    await settle(lead, [scout, relay, deep]);
+    expect((await as("person", scout, "DELETE", "/stop")).status).toBe(204);
+    await settle(lead, [scout, relay, deep]);
+    expect(await stoppedOf([lead, scout, relay, deep])).toEqual([
+      true,
+      false,
+      true,
+      true,
+    ]);
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      counts: { started: 1, stopped: 3 },
+    });
+  });
+
+  it("keeps two overlapping stops apart, and the lower agent lifts neither of the higher's", async () => {
+    const { lead, scout, relay, deep } = await team();
+    const mark = (id: number, login: string) => ({
+      at: 1,
+      by: { id, login, rank: "agent" as const },
+      why: "",
+      resume: null,
+      outside: false,
+    });
+    // deep is under scout's stop, made by lead, and lead's, made by a person.
+    await as("person", scout, "PUT", "/stop/tree");
+    await settle(scout, [deep]);
+    await as("person", lead, "PUT", "/stop/tree");
+    await settle(lead, [scout, relay, deep]);
+    await as("person", lead, "DELETE", "/stop/tree");
+    await settle(lead, [scout, relay, deep]);
+    expect(await stoppedOf([lead, scout, relay, deep])).toEqual([
+      false,
+      true,
+      false,
+      true,
+    ]);
+    await as("person", scout, "DELETE", "/stop/tree");
+    await settle(scout, [deep]);
+    expect(await isStopped(deep)).toBe(false);
+
+    // Of two agents' stops, the lower agent may lift its own and not the higher's: so not both.
+    await within(deep, (c) => {
+      StopSql.putTree(c.sql, deep, {
+        ...mark(scout, "mona/scout"),
+        root: { id: scout, login: "mona/scout" },
+      });
+      StopSql.putTree(c.sql, deep, {
+        ...mark(lead, "mona/lead"),
+        root: { id: lead, login: "mona/lead" },
+      });
+      const lower = { id: scout, login: "mona/scout", rank: "agent" as const };
+      const may = StopSql.selectTrees(c.sql, deep).map(
+        (m) => StopOps.compare(c, lower, m.by) >= 0,
+      );
+      expect(may.sort()).toEqual([false, true]);
+    });
+  });
+
+  it("ends a session at work, says it's stopping until its computer answers, and it carries on after", async () => {
+    const { lead, scout, relay, deep } = await team();
+    await storeRunner("person", false);
+    const started = await as("person", scout, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "work",
+      fresh: false,
+      resume: false,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    const session = String(field(started.body, "id"));
+    await runDurableObjectAlarm(stub(scout));
+    const move = async (seq: number, state: string, why: string | null) => {
+      const moved = await send(
+        scout,
+        await serviceSeal("auth", "runner-queue/moved", { for: scout }),
+        "POST",
+        "/session/moved",
+        {
+          kind: "session/moved",
+          agentId: scout,
+          session,
+          runner: "r1",
+          seq,
+          state,
+          why,
+          nativeId: "n1",
+          workdir: "/w",
+          kept: null,
+        },
+      );
+      expect(moved.status, JSON.stringify(moved.body)).toBe(204);
+    };
+    await move(1, "running", null);
+
+    await as("person", lead, "PUT", "/stop/tree");
+    await settle(lead, [scout, relay, deep], 6);
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      done: false,
+      counts: { stopping: 1, stopped: 3, working: 1 },
+      agents: [
+        {
+          stands: {
+            login: "mona/scout",
+            state: "stopping",
+            ending: { place: "computer" },
+            working: true,
+          },
+        },
+      ],
+    });
+    await move(2, "ended", "stopped");
+    await settle(lead, [scout, relay, deep], 6);
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      done: true,
+      counts: { stopping: 0, stopped: 4 },
+    });
+
+    await as("person", lead, "DELETE", "/stop/tree");
+    await settle(lead, [scout, relay, deep], 6);
+    const again = await within(scout, (c) =>
+      SessionSql.selectOpen(c.sql, scout),
+    );
+    expect(again).toMatchObject({ state: "starting", resumes: session });
+    // Nobody else had been working.
+    expect(
+      await within(relay, (c) => SessionSql.selectOpen(c.sql, relay)),
+    ).toBeUndefined();
+  });
+
+  it("stops everyone a person has, and is theirs alone to ask", async () => {
+    const { lead, scout, relay, deep, beside } = await team();
+    const all = [lead, scout, relay, deep, beside];
+    const me = ACCOUNTS.person;
+    expect((await as("stranger", me, "PUT", "/stop/tree")).status).toBe(404);
+    const stop = await as("person", me, "PUT", "/stop/tree");
+    expect(stop.status).toBe(202);
+    await settle(me, all);
+    expect(await stoppedOf(all)).toEqual([true, true, true, true, true]);
+    await as("person", me, "DELETE", "/stop/tree");
+    await settle(me, all);
+    expect(await stoppedOf(all)).toEqual([false, false, false, false, false]);
+  });
+
+  it("is refused to a stranger and to the agent itself, for stopping, starting and reading", async () => {
+    const { lead, scout } = await team();
+    for (const method of ["PUT", "DELETE", "GET"])
+      expect((await as("stranger", lead, method, "/stop/tree")).status).toBe(
+        404,
+      );
+    // Only the top's own claim reaches an agent under it.
+    const body = {
+      root: { id: lead, login: "mona/lead", ownerId: ACCOUNTS.person },
+      mark: { at: 1, by: { id: 1, login: "x", rank: "person" }, why: "" },
+      asked: { id: 1, login: "x", rank: "person" },
+      after: 0,
+      cause: null,
+    };
+    const claim = await serviceSeal("auth", "stop-tree", {
+      for: relayId(lead),
+    });
+    expect((await send(scout, claim, "POST", "/stop/tree", body)).status).toBe(
+      404,
+    );
+    expect(await isStopped(scout)).toBe(false);
+  });
+
+  it("asks one that joined while it was going, and not one that comes after", async () => {
+    const { lead, scout, relay, deep, beside } = await team();
+    await as("person", lead, "PUT", "/stop/tree");
+    await put(beside, scout);
+    // scout is reached first, so beside is found by the walk or told of: either way it's stopped.
+    await settle(lead, [scout, relay, deep, beside]);
+    expect(await isStopped(beside)).toBe(true);
+    const late = await make("late");
+    await put(late, scout);
+    await send(
+      scout,
+      await serviceSeal("auth", "tree", { for: scout }),
+      "POST",
+      "/tree/children",
+      { childId: late, tokenId: null, arrived: true },
+    );
+    await settle(lead, [scout, relay, deep, late]);
+    expect(await isStopped(late)).toBe(false);
+  });
+
+  it("starts one that has moved away since", async () => {
+    const { lead, scout, relay, deep, beside } = await team();
+    await as("person", lead, "PUT", "/stop/tree");
+    await settle(lead, [scout, relay, deep]);
+    await put(relay, beside);
+    await as("person", lead, "DELETE", "/stop/tree");
+    await settle(lead, [scout, relay, deep]);
+    expect(await isStopped(relay)).toBe(false);
+  });
+});
+
+/** An id that isn't `id`: another agent's claim. */
+const relayId = (id: number): number => id + 1;
+
+describe("a tree with two owners in it", () => {
+  /** harbor's agent, over one of mona's own, over another of harbor's. */
+  async function mixed() {
+    await world();
+    expect((await construct("org")).status).toBe(201);
+    await setMembers("org", ["person", "stranger"], []);
+    const top = await make("top", "org");
+    const own = await make("own");
+    const below = await make("below", "org");
+    await put(own, top);
+    await put(below, own);
+    return { top, own, below, all: [own, below] };
+  }
+
+  it("spares another owner's agent, and still reaches those below it", async () => {
+    const { top, own, below, all } = await mixed();
+    // An owner of the organization who isn't in the chain.
+    const stop = await as("stranger", top, "PUT", "/stop/tree");
+    expect(stop.status, JSON.stringify(stop.body)).toBe(202);
+    await settle(top, all);
+    expect(await stoppedOf([top, own, below])).toEqual([true, false, true]);
+    expect((await as("stranger", top, "GET", "/stop/tree")).body).toMatchObject(
+      {
+        counts: { spared: 1, stopped: 2 },
+        agents: [{ memberId: own, stands: { state: "spared" } }],
+      },
+    );
+  });
+
+  it("stops both owners' for the person above them all, and not once they've left the organization", async () => {
+    const { top, own, below, all } = await mixed();
+    await as("person", ACCOUNTS.person, "PUT", "/stop/tree");
+    await settle(ACCOUNTS.person, [top, ...all]);
+    expect(await stoppedOf([top, own, below])).toEqual([true, true, true]);
+    await as("person", ACCOUNTS.person, "DELETE", "/stop/tree");
+    await settle(ACCOUNTS.person, [top, ...all]);
+    expect(await stoppedOf([top, own, below])).toEqual([false, false, false]);
+    await setMembers("org", ["stranger"], []);
+    await as("person", ACCOUNTS.person, "PUT", "/stop/tree");
+    await settle(ACCOUNTS.person, [top, ...all]);
+    expect(await stoppedOf([top, own, below])).toEqual([false, true, false]);
+  });
+});
