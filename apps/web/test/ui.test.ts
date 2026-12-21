@@ -3671,13 +3671,14 @@ void describe("server rendering", () => {
       stopped,
       /Somebody gave it to the branch main after this began/,
     );
-    // Failed: why first, then that it may still be here, and asking again offered without a promise.
+    // Failed: which commit, as while it was removing; why, in words; then which part had happened.
     const failed = await (
       await fetch(`${at}/8`, { headers: { cookie } })
     ).text();
+    assert.doesNotMatch(failed, /Removal 8/);
     assert.match(
       failed,
-      /It didn(?:'|&#39;)t finish\.[\s\S]*storage couldn(?:'|&#39;)t be read\. The commit may still be here\./,
+      /It didn(?:'|&#39;)t finish: githost couldn(?:'|&#39;)t read the repository(?:'|&#39;)s storage\.[\s\S]*2 saved copies and pull requests had already lost it, and stay that way\. The commit may still be stored here\.[\s\S]*Ask again<\/a> to finish\./,
     );
     assert.equal(
       (await fetch(`${at}/99`, { headers: { cookie } })).status,
