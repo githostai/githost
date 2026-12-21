@@ -2445,6 +2445,34 @@ export class RepoDomain {
               },
               403,
             );
+    if (
+      this.atlas &&
+      request.method === "GET" &&
+      new URL(request.url).pathname === "/keys/2"
+    )
+      return json({
+        id: "r7.2",
+        number: 2,
+        name: "TILE_CDN_TOKEN",
+        about: "Clears the tile cache after a release.",
+        where: {
+          hosts: ["tiles.example.com"],
+          headers: [{ header: "authorization", how: "bearer" }],
+          calls: [{ method: "POST", path: "/v1/purge" }],
+        },
+        version: 1,
+        savedBy: 101,
+        savedByKind: "User",
+        savedAt: Date.now() - 86_400_000,
+        changedBy: 101,
+        changedAt: Date.now() - 86_400_000,
+        lastUsedAt: null,
+        users: [],
+        workflows: null,
+        mirror: null,
+        taken: null,
+        restored: false,
+      });
     // What anyone saved and gave in atlas, on two pages.
     if (
       this.atlas &&

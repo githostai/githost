@@ -13,6 +13,8 @@ import KeyFields from "../../../../../components/keys/KeyFields.astro";
 import KeyPaste from "../../../../../components/keys/KeyPaste.astro";
 import KeysFrame from "../../../../../components/keys/KeysFrame.astro";
 import KeyWhy from "../../../../../components/keys/KeyWhy.astro";
+import WhoSteers from "../../../../../components/keys/WhoSteers.astro";
+import { whoSteers } from "../../../../../lib/account/who-steers";
 import { viewerCan } from "../../../../../lib/can";
 import { accountPath, iso, longDay, repoParam, repoSettingsPath, runPath } from "../../../../../lib/format";
 import { formText } from "../../../../../lib/form";
@@ -55,7 +57,7 @@ let typed = typedOf(key.where);
 let about = key.about;
 // Give it opened for one agent (?give=1&to=owner/name: Save a key from that agent's page): its field starts filled in.
 let agent = open === "give" ? (q.get("to") ?? "") : "";
-let until = "";
+let until = open === "give" ? (q.get("until") ?? "") : "";
 let problems: KeyProblems = {};
 let stale = false;
 let noAccess = false;
@@ -118,7 +120,7 @@ if (posted !== undefined) {
     if (action === "where") typed = readTyped(posted);
     if (action === "about") about = formText(posted, "about").trim();
     if (action === "give") {
-      agent = formText(posted, "agent").trim();
+      agent = formText(posted, "to").trim();
       until = formText(posted, "until");
     }
     const where = action === "where" ? readWhere(typed, held.where) : undefined;
@@ -198,6 +200,8 @@ const pushersText = (p: { people: number; agents: number }) =>
 const wfReach = `Any workflow that runs in ${repo}, from any branch pushed here.`;
 const wfFork = "A fork's pull request can't use it. The default branch's pull_request_target workflows can, and they run for anyone's pull request.";
 const may = open === "give" ? await keyAgents(services, found) : { logins: [], more: false };
+// Who can tell the agent chosen what to do: loaded on press, with the form as it was filled in.
+const steers = open === "give" && posted === undefined && q.get("reach") === "1" && agent !== "" ? { agent, by: await whoSteers(services, agent) } : undefined;
 const has = new Set(users.map((u) => u.login));
 const choices = may.logins.filter((l) => !has.has(l));
 const who = (a: KeyAct) => (a.byViewer ? "You" : (a.by ?? "Someone who's gone"));
@@ -364,16 +368,17 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
         ) : (
           <form method="post" action={here} class="key-form key-give" id="give">
             <input type="hidden" name="was" value={key.name} />
+            <input type="hidden" name="give" value="1" />
             <div class="set-body">
               <div class="field">
                 <label for="key-agent">Agent</label>
                 {may.more ? (
                   <>
-                    <input id="key-agent" name="agent" type="text" class="mono" list="key-agents" required autocomplete="off" spellcheck="false" placeholder="owner/name" value={agent} aria-describedby={problems.agent === undefined ? "key-agent-hint" : "key-agent-why key-agent-hint"} aria-invalid={problems.agent === undefined ? undefined : "true"} data-focus-on-load />
+                    <input id="key-agent" name="to" type="text" class="mono" list="key-agents" required autocomplete="off" spellcheck="false" placeholder="owner/name" value={agent} aria-describedby={problems.agent === undefined ? "key-agent-hint" : "key-agent-why key-agent-hint"} aria-invalid={problems.agent === undefined ? undefined : "true"} data-focus-on-load />
                     <datalist id="key-agents">{choices.map((l) => <option value={l} />)}</datalist>
                   </>
                 ) : (
-                  <select id="key-agent" name="agent" required aria-describedby={problems.agent === undefined ? "key-agent-hint" : "key-agent-why key-agent-hint"} aria-invalid={problems.agent === undefined ? undefined : "true"} data-focus-on-load>{choices.map((l) => <option value={l} selected={l === agent}>{l}</option>)}</select>
+                  <select id="key-agent" name="to" required aria-describedby={problems.agent === undefined ? "key-agent-hint" : "key-agent-why key-agent-hint"} aria-invalid={problems.agent === undefined ? undefined : "true"} data-focus-on-load>{choices.map((l) => <option value={l} selected={l === agent}>{l}</option>)}</select>
                 )}
                 <KeyWhy id="key-agent-why" why={problems.agent} link={noAccess ? { href: `${repoSettingsPath(repo, "access")}?add=1#grant`, text: "Give it access" } : undefined} />
                 <span class="hint" id="key-agent-hint">{where.calls === null ? "It hears the name to use the key by. Any request is allowed, so it may be able to get the key itself." : "It hears the name to use the key by, and never gets the key."}</span>
@@ -384,9 +389,10 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
                 <KeyWhy id="key-until-why" why={problems.until} />
                 <span class="hint" id="key-until-hint">Leave it empty to let it use the key until you take it away.</span>
               </div>
+              {steers !== undefined && <WhoSteers agent={steers.agent} steerers={steers.by} />}
               <KeyWhy id="key-form-why" why={problems.form} />
             </div>
-            <div class="set-foot"><Button href={`${here}#who`}>Cancel</Button><Button type="submit" variant="primary" name="action" value="give">Let it use the key</Button></div>
+            <div class="set-foot"><Button href={`${here}#who`}>Cancel</Button><Button type="submit" formmethod="get" formaction={`${here}#give`} name="reach" value="1">See who can have it use the key</Button><Button type="submit" variant="primary" name="action" value="give">Let it use the key</Button></div>
           </form>
         )) : <div class="set-foot key-foot"><Button size="sm" href={`${here}?give=1#give`}>Let an agent use it</Button></div>}
       </div>
