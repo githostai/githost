@@ -5272,6 +5272,7 @@ describe("the supervisor tools", () => {
       agent: "worker",
       name: "The worker",
       grant: GRANT,
+      secrets: ["DEPLOY_TOKEN"],
       message: "go",
     });
     expect(at(r.body, "result", "structuredContent")).toMatchObject({
@@ -5300,6 +5301,7 @@ describe("the supervisor tools", () => {
         makesRepos: false,
       },
       mayStart: true,
+      secrets: ["DEPLOY_TOKEN"],
     });
     expect(
       await Promise.all(
