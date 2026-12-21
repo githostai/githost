@@ -43,21 +43,8 @@ fn size(labels: &[String]) -> Result<Option<&'static str>, String> {
     let asked: Vec<&String> = labels.iter().filter(|l| is_size(l)).collect();
     match asked.as_slice() {
         [] => Ok(None),
-        [one] => SIZES
-            .iter()
-            .find(|(name, _)| one.eq_ignore_ascii_case(name))
-            .map(|(name, _)| Some(*name))
-            .ok_or_else(|| format!("githost has no size called {one:?}. {}", sizes())),
-        _ => Err(format!(
-            "it asks for {} sizes at once ({}). Name one. {}",
-            asked.len(),
-            asked
-                .iter()
-                .map(|l| l.as_str())
-                .collect::<Vec<_>>()
-                .join(", "),
-            sizes()
-        )),
+        [one] => SIZES.iter().find(|(name, _)| one.eq_ignore_ascii_case(name)).map(|(name, _)| Some(*name)).ok_or_else(|| format!("githost has no size called {one:?}. {}", sizes())),
+        _ => Err(format!("it asks for {} sizes at once ({}). Name one. {}", asked.len(), asked.iter().map(|l| l.as_str()).collect::<Vec<_>>().join(", "), sizes())),
     }
 }
 
@@ -67,25 +54,15 @@ fn is_size(label: &str) -> bool {
 }
 
 fn sizes() -> String {
-    let list: Vec<String> = SIZES
-        .iter()
-        .map(|(name, what)| format!("{name} ({what})"))
-        .collect();
-    format!(
-        "Its sizes are {}; with none, a job gets {DEFAULT_SIZE}.",
-        list.join(", ")
-    )
+    let list: Vec<String> = SIZES.iter().map(|(name, what)| format!("{name} ({what})")).collect();
+    format!("Its sizes are {}; with none, a job gets {DEFAULT_SIZE}.", list.join(", "))
 }
 
 fn refused(labels: &[String]) -> Option<String> {
     // What's missing from [self-hosted, macOS] is macOS, so systems and processors come first.
-    let missing = labels
-        .iter()
-        .find_map(|l| missing_machine(l).map(|m| (l, m)));
+    let missing = labels.iter().find_map(|l| missing_machine(l).map(|m| (l, m)));
     if let Some((label, name)) = missing {
-        return Some(format!(
-            "githost runs jobs on x86 Linux (ubuntu-latest), and {label} asks for {name}."
-        ));
+        return Some(format!("githost runs jobs on x86 Linux (ubuntu-latest), and {label} asks for {name}."));
     }
     if labels.iter().any(|l| l.eq_ignore_ascii_case("self-hosted")) {
         return Some("githost runs jobs on its own x86 Linux machines, and self-hosted asks for a machine of your own. Use ubuntu-latest if the job can run on x86 Linux.".into());
@@ -94,28 +71,21 @@ fn refused(labels: &[String]) -> Option<String> {
         return Some("it names no runner. Use ubuntu-latest.".into());
     }
     if labels.iter().all(|l| is_size(l)) {
-        return Some(format!(
-            "{} is a size, not a runner. Use runs-on: [githost, {}].",
-            labels[0], labels[0]
-        ));
+        return Some(format!("{} is a size, not a runner. Use runs-on: [githost, {}].", labels[0], labels[0]));
     }
     let unknown = labels.iter().find(|l| !ours(l) && !is_size(l))?;
-    Some(format!(
-        "githost has no runner called {unknown:?}, so it can't tell what the job needs. Use ubuntu-latest if it can run on x86 Linux."
-    ))
+    Some(format!("githost has no runner called {unknown:?}, so it can't tell what the job needs. Use ubuntu-latest if it can run on x86 Linux."))
 }
 
 /// The system or processor a label names that githost doesn't have: a word of `macos-latest`,
 /// `windows-2025`, `ubuntu-24.04-arm` or `ARM64`.
 fn missing_machine(label: &str) -> Option<&'static str> {
-    label
-        .split('-')
-        .find_map(|word| match word.to_ascii_lowercase().as_str() {
-            "macos" => Some("macOS"),
-            "windows" => Some("Windows"),
-            "arm" | "arm64" | "aarch64" => Some("ARM"),
-            _ => None,
-        })
+    label.split('-').find_map(|word| match word.to_ascii_lowercase().as_str() {
+        "macos" => Some("macOS"),
+        "windows" => Some("Windows"),
+        "arm" | "arm64" | "aarch64" => Some("ARM"),
+        _ => None,
+    })
 }
 
 /// `githost` (this runner, whatever it runs on), `linux`, `x64`, or Ubuntu in any version and size: `ubuntu-latest`, `ubuntu-22.04`, `ubuntu-latest-8-cores`.
@@ -125,12 +95,7 @@ fn ours(label: &str) -> bool {
     match words.next() {
         Some("ubuntu") => {
             let mut rest = words.peekable();
-            rest.peek().is_some()
-                && rest.all(|w| {
-                    matches!(w, "latest" | "slim" | "x64" | "core" | "cores")
-                        || (w.starts_with(|c: char| c.is_ascii_digit())
-                            && w.chars().all(|c| c.is_ascii_digit() || c == '.'))
-                })
+            rest.peek().is_some() && rest.all(|w| matches!(w, "latest" | "slim" | "x64" | "core" | "cores") || (w.starts_with(|c: char| c.is_ascii_digit()) && w.chars().all(|c| c.is_ascii_digit() || c == '.')))
         }
         Some("githost" | "linux" | "x64") => words.next().is_none(),
         _ => false,
@@ -154,18 +119,9 @@ mod tests {
             (json!(["self-hosted", "linux", "ARM64"]), "asks for ARM"),
             (json!({"labels": ["windows-latest"]}), "asks for Windows"),
             (json!("self-hosted"), "a machine of your own"),
-            (
-                json!(["self-hosted", "linux", "x64"]),
-                "a machine of your own",
-            ),
-            (
-                json!({"group": "big", "labels": "ubuntu-latest"}),
-                "a runner group",
-            ),
-            (
-                json!("ubuntu-latest-gpu"),
-                "no runner called \"ubuntu-latest-gpu\"",
-            ),
+            (json!(["self-hosted", "linux", "x64"]), "a machine of your own"),
+            (json!({"group": "big", "labels": "ubuntu-latest"}), "a runner group"),
+            (json!("ubuntu-latest-gpu"), "no runner called \"ubuntu-latest-gpu\""),
             (json!(["ubuntu-latest", "gpu"]), "no runner called \"gpu\""),
             (json!("ubuntu"), "no runner called"),
             (json!(""), "no runner called"),
@@ -195,23 +151,14 @@ mod tests {
             (json!("ubuntu-latest-8-cores"), None),
             (json!(["githost", "standard-4"]), Some("standard-4")),
             (json!(["ubuntu-latest", "Standard-3"]), Some("standard-3")),
-            (
-                json!({"labels": ["githost", "standard-1"]}),
-                Some("standard-1"),
-            ),
+            (json!({"labels": ["githost", "standard-1"]}), Some("standard-1")),
             (json!(["githost", "standard-2"]), Some("standard-2")),
         ] {
             assert_eq!(machine(&runs_on), Ok(size), "{runs_on}");
         }
         for (runs_on, why) in [
-            (
-                json!(["githost", "standard-8"]),
-                "no size called \"standard-8\"",
-            ),
-            (
-                json!(["githost", "standard-4", "standard-2"]),
-                "2 sizes at once",
-            ),
+            (json!(["githost", "standard-8"]), "no size called \"standard-8\""),
+            (json!(["githost", "standard-4", "standard-2"]), "2 sizes at once"),
             (json!("standard-4"), "a size, not a runner"),
             (json!(["macos-latest", "standard-4"]), "asks for macOS"),
         ] {

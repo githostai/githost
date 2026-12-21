@@ -27,24 +27,17 @@ use gix::objs::{Find, FindExt, FindHeader, Kind};
 use gix_pack::data::output::{Count, count::PackLocation};
 use serde_json::{Value, json};
 
-use super::{
-    Cfg, RemoveOnDrop, Res, Using, Written, adopt_local, delete_object, index_into, marker,
-    new_objects, objects_dir, odb, parse_oids, record, upload, valid_key, valid_repo, write_counts,
-};
+use super::{Cfg, RemoveOnDrop, Res, Using, Written, adopt_local, delete_object, index_into, marker, new_objects, objects_dir, odb, parse_oids, record, upload, valid_key, valid_repo, write_counts};
 use crate::protect::Both;
 use crate::ranged::{self, Live};
 
 /// If `key` belongs to another repository whose cache has it, link it into `repo`'s cache.
 pub fn link_from_owner(cfg: &Cfg, repo: &str, key: &str) -> Res<bool> {
-    let Some(owner) = key.split('/').next() else {
-        return Ok(false);
-    };
+    let Some(owner) = key.split('/').next() else { return Ok(false) };
     if owner == repo || !valid_repo(owner) {
         return Ok(false);
     }
-    let Ok(name) = std::fs::read_to_string(marker(cfg, owner, key)) else {
-        return Ok(false);
-    };
+    let Ok(name) = std::fs::read_to_string(marker(cfg, owner, key)) else { return Ok(false) };
     let name = name.trim();
     let from = objects_dir(cfg, owner).join("pack");
     let to = objects_dir(cfg, repo).join("pack");
@@ -128,10 +121,7 @@ pub fn adopt(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
     let gateway = ranged::Gateway(cfg);
     let store = ranged::Store::new(packs, &gateway, &cfg.fill.1);
     let target = &store.packs[r.from.len()..];
-    let db = Both {
-        live: &store,
-        new: None,
-    };
+    let db = Both { live: &store, new: None };
     let wants = parse_oids(&r.head);
     if wants.is_empty() || wants.len() != r.head.len() {
         return Err("bad head".into());
@@ -152,9 +142,7 @@ pub fn adopt(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
     // source has (a head the target borrowed) would leave the target a pack with objects missing.
     let mut common = Vec::new();
     for h in parse_oids(&r.have) {
-        if target.iter().any(|p| p.idx.lookup(h).is_some())
-            && db.try_header(&h)?.is_some_and(|o| o.kind == Kind::Commit)
-        {
+        if target.iter().any(|p| p.idx.lookup(h).is_some()) && db.try_header(&h)?.is_some_and(|o| o.kind == Kind::Commit) {
             common.push(h);
         }
     }
@@ -165,24 +153,14 @@ pub fn adopt(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
     if commits.is_empty() {
         return Ok(nothing(true, false));
     }
-    let counts = new_objects(&db, &commits, &|ids| store.prefetch(ids))?
-        .into_iter()
-        .map(|id| Count {
-            id,
-            entry_pack_location: PackLocation::NotLookedUp,
-        })
-        .collect();
+    let counts = new_objects(&db, &commits, &|ids| store.prefetch(ids))?.into_iter().map(|id| Count { id, entry_pack_location: PackLocation::NotLookedUp }).collect();
     let tmp = cfg.data.join("tmp");
     std::fs::create_dir_all(&tmp)?;
     let path = tmp.join(format!("adopt-{}.pack", r.key.replace('/', "_")));
     let _cleanup = RemoveOnDrop(path.clone());
     {
         let file = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&path)?);
-        let mut file = Capped {
-            inner: file,
-            left: r.max_bytes.unwrap_or(u64::MAX),
-            over: false,
-        };
+        let mut file = Capped { inner: file, left: r.max_bytes.unwrap_or(u64::MAX), over: false };
         let written = write_counts(&store, counts, &mut file, &mut Written::default(), None);
         if file.over {
             return Ok(nothing(true, true));
@@ -190,20 +168,10 @@ pub fn adopt(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
         written?;
     }
     let (gets, got) = store.cost();
-    eprintln!(
-        "adopt {repo} {}: {} commits of {} written in {:?}, {gets} ranged gets of {got} bytes",
-        r.key,
-        commits.len(),
-        r.source,
-        t.elapsed()
-    );
+    eprintln!("adopt {repo} {}: {} commits of {} written in {:?}, {gets} ranged gets of {got} bytes", r.key, commits.len(), r.source, t.elapsed());
     let bytes = std::fs::metadata(&path)?.len();
     upload(cfg, &r.key, &path)?;
-    let o = index_into(
-        cfg,
-        repo,
-        &mut BufReader::with_capacity(1 << 20, std::fs::File::open(&path)?),
-    )?;
+    let o = index_into(cfg, repo, &mut BufReader::with_capacity(1 << 20, std::fs::File::open(&path)?))?;
     // Stored with its index, or not at all (the delete takes both).
     if let Some(i) = &o.index_path
         && let Err(e) = ranged::store_index(cfg, &r.key, i)
@@ -212,26 +180,18 @@ pub fn adopt(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
         return Err(e);
     }
     record(cfg, repo, &r.key, &o)?;
-    let idx = gix_pack::index::File::at(
-        o.index_path.as_ref().ok_or("no index path")?,
-        gix::hash::Kind::Sha1,
-    )?;
+    let idx = gix_pack::index::File::at(o.index_path.as_ref().ok_or("no index path")?, gix::hash::Kind::Sha1)?;
     let adopted = odb(cfg, repo)?;
     let (mut commits, mut duplicates) = (Vec::new(), 0u32);
     for e in idx.iter() {
         if target.iter().any(|p| p.idx.lookup(e.oid).is_some()) {
             duplicates += 1;
         }
-        if adopted
-            .try_header(&e.oid)?
-            .is_some_and(|h| h.kind == Kind::Commit)
-        {
+        if adopted.try_header(&e.oid)?.is_some_and(|h| h.kind == Kind::Commit) {
             commits.push(e.oid.to_string());
         }
     }
-    Ok(
-        json!({"key": r.key, "objects": o.index.num_objects, "bytes": bytes, "duplicates": duplicates, "commits": commits, "fastForward": true, "tooLarge": false, "headMissing": false}),
-    )
+    Ok(json!({"key": r.key, "objects": o.index.num_objects, "bytes": bytes, "duplicates": duplicates, "commits": commits, "fastForward": true, "tooLarge": false, "headMissing": false}))
 }
 
 /// Whether `a` is reachable from `b` (both commits in `db`): a walk over parents, in the engine.

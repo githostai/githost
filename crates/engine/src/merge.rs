@@ -155,11 +155,7 @@ pub(crate) fn run_within(
                 }
             };
             let author = o.author.as_ref().unwrap_or(&o.merger);
-            let message = if o.write {
-                squash_message(g, ours, theirs, o)?
-            } else {
-                o.message.clone()
-            };
+            let message = if o.write { squash_message(g, ours, theirs, o)? } else { o.message.clone() };
             let oid = commit(g, o, author, tree, vec![ours], message.into())?;
             Ok(Outcome::Created {
                 method: Method::Squash,
@@ -178,11 +174,7 @@ pub(crate) fn run_within(
 fn squash_message(g: &gix::Repository, ours: ObjectId, theirs: ObjectId, o: &Opts) -> Res<String> {
     // The pull's own sessions first, then the commits' in walk order; deduplicated and capped
     // by append_trailers (≤20, then Agent-Session-Truncated).
-    let mut all = o
-        .sessions
-        .iter()
-        .filter_map(|s| crate::session::validate(s).ok())
-        .collect::<Vec<_>>();
+    let mut all = o.sessions.iter().filter_map(|s| crate::session::validate(s).ok()).collect::<Vec<_>>();
     let mut read = 0;
     let mut truncated = false;
     for info in g.rev_walk([theirs]).with_hidden([ours]).all()? {
@@ -314,10 +306,7 @@ impl std::fmt::Display for TooManyToRebase {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             TooManyToRebase::Commits => write!(f, "more than {REBASE_LIMIT} commits to rebase"),
-            TooManyToRebase::Slow => write!(
-                f,
-                "too many changes to check a rebase in time; merge or squash instead, or rebase the branch and push it"
-            ),
+            TooManyToRebase::Slow => write!(f, "too many changes to check a rebase in time; merge or squash instead, or rebase the branch and push it"),
         }
     }
 }
@@ -367,37 +356,21 @@ fn to_replay(g: &gix::Repository, ours: ObjectId, theirs: ObjectId) -> Res<Vec<O
 /// in the other trees. Without it, every step searched the whole of the target's moves since the
 /// branch began for renames: the program's 88-commit design branch, 5,006 commits behind main, took
 /// 25 s to check against 0.2 s (2026-12-17, program#401).
-pub(crate) fn renames_matter(
-    g: &gix::Repository,
-    base: ObjectId,
-    ours: ObjectId,
-    theirs: ObjectId,
-) -> Res<bool> {
+pub(crate) fn renames_matter(g: &gix::Repository, base: ObjectId, ours: ObjectId, theirs: ObjectId) -> Res<bool> {
     use gix::bstr::ByteSlice;
     use gix::object::tree::diff::ChangeDetached as C;
     let (base, ours, theirs) = (g.find_tree(base)?, g.find_tree(ours)?, g.find_tree(theirs)?);
-    let entry = |t: &gix::Tree<'_>,
-                 p: &gix::bstr::BStr|
-     -> Res<Option<(gix::object::tree::EntryMode, ObjectId)>> {
-        Ok(t.lookup_entry_by_path(std::path::Path::new(
-            <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(p.as_bytes()),
-        ))?
-        .map(|e| (e.mode(), e.object_id())))
+    let entry = |t: &gix::Tree<'_>, p: &gix::bstr::BStr| -> Res<Option<(gix::object::tree::EntryMode, ObjectId)>> {
+        Ok(t.lookup_entry_by_path(std::path::Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(p.as_bytes())))?.map(|e| (e.mode(), e.object_id())))
     };
-    for c in g.diff_tree_to_tree(
-        Some(&base),
-        Some(&theirs),
-        gix::diff::Options::default().with_rewrites(None),
-    )? {
+    for c in g.diff_tree_to_tree(Some(&base), Some(&theirs), gix::diff::Options::default().with_rewrites(None))? {
         if c.entry_mode().is_tree() {
             continue;
         }
         let (path, deleted, added) = match &c {
             C::Deletion { location, .. } => (location.as_ref(), true, false),
             C::Addition { location, .. } => (location.as_ref(), false, true),
-            C::Modification { location, .. } | C::Rewrite { location, .. } => {
-                (location.as_ref(), false, false)
-            }
+            C::Modification { location, .. } | C::Rewrite { location, .. } => (location.as_ref(), false, false),
         };
         let was = entry(&base, path)?;
         let now = entry(&ours, path)?;
@@ -457,11 +430,7 @@ fn rebase(g: &gix::Repository, ours: ObjectId, theirs: ObjectId, o: &Opts) -> Re
             tree
         } else {
             let opts = g.tree_merge_options()?;
-            let opts = if renames_matter(g, base, tip_tree, tree)? {
-                opts
-            } else {
-                opts.with_rewrites(None)
-            };
+            let opts = if renames_matter(g, base, tip_tree, tree)? { opts } else { opts.with_rewrites(None) };
             let mut out = g.merge_trees(base, tip_tree, tree, labels(), opts)?;
             if out.has_unresolved_conflicts(how()) {
                 let (paths, total) = paths(&out);
@@ -635,11 +604,7 @@ pub(crate) mod tests {
             match run(&g, main, topic, &opts(m)).unwrap() {
                 Outcome::Conflict { paths, total, .. } => {
                     assert_eq!(total, n, "{m:?}");
-                    assert_eq!(
-                        paths,
-                        (0..MAX_CONFLICT_PATHS).map(name).collect::<Vec<_>>(),
-                        "{m:?}"
-                    );
+                    assert_eq!(paths, (0..MAX_CONFLICT_PATHS).map(name).collect::<Vec<_>>(), "{m:?}");
                 }
                 o => panic!("{m:?}: expected a conflict, got {o:?}"),
             }
@@ -718,11 +683,7 @@ pub(crate) mod tests {
         r.write("other.txt", &body.replace("line", "row"));
         let base = r.commit("keep.txt", "k\n", "base");
         r.git(&["checkout", "-q", "-b", "topic"]);
-        let topic = r.commit(
-            "moved.txt",
-            &format!("{body}topic\n"),
-            "topic edits moved.txt",
-        );
+        let topic = r.commit("moved.txt", &format!("{body}topic\n"), "topic edits moved.txt");
         r.git(&["checkout", "-q", "main"]);
         r.git(&["mv", "moved.txt", "renamed.txt"]);
         r.git(&["mv", "other.txt", "elsewhere.txt"]);
@@ -732,37 +693,21 @@ pub(crate) mod tests {
         // A step merged with rename search on or off: (conflicted, tree).
         let step = |base: ObjectId, ours: ObjectId, theirs: ObjectId, renames: bool| {
             let opts = g.tree_merge_options().unwrap();
-            let opts = if renames {
-                opts
-            } else {
-                opts.with_rewrites(None)
-            };
-            let mut out = g
-                .merge_trees(tree(base), tree(ours), tree(theirs), labels(), opts)
-                .unwrap();
-            (
-                out.has_unresolved_conflicts(how()),
-                out.tree.write().unwrap().detach(),
-            )
+            let opts = if renames { opts } else { opts.with_rewrites(None) };
+            let mut out = g.merge_trees(tree(base), tree(ours), tree(theirs), labels(), opts).unwrap();
+            (out.has_unresolved_conflicts(how()), out.tree.write().unwrap().detach())
         };
         // Sound: where the check says renames can't matter, leaving them out merges the same.
         let sound = |base: ObjectId, ours: ObjectId, theirs: ObjectId| {
             let matters = renames_matter(&g, tree(base), tree(ours), tree(theirs)).unwrap();
-            assert!(
-                matters || step(base, ours, theirs, false) == step(base, ours, theirs, true),
-                "{base} {ours} {theirs}"
-            );
+            assert!(matters || step(base, ours, theirs, false) == step(base, ours, theirs, true), "{base} {ours} {theirs}");
             matters
         };
         // The commit edits what main moved: renames matter, and the edit follows the file.
         assert!(sound(base, main, topic));
         let (t, _) = created(run(&g, main, topic, &opts(Method::Rebase)).unwrap());
         assert_eq!(r.file(t, "renamed.txt"), format!("{body}topic"));
-        assert!(
-            r.git(&["ls-tree", "--name-only", &t.to_string()])
-                .lines()
-                .all(|p| p != "moved.txt")
-        );
+        assert!(r.git(&["ls-tree", "--name-only", &t.to_string()]).lines().all(|p| p != "moved.txt"));
         // A commit touching neither moved file: no search for renames, and the same tree as with one.
         r.git(&["checkout", "-q", "-b", "aside", &base.to_string()]);
         let aside = r.commit("new.txt", "n\n", "aside adds a file");
@@ -782,28 +727,13 @@ pub(crate) mod tests {
         r.git(&["checkout", "-q", "-b", "dir-add", &with_dir.to_string()]);
         let adds = r.commit("dir/three.txt", "3\n", "add inside dir");
         assert!(sound(with_dir, moved, adds));
-        assert_ne!(
-            step(with_dir, moved, adds, false),
-            step(with_dir, moved, adds, true)
-        );
-        assert!(matches!(
-            run(&g, moved, adds, &opts(Method::Rebase)).unwrap(),
-            Outcome::Conflict { .. }
-        ));
+        assert_ne!(step(with_dir, moved, adds, false), step(with_dir, moved, adds, true));
+        assert!(matches!(run(&g, moved, adds, &opts(Method::Rebase)).unwrap(), Outcome::Conflict { .. }));
         // And the other way: the commit moves the directory, main added inside it.
-        r.git(&[
-            "checkout",
-            "-q",
-            "-b",
-            "dir-main-adds",
-            &with_dir.to_string(),
-        ]);
+        r.git(&["checkout", "-q", "-b", "dir-main-adds", &with_dir.to_string()]);
         let main_adds = r.commit("dir/four.txt", "4\n", "main adds inside dir");
         assert!(sound(with_dir, main_adds, moved));
-        assert_ne!(
-            step(with_dir, main_adds, moved, false),
-            step(with_dir, main_adds, moved, true)
-        );
+        assert_ne!(step(with_dir, main_adds, moved, false), step(with_dir, main_adds, moved, true));
         // The commit deletes what main changed: renames matter (it may have moved it).
         r.git(&["checkout", "-q", "-b", "gone", &base.to_string()]);
         r.git(&["rm", "-q", "keep.txt"]);
@@ -816,31 +746,11 @@ pub(crate) mod tests {
     fn a_rebase_past_its_deadline_stops_and_says_so() {
         let (r, main, topic) = diverged("rebase-deadline");
         let g = r.open();
-        let o = Opts {
-            deadline: Some(std::time::Instant::now()),
-            ..opts(Method::Rebase)
-        };
+        let o = Opts { deadline: Some(std::time::Instant::now()), ..opts(Method::Rebase) };
         let e = run(&g, main, topic, &o).unwrap_err();
-        assert!(
-            matches!(
-                e.downcast_ref::<TooManyToRebase>(),
-                Some(TooManyToRebase::Slow)
-            ),
-            "{e}"
-        );
+        assert!(matches!(e.downcast_ref::<TooManyToRebase>(), Some(TooManyToRebase::Slow)), "{e}");
         // Merge never replays, so a deadline says nothing to it.
-        assert!(
-            run(
-                &g,
-                main,
-                topic,
-                &Opts {
-                    deadline: Some(std::time::Instant::now()),
-                    ..opts(Method::Merge)
-                }
-            )
-            .is_ok()
-        );
+        assert!(run(&g, main, topic, &Opts { deadline: Some(std::time::Instant::now()), ..opts(Method::Merge) }).is_ok());
     }
 
     #[test]
@@ -951,31 +861,15 @@ pub(crate) mod tests {
         let r = Repo::new("squash-sessions");
         r.commit("a.txt", "1\n", "base");
         r.git(&["checkout", "-q", "-b", "topic"]);
-        r.commit(
-            "b.txt",
-            "b\n",
-            "b\n\nAgent-Session: https://agents.example/s/1",
-        );
-        let topic = r.commit(
-            "c.txt",
-            "c\n",
-            "c\n\nAgent-Session: https://agents.example/s/2\nAgent-Session: ftp://bad",
-        );
+        r.commit("b.txt", "b\n", "b\n\nAgent-Session: https://agents.example/s/1");
+        let topic = r.commit("c.txt", "c\n", "c\n\nAgent-Session: https://agents.example/s/2\nAgent-Session: ftp://bad");
         r.git(&["checkout", "-q", "main"]);
         let main = r.commit("a.txt", "2\n", "main");
         let g = r.open();
         let mut o = opts(Method::Squash);
-        o.sessions = vec![
-            "https://agents.example/s/0".into(),
-            "https://agents.example/s/1".into(),
-        ];
+        o.sessions = vec!["https://agents.example/s/0".into(), "https://agents.example/s/1".into()];
         let (oid, _) = created(run(&g, main, topic, &o).unwrap());
-        let msg = g
-            .find_commit(oid)
-            .unwrap()
-            .message_raw()
-            .unwrap()
-            .to_string();
+        let msg = g.find_commit(oid).unwrap().message_raw().unwrap().to_string();
         assert_eq!(
             msg,
             "Squashed\n\nAgent-Session: https://agents.example/s/0\nAgent-Session: https://agents.example/s/1\nAgent-Session: https://agents.example/s/2\n"
@@ -1020,19 +914,9 @@ pub(crate) mod tests {
     fn rebase_reports_each_rewritten_commit() {
         let (r, main, topic) = diverged("rebase-rewritten");
         let g = r.open();
-        let five = g
-            .find_commit(topic)
-            .unwrap()
-            .parent_ids()
-            .next()
-            .unwrap()
-            .detach();
+        let five = g.find_commit(topic).unwrap().parent_ids().next().unwrap().detach();
         match run(&g, main, topic, &opts(Method::Rebase)).unwrap() {
-            Outcome::Created {
-                oid: Some(tip),
-                rewritten,
-                ..
-            } => {
+            Outcome::Created { oid: Some(tip), rewritten, .. } => {
                 assert_eq!(rewritten.len(), 2);
                 assert_eq!((rewritten[0].0, rewritten[1].0), (five, topic));
                 assert_eq!(rewritten[1].1, tip);

@@ -28,12 +28,7 @@ pub enum Out {
     Bytes(Vec<u8>, String),
     /// A blob's bytes (or their encoding), its id and its decoded size; a large one's gate permit
     /// (flight.rs `blob_permit`), held until it's answered.
-    Blob {
-        data: Vec<u8>,
-        oid: String,
-        size: usize,
-        permit: crate::flight::BlobPermit,
-    },
+    Blob { data: Vec<u8>, oid: String, size: usize, permit: crate::flight::BlobPermit },
     /// A 200 JSON body already serialized (the gateway streams it through without parsing).
     JsonBytes(Vec<u8>),
     /// 503: the reachable set the read is judged by changed in R2 (readable.rs), named in a header.
@@ -96,10 +91,7 @@ pub(crate) fn open(dir: &Path) -> Res<gix::Repository> {
     std::fs::create_dir_all(dir.join("refs/heads"))?;
     std::fs::create_dir_all(dir.join("refs/tags"))?;
     write_once(&dir.join("HEAD"), "ref: refs/heads/main\n")?;
-    write_once(
-        &dir.join("config"),
-        "[core]\n\trepositoryformatversion = 0\n\tbare = true\n",
-    )?;
+    write_once(&dir.join("config"), "[core]\n\trepositoryformatversion = 0\n\tbare = true\n")?;
     let mut r = gix::open_opts(dir, gix::open::Options::isolated())?;
     r.object_cache_size_if_unset(64 << 20);
     crate::open_indexes(&r.objects, &dir.join("objects"))?;
@@ -107,10 +99,7 @@ pub(crate) fn open(dir: &Path) -> Res<gix::Repository> {
 }
 
 pub(crate) fn oid(v: &Value, key: &str) -> Res<ObjectId> {
-    let s = v
-        .get(key)
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("missing {key}"))?;
+    let s = v.get(key).and_then(Value::as_str).ok_or_else(|| format!("missing {key}"))?;
     Ok(ObjectId::from_hex(s.as_bytes())?)
 }
 
@@ -164,12 +153,7 @@ pub(crate) fn log(g: &gix::Repository, o: &Value) -> Res<Out> {
     log_capped(g, o, LOG_TIME, LOG_COMMITS)
 }
 
-pub(crate) fn log_capped(
-    g: &gix::Repository,
-    o: &Value,
-    time: std::time::Duration,
-    max_commits: usize,
-) -> Res<Out> {
+pub(crate) fn log_capped(g: &gix::Repository, o: &Value, time: std::time::Duration, max_commits: usize) -> Res<Out> {
     // Every commit read (skipped through `after`, or painted hidden) counts against the caps: an
     // `after` 900k commits deep took 3.0–3.4 s uncapped.
     let caps = super::code::Caps::new(g, time, max_commits);
@@ -181,37 +165,25 @@ pub(crate) fn log_capped(
 }
 
 /// What a log past its caps is told to do instead.
-pub(crate) const LOG_ADVICE: &str =
-    "Start nearer: list from an older commit (ref=<commit id>) rather than paging deep with after.";
+pub(crate) const LOG_ADVICE: &str = "Start nearer: list from an older commit (ref=<commit id>) rather than paging deep with after.";
 
 /// The page of history `o` asks for (`log`): walked through `walk`, which counts what it reads
 /// against the caps, and each commit listed read through `read`, which doesn't.
-pub(crate) fn log_page(
-    walk: &impl gix::objs::Find,
-    read: &impl gix::objs::Find,
-    o: &Value,
-) -> Res<Vec<Value>> {
+pub(crate) fn log_page(walk: &impl gix::objs::Find, read: &impl gix::objs::Find, o: &Value) -> Res<Vec<Value>> {
     let start = oids(o, "start")?;
     let hide = oids(o, "hide")?;
-    let limit = o
-        .get("limit")
-        .and_then(Value::as_u64)
-        .unwrap_or(50)
-        .min(1000) as usize;
+    let limit = o.get("limit").and_then(Value::as_u64).unwrap_or(50).min(1000) as usize;
     let after = o.get("after").and_then(Value::as_str).map(str::to_owned);
     let no_merges = o.get("noMerges").and_then(Value::as_bool).unwrap_or(false);
     let commits = gix::traverse::commit::Simple::new(start, walk)
-        .sorting(gix::traverse::commit::simple::Sorting::ByCommitTime(
-            Default::default(),
-        ))?
+        .sorting(gix::traverse::commit::simple::Sorting::ByCommitTime(Default::default()))?
         .hide(hide)?;
     let mut skipping = after.is_some();
     // With merges left out: the merge each commit landed in (walked newest first). A merge's first
     // parent is the line it landed on, so it inherits the merge's own landing (none on the start's
     // line); its other parents, and everything behind them until that line, landed in it. A commit
     // reached both ways keeps "none": it was on the line already.
-    let mut landed: std::collections::HashMap<ObjectId, Option<ObjectId>> =
-        std::collections::HashMap::new();
+    let mut landed: std::collections::HashMap<ObjectId, Option<ObjectId>> = std::collections::HashMap::new();
     let mut out = Vec::new();
     let mut buf = Vec::new();
     for info in commits {
@@ -227,14 +199,7 @@ pub(crate) fn log_page(
         };
         if no_merges {
             for (i, p) in info.parent_ids.iter().enumerate() {
-                mark(
-                    *p,
-                    if i == 0 {
-                        here
-                    } else {
-                        Some(here.unwrap_or(info.id))
-                    },
-                );
+                mark(*p, if i == 0 { here } else { Some(here.unwrap_or(info.id)) });
             }
             if info.parent_ids.len() > 1 {
                 continue;
@@ -246,13 +211,8 @@ pub(crate) fn log_page(
             }
             continue;
         }
-        let data = read
-            .try_find(&info.id, &mut buf)?
-            .ok_or_else(|| format!("commit {} not found", info.id))?;
-        let mut v = commit_value(
-            &info.id,
-            &gix::objs::CommitRef::from_bytes(data.data, gix::hash::Kind::Sha1)?,
-        )?;
+        let data = read.try_find(&info.id, &mut buf)?.ok_or_else(|| format!("commit {} not found", info.id))?;
+        let mut v = commit_value(&info.id, &gix::objs::CommitRef::from_bytes(data.data, gix::hash::Kind::Sha1)?)?;
         if let Some(m) = here {
             v["landedIn"] = json!(m.to_string());
         }
@@ -290,18 +250,10 @@ pub(crate) fn kind_str(m: gix::objs::tree::EntryMode) -> &'static str {
 }
 
 pub(crate) fn clean_path(o: &Value) -> String {
-    o.get("path")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim_matches('/')
-        .to_owned()
+    o.get("path").and_then(Value::as_str).unwrap_or("").trim_matches('/').to_owned()
 }
 
-pub(crate) fn tree_at<'r>(
-    g: &'r gix::Repository,
-    commit: ObjectId,
-    path: &str,
-) -> Res<Option<gix::Tree<'r>>> {
+pub(crate) fn tree_at<'r>(g: &'r gix::Repository, commit: ObjectId, path: &str) -> Res<Option<gix::Tree<'r>>> {
     let root = g.find_commit(commit)?.tree()?;
     if path.is_empty() {
         return Ok(Some(root));
@@ -320,13 +272,8 @@ pub(crate) fn tree(g: &gix::Repository, o: &Value) -> Res<Out> {
     let commit = oid(o, "commit")?;
     let path = clean_path(o);
     let recursive = o.get("recursive").and_then(Value::as_bool).unwrap_or(false);
-    let limit = o
-        .get("limit")
-        .and_then(Value::as_u64)
-        .map_or(MAX_TREE, |n| (n as usize).min(MAX_TREE));
-    let Some(t) = tree_at(g, commit, &path)? else {
-        return Ok(not_found("directory"));
-    };
+    let limit = o.get("limit").and_then(Value::as_u64).map_or(MAX_TREE, |n| (n as usize).min(MAX_TREE));
+    let Some(t) = tree_at(g, commit, &path)? else { return Ok(not_found("directory")) };
     let mut entries = Vec::new();
     let mut total = 0usize;
     let mut truncated = false;
@@ -343,11 +290,7 @@ pub(crate) fn tree(g: &gix::Repository, o: &Value) -> Res<Out> {
                 continue;
             }
             let name = e.filename.to_str_lossy().into_owned();
-            let p = if dir.is_empty() {
-                name.clone()
-            } else {
-                format!("{dir}/{name}")
-            };
+            let p = if dir.is_empty() { name.clone() } else { format!("{dir}/{name}") };
             let size = if e.mode.is_blob() || e.mode.is_link() {
                 Some(g.find_header(e.oid)?.size())
             } else {
@@ -356,24 +299,15 @@ pub(crate) fn tree(g: &gix::Repository, o: &Value) -> Res<Out> {
             if recursive && e.mode.is_tree() {
                 stack.push((p.clone(), e.oid.to_owned()));
             }
-            entries.push(
-                json!({"name": name, "path": p, "type": kind_str(e.mode), "mode": mode_str(e.mode),
-                "oid": e.oid.to_string(), "size": size}),
-            );
+            entries.push(json!({"name": name, "path": p, "type": kind_str(e.mode), "mode": mode_str(e.mode),
+                "oid": e.oid.to_string(), "size": size}));
         }
     }
     if recursive {
         entries.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
     }
-    let total = if recursive && truncated {
-        Value::Null
-    } else {
-        json!(total)
-    };
-    Ok(Out::Json(
-        200,
-        json!({"commit": commit.to_string(), "path": path, "entries": entries, "truncated": truncated, "total": total}),
-    ))
+    let total = if recursive && truncated { Value::Null } else { json!(total) };
+    Ok(Out::Json(200, json!({"commit": commit.to_string(), "path": path, "entries": entries, "truncated": truncated, "total": total})))
 }
 
 /// A read the gate turned away: 503, for the caller to try again.
@@ -387,19 +321,14 @@ pub(crate) fn blob(g: &gix::Repository, o: &Value) -> Res<Out> {
     let commit = oid(o, "commit")?;
     let path = clean_path(o);
     let root = g.find_commit(commit)?.tree()?;
-    let Some(e) = root.lookup_entry_by_path(&path)? else {
-        return Ok(not_found("file"));
-    };
+    let Some(e) = root.lookup_entry_by_path(&path)? else { return Ok(not_found("file")) };
     if !(e.mode().is_blob() || e.mode().is_link()) {
         return Ok(not_found("file"));
     }
     // Sized from its header first: past MAX_BLOB (GitHub's 100 MB) it is refused, never inflated.
     let size = g.find_header(e.object_id())?.size();
     if size > crate::code::MAX_BLOB {
-        return Ok(Out::Json(
-            413,
-            json!({"error": "blob too large", "size": size, "oid": e.object_id().to_string()}),
-        ));
+        return Ok(Out::Json(413, json!({"error": "blob too large", "size": size, "oid": e.object_id().to_string()})));
     }
     // Held until the answer is made: a large read counts against the builds' memory (flight.rs).
     let permit = match crate::flight::blob_permit(size, false) {
@@ -411,17 +340,9 @@ pub(crate) fn blob(g: &gix::Repository, o: &Value) -> Res<Out> {
     // content-length, so without it the gateway had to read every byte to count them (#104).
     let mut data = g.find_blob(e.object_id())?.detach().data;
     let size = data.len();
-    let n = o
-        .get("head")
-        .and_then(Value::as_u64)
-        .map_or(size, |h| (h as usize).min(size));
+    let n = o.get("head").and_then(Value::as_u64).map_or(size, |h| (h as usize).min(size));
     data.truncate(n);
-    Ok(Out::Blob {
-        data,
-        oid: e.object_id().to_string(),
-        size,
-        permit,
-    })
+    Ok(Out::Blob { data, oid: e.object_id().to_string(), size, permit })
 }
 
 /// `{commit, path}` → `{oid, language, lines}`: the file as highlighted HTML lines
@@ -430,30 +351,15 @@ pub(crate) fn highlight(cfg: &Cfg, g: &gix::Repository, o: &Value) -> Res<Out> {
     let commit = oid(o, "commit")?;
     let path = clean_path(o);
     let root = g.find_commit(commit)?.tree()?;
-    let Some(e) = root.lookup_entry_by_path(&path)? else {
-        return Ok(not_found("file"));
-    };
+    let Some(e) = root.lookup_entry_by_path(&path)? else { return Ok(not_found("file")) };
     if !e.mode().is_blob() {
         return Ok(not_found("file"));
     }
     let id = e.object_id();
     // The grammar depends on the file name, so the cache key is the blob and the name's extension.
-    let ext: String = path
-        .rsplit('/')
-        .next()
-        .unwrap_or("")
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '.')
-        .collect();
-    let cache = cfg
-        .data
-        .join("cache")
-        .join("highlight")
-        .join(format!("{id}-{ext}.json"));
-    if let Ok(v) = std::fs::read(&cache)
-        .map_err(|_| ())
-        .and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|_| ()))
-    {
+    let ext: String = path.rsplit('/').next().unwrap_or("").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').collect();
+    let cache = cfg.data.join("cache").join("highlight").join(format!("{id}-{ext}.json"));
+    if let Ok(v) = std::fs::read(&cache).map_err(|_| ()).and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|_| ())) {
         return Ok(Out::Json(200, v));
     }
     // Past highlight's MAX_BYTES it isn't highlighted: said from the header, the blob unread.
@@ -472,9 +378,7 @@ pub(crate) fn highlight(cfg: &Cfg, g: &gix::Repository, o: &Value) -> Res<Out> {
     }
     if let Some(dir) = cache.parent() {
         let tmp = dir.join(format!(".{}", super::unique_id()));
-        if std::fs::create_dir_all(dir).is_ok()
-            && std::fs::write(&tmp, serde_json::to_vec(&v)?).is_ok()
-        {
+        if std::fs::create_dir_all(dir).is_ok() && std::fs::write(&tmp, serde_json::to_vec(&v)?).is_ok() {
             std::fs::rename(&tmp, &cache).ok();
         }
     }
@@ -492,35 +396,20 @@ pub(crate) fn is_binary(d: &[u8]) -> bool {
 
 /// A side's bytes: none for no blob (the null id) or a submodule; a blob that isn't here is an
 /// error, never empty, so a read over too few packs fails rather than answering wrong.
-pub(crate) fn blob_data(
-    g: &gix::Repository,
-    id: &gix::oid,
-    mode: gix::objs::tree::EntryMode,
-) -> Res<Vec<u8>> {
+pub(crate) fn blob_data(g: &gix::Repository, id: &gix::oid, mode: gix::objs::tree::EntryMode) -> Res<Vec<u8>> {
     if mode.is_commit() || id.is_null() {
         return Ok(Vec::new());
     }
     Ok(g.find_blob(id)?.data.clone())
 }
 
-pub(crate) fn file_diff(
-    path: String,
-    old_path: Option<String>,
-    status: &str,
-    old: &[u8],
-    new: &[u8],
-    ws: Whitespace,
-) -> Value {
+pub(crate) fn file_diff(path: String, old_path: Option<String>, status: &str, old: &[u8], new: &[u8], ws: Whitespace) -> Value {
     if is_binary(old) || is_binary(new) {
         return json!({"path": path, "oldPath": old_path, "status": status, "additions": 0, "deletions": 0,
             "binary": true, "patch": null});
     }
     let d = LineDiff::new(old, new, ws);
-    let patch = if old.len() + new.len() > 4 * PATCH_LIMIT {
-        None
-    } else {
-        d.hunks().ok().filter(|p| p.len() <= PATCH_LIMIT)
-    };
+    let patch = if old.len() + new.len() > 4 * PATCH_LIMIT { None } else { d.hunks().ok().filter(|p| p.len() <= PATCH_LIMIT) };
     json!({"path": path, "oldPath": old_path, "status": status, "additions": d.additions(),
         "deletions": d.deletions(), "binary": false, "patch": patch})
 }
@@ -532,25 +421,9 @@ pub(crate) const MAX_CHANGES: usize = 3_000;
 pub(crate) const FILE_SIZE: u64 = 4 << 20;
 /// Lockfiles: changed in bulk by tools, read by no one, so left out of a diff until asked for.
 const GENERATED: &[&str] = &[
-    "Cargo.lock",
-    "pnpm-lock.yaml",
-    "package-lock.json",
-    "npm-shrinkwrap.json",
-    "yarn.lock",
-    "bun.lockb",
-    "bun.lock",
-    "composer.lock",
-    "Gemfile.lock",
-    "poetry.lock",
-    "uv.lock",
-    "Pipfile.lock",
-    "go.sum",
-    "flake.lock",
-    "mix.lock",
-    "pubspec.lock",
-    "Podfile.lock",
-    "packages.lock.json",
-    "gradle.lockfile",
+    "Cargo.lock", "pnpm-lock.yaml", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "bun.lockb", "bun.lock",
+    "composer.lock", "Gemfile.lock", "poetry.lock", "uv.lock", "Pipfile.lock", "go.sum", "flake.lock", "mix.lock",
+    "pubspec.lock", "Podfile.lock", "packages.lock.json", "gradle.lockfile",
 ];
 
 pub(crate) fn is_generated(path: &str) -> bool {
@@ -578,39 +451,15 @@ impl Budget {
     /// A page of a compare, a commit or a pull request's files: about 50 files, 3,000 lines or
     /// 2 MiB of patch inline; 500 changed lines a file; 64 MiB read.
     pub(crate) fn page() -> Self {
-        Budget {
-            files: 50,
-            lines: 3_000,
-            bytes: 2 << 20,
-            read: 64 << 20,
-            file_lines: 500,
-            spent: false,
-            asked: false,
-        }
+        Budget { files: 50, lines: 3_000, bytes: 2 << 20, read: 64 << 20, file_lines: 500, spent: false, asked: false }
     }
     /// One file asked for on its own ("Load diff"): up to 20,000 changed lines and PATCH_LIMIT.
     pub(crate) fn one() -> Self {
-        Budget {
-            files: 1,
-            lines: 20_000,
-            bytes: PATCH_LIMIT,
-            read: 2 * FILE_SIZE,
-            file_lines: 20_000,
-            spent: false,
-            asked: true,
-        }
+        Budget { files: 1, lines: 20_000, bytes: PATCH_LIMIT, read: 2 * FILE_SIZE, file_lines: 20_000, spent: false, asked: true }
     }
     /// Counting only (a pull request's size): no patches, `read` bounds the blobs loaded.
     pub(crate) fn counts() -> Self {
-        Budget {
-            files: 0,
-            lines: 0,
-            bytes: 0,
-            read: 64 << 20,
-            file_lines: 0,
-            spent: true,
-            asked: false,
-        }
+        Budget { files: 0, lines: 0, bytes: 0, read: 64 << 20, file_lines: 0, spent: true, asked: false }
     }
 }
 
@@ -626,13 +475,7 @@ pub(crate) struct Changed {
 
 /// A tree diff's changed files (no trees), sorted by path, stopping once more than `cap` are
 /// listed: → (changes, more than `cap`). Listing reads trees only, never blobs.
-pub(crate) fn tree_changes(
-    g: &gix::Repository,
-    old: Option<ObjectId>,
-    new: ObjectId,
-    cap: usize,
-    copies_as: &'static str,
-) -> Res<(Vec<Changed>, bool)> {
+pub(crate) fn tree_changes(g: &gix::Repository, old: Option<ObjectId>, new: ObjectId, cap: usize, copies_as: &'static str) -> Res<(Vec<Changed>, bool)> {
     use gix::object::tree::diff::ChangeDetached as C;
     let old_tree = match old {
         Some(id) => g.find_tree(id)?,
@@ -651,54 +494,12 @@ pub(crate) fn tree_changes(
             return Ok(std::ops::ControlFlow::Break(()));
         }
         out.push(match c.detach() {
-            C::Addition {
-                location,
-                entry_mode,
-                id,
-                ..
-            } => Changed {
-                path: location.to_string(),
-                from: None,
-                status: "added",
-                old: (null, entry_mode),
-                new: (id, entry_mode),
-            },
-            C::Deletion {
-                location,
-                entry_mode,
-                id,
-                ..
-            } => Changed {
-                path: location.to_string(),
-                from: None,
-                status: "deleted",
-                old: (id, entry_mode),
-                new: (null, entry_mode),
-            },
-            C::Modification {
-                location,
-                previous_entry_mode,
-                previous_id,
-                entry_mode,
-                id,
-                ..
-            } => Changed {
-                path: location.to_string(),
-                from: None,
-                status: "modified",
-                old: (previous_id, previous_entry_mode),
-                new: (id, entry_mode),
-            },
-            C::Rewrite {
-                source_location,
-                source_entry_mode,
-                source_id,
-                entry_mode,
-                id,
-                location,
-                copy,
-                ..
-            } => Changed {
+            C::Addition { location, entry_mode, id, .. } => Changed { path: location.to_string(), from: None, status: "added", old: (null, entry_mode), new: (id, entry_mode) },
+            C::Deletion { location, entry_mode, id, .. } => Changed { path: location.to_string(), from: None, status: "deleted", old: (id, entry_mode), new: (null, entry_mode) },
+            C::Modification { location, previous_entry_mode, previous_id, entry_mode, id, .. } => {
+                Changed { path: location.to_string(), from: None, status: "modified", old: (previous_id, previous_entry_mode), new: (id, entry_mode) }
+            }
+            C::Rewrite { source_location, source_entry_mode, source_id, entry_mode, id, location, copy, .. } => Changed {
                 path: location.to_string(),
                 from: Some(source_location.to_string()),
                 status: if copy { copies_as } else { "renamed" },
@@ -721,31 +522,16 @@ pub(crate) fn tree_changes(
 /// A blob's size from its object header (nothing loaded): 0 for none or a submodule; one that
 /// isn't here is an error.
 fn side_size(g: &gix::Repository, (id, mode): &Side) -> Res<u64> {
-    Ok(if id.is_null() || mode.is_commit() {
-        0
-    } else {
-        g.find_header(*id)?.size()
-    })
+    Ok(if id.is_null() || mode.is_commit() { 0 } else { g.find_header(*id)?.size() })
 }
 
 /// One changed file as a diff read returns it: `{path, oldPath, status, additions, deletions,
 /// binary, patch, lines, omitted, sha, changes}`. Its header (path, status, counts) always; its
 /// patch, and `hl`, only within `budget`. `omitted`: null (inline), "budget", "large", "binary",
 /// "generated", or "whitespace" (with whitespace hidden, its only change was whitespace). `additions`, `deletions`, `lines` and `changes` are null where it wasn't read.
-pub(crate) fn budgeted(
-    g: &gix::Repository,
-    c: &Changed,
-    budget: &mut Budget,
-    ws: Whitespace,
-    hl: Option<&mut super::code::DiffHl>,
-) -> Res<Value> {
+pub(crate) fn budgeted(g: &gix::Repository, c: &Changed, budget: &mut Budget, ws: Whitespace, hl: Option<&mut super::code::DiffHl>) -> Res<Value> {
     let (osize, nsize) = (side_size(g, &c.old)?, side_size(g, &c.new)?);
-    let sha = if c.status == "deleted" {
-        c.old.0
-    } else {
-        c.new.0
-    }
-    .to_string();
+    let sha = if c.status == "deleted" { c.old.0 } else { c.new.0 }.to_string();
     let head = |omitted: &str| {
         json!({"path": c.path, "oldPath": c.from, "status": c.status, "additions": null, "deletions": null, "binary": false,
             "patch": null, "lines": null, "changes": null, "omitted": omitted, "sha": sha})
@@ -775,8 +561,7 @@ pub(crate) fn budgeted(
         Some("generated")
     } else if v["patch"].is_null() || lines > budget.file_lines {
         Some("large")
-    } else if budget.spent || budget.files == 0 || lines > budget.lines || patch_len > budget.bytes
-    {
+    } else if budget.spent || budget.files == 0 || lines > budget.lines || patch_len > budget.bytes {
         budget.spent = true;
         Some("budget")
     } else {
@@ -793,13 +578,7 @@ pub(crate) fn budgeted(
         None => {
             v["omitted"] = Value::Null;
             if let Some(h) = hl {
-                h.annotate(
-                    &mut v,
-                    c.from.as_deref().unwrap_or(&c.path),
-                    &c.path,
-                    (&c.old.0, &od),
-                    (&c.new.0, &nd),
-                );
+                h.annotate(&mut v, c.from.as_deref().unwrap_or(&c.path), &c.path, (&c.old.0, &od), (&c.new.0, &nd));
             }
         }
     }
@@ -818,12 +597,7 @@ pub(crate) struct Paged {
 }
 
 #[cfg(test)]
-pub(crate) fn diff_trees(
-    g: &gix::Repository,
-    old: Option<ObjectId>,
-    new: ObjectId,
-    hl: Option<&mut super::code::DiffHl>,
-) -> Res<Vec<Value>> {
+pub(crate) fn diff_trees(g: &gix::Repository, old: Option<ObjectId>, new: ObjectId, hl: Option<&mut super::code::DiffHl>) -> Res<Vec<Value>> {
     Ok(diff_paged(g, old, new, None, false, Whitespace::Shown, hl)?.files)
 }
 
@@ -862,12 +636,7 @@ pub(crate) fn diff_paged(
     } else {
         None
     };
-    Ok(Paged {
-        files,
-        total,
-        more,
-        stats,
-    })
+    Ok(Paged { files, total, more, stats })
 }
 
 /// Most files one `diff` call builds (GitHub's per_page limit for a pull request's files).
@@ -885,12 +654,7 @@ pub(crate) fn diff(cfg: &Cfg, g: &gix::Repository, o: &Value) -> Res<Out> {
 /// A merge base, or the 422 body past its caps (code.rs merge_base).
 pub(crate) type MergeBase<'a> = dyn Fn(ObjectId, ObjectId) -> Result<Option<ObjectId>, Value> + 'a;
 
-pub(crate) fn diff_with(
-    cfg: &Cfg,
-    g: &gix::Repository,
-    o: &Value,
-    merge_base: &MergeBase,
-) -> Res<Out> {
+pub(crate) fn diff_with(cfg: &Cfg, g: &gix::Repository, o: &Value, merge_base: &MergeBase) -> Res<Out> {
     let head = oid(o, "head")?;
     let hc = g.find_commit(head)?;
     let (from, mb) = if o.get("base").is_some_and(|b| !b.is_null()) {
@@ -907,30 +671,14 @@ pub(crate) fn diff_with(
         Some(c) => Some(g.find_commit(c)?.tree_id()?.detach()),
         None => None,
     };
-    let mut hl = o
-        .get("hl")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-        .then(|| super::code::DiffHl::new(cfg));
+    let mut hl = o.get("hl").and_then(Value::as_bool).unwrap_or(false).then(|| super::code::DiffHl::new(cfg));
     // `perPage` (≤ 100; 0: no files) and `page` (from 1): only that page's files are built.
     // Absent, perPage is MAX_DIFF_PAGE: no call builds more than that many patches.
-    let per_page = o
-        .get("perPage")
-        .and_then(Value::as_u64)
-        .unwrap_or(MAX_DIFF_PAGE)
-        .min(MAX_DIFF_PAGE) as usize;
+    let per_page = o.get("perPage").and_then(Value::as_u64).unwrap_or(MAX_DIFF_PAGE).min(MAX_DIFF_PAGE) as usize;
     let page = o.get("page").and_then(Value::as_u64).unwrap_or(1).max(1) as usize;
     let range = Some(((page - 1).saturating_mul(per_page), per_page));
     let stats = o.get("stats").and_then(Value::as_bool).unwrap_or(false);
-    let d = diff_paged(
-        g,
-        old_tree,
-        hc.tree_id()?.detach(),
-        range,
-        stats,
-        Whitespace::of(o),
-        hl.as_mut(),
-    )?;
+    let d = diff_paged(g, old_tree, hc.tree_id()?.detach(), range, stats, Whitespace::of(o), hl.as_mut())?;
     let mut v = json!({"mergeBase": mb.map(|m| m.to_string()), "files": d.files, "totalFiles": d.total, "truncated": d.more});
     if let Some((a, del, partial)) = d.stats {
         v["additions"] = json!(a);
@@ -951,13 +699,7 @@ pub(crate) fn diff_with(
 /// anything is stored, and a dry run answers it too.
 /// `method` out: "up-to-date" (theirs already in ours), "fast-forward", the method asked for, or
 /// "conflict" (with the paths, and for rebase the head-side commit that conflicted).
-pub(crate) fn merge(
-    cfg: &Cfg,
-    repo: &str,
-    g: gix::Repository,
-    o: &Value,
-    max_objects: Option<u64>,
-) -> Res<Out> {
+pub(crate) fn merge(cfg: &Cfg, repo: &str, g: gix::Repository, o: &Value, max_objects: Option<u64>) -> Res<Out> {
     use super::merge::{Method, Opts, Outcome, Who, run};
     let ours = oid(o, "ours")?;
     let theirs = oid(o, "theirs")?;
@@ -969,76 +711,36 @@ pub(crate) fn merge(
     // commits too, in memory, to count them the same way. A real merge refused leaves what it made
     // as loose objects in this container's copy, as any merge does (store_pack reads them there):
     // nothing refers to them, and they go with the copy.
-    let carried = match max_objects
-        .filter(|_| carry)
-        .map(|max| Carry::of(&g, ours, theirs, max))
-        .transpose()?
-    {
+    let carried = match max_objects.filter(|_| carry).map(|max| Carry::of(&g, ours, theirs, max)).transpose()? {
         Some(Err(refusal)) => return Ok(Out::Json(422, refusal)),
         Some(Ok(c)) => Some(c),
         None => None,
     };
     let method = Method::parse(o.get("method").and_then(Value::as_str))?;
     let s = |v: &Value, k: &str, d: &str| v.get(k).and_then(Value::as_str).unwrap_or(d).to_owned();
-    let author = o.get("author").filter(|a| a.is_object()).map(|a| Who {
-        name: s(a, "name", "githost"),
-        email: s(a, "email", "githost@githost"),
-    });
+    let author = o.get("author").filter(|a| a.is_object()).map(|a| Who { name: s(a, "name", "githost"), email: s(a, "email", "githost@githost") });
     let opts = Opts {
         method,
-        fast_forward: o
-            .get("fastForward")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
-        message: s(
-            o,
-            "message",
-            if method == Method::Squash {
-                "Squash"
-            } else {
-                "Merge"
-            },
-        ),
-        merger: Who {
-            name: s(o, "name", "githost"),
-            email: s(o, "email", "githost@githost"),
-        },
+        fast_forward: o.get("fastForward").and_then(Value::as_bool).unwrap_or(true),
+        message: s(o, "message", if method == Method::Squash { "Squash" } else { "Merge" }),
+        merger: Who { name: s(o, "name", "githost"), email: s(o, "email", "githost@githost") },
         author,
         now: new_commit_time(o)?,
         write: !dry || carried.is_some(),
-        sessions: o
-            .get("sessions")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .take(20)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default(),
+        sessions: o.get("sessions").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).take(20).map(str::to_owned).collect()).unwrap_or_default(),
         deadline: None,
     };
     let g = if dry { g.with_object_memory() } else { g };
     // The new tip as a commit (`commit_json`), for callers that describe it (the merge queue's
     // merge_group.head_commit); never on a dry run, whose objects are in memory only.
-    let described = |id: ObjectId| -> Res<Value> {
-        if dry {
-            Ok(Value::Null)
-        } else {
-            commit_json(&g.find_commit(id)?)
-        }
-    };
+    let described = |id: ObjectId| -> Res<Value> { if dry { Ok(Value::Null) } else { commit_json(&g.find_commit(id)?) } };
     let outcome = match run(&g, ours, theirs, &opts) {
         Ok(out) => out,
         Err(e) => return too_far(e),
     };
     let (method, commit, commits, rewritten) = match outcome {
         Outcome::UpToDate => {
-            return Ok(Out::Json(
-                200,
-                json!({"method": "up-to-date", "oid": ours.to_string(), "conflicts": [], "conflictsTotal": 0, "commit": described(ours)?, "rewritten": []}),
-            ));
+            return Ok(Out::Json(200, json!({"method": "up-to-date", "oid": ours.to_string(), "conflicts": [], "conflictsTotal": 0, "commit": described(ours)?, "rewritten": []})));
         }
         Outcome::FastForward(t) => {
             let mut v = json!({"method": "fast-forward", "oid": t.to_string(), "conflicts": [], "conflictsTotal": 0, "commit": described(t)?, "rewritten": []});
@@ -1049,50 +751,22 @@ pub(crate) fn merge(
             merge_hooks(&g, o, ours, t, &mut v);
             return Ok(Out::Json(200, v));
         }
-        Outcome::Conflict {
-            paths,
-            total,
-            commit,
-        } => {
+        Outcome::Conflict { paths, total, commit } => {
             return Ok(Out::Json(
                 200,
                 json!({"method": "conflict", "oid": null, "conflicts": paths, "conflictsTotal": total, "conflictCommit": commit.map(|c| c.to_string()), "rewritten": []}),
             ));
         }
-        Outcome::Created {
-            method,
-            oid,
-            commits,
-            rewritten,
-        } => match oid {
-            Some(c)
-                if let Some(carried) = &carried
-                    && let Some(refusal) = carried.refusal(&g, c)? =>
-            {
-                return Ok(Out::Json(422, refusal));
-            }
+        Outcome::Created { method, oid, commits, rewritten } => match oid {
+            Some(c) if let Some(carried) = &carried && let Some(refusal) = carried.refusal(&g, c)? => return Ok(Out::Json(422, refusal)),
             // A dry run's answer names no commit: what it made is in memory only.
-            Some(_) if dry => {
-                return Ok(Out::Json(
-                    200,
-                    json!({"method": method.as_str(), "oid": null, "conflicts": [], "conflictsTotal": 0, "commits": commits, "rewritten": []}),
-                ));
-            }
-            None => {
-                return Ok(Out::Json(
-                    200,
-                    json!({"method": method.as_str(), "oid": null, "conflicts": [], "conflictsTotal": 0, "commits": commits, "rewritten": []}),
-                ));
-            }
+            Some(_) if dry => return Ok(Out::Json(200, json!({"method": method.as_str(), "oid": null, "conflicts": [], "conflictsTotal": 0, "commits": commits, "rewritten": []}))),
+            None => return Ok(Out::Json(200, json!({"method": method.as_str(), "oid": null, "conflicts": [], "conflictsTotal": 0, "commits": commits, "rewritten": []}))),
             Some(c) => (method, c, commits, rewritten),
         },
     };
     // A fork's pull carries the head's objects; within one repository the base holds them.
-    let pack = if carry {
-        store_pack(cfg, repo, &g, o, &[commit, theirs], &[ours])?
-    } else {
-        store_pack(cfg, repo, &g, o, &[commit], &[ours, theirs])?
-    };
+    let pack = if carry { store_pack(cfg, repo, &g, o, &[commit, theirs], &[ours])? } else { store_pack(cfg, repo, &g, o, &[commit], &[ours, theirs])? };
     let mut v = json!({
         "method": method.as_str(), "oid": commit.to_string(), "conflicts": [], "conflictsTotal": 0, "commits": commits, "pack": pack,
         "commit": described(commit)?,
@@ -1107,15 +781,11 @@ pub(crate) fn merge(
 /// head?}` in the request, the answer's `hooks` is push_hooks' for `ref` moving `ours` → `tip`, from
 /// the objects this merge just wrote. Never on a dry run.
 fn merge_hooks(g: &gix::Repository, o: &Value, ours: ObjectId, tip: ObjectId, v: &mut Value) {
-    let Some(h) = o.get("hooks").filter(|h| h.is_object()) else {
-        return;
-    };
+    let Some(h) = o.get("hooks").filter(|h| h.is_object()) else { return };
     if o.get("dryRun").and_then(Value::as_bool).unwrap_or(false) {
         return;
     }
-    let Some(r) = h.get("ref").and_then(Value::as_str) else {
-        return;
-    };
+    let Some(r) = h.get("ref").and_then(Value::as_str) else { return };
     let commands = [(r.to_owned(), ours.to_string(), tip.to_string())];
     v["hooks"] = match hooks_answer(&g.objects, h, &commands) {
         Ok(a) => serde_json::to_value(&a).unwrap_or(Value::Null),
@@ -1132,9 +802,7 @@ fn merge_hooks(g: &gix::Repository, o: &Value, ours: ObjectId, tip: ObjectId, v:
 fn new_commit_time(o: &Value) -> Res<i64> {
     match o.get("now").and_then(Value::as_i64) {
         Some(t) => Ok(t),
-        None => Ok(std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_secs() as i64),
+        None => Ok(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64),
     }
 }
 
@@ -1149,23 +817,12 @@ struct Carry {
 
 impl Carry {
     /// The head's objects, or, where they alone are past `max`, the 422 body.
-    fn of(
-        g: &gix::Repository,
-        ours: ObjectId,
-        theirs: ObjectId,
-        max: u64,
-    ) -> Res<Result<Carry, Value>> {
+    fn of(g: &gix::Repository, ours: ObjectId, theirs: ObjectId, max: u64) -> Res<Result<Carry, Value>> {
         let max = usize::try_from(max).unwrap_or(usize::MAX);
-        let head: std::collections::HashSet<ObjectId> =
-            Self::added(g, theirs, &[ours], max)?.into_iter().collect();
+        let head: std::collections::HashSet<ObjectId> = Self::added(g, theirs, &[ours], max)?.into_iter().collect();
         Ok(match Self::over(head.len(), max) {
             Some(refusal) => Err(refusal),
-            None => Ok(Carry {
-                ours,
-                theirs,
-                max,
-                head,
-            }),
+            None => Ok(Carry { ours, theirs, max, head }),
         })
     }
 
@@ -1173,27 +830,15 @@ impl Carry {
     /// limit. Only the merge's own commits are read, through `g`, so those in memory count.
     fn refusal(&self, g: &gix::Repository, tip: ObjectId) -> Res<Option<Value>> {
         let own = Self::added(g, tip, &[self.ours, self.theirs], self.max)?;
-        Ok(Self::over(
-            self.head.len() + own.iter().filter(|id| !self.head.contains(*id)).count(),
-            self.max,
-        ))
+        Ok(Self::over(self.head.len() + own.iter().filter(|id| !self.head.contains(*id)).count(), self.max))
     }
 
     /// What the commits `tip` reaches and `hidden` don't add over their parents, as write_pack finds
     /// what a pack holds. Past `max` commits, those alone: the walk stops there, so a fork that
     /// rewrote everything costs no more.
-    fn added(
-        g: &gix::Repository,
-        tip: ObjectId,
-        hidden: &[ObjectId],
-        max: usize,
-    ) -> Res<Vec<ObjectId>> {
+    fn added(g: &gix::Repository, tip: ObjectId, hidden: &[ObjectId], max: usize) -> Res<Vec<ObjectId>> {
         let mut commits = Vec::new();
-        for info in g
-            .rev_walk([tip])
-            .with_hidden(hidden.iter().copied())
-            .all()?
-        {
+        for info in g.rev_walk([tip]).with_hidden(hidden.iter().copied()).all()? {
             commits.push(info?.id);
             if commits.len() > max {
                 return Ok(commits);
@@ -1214,27 +859,13 @@ impl Carry {
 
 /// Store what `tips` reach and `common` don't, as the key `o` names: read from `g`, where a merge's new
 /// objects are, and kept in the repository's cache.
-fn store_pack(
-    cfg: &Cfg,
-    repo: &str,
-    g: &gix::Repository,
-    o: &Value,
-    tips: &[ObjectId],
-    common: &[ObjectId],
-) -> Res<Value> {
+fn store_pack(cfg: &Cfg, repo: &str, g: &gix::Repository, o: &Value, tips: &[ObjectId], common: &[ObjectId]) -> Res<Value> {
     let db = odb_at(g.objects.store_ref().path())?;
-    store(cfg, repo, o, |file| {
-        super::write_pack_between(&db, tips, common, file)
-    })
+    store(cfg, repo, o, |file| super::write_pack_between(&db, tips, common, file))
 }
 
 /// Store `objects` as a pack of their own, whole, as `store_pack` stores a merge's.
-pub(crate) fn store_objects(
-    cfg: &Cfg,
-    repo: &str,
-    o: &Value,
-    objects: &[githost_commit::Obj],
-) -> Res<Value> {
+pub(crate) fn store_objects(cfg: &Cfg, repo: &str, o: &Value, objects: &[githost_commit::Obj]) -> Res<Value> {
     let (pack, _) = githost_commit::pack(objects)?;
     store(cfg, repo, o, |file| Ok(file.write_all(&pack)?))
 }
@@ -1244,22 +875,14 @@ pub(crate) fn store_objects(
 pub(crate) fn refused_for_tokens(made: Res<Out>) -> Res<Out> {
     match made {
         Err(e) => match e.downcast::<super::leaked::TokensFound>() {
-            Ok(t) => Ok(Out::Json(
-                422,
-                json!({"error": t.to_string(), "tokens": t.found, "tokensMore": t.more}),
-            )),
+            Ok(t) => Ok(Out::Json(422, json!({"error": t.to_string(), "tokens": t.found, "tokensMore": t.more}))),
             Err(e) => Err(e),
         },
         ok => ok,
     }
 }
 
-fn store(
-    cfg: &Cfg,
-    repo: &str,
-    o: &Value,
-    write: impl FnOnce(&mut dyn std::io::Write) -> Res<()>,
-) -> Res<Value> {
+fn store(cfg: &Cfg, repo: &str, o: &Value, write: impl FnOnce(&mut dyn std::io::Write) -> Res<()>) -> Res<Value> {
     let key = o.get("key").and_then(Value::as_str).ok_or("key required")?;
     if !super::valid_key(key, repo) {
         return Err("invalid pack key".into());
@@ -1326,39 +949,24 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
     // refuses the whole request, so a fast-forward that fits where a squash is one object over
     // isn't offered: too rare to be a state of its own.
     let carry = o.get("carry").and_then(Value::as_bool) == Some(true);
-    let carried = match max_objects
-        .filter(|_| carry)
-        .map(|max| Carry::of(&g, ours, theirs, max))
-        .transpose()?
-    {
+    let carried = match max_objects.filter(|_| carry).map(|max| Carry::of(&g, ours, theirs, max)).transpose()? {
         Some(Err(refusal)) => return Ok(Out::Json(422, refusal)),
         Some(Ok(c)) => Some(c),
         None => None,
     };
     let methods: Vec<Method> = match o.get("methods").and_then(Value::as_array) {
         None => vec![Method::Merge, Method::Squash, Method::Rebase],
-        Some(a) => a
-            .iter()
-            .map(|m| Method::parse(m.as_str()))
-            .collect::<Res<_>>()?,
+        Some(a) => a.iter().map(|m| Method::parse(m.as_str())).collect::<Res<_>>()?,
     };
     let want_owners = o.get("owners").and_then(Value::as_bool) == Some(true);
     // `paths: N`: the paths the change makes (merge-base(ours, theirs)..theirs), at most N, with
     // `truncated`; one tree diff shared with the code owners. `unrelated`: the two share no commit,
     // so the paths are every file of `theirs`, which says nothing of what it changes.
-    let want_paths = o
-        .get("paths")
-        .and_then(Value::as_u64)
-        .map(|n| n.min(super::owners::MAX_PATHS as u64) as usize);
+    let want_paths = o.get("paths").and_then(Value::as_u64).map(|n| n.min(super::owners::MAX_PATHS as u64) as usize);
     let (owners, paths) = match want_paths {
         Some(n) => {
-            let (all, from) =
-                super::owners::changed_paths_from(&g, ours, theirs, super::owners::MAX_PATHS)?;
-            let owners = if want_owners {
-                Some(super::owners::for_merge(&g, ours, theirs, Some(&all))?)
-            } else {
-                None
-            };
+            let (all, from) = super::owners::changed_paths_from(&g, ours, theirs, super::owners::MAX_PATHS)?;
+            let owners = if want_owners { Some(super::owners::for_merge(&g, ours, theirs, Some(&all))?) } else { None };
             let shown = &all[..all.len().min(n)];
             let mut p = json!({"paths": shown, "truncated": all.len() > n});
             if from.is_none() {
@@ -1366,14 +974,7 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
             }
             (owners, Some(p))
         }
-        None => (
-            if want_owners {
-                Some(super::owners::for_merge(&g, ours, theirs, None)?)
-            } else {
-                None
-            },
-            None,
-        ),
+        None => (if want_owners { Some(super::owners::for_merge(&g, ours, theirs, None)?) } else { None }, None),
     };
     // `size: true`: the change's size, merge-base(ours, theirs)..theirs as the pull request's diff
     // counts it (`diff` with `base` and `stats`), so one call answers mergeability and size.
@@ -1388,15 +989,7 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
         };
         let new_tree = g.find_commit(theirs)?.tree_id()?.detach();
         // A pull request's size counts every change, whitespace included, as GitHub's does.
-        let d = diff_paged(
-            &g,
-            old_tree,
-            new_tree,
-            Some((0, 0)),
-            true,
-            Whitespace::Shown,
-            None,
-        )?;
+        let d = diff_paged(&g, old_tree, new_tree, Some((0, 0)), true, Whitespace::Shown, None)?;
         let (a, del, partial) = d.stats.unwrap_or((0, 0, false));
         let mut size = json!({"files": d.total, "additions": a, "deletions": del});
         // What both sides share: whether the base moved on in code since is the caller's to say.
@@ -1419,10 +1012,7 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
         method,
         fast_forward: true,
         message: String::new(),
-        merger: Who {
-            name: "githost".into(),
-            email: "githost@githost".into(),
-        },
+        merger: Who { name: "githost".into(), email: "githost@githost".into() },
         author: None,
         now: 0,
         // Into memory, and only to count what a carrying merge would store.
@@ -1433,15 +1023,9 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
     };
     let state = |out: Outcome| match out {
         Outcome::UpToDate => json!({"state": "up-to-date", "conflicts": [], "conflictsTotal": 0}),
-        Outcome::FastForward(_) => {
-            json!({"state": "fast-forward", "conflicts": [], "conflictsTotal": 0})
-        }
+        Outcome::FastForward(_) => json!({"state": "fast-forward", "conflicts": [], "conflictsTotal": 0}),
         Outcome::Created { .. } => json!({"state": "clean", "conflicts": [], "conflictsTotal": 0}),
-        Outcome::Conflict {
-            paths,
-            total,
-            commit,
-        } => {
+        Outcome::Conflict { paths, total, commit } => {
             json!({"state": "conflict", "conflicts": paths, "conflictsTotal": total, "conflictCommit": commit.map(|c| c.to_string())})
         }
     };
@@ -1455,10 +1039,7 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
                     None => {
                         let v = match run(&g, ours, theirs, &opts(Method::Merge)) {
                             // A squash stores the same trees under one commit, so it counts the same.
-                            Ok(Outcome::Created { oid: Some(c), .. })
-                                if let Some(carried) = &carried
-                                    && let Some(refusal) = carried.refusal(&g, c)? =>
-                            {
+                            Ok(Outcome::Created { oid: Some(c), .. }) if let Some(carried) = &carried && let Some(refusal) = carried.refusal(&g, c)? => {
                                 return Ok(Out::Json(422, refusal));
                             }
                             Ok(out) => state(out),
@@ -1472,8 +1053,7 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
                 // carrying one counts beside the head's objects.
                 if m == Method::Squash && v["state"] == "fast-forward" {
                     if let Some(carried) = &carried
-                        && let Outcome::Created { oid: Some(c), .. } =
-                            run(&g, ours, theirs, &opts(Method::Squash))?
+                        && let Outcome::Created { oid: Some(c), .. } = run(&g, ours, theirs, &opts(Method::Squash))?
                         && let Some(refusal) = carried.refusal(&g, c)?
                     {
                         return Ok(Out::Json(422, refusal));
@@ -1486,10 +1066,7 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
             // Past REBASE_LIMIT only the rebase is unavailable; merge and squash still answer.
             Method::Rebase => match run(&g, ours, theirs, &opts(Method::Rebase)) {
                 // Past the limit with its rewritten commits, only the rebase is unavailable.
-                Ok(Outcome::Created { oid: Some(c), .. })
-                    if let Some(carried) = &carried
-                        && let Some(refusal) = carried.refusal(&g, c)? =>
-                {
+                Ok(Outcome::Created { oid: Some(c), .. }) if let Some(carried) = &carried && let Some(refusal) = carried.refusal(&g, c)? => {
                     json!({"state": "unavailable", "conflicts": [], "conflictsTotal": 0, "reason": refusal["error"]})
                 }
                 Ok(out) => state(out),
@@ -1520,35 +1097,21 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
 pub(crate) fn hunks(g: &gix::Repository, o: &Value) -> Res<Out> {
     use super::review::{Side, hunk};
     let head = oid(o, "head")?;
-    let mut base = if o.get("base").is_some_and(|b| !b.is_null()) {
-        Some(oid(o, "base")?)
-    } else {
-        None
-    };
+    let mut base = if o.get("base").is_some_and(|b| !b.is_null()) { Some(oid(o, "base")?) } else { None };
     if let (Some(b), Some(true)) = (base, o.get("mergeBase").and_then(Value::as_bool)) {
         base = match super::code::merge_base(g, b, head) {
             Ok(mb) => mb,
             Err(v) => return Ok(Out::Json(422, v)),
         };
     }
-    let comments = o
-        .get("comments")
-        .and_then(Value::as_array)
-        .ok_or("comments required")?;
+    let comments = o.get("comments").and_then(Value::as_array).ok_or("comments required")?;
     if comments.len() > 300 {
         return Err("at most 300 comments".into());
     }
     let mut out = Vec::with_capacity(comments.len());
     for c in comments {
-        let path = c
-            .get("path")
-            .and_then(Value::as_str)
-            .ok_or("path required")?
-            .trim_matches('/');
-        let line = c
-            .get("line")
-            .and_then(Value::as_u64)
-            .ok_or("line required")? as u32;
+        let path = c.get("path").and_then(Value::as_str).ok_or("path required")?.trim_matches('/');
+        let line = c.get("line").and_then(Value::as_u64).ok_or("line required")? as u32;
         let side = Side::parse(c.get("side").and_then(Value::as_str))?;
         out.push(match hunk(g, base, head, path, line, side)? {
             Some((h, p)) => json!({"diffHunk": h, "position": p}),
@@ -1567,94 +1130,42 @@ fn suggest(cfg: &Cfg, repo: &str, g: gix::Repository, o: &Value) -> Res<Out> {
     use super::review::{Applied, Edit, Who, apply};
     let head = oid(o, "head")?;
     let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
-    let edits = o
-        .get("edits")
-        .and_then(Value::as_array)
-        .ok_or("edits required")?;
+    let edits = o.get("edits").and_then(Value::as_array).ok_or("edits required")?;
     if edits.is_empty() || edits.len() > 100 {
         return Err("1 to 100 edits".into());
     }
     let edits = edits
         .iter()
         .map(|e| {
-            let n = |k: &str| {
-                e.get(k)
-                    .and_then(Value::as_u64)
-                    .map(|n| n as usize)
-                    .ok_or_else(|| format!("{k} required"))
-            };
+            let n = |k: &str| e.get(k).and_then(Value::as_u64).map(|n| n as usize).ok_or_else(|| format!("{k} required"));
             let start = n("startLine")?;
-            let end = e
-                .get("endLine")
-                .and_then(Value::as_u64)
-                .map(|n| n as usize)
-                .unwrap_or(start);
-            let path = s(e, "path")
-                .ok_or("path required")?
-                .trim_matches('/')
-                .to_owned();
+            let end = e.get("endLine").and_then(Value::as_u64).map(|n| n as usize).unwrap_or(start);
+            let path = s(e, "path").ok_or("path required")?.trim_matches('/').to_owned();
             let expected = match e.get("expectedAt").and_then(Value::as_str) {
                 None => s(e, "expected"),
-                Some(at) => match super::review::lines_at(
-                    &g,
-                    ObjectId::from_hex(at.as_bytes())?,
-                    &path,
-                    start,
-                    end,
-                )? {
+                Some(at) => match super::review::lines_at(&g, ObjectId::from_hex(at.as_bytes())?, &path, start, end)? {
                     Some(t) => Some(t),
-                    None => {
-                        return Ok(Err((
-                            path,
-                            "the suggested lines are not in the commit it was made on".to_owned(),
-                        )));
-                    }
+                    None => return Ok(Err((path, "the suggested lines are not in the commit it was made on".to_owned()))),
                 },
             };
             let replacement = s(e, "replacement").ok_or("replacement required")?;
-            Ok(Ok(Edit {
-                path,
-                start,
-                end,
-                replacement,
-                expected,
-            }))
+            Ok(Ok(Edit { path, start, end, replacement, expected }))
         })
         .collect::<Res<Vec<Result<Edit, (String, String)>>>>()?;
     let edits = match edits.into_iter().collect::<Result<Vec<Edit>, _>>() {
         Ok(e) => e,
-        Err((path, reason)) => {
-            return Ok(Out::Json(
-                409,
-                json!({"error": "conflict", "path": path, "reason": reason}),
-            ));
-        }
+        Err((path, reason)) => return Ok(Out::Json(409, json!({"error": "conflict", "path": path, "reason": reason}))),
     };
-    let by = Who {
-        name: s(o, "name").unwrap_or("githost".into()),
-        email: s(o, "email").unwrap_or("githost@githost".into()),
-    };
+    let by = Who { name: s(o, "name").unwrap_or("githost".into()), email: s(o, "email").unwrap_or("githost@githost".into()) };
     let co: Vec<Who> = o
         .get("coAuthors")
         .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|c| {
-                    Some(Who {
-                        name: s(c, "name")?,
-                        email: s(c, "email")?,
-                    })
-                })
-                .collect()
-        })
+        .map(|a| a.iter().filter_map(|c| Some(Who { name: s(c, "name")?, email: s(c, "email")? })).collect())
         .unwrap_or_default();
     let message = s(o, "message").unwrap_or("Apply suggestions from code review".into());
     let now = new_commit_time(o)?;
     match apply(&g, head, &edits, &message, &by, &co, now)? {
-        Applied::Conflict { path, reason } => Ok(Out::Json(
-            409,
-            json!({"error": "conflict", "path": path, "reason": reason}),
-        )),
+        Applied::Conflict { path, reason } => Ok(Out::Json(409, json!({"error": "conflict", "path": path, "reason": reason}))),
         Applied::Commit(c) => {
             let pack = store_pack(cfg, repo, &g, o, &[c], &[head])?;
             let mut v = json!({"oid": c.to_string(), "pack": pack});
@@ -1674,15 +1185,7 @@ mod open_tests {
     #[test]
     fn concurrent_first_opens_never_see_a_partial_head() {
         let root = std::env::temp_dir().join(format!("githost-open-race-{}", crate::unique_id()));
-        let cfg = std::sync::Arc::new(Cfg {
-            data: root.join("data"),
-            gateway: String::new(),
-            inbound: String::new(),
-            egress: String::new(),
-            grants: Default::default(),
-            fill: Default::default(),
-            wait: crate::flight::WAIT_CAP,
-        });
+        let cfg = std::sync::Arc::new(Cfg { data: root.join("data"), gateway: String::new(), inbound: String::new(), egress: String::new(), grants: Default::default(), fill: Default::default(), wait: crate::flight::WAIT_CAP });
         for round in 0..300 {
             let repo = format!("race{round}");
             let barrier = std::sync::Arc::new(std::sync::Barrier::new(16));
@@ -1692,30 +1195,16 @@ mod open_tests {
                     std::thread::spawn(move || {
                         barrier.wait();
                         // Read HEAD as the request did (open alone doesn't).
-                        open(&cfg.data.join(&repo))
-                            .map_err(|e| e.to_string())
-                            .and_then(|g| g.head_name().map(|_| ()).map_err(|e| e.to_string()))
+                        open(&cfg.data.join(&repo)).map_err(|e| e.to_string()).and_then(|g| g.head_name().map(|_| ()).map_err(|e| e.to_string()))
                     })
                 })
                 .collect();
             for t in threads {
-                t.join()
-                    .unwrap()
-                    .unwrap_or_else(|e| panic!("round {round}: {e}"));
+                t.join().unwrap().unwrap_or_else(|e| panic!("round {round}: {e}"));
             }
             let dir = cfg.data.join(&repo);
-            assert_eq!(
-                std::fs::read_to_string(dir.join("HEAD")).unwrap(),
-                "ref: refs/heads/main\n"
-            );
-            assert!(
-                std::fs::read_dir(&dir).unwrap().all(|e| !e
-                    .unwrap()
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with('.')),
-                "temp files left"
-            );
+            assert_eq!(std::fs::read_to_string(dir.join("HEAD")).unwrap(), "ref: refs/heads/main\n");
+            assert!(std::fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().starts_with('.')), "temp files left");
         }
         std::fs::remove_dir_all(&root).ok();
     }
@@ -1731,17 +1220,7 @@ mod tests {
     /// GitHub's `patch`: a new file from nothing, one line without its count, carriage returns kept.
     #[test]
     fn patch_headers_as_git_writes_them() {
-        let patch = |old: &str, new: &str| {
-            super::file_diff(
-                "a".into(),
-                None,
-                "modified",
-                old.as_bytes(),
-                new.as_bytes(),
-                Whitespace::Shown,
-            )["patch"]
-                .clone()
-        };
+        let patch = |old: &str, new: &str| super::file_diff("a".into(), None, "modified", old.as_bytes(), new.as_bytes(), Whitespace::Shown)["patch"].clone();
         assert_eq!(patch("", "x\n"), "@@ -0,0 +1 @@\n+x\n");
         assert_eq!(patch("x\n", ""), "@@ -1 +0,0 @@\n-x\n");
         assert_eq!(patch("x\r\n", "y\r\n"), "@@ -1 +1 @@\n-x\r\n+y\r\n");
@@ -1763,10 +1242,7 @@ mod tests {
                 stream.push_str(&format!("from {base}\n"));
             }
             let body = format!("{i}\n");
-            stream.push_str(&format!(
-                "M 100644 inline b.txt\ndata {}\n{body}\n",
-                body.len()
-            ));
+            stream.push_str(&format!("M 100644 inline b.txt\ndata {}\n{body}\n", body.len()));
         }
         let mut child = Command::new("git")
             .args(["fast-import", "--quiet"])
@@ -1776,34 +1252,21 @@ mod tests {
             .stdin(Stdio::piped())
             .spawn()
             .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(stream.as_bytes())
-            .unwrap();
+        child.stdin.take().unwrap().write_all(stream.as_bytes()).unwrap();
         assert!(child.wait().unwrap().success());
         let head = ObjectId::from_hex(r.git(&["rev-parse", "long"]).as_bytes()).unwrap();
         // The base moves on too, so nothing fast-forwards and a rebase would replay every commit.
         let ours = r.commit("c.txt", "main\n", "main moves");
-        let Out::Json(status, v) = mergeability(
-            r.open(),
-            &json!({"ours": ours.to_string(), "theirs": head.to_string()}),
-            None,
-        )
-        .unwrap() else {
+        let Out::Json(status, v) =
+            mergeability(r.open(), &json!({"ours": ours.to_string(), "theirs": head.to_string()}), None).unwrap()
+        else {
             panic!("mergeability answers JSON");
         };
         assert_eq!(status, 200);
         assert_eq!(v["merge"]["state"], "clean");
         assert_eq!(v["squash"]["state"], "clean");
         assert_eq!(v["rebase"]["state"], "unavailable");
-        assert!(
-            v["rebase"]["reason"]
-                .as_str()
-                .unwrap_or("")
-                .contains("commits to rebase")
-        );
+        assert!(v["rebase"]["reason"].as_str().unwrap_or("").contains("commits to rebase"));
     }
 }
 
@@ -1813,8 +1276,7 @@ mod tests {
 /// the `x-githost-hooks` value and `head` the default branch (what a new branch is compared
 /// against, and whose `.githost/` change registers hooks). Answers `pushhooks::Answer`.
 pub fn push_hooks(g: &gix::Repository, o: &Value) -> Res<Out> {
-    let commands: Vec<(String, String, String)> =
-        serde_json::from_value(o.get("commands").cloned().unwrap_or(Value::Null))?;
+    let commands: Vec<(String, String, String)> = serde_json::from_value(o.get("commands").cloned().unwrap_or(Value::Null))?;
     Ok(match hooks_answer(&g.objects, o, &commands) {
         Ok(a) => Out::Json(200, serde_json::to_value(&a)?),
         Err((status, e)) => Out::Json(status, json!({"error": e})),
@@ -1822,11 +1284,7 @@ pub fn push_hooks(g: &gix::Repository, o: &Value) -> Res<Out> {
 }
 
 /// `o`'s `spec` and `head` (as push_hooks takes them) applied to `commands`: what judge() reads.
-fn hooks_answer(
-    db: impl super::pushhooks::Db,
-    o: &Value,
-    commands: &[(String, String, String)],
-) -> Result<super::pushhooks::Answer, (u16, String)> {
+fn hooks_answer(db: impl super::pushhooks::Db, o: &Value, commands: &[(String, String, String)]) -> Result<super::pushhooks::Answer, (u16, String)> {
     use super::pushhooks as ph;
     let spec = match o.get("spec").and_then(Value::as_str).map(ph::Spec::parse) {
         None => None,
@@ -1837,29 +1295,15 @@ fn hooks_answer(
         return Err((422, format!("at most {} refs", ph::REFS)));
     }
     let head_name = o.get("head").and_then(|h| h.get(0)).and_then(Value::as_str);
-    let head_tip = o
-        .get("head")
-        .and_then(|h| h.get(1))
-        .and_then(Value::as_str)
-        .and_then(|t| ObjectId::from_hex(t.as_bytes()).ok());
+    let head_tip = o.get("head").and_then(|h| h.get(1)).and_then(Value::as_str).and_then(|t| ObjectId::from_hex(t.as_bytes()).ok());
     let mut a = ph::Answer::default();
     if let Some(spec) = spec {
         let w = ph::wants(commands, head_name.zip(head_tip));
         let n = spec.m.len() as u16;
         let names: Vec<String> = w.iter().map(|w| w.name.clone()).collect();
         // As in receive: a fault refuses nothing by itself; the gateway fails closed on a cut.
-        a.refs =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ph::changes(db, &spec, w)))
-                .unwrap_or_else(|_| {
-                    names
-                        .into_iter()
-                        .map(|name| ph::RefChanges {
-                            name,
-                            changes: Vec::new(),
-                            cut: (0..n).collect(),
-                        })
-                        .collect()
-                });
+        a.refs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ph::changes(db, &spec, w)))
+            .unwrap_or_else(|_| names.into_iter().map(|name| ph::RefChanges { name, changes: Vec::new(), cut: (0..n).collect() }).collect());
     }
     if let Some((name, old, new)) = super::default_update(commands, head_name) {
         a.githost = ph::githost(db, &name, old, new);
@@ -1885,27 +1329,12 @@ mod carry_tests {
         let theirs = src.head();
         // The engine's copy: every object in one pack, under the repository's objects.
         let (url, seen) = crate::upload_tests::gateway();
-        let cfg = Cfg {
-            data: src.dir.join("engine"),
-            ..crate::upload_tests::cfg(&url)
-        };
+        let cfg = Cfg { data: src.dir.join("engine"), ..crate::upload_tests::cfg(&url) };
         let repo = "fork1";
         let pack = super::super::objects_dir(&cfg, repo).join("pack");
         std::fs::create_dir_all(&pack).unwrap();
-        src.git(&[
-            "pack-objects",
-            "-q",
-            "--all",
-            "--delta-base-offset",
-            pack.join("pack").to_str().unwrap(),
-        ]);
-        let uploads = || {
-            seen.lock()
-                .unwrap()
-                .iter()
-                .filter(|c| c.0 == "PUT" || c.0 == "POST")
-                .count()
-        };
+        src.git(&["pack-objects", "-q", "--all", "--delta-base-offset", pack.join("pack").to_str().unwrap()]);
+        let uploads = || seen.lock().unwrap().iter().filter(|c| c.0 == "PUT" || c.0 == "POST").count();
         let mut n = 0;
         let mut ask = |method: &str, carry: bool, dry: bool, max: Option<u64>| -> (u16, Value) {
             n += 1;
@@ -1919,19 +1348,10 @@ mod carry_tests {
         let mut known = std::collections::HashSet::new();
         let mut stored = || -> Vec<String> {
             let mut ids = Vec::new();
-            for p in std::fs::read_dir(&pack)
-                .unwrap()
-                .flatten()
-                .map(|e| e.path())
-            {
+            for p in std::fs::read_dir(&pack).unwrap().flatten().map(|e| e.path()) {
                 if p.extension().is_some_and(|x| x == "idx") && known.insert(p.clone()) {
                     let listing = src.git(&["verify-pack", "-v", p.to_str().unwrap()]);
-                    ids.extend(
-                        listing
-                            .lines()
-                            .filter_map(|l| l.split(' ').next().filter(|id| id.len() == 40))
-                            .map(str::to_owned),
-                    );
+                    ids.extend(listing.lines().filter_map(|l| l.split(' ').next().filter(|id| id.len() == 40)).map(str::to_owned));
                 }
             }
             ids
@@ -1942,41 +1362,24 @@ mod carry_tests {
         // A squash's pack has the head's tree and file but not its commit, which carry adds.
         let (_, plain) = ask("squash", false, false, None);
         let plain_ids = stored();
-        assert!(
-            plain_ids.contains(&head_blob) && !plain_ids.contains(&theirs_id),
-            "{plain}"
-        );
+        assert!(plain_ids.contains(&head_blob) && !plain_ids.contains(&theirs_id), "{plain}");
         let (_, carried) = ask("squash", true, false, None);
         let carried_ids = stored();
         assert!(carried_ids.contains(&theirs_id), "{carried}");
-        assert_eq!(
-            carried["pack"]["objects"].as_u64(),
-            Some(carried_ids.len() as u64),
-            "the answer counts the carried objects"
-        );
+        assert_eq!(carried["pack"]["objects"].as_u64(), Some(carried_ids.len() as u64), "the answer counts the carried objects");
         assert_eq!(carried_ids.len(), plain_ids.len() + 1, "{carried}");
         // A fast-forward writes no pack, but with carry the head's own objects.
         let (_, ff) = ask("merge", false, false, None);
-        assert_eq!(
-            (ff["method"].as_str(), ff.get("pack")),
-            (Some("fast-forward"), None)
-        );
+        assert_eq!((ff["method"].as_str(), ff.get("pack")), (Some("fast-forward"), None));
         assert!(stored().is_empty());
         let (_, ff) = ask("merge", true, false, None);
         let ff_ids = stored();
         assert_eq!(ff["method"].as_str(), Some("fast-forward"), "{ff}");
-        assert!(
-            ff_ids.contains(&theirs_id) && ff_ids.contains(&head_blob),
-            "{ff}"
-        );
+        assert!(ff_ids.contains(&theirs_id) && ff_ids.contains(&head_blob), "{ff}");
         // Past the limit: a 422 naming it and the count, and nothing stored.
         let before = uploads();
         let (status, refused) = ask("squash", true, false, Some(1));
-        assert_eq!(
-            (status, refused["cap"].as_str(), refused["limit"].as_u64()),
-            (422, Some("objects"), Some(1)),
-            "{refused}"
-        );
+        assert_eq!((status, refused["cap"].as_str(), refused["limit"].as_u64()), (422, Some("objects"), Some(1)), "{refused}");
         assert!(refused["objects"].as_u64().unwrap() > 1, "{refused}");
         // The limit is held to what the merge stores: the head's objects and its own commit.
         let count = carried["pack"]["objects"].as_u64().unwrap();
@@ -1996,11 +1399,7 @@ mod carry_tests {
             }
         };
         let (status, v) = able(true, count - 1);
-        assert_eq!(
-            (status, v["cap"].as_str(), v["objects"].as_u64()),
-            (422, Some("objects"), Some(count)),
-            "{v}"
-        );
+        assert_eq!((status, v["cap"].as_str(), v["objects"].as_u64()), (422, Some("objects"), Some(count)), "{v}");
         assert_eq!(able(true, count).0, 200);
         assert_eq!(able(false, 1).0, 200, "only a carrying pull is capped");
     }
@@ -2022,35 +1421,18 @@ mod carry_tests {
         src.git(&["checkout", "-q", "-"]);
         let ours = src.commit("main.txt", "the base moved on\n", "main");
         let (url, _) = crate::upload_tests::gateway();
-        let cfg = Cfg {
-            data: src.dir.join("engine"),
-            ..crate::upload_tests::cfg(&url)
-        };
+        let cfg = Cfg { data: src.dir.join("engine"), ..crate::upload_tests::cfg(&url) };
         let repo = "fork2";
         let pack = super::super::objects_dir(&cfg, repo).join("pack");
         std::fs::create_dir_all(&pack).unwrap();
-        src.git(&[
-            "pack-objects",
-            "-q",
-            "--all",
-            "--delta-base-offset",
-            pack.join("pack").to_str().unwrap(),
-        ]);
+        src.git(&["pack-objects", "-q", "--all", "--delta-base-offset", pack.join("pack").to_str().unwrap()]);
         // The head's own objects: three commits, each with its tree and file (the file is one blob).
         let head_only = 7;
         let mut n = 0;
         let mut ask = |method: &str, dry: bool, max: u64| -> (u16, Value) {
             n += 1;
             let o = json!({"key": format!("{repo}/{n}-merge.pack"), "ours": ours.to_string(), "theirs": theirs.to_string(), "method": method, "dryRun": dry, "carry": true, "now": 1_700_000_000});
-            match merge(
-                &cfg,
-                repo,
-                open(&cfg.data.join(repo)).unwrap(),
-                &o,
-                Some(max),
-            )
-            .unwrap()
-            {
+            match merge(&cfg, repo, open(&cfg.data.join(repo)).unwrap(), &o, Some(max)).unwrap() {
                 Out::Json(s, v) => (s, v),
                 _ => panic!("not JSON"),
             }
@@ -2060,19 +1442,11 @@ mod carry_tests {
         for (method, own) in [("merge", 2), ("squash", 2), ("rebase", 6)] {
             for dry in [true, false] {
                 let (status, v) = ask(method, dry, head_only + own - 1);
-                assert_eq!(
-                    (status, v["cap"].as_str()),
-                    (422, Some("objects")),
-                    "{method} dry={dry}: {v}"
-                );
+                assert_eq!((status, v["cap"].as_str()), (422, Some("objects")), "{method} dry={dry}: {v}");
             }
             assert_eq!(ask(method, true, head_only + own).0, 200, "{method}");
             let (status, v) = ask(method, false, head_only + own);
-            assert_eq!(
-                (status, v["pack"]["objects"].as_u64()),
-                (200, Some(head_only + own)),
-                "{method}: {v}"
-            );
+            assert_eq!((status, v["pack"]["objects"].as_u64()), (200, Some(head_only + own)), "{method}: {v}");
         }
         let able = |max: u64| -> Value {
             let o = json!({"ours": ours.to_string(), "theirs": theirs.to_string(), "carry": true});
@@ -2082,30 +1456,13 @@ mod carry_tests {
             }
         };
         let v = able(head_only + 1);
-        assert_eq!(
-            (v["status"].as_u64(), v["v"]["cap"].as_str()),
-            (Some(422), Some("objects")),
-            "{v}"
-        );
+        assert_eq!((v["status"].as_u64(), v["v"]["cap"].as_str()), (Some(422), Some("objects")), "{v}");
         // Room for a merge's but not a rebase's: only the rebase is unavailable.
         let v = able(head_only + 2);
         assert_eq!(v["status"].as_u64(), Some(200), "{v}");
-        assert_eq!(
-            (
-                v["v"]["merge"]["state"].as_str(),
-                v["v"]["squash"]["state"].as_str(),
-                v["v"]["rebase"]["state"].as_str()
-            ),
-            (Some("clean"), Some("clean"), Some("unavailable")),
-            "{v}"
-        );
+        assert_eq!((v["v"]["merge"]["state"].as_str(), v["v"]["squash"]["state"].as_str(), v["v"]["rebase"]["state"].as_str()), (Some("clean"), Some("clean"), Some("unavailable")), "{v}");
         let v = able(head_only + 6);
-        assert!(
-            ["merge", "squash", "rebase"]
-                .iter()
-                .all(|m| v["v"][m]["state"] == "clean"),
-            "{v}"
-        );
+        assert!(["merge", "squash", "rebase"].iter().all(|m| v["v"][m]["state"] == "clean"), "{v}");
     }
 
     /// githost's own tokens in what the engine makes: a suggestion's line or a blob made
@@ -2123,30 +1480,13 @@ mod carry_tests {
         src.git(&["checkout", "-q", "main"]);
         let ours = src.commit("c.txt", "3\n", "main");
         let (url, seen) = crate::upload_tests::gateway();
-        let cfg = Cfg {
-            data: src.dir.join("engine"),
-            ..crate::upload_tests::cfg(&url)
-        };
+        let cfg = Cfg { data: src.dir.join("engine"), ..crate::upload_tests::cfg(&url) };
         let repo = "tokensmade1";
         let pack = super::super::objects_dir(&cfg, repo).join("pack");
         std::fs::create_dir_all(&pack).unwrap();
-        src.git(&[
-            "pack-objects",
-            "-q",
-            "--all",
-            pack.join("pack").to_str().unwrap(),
-        ]);
-        let sent = |key: &str| {
-            seen.lock()
-                .unwrap()
-                .iter()
-                .any(|(_, path, _)| path.contains(key))
-        };
-        let left = || {
-            std::fs::read_dir(cfg.data.join("tmp"))
-                .map(|d| d.count())
-                .unwrap_or(0)
-        };
+        src.git(&["pack-objects", "-q", "--all", pack.join("pack").to_str().unwrap()]);
+        let sent = |key: &str| seen.lock().unwrap().iter().any(|(_, path, _)| path.contains(key));
+        let left = || std::fs::read_dir(cfg.data.join("tmp")).map(|d| d.count()).unwrap_or(0);
         let g = || open(&cfg.data.join(repo)).unwrap();
         let json_of = |out: Out| match out {
             Out::Json(s, v) => (s, v),
@@ -2154,39 +1494,21 @@ mod carry_tests {
         };
         let hash = super::super::leaked::hash(token.as_bytes());
         let refused = |v: &Value| {
-            assert_eq!(
-                (
-                    v["tokens"][0]["account"].as_u64(),
-                    v["tokens"][0]["hash"].as_str()
-                ),
-                (Some(101), Some(hash.as_str())),
-                "{v}"
-            );
+            assert_eq!((v["tokens"][0]["account"].as_u64(), v["tokens"][0]["hash"].as_str()), (Some(101), Some(hash.as_str())), "{v}");
             assert!(!v.to_string().contains(&token), "never the token: {v}");
         };
 
         let o = json!({"key": format!("{repo}/1-suggest.pack"), "head": ours.to_string(), "now": 1_700_000_000, "name": "t", "email": "t@t.invalid",
             "edits": [{"path": "c.txt", "startLine": 1, "replacement": format!("TOKEN={token}")}]});
         let (status, v) = json_of(refused_for_tokens(suggest(&cfg, repo, g(), &o)).unwrap());
-        assert_eq!(
-            (status, v["tokens"][0]["path"].as_str()),
-            (422, Some("c.txt")),
-            "{v}"
-        );
+        assert_eq!((status, v["tokens"][0]["path"].as_str()), (422, Some("c.txt")), "{v}");
         refused(&v);
         assert!(!sent("1-suggest.pack"));
-        assert_eq!(
-            left(),
-            0,
-            "nor stays on disk, the refused pack or its scan's index"
-        );
+        assert_eq!(left(), 0, "nor stays on disk, the refused pack or its scan's index");
 
         let made = |key: &str, content: &str| {
             let o = json!({"write": repo, "key": format!("{repo}/{key}"), "object": {"kind": "blob", "content": content, "encoding": "utf-8"}});
-            json_of(
-                refused_for_tokens(super::super::make::make(&cfg, repo, &g(), None, None, &o))
-                    .unwrap(),
-            )
+            json_of(refused_for_tokens(super::super::make::make(&cfg, repo, &g(), None, None, &o)).unwrap())
         };
         let (status, v) = made("2-make.pack", &format!("{token}\n"));
         assert_eq!(status, 422, "{v}");
@@ -2202,15 +1524,8 @@ mod carry_tests {
             json_of(refused_for_tokens(merge(&cfg, repo, g(), &o, None)).unwrap())
         };
         let (status, v) = merge_with("4-merge.pack", &format!("Merge side\n\nTOKEN={token}"));
-        assert_eq!(
-            (status, v["tokens"][0]["path"].as_str()),
-            (422, None),
-            "{v}"
-        );
-        assert!(
-            v["tokens"][0]["commit"].is_string(),
-            "the merge's own commit: {v}"
-        );
+        assert_eq!((status, v["tokens"][0]["path"].as_str()), (422, None), "{v}");
+        assert!(v["tokens"][0]["commit"].is_string(), "the merge's own commit: {v}");
         refused(&v);
         assert!(!sent("4-merge.pack"));
         assert_eq!(left(), 0);

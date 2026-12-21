@@ -87,33 +87,15 @@ enum QVal {
     Regex(String),
 }
 
-const QUALIFIERS: &[&str] = &[
-    "path",
-    "language",
-    "lang",
-    "extension",
-    "ext",
-    "case",
-    "repo",
-    "org",
-    "user",
-];
+const QUALIFIERS: &[&str] = &["path", "language", "lang", "extension", "ext", "case", "repo", "org", "user"];
 
 /// Read a delimited string starting after `open`; `\<delim>` escapes the delimiter (kept as a
 /// backslash pair for regexes, unescaped for phrases). Returns None when it isn't closed.
-fn delimited(
-    chars: &[char],
-    mut i: usize,
-    delim: char,
-    keep_escape: bool,
-) -> Option<(String, usize)> {
+fn delimited(chars: &[char], mut i: usize, delim: char, keep_escape: bool) -> Option<(String, usize)> {
     let mut s = String::new();
     while i < chars.len() {
         let c = chars[i];
-        if c == '\\'
-            && i + 1 < chars.len()
-            && (chars[i + 1] == delim || (!keep_escape && chars[i + 1] == '\\'))
-        {
+        if c == '\\' && i + 1 < chars.len() && (chars[i + 1] == delim || (!keep_escape && chars[i + 1] == '\\')) {
             if keep_escape && chars[i + 1] == delim && delim == '/' {
                 s.push('/');
             } else {
@@ -155,28 +137,22 @@ fn tokenize(q: &str) -> Vec<Tok> {
             continue;
         }
         if c == '"'
-            && let Some((s, j)) = delimited(&chars, i + 1, '"', false)
-        {
-            out.push(Tok::Phrase(s));
-            i = j;
-            continue;
-        }
+            && let Some((s, j)) = delimited(&chars, i + 1, '"', false) {
+                out.push(Tok::Phrase(s));
+                i = j;
+                continue;
+            }
         if c == '/'
             && let Some((s, j)) = delimited(&chars, i + 1, '/', true)
-            && !s.is_empty()
-            && (j >= chars.len() || chars[j].is_whitespace() || chars[j] == ')')
-        {
-            out.push(Tok::Regex(s));
-            i = j;
-            continue;
-        }
+                && !s.is_empty() && (j >= chars.len() || chars[j].is_whitespace() || chars[j] == ')') {
+                    out.push(Tok::Regex(s));
+                    i = j;
+                    continue;
+                }
         // A word, up to whitespace (or a closing paren when inside parentheses).
         let start = i;
         while i < chars.len() && !chars[i].is_whitespace() && !(chars[i] == ')' && depth > 0) {
-            if chars[i] == ':'
-                && i + 1 < chars.len()
-                && (chars[i + 1] == '"' || chars[i + 1] == '/')
-            {
+            if chars[i] == ':' && i + 1 < chars.len() && (chars[i + 1] == '"' || chars[i + 1] == '/') {
                 break;
             }
             i += 1;
@@ -188,11 +164,7 @@ fn tokenize(q: &str) -> Vec<Tok> {
             Some(b) if b.contains(':') || delimited_value => (true, b),
             _ => (false, word.as_str()),
         };
-        let split = if delimited_value {
-            Some((bare, ""))
-        } else {
-            bare.split_once(':')
-        };
+        let split = if delimited_value { Some((bare, "")) } else { bare.split_once(':') };
         if let Some((k, v)) = split {
             let k = k.to_ascii_lowercase();
             if QUALIFIERS.contains(&k.as_str()) {
@@ -201,11 +173,7 @@ fn tokenize(q: &str) -> Vec<Tok> {
                     match delimited(&chars, i + 2, d, d == '/') {
                         Some((s, j)) => {
                             i = j;
-                            if d == '"' {
-                                QVal::Quoted(s)
-                            } else {
-                                QVal::Regex(s)
-                            }
+                            if d == '"' { QVal::Quoted(s) } else { QVal::Regex(s) }
                         }
                         None => {
                             i += 1;
@@ -246,10 +214,7 @@ enum Node {
     Or(Vec<Node>),
     Not(Box<Node>),
     /// Matches content or path; `plan` selects candidates by trigram.
-    Content {
-        re: Regex,
-        plan: Plan,
-    },
+    Content { re: Regex, plan: Plan },
     Path(Regex),
     Lang(String),
     Ext(String),
@@ -278,11 +243,7 @@ impl Parser {
             self.at += 1;
             alts.push(self.and()?);
         }
-        Ok(if alts.len() == 1 {
-            alts.pop().unwrap()
-        } else {
-            Node::Or(alts)
-        })
+        Ok(if alts.len() == 1 { alts.pop().unwrap() } else { Node::Or(alts) })
     }
 
     fn and(&mut self) -> Result<Node, String> {
@@ -304,10 +265,7 @@ impl Parser {
         match self.toks.get(self.at).cloned() {
             Some(Tok::Not) => {
                 self.at += 1;
-                if matches!(
-                    self.toks.get(self.at),
-                    None | Some(Tok::Or) | Some(Tok::Close)
-                ) {
+                if matches!(self.toks.get(self.at), None | Some(Tok::Or) | Some(Tok::Close)) {
                     return Err("NOT needs something to negate".into());
                 }
                 Ok(Node::Not(Box::new(self.unary()?)))
@@ -343,10 +301,7 @@ impl Parser {
                 if s.is_empty() {
                     return Ok(Node::True);
                 }
-                Node::Content {
-                    re: self.regex(&regex::escape(&s), self.case)?,
-                    plan: Plan::Lit(s.into_bytes()),
-                }
+                Node::Content { re: self.regex(&regex::escape(&s), self.case)?, plan: Plan::Lit(s.into_bytes()) }
             }
             Tok::Regex(s) => {
                 let re = self.regex(&s, self.case)?;
@@ -361,9 +316,7 @@ impl Parser {
             Tok::Qual(k, v) => match k.as_str() {
                 "path" => Node::Path(match v {
                     QVal::Regex(r) => self.regex(&r, false)?,
-                    QVal::Plain(s) | QVal::Quoted(s) if s.contains(['*', '?']) => {
-                        self.regex(&glob(&s), false)?
-                    }
+                    QVal::Plain(s) | QVal::Quoted(s) if s.contains(['*', '?']) => self.regex(&glob(&s), false)?,
                     QVal::Plain(s) | QVal::Quoted(s) => self.regex(&regex::escape(&s), false)?,
                 }),
                 "language" | "lang" => Node::Lang(qtext(v).to_lowercase()),
@@ -524,19 +477,11 @@ fn plan_set(seg: &Segment, p: &Plan) -> Set {
             }
             acc
         }
-        Plan::And(xs) => xs
-            .iter()
-            .fold(None, |acc, x| and_sets(acc, plan_set(seg, x))),
+        Plan::And(xs) => xs.iter().fold(None, |acc, x| and_sets(acc, plan_set(seg, x))),
         Plan::Or(xs) => {
             let mut it = xs.iter();
             let first = it.next().and_then(|x| plan_set(seg, x));
-            it.fold(first, |acc, x| {
-                if acc.is_none() {
-                    None
-                } else {
-                    or_sets(acc, plan_set(seg, x))
-                }
-            })
+            it.fold(first, |acc, x| if acc.is_none() { None } else { or_sets(acc, plan_set(seg, x)) })
         }
     }
 }
@@ -562,9 +507,7 @@ fn candidates(seg: &Segment, n: &Node) -> Set {
         Node::Path(re) => path_set(seg, |p| re.is_match(p.as_bytes())),
         Node::Lang(l) => path_set(seg, |p| lang_matches(p, l)),
         Node::Ext(e) => path_set(seg, |p| ext_matches(p, e)),
-        Node::And(xs) => xs
-            .iter()
-            .fold(None, |acc, x| and_sets(acc, candidates(seg, x))),
+        Node::And(xs) => xs.iter().fold(None, |acc, x| and_sets(acc, candidates(seg, x))),
         Node::Or(xs) => {
             let mut acc = Some(bits(seg.docs.len()));
             for x in xs {
@@ -583,8 +526,7 @@ fn candidates(seg: &Segment, n: &Node) -> Set {
 
 fn ext_matches(path: &str, e: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
-    name.rsplit_once('.')
-        .is_some_and(|(_, x)| x.eq_ignore_ascii_case(e))
+    name.rsplit_once('.').is_some_and(|(_, x)| x.eq_ignore_ascii_case(e))
 }
 
 fn lang_matches(path: &str, l: &str) -> bool {
@@ -700,12 +642,7 @@ fn utf16_len(b: &[u8]) -> usize {
 fn line_matches(content: &[u8], res: &[&Regex]) -> (Vec<Value>, usize) {
     let mut spans: Vec<(usize, usize)> = Vec::new();
     for re in res {
-        spans.extend(
-            re.find_iter(content)
-                .filter(|m| m.end() > m.start())
-                .take(1000)
-                .map(|m| (m.start(), m.end())),
-        );
+        spans.extend(re.find_iter(content).filter(|m| m.end() > m.start()).take(1000).map(|m| (m.start(), m.end())));
     }
     spans.sort_unstable();
     let mut out = Vec::new();
@@ -771,13 +708,7 @@ struct Hit {
 }
 
 /// Run a query over parsed segments: `repos[i]` = (name, segments oldest first).
-pub fn run(
-    repos: &[(String, Vec<Arc<Segment>>)],
-    q: &str,
-    page: usize,
-    per_page: usize,
-    deadline: Duration,
-) -> Result<Value, String> {
+pub fn run(repos: &[(String, Vec<Arc<Segment>>)], q: &str, page: usize, per_page: usize, deadline: Duration) -> Result<Value, String> {
     let t0 = Instant::now();
     let toks = tokenize(q);
     let case = toks.iter().any(|t| matches!(t, Tok::Qual(k, v) if k == "case" && matches!(qtext(v.clone()).to_ascii_lowercase().as_str(), "yes" | "true" | "sensitive")));
@@ -802,12 +733,7 @@ pub fn run(
     'outer: for (ri, (_, segs)) in repos.iter().enumerate() {
         let live = liveness(segs);
         for (si, seg) in segs.iter().enumerate() {
-            path_only += seg
-                .docs
-                .iter()
-                .enumerate()
-                .filter(|&(di, d)| live[si][di] && !d.text)
-                .count();
+            path_only += seg.docs.iter().enumerate().filter(|&(di, d)| live[si][di] && !d.text).count();
         }
         for (si, seg) in segs.iter().enumerate() {
             let cand = candidates(seg, &root);
@@ -819,10 +745,7 @@ pub fn run(
                     incomplete = true;
                     break 'outer;
                 }
-                let doc = Doc {
-                    path: &d.path,
-                    content: seg.content(di),
-                };
+                let doc = Doc { path: &d.path, content: seg.content(di) };
                 if !eval(&root, &doc) {
                     continue;
                 }
@@ -839,12 +762,7 @@ pub fn run(
                 }
                 // Shorter paths first among equals.
                 score -= d.path.len() as f64 / 1000.0;
-                hits.push(Hit {
-                    repo: ri,
-                    seg: si,
-                    doc: di,
-                    score,
-                });
+                hits.push(Hit { repo: ri, seg: si, doc: di, score });
             }
         }
     }
@@ -875,31 +793,22 @@ pub fn run(
             })
         })
         .collect();
-    Ok(
-        json!({"total_count": hits.len(), "incomplete_results": incomplete, "path_only": path_only, "items": items}),
-    )
+    Ok(json!({"total_count": hits.len(), "incomplete_results": incomplete, "path_only": path_only, "items": items}))
 }
 
 pub fn query(cfg: &Cfg, r: QueryReq) -> Result<Value, QueryError> {
     let page = r.page.unwrap_or(1);
     let per_page = r.per_page.unwrap_or(30);
     if page == 0 || per_page == 0 || per_page > 100 {
-        return Err(QueryError::Invalid(
-            "page must be ≥ 1 and per_page 1..100".into(),
-        ));
+        return Err(QueryError::Invalid("page must be ≥ 1 and per_page 1..100".into()));
     }
     if r.repos.len() > 100 {
-        return Err(QueryError::Invalid(
-            "at most 100 repositories per query".into(),
-        ));
+        return Err(QueryError::Invalid("at most 100 repositories per query".into()));
     }
     let mut repos = Vec::with_capacity(r.repos.len());
     for rr in &r.repos {
         if !super::valid_repo(&rr.repo) || rr.segments.len() > 2 * super::search::MAX_SEGMENTS {
-            return Err(QueryError::Invalid(format!(
-                "invalid repository {}",
-                rr.repo
-            )));
+            return Err(QueryError::Invalid(format!("invalid repository {}", rr.repo)));
         }
         let mut segs = Vec::new();
         for k in &rr.segments {
@@ -923,12 +832,7 @@ mod tests {
     }
 
     fn paths(v: &Value) -> Vec<String> {
-        let mut p: Vec<String> = v["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|i| i["path"].as_str().unwrap().to_owned())
-            .collect();
+        let mut p: Vec<String> = v["items"].as_array().unwrap().iter().map(|i| i["path"].as_str().unwrap().to_owned()).collect();
         p.sort();
         p
     }
@@ -938,14 +842,8 @@ mod tests {
             "r".into(),
             vec![seg(
                 &[
-                    (
-                        "src/main.rs",
-                        "fn main() {\n    println!(\"Hello, world\");\n}\n",
-                    ),
-                    (
-                        "src/lib.rs",
-                        "pub fn hello() -> u32 { 42 }\n// TODO: world peace\n",
-                    ),
+                    ("src/main.rs", "fn main() {\n    println!(\"Hello, world\");\n}\n"),
+                    ("src/lib.rs", "pub fn hello() -> u32 { 42 }\n// TODO: world peace\n"),
                     ("web/app.ts", "export const hello = () => 'hello world';\n"),
                     ("README.md", "# Hello\nThis is the readme. foo_bar baz\n"),
                     ("docs/Notes.txt", "nothing to see\n"),
@@ -961,66 +859,33 @@ mod tests {
 
     #[test]
     fn terms_and_phrases() {
-        assert_eq!(
-            paths(&q("hello")),
-            vec!["README.md", "src/lib.rs", "src/main.rs", "web/app.ts"]
-        );
-        assert_eq!(
-            paths(&q("hello world")),
-            vec!["src/lib.rs", "src/main.rs", "web/app.ts"]
-        );
+        assert_eq!(paths(&q("hello")), vec!["README.md", "src/lib.rs", "src/main.rs", "web/app.ts"]);
+        assert_eq!(paths(&q("hello world")), vec!["src/lib.rs", "src/main.rs", "web/app.ts"]);
         assert_eq!(paths(&q("\"hello world\"")), vec!["web/app.ts"]);
         assert_eq!(paths(&q("\"Hello, world\"")), vec!["src/main.rs"]);
     }
 
     #[test]
     fn case_sensitivity() {
-        assert_eq!(
-            paths(&q("Hello case:yes")),
-            vec!["README.md", "src/main.rs"]
-        );
+        assert_eq!(paths(&q("Hello case:yes")), vec!["README.md", "src/main.rs"]);
         assert_eq!(paths(&q("HELLO")).len(), 4);
     }
 
     #[test]
     fn boolean_ops() {
-        assert_eq!(
-            paths(&q("println OR readme")),
-            vec!["README.md", "src/main.rs"]
-        );
+        assert_eq!(paths(&q("println OR readme")), vec!["README.md", "src/main.rs"]);
         assert_eq!(paths(&q("hello NOT world")), vec!["README.md"]);
-        assert_eq!(
-            paths(&q("hello -path:src")),
-            vec!["README.md", "web/app.ts"]
-        );
-        assert_eq!(
-            paths(&q("(println OR readme) hello")),
-            vec!["README.md", "src/main.rs"]
-        );
-        assert_eq!(
-            paths(&q("hello world OR readme")),
-            vec!["README.md", "src/lib.rs", "src/main.rs", "web/app.ts"]
-        );
+        assert_eq!(paths(&q("hello -path:src")), vec!["README.md", "web/app.ts"]);
+        assert_eq!(paths(&q("(println OR readme) hello")), vec!["README.md", "src/main.rs"]);
+        assert_eq!(paths(&q("hello world OR readme")), vec!["README.md", "src/lib.rs", "src/main.rs", "web/app.ts"]);
     }
 
     #[test]
     fn qualifiers() {
-        assert_eq!(
-            paths(&q("hello path:src")),
-            vec!["src/lib.rs", "src/main.rs"]
-        );
-        assert_eq!(
-            paths(&q("hello path:*.rs")),
-            vec!["src/lib.rs", "src/main.rs"]
-        );
-        assert_eq!(
-            paths(&q("hello path:src/**")),
-            vec!["src/lib.rs", "src/main.rs"]
-        );
-        assert_eq!(
-            paths(&q("hello language:rust")),
-            vec!["src/lib.rs", "src/main.rs"]
-        );
+        assert_eq!(paths(&q("hello path:src")), vec!["src/lib.rs", "src/main.rs"]);
+        assert_eq!(paths(&q("hello path:*.rs")), vec!["src/lib.rs", "src/main.rs"]);
+        assert_eq!(paths(&q("hello path:src/**")), vec!["src/lib.rs", "src/main.rs"]);
+        assert_eq!(paths(&q("hello language:rust")), vec!["src/lib.rs", "src/main.rs"]);
         assert_eq!(paths(&q("hello language:TypeScript")), vec!["web/app.ts"]);
         assert_eq!(paths(&q("hello extension:md")), vec!["README.md"]);
         assert_eq!(paths(&q("path:\"docs/\"")), vec!["docs/Notes.txt"]);
@@ -1029,10 +894,7 @@ mod tests {
 
     #[test]
     fn regexes() {
-        assert_eq!(
-            paths(&q("/fn \\w+\\(\\)/")),
-            vec!["src/lib.rs", "src/main.rs"]
-        );
+        assert_eq!(paths(&q("/fn \\w+\\(\\)/")), vec!["src/lib.rs", "src/main.rs"]);
         assert_eq!(paths(&q("/foo_(bar|qux)/")), vec!["README.md"]);
         assert_eq!(paths(&q("/^\\/\\/ TODO/")), vec!["src/lib.rs"]);
         assert_eq!(paths(&q("/4[0-9]/")), vec!["src/lib.rs"]);
@@ -1041,31 +903,13 @@ mod tests {
 
     #[test]
     fn regex_plans() {
-        let plan =
-            |s: &str| hir_plan(&regex_syntax::ParserBuilder::new().build().parse(s).unwrap());
+        let plan = |s: &str| hir_plan(&regex_syntax::ParserBuilder::new().build().parse(s).unwrap());
         assert_eq!(plan("abc"), Plan::Lit(b"abc".to_vec()));
         // a+b must not become the literal "ab..." around the repetition.
-        assert_eq!(
-            plan("xa+by"),
-            Plan::And(vec![
-                Plan::Lit(b"x".to_vec()),
-                Plan::And(vec![Plan::Lit(b"a".to_vec())]),
-                Plan::Lit(b"by".to_vec())
-            ])
-        );
+        assert_eq!(plan("xa+by"), Plan::And(vec![Plan::Lit(b"x".to_vec()), Plan::And(vec![Plan::Lit(b"a".to_vec())]), Plan::Lit(b"by".to_vec())]));
         assert_eq!(plan("(?i)abc"), Plan::And(vec![Plan::Lit(b"abc".to_vec())]));
-        assert_eq!(
-            plan("foo|bar"),
-            Plan::Or(vec![Plan::Lit(b"foo".to_vec()), Plan::Lit(b"bar".to_vec())])
-        );
-        assert_eq!(
-            plan("a.*b"),
-            Plan::And(vec![
-                Plan::Lit(b"a".to_vec()),
-                Plan::All,
-                Plan::Lit(b"b".to_vec())
-            ])
-        );
+        assert_eq!(plan("foo|bar"), Plan::Or(vec![Plan::Lit(b"foo".to_vec()), Plan::Lit(b"bar".to_vec())]));
+        assert_eq!(plan("a.*b"), Plan::And(vec![Plan::Lit(b"a".to_vec()), Plan::All, Plan::Lit(b"b".to_vec())]));
     }
 
     #[test]
@@ -1088,30 +932,16 @@ mod tests {
     #[test]
     fn line_matches_and_ranges() {
         let v = q("world");
-        let main = v["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|i| i["path"] == "src/main.rs")
-            .unwrap();
-        assert_eq!(
-            main["matches"],
-            json!([{"line": 2, "text": "    println!(\"Hello, world\");", "ranges": [[21, 26]]}])
-        );
+        let main = v["items"].as_array().unwrap().iter().find(|i| i["path"] == "src/main.rs").unwrap();
+        assert_eq!(main["matches"], json!([{"line": 2, "text": "    println!(\"Hello, world\");", "ranges": [[21, 26]]}]));
         assert_eq!(main["language"], "Rust");
         // At most 5 lines; UTF-16 offsets.
-        let text = (0..10)
-            .map(|i| format!("é{i} needle needle"))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let text = (0..10).map(|i| format!("é{i} needle needle")).collect::<Vec<_>>().join("\n");
         let r = vec![("x".to_string(), vec![seg(&[("f", &text)], &[])])];
         let v = run(&r, "needle", 1, 10, DEADLINE).unwrap();
         let m = v["items"][0]["matches"].as_array().unwrap();
         assert_eq!(m.len(), 5);
-        assert_eq!(
-            m[0],
-            json!({"line": 1, "text": "é0 needle needle", "ranges": [[3, 9], [10, 16]]})
-        );
+        assert_eq!(m[0], json!({"line": 1, "text": "é0 needle needle", "ranges": [[3, 9], [10, 16]]}));
         assert_eq!(m[4]["line"], 5);
         // All 10 lines are counted, though 5 are shown; two matches on one line are one line.
         assert_eq!(v["items"][0]["match_lines"], 10);
@@ -1128,26 +958,13 @@ mod tests {
         let mut other = doc("vendor/blob.bin", "");
         other.text = None;
         let d = vec![doc("src/a.rs", "needle"), big, other];
-        let r = vec![(
-            "r".to_string(),
-            vec![Arc::new(Segment::parse(write_segment(&d, &[])).unwrap())],
-        )];
+        let r = vec![("r".to_string(), vec![Arc::new(Segment::parse(write_segment(&d, &[])).unwrap())])];
         let v = run(&r, "needle", 1, 10, DEADLINE).unwrap();
         assert_eq!(v["path_only"], 2);
-        let min = v["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|i| i["path"] == "assets/needle.min.js")
-            .unwrap();
+        let min = v["items"].as_array().unwrap().iter().find(|i| i["path"] == "assets/needle.min.js").unwrap();
         assert_eq!(min["content_indexed"], false);
         assert_eq!(min["match_lines"], 0);
-        let a = v["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|i| i["path"] == "src/a.rs")
-            .unwrap();
+        let a = v["items"].as_array().unwrap().iter().find(|i| i["path"] == "src/a.rs").unwrap();
         assert_eq!(a["content_indexed"], true);
     }
 
@@ -1156,25 +973,17 @@ mod tests {
         let r = vec![(
             "r".to_string(),
             vec![
-                seg(
-                    &[("a", "old needle"), ("b", "needle"), ("c", "needle")],
-                    &[],
-                ),
+                seg(&[("a", "old needle"), ("b", "needle"), ("c", "needle")], &[]),
                 seg(&[("a", "new hay")], &["b"]),
             ],
         )];
-        assert_eq!(
-            paths(&run(&r, "needle", 1, 10, DEADLINE).unwrap()),
-            vec!["c"]
-        );
+        assert_eq!(paths(&run(&r, "needle", 1, 10, DEADLINE).unwrap()), vec!["c"]);
         assert_eq!(paths(&run(&r, "hay", 1, 10, DEADLINE).unwrap()), vec!["a"]);
     }
 
     #[test]
     fn paging_and_deadline() {
-        let docs: Vec<(String, String)> = (0..250)
-            .map(|i| (format!("f{i:03}"), "needle".to_string()))
-            .collect();
+        let docs: Vec<(String, String)> = (0..250).map(|i| (format!("f{i:03}"), "needle".to_string())).collect();
         let d: Vec<(&str, &str)> = docs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
         let r = vec![("r".to_string(), vec![seg(&d, &[])])];
         let v = run(&r, "needle", 3, 100, DEADLINE).unwrap();
@@ -1204,9 +1013,6 @@ mod tests {
                 Tok::Close,
             ]
         );
-        assert_eq!(
-            tokenize("std::io a/b"),
-            vec![Tok::Word("std::io".into()), Tok::Word("a/b".into())]
-        );
+        assert_eq!(tokenize("std::io a/b"), vec![Tok::Word("std::io".into()), Tok::Word("a/b".into())]);
     }
 }

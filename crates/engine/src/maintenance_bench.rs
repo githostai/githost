@@ -27,8 +27,7 @@ fn sink() -> String {
             let (method, path) = (req.method().to_string(), req.url().to_owned());
             let answer = if path.ends_with("/uploads") {
                 r#"{"uploadId":"u1"}"#.to_owned()
-            } else if method == "POST" && !path.ends_with("/complete") && path.contains("/uploads/")
-            {
+            } else if method == "POST" && !path.ends_with("/complete") && path.contains("/uploads/") {
                 crate::checked::tests::part_answer(path.rsplit('/').next().unwrap(), b"")
             } else {
                 "{}".to_owned()
@@ -59,11 +58,7 @@ fn link_packs(cfg: &Cfg, repo: &str, src: &Path) -> Vec<String> {
         .enumerate()
         .map(|(i, (_, name))| {
             for e in ["pack", "idx"] {
-                std::fs::hard_link(
-                    dir.join(format!("pack-{name}.{e}")),
-                    to.join(format!("pack-{name}.{e}")),
-                )
-                .unwrap();
+                std::fs::hard_link(dir.join(format!("pack-{name}.{e}")), to.join(format!("pack-{name}.{e}"))).unwrap();
             }
             let key = format!("{repo}/p{i}.pack");
             let m = marker(cfg, repo, &key);
@@ -76,12 +71,7 @@ fn link_packs(cfg: &Cfg, repo: &str, src: &Path) -> Vec<String> {
 
 /// Every ref's object id (`git for-each-ref`), the rewrite's roots.
 fn refs(src: &Path) -> Vec<String> {
-    let out = std::process::Command::new("git")
-        .arg("-C")
-        .arg(src)
-        .args(["for-each-ref", "--format=%(objectname)"])
-        .output()
-        .unwrap();
+    let out = std::process::Command::new("git").arg("-C").arg(src).args(["for-each-ref", "--format=%(objectname)"]).output().unwrap();
     let mut s = String::new();
     out.stdout.as_slice().read_to_string(&mut s).unwrap();
     s.lines().map(str::to_owned).collect()
@@ -95,23 +85,16 @@ fn maintenance_bench() {
     };
     let data = std::env::temp_dir().join(format!("maintenance-bench-{}", std::process::id()));
     std::fs::remove_dir_all(&data).ok();
-    let cfg = Cfg {
-        data: data.clone(),
-        ..crate::upload_tests::cfg(&sink())
-    };
+    let cfg = Cfg { data: data.clone(), ..crate::upload_tests::cfg(&sink()) };
     let repo = "r";
     let packs = link_packs(&cfg, repo, &src);
     let roots = refs(&src);
 
     let t = Instant::now();
-    let body =
-        serde_json::json!({"packs": packs, "merge": packs, "key": format!("{repo}/merged.pack")});
+    let body = serde_json::json!({"packs": packs, "merge": packs, "key": format!("{repo}/merged.pack")});
     let out = repack(&cfg, repo, &serde_json::to_vec(&body).unwrap()).unwrap();
     let repacked = t.elapsed();
-    eprintln!(
-        "bench: engine repack of {} packs: {out} in {repacked:?}",
-        packs.len()
-    );
+    eprintln!("bench: engine repack of {} packs: {out} in {repacked:?}", packs.len());
 
     let merged = vec![format!("{repo}/merged.pack")];
     let body = serde_json::json!({"packs": merged, "pack": merged[0], "roots": roots, "key": format!("{repo}/rewritten.pack"), "extra": format!("{repo}/extra.pack"), "kept": format!("{repo}/kept.pack"), "visible": roots.len()});
@@ -123,11 +106,7 @@ fn maintenance_bench() {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     };
-    eprintln!(
-        "bench: engine rewrite of the merged pack, {} roots: {out} in {:?}",
-        roots.len(),
-        t.elapsed()
-    );
+    eprintln!("bench: engine rewrite of the merged pack, {} roots: {out} in {:?}", roots.len(), t.elapsed());
     std::fs::remove_dir_all(data).ok();
 }
 
@@ -142,31 +121,19 @@ fn reaches_bench() {
     };
     let data = std::env::temp_dir().join(format!("reaches-bench-{}", std::process::id()));
     std::fs::remove_dir_all(&data).ok();
-    let cfg = Cfg {
-        data: data.clone(),
-        ..crate::upload_tests::cfg(&sink())
-    };
+    let cfg = Cfg { data: data.clone(), ..crate::upload_tests::cfg(&sink()) };
     let packs = link_packs(&cfg, "r", &src);
     let roots = refs(&src);
     let git = |args: &[&str]| {
         let t = Instant::now();
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(&src)
-            .args(args)
-            .output()
-            .unwrap();
+        let out = std::process::Command::new("git").arg("-C").arg(&src).args(args).output().unwrap();
         assert!(out.status.success(), "git {args:?}");
         (String::from_utf8(out.stdout).unwrap(), t.elapsed())
     };
     // Not a merge, which may bring in no file: then the second walk ends at once.
     let (newest, _) = git(&["rev-list", "--all", "--no-merges", "-1"]);
     let (objects, listed) = git(&["rev-list", "--all", "--objects", "--count"]);
-    eprintln!(
-        "bench: {} roots; git lists {} objects in {listed:?}",
-        roots.len(),
-        objects.trim()
-    );
+    eprintln!("bench: {} roots; git lists {} objects in {listed:?}", roots.len(), objects.trim());
 
     let body = serde_json::to_vec(&serde_json::json!({"packs": packs, "roots": roots, "visible": roots.len(), "reach": "r/bench.reach"})).unwrap();
     let t = Instant::now();
@@ -177,13 +144,7 @@ fn reaches_bench() {
         let body = serde_json::to_vec(&serde_json::json!({"packs": packs, "roots": roots, "commit": newest.trim(), "files": files})).unwrap();
         let t = Instant::now();
         let out = crate::reaches::reaches(&cfg, "r", &body).unwrap();
-        eprintln!(
-            "bench: reaches, files {files}, in {:?}: {} hold it, {} of {} files elsewhere",
-            t.elapsed(),
-            out["holding_total"],
-            out["copies_total"],
-            out["files_total"]
-        );
+        eprintln!("bench: reaches, files {files}, in {:?}: {} hold it, {} of {} files elsewhere", t.elapsed(), out["holding_total"], out["copies_total"], out["files_total"]);
     }
     std::fs::remove_dir_all(&data).ok();
 }

@@ -67,14 +67,7 @@ impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Refused::Bad(e) => f.write_str(e),
-            Refused::Conflicts(c) => write!(
-                f,
-                "conflict: {}",
-                c.iter()
-                    .map(|(p, _)| p.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
+            Refused::Conflicts(c) => write!(f, "conflict: {}", c.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>().join(", ")),
         }
     }
 }
@@ -170,23 +163,11 @@ pub fn name_fault(name: &[u8], symlink: bool) -> Option<NameFault> {
 fn judge_name(name: &[u8], symlink: bool) -> Result<(), (NameFault, String)> {
     use gix_validate::path::component;
     if name.len() > MAX_NAME_BYTES {
-        let why = format!(
-            "a file's or folder's name is at most {MAX_NAME_BYTES} bytes, or a clone can't check it out"
-        );
+        let why = format!("a file's or folder's name is at most {MAX_NAME_BYTES} bytes, or a clone can't check it out");
         return Err((NameFault::TooLong, why));
     }
-    let options = component::Options {
-        protect_windows: false,
-        protect_hfs: true,
-        protect_ntfs: true,
-    };
-    component(
-        name.into(),
-        symlink.then_some(component::Mode::Symlink),
-        options,
-    )
-    .map(|_| ())
-    .map_err(|e| {
+    let options = component::Options { protect_windows: false, protect_hfs: true, protect_ntfs: true };
+    component(name.into(), symlink.then_some(component::Mode::Symlink), options).map(|_| ()).map_err(|e| {
         let kind = match e {
             component::Error::DotGitDir => NameFault::DotGit,
             component::Error::SymlinkedGitModules => NameFault::LinkedGitmodules,
@@ -198,8 +179,7 @@ fn judge_name(name: &[u8], symlink: bool) -> Result<(), (NameFault, String)> {
 
 /// Checks one path and returns it unchanged, or says why it's refused.
 pub fn check_path(p: &str) -> Result<(), String> {
-    if p.is_empty() || p.len() > 4096 || p.starts_with('/') || p.ends_with('/') || p.contains('\0')
-    {
+    if p.is_empty() || p.len() > 4096 || p.starts_with('/') || p.ends_with('/') || p.contains('\0') {
         return Err(format!("bad path {p:?}"));
     }
     for seg in p.split('/') {
@@ -220,11 +200,7 @@ pub fn build(input: &Input, bytes: &[u8]) -> Result<Built, Refused> {
     for (d, o, l) in &input.raw {
         raw.insert(d.as_str(), bytes.get(*o..o + l).ok_or("raw out of range")?);
     }
-    let slice = |r: (usize, usize)| {
-        bytes
-            .get(r.0..r.0 + r.1)
-            .ok_or_else(|| "content out of range".to_string())
-    };
+    let slice = |r: (usize, usize)| bytes.get(r.0..r.0 + r.1).ok_or_else(|| "content out of range".to_string());
 
     // Each touched directory's entries. A raw directory's map holds only its changes.
     let mut dirs: BTreeMap<String, Dir> = BTreeMap::new();
@@ -276,33 +252,22 @@ pub fn build(input: &Input, bytes: &[u8]) -> Result<Built, Refused> {
         let mode = match e.mode {
             Some(m @ (FILE | EXEC)) => m,
             Some(m) => return Err(format!("mode {m:o} isn't 100644 or 100755").into()),
-            None => existing
-                .map(|(m, _)| m)
-                .filter(|m| *m == EXEC)
-                .unwrap_or(FILE),
+            None => existing.map(|(m, _)| m).filter(|m| *m == EXEC).unwrap_or(FILE),
         };
         let after = match (e.content, &e.blob) {
-            (Some(_), Some(_)) => {
-                return Err(format!("{:?} has both content and a blob", e.path).into());
-            }
+            (Some(_), Some(_)) => return Err(format!("{:?} has both content and a blob", e.path).into()),
             (Some(r), None) => {
                 let data = slice(r)?.to_vec();
-                let id =
-                    gix_object::compute_hash(HASH, gix_object::Kind::Blob, &data).map_err(err)?;
+                let id = gix_object::compute_hash(HASH, gix_object::Kind::Blob, &data).map_err(err)?;
                 if existing.map(|(_, o)| o) != Some(id) && ids.insert(id) {
-                    objects.push(Obj {
-                        kind: gix_object::Kind::Blob,
-                        data,
-                        id,
-                    });
+                    objects.push(Obj { kind: gix_object::Kind::Blob, data, id });
                 }
                 d.insert(name.to_owned(), (mode, id));
                 out.blobs.push((e.path.clone(), id.to_string()));
                 id
             }
             (None, Some(hex)) => {
-                let id = ObjectId::from_hex(hex.as_bytes())
-                    .map_err(|_| format!("{hex:?} isn't a blob's id"))?;
+                let id = ObjectId::from_hex(hex.as_bytes()).map_err(|_| format!("{hex:?} isn't a blob's id"))?;
                 d.insert(name.to_owned(), (mode, id));
                 out.blobs.push((e.path.clone(), id.to_string()));
                 id
@@ -319,8 +284,7 @@ pub fn build(input: &Input, bytes: &[u8]) -> Result<Built, Refused> {
                 zero
             }
         };
-        out.changed
-            .push((e.path.clone(), before.to_string(), after.to_string()));
+        out.changed.push((e.path.clone(), before.to_string(), after.to_string()));
     }
 
     if !conflicts.is_empty() {
@@ -329,13 +293,7 @@ pub fn build(input: &Input, bytes: &[u8]) -> Result<Built, Refused> {
 
     // Deepest first, so each tree is written before the one that names it.
     let mut order: Vec<String> = dirs.keys().cloned().collect();
-    order.sort_by_key(|d| {
-        std::cmp::Reverse(if d.is_empty() {
-            0
-        } else {
-            d.matches('/').count() + 1
-        })
-    });
+    order.sort_by_key(|d| std::cmp::Reverse(if d.is_empty() { 0 } else { d.matches('/').count() + 1 }));
     let mut root = None;
     let mut trees_out = Vec::new();
     for d in &order {
@@ -358,17 +316,11 @@ pub fn build(input: &Input, bytes: &[u8]) -> Result<Built, Refused> {
             trees_out.push((d.clone(), data.clone()));
         }
         if ids.insert(id) {
-            objects.push(Obj {
-                kind: gix_object::Kind::Tree,
-                data,
-                id,
-            });
+            objects.push(Obj { kind: gix_object::Kind::Tree, data, id });
         }
         match parent_of(d) {
             Some((p, name)) => {
-                dirs.get_mut(p)
-                    .expect("ancestors are loaded")
-                    .insert(name.to_owned(), (TREE, id));
+                dirs.get_mut(p).expect("ancestors are loaded").insert(name.to_owned(), (TREE, id));
             }
             None => root = Some(id),
         }
@@ -389,15 +341,7 @@ pub fn build(input: &Input, bytes: &[u8]) -> Result<Built, Refused> {
             }
             continue;
         }
-        let before: BTreeMap<&str, (u32, &str)> = input
-            .dirs
-            .get(d)
-            .map(|v| {
-                v.iter()
-                    .map(|(n, m, o)| (n.as_str(), (*m, o.as_str())))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let before: BTreeMap<&str, (u32, &str)> = input.dirs.get(d).map(|v| v.iter().map(|(n, m, o)| (n.as_str(), (*m, o.as_str()))).collect()).unwrap_or_default();
         let gone = !d.is_empty() && now.is_empty();
         for (n, (m, o)) in now {
             let o = o.to_string();
@@ -416,13 +360,7 @@ pub fn build(input: &Input, bytes: &[u8]) -> Result<Built, Refused> {
 
     let commit = gix_object::Commit {
         tree,
-        parents: input
-            .parent
-            .as_deref()
-            .map(hex)
-            .transpose()?
-            .into_iter()
-            .collect(),
+        parents: input.parent.as_deref().map(hex).transpose()?.into_iter().collect(),
         author: sig(&input.author),
         committer: sig(&input.committer),
         encoding: None,
@@ -432,11 +370,7 @@ pub fn build(input: &Input, bytes: &[u8]) -> Result<Built, Refused> {
     let mut data = Vec::with_capacity(256);
     commit.write_to(&mut data).map_err(err)?;
     let commit_id = gix_object::compute_hash(HASH, gix_object::Kind::Commit, &data).map_err(err)?;
-    objects.push(Obj {
-        kind: gix_object::Kind::Commit,
-        data,
-        id: commit_id,
-    });
+    objects.push(Obj { kind: gix_object::Kind::Commit, data, id: commit_id });
 
     let (pack, index) = pack(&objects)?;
     out.commit = commit_id.to_string();
@@ -444,31 +378,17 @@ pub fn build(input: &Input, bytes: &[u8]) -> Result<Built, Refused> {
     out.objects = objects.len();
     out.pack_bytes = pack.len();
     out.index_bytes = index.len();
-    Ok(Built {
-        out,
-        pack,
-        index,
-        trees_out,
-    })
+    Ok(Built { out, pack, index, trees_out })
 }
 
 /// Load directory `d` into `dirs` if it isn't there: its rows, or nothing if it's raw or new.
-fn load(
-    dirs: &mut BTreeMap<String, Dir>,
-    input: &Input,
-    raw: &BTreeMap<&str, &[u8]>,
-    d: &str,
-    exists: bool,
-) -> Result<(), String> {
+fn load(dirs: &mut BTreeMap<String, Dir>, input: &Input, raw: &BTreeMap<&str, &[u8]>, d: &str, exists: bool) -> Result<(), String> {
     if dirs.contains_key(d) {
         return Ok(());
     }
     let mut m = Dir::new();
     if exists && !raw.contains_key(d) {
-        let rows = input
-            .dirs
-            .get(d)
-            .ok_or_else(|| format!("entries of {d:?} weren't given"))?;
+        let rows = input.dirs.get(d).ok_or_else(|| format!("entries of {d:?} weren't given"))?;
         for (name, mode, oid) in rows {
             m.insert(name.clone(), (*mode, hex(oid)?));
         }
@@ -479,12 +399,7 @@ fn load(
 
 /// The current entry `name` in loaded directory `d`, looking through a raw directory's changes
 /// to its cached bytes.
-fn entry(
-    dirs: &BTreeMap<String, Dir>,
-    raw: &BTreeMap<&str, &[u8]>,
-    d: &str,
-    name: &str,
-) -> Option<(u32, ObjectId)> {
+fn entry(dirs: &BTreeMap<String, Dir>, raw: &BTreeMap<&str, &[u8]>, d: &str, name: &str) -> Option<(u32, ObjectId)> {
     let m = dirs.get(d)?;
     if let Some(&(mode, id)) = m.get(name) {
         return (mode != GONE).then_some((mode, id));
@@ -492,12 +407,7 @@ fn entry(
     raw.get(d).and_then(|bytes| find_in_tree(bytes, name))
 }
 
-fn mark_removed(
-    dirs: &mut BTreeMap<String, Dir>,
-    raw: &BTreeMap<&str, &[u8]>,
-    d: &str,
-    name: &str,
-) {
+fn mark_removed(dirs: &mut BTreeMap<String, Dir>, raw: &BTreeMap<&str, &[u8]>, d: &str, name: &str) {
     let m = dirs.get_mut(d).expect("loaded");
     if raw.contains_key(d) {
         m.insert(name.to_owned(), (GONE, ObjectId::null(HASH)));
@@ -516,10 +426,7 @@ fn find_in_tree(bytes: &[u8], name: &str) -> Option<(u32, ObjectId)> {
         let end = nul + 21;
         if &bytes[sp + 1..nul] == name.as_bytes() {
             let mode = u32::from_str_radix(std::str::from_utf8(&bytes[at..sp]).ok()?, 8).ok()?;
-            return Some((
-                mode,
-                ObjectId::from_bytes_or_panic(bytes.get(nul + 1..end)?),
-            ));
+            return Some((mode, ObjectId::from_bytes_or_panic(bytes.get(nul + 1..end)?)));
         }
         at = end;
     }
@@ -531,10 +438,8 @@ fn find_in_tree(bytes: &[u8], name: &str) -> Option<(u32, ObjectId)> {
 /// bytes after the pack), the pack, then the new raw tree bytes. An error is `{"error": …}`.
 pub fn run(buf: &[u8]) -> Vec<u8> {
     let r = (|| -> Result<Vec<u8>, Refused> {
-        let jl =
-            u32::from_le_bytes(buf.get(..4).ok_or("short")?.try_into().expect("4 bytes")) as usize;
-        let input: Input =
-            serde_json::from_slice(buf.get(4..4 + jl).ok_or("short")?).map_err(err)?;
+        let jl = u32::from_le_bytes(buf.get(..4).ok_or("short")?.try_into().expect("4 bytes")) as usize;
+        let input: Input = serde_json::from_slice(buf.get(4..4 + jl).ok_or("short")?).map_err(err)?;
         let b = build(&input, &buf[4 + jl..])?;
         let mut tail = Vec::new();
         let mut index = Vec::new();
@@ -574,12 +479,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     fn sig() -> Sig {
-        Sig {
-            name: "a".into(),
-            email: "a@x".into(),
-            time: 1_700_000_000,
-            offset: 0,
-        }
+        Sig { name: "a".into(), email: "a@x".into(), time: 1_700_000_000, offset: 0 }
     }
 
     fn git(dir: &Path, env: &[(&str, &Path)], args: &[&str], stdin: &[u8]) -> String {
@@ -589,19 +489,10 @@ mod tests {
         for (k, v) in env {
             c.env(k, v);
         }
-        let mut c = c
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut c = c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
         c.stdin.take().unwrap().write_all(stdin).unwrap();
         let o = c.wait_with_output().unwrap();
-        assert!(
-            o.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&o.stderr)
-        );
+        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
         String::from_utf8(o.stdout).unwrap()
     }
 
@@ -622,12 +513,7 @@ mod tests {
         }
         /// Rows of `dir` at `rev` (empty if it doesn't exist).
         fn rows(&self, rev: &str, dir: &str) -> Vec<Row> {
-            let o = std::process::Command::new("git")
-                .arg("-C")
-                .arg(&self.dir)
-                .args(["ls-tree", &format!("{rev}:{dir}")])
-                .output()
-                .unwrap();
+            let o = std::process::Command::new("git").arg("-C").arg(&self.dir).args(["ls-tree", &format!("{rev}:{dir}")]).output().unwrap();
             String::from_utf8(o.stdout)
                 .unwrap()
                 .lines()
@@ -644,10 +530,7 @@ mod tests {
         fn mirror(&self, rev: &str) -> BTreeMap<String, Vec<Row>> {
             let mut m = BTreeMap::new();
             m.insert(String::new(), self.rows(rev, ""));
-            for d in self
-                .git(&["ls-tree", "-r", "-d", "--name-only", rev], b"")
-                .lines()
-            {
+            for d in self.git(&["ls-tree", "-r", "-d", "--name-only", rev], b"").lines() {
                 m.insert(d.to_owned(), self.rows(rev, d));
             }
             m
@@ -655,27 +538,12 @@ mod tests {
         fn store(&self, b: &Built) {
             let p = self.dir.join("in.pack");
             std::fs::write(&p, &b.pack).unwrap();
-            let o = std::process::Command::new("git")
-                .arg("-C")
-                .arg(&self.dir)
-                .args(["index-pack", "--strict", "--stdin"])
-                .stdin(std::fs::File::open(&p).unwrap())
-                .output()
-                .unwrap();
-            assert!(
-                o.status.success(),
-                "index-pack: {}",
-                String::from_utf8_lossy(&o.stderr)
-            );
+            let o = std::process::Command::new("git").arg("-C").arg(&self.dir).args(["index-pack", "--strict", "--stdin"]).stdin(std::fs::File::open(&p).unwrap()).output().unwrap();
+            assert!(o.status.success(), "index-pack: {}", String::from_utf8_lossy(&o.stderr));
             // The index stored beside the pack is byte for byte the one git makes of it.
             let name = String::from_utf8(o.stdout).unwrap();
             let name = name.trim().trim_start_matches("pack\t");
-            let git_idx = std::fs::read(
-                self.dir
-                    .join("objects/pack")
-                    .join(format!("pack-{name}.idx")),
-            )
-            .unwrap();
+            let git_idx = std::fs::read(self.dir.join("objects/pack").join(format!("pack-{name}.idx"))).unwrap();
             assert_eq!(b.index, git_idx, "the index differs from git index-pack's");
         }
     }
@@ -689,11 +557,7 @@ mod tests {
     /// (path, Some((content, mode)) | None for delete)
     type Change<'a> = (&'a str, Option<(&'a str, Option<u32>)>);
 
-    fn input(
-        parent: Option<&str>,
-        dirs: BTreeMap<String, Vec<Row>>,
-        changes: &[Change],
-    ) -> (Input, Vec<u8>) {
+    fn input(parent: Option<&str>, dirs: BTreeMap<String, Vec<Row>>, changes: &[Change]) -> (Input, Vec<u8>) {
         let mut bytes = Vec::new();
         let edits = changes
             .iter()
@@ -709,25 +573,11 @@ mod tests {
                 blob: None,
             })
             .collect();
-        (
-            Input {
-                parent: parent.map(Into::into),
-                dirs,
-                raw: vec![],
-                edits,
-                author: sig(),
-                committer: sig(),
-                message: "edit\n".into(),
-            },
-            bytes,
-        )
+        (Input { parent: parent.map(Into::into), dirs, raw: vec![], edits, author: sig(), committer: sig(), message: "edit\n".into() }, bytes)
     }
 
     /// The directories on the edited paths, from the full mirror (what the DO reads).
-    fn on_paths(
-        mirror: &BTreeMap<String, Vec<Row>>,
-        changes: &[Change],
-    ) -> BTreeMap<String, Vec<Row>> {
+    fn on_paths(mirror: &BTreeMap<String, Vec<Row>>, changes: &[Change]) -> BTreeMap<String, Vec<Row>> {
         let mut out = BTreeMap::new();
         for (p, _) in changes {
             let mut d = parent_of(p).unwrap().0;
@@ -750,10 +600,7 @@ mod tests {
         std::fs::remove_file(&idx).ok();
         let wt = r.dir.join("wt");
         std::fs::create_dir_all(&wt).unwrap();
-        let env = [
-            ("GIT_INDEX_FILE", idx.as_path()),
-            ("GIT_WORK_TREE", wt.as_path()),
-        ];
+        let env = [("GIT_INDEX_FILE", idx.as_path()), ("GIT_WORK_TREE", wt.as_path())];
         git(&r.dir, &env, &["read-tree", parent], b"");
         for (p, c) in changes {
             match c {
@@ -761,31 +608,12 @@ mod tests {
                     let oid = r.git(&["hash-object", "-w", "--stdin"], t.as_bytes());
                     let mode = m.map(|m| format!("{m:o}")).unwrap_or_else(|| {
                         let cur = r.git(&["ls-tree", parent, "--", p], b"");
-                        if cur.starts_with("100755") {
-                            "100755".into()
-                        } else {
-                            "100644".into()
-                        }
+                        if cur.starts_with("100755") { "100755".into() } else { "100644".into() }
                     });
-                    git(
-                        &r.dir,
-                        &env,
-                        &[
-                            "update-index",
-                            "--add",
-                            "--cacheinfo",
-                            &format!("{mode},{},{p}", oid.trim()),
-                        ],
-                        b"",
-                    );
+                    git(&r.dir, &env, &["update-index", "--add", "--cacheinfo", &format!("{mode},{},{p}", oid.trim())], b"");
                 }
                 None => {
-                    git(
-                        &r.dir,
-                        &env,
-                        &["update-index", "--force-remove", "--", p],
-                        b"",
-                    );
+                    git(&r.dir, &env, &["update-index", "--force-remove", "--", p], b"");
                 }
             }
         }
@@ -822,17 +650,9 @@ mod tests {
         let (i, bytes) = input(Some(parent), on_paths(&mirror, changes), changes);
         let b = build(&i, &bytes).unwrap();
         r.store(&b);
-        assert_eq!(
-            b.out.tree,
-            git_tree(r, parent, changes),
-            "tree differs from git's for {changes:?}"
-        );
+        assert_eq!(b.out.tree, git_tree(r, parent, changes), "tree differs from git's for {changes:?}");
         apply(&mut mirror, &b.out);
-        assert_eq!(
-            sorted(mirror),
-            sorted(r.mirror(&b.out.commit)),
-            "mirror after {changes:?}"
-        );
+        assert_eq!(sorted(mirror), sorted(r.mirror(&b.out.commit)), "mirror after {changes:?}");
         b.out.commit
     }
 
@@ -852,89 +672,32 @@ mod tests {
         let b = build(&i, &bytes).unwrap();
         r.store(&b);
         let mut tip = b.out.commit;
-        assert_eq!(
-            r.git(&["cat-file", "-p", &format!("{tip}:run.sh")], b""),
-            "#!/bin/sh\n"
-        );
+        assert_eq!(r.git(&["cat-file", "-p", &format!("{tip}:run.sh")], b""), "#!/bin/sh\n");
         // Modify; keep exec mode; add nested new dirs; delete emptying a directory (cascade).
-        tip = step(
-            &r,
-            &tip,
-            &[
-                ("README.md", Some(("hello\n", None))),
-                ("run.sh", Some(("#!/bin/sh\necho\n", None))),
-                ("new/deep/er/f.md", Some(("f\n", None))),
-            ],
-        );
+        tip = step(&r, &tip, &[("README.md", Some(("hello\n", None))), ("run.sh", Some(("#!/bin/sh\necho\n", None))), ("new/deep/er/f.md", Some(("f\n", None)))]);
         tip = step(&r, &tip, &[("dir/sub/c.txt", None)]);
-        tip = step(
-            &r,
-            &tip,
-            &[
-                ("dir/b.txt", None),
-                ("new/deep/er/g.md", Some(("g\n", None))),
-            ],
-        );
+        tip = step(&r, &tip, &[("dir/b.txt", None), ("new/deep/er/g.md", Some(("g\n", None)))]);
         // A mode change only, a tree-vs-blob name ordering case, and same content twice.
-        tip = step(
-            &r,
-            &tip,
-            &[
-                ("README.md", Some(("hello\n", Some(EXEC)))),
-                ("a/y", Some(("same\n", None))),
-                ("a.c", Some(("same\n", None))),
-            ],
-        );
+        tip = step(&r, &tip, &[("README.md", Some(("hello\n", Some(EXEC)))), ("a/y", Some(("same\n", None))), ("a.c", Some(("same\n", None)))]);
         // Delete everything under new/ and a/.
-        tip = step(
-            &r,
-            &tip,
-            &[
-                ("new/deep/er/f.md", None),
-                ("new/deep/er/g.md", None),
-                ("a/x", None),
-                ("a/y", None),
-            ],
-        );
-        let o = std::process::Command::new("git")
-            .arg("-C")
-            .arg(&r.dir)
-            .args(["fsck", "--strict", "--no-dangling", &tip])
-            .output()
-            .unwrap();
-        assert!(
-            o.status.success(),
-            "fsck: {}",
-            String::from_utf8_lossy(&o.stderr)
-        );
+        tip = step(&r, &tip, &[("new/deep/er/f.md", None), ("new/deep/er/g.md", None), ("a/x", None), ("a/y", None)]);
+        let o = std::process::Command::new("git").arg("-C").arg(&r.dir).args(["fsck", "--strict", "--no-dangling", &tip]).output().unwrap();
+        assert!(o.status.success(), "fsck: {}", String::from_utf8_lossy(&o.stderr));
     }
 
     #[test]
     fn raw_directory_splice_with_deletes() {
         let r = Repo::new("raw");
         let names: Vec<String> = (0..200).map(|i| format!("issues/i{i:04}.md")).collect();
-        let seed: Vec<Change> = names
-            .iter()
-            .map(|p| (p.as_str(), Some(("x\n", None))))
-            .collect();
+        let seed: Vec<Change> = names.iter().map(|p| (p.as_str(), Some(("x\n", None)))).collect();
         let (i, bytes) = input(None, BTreeMap::new(), &seed);
         let b = build(&i, &bytes).unwrap();
         r.store(&b);
         let tip = b.out.commit;
-        let changes: Vec<Change> = vec![
-            ("issues/i0005.md", None),
-            ("issues/i0100.md", Some(("y\n", None))),
-            ("issues/zz.md", Some(("z\n", None))),
-        ];
+        let changes: Vec<Change> = vec![("issues/i0005.md", None), ("issues/i0100.md", Some(("y\n", None))), ("issues/zz.md", Some(("z\n", None)))];
         // issues/ given as its tree's bytes, the way the DO caches large directories.
         let tree_oid = r.git(&["rev-parse", &format!("{tip}:issues")], b"");
-        let raw = std::process::Command::new("git")
-            .arg("-C")
-            .arg(&r.dir)
-            .args(["cat-file", "tree", tree_oid.trim()])
-            .output()
-            .unwrap()
-            .stdout;
+        let raw = std::process::Command::new("git").arg("-C").arg(&r.dir).args(["cat-file", "tree", tree_oid.trim()]).output().unwrap().stdout;
         let mut mirror = r.mirror(&tip);
         let mut dirs = on_paths(&mirror, &changes);
         dirs.remove("issues");
@@ -945,13 +708,7 @@ mod tests {
         r.store(&b);
         assert_eq!(b.out.tree, git_tree(&r, &tip, &changes));
         assert_eq!(b.trees_out.len(), 1);
-        let new_issues = std::process::Command::new("git")
-            .arg("-C")
-            .arg(&r.dir)
-            .args(["cat-file", "tree", &format!("{}:issues", b.out.commit)])
-            .output()
-            .unwrap()
-            .stdout;
+        let new_issues = std::process::Command::new("git").arg("-C").arg(&r.dir).args(["cat-file", "tree", &format!("{}:issues", b.out.commit)]).output().unwrap().stdout;
         assert_eq!(b.trees_out[0].1, new_issues);
         apply(&mut mirror, &b.out);
         assert_eq!(sorted(mirror), sorted(r.mirror(&b.out.commit)));
@@ -960,11 +717,7 @@ mod tests {
     #[test]
     fn refuses_what_git_or_a_reader_would_not_want() {
         let r = Repo::new("refuse");
-        let (i, bytes) = input(
-            None,
-            BTreeMap::new(),
-            &[("a/b", Some(("x", None))), ("f", Some(("x", None)))],
-        );
+        let (i, bytes) = input(None, BTreeMap::new(), &[("a/b", Some(("x", None))), ("f", Some(("x", None)))]);
         let b = build(&i, &bytes).unwrap();
         r.store(&b);
         let tip = b.out.commit;
@@ -998,36 +751,19 @@ mod tests {
         }
         // A directory on the path whose entries weren't given is refused, never treated as new.
         let (i, bytes) = input(Some(&tip), BTreeMap::new(), &[("a/c", Some(("x", None)))]);
-        assert!(
-            build(&i, &bytes)
-                .err()
-                .unwrap()
-                .to_string()
-                .contains("weren't given")
-        );
+        assert!(build(&i, &bytes).err().unwrap().to_string().contains("weren't given"));
     }
 
     #[test]
     fn bases_conflict_per_file() {
         let r = Repo::new("bases");
-        let (i, bytes) = input(
-            None,
-            BTreeMap::new(),
-            &[("a.md", Some(("a\n", None))), ("b.md", Some(("b\n", None)))],
-        );
+        let (i, bytes) = input(None, BTreeMap::new(), &[("a.md", Some(("a\n", None))), ("b.md", Some(("b\n", None)))]);
         let b = build(&i, &bytes).unwrap();
         r.store(&b);
         let tip = b.out.commit;
-        let a_oid = r
-            .git(&["rev-parse", &format!("{tip}:a.md")], b"")
-            .trim()
-            .to_owned();
+        let a_oid = r.git(&["rev-parse", &format!("{tip}:a.md")], b"").trim().to_owned();
         let mirror = r.mirror(&tip);
-        let changes: Vec<Change> = vec![
-            ("a.md", Some(("a2\n", None))),
-            ("b.md", Some(("b2\n", None))),
-            ("c.md", Some(("c\n", None))),
-        ];
+        let changes: Vec<Change> = vec![("a.md", Some(("a2\n", None))), ("b.md", Some(("b2\n", None))), ("c.md", Some(("c\n", None)))];
         // a.md: the right base; b.md: a stale one; c.md: must not exist, and doesn't.
         let (mut i, bytes) = input(Some(&tip), on_paths(&mirror, &changes), &changes);
         i.edits[0].base = Some(Some(a_oid.clone()));
@@ -1054,28 +790,16 @@ mod tests {
     #[test]
     fn says_each_edits_blob_before_and_after() {
         let r = Repo::new("changed");
-        let (i, bytes) = input(
-            None,
-            BTreeMap::new(),
-            &[("a.md", Some(("a\n", None))), ("b.md", Some(("b\n", None)))],
-        );
+        let (i, bytes) = input(None, BTreeMap::new(), &[("a.md", Some(("a\n", None))), ("b.md", Some(("b\n", None)))]);
         let b = build(&i, &bytes).unwrap();
         r.store(&b);
         let tip = b.out.commit;
-        let blob = |rev: &str, p: &str| {
-            r.git(&["rev-parse", &format!("{rev}:{p}")], b"")
-                .trim()
-                .to_owned()
-        };
+        let blob = |rev: &str, p: &str| r.git(&["rev-parse", &format!("{rev}:{p}")], b"").trim().to_owned();
         let zero = ObjectId::null(HASH).to_string();
         let (a1, b1) = (blob(&tip, "a.md"), blob(&tip, "b.md"));
         // A new file had none before; an edit, a delete, and an edit back to what was there.
         let mirror = r.mirror(&tip);
-        let changes: Vec<Change> = vec![
-            ("a.md", Some(("a2\n", None))),
-            ("b.md", None),
-            ("c.md", Some(("c\n", None))),
-        ];
+        let changes: Vec<Change> = vec![("a.md", Some(("a2\n", None))), ("b.md", None), ("c.md", Some(("c\n", None)))];
         let (i, bytes) = input(Some(&tip), on_paths(&mirror, &changes), &changes);
         let next = build(&i, &bytes).unwrap();
         r.store(&next);
@@ -1083,19 +807,12 @@ mod tests {
         let c = blob(&next.out.commit, "c.md");
         assert_eq!(
             next.out.changed,
-            [
-                ("a.md".into(), a1.clone(), a2.clone()),
-                ("b.md".into(), b1, zero.clone()),
-                ("c.md".into(), zero, c)
-            ]
+            [("a.md".into(), a1.clone(), a2.clone()), ("b.md".into(), b1, zero.clone()), ("c.md".into(), zero, c)]
         );
         let mirror = r.mirror(&next.out.commit);
         let back: Vec<Change> = vec![("a.md", Some(("a\n", None)))];
         let (i, bytes) = input(Some(&next.out.commit), on_paths(&mirror, &back), &back);
-        assert_eq!(
-            build(&i, &bytes).unwrap().out.changed,
-            [("a.md".into(), a2, a1)]
-        );
+        assert_eq!(build(&i, &bytes).unwrap().out.changed, [("a.md".into(), a2, a1)]);
     }
 
     /// An edit may name a blob already stored (an upload staged as its own pack): the commit's tree
@@ -1103,19 +820,12 @@ mod tests {
     #[test]
     fn names_a_stored_blob() {
         let r = Repo::new("stored");
-        let (i, bytes) = input(
-            None,
-            BTreeMap::new(),
-            &[("README.md", Some(("hi\n", None)))],
-        );
+        let (i, bytes) = input(None, BTreeMap::new(), &[("README.md", Some(("hi\n", None)))]);
         let b = build(&i, &bytes).unwrap();
         r.store(&b);
         let tip = b.out.commit;
         let big = "a large upload\n".repeat(1000);
-        let oid = r
-            .git(&["hash-object", "-w", "--stdin"], big.as_bytes())
-            .trim()
-            .to_owned();
+        let oid = r.git(&["hash-object", "-w", "--stdin"], big.as_bytes()).trim().to_owned();
         let mirror = r.mirror(&tip);
         let changes: Vec<Change> = vec![("assets/big.bin", Some(("", None)))];
         let (mut i, bytes) = input(Some(&tip), on_paths(&mirror, &changes), &changes);
@@ -1123,31 +833,12 @@ mod tests {
         i.edits[0].blob = Some(oid.clone());
         let next = build(&i, &bytes).unwrap();
         r.store(&next);
-        assert_eq!(
-            r.git(
-                &["rev-parse", &format!("{}:assets/big.bin", next.out.commit)],
-                b""
-            )
-            .trim(),
-            oid
-        );
+        assert_eq!(r.git(&["rev-parse", &format!("{}:assets/big.bin", next.out.commit)], b"").trim(), oid);
         assert_eq!(next.out.blobs, [("assets/big.bin".into(), oid.clone())]);
         let listed = r.git(&["show-index"], &next.index);
-        assert!(
-            !listed.contains(&oid),
-            "the commit's pack holds no copy of the stored blob"
-        );
-        let o = std::process::Command::new("git")
-            .arg("-C")
-            .arg(&r.dir)
-            .args(["fsck", "--strict", "--no-dangling", &next.out.commit])
-            .output()
-            .unwrap();
-        assert!(
-            o.status.success(),
-            "fsck: {}",
-            String::from_utf8_lossy(&o.stderr)
-        );
+        assert!(!listed.contains(&oid), "the commit's pack holds no copy of the stored blob");
+        let o = std::process::Command::new("git").arg("-C").arg(&r.dir).args(["fsck", "--strict", "--no-dangling", &next.out.commit]).output().unwrap();
+        assert!(o.status.success(), "fsck: {}", String::from_utf8_lossy(&o.stderr));
         // Both content and a blob, or a blob that isn't an id, is refused.
         i.edits[0].content = Some((0, 0));
         assert!(build(&i, &bytes).is_err());

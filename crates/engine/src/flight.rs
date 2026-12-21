@@ -103,11 +103,7 @@ pub(crate) fn disk_margin() -> u64 {
 /// Whether a flight under `key` (a whole clone's, `key`) is already held, to be joined: its file
 /// is on the disk, and a request that joins it needs no room of its own.
 pub(crate) fn held(key: &str, r2: bool) -> bool {
-    let key = if r2 {
-        format!("{key}\nr2")
-    } else {
-        key.to_owned()
-    };
+    let key = if r2 { format!("{key}\nr2") } else { key.to_owned() };
     lock(&flights().map).contains_key(&key)
 }
 
@@ -118,11 +114,7 @@ pub(crate) fn room_for(bytes: u64) -> u64 {
         .values()
         .map(|fl| {
             let s = lock(&fl.state);
-            if s.done.is_some() || fl.spool.is_some() {
-                0
-            } else {
-                fl.bytes.saturating_sub(s.written)
-            }
+            if s.done.is_some() || fl.spool.is_some() { 0 } else { fl.bytes.saturating_sub(s.written) }
         })
         .sum();
     bytes + owed + disk_margin()
@@ -190,14 +182,8 @@ pub(crate) fn blob_permit(size: u64, base64: bool) -> Result<BlobPermit, Busy> {
     if size <= BLOB_FREE {
         return Ok(BlobPermit(None));
     }
-    let weight = if base64 {
-        size * 3 + size * 4 / 3
-    } else {
-        size * 3
-    };
-    builds()
-        .admit(weight, WAIT_CAP)
-        .map(|p| BlobPermit(Some(p)))
+    let weight = if base64 { size * 3 + size * 4 / 3 } else { size * 3 };
+    builds().admit(weight, WAIT_CAP).map(|p| BlobPermit(Some(p)))
 }
 
 /// A blob read's permit, carried in its answer (api.rs `Out::Blob`) until it's sent. Its Debug is
@@ -243,31 +229,15 @@ fn number(s: Option<String>) -> Option<u64> {
 pub(crate) fn container() -> Container {
     // Given its memory, the process is its own container: its own figures, not the cgroup it
     // shares (a test, or a machine running several engines).
-    if let Some(limit) = std::env::var("GITHOST_ENGINE_MEMORY")
-        .ok()
-        .and_then(|v| v.parse().ok())
-    {
+    if let Some(limit) = std::env::var("GITHOST_ENGINE_MEMORY").ok().and_then(|v| v.parse().ok()) {
         let m = crate::memory();
-        return Container {
-            limit,
-            current: m.rss,
-            anon: m.anon,
-            peak: m.rss_peak,
-        };
+        return Container { limit, current: m.rss, anon: m.anon, peak: m.rss_peak };
     }
     let limit = number(cgroup("memory.max")).unwrap_or_else(machine);
     let anon = cgroup("memory.stat")
-        .and_then(|s| {
-            s.lines()
-                .find_map(|l| l.strip_prefix("anon ").and_then(|v| v.trim().parse().ok()))
-        })
+        .and_then(|s| s.lines().find_map(|l| l.strip_prefix("anon ").and_then(|v| v.trim().parse().ok())))
         .unwrap_or_else(|| crate::memory().anon);
-    Container {
-        limit,
-        current: number(cgroup("memory.current")).unwrap_or(0),
-        anon,
-        peak: number(cgroup("memory.peak")).unwrap_or(0),
-    }
+    Container { limit, current: number(cgroup("memory.current")).unwrap_or(0), anon, peak: number(cgroup("memory.peak")).unwrap_or(0) }
 }
 
 /// The machine's memory: /proc/meminfo's MemTotal, else 0 (then the gate's budget comes from
@@ -275,12 +245,7 @@ pub(crate) fn container() -> Container {
 fn machine() -> u64 {
     std::fs::read_to_string("/proc/meminfo")
         .ok()
-        .and_then(|s| {
-            s.lines().find_map(|l| {
-                l.strip_prefix("MemTotal:")
-                    .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
-            })
-        })
+        .and_then(|s| s.lines().find_map(|l| l.strip_prefix("MemTotal:").and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())))
         .map_or(0, |k| k * 1024)
 }
 
@@ -325,11 +290,7 @@ pub(crate) struct Busy(pub(crate) &'static str, pub(crate) Duration);
 
 impl std::fmt::Display for Busy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "githost: the server is busy ({} waited {:?}); try again in a minute",
-            self.0, self.1
-        )
+        write!(f, "githost: the server is busy ({} waited {:?}); try again in a minute", self.0, self.1)
     }
 }
 
@@ -350,15 +311,7 @@ impl Drop for Permit {
         // big build (the process's anon now and its peak, which covers this build's).
         if self.weight >= 512 * MIB {
             let c = container();
-            eprintln!(
-                "gate {}: released {} MiB estimated{}; anon {} MiB now, container peak {} MiB, of {} MiB",
-                self.gate.name,
-                self.weight / MIB,
-                if self.job { " (a job)" } else { "" },
-                c.anon / MIB,
-                c.peak / MIB,
-                c.limit / MIB
-            );
+            eprintln!("gate {}: released {} MiB estimated{}; anon {} MiB now, container peak {} MiB, of {} MiB", self.gate.name, self.weight / MIB, if self.job { " (a job)" } else { "" }, c.anon / MIB, c.peak / MIB, c.limit / MIB);
         }
         let mut s = lock(&self.gate.state);
         s.held -= self.weight;
@@ -373,13 +326,7 @@ impl Drop for Permit {
 
 impl std::fmt::Debug for Permit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} MiB of {}, after {:?}",
-            self.weight / MIB,
-            self.gate.name,
-            self.waited
-        )
+        write!(f, "{} MiB of {}, after {:?}", self.weight / MIB, self.gate.name, self.waited)
     }
 }
 
@@ -389,22 +336,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Gate {
     pub(crate) fn new(name: &'static str, budget: u64, limit: u64) -> Gate {
-        Gate {
-            name,
-            budget,
-            limit,
-            state: Mutex::default(),
-            turn: Condvar::new(),
-        }
+        Gate { name, budget, limit, state: Mutex::default(), turn: Condvar::new() }
     }
 
     /// [`top_up`], in this gate.
-    fn top_up(
-        &'static self,
-        held: u64,
-        objects: u64,
-        cap: Duration,
-    ) -> Result<Option<Permit>, Busy> {
+    fn top_up(&'static self, held: u64, objects: u64, cap: Duration) -> Result<Option<Permit>, Busy> {
         // The trigger is the count's own share, without build_weight's base: that base (400 MiB) is
         // past FETCH_WEIGHT itself, so with it every fetch would top up, and wait in the builds' lane
         // its own lane exists to keep it out of. Once it fires, the fetch is a clone's work (caches,
@@ -412,8 +348,7 @@ impl Gate {
         if BUILD_PER_OBJECT * objects <= held {
             return Ok(None);
         }
-        self.admit(build_weight(objects).saturating_sub(held), cap)
-            .map(Some)
+        self.admit(build_weight(objects).saturating_sub(held), cap).map(Some)
     }
 
     /// Wait for a request's `weight` to be admitted, at most `cap`.
@@ -439,8 +374,7 @@ impl Gate {
     pub(crate) fn admit_merge(&'static self, merged: u64, objects: u64) -> Result<Permit, Busy> {
         let weight = build_weight(objects);
         if merged <= SMALL_MERGE_BYTES {
-            self.enter(weight, WAIT_CAP, false)
-                .or_else(|_| self.admit_job(weight))
+            self.enter(weight, WAIT_CAP, false).or_else(|_| self.admit_job(weight))
         } else {
             self.admit_job(weight)
         }
@@ -456,12 +390,7 @@ impl Gate {
         if weight == 0 {
             s.holders += 1;
             s.admitted += 1;
-            return Ok(Permit {
-                gate: self,
-                weight,
-                job,
-                waited: started.elapsed(),
-            });
+            return Ok(Permit { gate: self, weight, job, waited: started.elapsed() });
         }
         let ticket = s.next;
         s.next += 1;
@@ -473,23 +402,13 @@ impl Gate {
             } else {
                 s.queue.iter().find(|&&(_, j)| !j) == Some(&(ticket, false))
             };
-            let beside = !job
-                && !(s.holders == 0 || (self.fits(&s, weight) && !self.pressed()))
-                && self.beside_jobs(&s, weight);
+            let beside = !job && !(s.holders == 0 || (self.fits(&s, weight) && !self.pressed())) && self.beside_jobs(&s, weight);
             if turn && (s.holders == 0 || (self.fits(&s, weight) && !self.pressed()) || beside) {
                 // Said, so the first big clone beside a repack measures what this rests on: that a
                 // job's estimate covers its peak, and the clone's delta window fits beside it.
                 if beside {
                     let c = container();
-                    eprintln!(
-                        "gate {}: a request of {} MiB in beside jobs holding {} MiB estimated, {} MiB held in all; anon {} MiB of {} MiB",
-                        self.name,
-                        weight / MIB,
-                        s.jobs / MIB,
-                        s.held / MIB,
-                        c.anon / MIB,
-                        c.limit / MIB
-                    );
+                    eprintln!("gate {}: a request of {} MiB in beside jobs holding {} MiB estimated, {} MiB held in all; anon {} MiB of {} MiB", self.name, weight / MIB, s.jobs / MIB, s.held / MIB, c.anon / MIB, c.limit / MIB);
                 }
                 s.queue.retain(|&(t, _)| t != ticket);
                 s.held += weight;
@@ -501,12 +420,7 @@ impl Gate {
                 drop(s);
                 // The next in line may fit too.
                 self.turn.notify_all();
-                return Ok(Permit {
-                    gate: self,
-                    weight,
-                    job,
-                    waited: started.elapsed(),
-                });
+                return Ok(Permit { gate: self, weight, job, waited: started.elapsed() });
             }
             let waited = started.elapsed();
             if waited >= cap {
@@ -517,11 +431,7 @@ impl Gate {
                 return Err(Busy(self.name, waited));
             }
             // Woken by a release; and once a second, for memory freed outside the gate.
-            s = self
-                .turn
-                .wait_timeout(s, (cap - waited).min(Duration::from_secs(1)))
-                .unwrap_or_else(|e| e.into_inner())
-                .0;
+            s = self.turn.wait_timeout(s, (cap - waited).min(Duration::from_secs(1))).unwrap_or_else(|e| e.into_inner()).0;
         }
     }
 
@@ -531,10 +441,7 @@ impl Gate {
     /// read and its weight known (main.rs): a try that would wait goes to another reader instead.
     pub(crate) fn full(&self) -> bool {
         let s = lock(&self.state);
-        s.queue.iter().any(|&(_, job)| !job)
-            || (s.holders > 0
-                && !((self.fits(&s, FETCH_WEIGHT) && !self.pressed())
-                    || self.beside_jobs(&s, FETCH_WEIGHT)))
+        s.queue.iter().any(|&(_, job)| !job) || (s.holders > 0 && !((self.fits(&s, FETCH_WEIGHT) && !self.pressed()) || self.beside_jobs(&s, FETCH_WEIGHT)))
     }
 
     fn fits(&self, s: &GateState, weight: u64) -> bool {
@@ -553,8 +460,7 @@ impl Gate {
         s.jobs > 0
             && (self.budget == 0 || s.held - s.jobs + weight <= self.budget)
             && self.limit > 0
-            && (container().anon.max(s.held).saturating_add(weight) as f64)
-                <= PRESSURE * self.limit as f64
+            && (container().anon.max(s.held).saturating_add(weight) as f64) <= PRESSURE * self.limit as f64
     }
 
     fn pressed(&self) -> bool {
@@ -563,14 +469,7 @@ impl Gate {
 
     pub(crate) fn status(&self) -> GateStatus {
         let s = lock(&self.state);
-        GateStatus {
-            budget: self.budget,
-            held: s.held,
-            holders: s.holders,
-            queued: s.queue.len(),
-            admitted: s.admitted,
-            busy: s.busy,
-        }
+        GateStatus { budget: self.budget, held: s.held, holders: s.holders, queued: s.queue.len(), admitted: s.admitted, busy: s.busy }
     }
 }
 
@@ -580,18 +479,8 @@ fn gates() -> &'static (Gate, Gate, Gate) {
         let limit = container().limit;
         let share = |f: f64| (f * limit as f64) as u64;
         // A lane's budget is at least one fetch: a small container still lets one through.
-        let g = (
-            Gate::new("builds", share(BUILD_SHARE), limit),
-            Gate::new("pushes", share(PUSH_SHARE), limit),
-            Gate::new("fetches", share(FETCH_SHARE).max(FETCH_WEIGHT), limit),
-        );
-        eprintln!(
-            "engine: memory {} MiB; builds may hold {} MiB at once, fetches {} MiB, pushes {} MiB",
-            limit / MIB,
-            g.0.budget / MIB,
-            g.2.budget / MIB,
-            g.1.budget / MIB
-        );
+        let g = (Gate::new("builds", share(BUILD_SHARE), limit), Gate::new("pushes", share(PUSH_SHARE), limit), Gate::new("fetches", share(FETCH_SHARE).max(FETCH_WEIGHT), limit));
+        eprintln!("engine: memory {} MiB; builds may hold {} MiB at once, fetches {} MiB, pushes {} MiB", limit / MIB, g.0.budget / MIB, g.2.budget / MIB, g.1.budget / MIB);
         g
     })
 }
@@ -652,9 +541,7 @@ pub(crate) fn status() -> serde_json::Value {
 /// The objects in a directory's pack indexes (v2: 1072 bytes of header and fan-out, 40 of
 /// trailer, and at least 28 an object): an upper bound read from their sizes alone.
 pub(crate) fn objects_in(pack_dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(pack_dir) else {
-        return 0;
-    };
+    let Ok(entries) = std::fs::read_dir(pack_dir) else { return 0 };
     entries
         .flatten()
         .filter(|e| e.file_name().to_str().is_some_and(|n| n.ends_with(".idx")))
@@ -665,9 +552,7 @@ pub(crate) fn objects_in(pack_dir: &Path) -> u64 {
 
 /// The bytes of a directory's packs.
 pub(crate) fn pack_bytes(pack_dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(pack_dir) else {
-        return 0;
-    };
+    let Ok(entries) = std::fs::read_dir(pack_dir) else { return 0 };
     entries
         .flatten()
         .filter(|e| e.file_name().to_str().is_some_and(|n| n.ends_with(".pack")))
@@ -741,15 +626,9 @@ impl Spool {
         let t = Instant::now();
         while h.data.len() as u64 >= SPOOL {
             if lock(&flight.state).parts.is_some() {
-                return Err(std::io::Error::other(
-                    "the flight's parts ended before its build",
-                ));
+                return Err(std::io::Error::other("the flight's parts ended before its build"));
             }
-            h = self
-                .room
-                .wait_timeout(h, KEEPALIVE)
-                .unwrap_or_else(|e| e.into_inner())
-                .0;
+            h = self.room.wait_timeout(h, KEEPALIVE).unwrap_or_else(|e| e.into_inner()).0;
         }
         h.blocked += t.elapsed();
         // The whole window at once: grown by doubling, it would hold half again as much while it
@@ -759,12 +638,7 @@ impl Spool {
         }
         let n = b.len().min((SPOOL - h.data.len() as u64) as usize);
         h.data.extend(&b[..n]);
-        let keep = h
-            .tail
-            .len()
-            .saturating_add(n)
-            .saturating_sub(20)
-            .min(h.tail.len());
+        let keep = h.tail.len().saturating_add(n).saturating_sub(20).min(h.tail.len());
         h.tail.drain(..keep);
         h.tail.extend(&b[n.saturating_sub(20)..n]);
         Ok(n)
@@ -772,9 +646,7 @@ impl Spool {
 
     fn read_at(&self, buf: &mut [u8], at: u64) -> std::io::Result<usize> {
         let h = lock(&self.held);
-        let from = at.checked_sub(h.base).ok_or_else(|| {
-            std::io::Error::other(format!("byte {at} was let go (held from {})", h.base))
-        })? as usize;
+        let from = at.checked_sub(h.base).ok_or_else(|| std::io::Error::other(format!("byte {at} was let go (held from {})", h.base)))? as usize;
         let n = buf.len().min(h.data.len().saturating_sub(from));
         for (d, s) in buf[..n].iter_mut().zip(h.data.range(from..from + n)) {
             *d = *s;
@@ -807,9 +679,7 @@ impl Body<'_> {
         match (&self.file, &self.flight.spool) {
             (Some(f), _) => f.read_at(buf, at),
             (None, Some(s)) => s.read_at(buf, at),
-            (None, None) => Err(std::io::Error::other(
-                "a flight with neither file nor spool",
-            )),
+            (None, None) => Err(std::io::Error::other("a flight with neither file nor spool")),
         }
     }
 
@@ -870,18 +740,10 @@ pub(crate) fn file_body(file: std::fs::File, written: u64) -> Body<'static> {
         counted: Arc::default(),
         filling: Arc::default(),
         spool: None,
-        state: Mutex::new(FlightState {
-            started: true,
-            written,
-            done: Some(Ok(())),
-            ..FlightState::default()
-        }),
+        state: Mutex::new(FlightState { started: true, written, done: Some(Ok(())), ..FlightState::default() }),
         grew: Condvar::new(),
     }));
-    Body {
-        flight,
-        file: Some(file),
-    }
+    Body { flight, file: Some(file) }
 }
 
 /// A flight's fill, as its `prepare` goes: packs filled of those missing, and the bytes fetched.
@@ -900,25 +762,19 @@ impl Filling {
 
     /// One of them is filled.
     pub(crate) fn filled(&self) {
-        self.packs
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.packs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// `n` more bytes fetched, as they arrive: one large pack's fill moves too (for
     /// FOLLOW_STALL_MS, which only a progress that moved resets).
     pub(crate) fn fetched(&self, n: u64) {
-        self.bytes
-            .fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+        self.bytes.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// (packs filled, of, bytes).
     pub(crate) fn get(&self) -> (usize, usize, u64) {
         use std::sync::atomic::Ordering::Relaxed;
-        (
-            self.packs.load(Relaxed),
-            self.of.load(Relaxed),
-            self.bytes.load(Relaxed),
-        )
+        (self.packs.load(Relaxed), self.of.load(Relaxed), self.bytes.load(Relaxed))
     }
 }
 
@@ -1003,12 +859,7 @@ struct Flights {
 
 fn flights() -> &'static Flights {
     static F: OnceLock<Flights> = OnceLock::new();
-    F.get_or_init(|| Flights {
-        map: Mutex::default(),
-        led: Default::default(),
-        joined: Default::default(),
-        dir: OnceLock::new(),
-    })
+    F.get_or_init(|| Flights { map: Mutex::default(), led: Default::default(), joined: Default::default(), dir: OnceLock::new() })
 }
 
 /// Where flights are written under `data`, emptied at startup: a file an earlier process left is
@@ -1035,9 +886,7 @@ fn flight_dir() -> PathBuf {
 /// The bytes free on the filesystem holding `p` (0 if it can't be read).
 fn free_bytes(p: &Path) -> u64 {
     use std::os::unix::ffi::OsStrExt;
-    let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else {
-        return 0;
-    };
+    let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return 0 };
     // SAFETY: statvfs fills the zeroed struct it's given, for a NUL-terminated path.
     unsafe {
         let mut s: libc::statvfs = std::mem::zeroed();
@@ -1051,9 +900,7 @@ fn free_bytes(p: &Path) -> u64 {
 /// The bytes of the filesystem holding `p` (0 if it can't be read).
 pub(crate) fn disk_bytes(p: &Path) -> u64 {
     use std::os::unix::ffi::OsStrExt;
-    let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else {
-        return 0;
-    };
+    let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return 0 };
     // SAFETY: statvfs fills the zeroed struct it's given, for a NUL-terminated path.
     unsafe {
         let mut s: libc::statvfs = std::mem::zeroed();
@@ -1067,10 +914,7 @@ pub(crate) fn disk_bytes(p: &Path) -> u64 {
 /// sha256 of `s`, as 64 lowercase hex digits.
 pub(crate) fn sha256_hex(s: &str) -> String {
     use sha2::Digest;
-    sha2::Sha256::digest(s.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    sha2::Sha256::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// What a pack request is, for the gate and the flights.
@@ -1093,12 +937,7 @@ pub(crate) struct Plan {
 
 /// A whole clone's flight key: the repository, the packs it's built from (forks' grants and all),
 /// the wants and the tags it would include, each sorted.
-pub(crate) fn key(
-    repo: &str,
-    packs: &[String],
-    wants: &[gix::ObjectId],
-    tags: &[(gix::ObjectId, gix::ObjectId)],
-) -> String {
+pub(crate) fn key(repo: &str, packs: &[String], wants: &[gix::ObjectId], tags: &[(gix::ObjectId, gix::ObjectId)]) -> String {
     let mut packs = packs.to_vec();
     packs.sort();
     let mut wants = wants.to_vec();
@@ -1109,12 +948,7 @@ pub(crate) fn key(
     tags.dedup();
     let tags: Vec<String> = tags.iter().map(|(t, p)| format!("{t}:{p}")).collect();
     let wants: Vec<String> = wants.iter().map(ToString::to_string).collect();
-    format!(
-        "{repo}\n{}\n{}\n{}",
-        packs.join(","),
-        wants.join(","),
-        tags.join(",")
-    )
+    format!("{repo}\n{}\n{}\n{}", packs.join(","), wants.join(","), tags.join(","))
 }
 
 /// Why a pack was built alone, not shared in a flight.
@@ -1202,16 +1036,11 @@ enum Refused<E> {
     Prepare(E),
 }
 
-fn start<E: std::fmt::Display>(
-    plan: Plan,
-    prepare: impl FnOnce() -> Result<(), E>,
-) -> Result<Start, Refused<E>> {
+fn start<E: std::fmt::Display>(plan: Plan, prepare: impl FnOnce() -> Result<(), E>) -> Result<Start, Refused<E>> {
     let lane = if plan.fetch { fetches() } else { builds() };
     let built_alone = |why: Alone, prepare: Box<dyn FnOnce() -> Result<(), E> + '_>| {
         prepare().map_err(Refused::Prepare)?;
-        lane.admit(plan.weight, plan.cap)
-            .map(|p| Start::Alone(p, why))
-            .map_err(Refused::Busy)
+        lane.admit(plan.weight, plan.cap).map(|p| Start::Alone(p, why)).map_err(Refused::Busy)
     };
     let own = plan.r2 && plan.key.is_none();
     let key = match (plan.key, plan.r2) {
@@ -1227,10 +1056,7 @@ fn start<E: std::fmt::Display>(
     sweep(&mut map, None);
     if let Some(flight) = map.get(&key).cloned() {
         let mut s = lock(&flight.state);
-        if !matches!(s.done, Some(Err(_)))
-            && !matches!(s.parts, Some(Err(_)))
-            && (flight.r2 || std::fs::metadata(&flight.path).is_ok())
-        {
+        if !matches!(s.done, Some(Err(_))) && !matches!(s.parts, Some(Err(_))) && (flight.r2 || std::fs::metadata(&flight.path).is_ok()) {
             s.readers += 1;
             s.idle = None;
             drop(s);
@@ -1247,11 +1073,7 @@ fn start<E: std::fmt::Display>(
         .values()
         .map(|fl| {
             let s = lock(&fl.state);
-            if s.done.is_some() || fl.spool.is_some() {
-                0
-            } else {
-                fl.bytes.saturating_sub(s.written)
-            }
+            if s.done.is_some() || fl.spool.is_some() { 0 } else { fl.bytes.saturating_sub(s.written) }
         })
         .sum();
     // An R2 flight the disk can't hold is built in memory, SPOOL of it at a time, weighed into its
@@ -1287,22 +1109,7 @@ fn start<E: std::fmt::Display>(
         }
     };
     let hash = sha256_hex(&key);
-    let flight = Arc::new(Flight {
-        repo,
-        hash,
-        r2: plan.r2,
-        alone: own,
-        path,
-        bytes: plan.bytes,
-        counted: Arc::default(),
-        filling: Arc::default(),
-        spool,
-        state: Mutex::new(FlightState {
-            readers: 1,
-            ..FlightState::default()
-        }),
-        grew: Condvar::new(),
-    });
+    let flight = Arc::new(Flight { repo, hash, r2: plan.r2, alone: own, path, bytes: plan.bytes, counted: Arc::default(), filling: Arc::default(), spool, state: Mutex::new(FlightState { readers: 1, ..FlightState::default() }), grew: Condvar::new() });
     map.insert(key.clone(), flight.clone());
     drop(map);
     f.led.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1349,11 +1156,7 @@ fn follow(flight: Arc<Flight>, cap: Duration) -> Result<Start, Busy> {
         if t.elapsed() >= cap + Duration::from_secs(5) {
             break;
         }
-        s = flight
-            .grew
-            .wait_timeout(s, Duration::from_secs(1))
-            .unwrap_or_else(|e| e.into_inner())
-            .0;
+        s = flight.grew.wait_timeout(s, Duration::from_secs(1)).unwrap_or_else(|e| e.into_inner()).0;
     }
     if s.started {
         drop(s);
@@ -1427,11 +1230,7 @@ impl Start {
     /// it grows. Alone or leading, the permit is held until the build ends; leading, this thread
     /// builds into the file while another streams it to `out`, so this request's client going away
     /// never stops the build the flight's other readers are reading.
-    pub(crate) fn run(
-        self,
-        out: &mut (dyn Write + Send),
-        build: impl FnOnce(&mut dyn Write) -> Res<()>,
-    ) -> Res<()> {
+    pub(crate) fn run(self, out: &mut (dyn Write + Send), build: impl FnOnce(&mut dyn Write) -> Res<()>) -> Res<()> {
         match self {
             Start::Alone(_permit, _) => build(out),
             Start::Follow(flight) => tail(&flight, out),
@@ -1444,13 +1243,7 @@ impl Start {
                     .open(&flight.path)
                     .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e.into() })
                     .and_then(|file| {
-                        let mut w = std::io::BufWriter::with_capacity(
-                            1 << 16,
-                            Grow {
-                                file: Some(file),
-                                flight: &flight,
-                            },
-                        );
+                        let mut w = std::io::BufWriter::with_capacity(1 << 16, Grow { file: Some(file), flight: &flight });
                         build(&mut w)?;
                         w.flush()?;
                         Ok(())
@@ -1465,9 +1258,7 @@ impl Start {
                     });
                 }
                 flight.grew.notify_all();
-                let streamed = reader
-                    .join()
-                    .unwrap_or_else(|_| Err("the flight's reader panicked".into()));
+                let streamed = reader.join().unwrap_or_else(|_| Err("the flight's reader panicked".into()));
                 built.and(streamed)
             }),
         }
@@ -1525,10 +1316,7 @@ pub(crate) const PARTS_MAX: u32 = 40;
 /// a part only once it's stored, so a part's size is also the gap between the parts it hears: about
 /// the pack over 31, a part's build at the build's rate.
 pub(crate) fn part_size(estimate: u64) -> u64 {
-    estimate
-        .saturating_sub(PART0)
-        .div_ceil(u64::from(PARTS_PLANNED - 1))
-        .max(8 * MIB)
+    estimate.saturating_sub(PART0).div_ceil(u64::from(PARTS_PLANNED - 1)).max(8 * MIB)
 }
 
 /// Part `n`'s length, `size` the plan's: part 0 is PART0; past the planned parts each doubles (the
@@ -1550,12 +1338,7 @@ impl Start {
     /// An R2 flight's answer is already sent (its head): lead its build into the file while a
     /// part writer stores it in R2 as it grows, or (joined) nothing more, the leader stores it.
     /// The permit goes when the build ends; the parts may still be going up.
-    pub(crate) fn fly(
-        self,
-        parts: &dyn Parts,
-        size: u64,
-        build: impl FnOnce(&mut dyn Write) -> Res<()>,
-    ) -> Res<()> {
+    pub(crate) fn fly(self, parts: &dyn Parts, size: u64, build: impl FnOnce(&mut dyn Write) -> Res<()>) -> Res<()> {
         match self {
             Start::Follow(flight) => {
                 let mut s = lock(&flight.state);
@@ -1577,11 +1360,7 @@ impl Start {
                         let t = Instant::now();
                         let mut st = lock(&flight.state);
                         while !st.followed && st.done.is_none() && t.elapsed() < UNFOLLOWED {
-                            st = flight
-                                .grew
-                                .wait_timeout(st, UNFOLLOWED.saturating_sub(t.elapsed()))
-                                .unwrap_or_else(|e| e.into_inner())
-                                .0;
+                            st = flight.grew.wait_timeout(st, UNFOLLOWED.saturating_sub(t.elapsed())).unwrap_or_else(|e| e.into_inner()).0;
                         }
                         if !st.followed && st.done.is_none() {
                             st.cancelled = true;
@@ -1590,26 +1369,15 @@ impl Start {
                 }
                 let file = match flight.spool {
                     Some(_) => Ok(None),
-                    None => std::fs::OpenOptions::new()
-                        .append(true)
-                        .open(&flight.path)
-                        .map(Some),
+                    None => std::fs::OpenOptions::new().append(true).open(&flight.path).map(Some),
                 };
-                let built = file
-                    .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e.into() })
-                    .and_then(|file| {
-                        let mut w = std::io::BufWriter::with_capacity(
-                            1 << 16,
-                            Grow {
-                                file,
-                                flight: &flight,
-                            },
-                        );
-                        let _counting = Counting::set(&flight.counted);
-                        build(&mut w)?;
-                        w.flush()?;
-                        Ok(())
-                    });
+                let built = file.map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e.into() }).and_then(|file| {
+                    let mut w = std::io::BufWriter::with_capacity(1 << 16, Grow { file, flight: &flight });
+                    let _counting = Counting::set(&flight.counted);
+                    build(&mut w)?;
+                    w.flush()?;
+                    Ok(())
+                });
                 // A file flight's permit goes with its build. A fileless one's stays until its parts
                 // are stored: its spool still holds up to SPOOL of the pack, let go at the uploads'
                 // pace, and the gate counted that as this permit's.
@@ -1623,21 +1391,14 @@ impl Start {
                 // so a slow egress shows as what it costs the build.
                 if let Some(sp) = &flight.spool {
                     let blocked = lock(&sp.held).blocked;
-                    eprintln!(
-                        "flight {} {}: built in memory, {} bytes; the build waited {blocked:?} on its parts' uploads",
-                        flight.repo,
-                        flight.hash,
-                        lock(&flight.state).written
-                    );
+                    eprintln!("flight {} {}: built in memory, {} bytes; the build waited {blocked:?} on its parts' uploads", flight.repo, flight.hash, lock(&flight.state).written);
                 }
                 {
                     let mut st = lock(&flight.state);
                     st.done = Some(built.as_ref().map(|_| ()).map_err(ToString::to_string));
                 }
                 flight.grew.notify_all();
-                let stored = writer
-                    .join()
-                    .unwrap_or_else(|_| Err("the flight's part writer panicked".into()));
+                let stored = writer.join().unwrap_or_else(|_| Err("the flight's part writer panicked".into()));
                 drop(held);
                 built.and(stored)
             }),
@@ -1651,57 +1412,28 @@ impl Start {
 /// its readers while it runs.
 fn store_parts(flight: &Flight, parts: &dyn Parts, size: u64) -> Res<()> {
     let stored = (|| -> Res<Finish> {
-        let body = Body {
-            flight,
-            file: if flight.spool.is_some() {
-                None
-            } else {
-                Some(std::fs::File::open(&flight.path)?)
-            },
-        };
+        let body = Body { flight, file: if flight.spool.is_some() { None } else { Some(std::fs::File::open(&flight.path)?) } };
         let (mut n, mut start) = (0u32, 0u64);
         loop {
             // The last part takes the rest: it waits for the build's end. Any other waits for a byte
             // past its end, or the end: a part whose end is the pack's must be the last, with its
             // finish, never followed by an empty one (R2's egress refuses an empty put).
-            let want = if n + 1 == PARTS_MAX {
-                u64::MAX
-            } else {
-                part_len(size, n)
-            };
+            let want = if n + 1 == PARTS_MAX { u64::MAX } else { part_len(size, n) };
             // In memory, a part past PIECE can't wait to be whole (SPOOL holds two pieces): it goes
             // up a piece at a time as it's built, and says no end.
             if body.in_memory() && want > PIECE {
-                let len = parts.put(
-                    &flight.repo,
-                    &flight.hash,
-                    Part {
-                        n,
-                        body: &body,
-                        start,
-                        len: want,
-                        last: None,
-                        growing: true,
-                    },
-                )?;
+                let len = parts.put(&flight.repo, &flight.hash, Part { n, body: &body, start, len: want, last: None, growing: true })?;
                 body.release(start + len);
                 let end = start + len;
                 let written = body.wait(end.saturating_add(1))?;
                 lock(&flight.state).stored = n + 1;
                 flight.grew.notify_all();
                 if written == end && lock(&flight.state).done.is_some() {
-                    let finish = Finish {
-                        total: end,
-                        trailer: body.trailer(end)?,
-                        parts: n + 1,
-                    };
+                    let finish = Finish { total: end, trailer: body.trailer(end)?, parts: n + 1 };
                     // Before the follow's done: a follower that finds the short last part with no
                     // end of its own then finds this one. Failed, the live follow still ends on done.
                     if let Err(e) = parts.end(&flight.repo, &flight.hash, &finish) {
-                        eprintln!(
-                            "flight {} {}: its end wasn't stored ({e}); a follower from R2 alone can't finish it",
-                            flight.repo, flight.hash
-                        );
+                        eprintln!("flight {} {}: its end wasn't stored ({e}); a follower from R2 alone can't finish it", flight.repo, flight.hash);
                     }
                     return Ok(finish);
                 }
@@ -1720,60 +1452,23 @@ fn store_parts(flight: &Flight, parts: &dyn Parts, size: u64) -> Res<()> {
                 return Err(e.into());
             }
             let ended = done.is_some();
-            let end = if ended {
-                written.min(start.saturating_add(want))
-            } else {
-                start + want
-            };
+            let end = if ended { written.min(start.saturating_add(want)) } else { start + want };
             let last = ended && end == written;
-            let finish = if last {
-                Some(Finish {
-                    total: written,
-                    trailer: body.trailer(written)?,
-                    parts: n + 1,
-                })
-            } else {
-                None
-            };
+            let finish = if last { Some(Finish { total: written, trailer: body.trailer(written)?, parts: n + 1 }) } else { None };
             // A pack past twice its estimate put most of itself in the doubled parts and the 40th:
             // long gaps for its followers. Said, so the estimates (RepoDomain's bytes for a cover,
             // pack_bytes for a clone) can be checked against what was built.
             if last && flight.bytes > 0 && written > 2 * flight.bytes {
-                eprintln!(
-                    "flight {} {}: {written} bytes built, {:.1}x its estimate of {}; {} parts",
-                    flight.repo,
-                    flight.hash,
-                    written as f64 / flight.bytes as f64,
-                    flight.bytes,
-                    n + 1
-                );
+                eprintln!("flight {} {}: {written} bytes built, {:.1}x its estimate of {}; {} parts", flight.repo, flight.hash, written as f64 / flight.bytes as f64, flight.bytes, n + 1);
             }
             if last && n == 0 && written <= PART0 {
                 // Small enough to go inline in the follow: nothing in R2.
-                return Ok(Finish {
-                    parts: 0,
-                    ..finish.unwrap_or_else(|| unreachable!("the last part has its finish"))
-                });
+                return Ok(Finish { parts: 0, ..finish.unwrap_or_else(|| unreachable!("the last part has its finish")) });
             }
             if end - start > PIECE * PIECES_MAX {
-                return Err(format!(
-                    "part {n} is past the {} bytes R2 holds in one object",
-                    PIECE * PIECES_MAX
-                )
-                .into());
+                return Err(format!("part {n} is past the {} bytes R2 holds in one object", PIECE * PIECES_MAX).into());
             }
-            parts.put(
-                &flight.repo,
-                &flight.hash,
-                Part {
-                    n,
-                    body: &body,
-                    start,
-                    len: end - start,
-                    last: finish.as_ref(),
-                    growing: false,
-                },
-            )?;
+            parts.put(&flight.repo, &flight.hash, Part { n, body: &body, start, len: end - start, last: finish.as_ref(), growing: false })?;
             body.release(end);
             lock(&flight.state).stored = n + 1;
             flight.grew.notify_all();
@@ -1788,20 +1483,12 @@ fn store_parts(flight: &Flight, parts: &dyn Parts, size: u64) -> Res<()> {
     if let Some(reason) = &failed
         && let Err(e) = parts.failed(&flight.repo, &flight.hash, reason)
     {
-        eprintln!(
-            "flight {} {}: its failed marker wasn't stored: {e}",
-            flight.repo, flight.hash
-        );
+        eprintln!("flight {} {}: its failed marker wasn't stored: {e}", flight.repo, flight.hash);
     }
     let inline = matches!(&stored, Ok(f) if f.parts == 0);
     {
         let mut s = lock(&flight.state);
-        s.parts = Some(
-            stored
-                .as_ref()
-                .map(Clone::clone)
-                .map_err(ToString::to_string),
-        );
+        s.parts = Some(stored.as_ref().map(Clone::clone).map_err(ToString::to_string));
         s.readers -= 1;
         if s.readers == 0 {
             s.idle = Some(Instant::now());
@@ -1825,13 +1512,12 @@ fn store_parts(flight: &Flight, parts: &dyn Parts, size: u64) -> Res<()> {
     let gone = std::mem::take(&mut *lock(doomed()));
     for (repo, hash, n) in gone {
         if let Err(e) = parts.delete(&repo, &hash, n) {
-            eprintln!(
-                "flight {repo} {hash}: its parts weren't deleted ({e}); R2's lifecycle rule will"
-            );
+            eprintln!("flight {repo} {hash}: its parts weren't deleted ({e}); R2's lifecycle rule will");
         }
     }
     stored.map(|_| ())
 }
+
 
 /// The R2 flight `hash` of `repo`, if this process knows it.
 /// Cover flights that failed before they began (busy, a failed fill), by repository and hash, with
@@ -1851,25 +1537,16 @@ const UNFLOWN_KEPT: Duration = Duration::from_secs(600);
 pub(crate) fn note_unflown(repo: &str, hash: &str, why: &str) {
     let mut u = lock(unflown());
     u.retain(|_, (at, _)| at.elapsed() < UNFLOWN_KEPT);
-    u.insert(
-        (repo.to_owned(), hash.to_owned()),
-        (Instant::now(), why.to_owned()),
-    );
+    u.insert((repo.to_owned(), hash.to_owned()), (Instant::now(), why.to_owned()));
 }
 
 /// Why a cover flight of `repo`'s, `hash`, failed before it began, if it did lately.
 pub(crate) fn unflown_why(repo: &str, hash: &str) -> Option<String> {
-    lock(unflown())
-        .get(&(repo.to_owned(), hash.to_owned()))
-        .filter(|(at, _)| at.elapsed() < UNFLOWN_KEPT)
-        .map(|(_, why)| why.clone())
+    lock(unflown()).get(&(repo.to_owned(), hash.to_owned())).filter(|(at, _)| at.elapsed() < UNFLOWN_KEPT).map(|(_, why)| why.clone())
 }
 
 pub(crate) fn find(repo: &str, hash: &str) -> Option<Arc<Flight>> {
-    lock(&flights().map)
-        .values()
-        .find(|f| f.r2 && f.repo == repo && f.hash == hash)
-        .cloned()
+    lock(&flights().map).values().find(|f| f.r2 && f.repo == repo && f.hash == hash).cloned()
 }
 
 /// How long a flight built for one request waits for its follow before it's cancelled.
@@ -1907,19 +1584,9 @@ pub(crate) fn follow_events(flight: &Flight, from: u32, out: &mut dyn Write) -> 
             let (stored, written, parts, done, started) = {
                 let mut s = lock(&flight.state);
                 if s.stored <= next && s.parts.is_none() && !matches!(s.done, Some(Err(_))) {
-                    s = flight
-                        .grew
-                        .wait_timeout(s, KEEPALIVE)
-                        .unwrap_or_else(|e| e.into_inner())
-                        .0;
+                    s = flight.grew.wait_timeout(s, KEEPALIVE).unwrap_or_else(|e| e.into_inner()).0;
                 }
-                (
-                    s.stored,
-                    s.written,
-                    s.parts.clone(),
-                    s.done.clone(),
-                    s.started,
-                )
+                (s.stored, s.written, s.parts.clone(), s.done.clone(), s.started)
             };
             let mut lines = String::new();
             while next < stored {
@@ -1938,16 +1605,10 @@ pub(crate) fn follow_events(flight: &Flight, from: u32, out: &mut dyn Write) -> 
                         }
                         None => std::fs::read(&flight.path)?,
                     };
-                    Some(
-                        serde_json::json!({"inline": base64::engine::general_purpose::STANDARD.encode(&bytes[..f.total as usize]), "total": f.total, "trailer": f.trailer}),
-                    )
+                    Some(serde_json::json!({"inline": base64::engine::general_purpose::STANDARD.encode(&bytes[..f.total as usize]), "total": f.total, "trailer": f.trailer}))
                 }
-                (Some(Ok(f)), _) => Some(
-                    serde_json::json!({"done": true, "total": f.total, "trailer": f.trailer, "parts": f.parts}),
-                ),
-                (Some(Err(e)), _) | (None, Some(Err(e))) => {
-                    Some(serde_json::json!({"failed": true, "reason": e}))
-                }
+                (Some(Ok(f)), _) => Some(serde_json::json!({"done": true, "total": f.total, "trailer": f.trailer, "parts": f.parts})),
+                (Some(Err(e)), _) | (None, Some(Err(e))) => Some(serde_json::json!({"failed": true, "reason": e})),
                 _ => None,
             };
             // A part stored says the build was admitted.
@@ -1959,9 +1620,7 @@ pub(crate) fn follow_events(flight: &Flight, from: u32, out: &mut dyn Write) -> 
             } else if lines.is_empty() {
                 let (packs, of, bytes) = flight.filling.get();
                 let progress = if !started && of > 0 {
-                    format!(
-                        "{{\"progress\":{{\"filling\":{{\"packs\":{packs},\"of\":{of},\"bytes\":{bytes}}}}}}}\n"
-                    )
+                    format!("{{\"progress\":{{\"filling\":{{\"packs\":{packs},\"of\":{of},\"bytes\":{bytes}}}}}}}\n")
                 } else if started && waited {
                     waited = false;
                     "{\"progress\":{\"admitted\":true}}\n".to_owned()
@@ -2010,18 +1669,12 @@ struct Grow<'a> {
 impl Write for Grow<'_> {
     fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
         if lock(&self.flight.state).cancelled {
-            return Err(std::io::Error::other(
-                "the flight was cancelled: no one followed it",
-            ));
+            return Err(std::io::Error::other("the flight was cancelled: no one followed it"));
         }
         let n = match (&mut self.file, &self.flight.spool) {
             (Some(f), _) => f.write(b)?,
             (None, Some(s)) => s.write(self.flight, b)?,
-            (None, None) => {
-                return Err(std::io::Error::other(
-                    "a flight with neither file nor spool",
-                ));
-            }
+            (None, None) => return Err(std::io::Error::other("a flight with neither file nor spool")),
         };
         lock(&self.flight.state).written += n as u64;
         self.flight.grew.notify_all();
@@ -2115,9 +1768,7 @@ mod tests {
     #[test]
     fn a_gate_admits_what_fits_in_order_and_a_lone_task_past_the_budget() {
         let g = leak(Gate::new("t", 100, 0));
-        let big = g
-            .admit(150, Duration::from_secs(1))
-            .expect("alone, past the budget");
+        let big = g.admit(150, Duration::from_secs(1)).expect("alone, past the budget");
         // Nothing else while it's held.
         assert!(g.admit(10, Duration::from_millis(100)).is_err());
         drop(big);
@@ -2146,10 +1797,7 @@ mod tests {
             }
             drop(b);
             std::thread::sleep(Duration::from_millis(50));
-            assert!(
-                order.lock().unwrap().is_empty(),
-                "the small one passed the large one"
-            );
+            assert!(order.lock().unwrap().is_empty(), "the small one passed the large one");
             drop(a);
         });
         assert_eq!(*order.lock().unwrap(), ["large", "small"]);
@@ -2184,13 +1832,8 @@ mod tests {
         let l: u64 = 1 << 40;
         let g = leak(Gate::new("t", l / 2, l));
         let job = g.admit_job(l / 2).expect("alone");
-        let a = g
-            .admit(l / 5, Duration::from_secs(1))
-            .expect("beside the job");
-        assert!(
-            g.admit(l / 5, Duration::from_millis(50)).is_err(),
-            "past the memory, with the first request's estimate"
-        );
+        let a = g.admit(l / 5, Duration::from_secs(1)).expect("beside the job");
+        assert!(g.admit(l / 5, Duration::from_millis(50)).is_err(), "past the memory, with the first request's estimate");
         drop(a);
         drop(job);
 
@@ -2205,15 +1848,12 @@ mod tests {
         // A merge of a duplicate pack's few objects isn't held behind a whole repository's cover:
         // admitted as a request, it goes in beside the job while the memory holds both.
         let g = leak(Gate::new("t", build_weight(1), 1 << 50));
-        let cover = g
-            .admit_job(2 * build_weight(1))
-            .expect("alone, past the budget");
+        let cover = g.admit_job(2 * build_weight(1)).expect("alone, past the budget");
         let small = g.admit_merge(171, 1).expect("beside the cover");
         assert!(!small.job);
         drop(small);
         // A merge past the bound is a job still: it doesn't go in beside another.
-        let big =
-            std::thread::spawn(move || g.admit_merge(SMALL_MERGE_BYTES + 1, 1).map(|p| p.job));
+        let big = std::thread::spawn(move || g.admit_merge(SMALL_MERGE_BYTES + 1, 1).map(|p| p.job));
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(g.status().queued, 1, "the large merge waits");
         drop(cover);
@@ -2228,16 +1868,8 @@ mod tests {
         std::thread::sleep(WAIT_CAP + Duration::from_millis(500));
         assert_eq!(g.status().queued, 2, "the merge as a job, and the request");
         drop(cover);
-        assert_eq!(
-            behind.join().unwrap().ok(),
-            Some(false),
-            "the request went first"
-        );
-        assert_eq!(
-            merge.join().unwrap().ok(),
-            Some(true),
-            "then the merge, as a job"
-        );
+        assert_eq!(behind.join().unwrap().ok(), Some(false), "the request went first");
+        assert_eq!(merge.join().unwrap().ok(), Some(true), "then the merge, as a job");
     }
 
     #[test]
@@ -2248,8 +1880,7 @@ mod tests {
         assert!(e.to_string().contains("busy"), "{e}");
         assert_eq!((g.status().queued, g.status().busy), (0, 1));
         drop(held);
-        g.admit(1, Duration::from_millis(50))
-            .expect("the line moves on");
+        g.admit(1, Duration::from_millis(50)).expect("the line moves on");
     }
 
     /// A fetch admitted at FETCH_WEIGHT whose count brings deep history takes the rest of its weight
@@ -2257,35 +1888,16 @@ mod tests {
     #[test]
     fn a_fetch_that_counts_deep_history_tops_up_in_the_builds_lane() {
         let g = leak(Gate::new("t", 1 << 30, 0));
-        let small = g
-            .top_up(FETCH_WEIGHT, 1_000, Duration::ZERO)
-            .expect("covered");
-        assert!(
-            small.is_none(),
-            "a fetch its permit covers takes nothing more"
-        );
+        let small = g.top_up(FETCH_WEIGHT, 1_000, Duration::ZERO).expect("covered");
+        assert!(small.is_none(), "a fetch its permit covers takes nothing more");
         let objects = 1_000_000;
-        let more = g
-            .top_up(FETCH_WEIGHT, objects, Duration::ZERO)
-            .expect("admitted")
-            .expect("a top-up");
+        let more = g.top_up(FETCH_WEIGHT, objects, Duration::ZERO).expect("admitted").expect("a top-up");
         assert_eq!(more.weight, build_weight(objects) - FETCH_WEIGHT);
         // A fetch's own weight covers what a usual one counts: no top-up below about 262,000 objects.
-        assert!(
-            g.top_up(
-                FETCH_WEIGHT,
-                FETCH_WEIGHT / BUILD_PER_OBJECT,
-                Duration::ZERO
-            )
-            .expect("covered")
-            .is_none()
-        );
+        assert!(g.top_up(FETCH_WEIGHT, FETCH_WEIGHT / BUILD_PER_OBJECT, Duration::ZERO).expect("covered").is_none());
         assert_eq!(g.status().held, more.weight);
         // While it's held, a second deep fetch's top-up waits its turn, then is busy.
-        assert!(
-            g.top_up(FETCH_WEIGHT, 5_000_000, Duration::from_millis(50))
-                .is_err()
-        );
+        assert!(g.top_up(FETCH_WEIGHT, 5_000_000, Duration::from_millis(50)).is_err());
         drop(more);
         assert_eq!(g.status().held, 0);
     }
@@ -2308,15 +1920,11 @@ mod tests {
             }
             assert!(!g.full(), "a queued job alone doesn't make the gate full");
             // A request that fits is admitted at once, past the job.
-            let r = g
-                .admit(100 * MIB, Duration::from_millis(100))
-                .expect("the request passes the queued job");
+            let r = g.admit(100 * MIB, Duration::from_millis(100)).expect("the request passes the queued job");
             // A request that doesn't fit waits; while it does, the job doesn't go, even with room.
             let o = order.clone();
             s.spawn(move || {
-                let _p = g
-                    .admit(100 * MIB, Duration::from_secs(5))
-                    .expect("the waiting request");
+                let _p = g.admit(100 * MIB, Duration::from_secs(5)).expect("the waiting request");
                 o.lock().unwrap().push("request");
                 std::thread::sleep(Duration::from_millis(50));
             });
@@ -2334,15 +1942,7 @@ mod tests {
     #[test]
     fn identical_clones_share_one_build_and_a_dropped_reader_stops_only_itself() {
         let key = format!("flight-test-{}\npacks\nwants\n", crate::unique_id());
-        let plan = || Plan {
-            repo: "r".into(),
-            r2: false,
-            key: Some(key.clone()),
-            weight: 1,
-            bytes: 0,
-            cap: WAIT_CAP,
-            fetch: false,
-        };
+        let plan = || Plan { repo: "r".into(), r2: false, key: Some(key.clone()), weight: 1, bytes: 0, cap: WAIT_CAP, fetch: false };
         let builds_run = std::sync::atomic::AtomicUsize::new(0);
         let pack: Vec<u8> = (0..200_000u32).flat_map(|i| i.to_le_bytes()).collect();
         let lead = begin(plan()).unwrap();
@@ -2370,9 +1970,7 @@ mod tests {
                     assert!(matches!(start, Start::Follow(_)));
                     s.spawn(move || {
                         let mut got = Vec::new();
-                        start
-                            .run(&mut got, |_| unreachable!("a joiner never builds"))
-                            .unwrap();
+                        start.run(&mut got, |_| unreachable!("a joiner never builds")).unwrap();
                         got
                     })
                 })
@@ -2406,14 +2004,7 @@ mod tests {
 
     impl Parts for Kept {
         fn put(&self, repo: &str, hash: &str, part: Part<'_>) -> Res<u64> {
-            let Part {
-                n,
-                body,
-                start,
-                len,
-                last,
-                growing,
-            } = part;
+            let Part { n, body, start, len, last, growing } = part;
             // As the egress: a part is never empty.
             if len == 0 {
                 return Err(format!("part {n} is empty").into());
@@ -2422,11 +2013,7 @@ mod tests {
             let mut b = Vec::new();
             while (b.len() as u64) < len {
                 let at = start + b.len() as u64;
-                let to = if growing {
-                    body.wait(at + PIECE.min(len - b.len() as u64))?
-                } else {
-                    start + len
-                };
+                let to = if growing { body.wait(at + PIECE.min(len - b.len() as u64))? } else { start + len };
                 if to == at {
                     break;
                 }
@@ -2446,18 +2033,12 @@ mod tests {
         }
 
         fn failed(&self, repo: &str, hash: &str, reason: &str) -> Res<()> {
-            lock(&self.0).insert(
-                format!("flights/{repo}/{hash}/failed"),
-                (reason.as_bytes().to_vec(), None),
-            );
+            lock(&self.0).insert(format!("flights/{repo}/{hash}/failed"), (reason.as_bytes().to_vec(), None));
             Ok(())
         }
 
         fn end(&self, repo: &str, hash: &str, finish: &Finish) -> Res<()> {
-            lock(&self.0).insert(
-                format!("flights/{repo}/{hash}/end"),
-                (Vec::new(), Some(finish.clone())),
-            );
+            lock(&self.0).insert(format!("flights/{repo}/{hash}/end"), (Vec::new(), Some(finish.clone())));
             Ok(())
         }
 
@@ -2476,11 +2057,7 @@ mod tests {
     fn events(f: &Flight, from: u32) -> Vec<serde_json::Value> {
         let mut out = Vec::new();
         follow_events(f, from, &mut out).unwrap();
-        String::from_utf8(out)
-            .unwrap()
-            .lines()
-            .map(|l| serde_json::from_str(l).unwrap())
-            .collect()
+        String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
 
     /// Full is what a reader's pre-check reads: someone waiting, or no room for the least request
@@ -2494,10 +2071,7 @@ mod tests {
         let b = g.admit(FETCH_WEIGHT / 2, Duration::ZERO).expect("b");
         assert!(g.full(), "half a fetch's room left");
         drop(b);
-        let big = std::thread::spawn(move || {
-            g.admit(2 * FETCH_WEIGHT, Duration::from_secs(5))
-                .map(|p| p.waited)
-        });
+        let big = std::thread::spawn(move || g.admit(2 * FETCH_WEIGHT, Duration::from_secs(5)).map(|p| p.waited));
         while g.status().queued == 0 {
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -2511,16 +2085,10 @@ mod tests {
     #[test]
     fn a_large_blob_read_takes_a_permit_of_about_its_size() {
         assert!(blob_permit(BLOB_FREE, true).expect("free").0.is_none());
-        let p = blob_permit(10 * MIB, false)
-            .expect("room")
-            .0
-            .expect("a permit");
+        let p = blob_permit(10 * MIB, false).expect("room").0.expect("a permit");
         assert_eq!(p.weight, 30 * MIB);
         drop(p);
-        let p = blob_permit(3 * MIB, true)
-            .expect("room")
-            .0
-            .expect("a permit");
+        let p = blob_permit(3 * MIB, true).expect("room").0.expect("a permit");
         assert_eq!(p.weight, 13 * MIB);
         drop(p);
     }
@@ -2536,21 +2104,13 @@ mod tests {
         let huge = u64::MAX / 4;
         for key in [Some(format!("{repo}\npacks\nwants\n")), None] {
             let start = begin(r2_plan(&repo, key, huge)).expect("led, not busy");
-            let Start::Lead(flight, permit) = &start else {
-                panic!("{start:?}")
-            };
+            let Start::Lead(flight, permit) = &start else { panic!("{start:?}") };
             assert!(flight.spool.is_some(), "in memory");
             assert_eq!(permit.weight, 1 + SPOOL, "its spool weighed in");
             // Unbuilt: failed, so it leaves nothing behind.
-            start
-                .fly(&Kept::default(), part_size(100), |_| Err("unbuilt".into()))
-                .expect_err("failed");
+            start.fly(&Kept::default(), part_size(100), |_| Err("unbuilt".into())).expect_err("failed");
         }
-        let local = begin(Plan {
-            r2: false,
-            ..r2_plan(&repo, Some(format!("{repo}\nlocal\n")), huge)
-        })
-        .expect("built alone, not busy");
+        let local = begin(Plan { r2: false, ..r2_plan(&repo, Some(format!("{repo}\nlocal\n")), huge) }).expect("built alone, not busy");
         assert!(matches!(local, Start::Alone(_, Alone::Disk)), "{local:?}");
         assert!(room_for(10) >= 10 + disk_margin());
     }
@@ -2558,25 +2118,13 @@ mod tests {
     #[test]
     fn a_repack_forgets_no_r2_flight_a_clone_may_still_follow() {
         let repo = format!("forget-{}", crate::unique_id());
-        let start = begin(r2_plan(
-            &repo,
-            Some(format!("{repo}\npacks\nwants\n")),
-            1 << 20,
-        ))
-        .unwrap();
+        let start = begin(r2_plan(&repo, Some(format!("{repo}\npacks\nwants\n")), 1 << 20)).unwrap();
         let hash = start.hash().to_owned();
         // A small pack, built and stored (inline: only the follow can give it) before its follow
         // opens; then a repack lands.
-        start
-            .fly(&Kept::default(), part_size(100), |w| {
-                Ok(w.write_all(&[7u8; 64])?)
-            })
-            .unwrap();
+        start.fly(&Kept::default(), part_size(100), |w| Ok(w.write_all(&[7u8; 64])?)).unwrap();
         forget(&repo);
-        assert!(
-            find(&repo, &hash).is_some(),
-            "forget dropped an R2 flight a clone was about to follow"
-        );
+        assert!(find(&repo, &hash).is_some(), "forget dropped an R2 flight a clone was about to follow");
     }
 
     /// A fileless flight's pack: its parts as a file's would be, each past PIECE put a piece at a
@@ -2586,12 +2134,7 @@ mod tests {
     fn a_flight_in_memory_stores_its_parts_as_they_are_built() {
         let repo = format!("mem-{}", crate::unique_id());
         let kept = Kept::default();
-        let start = begin(r2_plan(
-            &repo,
-            Some(format!("{repo}\npacks\nwants\n")),
-            u64::MAX / 4,
-        ))
-        .unwrap();
+        let start = begin(r2_plan(&repo, Some(format!("{repo}\npacks\nwants\n")), u64::MAX / 4)).unwrap();
         let flight = find(&repo, start.hash()).expect("known");
         let size = PIECE + 3 * MIB;
         // Part 0 (a put), part 1 whole (two pieces), part 2 cut short by the end (a piece and 1 MiB).
@@ -2602,10 +2145,7 @@ mod tests {
             let watch = s.spawn(|| {
                 let sp = flight.spool.as_ref().unwrap();
                 while lock(&flight.state).parts.is_none() {
-                    most.fetch_max(
-                        lock(&sp.held).data.len() as u64,
-                        std::sync::atomic::Ordering::Relaxed,
-                    );
+                    most.fetch_max(lock(&sp.held).data.len() as u64, std::sync::atomic::Ordering::Relaxed);
                     std::thread::sleep(Duration::from_millis(1));
                 }
             });
@@ -2617,10 +2157,7 @@ mod tests {
                 fn put(&self, repo: &str, hash: &str, part: Part<'_>) -> Res<u64> {
                     let n = self.0.put(repo, hash, part)?;
                     if lock(&self.1.state).done.is_some() {
-                        self.2.store(
-                            builds().status().held > SPOOL,
-                            std::sync::atomic::Ordering::Relaxed,
-                        );
+                        self.2.store(builds().status().held > SPOOL, std::sync::atomic::Ordering::Relaxed);
                     }
                     Ok(n)
                 }
@@ -2648,57 +2185,23 @@ mod tests {
                 .expect("flown");
             let ev = follower.join().unwrap();
             watch.join().unwrap();
-            assert!(
-                held.2.load(std::sync::atomic::Ordering::Relaxed),
-                "the spool's weight held until its parts are stored"
-            );
+            assert!(held.2.load(std::sync::atomic::Ordering::Relaxed), "the spool's weight held until its parts are stored");
             let end = ev.last().unwrap();
             assert_eq!(end["done"], true, "{ev:?}");
-            assert_eq!(
-                (end["total"].as_u64(), end["parts"].as_u64()),
-                (Some(total), Some(3)),
-                "{ev:?}"
-            );
-            let trailer: String = (total - 20..total)
-                .map(|i| format!("{:02x}", byte(i)))
-                .collect();
+            assert_eq!((end["total"].as_u64(), end["parts"].as_u64()), (Some(total), Some(3)), "{ev:?}");
+            let trailer: String = (total - 20..total).map(|i| format!("{:02x}", byte(i))).collect();
             assert_eq!(end["trailer"].as_str(), Some(trailer.as_str()));
         });
         let m = lock(&kept.0);
-        let part = |n: u32| {
-            m.get(&format!("flights/{repo}/{}/{n}", flight.hash))
-                .expect("stored")
-        };
-        assert_eq!(
-            [
-                part(0).0.len() as u64,
-                part(1).0.len() as u64,
-                part(2).0.len() as u64
-            ],
-            [PART0, size, PIECE + MIB]
-        );
+        let part = |n: u32| m.get(&format!("flights/{repo}/{}/{n}", flight.hash)).expect("stored");
+        assert_eq!([part(0).0.len() as u64, part(1).0.len() as u64, part(2).0.len() as u64], [PART0, size, PIECE + MIB]);
         let whole: Vec<u8> = (0..3).flat_map(|n| part(n).0.clone()).collect();
-        assert!(
-            whole.iter().enumerate().all(|(i, b)| *b == byte(i as u64)),
-            "the pack, byte for byte"
-        );
-        assert!(
-            part(2).1.is_none(),
-            "a growing part can't say it's the last when it starts"
-        );
-        let end = m
-            .get(&format!("flights/{repo}/{}/end", flight.hash))
-            .expect("its end, apart")
-            .1
-            .clone()
-            .unwrap();
+        assert!(whole.iter().enumerate().all(|(i, b)| *b == byte(i as u64)), "the pack, byte for byte");
+        assert!(part(2).1.is_none(), "a growing part can't say it's the last when it starts");
+        let end = m.get(&format!("flights/{repo}/{}/end", flight.hash)).expect("its end, apart").1.clone().unwrap();
         assert_eq!((end.total, end.parts), (total, 3));
         assert!(most.load(std::sync::atomic::Ordering::Relaxed) <= SPOOL);
-        assert_eq!(
-            lock(&flight.spool.as_ref().unwrap().held).data.capacity(),
-            0,
-            "its memory gone once stored"
-        );
+        assert_eq!(lock(&flight.spool.as_ref().unwrap().held).data.capacity(), 0, "its memory gone once stored");
         assert!(std::fs::metadata(&flight.path).is_err(), "no file, ever");
     }
 
@@ -2708,9 +2211,7 @@ mod tests {
     fn a_spool_holds_at_most_its_window() {
         let repo = format!("spool-{}", crate::unique_id());
         let start = begin(r2_plan(&repo, None, u64::MAX / 4)).unwrap();
-        let Start::Lead(flight, _) = &start else {
-            panic!()
-        };
+        let Start::Lead(flight, _) = &start else { panic!() };
         let sp = flight.spool.as_ref().unwrap();
         let big = vec![7u8; (SPOOL + 5) as usize];
         assert_eq!(sp.write(flight, &big).unwrap() as u64, SPOOL, "what fits");
@@ -2727,24 +2228,14 @@ mod tests {
         assert_eq!(sp.read_at(&mut b, SPOOL).unwrap(), 4);
         assert_eq!(&b, b"0123");
         assert!(lock(&sp.held).blocked >= KEEPALIVE, "the wait is counted");
-        start
-            .fly(&Kept::default(), part_size(100), |_| Err("unbuilt".into()))
-            .ok();
+        start.fly(&Kept::default(), part_size(100), |_| Err("unbuilt".into())).ok();
     }
 
     /// A fetch with haves goes in the fetches' lane, never queued behind clones in the builds'.
     /// (No other test takes a fetch permit, so the lane's counts are this test's.)
     #[test]
     fn a_fetch_with_haves_has_a_lane_of_its_own() {
-        let plan = Plan {
-            repo: "r".into(),
-            r2: false,
-            key: None,
-            weight: FETCH_WEIGHT,
-            bytes: 0,
-            cap: WAIT_CAP,
-            fetch: true,
-        };
+        let plan = Plan { repo: "r".into(), r2: false, key: None, weight: FETCH_WEIGHT, bytes: 0, cap: WAIT_CAP, fetch: true };
         let before = fetches().status().admitted;
         let start = begin(plan).expect("admitted");
         assert!(matches!(start, Start::Alone(_, Alone::Unshared)));
@@ -2762,25 +2253,17 @@ mod tests {
     fn a_permit_of_no_weight_never_waits_behind_the_queue() {
         let gate: &'static Gate = Box::leak(Box::new(Gate::new("fetches", FETCH_WEIGHT, 0)));
         let held = gate.admit(FETCH_WEIGHT, WAIT_CAP).expect("the lane's room");
-        let behind =
-            std::thread::spawn(move || gate.admit(FETCH_WEIGHT, WAIT_CAP).map(|p| p.waited));
+        let behind = std::thread::spawn(move || gate.admit(FETCH_WEIGHT, WAIT_CAP).map(|p| p.waited));
         while gate.status().queued == 0 {
             std::thread::sleep(Duration::from_millis(1));
         }
         let t = Instant::now();
         let again = gate.admit(0, WAIT_CAP).expect("admitted at weight 0");
-        assert!(
-            t.elapsed() < Duration::from_secs(1),
-            "waited {:?} behind the queue",
-            t.elapsed()
-        );
+        assert!(t.elapsed() < Duration::from_secs(1), "waited {:?} behind the queue", t.elapsed());
         assert_eq!(gate.status().held, FETCH_WEIGHT);
         drop(again);
         drop(held);
-        let waited = behind
-            .join()
-            .unwrap()
-            .expect("the one behind, once the room is given back");
+        let waited = behind.join().unwrap().expect("the one behind, once the room is given back");
         assert!(waited < WAIT_CAP, "{waited:?}");
     }
 
@@ -2794,10 +2277,7 @@ mod tests {
         let lead = begin(r2_plan(&repo, Some(key.clone()), 1)).expect("leads");
         assert!(matches!(lead, Start::Lead(..)), "{lead:?}");
         assert!(held(&key, true));
-        assert!(
-            !held(&key, false),
-            "a keyed flight and an R2 one of the same key are two"
-        );
+        assert!(!held(&key, false), "a keyed flight and an R2 one of the same key are two");
         drop(lead);
     }
 
@@ -2839,17 +2319,9 @@ mod tests {
             let ev = follower.join().unwrap();
             let end = ev.last().expect("an end");
             assert_eq!(end["failed"], true, "{ev:?}");
-            assert!(
-                end["reason"]
-                    .as_str()
-                    .is_some_and(|r| r.contains("r/p.pack is missing")),
-                "{ev:?}"
-            );
+            assert!(end["reason"].as_str().is_some_and(|r| r.contains("r/p.pack is missing")), "{ev:?}");
         });
-        assert!(
-            find(&repo, &hash).is_none(),
-            "a failed flight leaves the map"
-        );
+        assert!(find(&repo, &hash).is_none(), "a failed flight leaves the map");
     }
 
     /// While a flight's `prepare` fills, its follower hears how far the fill is (main.rs
@@ -2883,53 +2355,25 @@ mod tests {
             assert!(filling().is_none(), "cleared after the prepare");
             std::thread::sleep(KEEPALIVE * 3);
             // Its build fails: the follower hears it, and its follow ends.
-            lead.fly(&Kept::default(), part_size(100), |_| Err("stopped".into()))
-                .expect_err("failed");
+            lead.fly(&Kept::default(), part_size(100), |_| Err("stopped".into())).expect_err("failed");
             follower.join().unwrap()
         });
-        let progress: Vec<&serde_json::Value> =
-            ev.iter().filter_map(|e| e.get("progress")).collect();
+        let progress: Vec<&serde_json::Value> = ev.iter().filter_map(|e| e.get("progress")).collect();
         let fills: Vec<(u64, u64, u64)> = progress
             .iter()
             .filter_map(|p| p.get("filling"))
-            .map(|f| {
-                (
-                    f["packs"].as_u64().unwrap(),
-                    f["of"].as_u64().unwrap(),
-                    f["bytes"].as_u64().unwrap(),
-                )
-            })
+            .map(|f| (f["packs"].as_u64().unwrap(), f["of"].as_u64().unwrap(), f["bytes"].as_u64().unwrap()))
             .collect();
         // Bytes as they come, a pack's fill before it's whole too.
         assert_eq!(fills, [(1, 3, 10), (1, 3, 30), (3, 3, 60)], "{ev:?}");
-        let admitted = progress
-            .iter()
-            .position(|p| p["admitted"] == true)
-            .expect("admitted, once");
-        assert_eq!(
-            progress.iter().filter(|p| p["admitted"] == true).count(),
-            1,
-            "{ev:?}"
-        );
-        assert!(
-            progress[..admitted]
-                .iter()
-                .all(|p| p.get("filling").is_some()),
-            "the fill first: {ev:?}"
-        );
+        let admitted = progress.iter().position(|p| p["admitted"] == true).expect("admitted, once");
+        assert_eq!(progress.iter().filter(|p| p["admitted"] == true).count(), 1, "{ev:?}");
+        assert!(progress[..admitted].iter().all(|p| p.get("filling").is_some()), "the fill first: {ev:?}");
         assert!(ev.last().unwrap().get("failed").is_some(), "{ev:?}");
     }
 
     fn r2_plan(repo: &str, key: Option<String>, bytes: u64) -> Plan {
-        Plan {
-            repo: repo.into(),
-            r2: true,
-            key,
-            weight: 1,
-            bytes,
-            cap: WAIT_CAP,
-            fetch: false,
-        }
+        Plan { repo: repo.into(), r2: true, key, weight: 1, bytes, cap: WAIT_CAP, fetch: false }
     }
 
     /// While its build counts and nothing is written, a follower hears how many objects it has
@@ -2946,9 +2390,7 @@ mod tests {
             let kept = &kept;
             let built = s.spawn(move || {
                 lead.fly(kept, part_size(100), |w| {
-                    counting()
-                        .expect("a flight's build counts into it")
-                        .fetch_add(66, std::sync::atomic::Ordering::Relaxed);
+                    counting().expect("a flight's build counts into it").fetch_add(66, std::sync::atomic::Ordering::Relaxed);
                     wait.recv().ok();
                     w.write_all(&[1u8; 40])?;
                     Ok(())
@@ -2976,10 +2418,7 @@ mod tests {
                 heard
             });
             let heard = follower.join().unwrap();
-            assert!(
-                heard.contains(r#"{"progress":{"counted":66,"written":0}}"#),
-                "{heard}"
-            );
+            assert!(heard.contains(r#"{"progress":{"counted":66,"written":0}}"#), "{heard}");
             release.send(()).unwrap();
             built.join().unwrap().unwrap();
         });
@@ -3020,9 +2459,7 @@ mod tests {
             let joined = begin(r2_plan(&repo, key.clone(), pack.len() as u64)).unwrap();
             assert!(matches!(joined, Start::Follow(_)));
             assert_eq!(joined.hash(), hash);
-            joined
-                .fly(kept, size, |_| unreachable!("a joiner never builds"))
-                .unwrap();
+            joined.fly(kept, size, |_| unreachable!("a joiner never builds")).unwrap();
             let follower = s.spawn(|| events(&flight, 0));
             release.send(()).unwrap();
             built.join().unwrap().unwrap();
@@ -3036,17 +2473,9 @@ mod tests {
             assert_eq!(end["trailer"], "07".repeat(20));
         });
         let m = lock(&kept.0);
-        let whole: Vec<u8> = (0..3)
-            .flat_map(|n| m[&format!("flights/{repo}/{hash}/{n}")].0.clone())
-            .collect();
+        let whole: Vec<u8> = (0..3).flat_map(|n| m[&format!("flights/{repo}/{hash}/{n}")].0.clone()).collect();
         assert_eq!(whole, pack);
-        assert_eq!(
-            m[&format!("flights/{repo}/{hash}/2")]
-                .1
-                .as_ref()
-                .map(|f| f.total),
-            Some(pack.len() as u64)
-        );
+        assert_eq!(m[&format!("flights/{repo}/{hash}/2")].1.as_ref().map(|f| f.total), Some(pack.len() as u64));
         drop(m);
         // A follower that comes later, from part 2: what's left, and the end.
         let ev = events(&flight, 2);
@@ -3063,9 +2492,7 @@ mod tests {
         let repo = format!("r2-{}", crate::unique_id());
         let kept = Kept::default();
         let size = 8 * MIB;
-        let mut pack: Vec<u8> = (0..(PART0 + size - 20) as u32)
-            .map(|i| (i % 251) as u8)
-            .collect();
+        let mut pack: Vec<u8> = (0..(PART0 + size - 20) as u32).map(|i| (i % 251) as u8).collect();
         pack.extend_from_slice(&[9u8; 20]);
         let lead = begin(r2_plan(&repo, None, pack.len() as u64)).unwrap();
         let hash = lead.hash().to_owned();
@@ -3078,17 +2505,9 @@ mod tests {
         })
         .expect("stored");
         let m = lock(&kept.0);
-        assert!(
-            !m.contains_key(&format!("flights/{repo}/{hash}/failed")),
-            "{:?}",
-            m.get(&format!("flights/{repo}/{hash}/failed"))
-                .map(|o| String::from_utf8_lossy(&o.0).into_owned())
-        );
+        assert!(!m.contains_key(&format!("flights/{repo}/{hash}/failed")), "{:?}", m.get(&format!("flights/{repo}/{hash}/failed")).map(|o| String::from_utf8_lossy(&o.0).into_owned()));
         assert!(!m.contains_key(&format!("flights/{repo}/{hash}/2")));
-        let last = m[&format!("flights/{repo}/{hash}/1")]
-            .1
-            .clone()
-            .expect("part 1 is the last, with its finish");
+        let last = m[&format!("flights/{repo}/{hash}/1")].1.clone().expect("part 1 is the last, with its finish");
         assert_eq!((last.parts, last.total), (2, pack.len() as u64));
     }
 
@@ -3100,32 +2519,20 @@ mod tests {
         let pack: Vec<u8> = (0..5000u32).map(|i| (i % 13) as u8).collect();
         let lead = begin(r2_plan(&repo, None, 1)).unwrap();
         let flight = find(&repo, lead.hash()).unwrap();
-        lead.fly(&kept, part_size(1), |w| Ok(w.write_all(&pack)?))
-            .unwrap();
+        lead.fly(&kept, part_size(1), |w| Ok(w.write_all(&pack)?)).unwrap();
         let ev = events(&flight, 0);
         assert_eq!(ev.len(), 1, "{ev:?}");
-        let inline = base64::engine::general_purpose::STANDARD
-            .decode(ev[0]["inline"].as_str().unwrap())
-            .unwrap();
+        let inline = base64::engine::general_purpose::STANDARD.decode(ev[0]["inline"].as_str().unwrap()).unwrap();
         assert_eq!(inline, pack);
         assert!(lock(&kept.0).is_empty(), "nothing in R2");
 
         let lead = begin(r2_plan(&repo, None, 1)).unwrap();
         let hash = lead.hash().to_owned();
         let flight = find(&repo, &hash).unwrap();
-        assert!(
-            lead.fly(&kept, part_size(1), |_| Err("the walk failed".into()))
-                .is_err()
-        );
+        assert!(lead.fly(&kept, part_size(1), |_| Err("the walk failed".into())).is_err());
         let ev = events(&flight, 0);
-        assert_eq!(
-            ev,
-            [serde_json::json!({"failed": true, "reason": "the walk failed"})]
-        );
-        assert_eq!(
-            lock(&kept.0)[&format!("flights/{repo}/{hash}/failed")].0,
-            b"the walk failed"
-        );
+        assert_eq!(ev, [serde_json::json!({"failed": true, "reason": "the walk failed"})]);
+        assert_eq!(lock(&kept.0)[&format!("flights/{repo}/{hash}/failed")].0, b"the walk failed");
     }
 
     #[test]
@@ -3136,12 +2543,10 @@ mod tests {
         let flight = find(&repo, lead.hash()).unwrap();
         // A build that would go on for ever, a chunk at a time.
         let e = lead
-            .fly(&kept, part_size(1), |w| {
-                loop {
-                    w.write_all(&[0u8; 4096])?;
-                    w.flush()?;
-                    std::thread::sleep(Duration::from_millis(5));
-                }
+            .fly(&kept, part_size(1), |w| loop {
+                w.write_all(&[0u8; 4096])?;
+                w.flush()?;
+                std::thread::sleep(Duration::from_millis(5));
             })
             .unwrap_err();
         assert!(e.to_string().contains("cancelled"), "{e}");
@@ -3154,36 +2559,20 @@ mod tests {
     fn parts_are_bounded_in_count_not_size() {
         // A fetch with haves, planned from FETCH_BYTES: 8 MiB parts, past 2 GiB before its 40th.
         assert_eq!(part_size(FETCH_BYTES), 8 * MIB);
-        assert!(
-            (0..PARTS_MAX - 1)
-                .map(|n| part_len(part_size(FETCH_BYTES), n))
-                .sum::<u64>()
-                > 2 << 30
-        );
+        assert!((0..PARTS_MAX - 1).map(|n| part_len(part_size(FETCH_BYTES), n)).sum::<u64>() > 2 << 30);
         let holds = |size: u64| -> u64 { (0..PARTS_PLANNED).map(|n| part_len(size, n)).sum() };
         assert_eq!(part_size(0), 8 * MIB);
         for estimate in [1300 << 20, 3900 << 20, 10u64 << 30, 100u64 << 30] {
             let s = part_size(estimate);
-            assert!(
-                holds(s) >= estimate,
-                "{estimate}: the planned parts hold it"
-            );
+            assert!(holds(s) >= estimate, "{estimate}: the planned parts hold it");
             assert!(s <= estimate / 30, "{estimate}: about a 31st a part, {s}");
         }
-        assert_eq!(
-            part_size(3900 << 20),
-            131_883_801,
-            "llvm-project: about 126 MiB a part"
-        );
+        assert_eq!(part_size(3900 << 20), 131_883_801, "llvm-project: about 126 MiB a part");
         // An estimate too low: past the planned parts each doubles, and the 40th takes the rest.
         let s = part_size(100 << 20);
         assert_eq!(part_len(s, PARTS_PLANNED), 2 * s);
         assert_eq!(part_len(s, PARTS_MAX - 1), 256 * s);
-        assert_eq!(
-            part_len(u64::MAX / 2, PARTS_MAX - 1),
-            u64::MAX,
-            "saturates, never wraps"
-        );
+        assert_eq!(part_len(u64::MAX / 2, PARTS_MAX - 1), u64::MAX, "saturates, never wraps");
     }
 
     /// A client that reads 4 KiB and goes.

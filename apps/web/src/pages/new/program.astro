@@ -1,0 +1,338 @@
+---
+// Start a program (githost/program#191): what somebody wants made, in their words, and one press that makes the
+// repository, its files, and a lead with its budget, and starts it. Everything but the words has an answer already, and
+// the page says exactly what the press will make before it's pressed. The steps and what a second press
+// does are lib/account/start-program.ts; what the page reads and refuses is start-program-page.ts.
+import Button from "../../components/Button.astro";
+import Flash from "../../components/Flash.astro";
+import Icon from "../../components/Icon.astro";
+import PageHeader from "../../components/PageHeader.astro";
+import WhereFields from "../../components/agents/WhereFields.astro";
+import Layout from "../../layouts/Layout.astro";
+import { PROGRAM_ROLES } from "../../lib/account/program-roles";
+import { programPage, shownOf, type RefusedAt } from "../../lib/account/start-program-page";
+import { amountWords, claudeKeyPath, dollars, secretPath } from "../../lib/account/start";
+import { AGENTS_FILE, startProgramPath } from "../../lib/start-program";
+import { ON_GITHOST } from "../../lib/where";
+
+const { services, me } = Astro.locals;
+if (!me) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search })}`, 303);
+if (me.kind !== "user" || services.viewerId === null) return Astro.rewrite("/404");
+
+const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
+const read = await programPage(services, { id: services.viewerId, login: me.name }, Astro.url, form, PROGRAM_ROLES);
+if (read === null) return Astro.rewrite("/404");
+if ("redirect" in read) return Astro.redirect(read.redirect, 303);
+const p = read;
+Astro.response.status = p.status;
+
+const { draft: d, owner, settled, target } = p;
+const why = (at: RefusedAt) => (p.refused?.at === at ? p.refused.why : undefined);
+const wrong = (at: RefusedAt, id: string, hint?: string) => ({
+  "aria-describedby": [why(at) === undefined ? undefined : `${id}-why`, hint].filter(Boolean).join(" ") || undefined,
+  "aria-invalid": why(at) === undefined ? undefined : ("true" as const),
+  "data-focus-on-load": why(at) === undefined ? undefined : "",
+});
+const state = p.claude?.containers === true ? (p.claude.credential ?? null) : null;
+const whose = owner.org ? `${owner.login}'s` : "your";
+const computers = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer";
+const nowhere = p.choices.length === 0;
+const signedIn = me.signedIn !== false;
+const canStart = !nowhere && signedIn;
+// githost is where it would run, and there's no Claude key for it: adding one is the page's next step, not Start.
+const needsKey = d.where === ON_GITHOST && (state?.state === "none" || state?.state === "not-chosen");
+const n = dollars(d.amount);
+const upTo = Number.isFinite(n) && n > 0 ? amountWords(n) : null;
+const chosen = p.choices.find((c) => c.value === d.where);
+const repoShown = target === null ? `${owner.login}/${d.name === "" ? "…" : d.name}` : `${target.owner}/${target.name}`;
+const leadShown = `${owner.login}/${d.lead === "" ? "…" : d.lead}`;
+const isPublic = target === null ? d.visibility === "public" : target.visibility === "public";
+const partway = settled.repository || settled.words || settled.lead;
+const action = startProgramPath(p.version === null ? undefined : p.id);
+---
+<Layout title="Start a program">
+  <PageHeader title="Start a program">
+    <Fragment slot="description">Say what you want made. An agent takes the lead on it, and starts others when the work needs them.</Fragment>
+  </PageHeader>
+  <form method="post" action={action} class="sp" data-start-program data-awaits>
+    <input type="hidden" name="id" value={p.id} />
+    <input type="hidden" name="version" value={p.version ?? ""} />
+    <input type="hidden" name="shown" value={shownOf(p)} />
+    {/* The first button is what Enter in a field presses: never the press itself. */}
+    <button type="submit" name="action" value="look" formnovalidate class="sp-look" tabindex="-1" aria-hidden="true" data-sp-look>Look again</button>
+
+    {why("form") !== undefined && (
+      <Flash variant="danger" title={partway ? "It stopped partway." : "Not started."} focus>
+        {why("form")} {p.changed && <a href={startProgramPath(p.id)}>Open it again</a>}
+      </Flash>
+    )}
+    {p.unfinished && (partway || p.refused === null) && (
+      <Flash variant={p.refused === null ? "attention" : "quiet"} title={p.refused !== null ? undefined : partway ? "This start stopped partway." : "This didn't start."}>
+        {partway
+          ? <>Made so far: {[settled.repository && repoShown, settled.words && "its files", settled.lead && leadShown].filter(Boolean).join(", ")}. Press Start and it goes on from there, and makes nothing twice.</>
+          : <>Nothing was made yet. Press Start to try again.</>}
+      </Flash>
+    )}
+    {!signedIn && <Flash variant="attention" title="Sign in yourself to start one.">This browser was opened with a token, and starting a program hands out access and money. <a href={`/signin?${new URLSearchParams({ next: action, again: "1" })}`}>Sign in</a></Flash>}
+
+    <div class="sp-cols">
+    <div class="sp-main">
+    <section class="set-sheet sp-sheet">
+      <div class="set-body">
+        <div class="field">
+          <label for="sp-words" class="sp-ask">{p.client === null ? "What do you want made?" : "What Claude wrote down as your words"}</label>
+          {settled.words ? (
+            <><input type="hidden" name="words" value={d.words} /><p class="sp-said">{d.words}</p></>
+          ) : (
+            <textarea id="sp-words" name="words" rows="5" maxlength="10000" required data-keep={`words:${p.version === null ? "" : p.id}`} {...wrong("words", "sp-words", "sp-words-hint")}>{d.words}</textarea>
+          )}
+          {why("words") !== undefined && <span class="sp-why" id="sp-words-why">{why("words")}</span>}
+          <span class="hint" id="sp-words-hint">
+            {p.client === null
+              ? "However you'd say it to a person, such as “A field guide to our valley's birds, for my walking group. It has to work on a phone with no signal.” Who it's for helps most, and what must not go wrong."
+              : `From ${p.client}. Read them through and change whatever isn't what you meant: the lead works from these.`}
+          </span>
+        </div>
+        {d.understood !== "" && (
+          <div class="sp-under"><h2>What Claude understood</h2><p class="sp-said">{d.understood}</p><p class="hint">These are Claude's words. The lead gets them too, marked as Claude's.</p></div>
+        )}
+      </div>
+    </section>
+
+    <section class="set-sheet sp-sheet" aria-labelledby="sp-where-h">
+      <div class="set-body">
+        <h2 id="sp-where-h">Where the work is kept</h2>
+        {settled.repository ? (
+          <p class="sp-plain"><strong>{repoShown}</strong> is made already.</p>
+        ) : (
+          <>
+            <fieldset class="sp-kind">
+              <legend class="sr-only">Repository</legend>
+              <label><input type="radio" name="kind" value="new" checked={d.kind === "new"} data-sp-kind /> A new repository</label>
+              <label><input type="radio" name="kind" value="have" checked={d.kind === "have"} data-sp-kind /> One you have</label>
+            </fieldset>
+            <div class="sp-new">
+              <div class="sp-name">
+                {p.owners.length === 1 ? (
+                  <><input type="hidden" name="owner" value={owner.login} /><span class="sp-owner mono">{owner.login}</span></>
+                ) : (
+                  <div class="field">
+                    <label for="sp-owner">Owner</label>
+                    <select id="sp-owner" name="owner" data-sp-owner>
+                      {p.owners.map((o) => <option value={o.login} selected={o.id === owner.id}>{o.login}</option>)}
+                    </select>
+                  </div>
+                )}
+                <span class="sp-slash" aria-hidden="true">/</span>
+                <div class="field">
+                  <label for="sp-name">Name</label>
+                  <input id="sp-name" name="name" type="text" class="mono" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value={d.name} data-sp-name {...wrong("name", "sp-name")} />
+                </div>
+              </div>
+              {why("name") !== undefined && <span class="sp-why" id="sp-name-why">{why("name")}</span>}
+              <fieldset class="sp-kind">
+                <legend class="sr-only">Who can see it</legend>
+                <label><input type="radio" name="visibility" value="private" checked={d.visibility === "private"} data-sp-vis /> <Icon name="lock" /> Private</label>
+                <label><input type="radio" name="visibility" value="public" checked={d.visibility === "public"} data-sp-vis /> <Icon name="globe" /> Public</label>
+              </fieldset>
+            </div>
+            <div class="sp-have field">
+              <label for="sp-have">Repository</label>
+              <input id="sp-have" name="have" type="text" class="mono" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder={`${me.name}/name`} value={d.have} data-sp-have {...wrong("have", "sp-have", "sp-have-hint")} />
+              {why("have") !== undefined && <span class="sp-why" id="sp-have-why">{why("have")}</span>}
+              <span class="hint" id="sp-have-hint">Yours, or an organization's you own. Nothing already in it is changed.</span>
+              <noscript><Button type="submit" name="action" value="look" size="sm">Show what it would add</Button></noscript>
+            </div>
+            {p.owners.length > 1 && <noscript><Button type="submit" name="action" value="look" size="sm">Use this owner</Button></noscript>}
+          </>
+        )}
+      </div>
+    </section>
+
+    <section class="set-sheet sp-sheet" aria-labelledby="sp-lead-h">
+      <div class="set-body">
+        <h2 id="sp-lead-h">Its lead</h2>
+        {settled.lead ? (
+          <><input type="hidden" name="lead" value={d.lead} /><input type="hidden" name="amount" value={d.amount} data-sp-amount /><p class="sp-plain"><strong>{leadShown}</strong> is made already, with {upTo} to spend.</p></>
+        ) : (
+          <div class="sp-two">
+            <div class="field">
+              <label for="sp-lead">Name</label>
+              <input id="sp-lead" name="lead" type="text" class="mono" maxlength="39" autocomplete="off" autocapitalize="none" spellcheck="false" value={d.lead} data-sp-lead {...wrong("lead", "sp-lead")} />
+              {why("lead") !== undefined && <span class="sp-why" id="sp-lead-why">{why("lead")}</span>}
+            </div>
+            <div class="field">
+              <label for="sp-amount">The most it may spend</label>
+              <div class="sp-amount"><span aria-hidden="true">$</span><input id="sp-amount" name="amount" type="text" inputmode="decimal" class="mono" autocomplete="off" required value={d.amount} data-sp-amount {...wrong("amount", "sp-amount", "sp-amount-hint")} /></div>
+              {why("amount") !== undefined && <span class="sp-why" id="sp-amount-why">{why("amount")}</span>}
+              <span class="hint" id="sp-amount-hint">For it and every agent it starts. You can add more later.</span>
+            </div>
+          </div>
+        )}
+        {why("where") !== undefined && <p class="sp-why" role="status" tabindex="-1" data-focus-on-load>{why("where")}</p>}
+        {p.choices.length > 1 && <WhereFields choices={p.choices} chosen={d.where === "" ? null : d.where} />}
+        {p.choices.length === 1 && <><input type="hidden" name="where" value={p.choices[0]!.value} /><p class="sp-plain">{state?.state === "none" ? `It runs on githost once ${whose} Claude API key is added, which pays for it.` : <>It runs {p.choices[0]!.label.replace(/^On /, "on ")}. <span class="sp-quiet">{p.choices[0]!.detail}</span></>}</p></>}
+
+        {(state?.state === "none" || state?.state === "not-chosen") && (
+          <div class="sp-set">
+            {state.state !== "not-chosen" ? (
+              <p class="sp-plain"><strong>To run on githost, it needs a Claude API key.</strong> It's kept as {whose} secret, and no agent is ever shown it. Anthropic bills {owner.org ? owner.login : "you"} for what it uses.</p>
+            ) : (
+              <p class="sp-plain"><strong><code>{state.secret}</code> isn't for new agents.</strong> Choose “All agents” on that secret, and this one can use it.</p>
+            )}
+            <div class="sp-acts">
+              <a class:list={["btn", needsKey && "btn-primary"]} href={state.state !== "not-chosen" ? claudeKeyPath(owner) : owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces` : secretPath(state.secret)} target="_blank" rel="noopener">{state.state !== "not-chosen" ? "Add a key" : "Open the secret"}</a>
+              <a href={computers} target="_blank" rel="noopener">Or run it on your own computer, with your Claude plan</a>
+            </div>
+            <p class="hint">It opens beside this page, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>
+          </div>
+        )}
+        {nowhere && state === null && (
+          <div class="sp-set">
+            <p class="sp-plain"><strong>There's nowhere for it to run yet.</strong> Connect a computer that has Claude Code signed in, and it runs there.</p>
+            <div class="sp-acts"><a class="btn" href={computers} target="_blank" rel="noopener">Connect a computer</a></div>
+            <p class="hint">It opens beside this page, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>
+          </div>
+        )}
+      </div>
+    </section>
+
+    </div>
+    <section class="set-sheet sp-sheet sp-side" aria-labelledby="sp-makes-h">
+      <div class="set-body">
+        <h2 id="sp-makes-h">What Start makes</h2>
+        <ul class="sp-makes">
+          {target === null && <li><Icon name="repo" /><span><strong data-sp-repo>{repoShown}</strong>, a new <span data-sp-vis-word>{isPublic ? "public" : "private"}</span> repository.</span></li>}
+          <li><Icon name="file" /><span>
+            {p.files.length === 0
+              ? <>No files: <strong>{repoShown}</strong> has all of them already.</>
+              : <>{p.files.length === 1 ? "One file" : `${p.files.length} files`} in <strong data-sp-repo>{repoShown}</strong>: {p.files.map((f, i) => <>{i > 0 && ", "}<code>{f}</code></>)}.{p.files.includes(AGENTS_FILE) && <> <code>{AGENTS_FILE}</code> holds your words, and the others say how its agents work.</>}</>}
+            {p.there.length > 0 && <> {p.there.map((f, i) => <>{i > 0 && ", "}<code>{f}</code></>)} {p.there.length === 1 ? "is" : "are"} there already and {p.there.length === 1 ? "stays as it is" : "stay as they are"}.</>}
+          </span></li>
+          <li><Icon name="issue-opened" /><span>An issue with your words. It's the lead's goal, and where you answer it.</span></li>
+          <li><Icon name="cpu" /><span><strong data-sp-lead-name>{leadShown}</strong>, an agent. It can change code, issues and pull requests in <strong data-sp-repo>{repoShown}</strong>, and nothing anywhere else. It may start other agents, which can do no more than it can.</span></li>
+        </ul>
+        <p class="sp-plain"><strong>Then your lead begins.</strong> It first tells you what it understood and what it's doing first, on the page you land on. If it got something wrong, say so there. You don't have to stay.</p>
+        <p class="sp-public" data-sp-public hidden={!isPublic}><Icon name="globe" /> <span><strong>Anyone can read this repository,</strong> so anyone can read what you wrote above.</span></p>
+      </div>
+      <div class="set-foot sp-foot">
+        <p class="sp-pays" id="sp-pays"><span data-sp-spend>{needsKey ? "It can start once there's a Claude API key for it, above." : chosen?.spend ?? "It stops at that amount with its work saved, and you can give it more."}</span></p>
+        <Button type="submit" variant={needsKey ? "default" : "primary"} name="action" value="start" disabled={!canStart} aria-describedby="sp-pays" data-sp-go>{upTo === null ? "Start" : `Start, up to ${upTo}`}</Button>
+      </div>
+    </section>
+    </div>
+  </form>
+</Layout>
+
+<script>
+  import { nameFrom } from "../../lib/start-program";
+  import { amountWords, dollars } from "../../lib/amounts";
+  const form = document.querySelector<HTMLFormElement>("form[data-start-program]");
+  if (form !== null) {
+    const one = <T extends HTMLElement>(q: string) => form.querySelector<T>(q);
+    const words = one<HTMLTextAreaElement>("#sp-words");
+    const name = one<HTMLInputElement>("[data-sp-name]");
+    const lead = one<HTMLInputElement>("[data-sp-lead]");
+    const owner = one<HTMLSelectElement>("[data-sp-owner]") ?? one<HTMLInputElement>("input[name=owner]");
+    const amount = one<HTMLInputElement>("[data-sp-amount]");
+    const go = one<HTMLButtonElement>("[data-sp-go]");
+    const kind = () => one<HTMLInputElement>("input[name=kind]:checked")?.value;
+    const put = (q: string, t: string) => {
+      for (const e of form.querySelectorAll(q)) if (e.textContent !== t) e.textContent = t;
+    };
+    // The name follows the words until somebody writes one of their own.
+    let suggested = name === null || name.value === "" || name.value === nameFrom(words?.value ?? "");
+    const update = () => {
+      if (suggested && name !== null && words !== null) name.value = nameFrom(words.value);
+      if (name !== null && owner !== null && kind() !== "have") {
+        put("[data-sp-repo]", `${owner.value}/${name.value === "" ? "…" : name.value}`);
+        const open = one<HTMLInputElement>("input[name=visibility]:checked")?.value === "public";
+        put("[data-sp-vis-word]", open ? "public" : "private");
+        const said = one("[data-sp-public]");
+        if (said !== null) said.hidden = !open;
+      }
+      if (lead !== null && owner !== null && kind() !== "have")
+        put("[data-sp-lead-name]", `${owner.value}/${lead.value === "" ? "…" : lead.value}`);
+      const n = dollars(amount?.value ?? "");
+      if (go !== null) go.textContent = Number.isFinite(n) && n > 0 ? `Start, up to ${amountWords(n)}` : "Start";
+      const spend = one<HTMLInputElement>("input[name=where]:checked")?.dataset["spend"];
+      if (spend !== undefined) put("[data-sp-spend]", spend);
+    };
+    // What it makes depends on whose it is and on what's in the repository: the page is asked again, with everything written kept.
+    const AT = "githost:start-program:at";
+    const look = () => {
+      sessionStorage.setItem(AT, String(scrollY));
+      form.requestSubmit(one<HTMLButtonElement>("[data-sp-look]"));
+    };
+    const at = sessionStorage.getItem(AT);
+    sessionStorage.removeItem(AT);
+    if (at !== null) scrollTo({ top: Number(at), behavior: "instant" });
+    name?.addEventListener("input", () => (suggested = name.value === ""));
+    form.addEventListener("input", update);
+    form.addEventListener("change", (e) => {
+      const t = e.target;
+      if (!(t instanceof HTMLElement)) return;
+      if (t.matches("[data-sp-owner], [data-sp-have]")) look();
+      else if (t.matches("[data-sp-kind]") && (kind() === "new" || one<HTMLInputElement>("[data-sp-have]")?.value !== "")) look();
+      else update();
+    });
+    // One press: a second click while it's going sends nothing.
+    form.addEventListener("submit", (e) => {
+      if (form.dataset["sent"] !== undefined) return e.preventDefault();
+      if (e.submitter !== go) return;
+      form.dataset["sent"] = "";
+      if (go !== null) go.textContent = "Starting…";
+    });
+    // Back to this page from the next: it can be pressed again.
+    window.addEventListener("pageshow", () => {
+      delete form.dataset["sent"];
+      update();
+    });
+    update();
+  }
+</script>
+
+<style>
+  .sp, .sp-main { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
+  /* What the press makes, beside what's being filled in, so it changes in view (ui.md, "Widths"). */
+  .sp-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 25rem); gap: var(--gap-section); align-items: start; }
+  @media (min-width: 63.25rem) and (min-height: 50rem) { .sp-side { position: sticky; top: var(--space-4); } }
+  .sp h2 { margin: 0; font-size: var(--text-md); }
+  .sp-ask { font-size: var(--text-lg); font-weight: 600; }
+  .sp-sheet { margin: 0; }
+  .sp-new { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .sp-look { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); border: 0; padding: 0; }
+  .sp textarea { width: 100%; field-sizing: content; min-height: 7.5rem; }
+  .sp-said { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .sp-under { display: grid; gap: var(--space-inline); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
+  .sp-under .hint { margin: 0; }
+  .sp-why { margin: 0; color: var(--fg-danger); font-size: var(--text-sm); }
+  .sp-plain { margin: 0; }
+  .sp-quiet { color: var(--fg-muted); font-size: var(--text-sm); }
+  .sp-kind { display: flex; flex-wrap: wrap; gap: var(--space-inline) var(--gap-rows); margin: 0; padding: 0; border: 0; }
+  .sp-kind label { display: inline-flex; align-items: center; gap: var(--space-pair); min-height: 1.75rem; cursor: pointer; }
+  .sp-name { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr); align-items: end; gap: var(--space-inline); }
+  .sp-name .field { min-width: 0; }
+  .sp-name select { max-width: 40vw; }
+  .sp-owner, .sp-slash { padding-bottom: var(--space-pair); }
+  .sp-slash { color: var(--fg-muted); font-size: var(--text-lg); }
+  .sp:has(input[name="kind"][value="new"]:checked) .sp-have,
+  .sp:has(input[name="kind"][value="have"]:checked) .sp-new { display: none; }
+  .sp-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap-rows); }
+  .sp-amount { display: flex; align-items: center; gap: var(--space-pair); max-width: 12rem; }
+  .sp-amount > input { flex: 1; min-width: 0; }
+  .sp-set { display: grid; gap: var(--space-parts); padding: var(--space-parts); border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
+  .sp-set .hint { margin: 0; color: var(--fg-default); }
+  .sp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--gap-rows); }
+  .sp-link { padding: 0; border: 0; background: none; color: var(--fg-accent); font: inherit; text-decoration: underline; cursor: pointer; }
+  .sp-makes { display: grid; gap: var(--space-parts); margin: 0; padding: 0; list-style: none; }
+  .sp-makes li, .sp-public { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-inline); overflow-wrap: anywhere; }
+  .sp-makes li > :global(svg), .sp-public > :global(svg) { margin-top: 0.2em; color: var(--fg-muted); } /* global: an icon this page draws (Icon's svg carries no scope) */ /* spacing: sets it on the line beside it */
+  .sp-public { margin: 0; }
+  .sp-public[hidden] { display: none; }
+  .sp-foot { flex-wrap: wrap; }
+  .sp-pays { flex: 1 1 18rem; margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
+  .sp-foot :global(.btn) { width: 100%; } /* global: the page's one press, across its sheet (a component's root carries no scope) */
+  @media (max-width: 63.24rem) { .sp-cols { grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); } }
+  @media (max-width: 33.99rem) { .sp-two { grid-template-columns: minmax(0, 1fr); } }
+</style>

@@ -44,6 +44,8 @@ export interface ClaudeHere {
 export const ON_GITHOST = "githost";
 /** A computer, and githost when it's off or full: this alone for any of the owner's, or with ":" and the computer's id. */
 const EITHER = "computer-or-githost";
+/** The same, as a choice names it. */
+export const EITHER_PLACE = EITHER;
 /** Any of the owner's computers: a line of its own when there are several. */
 const ANY = "computer";
 

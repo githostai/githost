@@ -22,10 +22,7 @@ impl Pulse {
 
     /// `inner`, beating this whenever bytes come from it.
     pub fn reading<R>(&self, inner: R) -> Beating<R> {
-        Beating {
-            inner,
-            pulse: self.clone(),
-        }
+        Beating { inner, pulse: self.clone() }
     }
 
     /// Since the last beat.
@@ -59,10 +56,7 @@ mod tests {
         let p = Pulse::default();
         std::thread::sleep(Duration::from_millis(30));
         assert!(p.quiet() >= Duration::from_millis(30));
-        let mut r = Beating {
-            inner: &b"abc"[..],
-            pulse: p.clone(),
-        };
+        let mut r = Beating { inner: &b"abc"[..], pulse: p.clone() };
         let mut buf = [0u8; 8];
         assert_eq!(r.read(&mut buf).unwrap(), 3);
         assert!(p.quiet() < Duration::from_millis(30));

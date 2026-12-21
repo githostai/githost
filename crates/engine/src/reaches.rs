@@ -99,11 +99,7 @@ fn peel(db: &gix::odb::Handle, root: ObjectId, buf: &mut Vec<u8>) -> Res<Peeled>
 }
 
 fn graph(db: &gix::odb::Handle, tips: impl IntoIterator<Item = ObjectId>) -> Res<Graph> {
-    let mut g = Graph {
-        children: HashMap::new(),
-        trees: HashMap::new(),
-        missing: HashSet::new(),
-    };
+    let mut g = Graph { children: HashMap::new(), trees: HashMap::new(), missing: HashSet::new() };
     let mut stack: Vec<ObjectId> = tips.into_iter().collect();
     let mut buf = Vec::new();
     while let Some(id) = stack.pop() {
@@ -128,15 +124,8 @@ fn graph(db: &gix::odb::Handle, tips: impl IntoIterator<Item = ObjectId>) -> Res
 /// descendant of it names. None when it wasn't met but some object on the way isn't stored, so it can't
 /// be known. One walk over the commits, ending where it's found; it never opens a tree, so a blob or a
 /// tree is only found where a root or a tag names it.
-#[allow(
-    dead_code,
-    reason = "for a fetch's wants by id (program design/clone-carries.md, step 3)"
-)]
-pub(crate) fn reached(
-    db: &gix::odb::Handle,
-    roots: impl IntoIterator<Item = ObjectId>,
-    want: ObjectId,
-) -> Res<Option<bool>> {
+#[allow(dead_code, reason = "for a fetch's wants by id (program design/clone-carries.md, step 3)")]
+pub(crate) fn reached(db: &gix::odb::Handle, roots: impl IntoIterator<Item = ObjectId>, want: ObjectId) -> Res<Option<bool>> {
     let mut stack: Vec<ObjectId> = roots.into_iter().collect();
     let (mut seen, mut unsure, mut buf) = (HashSet::new(), false, Vec::new());
     while let Some(id) = stack.pop() {
@@ -168,13 +157,7 @@ fn entries(db: &gix::odb::Handle, id: &ObjectId, buf: &mut Vec<u8>) -> Res<Optio
         return Ok(None);
     };
     let t = o.decode()?.into_tree().ok_or("bad tree")?;
-    Ok(Some(
-        t.entries
-            .iter()
-            .filter(|e| !e.mode.is_commit())
-            .map(|e| (e.filename.to_vec(), e.oid.to_owned(), e.mode.is_tree()))
-            .collect(),
-    ))
+    Ok(Some(t.entries.iter().filter(|e| !e.mode.is_commit()).map(|e| (e.filename.to_vec(), e.oid.to_owned(), e.mode.is_tree())).collect()))
 }
 
 /// The commits `commit` descends from, itself included, with those stored nowhere.
@@ -193,11 +176,7 @@ fn ancestors(db: &gix::odb::Handle, commit: ObjectId) -> Res<HashSet<ObjectId>> 
 
 /// The blobs under `tree` that none of `parents` (the parents' trees) has at the same path, and how
 /// many of its own trees aren't stored. A parent's missing tree only makes more files count as new.
-fn brought_in(
-    db: &gix::odb::Handle,
-    tree: ObjectId,
-    parents: Vec<ObjectId>,
-) -> Res<(HashSet<ObjectId>, usize)> {
+fn brought_in(db: &gix::odb::Handle, tree: ObjectId, parents: Vec<ObjectId>) -> Res<(HashSet<ObjectId>, usize)> {
     let (mut out, mut unread) = (HashSet::new(), 0);
     let mut buf = Vec::new();
     let mut stack = vec![(tree, parents)];
@@ -218,13 +197,7 @@ fn brought_in(
                 continue;
             }
             if is_tree {
-                stack.push((
-                    id,
-                    same.into_iter()
-                        .filter(|(_, t)| *t)
-                        .map(|(o, _)| o)
-                        .collect(),
-                ));
+                stack.push((id, same.into_iter().filter(|(_, t)| *t).map(|(o, _)| o).collect()));
             } else {
                 out.insert(id);
             }
@@ -260,26 +233,21 @@ fn named_copies(found: &[(ObjectId, Vec<u8>, ObjectId)]) -> Vec<serde_json::Valu
 
 pub(crate) fn reaches(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let r: ReachesReq = serde_json::from_slice(body)?;
-    let commit =
-        ObjectId::from_hex(r.commit.as_bytes()).map_err(|_| "commit isn't an object id")?;
+    let commit = ObjectId::from_hex(r.commit.as_bytes()).map_err(|_| "commit isn't an object id")?;
     let t = std::time::Instant::now();
     let _using = ensure_packs(cfg, repo, &r.packs)?;
     let db = odb(cfg, repo)?;
     let mut buf = Vec::new();
 
     // As it is, never peeled: a tag or a file asked about must not answer as a commit nothing holds.
-    let stored = live_indexes(cfg, repo, &r.packs)?
-        .iter()
-        .any(|i| i.lookup(commit).is_some());
+    let stored = live_indexes(cfg, repo, &r.packs)?.iter().any(|i| i.lookup(commit).is_some());
     let kind = db.try_find(&commit, &mut buf)?.map(|o| o.kind);
     if let Some(kind) = kind.filter(|k| *k != Kind::Commit) {
         let names = match (kind, peel(&db, commit, &mut buf)?) {
             (Kind::Tag, Peeled::Commit(c)) => Some(c.to_string()),
             _ => None,
         };
-        return Ok(
-            serde_json::json!({"commit": commit.to_string(), "kind": kind.to_string(), "stored": stored, "names": names}),
-        );
+        return Ok(serde_json::json!({"commit": commit.to_string(), "kind": kind.to_string(), "stored": stored, "names": names}));
     }
 
     let mut asked = HashSet::new();
@@ -290,22 +258,9 @@ pub(crate) fn reaches(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Val
             roots.push((id, peel(&db, id, &mut buf)?));
         }
     }
-    let g = graph(
-        &db,
-        roots.iter().filter_map(|(_, p)| {
-            if let Peeled::Commit(c) = p {
-                Some(*c)
-            } else {
-                None
-            }
-        }),
-    )?;
+    let g = graph(&db, roots.iter().filter_map(|(_, p)| if let Peeled::Commit(c) = p { Some(*c) } else { None }))?;
     let held = g.descendants([commit]);
-    let before = if g.missing.is_empty() {
-        HashSet::new()
-    } else {
-        ancestors(&db, commit)?
-    };
+    let before = if g.missing.is_empty() { HashSet::new() } else { ancestors(&db, commit)? };
     // The asked commit itself may be missing: `held` has it.
     let unsure = g.descendants(g.missing.iter().copied().filter(|m| !before.contains(m)));
 
@@ -324,23 +279,13 @@ pub(crate) fn reaches(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Val
     let (mut wanted, mut files_unread) = (HashSet::new(), 0);
     if kind.is_some() && r.files {
         let (tree, parents) = {
-            let c = db
-                .try_find(&commit, &mut buf)?
-                .ok_or("missing commit")?
-                .decode()?
-                .into_commit()
-                .ok_or("not a commit")?;
+            let c = db.try_find(&commit, &mut buf)?.ok_or("missing commit")?.decode()?.into_commit().ok_or("not a commit")?;
             (c.tree(), c.parents().collect::<Vec<_>>())
         };
         let mut before = Vec::new();
         for p in parents {
             if let Some(o) = db.try_find(&p, &mut buf)? {
-                before.push(
-                    o.decode()?
-                        .into_commit()
-                        .ok_or("parent not a commit")?
-                        .tree(),
-                );
+                before.push(o.decode()?.into_commit().ok_or("parent not a commit")?.tree());
             }
         }
         (wanted, files_unread) = brought_in(&db, tree, before)?;
@@ -365,12 +310,7 @@ pub(crate) fn reaches(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Val
         files_unread + copies.unread,
         t.elapsed()
     );
-    let named = |ids: &[ObjectId]| {
-        ids.iter()
-            .take(NAMED)
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-    };
+    let named = |ids: &[ObjectId]| ids.iter().take(NAMED).map(ToString::to_string).collect::<Vec<_>>();
     Ok(serde_json::json!({
         "commit": commit.to_string(),
         "kind": kind.map(|k| k.to_string()),
@@ -390,13 +330,7 @@ pub(crate) fn reaches(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Val
 }
 
 /// Each of `wanted` that something below `roots` holds. Ends once all of them are found.
-fn copies(
-    db: &gix::odb::Handle,
-    g: &Graph,
-    roots: &[(ObjectId, &Peeled)],
-    mut wanted: HashSet<ObjectId>,
-    buf: &mut Vec<u8>,
-) -> Res<Copies> {
+fn copies(db: &gix::odb::Handle, g: &Graph, roots: &[(ObjectId, &Peeled)], mut wanted: HashSet<ObjectId>, buf: &mut Vec<u8>) -> Res<Copies> {
     // Parents by child, the way down from a root.
     let mut parents: HashMap<ObjectId, Vec<ObjectId>> = HashMap::new();
     for (p, children) in &g.children {
@@ -432,13 +366,7 @@ fn copies(
                     continue;
                 };
                 for (name, id, is_tree) in list {
-                    let path = || {
-                        if at.is_empty() {
-                            name.clone()
-                        } else {
-                            [&at[..], b"/", &name[..]].concat()
-                        }
-                    };
+                    let path = || if at.is_empty() { name.clone() } else { [&at[..], b"/", &name[..]].concat() };
                     if is_tree {
                         if !trees.contains(&id) {
                             stack.push((id, path()));
@@ -476,10 +404,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("reaches-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let (url, _seen) = crate::upload_tests::gateway();
-        let cfg = Cfg {
-            data: root.join("data"),
-            ..crate::upload_tests::cfg(&url)
-        };
+        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
         let src = root.join("src");
         std::fs::create_dir_all(&src).unwrap();
         git(&src, &["init", "-q", "--bare"], "");
@@ -496,16 +421,8 @@ mod tests {
         let line = |id: &str, name: &str| format!("100644 blob {id}\t{name}\n");
         let conf = tree(&line(&secret, "prod.env"));
         let t0 = tree(&line(&readme, "README"));
-        let bad = tree(&format!(
-            "{}{}040000 tree {conf}\tconfig\n",
-            line(&readme, "README"),
-            line(&code, "code")
-        ));
-        let clean = tree(&format!(
-            "{}{}",
-            line(&readme, "README"),
-            line(&code, "code")
-        ));
+        let bad = tree(&format!("{}{}040000 tree {conf}\tconfig\n", line(&readme, "README"), line(&code, "code")));
+        let clean = tree(&format!("{}{}", line(&readme, "README"), line(&code, "code")));
         let c0 = commit(&t0, &[], "start");
         let leak = commit(&bad, &[&c0], "leak");
         let merged = commit(&clean, &[&c0, &leak], "merge it, then the file was deleted");
@@ -515,25 +432,8 @@ mod tests {
         let tag = git(&src, &["rev-parse", "v1"], "");
         // Its parent is stored nowhere: whether it reaches the commit can't be known.
         let lost = "2".repeat(40);
-        let orphan = git(
-            &src,
-            &[
-                "hash-object",
-                "-t",
-                "commit",
-                "-w",
-                "--stdin",
-                "--literally",
-            ],
-            &format!(
-                "tree {t0}\nparent {lost}\nauthor t <t@t.invalid> 1 +0000\ncommitter t <t@t.invalid> 1 +0000\n\norphan\n"
-            ),
-        );
-        let all = [
-            &readme, &secret, &code, &conf, &t0, &bad, &clean, &c0, &leak, &merged, &rewritten,
-            &copied, &tag, &orphan,
-        ]
-        .map(String::as_str);
+        let orphan = git(&src, &["hash-object", "-t", "commit", "-w", "--stdin", "--literally"], &format!("tree {t0}\nparent {lost}\nauthor t <t@t.invalid> 1 +0000\ncommitter t <t@t.invalid> 1 +0000\n\norphan\n"));
+        let all = [&readme, &secret, &code, &conf, &t0, &bad, &clean, &c0, &leak, &merged, &rewritten, &copied, &tag, &orphan].map(String::as_str);
         pack(&cfg, "r", &src, "r/p.pack", &all);
         let gone = "1".repeat(40);
         let job = |roots: &[&str], files: bool| {
@@ -545,146 +445,62 @@ mod tests {
         let out = ask(&[&merged, &tag, &rewritten, &gone, &orphan, &merged]);
         assert_eq!(out["stored"], true);
         assert_eq!(out["roots"], 5, "a root named twice counts once");
-        assert_eq!(
-            out["holding"],
-            serde_json::json!([merged, tag]),
-            "through a merge, and by a tag: {out}"
-        );
+        assert_eq!(out["holding"], serde_json::json!([merged, tag]), "through a merge, and by a tag: {out}");
         assert_eq!(out["broken"], serde_json::json!([gone, orphan]));
         assert_eq!(out["files_total"], 2, "README came with its parent: {out}");
         // The rewritten branch kept the harmless file, and says so; nothing but the leak has the secret.
-        assert_eq!(
-            out["copies"],
-            serde_json::json!([{"id": code, "path": "code", "root": rewritten}])
-        );
+        assert_eq!(out["copies"], serde_json::json!([{"id": code, "path": "code", "root": rewritten}]));
 
         let out = job(&[&merged, &tag, &rewritten], false);
-        assert_eq!(
-            out["holding"],
-            serde_json::json!([merged, tag]),
-            "the same without the files: {out}"
-        );
+        assert_eq!(out["holding"], serde_json::json!([merged, tag]), "the same without the files: {out}");
         assert_eq!(out["files_total"], 0, "not looked for: {out}");
         assert_eq!(out["copies_total"], 0, "nor here: {out}");
 
         // The yes or no a fetch's want asks.
         let db = odb(&cfg, "r").unwrap();
         let oid = |s: &str| ObjectId::from_hex(s.as_bytes()).unwrap();
-        let yes = |roots: &[&str], want: &str| {
-            reached(&db, roots.iter().map(|r| oid(r)), oid(want)).unwrap()
-        };
-        assert_eq!(
-            yes(&[&rewritten, &merged], &leak),
-            Some(true),
-            "through a merge"
-        );
+        let yes = |roots: &[&str], want: &str| reached(&db, roots.iter().map(|r| oid(r)), oid(want)).unwrap();
+        assert_eq!(yes(&[&rewritten, &merged], &leak), Some(true), "through a merge");
         assert_eq!(yes(&[&tag], &leak), Some(true), "through a tag");
         assert_eq!(yes(&[&tag], &tag), Some(true), "a tag, by itself");
-        assert_eq!(
-            yes(&[&leak], &tag),
-            Some(false),
-            "a tag isn't reached by what it names"
-        );
+        assert_eq!(yes(&[&leak], &tag), Some(false), "a tag isn't reached by what it names");
         assert_eq!(yes(&[&rewritten, &copied], &leak), Some(false));
-        assert_eq!(
-            yes(&[&rewritten, &orphan], &leak),
-            None,
-            "what isn't stored might reach it"
-        );
-        assert_eq!(
-            yes(&[&orphan, &merged], &leak),
-            Some(true),
-            "found all the same"
-        );
+        assert_eq!(yes(&[&rewritten, &orphan], &leak), None, "what isn't stored might reach it");
+        assert_eq!(yes(&[&orphan, &merged], &leak), Some(true), "found all the same");
 
         let out = ask(&[&rewritten, &copied]);
         assert_eq!(out["holding_total"], 0, "no root descends from it");
-        let secret_at = out["copies"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|c| c["id"] == secret.as_str())
-            .unwrap()
-            .clone();
-        assert_eq!(
-            secret_at,
-            serde_json::json!({"id": secret, "path": "config/prod.env", "root": copied})
-        );
+        let secret_at = out["copies"].as_array().unwrap().iter().find(|c| c["id"] == secret.as_str()).unwrap().clone();
+        assert_eq!(secret_at, serde_json::json!({"id": secret, "path": "config/prod.env", "root": copied}));
 
         // What isn't a commit says so, and nothing more: no "nothing holds it", and no "gone".
         let of = |id: &str, roots: &[&str]| {
             let body = serde_json::json!({"packs": ["r/p.pack"], "roots": roots, "commit": id, "files": true});
             reaches(&cfg, "r", &serde_json::to_vec(&body).unwrap())
         };
-        assert_eq!(
-            of(&tag, &[&tag]).unwrap(),
-            serde_json::json!({"commit": tag, "kind": "tag", "stored": true, "names": leak})
-        );
-        assert_eq!(
-            of(&secret, &[&copied]).unwrap(),
-            serde_json::json!({"commit": secret, "kind": "blob", "stored": true, "names": null})
-        );
+        assert_eq!(of(&tag, &[&tag]).unwrap(), serde_json::json!({"commit": tag, "kind": "tag", "stored": true, "names": leak}));
+        assert_eq!(of(&secret, &[&copied]).unwrap(), serde_json::json!({"commit": secret, "kind": "blob", "stored": true, "names": null}));
         assert_eq!(of(&bad, &[&copied]).unwrap()["kind"], "tree");
         let out = of(&leak, &[&merged]).unwrap();
-        assert_eq!(
-            (out["kind"].as_str(), out["stored"].as_bool()),
-            (Some("commit"), Some(true))
-        );
+        assert_eq!((out["kind"].as_str(), out["stored"].as_bool()), (Some("commit"), Some(true)));
         // Gone from storage, and still named by a child.
         let out = of(&lost, &[&orphan, &rewritten]).unwrap();
-        assert_eq!(
-            (out["kind"].as_str(), out["stored"].as_bool()),
-            (None, Some(false))
-        );
+        assert_eq!((out["kind"].as_str(), out["stored"].as_bool()), (None, Some(false)));
         assert_eq!(out["holding"], serde_json::json!([orphan]));
-        assert!(
-            of(&leak, &["main"]).is_err(),
-            "a root it can't read is refused, not dropped"
-        );
+        assert!(of(&leak, &["main"]).is_err(), "a root it can't read is refused, not dropped");
         // A lost commit it descends from can't descend from it, so what's above that one is clear.
-        let late = git(
-            &src,
-            &[
-                "hash-object",
-                "-t",
-                "commit",
-                "-w",
-                "--stdin",
-                "--literally",
-            ],
-            &format!(
-                "tree {clean}\nparent {orphan}\nauthor t <t@t.invalid> 2 +0000\ncommitter t <t@t.invalid> 2 +0000\n\nlate\n"
-            ),
-        );
+        let late = git(&src, &["hash-object", "-t", "commit", "-w", "--stdin", "--literally"], &format!("tree {clean}\nparent {orphan}\nauthor t <t@t.invalid> 2 +0000\ncommitter t <t@t.invalid> 2 +0000\n\nlate\n"));
         pack(&cfg, "r", &src, "r/late.pack", &[&late]);
         let body = serde_json::json!({"packs": ["r/p.pack", "r/late.pack"], "roots": [orphan, late], "commit": late, "files": false});
         let out = reaches(&cfg, "r", &serde_json::to_vec(&body).unwrap()).unwrap();
-        assert_eq!(
-            (&out["holding"], out["broken_total"].as_u64()),
-            (&serde_json::json!([late]), Some(0)),
-            "{out}"
-        );
+        assert_eq!((&out["holding"], out["broken_total"].as_u64()), (&serde_json::json!([late]), Some(0)), "{out}");
         let body = serde_json::json!({"packs": ["r/p.pack", "r/late.pack"], "roots": [orphan], "commit": late, "files": true});
         let out = reaches(&cfg, "r", &serde_json::to_vec(&body).unwrap()).unwrap();
-        assert_eq!(
-            [
-                "broken_total",
-                "files_total",
-                "copies_total",
-                "copies_unread"
-            ]
-            .map(|k| out[k].as_u64().unwrap()),
-            [0, 1, 0, 1],
-            "below the lost commit nobody looked: {out}"
-        );
+        assert_eq!(["broken_total", "files_total", "copies_total", "copies_unread"].map(|k| out[k].as_u64().unwrap()), [0, 1, 0, 1], "below the lost commit nobody looked: {out}");
         // In the engine's cache still, and in no listed pack: not stored.
         let body = serde_json::json!({"packs": ["r/p.pack"], "roots": [orphan], "commit": late, "files": false});
         let out = reaches(&cfg, "r", &serde_json::to_vec(&body).unwrap()).unwrap();
-        assert_eq!(
-            (out["kind"].as_str(), out["stored"].as_bool()),
-            (Some("commit"), Some(false)),
-            "{out}"
-        );
+        assert_eq!((out["kind"].as_str(), out["stored"].as_bool()), (Some("commit"), Some(false)), "{out}");
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -694,10 +510,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("reaches-unread-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let (url, _seen) = crate::upload_tests::gateway();
-        let cfg = Cfg {
-            data: root.join("data"),
-            ..crate::upload_tests::cfg(&url)
-        };
+        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
         let src = root.join("src");
         std::fs::create_dir_all(&src).unwrap();
         git(&src, &["init", "-q", "--bare"], "");
@@ -705,45 +518,21 @@ mod tests {
         let tree = |s: &str| git(&src, &["mktree"], s);
         let (secret, code, note) = (blob("secret\n"), blob("code\n"), blob("note\n"));
         let conf = tree(&format!("100644 blob {secret}\tprod.env\n"));
-        let bad = tree(&format!(
-            "100644 blob {code}\tcode\n040000 tree {conf}\tconfig\n"
-        ));
-        let other = tree(&format!(
-            "100644 blob {secret}\tcopy\n100644 blob {note}\tnote\n"
-        ));
+        let bad = tree(&format!("100644 blob {code}\tcode\n040000 tree {conf}\tconfig\n"));
+        let other = tree(&format!("100644 blob {secret}\tcopy\n100644 blob {note}\tnote\n"));
         let leak = git(&src, &["commit-tree", &bad, "-m", "leak"], "");
         let copied = git(&src, &["commit-tree", &other, "-m", "a copy"], "");
         let ask = |repo: &str, left_out: &str| {
-            let all: Vec<&str> = [&secret, &code, &note, &conf, &bad, &other, &leak, &copied]
-                .into_iter()
-                .map(String::as_str)
-                .filter(|id| *id != left_out)
-                .collect();
+            let all: Vec<&str> = [&secret, &code, &note, &conf, &bad, &other, &leak, &copied].into_iter().map(String::as_str).filter(|id| *id != left_out).collect();
             let key = format!("{repo}/p.pack");
             pack(&cfg, repo, &src, &key, &all);
             let body = serde_json::json!({"packs": [key], "roots": [copied], "commit": leak, "files": true});
             reaches(&cfg, repo, &serde_json::to_vec(&body).unwrap()).unwrap()
         };
-        let seen = |v: &serde_json::Value| {
-            [
-                "files_total",
-                "files_unread",
-                "copies_total",
-                "copies_unread",
-            ]
-            .map(|k| v[k].as_u64().unwrap())
-        };
+        let seen = |v: &serde_json::Value| ["files_total", "files_unread", "copies_total", "copies_unread"].map(|k| v[k].as_u64().unwrap());
         assert_eq!(seen(&ask("whole", "")), [2, 0, 1, 0]);
-        assert_eq!(
-            seen(&ask("theirs", &other)),
-            [2, 0, 0, 1],
-            "the copy's tree is missing"
-        );
-        assert_eq!(
-            seen(&ask("ours", &conf)),
-            [1, 1, 0, 0],
-            "the secret's own tree is missing"
-        );
+        assert_eq!(seen(&ask("theirs", &other)), [2, 0, 0, 1], "the copy's tree is missing");
+        assert_eq!(seen(&ask("ours", &conf)), [1, 1, 0, 0], "the secret's own tree is missing");
         std::fs::remove_dir_all(&root).ok();
     }
 

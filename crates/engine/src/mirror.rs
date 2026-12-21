@@ -25,10 +25,7 @@ const MAX_ROWS: usize = 20_000;
 type Rows = Vec<(String, u32, String)>;
 
 fn oid(o: &Value, k: &str) -> Res<ObjectId> {
-    let s = o
-        .get(k)
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("missing {k}"))?;
+    let s = o.get(k).and_then(Value::as_str).ok_or_else(|| format!("missing {k}"))?;
     Ok(ObjectId::from_hex(s.as_bytes())?)
 }
 
@@ -37,13 +34,7 @@ fn rows_of(g: &gix::Repository, tree: ObjectId) -> Res<Rows> {
     Ok(t.decode()?
         .entries
         .iter()
-        .map(|e| {
-            (
-                e.filename.to_str_lossy().into_owned(),
-                e.mode.value() as u32,
-                e.oid.to_string(),
-            )
-        })
+        .map(|e| (e.filename.to_str_lossy().into_owned(), e.mode.value() as u32, e.oid.to_string()))
         .collect())
 }
 
@@ -65,20 +56,9 @@ fn commit_tree(g: &gix::Repository, c: ObjectId) -> Res<ObjectId> {
 
 pub(crate) fn dirs(g: &gix::Repository, o: &Value) -> Res<Out> {
     let root = commit_tree(g, oid(o, "commit")?)?;
-    let want: Vec<String> = o
-        .get("dirs")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
+    let want: Vec<String> = o.get("dirs").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     if want.len() > MAX_DIRS {
-        return Ok(Out::Json(
-            422,
-            json!({"error": format!("at most {MAX_DIRS} directories")}),
-        ));
+        return Ok(Out::Json(422, json!({"error": format!("at most {MAX_DIRS} directories")})));
     }
     let mut out = serde_json::Map::new();
     for d in want {
@@ -98,61 +78,34 @@ pub(crate) fn tree_delta(g: &gix::Repository, o: &Value) -> Res<Out> {
         None => None,
     };
     let after = o.get("after").and_then(Value::as_str).map(str::to_owned);
-    let limit = o
-        .get("limit")
-        .and_then(Value::as_u64)
-        .map_or(MAX_ROWS, |n| (n as usize).clamp(1, MAX_ROWS));
+    let limit = o.get("limit").and_then(Value::as_u64).map_or(MAX_ROWS, |n| (n as usize).clamp(1, MAX_ROWS));
     let mut page: Vec<(String, Option<Rows>)> = Vec::new();
     let mut rows = 0usize;
     let mut next = None;
     // Depth-first in path order: (dir, tree at `from`, tree at `to`).
-    let mut stack: Vec<(String, Option<ObjectId>, Option<ObjectId>)> =
-        vec![(String::new(), from, Some(to))];
+    let mut stack: Vec<(String, Option<ObjectId>, Option<ObjectId>)> = vec![(String::new(), from, Some(to))];
     while let Some((dir, a, b)) = stack.pop() {
         if a == b {
             continue;
         }
         let old: BTreeMap<String, (u32, ObjectId)> = match a {
-            Some(t) => rows_of(g, t)?
-                .into_iter()
-                .map(|(n, m, o)| (n, (m, ObjectId::from_hex(o.as_bytes()).expect("hex"))))
-                .collect(),
+            Some(t) => rows_of(g, t)?.into_iter().map(|(n, m, o)| (n, (m, ObjectId::from_hex(o.as_bytes()).expect("hex")))).collect(),
             None => BTreeMap::new(),
         };
         let new_rows = match b {
             Some(t) => Some(rows_of(g, t)?),
             None => None,
         };
-        let new: BTreeMap<String, (u32, ObjectId)> = new_rows
-            .iter()
-            .flatten()
-            .map(|(n, m, o)| {
-                (
-                    n.clone(),
-                    (*m, ObjectId::from_hex(o.as_bytes()).expect("hex")),
-                )
-            })
-            .collect();
+        let new: BTreeMap<String, (u32, ObjectId)> =
+            new_rows.iter().flatten().map(|(n, m, o)| (n.clone(), (*m, ObjectId::from_hex(o.as_bytes()).expect("hex")))).collect();
         // Children to visit, pushed in reverse so they pop in path order.
         let mut kids: Vec<(String, Option<ObjectId>, Option<ObjectId>)> = Vec::new();
         let names: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
         for n in names {
-            let at = |m: &BTreeMap<String, (u32, ObjectId)>| {
-                m.get(n)
-                    .filter(|(mode, _)| *mode == 0o40000)
-                    .map(|(_, id)| *id)
-            };
+            let at = |m: &BTreeMap<String, (u32, ObjectId)>| m.get(n).filter(|(mode, _)| *mode == 0o40000).map(|(_, id)| *id);
             let (x, y) = (at(&old), at(&new));
             if (x.is_some() || y.is_some()) && x != y {
-                kids.push((
-                    if dir.is_empty() {
-                        n.clone()
-                    } else {
-                        format!("{dir}/{n}")
-                    },
-                    x,
-                    y,
-                ));
+                kids.push((if dir.is_empty() { n.clone() } else { format!("{dir}/{n}") }, x, y));
             }
         }
         for k in kids.into_iter().rev() {
@@ -175,12 +128,6 @@ pub(crate) fn tree_delta(g: &gix::Repository, o: &Value) -> Res<Out> {
 /// Whether `a` comes at or before `b` in the walk's order (depth-first, children by name): the
 /// order of the paths' segment lists.
 fn path_le(a: &str, b: &str) -> bool {
-    let seg = |p: &str| {
-        if p.is_empty() {
-            vec![]
-        } else {
-            p.split('/').map(str::to_owned).collect::<Vec<_>>()
-        }
-    };
+    let seg = |p: &str| if p.is_empty() { vec![] } else { p.split('/').map(str::to_owned).collect::<Vec<_>>() };
     seg(a) <= seg(b)
 }

@@ -28,9 +28,7 @@ struct Pattern {
 
 /// The hash, or an error a step's log can show.
 pub fn hash_files(workspace: &Path, args: &[String]) -> Result<String, String> {
-    let ws = workspace
-        .canonicalize()
-        .map_err(|e| format!("hashFiles: the workspace {}: {e}", workspace.display()))?;
+    let ws = workspace.canonicalize().map_err(|e| format!("hashFiles: the workspace {}: {e}", workspace.display()))?;
     let mut pats = Vec::new();
     for line in args.iter().flat_map(|a| a.lines()) {
         let line = line.trim();
@@ -57,17 +55,12 @@ pub fn hash_files(workspace: &Path, args: &[String]) -> Result<String, String> {
             }
         }
         if keep {
-            let bytes =
-                std::fs::read(ws.join(rel)).map_err(|e| format!("hashFiles: {rel}: {e}"))?;
+            let bytes = std::fs::read(ws.join(rel)).map_err(|e| format!("hashFiles: {rel}: {e}"))?;
             all.update(Sha256::digest(&bytes));
             any = true;
         }
     }
-    Ok(if any {
-        hex(&all.finalize())
-    } else {
-        String::new()
-    })
+    Ok(if any { hex(&all.finalize()) } else { String::new() })
 }
 
 fn parse(ws: &Path, line: &str) -> Result<Pattern, String> {
@@ -76,24 +69,16 @@ fn parse(ws: &Path, line: &str) -> Result<Pattern, String> {
         None => (false, line.to_string()),
     };
     if Path::new(&pat).is_absolute() {
-        let rel = Path::new(&pat)
-            .strip_prefix(ws)
-            .map_err(|_| format!("hashFiles: {pat} is outside the workspace"))?;
+        let rel = Path::new(&pat).strip_prefix(ws).map_err(|_| format!("hashFiles: {pat} is outside the workspace"))?;
         pat = rel.to_string_lossy().into_owned();
     }
     let pat = pat.trim_start_matches("./");
     let mut segs = Vec::new();
     for s in pat.split('/').filter(|s| !s.is_empty() && *s != ".") {
         if s == ".." {
-            return Err(format!(
-                "hashFiles: {line}: patterns stay inside the workspace"
-            ));
+            return Err(format!("hashFiles: {line}: patterns stay inside the workspace"));
         }
-        segs.push(if s == "**" {
-            None
-        } else {
-            Some(segment(s).map_err(|e| format!("hashFiles: {line}: {e}"))?)
-        });
+        segs.push(if s == "**" { None } else { Some(segment(s).map_err(|e| format!("hashFiles: {line}: {e}"))?) });
     }
     if segs.is_empty() {
         segs.push(None); // the workspace itself: every file
@@ -140,9 +125,7 @@ fn matches(pat: &[Option<Regex>], path: &[&str]) -> bool {
     match pat.split_first() {
         None => path.is_empty(),
         Some((None, rest)) => (0..=path.len()).any(|k| matches(rest, &path[k..])),
-        Some((Some(re), rest)) => {
-            !path.is_empty() && re.is_match(path[0]) && matches(rest, &path[1..])
-        }
+        Some((Some(re), rest)) => !path.is_empty() && re.is_match(path[0]) && matches(rest, &path[1..]),
     }
 }
 
@@ -157,16 +140,9 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), String> {
             walk(root, &p, out)?;
         } else if t.is_file() {
             if out.len() >= MAX_FILES {
-                return Err(format!(
-                    "hashFiles: more than {MAX_FILES} files in the workspace; narrow the patterns' directories"
-                ));
+                return Err(format!("hashFiles: more than {MAX_FILES} files in the workspace; narrow the patterns' directories"));
             }
-            out.push(
-                p.strip_prefix(root)
-                    .unwrap_or(&p)
-                    .to_string_lossy()
-                    .replace('\\', "/"),
-            );
+            out.push(p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/"));
         }
     }
     Ok(())
@@ -193,10 +169,7 @@ mod tests {
     }
     fn rand() -> u64 {
         use std::time::{SystemTime, UNIX_EPOCH};
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos() as u64
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64
     }
     /// GitHub's computation, spelled out: SHA-256 over the files' SHA-256 digests.
     fn expect(bodies: &[&str]) -> String {
@@ -224,32 +197,15 @@ mod tests {
         // The known value: one file is sha256(sha256(body)).
         assert_eq!(hf(&d, &["Cargo.lock"]), expect(&["cargo"]));
         // `**` at any depth, sorted by path: a/b/…, a/…, root.
-        assert_eq!(
-            hf(&d, &["**/package-lock.json"]),
-            expect(&["b lock", "a lock", "root lock"])
-        );
+        assert_eq!(hf(&d, &["**/package-lock.json"]), expect(&["b lock", "a lock", "root lock"]));
         // `*` stays within a segment.
         assert_eq!(hf(&d, &["*/package-lock.json"]), expect(&["a lock"]));
         // A directory takes its files, dotfiles too; `!` excludes; the last match decides.
         assert_eq!(hf(&d, &["src"]), expect(&["dot", "fn main"]));
         assert_eq!(hf(&d, &["src", "!src/.hidden"]), expect(&["fn main"]));
-        assert_eq!(
-            hf(&d, &["**/package-lock.json\n!a/**\na/b/package-lock.json"]),
-            expect(&["b lock", "root lock"])
-        );
+        assert_eq!(hf(&d, &["**/package-lock.json\n!a/**\na/b/package-lock.json"]), expect(&["b lock", "root lock"]));
         // Several arguments, comments and blank lines; ./ and absolute paths inside the workspace.
-        assert_eq!(
-            hf(
-                &d,
-                &[
-                    "# lock files",
-                    "",
-                    "./Cargo.lock",
-                    &format!("{}/src/main.rs", d.canonicalize().unwrap().display())
-                ]
-            ),
-            expect(&["cargo", "fn main"])
-        );
+        assert_eq!(hf(&d, &["# lock files", "", "./Cargo.lock", &format!("{}/src/main.rs", d.canonicalize().unwrap().display())]), expect(&["cargo", "fn main"]));
         // Classes and ?.
         assert_eq!(hf(&d, &["a/b/[cx].tx?"]), expect(&["c"]));
         assert_eq!(hf(&d, &["a/b/[!c].txt"]), "");

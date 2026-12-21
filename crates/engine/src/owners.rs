@@ -74,13 +74,7 @@ pub fn parse(text: &str) -> Vec<Rule> {
         if glob.is_empty() && !pat.starts_with('/') {
             continue;
         }
-        out.push(Rule {
-            pattern: pat.clone(),
-            anchored,
-            dir_only,
-            glob,
-            owners,
-        });
+        out.push(Rule { pattern: pat.clone(), anchored, dir_only, glob, owners });
     }
     out
 }
@@ -106,9 +100,7 @@ impl Rule {
         let starts: Vec<usize> = if self.anchored {
             vec![0]
         } else {
-            std::iter::once(0)
-                .chain(path.match_indices('/').map(|(i, _)| i + 1))
-                .collect()
+            std::iter::once(0).chain(path.match_indices('/').map(|(i, _)| i + 1)).collect()
         };
         for s in starts {
             let sub = &path[s..];
@@ -147,10 +139,7 @@ pub fn glob(p: &str, s: &str, b: &mut Budget) -> bool {
         if p.starts_with(b"**/") {
             // Zero or more whole directories.
             let rest = &p[3..];
-            return go(rest, s, b)
-                || s.iter()
-                    .enumerate()
-                    .any(|(i, &c)| c == b'/' && go(rest, &s[i + 1..], b));
+            return go(rest, s, b) || s.iter().enumerate().any(|(i, &c)| c == b'/' && go(rest, &s[i + 1..], b));
         }
         if p.starts_with(b"**") {
             // Anything, across directories ("a/**" is everything under a/).
@@ -158,9 +147,7 @@ pub fn glob(p: &str, s: &str, b: &mut Budget) -> bool {
             return (0..=s.len()).any(|i| go(rest, &s[i..], b));
         }
         match p[0] {
-            b'*' => (0..=s.len())
-                .take_while(|&i| i == 0 || s[i - 1] != b'/')
-                .any(|i| go(&p[1..], &s[i..], b)),
+            b'*' => (0..=s.len()).take_while(|&i| i == 0 || s[i - 1] != b'/').any(|i| go(&p[1..], &s[i..], b)),
             b'?' => !s.is_empty() && s[0] != b'/' && go(&p[1..], &s[1..], b),
             c => !s.is_empty() && s[0] == c && go(&p[1..], &s[1..], b),
         }
@@ -195,11 +182,7 @@ pub struct Decided {
 /// The deciding rule for each path, reduced to the distinct non-empty owner sets with the paths
 /// each decides, and the paths with no owner. Stops when `b` runs out (`b.spent()`: the result
 /// is partial, and the path being matched then is in no count).
-pub fn owner_sets<'a>(
-    rules: &[Rule],
-    paths: impl Iterator<Item = &'a str>,
-    b: &mut Budget,
-) -> Decided {
+pub fn owner_sets<'a>(rules: &[Rule], paths: impl Iterator<Item = &'a str>, b: &mut Budget) -> Decided {
     let mut d = Decided::default();
     for p in paths {
         if b.spent() {
@@ -223,12 +206,7 @@ pub fn owner_sets<'a>(
         let i = match d.sets.iter().position(|s| s.owners == owners) {
             Some(i) => i,
             None => {
-                d.sets.push(Set {
-                    pattern: r.pattern.clone(),
-                    owners,
-                    paths: 0,
-                    sample: Vec::new(),
-                });
+                d.sets.push(Set { pattern: r.pattern.clone(), owners, paths: 0, sample: Vec::new() });
                 d.sets.len() - 1
             }
         };
@@ -245,32 +223,20 @@ pub fn owner_sets<'a>(
 /// for merging `head` into `base`: the
 /// CODEOWNERS at `base`, and every path changed between merge-base(base, head) and `head`.
 /// `file: null` (and no sets) when the base has no CODEOWNERS.
-pub fn for_merge(
-    g: &gix::Repository,
-    base: ObjectId,
-    head: ObjectId,
-    changed: Option<&[String]>,
-) -> Res<Value> {
+pub fn for_merge(g: &gix::Repository, base: ObjectId, head: ObjectId, changed: Option<&[String]>) -> Res<Value> {
     let root = g.find_commit(base)?.tree()?;
     let mut found = None;
     for loc in LOCATIONS {
         if let Some(e) = root.lookup_entry_by_path(loc)?
-            && e.mode().is_blob()
-        {
-            found = Some((loc, e.object_id()));
-            break;
-        }
+            && e.mode().is_blob() {
+                found = Some((loc, e.object_id()));
+                break;
+            }
     }
-    let Some((file, id)) = found else {
-        return Ok(
-            json!({"file": null, "sets": [], "unowned": 0, "unowned_sample": [], "paths": 0, "truncated": false}),
-        );
-    };
+    let Some((file, id)) = found else { return Ok(json!({"file": null, "sets": [], "unowned": 0, "unowned_sample": [], "paths": 0, "truncated": false})) };
     let data = g.find_blob(id)?.data.clone();
     if data.len() > MAX_FILE {
-        return Ok(
-            json!({"file": file, "sets": [], "unowned": 0, "unowned_sample": [], "paths": 0, "truncated": false, "error": "it is over 3 MB"}),
-        );
+        return Ok(json!({"file": file, "sets": [], "unowned": 0, "unowned_sample": [], "paths": 0, "truncated": false, "error": "it is over 3 MB"}));
     }
     let rules = parse(&String::from_utf8_lossy(&data));
     let owned;
@@ -281,53 +247,30 @@ pub fn for_merge(
             &owned
         }
     };
-    let (d, truncated) = decide(
-        &rules,
-        paths.iter().map(String::as_str),
-        MAX_PATHS,
-        MAX_STEPS,
-    );
+    let (d, truncated) = decide(&rules, paths.iter().map(String::as_str), MAX_PATHS, MAX_STEPS);
     let sets: Vec<Value> = d.sets.into_iter().map(|s| json!({"pattern": s.pattern, "owners": s.owners, "paths": s.paths, "sample": s.sample})).collect();
-    Ok(
-        json!({"file": file, "sets": sets, "unowned": d.unowned, "unowned_sample": d.unowned_sample, "paths": d.looked, "truncated": truncated}),
-    )
+    Ok(json!({"file": file, "sets": sets, "unowned": d.unowned, "unowned_sample": d.unowned_sample, "paths": d.looked, "truncated": truncated}))
 }
 
 /// Every path changed between merge-base(base, head) and `head`, in path order: what a pull request
 /// of `head` into `base` changes (a rename counts both its paths). Stops one past `max`, so a
 /// caller sees `len() > max` when there are more. The pull request's own paths, for code owners and
 /// for overlap (the gateway's branch_paths once a pull request states its base).
-pub fn changed_paths(
-    g: &gix::Repository,
-    base: ObjectId,
-    head: ObjectId,
-    max: usize,
-) -> Res<Vec<String>> {
+pub fn changed_paths(g: &gix::Repository, base: ObjectId, head: ObjectId, max: usize) -> Res<Vec<String>> {
     Ok(changed_paths_from(g, base, head, max)?.0)
 }
 
 /// changed_paths, with the merge base they're from (None: the two share no commit, and the paths
 /// are every file of `head`).
-pub fn changed_paths_from(
-    g: &gix::Repository,
-    base: ObjectId,
-    head: ObjectId,
-    max: usize,
-) -> Res<(Vec<String>, Option<ObjectId>)> {
+pub fn changed_paths_from(g: &gix::Repository, base: ObjectId, head: ObjectId, max: usize) -> Res<(Vec<String>, Option<ObjectId>)> {
     // Through compare's caps: past them, compare's message as the error.
-    let from = super::code::merge_base(g, base, head)
-        .map_err(|v| v["error"].as_str().unwrap_or("Timeout").to_owned())?;
+    let from = super::code::merge_base(g, base, head).map_err(|v| v["error"].as_str().unwrap_or("Timeout").to_owned())?;
     Ok((paths_between(g, from, head, max)?, from))
 }
 
 /// Every path that differs between two commits, in path order, stopping as changed_paths does. From
 /// None, every path of `head`.
-pub(crate) fn paths_between(
-    g: &gix::Repository,
-    from: Option<ObjectId>,
-    head: ObjectId,
-    max: usize,
-) -> Res<Vec<String>> {
+pub(crate) fn paths_between(g: &gix::Repository, from: Option<ObjectId>, head: ObjectId, max: usize) -> Res<Vec<String>> {
     let old = match from {
         Some(c) => Some(g.find_commit(c)?.tree()?),
         None => None,
@@ -343,17 +286,11 @@ pub(crate) fn paths_between(
             continue;
         }
         match c {
-            C::Rewrite {
-                source_location,
-                location,
-                ..
-            } => {
+            C::Rewrite { source_location, location, .. } => {
                 paths.push(source_location.to_string());
                 paths.push(location.to_string());
             }
-            C::Addition { location, .. }
-            | C::Deletion { location, .. }
-            | C::Modification { location, .. } => paths.push(location.to_string()),
+            C::Addition { location, .. } | C::Deletion { location, .. } | C::Modification { location, .. } => paths.push(location.to_string()),
         }
     }
     // In path order, so each sample is the first paths of its area as a reader would list them
@@ -367,12 +304,7 @@ pub(crate) fn paths_between(
 /// as unmet: a partial answer never satisfies require_code_owner_reviews. The counts are of the
 /// paths decided before a cap was hit, so when truncated they're lower bounds, and the paths of
 /// the sets past MAX_SETS are in no count shown.
-pub fn decide<'a>(
-    rules: &[Rule],
-    paths: impl Iterator<Item = &'a str>,
-    max_paths: usize,
-    steps: u64,
-) -> (Decided, bool) {
+pub fn decide<'a>(rules: &[Rule], paths: impl Iterator<Item = &'a str>, max_paths: usize, steps: u64) -> (Decided, bool) {
     let mut paths = paths.peekable();
     let mut b = Budget::new(steps);
     let mut d = owner_sets(rules, paths.by_ref().take(max_paths), &mut b);
@@ -387,12 +319,7 @@ mod tests {
 
     fn owners_of(text: &str, path: &str) -> Vec<String> {
         let rules = parse(text);
-        rules
-            .iter()
-            .rev()
-            .find(|r| r.matches(path, &mut Budget::new(MAX_STEPS)))
-            .map(|r| r.owners.clone())
-            .unwrap_or_default()
+        rules.iter().rev().find(|r| r.matches(path, &mut Budget::new(MAX_STEPS))).map(|r| r.owners.clone()).unwrap_or_default()
     }
 
     #[test]
@@ -403,10 +330,7 @@ mod tests {
         r.git(&["checkout", "-q", "--orphan", "other"]);
         let other = r.commit("c.md", "c", "another history");
         let g = r.open();
-        assert_eq!(
-            changed_paths_from(&g, base, b, MAX_PATHS).unwrap(),
-            (vec!["b.md".to_owned()], Some(base))
-        );
+        assert_eq!(changed_paths_from(&g, base, b, MAX_PATHS).unwrap(), (vec!["b.md".to_owned()], Some(base)));
         // No commit in common: every file of the head, and no base to say they're its change.
         let (paths, from) = changed_paths_from(&g, base, other, MAX_PATHS).unwrap();
         assert_eq!(from, None);
@@ -442,16 +366,8 @@ mod tests {
     fn globs() {
         assert!(glob("*.rs", "main.rs", &mut Budget::new(MAX_STEPS)));
         assert!(!glob("*.rs", "src/main.rs", &mut Budget::new(MAX_STEPS)));
-        assert!(glob(
-            "src/**/*.rs",
-            "src/main.rs",
-            &mut Budget::new(MAX_STEPS)
-        ));
-        assert!(glob(
-            "src/**/*.rs",
-            "src/a/b/main.rs",
-            &mut Budget::new(MAX_STEPS)
-        ));
+        assert!(glob("src/**/*.rs", "src/main.rs", &mut Budget::new(MAX_STEPS)));
+        assert!(glob("src/**/*.rs", "src/a/b/main.rs", &mut Budget::new(MAX_STEPS)));
         assert!(glob("**", "a/b/c", &mut Budget::new(MAX_STEPS)));
         assert!(glob("a/?.txt", "a/b.txt", &mut Budget::new(MAX_STEPS)));
         assert!(!glob("a/?.txt", "a/bc.txt", &mut Budget::new(MAX_STEPS)));
@@ -460,23 +376,10 @@ mod tests {
     #[test]
     fn sets_are_distinct_and_unowned_paths_skipped() {
         let rules = parse("* @a\n*.md @b @c\n/vendor/\n");
-        let d = owner_sets(
-            &rules,
-            ["x.rs", "y.rs", "a.md", "vendor/lib.c"].into_iter(),
-            &mut Budget::new(MAX_STEPS),
-        );
+        let d = owner_sets(&rules, ["x.rs", "y.rs", "a.md", "vendor/lib.c"].into_iter(), &mut Budget::new(MAX_STEPS));
         assert_eq!(d.looked, 4);
-        assert_eq!(
-            d.sets.iter().map(|s| s.owners.clone()).collect::<Vec<_>>(),
-            vec![
-                vec!["a".to_string()],
-                vec!["b".to_string(), "c".to_string()]
-            ]
-        );
-        assert_eq!(
-            (d.unowned, d.unowned_sample.as_slice()),
-            (1, ["vendor/lib.c".to_string()].as_slice())
-        );
+        assert_eq!(d.sets.iter().map(|s| s.owners.clone()).collect::<Vec<_>>(), vec![vec!["a".to_string()], vec!["b".to_string(), "c".to_string()]]);
+        assert_eq!((d.unowned, d.unowned_sample.as_slice()), (1, ["vendor/lib.c".to_string()].as_slice()));
     }
 
     #[test]
@@ -502,21 +405,13 @@ mod tests {
         let rules = parse("* @a\n");
         let paths: Vec<String> = (0..10).map(|i| format!("f{i}")).collect();
         let (d, truncated) = decide(&rules, paths.iter().map(String::as_str), 9, MAX_STEPS);
-        assert_eq!(
-            (d.sets.len(), d.looked, d.sets[0].paths, truncated),
-            (1, 9, 9, true)
-        );
+        assert_eq!((d.sets.len(), d.looked, d.sets[0].paths, truncated), (1, 9, 9, true));
         let (d, truncated) = decide(&rules, paths.iter().map(String::as_str), 10, MAX_STEPS);
         assert_eq!((d.looked, d.sets[0].paths, truncated), (10, 10, false));
         // Too many sets is truncated too.
         let text: String = (0..=MAX_SETS).map(|i| format!("f{i} @o{i}\n")).collect();
         let paths: Vec<String> = (0..=MAX_SETS).map(|i| format!("f{i}")).collect();
-        let (d, truncated) = decide(
-            &parse(&text),
-            paths.iter().map(String::as_str),
-            MAX_PATHS,
-            MAX_STEPS,
-        );
+        let (d, truncated) = decide(&parse(&text), paths.iter().map(String::as_str), MAX_PATHS, MAX_STEPS);
         assert_eq!((d.sets.len(), truncated), (MAX_SETS, true));
     }
 
@@ -524,44 +419,16 @@ mod tests {
     fn counts_and_samples() {
         // Two lines with the same owners are one set (the first line names it); a line with no
         // owners and a path no line matches are both unowned.
-        let rules =
-            parse("/src/ @planner @rhea\n*.css @rhea @planner\n/docs/ @docs\n/docs/vendor/\n");
-        let paths = [
-            "src/a.ts",
-            "src/b.ts",
-            "web/x.css",
-            "src/c.ts",
-            "src/d.ts",
-            "docs/x.md",
-            "docs/vendor/y",
-            "README.md",
-            "LICENSE",
-            "Makefile",
-        ];
+        let rules = parse("/src/ @planner @rhea\n*.css @rhea @planner\n/docs/ @docs\n/docs/vendor/\n");
+        let paths = ["src/a.ts", "src/b.ts", "web/x.css", "src/c.ts", "src/d.ts", "docs/x.md", "docs/vendor/y", "README.md", "LICENSE", "Makefile"];
         let (d, truncated) = decide(&rules, paths.into_iter(), MAX_PATHS, MAX_STEPS);
         assert!(!truncated);
         let s = |p: &[&str]| p.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert_eq!(
-            d.sets,
-            vec![
-                Set {
-                    pattern: "/src/".into(),
-                    owners: s(&["planner", "rhea"]),
-                    paths: 5,
-                    sample: s(&["src/a.ts", "src/b.ts", "web/x.css"])
-                },
-                Set {
-                    pattern: "/docs/".into(),
-                    owners: s(&["docs"]),
-                    paths: 1,
-                    sample: s(&["docs/x.md"])
-                },
-            ]
-        );
-        assert_eq!(
-            (d.unowned, d.unowned_sample),
-            (4, s(&["docs/vendor/y", "README.md", "LICENSE"]))
-        );
+        assert_eq!(d.sets, vec![
+            Set { pattern: "/src/".into(), owners: s(&["planner", "rhea"]), paths: 5, sample: s(&["src/a.ts", "src/b.ts", "web/x.css"]) },
+            Set { pattern: "/docs/".into(), owners: s(&["docs"]), paths: 1, sample: s(&["docs/x.md"]) },
+        ]);
+        assert_eq!((d.unowned, d.unowned_sample), (4, s(&["docs/vendor/y", "README.md", "LICENSE"])));
         assert_eq!(d.looked, 10);
     }
 }

@@ -80,9 +80,7 @@ fn valid_cover_prefix(prefix: &str, repo: &str) -> bool {
         .strip_prefix(repo)
         .and_then(|p| p.strip_prefix("/cover-"))
         .is_some_and(|n| {
-            !n.is_empty()
-                && n.len() <= 80
-                && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            !n.is_empty() && n.len() <= 80 && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         })
 }
 
@@ -117,11 +115,7 @@ fn parts_of(size: u64, total: u64) -> u32 {
     use crate::flight::{PARTS_MAX, part_len};
     let (mut n, mut at) = (0u32, 0u64);
     while at < total {
-        at = at.saturating_add(if n + 1 == PARTS_MAX {
-            u64::MAX
-        } else {
-            part_len(size, n)
-        });
+        at = at.saturating_add(if n + 1 == PARTS_MAX { u64::MAX } else { part_len(size, n) });
         n += 1;
     }
     n
@@ -227,9 +221,9 @@ pub(crate) fn cover(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value
     // The gate (flight.rs), once the fill has given its permit back: a cover is a whole clone's
     // pack, weighed as one. A job, so it waits as long as it takes.
     let filled = t.elapsed();
-    let _permit = crate::flight::builds().admit_job(crate::flight::build_weight(
-        crate::flight::objects_in(&crate::objects_dir(cfg, repo).join("pack")),
-    ))?;
+    let _permit = crate::flight::builds().admit_job(crate::flight::build_weight(crate::flight::objects_in(
+        &crate::objects_dir(cfg, repo).join("pack"),
+    )))?;
     let admitted = t.elapsed();
     let up = Upload::new(
         cfg,
@@ -320,50 +314,39 @@ fn flown(cfg: &Cfg, repo: &str, r: &CoverReq, fl: &CoverFlight) -> Res<serde_jso
     // a fill takes index permits of its own and holding one through it could deadlock (eng-flight).
     let mut using = None;
     let mut filled = std::time::Duration::ZERO;
-    let start = flight::begin_after(
-        flight::Plan {
-            repo: repo.to_owned(),
-            key: Some(fl.prefix.clone()),
-            r2: true,
-            weight: flight::build_weight(fl.objects.max(flight::objects_in(&pack_dir))),
-            bytes: bytes + missing,
-            // The clone it builds for, admitted as one: a job's longer cap would hold every clone of
-            // every repository behind it at the front of the builds queue. Busy fails it, and
-            // its followers fall back to the engine.
-            cap: flight::WAIT_CAP,
-            fetch: false,
-        },
-        || {
-            using = Some(ensure_packs(cfg, repo, &r.packs)?);
-            crate::verify_filled(cfg, repo, &r.packs)?;
-            filled = t.elapsed();
-            Ok(())
-        },
-    )?;
+    let start = flight::begin_after(flight::Plan {
+        repo: repo.to_owned(),
+        key: Some(fl.prefix.clone()),
+        r2: true,
+        weight: flight::build_weight(fl.objects.max(flight::objects_in(&pack_dir))),
+        bytes: bytes + missing,
+        // The clone it builds for, admitted as one: a job's longer cap would hold every clone of
+        // every repository behind it at the front of the builds queue. Busy fails it, and
+        // its followers fall back to the engine.
+        cap: flight::WAIT_CAP,
+        fetch: false,
+    }, || {
+        using = Some(ensure_packs(cfg, repo, &r.packs)?);
+        crate::verify_filled(cfg, repo, &r.packs)?;
+        filled = t.elapsed();
+        Ok(())
+    })?;
     let _using = using;
     let admitted = t.elapsed();
     match &start {
         Start::Lead(..) => {}
         Start::Follow(_) => {
-            start.fly(&crate::GatewayParts(cfg, Some(&fl.prefix)), fl.size, |_| {
-                Ok(())
-            })?;
+            start.fly(&crate::GatewayParts(cfg, Some(&fl.prefix)), fl.size, |_| Ok(()))?;
             return Err(format!("{} is being built already", fl.prefix).into());
         }
-        Start::Alone(_, why) => {
-            return Err(format!("the cover's flight couldn't start ({why})").into());
-        }
+        Start::Alone(_, why) => return Err(format!("the cover's flight couldn't start ({why})").into()),
     }
     let mut built = crate::Built::default();
     let mut made: Option<(ObjectId, Vec<u8>, u64)> = None;
     let spec = spec_of(wants.clone(), Vec::new());
     let db = odb(cfg, repo)?;
     start.fly(&crate::GatewayParts(cfg, Some(&fl.prefix)), fl.size, |w| {
-        let mut tee = Tee {
-            inner: w,
-            head: Vec::new(),
-            total: 0,
-        };
+        let mut tee = Tee { inner: w, head: Vec::new(), total: 0 };
         let checksum = write_pack_with(&db, &spec, None, None, None, &mut tee, &mut built)?;
         made = Some((checksum, tee.head, tee.total));
         Ok(())
@@ -380,12 +363,7 @@ fn flown(cfg: &Cfg, repo: &str, r: &CoverReq, fl: &CoverFlight) -> Res<serde_jso
     } else {
         parts_of(fl.size, total)
     };
-    eprintln!(
-        "cover {repo}: {objects} objects, {total} bytes in {parts} parts at {}, from {} roots in {:?}",
-        fl.prefix,
-        wants.len(),
-        t.elapsed()
-    );
+    eprintln!("cover {repo}: {objects} objects, {total} bytes in {parts} parts at {}, from {} roots in {:?}", fl.prefix, wants.len(), t.elapsed());
     let ms = |d: std::time::Duration| u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
     Ok(serde_json::json!({
         "key": fl.prefix, "parted": {"prefix": fl.prefix, "parts": parts, "total": total},
@@ -405,23 +383,14 @@ fn reheaded(cfg: &Cfg, repo: &str, r: &CoverReq, fl: &CoverFlight) -> Res<serde_
         let k = s.key.as_str();
         // Only what the job's grant lends, each once; never a key a rewrite replaced, which holds
         // what it dropped (reclaim.rs `forget`).
-        if !granted.contains(k)
-            || !seen.insert(k)
-            || !crate::valid_key(k, repo)
-            || crate::reclaim::tombstone(cfg, repo, k).exists()
-        {
+        if !granted.contains(k) || !seen.insert(k) || !crate::valid_key(k, repo) || crate::reclaim::tombstone(cfg, repo, k).exists() {
             return Err(format!("{k} isn't a pack a cover can be re-headed from").into());
         }
     }
     let t = std::time::Instant::now();
     let keys: Vec<&str> = fl.sources.iter().map(|s| s.key.as_str()).collect();
     let mut idxs = Vec::with_capacity(keys.len());
-    for (k, i) in keys
-        .iter()
-        .zip(ranged::each(&keys, crate::rehead::AT_ONCE, |k| {
-            ranged::index(cfg, repo, k)
-        }))
-    {
+    for (k, i) in keys.iter().zip(ranged::each(&keys, crate::rehead::AT_ONCE, |k| ranged::index(cfg, repo, k))) {
         idxs.push(i?.ok_or_else(|| format!("{k} has no index stored"))?);
     }
     // Merged before it's admitted, so its weight counts the shared ids' map. A follower
@@ -430,26 +399,16 @@ fn reheaded(cfg: &Cfg, repo: &str, r: &CoverReq, fl: &CoverFlight) -> Res<serde_
         .sources
         .iter()
         .zip(&idxs)
-        .map(|(s, idx)| crate::rehead::Source {
-            key: &s.key,
-            len: s.bytes,
-            idx,
-        })
+        .map(|(s, idx)| crate::rehead::Source { key: &s.key, len: s.bytes, idx })
         .collect();
     let merged = crate::rehead::merge(&sources)?;
     let indexed = t.elapsed();
-    let largest = idxs
-        .iter()
-        .map(gix_pack::index::File::num_objects)
-        .max()
-        .unwrap_or(0);
+    let largest = idxs.iter().map(gix_pack::index::File::num_objects).max().unwrap_or(0);
     let start = flight::begin(flight::Plan {
         repo: repo.to_owned(),
         key: Some(fl.prefix.clone()),
         r2: true,
-        weight: crate::rehead::table_bytes(largest)
-            + crate::rehead::placed_bytes(merged.shared)
-            + crate::rehead::READ_AHEAD,
+        weight: crate::rehead::table_bytes(largest) + crate::rehead::placed_bytes(merged.shared) + crate::rehead::READ_AHEAD,
         bytes: crate::rehead::bytes_bound(fl.sources.iter().map(|s| s.bytes).sum(), &merged),
         cap: flight::WAIT_CAP,
         fetch: false,
@@ -459,24 +418,15 @@ fn reheaded(cfg: &Cfg, repo: &str, r: &CoverReq, fl: &CoverFlight) -> Res<serde_
     match &start {
         Start::Lead(..) => {}
         Start::Follow(_) => {
-            start.fly(&crate::GatewayParts(cfg, Some(&fl.prefix)), fl.size, |_| {
-                Ok(())
-            })?;
+            start.fly(&crate::GatewayParts(cfg, Some(&fl.prefix)), fl.size, |_| Ok(()))?;
             return Err(format!("{} is being built already", fl.prefix).into());
         }
-        Start::Alone(_, why) => {
-            return Err(format!("the cover's flight couldn't start ({why})").into());
-        }
+        Start::Alone(_, why) => return Err(format!("the cover's flight couldn't start ({why})").into()),
     }
     let mut made: Option<(ObjectId, u32, Vec<u8>, u64)> = None;
     start.fly(&crate::GatewayParts(cfg, Some(&fl.prefix)), fl.size, |w| {
-        let mut tee = Tee {
-            inner: w,
-            head: Vec::new(),
-            total: 0,
-        };
-        let (checksum, objects) =
-            crate::rehead::write(&sources, &merged, &ranged::Gateway(cfg), &mut tee)?;
+        let mut tee = Tee { inner: w, head: Vec::new(), total: 0 };
+        let (checksum, objects) = crate::rehead::write(&sources, &merged, &ranged::Gateway(cfg), &mut tee)?;
         made = Some((checksum, objects, tee.head, tee.total));
         Ok(())
     })?;
@@ -487,12 +437,7 @@ fn reheaded(cfg: &Cfg, repo: &str, r: &CoverReq, fl: &CoverFlight) -> Res<serde_
     } else {
         parts_of(fl.size, total)
     };
-    eprintln!(
-        "cover {repo}: re-headed {objects} objects, {total} bytes from {} packs in {parts} parts at {} in {:?}",
-        keys.len(),
-        fl.prefix,
-        t.elapsed()
-    );
+    eprintln!("cover {repo}: re-headed {objects} objects, {total} bytes from {} packs in {parts} parts at {} in {:?}", keys.len(), fl.prefix, t.elapsed());
     let ms = |d: std::time::Duration| u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
     // `fill` is the indexes' read: a re-head fills nothing else.
     Ok(serde_json::json!({

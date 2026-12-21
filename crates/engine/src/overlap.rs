@@ -68,12 +68,8 @@ pub fn wants(commands: &[(String, String, String)], head: Option<(&str, ObjectId
         if zero(new) {
             continue;
         }
-        let Ok(new) = ObjectId::from_hex(new.as_bytes()) else {
-            continue;
-        };
-        let old = (!zero(old))
-            .then(|| ObjectId::from_hex(old.as_bytes()).ok())
-            .flatten();
+        let Ok(new) = ObjectId::from_hex(new.as_bytes()) else { continue };
+        let old = (!zero(old)).then(|| ObjectId::from_hex(old.as_bytes()).ok()).flatten();
         let is_head = head.is_some_and(|(h, _)| h == name);
         let base = head.filter(|_| !is_head).map(|(_, t)| t);
         let against = if let Some(b) = name.strip_prefix("refs/heads/") {
@@ -87,12 +83,7 @@ pub fn wants(commands: &[(String, String, String)], head: Option<(&str, ObjectId
                     None => continue,
                 }
             } else if old.is_none() && base.is_some() {
-                out.push(Want {
-                    name: name.clone(),
-                    new,
-                    against: Vec::new(),
-                    fork: base,
-                });
+                out.push(Want { name: name.clone(), new, against: Vec::new(), fork: base });
                 continue;
             } else {
                 old.into_iter().chain(base).collect()
@@ -103,12 +94,7 @@ pub fn wants(commands: &[(String, String, String)], head: Option<(&str, ObjectId
             let target = target.split('%').next().unwrap_or(target);
             match head {
                 Some((h, t)) if h.strip_prefix("refs/heads/") == Some(target) => {
-                    out.push(Want {
-                        name: name.clone(),
-                        new,
-                        against: Vec::new(),
-                        fork: Some(t),
-                    });
+                    out.push(Want { name: name.clone(), new, against: Vec::new(), fork: Some(t) });
                     continue;
                 }
                 _ => continue,
@@ -116,12 +102,7 @@ pub fn wants(commands: &[(String, String, String)], head: Option<(&str, ObjectId
         } else {
             continue;
         };
-        out.push(Want {
-            name: name.clone(),
-            new,
-            against,
-            fork: None,
-        });
+        out.push(Want { name: name.clone(), new, against, fork: None });
     }
     out
 }
@@ -134,16 +115,10 @@ struct Counted<'a, D> {
 }
 
 impl<D: Find> Find for Counted<'_, D> {
-    fn try_find<'b>(
-        &self,
-        id: &gix::oid,
-        buffer: &'b mut Vec<u8>,
-    ) -> gix::Result<Option<gix::objs::Data<'b>>> {
+    fn try_find<'b>(&self, id: &gix::oid, buffer: &'b mut Vec<u8>) -> gix::Result<Option<gix::objs::Data<'b>>> {
         let left = self.left.get();
         if left == 0 {
-            return Err(gix::Error::from_error(std::io::Error::other(
-                "overlap: the merge base is past its budget",
-            )));
+            return Err(gix::Error::from_error(std::io::Error::other("overlap: the merge base is past its budget")));
         }
         self.left.set(left - 1);
         self.db.try_find(id, buffer)
@@ -152,17 +127,9 @@ impl<D: Find> Find for Counted<'_, D> {
 
 /// `new`'s merge base with `tip`, within `left` commit reads: None when they share no commit, or
 /// past the budget (unknown either way).
-fn merge_base(
-    db: impl Find + Copy,
-    new: ObjectId,
-    tip: ObjectId,
-    left: &std::cell::Cell<usize>,
-) -> Option<ObjectId> {
+fn merge_base(db: impl Find + Copy, new: ObjectId, tip: ObjectId, left: &std::cell::Cell<usize>) -> Option<ObjectId> {
     let mut graph = gix::revwalk::Graph::new(Counted { db, left }, None);
-    gix::revision::plumbing::merge_base(new, &[tip], &mut graph)
-        .ok()
-        .flatten()
-        .map(|b| *b.first())
+    gix::revision::plumbing::merge_base(new, &[tip], &mut graph).ok().flatten().map(|b| *b.first())
 }
 
 /// Each wanted tip's changed paths, spending from one budget of tree reads.
@@ -172,52 +139,25 @@ pub fn changed(db: impl Find + Copy, wants: Vec<Want>) -> Vec<TipPaths> {
     wants
         .into_iter()
         .map(|w| {
-            let mut walk = Walk {
-                db,
-                budget: &mut budget,
-                out: Vec::new(),
-                truncated: false,
-                back: Vec::new(),
-                out_oids: Vec::new(),
-                back_oids: Vec::new(),
-            };
+            let mut walk = Walk { db, budget: &mut budget, out: Vec::new(), truncated: false, back: Vec::new(), out_oids: Vec::new(), back_oids: Vec::new() };
             let ok = (|| -> Option<()> {
                 let new = walk.root(w.new)?;
                 let from = match w.fork {
                     Some(tip) => vec![merge_base(db, w.new, tip, &commits)?],
                     None => w.against.clone(),
                 };
-                let against = from
-                    .iter()
-                    .map(|c| walk.root(*c))
-                    .collect::<Option<Vec<_>>>()?;
+                let against = from.iter().map(|c| walk.root(*c)).collect::<Option<Vec<_>>>()?;
                 // Nothing to compare with (the first push to an empty repository): against the
                 // empty tree, so every path is new. The walk always has at least one side.
-                let others: Vec<Option<ObjectId>> = if against.is_empty() {
-                    vec![None]
-                } else {
-                    against.into_iter().map(Some).collect()
-                };
+                let others: Vec<Option<ObjectId>> = if against.is_empty() { vec![None] } else { against.into_iter().map(Some).collect() };
                 walk.diff(&mut BString::default(), Some(new), others, false)
             })();
             match ok {
                 Some(()) => {
                     let oids = walk.out_oids.into_iter().chain(walk.back_oids).collect();
-                    TipPaths {
-                        name: w.name,
-                        paths: Some(walk.out),
-                        truncated: walk.truncated,
-                        reverted: walk.back,
-                        oids,
-                    }
+                    TipPaths { name: w.name, paths: Some(walk.out), truncated: walk.truncated, reverted: walk.back, oids }
                 }
-                None => TipPaths {
-                    name: w.name,
-                    paths: None,
-                    truncated: false,
-                    reverted: Vec::new(),
-                    oids: Vec::new(),
-                },
+                None => TipPaths { name: w.name, paths: None, truncated: false, reverted: Vec::new(), oids: Vec::new() },
             }
         })
         .collect()
@@ -239,28 +179,18 @@ impl<D: Find + Copy> Walk<'_, D> {
     /// A commit's root tree (one read, not counted: one per tip).
     fn root(&mut self, commit: ObjectId) -> Option<ObjectId> {
         let mut buf = Vec::new();
-        self.db
-            .find_commit(&commit, &mut buf)
-            .ok()
-            .map(|c| c.tree())
+        self.db.find_commit(&commit, &mut buf).ok().map(|c| c.tree())
     }
 
     fn tree(&mut self, id: Option<ObjectId>) -> Option<Vec<Entry>> {
-        let Some(id) = id else {
-            return Some(Vec::new());
-        };
+        let Some(id) = id else { return Some(Vec::new()) };
         if *self.budget == 0 {
             return None;
         }
         *self.budget -= 1;
         let mut buf = Vec::new();
         let t = self.db.find_tree(&id, &mut buf).ok()?;
-        Some(
-            t.entries
-                .iter()
-                .map(|e| (e.filename.to_owned(), e.mode, e.oid.to_owned()))
-                .collect(),
-        )
+        Some(t.entries.iter().map(|e| (e.filename.to_owned(), e.mode, e.oid.to_owned())).collect())
     }
 
     /// Report the paths under `prefix` where `new` differs from every tree in `others`. None:
@@ -269,37 +199,20 @@ impl<D: Find + Copy> Walk<'_, D> {
     /// With two sides (a branch update: old tip, default tip), a path that differs from the old
     /// tip but equals the default tip's was set back by this push: it goes to `back`, walked
     /// with the old tip alone (`back` mode).
-    fn diff(
-        &mut self,
-        prefix: &mut BString,
-        new: Option<ObjectId>,
-        others: Vec<Option<ObjectId>>,
-        back: bool,
-    ) -> Option<()> {
+    fn diff(&mut self, prefix: &mut BString, new: Option<ObjectId>, others: Vec<Option<ObjectId>>, back: bool) -> Option<()> {
         // A side that holds this very tree: nothing under it differs from every side.
         // (A branch set wholly back to the default tip is walked: every path of it is a revert.)
         let wholly_back = !back && others.len() == 2 && others[1] == new && others[0] != new;
-        if new.is_some() && others.contains(&new) && !wholly_back
-            || others.iter().all(Option::is_none) && new.is_none()
-        {
+        if new.is_some() && others.contains(&new) && !wholly_back || others.iter().all(Option::is_none) && new.is_none() {
             return Some(());
         }
         let n = self.tree(new)?;
-        let os = others
-            .iter()
-            .map(|o| self.tree(*o))
-            .collect::<Option<Vec<_>>>()?;
-        let mut names: Vec<&BString> = n
-            .iter()
-            .map(|e| &e.0)
-            .chain(os.iter().flatten().map(|e| &e.0))
-            .collect();
+        let os = others.iter().map(|o| self.tree(*o)).collect::<Option<Vec<_>>>()?;
+        let mut names: Vec<&BString> = n.iter().map(|e| &e.0).chain(os.iter().flatten().map(|e| &e.0)).collect();
         names.sort();
         names.dedup();
         type E = Option<(gix::objs::tree::EntryMode, ObjectId)>;
-        let find = |t: &[Entry], name: &BString| -> E {
-            t.iter().find(|e| &e.0 == name).map(|e| (e.1, e.2))
-        };
+        let find = |t: &[Entry], name: &BString| -> E { t.iter().find(|e| &e.0 == name).map(|e| (e.1, e.2)) };
         let sub = |e: E| e.filter(|(m, _)| m.is_tree()).map(|(_, id)| id);
         let leaf = |e: &E| e.is_some_and(|(m, _)| !m.is_tree());
         for name in names {
@@ -321,11 +234,7 @@ impl<D: Find + Copy> Walk<'_, D> {
             }
             prefix.extend_from_slice(name);
             // With a revert, only the old tip is compared below: the default tip's is the same.
-            let (oe, into_back) = if set_back {
-                (vec![oe[0]], true)
-            } else {
-                (oe, back)
-            };
+            let (oe, into_back) = if set_back { (vec![oe[0]], true) } else { (oe, back) };
             // The leaf here (a file, link or submodule on either side), then anything below.
             if (leaf(&ne) || oe.iter().any(leaf)) && !oe.iter().any(|o| leaf(o) && *o == ne) {
                 let blob = |e: &E| match e {
@@ -334,8 +243,7 @@ impl<D: Find + Copy> Walk<'_, D> {
                 };
                 self.push(prefix, into_back, [blob(&oe[0]), blob(&ne)]);
             }
-            let (nt, ots): (Option<ObjectId>, Vec<Option<ObjectId>>) =
-                (sub(ne), oe.iter().map(|o| sub(*o)).collect());
+            let (nt, ots): (Option<ObjectId>, Vec<Option<ObjectId>>) = (sub(ne), oe.iter().map(|o| sub(*o)).collect());
             if nt.is_some() || ots.iter().any(Option::is_some) {
                 self.diff(prefix, nt, ots, into_back)?;
             }
@@ -370,39 +278,22 @@ const MEASURE_TIME: std::time::Duration = std::time::Duration::from_secs(20);
 /// does a change `ours` took in by a squash or a cherry-pick. At most `max` paths, with `truncated`;
 /// `unrelated` when the two share no commit (nothing is held then). A merge base past compare's caps
 /// is an error the caller keeps the rows for.
-pub(crate) fn held(
-    g: &gix::Repository,
-    ours: ObjectId,
-    theirs: ObjectId,
-    max: usize,
-) -> Result<serde_json::Value, String> {
+pub(crate) fn held(g: &gix::Repository, ours: ObjectId, theirs: ObjectId, max: usize) -> Result<serde_json::Value, String> {
     use serde_json::json;
     let err = |e: Box<dyn std::error::Error + Send + Sync>| e.to_string();
-    let from = crate::code::merge_base(g, ours, theirs)
-        .map_err(|v| v["error"].as_str().unwrap_or("Timeout").to_owned())?;
+    let from = crate::code::merge_base(g, ours, theirs).map_err(|v| v["error"].as_str().unwrap_or("Timeout").to_owned())?;
     let Some(from) = from else {
         return Ok(json!({"paths": [], "truncated": false, "unrelated": true}));
     };
     if from == theirs {
         return Ok(json!({"paths": [], "truncated": false}));
     }
-    let changed = crate::owners::paths_between(g, Some(from), theirs, crate::owners::MAX_PATHS)
-        .map_err(err)?;
+    let changed = crate::owners::paths_between(g, Some(from), theirs, crate::owners::MAX_PATHS).map_err(err)?;
     let truncated_all = changed.len() > crate::owners::MAX_PATHS;
-    let ours_tree = g
-        .find_commit(ours)
-        .map_err(|e| e.to_string())?
-        .tree()
-        .map_err(|e| e.to_string())?;
-    let theirs_tree = g
-        .find_commit(theirs)
-        .map_err(|e| e.to_string())?
-        .tree()
-        .map_err(|e| e.to_string())?;
+    let ours_tree = g.find_commit(ours).map_err(|e| e.to_string())?.tree().map_err(|e| e.to_string())?;
+    let theirs_tree = g.find_commit(theirs).map_err(|e| e.to_string())?.tree().map_err(|e| e.to_string())?;
     let at = |t: &gix::Tree<'_>, p: &str| -> Result<Option<(ObjectId, u16)>, String> {
-        Ok(t.lookup_entry_by_path(p)
-            .map_err(|e| e.to_string())?
-            .map(|e| (e.object_id(), e.mode().value())))
+        Ok(t.lookup_entry_by_path(p).map_err(|e| e.to_string())?.map(|e| (e.object_id(), e.mode().value())))
     };
     let mut out: Vec<String> = Vec::new();
     let mut truncated = truncated_all;
@@ -421,20 +312,10 @@ pub(crate) fn held(
 
 /// `overlap-paths`: `held` for each of `pairs` (≤ MEASURE_PAIRS of `{ours, theirs}`), each answered
 /// `{paths, truncated, unrelated?}`, `{error}`, or null once MEASURE_TIME is spent (ask again).
-pub(crate) fn held_pairs(
-    g: &gix::Repository,
-    o: &serde_json::Value,
-) -> super::Res<serde_json::Value> {
+pub(crate) fn held_pairs(g: &gix::Repository, o: &serde_json::Value) -> super::Res<serde_json::Value> {
     use serde_json::{Value, json};
-    let max = o
-        .get("paths")
-        .and_then(Value::as_u64)
-        .unwrap_or(PATHS as u64)
-        .min(crate::owners::MAX_PATHS as u64) as usize;
-    let pairs = o
-        .get("pairs")
-        .and_then(Value::as_array)
-        .ok_or("missing pairs")?;
+    let max = o.get("paths").and_then(Value::as_u64).unwrap_or(PATHS as u64).min(crate::owners::MAX_PATHS as u64) as usize;
+    let pairs = o.get("pairs").and_then(Value::as_array).ok_or("missing pairs")?;
     if pairs.len() > MEASURE_PAIRS {
         return Err(format!("at most {MEASURE_PAIRS} pairs").into());
     }
@@ -464,54 +345,33 @@ pub const MOVED_HEADS: usize = 100;
 /// among its own. At `to`, for a rename the base has just made; at `from`, for an answer worked out while
 /// one mattered, such as a folder that has since come back. A `from` that's gone answers
 /// `forward: false` with no paths: nothing can be told from it.
-pub(crate) fn base_moved(
-    g: &gix::Repository,
-    o: &serde_json::Value,
-) -> super::Res<serde_json::Value> {
+pub(crate) fn base_moved(g: &gix::Repository, o: &serde_json::Value) -> super::Res<serde_json::Value> {
     use serde_json::{Value, json};
     let from = crate::api::oid(o, "from")?;
     let to = crate::api::oid(o, "to")?;
-    let max = o
-        .get("paths")
-        .and_then(Value::as_u64)
-        .unwrap_or(0)
-        .min(crate::owners::MAX_PATHS as u64) as usize;
-    let heads = o
-        .get("heads")
-        .and_then(Value::as_array)
-        .ok_or("missing heads")?;
+    let max = o.get("paths").and_then(Value::as_u64).unwrap_or(0).min(crate::owners::MAX_PATHS as u64) as usize;
+    let heads = o.get("heads").and_then(Value::as_array).ok_or("missing heads")?;
     if heads.len() > MOVED_HEADS {
         return Err(format!("at most {MOVED_HEADS} heads").into());
     }
     let start = std::time::Instant::now();
     if !g.has_object(from) || crate::code::merge_base(g, to, from).ok().flatten() != Some(from) {
-        return Ok(
-            json!({"forward": false, "paths": [], "truncated": false, "bases": vec![Value::Null; heads.len()]}),
-        );
+        return Ok(json!({"forward": false, "paths": [], "truncated": false, "bases": vec![Value::Null; heads.len()]}));
     }
     let mut paths = crate::owners::paths_between(g, Some(from), to, max)?;
     let truncated = paths.len() > max;
     paths.truncate(max);
-    let tree =
-        |id: ObjectId| -> super::Res<ObjectId> { Ok(g.find_commit(id)?.tree_id()?.detach()) };
+    let tree = |id: ObjectId| -> super::Res<ObjectId> { Ok(g.find_commit(id)?.tree_id()?.detach()) };
     let trees = (tree(from)?, tree(to)?);
     let mut bases = Vec::with_capacity(heads.len());
     for h in heads {
-        let head = h
-            .as_str()
-            .and_then(|h| ObjectId::from_hex(h.as_bytes()).ok())
-            .ok_or("a head must be an oid")?;
+        let head = h.as_str().and_then(|h| ObjectId::from_hex(h.as_bytes()).ok()).ok_or("a head must be an oid")?;
         let known = start.elapsed() < MEASURE_TIME && g.has_object(head);
-        let base = if known {
-            crate::code::merge_base(g, to, head).ok().flatten()
-        } else {
-            None
-        };
+        let base = if known { crate::code::merge_base(g, to, head).ok().flatten() } else { None };
         // One that can't be read counts as a yes: the caller checks that head again.
         let follows = |base: ObjectId| -> super::Res<bool> {
             let (base, theirs) = (tree(base)?, tree(head)?);
-            Ok(crate::merge::renames_matter(g, base, trees.0, theirs)?
-                || crate::merge::renames_matter(g, base, trees.1, theirs)?)
+            Ok(crate::merge::renames_matter(g, base, trees.0, theirs)? || crate::merge::renames_matter(g, base, trees.1, theirs)?)
         };
         let base = base.filter(|b| !follows(*b).unwrap_or(true));
         bases.push(base.map_or(Value::Null, |b| json!(b.to_string())));
@@ -527,38 +387,17 @@ mod tests {
 
     fn paths(r: &Repo, wants: Vec<Want>) -> Vec<TipPaths> {
         let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
-        changed(
-            Both {
-                live: &live,
-                new: None,
-            },
-            wants,
-        )
+        changed(Both { live: &live, new: None }, wants)
     }
     fn want(name: &str, new: ObjectId, against: &[ObjectId]) -> Want {
-        Want {
-            name: name.into(),
-            new,
-            against: against.to_vec(),
-            fork: None,
-        }
+        Want { name: name.into(), new, against: against.to_vec(), fork: None }
     }
     /// A new branch's: from its merge base with the default tip `tip`.
     fn fork(name: &str, new: ObjectId, tip: ObjectId) -> Want {
-        Want {
-            name: name.into(),
-            new,
-            against: Vec::new(),
-            fork: Some(tip),
-        }
+        Want { name: name.into(), new, against: Vec::new(), fork: Some(tip) }
     }
     fn list(t: &TipPaths) -> Vec<&str> {
-        t.paths
-            .as_ref()
-            .unwrap()
-            .iter()
-            .map(String::as_str)
-            .collect()
+        t.paths.as_ref().unwrap().iter().map(String::as_str).collect()
     }
 
     #[test]
@@ -571,17 +410,12 @@ mod tests {
         let fix = r.commit("a.md", "a2", "fix");
         r.git(&["checkout", "-q", "main"]);
         let g = r.open();
-        let list = |v: serde_json::Value| -> Vec<String> {
-            serde_json::from_value(v["paths"].clone()).unwrap()
-        };
+        let list = |v: serde_json::Value| -> Vec<String> { serde_json::from_value(v["paths"].clone()).unwrap() };
         // Before it lands: both its paths.
         assert_eq!(list(held(&g, base, fix, 100).unwrap()), ["a.md", "c.md"]);
         // Merged in: nothing.
         r.git(&["merge", "-q", "--no-ff", "-m", "land", "fix"]);
-        assert_eq!(
-            list(held(&g, r.head(), fix, 100).unwrap()),
-            Vec::<String>::new()
-        );
+        assert_eq!(list(held(&g, r.head(), fix, 100).unwrap()), Vec::<String>::new());
         // Squashed in part: only what main lacks.
         r.git(&["reset", "-q", "--hard", &base.to_string()]);
         let squashed = r.commit("a.md", "a2", "squash a");
@@ -618,11 +452,7 @@ mod tests {
         let gone = "1".repeat(40);
         let g = r.open();
         let ask = |from: &str, to: ObjectId, max: usize| {
-            let heads: Vec<String> = [fix, more, landed, orphan]
-                .iter()
-                .map(ToString::to_string)
-                .chain([gone.clone()])
-                .collect();
+            let heads: Vec<String> = [fix, more, landed, orphan].iter().map(ToString::to_string).chain([gone.clone()]).collect();
             base_moved(&g, &serde_json::json!({"from": from, "to": to.to_string(), "paths": max, "heads": heads})).unwrap()
         };
         let v = ask(&one.to_string(), two, 100);
@@ -630,29 +460,14 @@ mod tests {
         assert_eq!(v["paths"], serde_json::json!(["b.md", "c.md"]));
         assert_eq!(v["truncated"], false);
         // The untouched branch leaves where it did; the half-landed and the landed ones have moved up.
-        assert_eq!(
-            v["bases"],
-            serde_json::json!([
-                one.to_string(),
-                landed.to_string(),
-                landed.to_string(),
-                null,
-                null
-            ])
-        );
+        assert_eq!(v["bases"], serde_json::json!([one.to_string(), landed.to_string(), landed.to_string(), null, null]));
         // Cut at the cap, and said so.
         let v = ask(&one.to_string(), two, 1);
-        assert_eq!(
-            (v["paths"].as_array().unwrap().len(), v["truncated"].clone()),
-            (1, serde_json::json!(true))
-        );
+        assert_eq!((v["paths"].as_array().unwrap().len(), v["truncated"].clone()), (1, serde_json::json!(true)));
         // Moved back, or from a commit that's gone: nothing told.
         for from in [two.to_string(), gone.clone()] {
             let v = ask(&from, one, 100);
-            assert_eq!(
-                (v["forward"].clone(), v["bases"][0].clone()),
-                (serde_json::json!(false), serde_json::Value::Null)
-            );
+            assert_eq!((v["forward"].clone(), v["bases"][0].clone()), (serde_json::json!(false), serde_json::Value::Null));
         }
     }
 
@@ -699,18 +514,10 @@ mod tests {
         let g = r.open();
         // Which of the five keep their merge base.
         let kept = |from: ObjectId, to: ObjectId| -> Vec<bool> {
-            let heads: Vec<String> = [file, folder, removed, mover, apart]
-                .iter()
-                .map(ToString::to_string)
-                .collect();
+            let heads: Vec<String> = [file, folder, removed, mover, apart].iter().map(ToString::to_string).collect();
             let v = base_moved(&g, &serde_json::json!({"from": from.to_string(), "to": to.to_string(), "paths": 100, "heads": heads})).unwrap();
             assert_eq!(v["forward"], true);
-            v["bases"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|b| b == &serde_json::json!(base.to_string()))
-                .collect()
+            v["bases"].as_array().unwrap().iter().map(|b| b == &serde_json::json!(base.to_string())).collect()
         };
         // The move that renames, and the next ones, though none touches a path of theirs.
         assert_eq!(kept(before, tidied), [false, false, false, true, true]);
@@ -738,46 +545,23 @@ mod tests {
         r.git(&["rm", "-q", "src/deep/b.ts"]);
         let fix2 = r.commit("src/deep/c.ts", "c", "c");
 
-        let got = paths(
-            &r,
-            vec![
-                want("refs/heads/fix", fix1, &[base]),
-                want("refs/heads/fix", fix2, &[fix1, main2]),
-                want("refs/heads/main", main2, &[base]),
-                fork("refs/heads/new", fix2, main2),
-            ],
-        );
+        let got = paths(&r, vec![
+            want("refs/heads/fix", fix1, &[base]),
+            want("refs/heads/fix", fix2, &[fix1, main2]),
+            want("refs/heads/main", main2, &[base]),
+            fork("refs/heads/new", fix2, main2),
+        ]);
         assert_eq!(list(&got[0]), ["src/a.ts"], "a new commit's file");
-        assert_eq!(
-            list(&got[1]),
-            ["src/deep/b.ts", "src/deep/c.ts"],
-            "not main's AGENTS.md, merged in"
-        );
-        assert_eq!(
-            list(&got[2]),
-            ["AGENTS.md"],
-            "the default branch: what the push changed"
-        );
-        assert_eq!(
-            list(&got[3]),
-            ["src/a.ts", "src/deep/b.ts", "src/deep/c.ts"],
-            "a new branch: from its merge base with the default tip (main2, merged in)"
-        );
+        assert_eq!(list(&got[1]), ["src/deep/b.ts", "src/deep/c.ts"], "not main's AGENTS.md, merged in");
+        assert_eq!(list(&got[2]), ["AGENTS.md"], "the default branch: what the push changed");
+        assert_eq!(list(&got[3]), ["src/a.ts", "src/deep/b.ts", "src/deep/c.ts"], "a new branch: from its merge base with the default tip (main2, merged in)");
         let first = paths(&r, vec![want("refs/heads/first", base, &[])]);
-        assert_eq!(
-            list(&first[0]),
-            ["AGENTS.md", "src/a.ts", "src/deep/b.ts"],
-            "nothing to compare with: every path"
-        );
+        assert_eq!(list(&first[0]), ["AGENTS.md", "src/a.ts", "src/deep/b.ts"], "nothing to compare with: every path");
         assert!(got.iter().all(|t| !t.truncated));
         // Merging main in sets AGENTS.md to main's version: listed as set back, which drops a row
         // the branch never had (no harm); a merge can't be told from a revert by trees alone.
         assert_eq!(got[1].reverted, ["AGENTS.md"]);
-        assert!(
-            [&got[0], &got[2], &got[3]]
-                .iter()
-                .all(|t| t.reverted.is_empty())
-        );
+        assert!([&got[0], &got[2], &got[3]].iter().all(|t| t.reverted.is_empty()));
 
         // The branch sets src/a.ts back to main's version: no longer its change.
         r.write("src/a.ts", "a");
@@ -795,37 +579,21 @@ mod tests {
         let two = r.commit("notes.md", "two", "edit");
         r.git(&["rm", "-q", "keep.md"]);
         let gone = r.commit("new.md", "n", "add and delete");
-        let blob = |c: ObjectId, path: &str| {
-            r.git(&["rev-parse", &format!("{c}:{path}")])
-                .trim()
-                .to_string()
-        };
+        let blob = |c: ObjectId, path: &str| r.git(&["rev-parse", &format!("{c}:{path}")]).trim().to_string();
         let zero = ObjectId::null(gix::hash::Kind::Sha1).to_string();
 
         let got = paths(&r, vec![want("refs/heads/main", two, &[base])]);
         assert_eq!(list(&got[0]), ["notes.md"]);
-        assert_eq!(
-            got[0].oids,
-            [[blob(base, "notes.md"), blob(two, "notes.md")]]
-        );
+        assert_eq!(got[0].oids, [[blob(base, "notes.md"), blob(two, "notes.md")]]);
         // Undone: the same blob as before, so a watch over both pushes sees no change.
         let back = r.commit("notes.md", "one", "undo");
         let got = paths(&r, vec![want("refs/heads/main", back, &[gone])]);
         assert_eq!(list(&got[0]), ["notes.md"]);
-        assert_eq!(
-            got[0].oids,
-            [[blob(two, "notes.md"), blob(base, "notes.md")]]
-        );
+        assert_eq!(got[0].oids, [[blob(two, "notes.md"), blob(base, "notes.md")]]);
         // Added and deleted: the zero id on the side without the file.
         let got = paths(&r, vec![want("refs/heads/main", gone, &[two])]);
         assert_eq!(list(&got[0]), ["keep.md", "new.md"]);
-        assert_eq!(
-            got[0].oids,
-            [
-                [blob(two, "keep.md"), zero.clone()],
-                [zero, blob(gone, "new.md")]
-            ]
-        );
+        assert_eq!(got[0].oids, [[blob(two, "keep.md"), zero.clone()], [zero, blob(gone, "new.md")]]);
     }
 
     /// A mod's `paths` are judged by this list alone (the Repo's pushhooks), so a hook on `old/**` must hear
@@ -855,23 +623,9 @@ mod tests {
         assert!(got[0].truncated);
         // Out of budget: unknown, not a short list.
         let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
-        let mut walk = Walk {
-            db: Both {
-                live: &live,
-                new: None,
-            },
-            budget: &mut 1,
-            out: Vec::new(),
-            truncated: false,
-            back: Vec::new(),
-            out_oids: Vec::new(),
-            back_oids: Vec::new(),
-        };
+        let mut walk = Walk { db: Both { live: &live, new: None }, budget: &mut 1, out: Vec::new(), truncated: false, back: Vec::new(), out_oids: Vec::new(), back_oids: Vec::new() };
         let (n, o) = (walk.root(big).unwrap(), walk.root(base).unwrap());
-        assert_eq!(
-            walk.diff(&mut BString::default(), Some(n), vec![Some(o)], false),
-            None
-        );
+        assert_eq!(walk.diff(&mut BString::default(), Some(n), vec![Some(o)], false), None);
     }
 
     #[test]
@@ -882,11 +636,7 @@ mod tests {
         let cmds: Vec<(String, String, String)> = [
             ("refs/heads/main", id('b'), id('c')),
             ("refs/heads/topic", z.clone(), id('c')),
-            (
-                "refs/heads/gh-readonly-queue/main/pr-1-x",
-                z.clone(),
-                id('c'),
-            ),
+            ("refs/heads/gh-readonly-queue/main/pr-1-x", z.clone(), id('c')),
             ("refs/heads/gone", id('b'), z.clone()),
             ("refs/tags/v1", z.clone(), id('c')),
             ("refs/for/main", z.clone(), id('c')),
@@ -896,31 +646,11 @@ mod tests {
         .map(|(n, o, w)| (n.to_owned(), o, w))
         .collect();
         let w = wants(&cmds, Some(("refs/heads/main", head)));
-        let got: Vec<_> = w
-            .iter()
-            .map(|w| (w.name.as_str(), w.against.len()))
-            .collect();
-        assert_eq!(
-            got,
-            [
-                ("refs/heads/main", 1),
-                ("refs/heads/topic", 0),
-                ("refs/for/main", 0)
-            ]
-        );
-        assert_eq!(
-            w[0].against[0].to_string(),
-            id('b'),
-            "the default branch against its old tip"
-        );
-        assert!(
-            w[1].against.is_empty() && w[1].fork == Some(head),
-            "a new branch from its merge base with the default tip"
-        );
-        assert!(
-            w[2].against.is_empty() && w[2].fork == Some(head),
-            "a refs/for push too"
-        );
+        let got: Vec<_> = w.iter().map(|w| (w.name.as_str(), w.against.len())).collect();
+        assert_eq!(got, [("refs/heads/main", 1), ("refs/heads/topic", 0), ("refs/for/main", 0)]);
+        assert_eq!(w[0].against[0].to_string(), id('b'), "the default branch against its old tip");
+        assert!(w[1].against.is_empty() && w[1].fork == Some(head), "a new branch from its merge base with the default tip");
+        assert!(w[2].against.is_empty() && w[2].fork == Some(head), "a refs/for push too");
     }
 
     #[test]
@@ -937,32 +667,13 @@ mod tests {
         r.write("PRINCIPLES.md", "p3");
         let other = r.commit("src/a.ts", "a3", "rewritten");
 
-        let got = paths(
-            &r,
-            vec![
-                fork("refs/heads/old", old, main2),
-                fork("refs/heads/rewritten", other, main2),
-            ],
-        );
-        assert_eq!(
-            list(&got[0]),
-            ["src/a.ts"],
-            "not the default branch's PRINCIPLES.md, changed after it left"
-        );
-        assert_eq!(
-            got[1].paths, None,
-            "no common ancestor: unknown, not every file"
-        );
+        let got = paths(&r, vec![fork("refs/heads/old", old, main2), fork("refs/heads/rewritten", other, main2)]);
+        assert_eq!(list(&got[0]), ["src/a.ts"], "not the default branch's PRINCIPLES.md, changed after it left");
+        assert_eq!(got[1].paths, None, "no common ancestor: unknown, not every file");
         // Out of commit reads: unknown too.
         let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
-        let db = Both {
-            live: &live,
-            new: None,
-        };
+        let db = Both { live: &live, new: None };
         assert_eq!(merge_base(db, old, main2, &std::cell::Cell::new(1)), None);
-        assert_eq!(
-            merge_base(db, old, main2, &std::cell::Cell::new(100)),
-            Some(base)
-        );
+        assert_eq!(merge_base(db, old, main2, &std::cell::Cell::new(100)), Some(base));
     }
 }

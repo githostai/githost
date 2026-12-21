@@ -23,15 +23,11 @@ pub struct Node {
 }
 
 pub fn load(src: &str) -> Result<Node, (usize, String)> {
-    let docs =
-        MarkedYaml::load_from_str(src).map_err(|e| (e.marker().line(), e.info().to_string()))?;
+    let docs = MarkedYaml::load_from_str(src).map_err(|e| (e.marker().line(), e.info().to_string()))?;
     match docs.len() {
         0 => Err((1, "the file is empty".into())),
         1 => convert(&docs[0]),
-        _ => Err((
-            docs[1].span.start.line(),
-            "a workflow file holds one YAML document; remove the extra '---'".into(),
-        )),
+        _ => Err((docs[1].span.start.line(), "a workflow file holds one YAML document; remove the extra '---'".into())),
     }
 }
 
@@ -41,11 +37,7 @@ fn convert(y: &MarkedYaml<'_>) -> Result<Node, (usize, String)> {
         YamlData::Value(s) => scalar(s),
         YamlData::Representation(s, _, _) => N::Str(s.to_string()),
         YamlData::Sequence(items) => N::Seq(items.iter().map(convert).collect::<Result<_, _>>()?),
-        YamlData::Mapping(m) => N::Map(
-            m.iter()
-                .map(|(k, v)| Ok((convert(k)?, convert(v)?)))
-                .collect::<Result<_, _>>()?,
-        ),
+        YamlData::Mapping(m) => N::Map(m.iter().map(|(k, v)| Ok((convert(k)?, convert(v)?))).collect::<Result<_, _>>()?),
         YamlData::Tagged(_, inner) => return convert(inner),
         YamlData::Alias(_) => return Err((line, "unresolved YAML alias".into())),
         YamlData::BadValue => return Err((line, "invalid YAML value".into())),
@@ -108,11 +100,7 @@ impl Node {
             N::Float(f) => crate::expr::num(*f),
             N::Str(s) => Value::String(s.clone()),
             N::Seq(a) => Value::Array(a.iter().map(Node::to_json).collect()),
-            N::Map(m) => Value::Object(
-                m.iter()
-                    .map(|(k, v)| (k.text().unwrap_or_default(), v.to_json()))
-                    .collect(),
-            ),
+            N::Map(m) => Value::Object(m.iter().map(|(k, v)| (k.text().unwrap_or_default(), v.to_json())).collect()),
         }
     }
 }
@@ -128,10 +116,7 @@ mod tests {
         assert_eq!(m[0].0.key(), "name");
         assert_eq!(m[1].0.key(), "on");
         assert_eq!(m[1].0.line, 2);
-        assert_eq!(
-            m[2].1.map().unwrap()[1].1.to_json(),
-            serde_json::json!({"runs-on": "x"})
-        );
+        assert_eq!(m[2].1.map().unwrap()[1].1.to_json(), serde_json::json!({"runs-on": "x"}));
     }
 
     #[test]

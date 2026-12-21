@@ -141,9 +141,7 @@ pub struct Segment {
 }
 
 fn u32_at(d: &[u8], at: usize) -> Res<u32> {
-    Ok(u32::from_le_bytes(
-        d.get(at..at + 4).ok_or("segment truncated")?.try_into()?,
-    ))
+    Ok(u32::from_le_bytes(d.get(at..at + 4).ok_or("segment truncated")?.try_into()?))
 }
 fn u64_at(d: &[u8], at: usize) -> Res<usize> {
     Ok(u64::from_le_bytes(d.get(at..at + 8).ok_or("segment truncated")?.try_into()?) as usize)
@@ -152,9 +150,7 @@ fn u64_at(d: &[u8], at: usize) -> Res<usize> {
 /// ASCII-lowercase trigram at the start of `w` (at least 3 bytes).
 #[inline]
 pub fn trigram(w: &[u8]) -> u32 {
-    (w[0].to_ascii_lowercase() as u32) << 16
-        | (w[1].to_ascii_lowercase() as u32) << 8
-        | w[2].to_ascii_lowercase() as u32
+    (w[0].to_ascii_lowercase() as u32) << 16 | (w[1].to_ascii_lowercase() as u32) << 8 | w[2].to_ascii_lowercase() as u32
 }
 
 fn put_varint(out: &mut impl Write, mut v: u32) -> std::io::Result<usize> {
@@ -226,9 +222,7 @@ impl SegmentWriter {
     pub fn with_runs(scratch: &Path, run_pairs: usize) -> Res<SegmentWriter> {
         let dir = scratch.join(format!("segw-{}", super::unique_id()));
         std::fs::create_dir_all(&dir)?;
-        let f = |n: &str| -> Res<BufWriter<File>> {
-            Ok(BufWriter::with_capacity(IO_BUF, File::create(dir.join(n))?))
-        };
+        let f = |n: &str| -> Res<BufWriter<File>> { Ok(BufWriter::with_capacity(IO_BUF, File::create(dir.join(n))?)) };
         Ok(SegmentWriter {
             meta: f("meta")?,
             content: f("content")?,
@@ -270,8 +264,7 @@ impl SegmentWriter {
             self.tris.extend(t.windows(3).map(trigram));
             self.tris.sort_unstable();
             self.tris.dedup();
-            self.pairs
-                .extend(self.tris.iter().map(|&t| (t as u64) << 32 | id as u64));
+            self.pairs.extend(self.tris.iter().map(|&t| (t as u64) << 32 | id as u64));
             if self.pairs.len() >= self.run_pairs {
                 self.spill()?;
             }
@@ -297,20 +290,8 @@ impl SegmentWriter {
     }
 
     fn postings_out(&self) -> Res<PostingsOut> {
-        let f = |n: &str| -> Res<BufWriter<File>> {
-            Ok(BufWriter::with_capacity(
-                IO_BUF,
-                File::create(self.dir.join(n))?,
-            ))
-        };
-        Ok(PostingsOut {
-            dict: f("dict")?,
-            post: f("post")?,
-            post_len: 0,
-            ntri: 0,
-            cur: None,
-            prev: 0,
-        })
+        let f = |n: &str| -> Res<BufWriter<File>> { Ok(BufWriter::with_capacity(IO_BUF, File::create(self.dir.join(n))?)) };
+        Ok(PostingsOut { dict: f("dict")?, post: f("post")?, post_len: 0, ntri: 0, cur: None, prev: 0 })
     }
 
     /// Finish with the postings of the trigrams indexed by [`add`](Self::add); write the
@@ -328,11 +309,8 @@ impl SegmentWriter {
             }
             self.pairs = Vec::new();
             // k-way merge of the sorted runs.
-            let mut readers: Vec<BufReader<File>> = self
-                .runs
-                .iter()
-                .map(|p| Ok(BufReader::with_capacity(64 << 10, File::open(p)?)))
-                .collect::<Res<_>>()?;
+            let mut readers: Vec<BufReader<File>> =
+                self.runs.iter().map(|p| Ok(BufReader::with_capacity(64 << 10, File::open(p)?))).collect::<Res<_>>()?;
             let next = |r: &mut BufReader<File>| -> Res<Option<u64>> {
                 let mut b = [0u8; 8];
                 match r.read_exact(&mut b) {
@@ -375,10 +353,7 @@ impl SegmentWriter {
         let post_off = dict_off + len("dict")?;
         let end = post_off + po.post_len;
         let tmp = out.with_extension(format!("part-{}", super::unique_id()));
-        let mut w = Summed {
-            out: BufWriter::with_capacity(IO_BUF, File::create(&tmp)?),
-            sum: crc32fast::Hasher::new(),
-        };
+        let mut w = Summed { out: BufWriter::with_capacity(IO_BUF, File::create(&tmp)?), sum: crc32fast::Hasher::new() };
         w.write_all(MAGIC)?;
         for v in [VERSION, self.docs, deleted.len() as u32, po.ntri] {
             w.write_all(&v.to_le_bytes())?;
@@ -446,24 +421,10 @@ impl Segment {
         if crc32fast::hash(&data[..summed]) != u32_at(&data, summed)? {
             return Err("search segment checksum mismatch".into());
         }
-        let (ndocs, ndel, ntri) = (
-            u32_at(&data, 12)? as usize,
-            u32_at(&data, 16)? as usize,
-            u32_at(&data, 20)? as usize,
-        );
-        let (docs_off, content_off, dict_off, post_off, end) = (
-            u64_at(&data, 24)?,
-            u64_at(&data, 32)?,
-            u64_at(&data, 40)?,
-            u64_at(&data, 48)?,
-            u64_at(&data, 56)?,
-        );
-        if end != summed
-            || !(docs_off <= content_off
-                && content_off <= dict_off
-                && dict_off <= post_off
-                && post_off <= end)
-        {
+        let (ndocs, ndel, ntri) = (u32_at(&data, 12)? as usize, u32_at(&data, 16)? as usize, u32_at(&data, 20)? as usize);
+        let (docs_off, content_off, dict_off, post_off, end) =
+            (u64_at(&data, 24)?, u64_at(&data, 32)?, u64_at(&data, 40)?, u64_at(&data, 48)?, u64_at(&data, 56)?);
+        if end != summed || !(docs_off <= content_off && content_off <= dict_off && dict_off <= post_off && post_off <= end) {
             return Err("corrupt search segment".into());
         }
         if dict_off + ntri * ENTRY != post_off {
@@ -487,27 +448,13 @@ impl Segment {
             if content_off + start + len > dict_off {
                 return Err("corrupt search segment content".into());
             }
-            docs.push(DocMeta {
-                path: p,
-                oid,
-                text,
-                start: content_off + start,
-                len,
-            });
+            docs.push(DocMeta { path: p, oid, text, start: content_off + start, len });
         }
         let mut deleted = Vec::with_capacity(ndel);
         for _ in 0..ndel {
             deleted.push(path(&mut at)?);
         }
-        Ok(Segment {
-            data,
-            docs,
-            deleted,
-            ntri,
-            dict_off,
-            post_off,
-            end,
-        })
+        Ok(Segment { data, docs, deleted, ntri, dict_off, post_off, end })
     }
 
     pub fn bytes(&self) -> usize {
@@ -524,15 +471,9 @@ impl Segment {
         let e = self.dict_off + i * ENTRY;
         let d = &self.data;
         let tri = u32::from_le_bytes(d[e..e + 4].try_into().unwrap());
-        let off = |e: usize| -> usize {
-            u64::from_le_bytes(d[e + 4..e + ENTRY].try_into().unwrap()) as usize
-        };
+        let off = |e: usize| -> usize { u64::from_le_bytes(d[e + 4..e + ENTRY].try_into().unwrap()) as usize };
         let start = self.post_off + off(e);
-        let end = if i + 1 < self.ntri {
-            self.post_off + off(e + ENTRY)
-        } else {
-            self.end
-        };
+        let end = if i + 1 < self.ntri { self.post_off + off(e + ENTRY) } else { self.end };
         (tri, start..end)
     }
 
@@ -587,11 +528,7 @@ pub fn liveness(segs: &[Arc<Segment>]) -> Vec<Vec<bool>> {
     let mut seen: HashSet<&str> = HashSet::new();
     let mut out = vec![Vec::new(); segs.len()];
     for (i, s) in segs.iter().enumerate().rev() {
-        out[i] = s
-            .docs
-            .iter()
-            .map(|d| !seen.contains(d.path.as_str()))
-            .collect();
+        out[i] = s.docs.iter().map(|d| !seen.contains(d.path.as_str())).collect();
         seen.extend(s.docs.iter().map(|d| d.path.as_str()));
         seen.extend(s.deleted.iter().map(String::as_str));
     }
@@ -614,11 +551,7 @@ enum EKind {
     Blob,
 }
 
-fn tree_entries(
-    db: &gix::odb::Handle,
-    id: ObjectId,
-    buf: &mut Vec<u8>,
-) -> Res<Vec<(String, EKind, ObjectId)>> {
+fn tree_entries(db: &gix::odb::Handle, id: ObjectId, buf: &mut Vec<u8>) -> Res<Vec<(String, EKind, ObjectId)>> {
     let t = db.find_tree(&id, buf)?;
     Ok(t.entries
         .iter()
@@ -631,11 +564,7 @@ fn tree_entries(
             } else {
                 return None;
             };
-            Some((
-                String::from_utf8_lossy(e.filename).into_owned(),
-                k,
-                e.oid.to_owned(),
-            ))
+            Some((String::from_utf8_lossy(e.filename).into_owned(), k, e.oid.to_owned()))
         })
         .collect())
 }
@@ -662,17 +591,9 @@ pub fn diff_trees(
         Some(b) => tree_entries(db, b, &mut buf)?,
         None => Vec::new(),
     };
-    let am: HashMap<&str, (EKind, ObjectId)> =
-        ea.iter().map(|(n, k, o)| (n.as_str(), (*k, *o))).collect();
-    let bm: HashMap<&str, (EKind, ObjectId)> =
-        eb.iter().map(|(n, k, o)| (n.as_str(), (*k, *o))).collect();
-    let join = |n: &str| {
-        if prefix.is_empty() {
-            n.to_owned()
-        } else {
-            format!("{prefix}/{n}")
-        }
-    };
+    let am: HashMap<&str, (EKind, ObjectId)> = ea.iter().map(|(n, k, o)| (n.as_str(), (*k, *o))).collect();
+    let bm: HashMap<&str, (EKind, ObjectId)> = eb.iter().map(|(n, k, o)| (n.as_str(), (*k, *o))).collect();
+    let join = |n: &str| if prefix.is_empty() { n.to_owned() } else { format!("{prefix}/{n}") };
     for (name, kb, ob) in &eb {
         let p = join(name);
         let old = am.get(name.as_str()).copied();
@@ -680,9 +601,7 @@ pub fn diff_trees(
             continue;
         }
         match (old, kb) {
-            (Some((EKind::Tree, oa)), EKind::Tree) => {
-                diff_trees(db, Some(oa), Some(*ob), &p, added, deleted)?
-            }
+            (Some((EKind::Tree, oa)), EKind::Tree) => diff_trees(db, Some(oa), Some(*ob), &p, added, deleted)?,
             (old, EKind::Tree) => {
                 if old.is_some() {
                     deleted.push(p.clone());
@@ -716,9 +635,7 @@ fn commit_tree(db: &gix::odb::Handle, id: ObjectId, buf: &mut Vec<u8>) -> Res<Ob
         let o = db.find(&id, buf)?;
         match o.kind {
             gix::objs::Kind::Tag => id = o.decode()?.into_tag().ok_or("bad tag")?.target(),
-            gix::objs::Kind::Commit => {
-                return Ok(o.decode()?.into_commit().ok_or("bad commit")?.tree());
-            }
+            gix::objs::Kind::Commit => return Ok(o.decode()?.into_commit().ok_or("bad commit")?.tree()),
             gix::objs::Kind::Tree => return Ok(id),
             gix::objs::Kind::Blob => return Err(format!("{id} is a blob").into()),
         }
@@ -728,11 +645,7 @@ fn commit_tree(db: &gix::odb::Handle, id: ObjectId, buf: &mut Vec<u8>) -> Res<Ob
 /// Paths added or changed (with their blob ids) and deleted from commit `base` (`None`:
 /// nothing) to `target`, each sorted. Only tree objects are read.
 #[allow(clippy::type_complexity)]
-pub fn changes(
-    db: &gix::odb::Handle,
-    base: Option<ObjectId>,
-    target: ObjectId,
-) -> Res<(Vec<(String, ObjectId)>, Vec<String>)> {
+pub fn changes(db: &gix::odb::Handle, base: Option<ObjectId>, target: ObjectId) -> Res<(Vec<(String, ObjectId)>, Vec<String>)> {
     let mut buf = Vec::new();
     let a = base.map(|b| commit_tree(db, b, &mut buf)).transpose()?;
     let b = commit_tree(db, target, &mut buf)?;
@@ -756,26 +669,13 @@ pub struct Built {
 
 /// Write the segment of the change from `base` to `target` to `out`, one blob at a time:
 /// memory holds one blob (≤ 1 MiB), the path list and at most [`RUN_PAIRS`] pairs.
-pub fn build(
-    db: &gix::odb::Handle,
-    base: Option<ObjectId>,
-    target: ObjectId,
-    scratch: &Path,
-    out: &Path,
-) -> Res<Built> {
+pub fn build(db: &gix::odb::Handle, base: Option<ObjectId>, target: ObjectId, scratch: &Path, out: &Path) -> Res<Built> {
     let (added, deleted) = changes(db, base, target)?;
     let mut w = SegmentWriter::new(scratch)?;
     let mut buf = Vec::new();
-    let mut b = Built {
-        docs: added.len(),
-        deleted: deleted.len(),
-        ..Default::default()
-    };
+    let mut b = Built { docs: added.len(), deleted: deleted.len(), ..Default::default() };
     for (path, oid) in &added {
-        let size = db
-            .try_header(oid)?
-            .ok_or_else(|| format!("missing blob {oid}"))?
-            .size;
+        let size = db.try_header(oid)?.ok_or_else(|| format!("missing blob {oid}"))?.size;
         let mut text = None;
         if size <= MAX_TEXT {
             let data = db.find_blob(oid, &mut buf)?.data;
@@ -806,11 +706,7 @@ pub fn merge_to(segs: &[Arc<Segment>], keep_deleted: bool, scratch: &Path, out: 
     let mut keep: Vec<Vec<bool>> = vec![Vec::new(); segs.len()];
     let mut deleted: Vec<&str> = Vec::new();
     for (si, s) in segs.iter().enumerate().rev() {
-        keep[si] = s
-            .docs
-            .iter()
-            .map(|d| seen.insert(d.path.as_str()))
-            .collect();
+        keep[si] = s.docs.iter().map(|d| seen.insert(d.path.as_str())).collect();
         for p in &s.deleted {
             if seen.insert(p.as_str()) && keep_deleted {
                 deleted.push(p);
@@ -898,20 +794,12 @@ pub fn merge_count(bytes: &[u64]) -> usize {
 
 /// `search/<repo>/<name>.seg` → `<name>`, if the key is well formed and belongs to `repo`.
 pub fn key_name<'a>(key: &'a str, repo: &str) -> Option<&'a str> {
-    let n = key
-        .strip_prefix("search/")?
-        .strip_prefix(repo)?
-        .strip_prefix('/')?
-        .strip_suffix(".seg")?;
-    (!n.is_empty() && n.len() <= 100 && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
-        .then_some(n)
+    let n = key.strip_prefix("search/")?.strip_prefix(repo)?.strip_prefix('/')?.strip_suffix(".seg")?;
+    (!n.is_empty() && n.len() <= 100 && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')).then_some(n)
 }
 
 fn cache_path(cfg: &Cfg, repo: &str, name: &str) -> PathBuf {
-    cfg.data
-        .join(repo)
-        .join("search")
-        .join(format!("{name}.seg"))
+    cfg.data.join(repo).join("search").join(format!("{name}.seg"))
 }
 
 /// Mapped segments, by key. Their pages live in the page cache, not the heap; this only bounds
@@ -923,11 +811,7 @@ const MAX_MAPPED: usize = 256;
 
 fn mem() -> &'static Mutex<MemCache> {
     static M: OnceLock<Mutex<MemCache>> = OnceLock::new();
-    M.get_or_init(|| {
-        Mutex::new(MemCache {
-            map: HashMap::new(),
-        })
-    })
+    M.get_or_init(|| Mutex::new(MemCache { map: HashMap::new() }))
 }
 
 fn remember(key: &str, s: Arc<Segment>) {
@@ -944,24 +828,14 @@ fn remember(key: &str, s: Arc<Segment>) {
 /// behind, no longer fills the disk and the map until `MAX_MAPPED`. A swap the repository
 /// loses leaves its live segments out of this set; a search downloads them again (one GET each).
 fn keep_only(cfg: &Cfg, repo: &str, live: &[SegRef]) {
-    let names: std::collections::HashSet<&str> =
-        live.iter().filter_map(|s| key_name(&s.key, repo)).collect();
-    mem()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .map
-        .retain(|k, _| key_name(k, repo).is_none_or(|n| names.contains(n)));
+    let names: std::collections::HashSet<&str> = live.iter().filter_map(|s| key_name(&s.key, repo)).collect();
+    mem().lock().unwrap_or_else(|e| e.into_inner()).map.retain(|k, _| key_name(k, repo).is_none_or(|n| names.contains(n)));
     let dir = cfg.data.join(repo).join("search");
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return;
-    };
+    let Ok(entries) = std::fs::read_dir(&dir) else { return };
     for e in entries.flatten() {
         let path = e.path();
         // Downloads in flight are `<name>.tmp-<id>`, not `.seg`: left alone.
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .and_then(|n| n.strip_suffix(".seg"));
+        let name = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".seg"));
         if name.is_some_and(|n| !names.contains(n)) {
             std::fs::remove_file(&path).ok();
         }
@@ -1002,9 +876,7 @@ pub fn load(cfg: &Cfg, repo: &str, key: &str) -> Res<Arc<Segment>> {
 
 /// Download the segment under `key` to `path`: one internal GET, streamed to disk.
 fn download(cfg: &Cfg, key: &str, path: &Path) -> Res<()> {
-    let resp = match super::internal_get(cfg, &format!("{}/internal/{key}", cfg.gateway), key)
-        .call()
-    {
+    let resp = match super::internal_get(cfg, &format!("{}/internal/{key}", cfg.gateway), key).call() {
         // The egress answers 404 only when R2 has no such object.
         Err(ureq::Error::StatusCode(404)) => return Err(Broken(format!("{key} is missing")).into()),
         r => r?,
@@ -1013,10 +885,7 @@ fn download(cfg: &Cfg, key: &str, path: &Path) -> Res<()> {
     let tmp = path.with_extension(format!("tmp-{}", super::unique_id()));
     let res = (|| -> Res<()> {
         let mut f = BufWriter::with_capacity(IO_BUF, File::create(&tmp)?);
-        std::io::copy(
-            &mut resp.into_body().into_with_config().limit(u64::MAX).reader(),
-            &mut f,
-        )?;
+        std::io::copy(&mut resp.into_body().into_with_config().limit(u64::MAX).reader(), &mut f)?;
         f.flush()?;
         std::fs::rename(&tmp, path)?;
         Ok(())
@@ -1087,20 +956,13 @@ impl IndexFlight {
 
     /// The repository's flight, or None while another holds it.
     pub(crate) fn take(repo: &str) -> Option<IndexFlight> {
-        Self::flights()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(repo.to_owned())
-            .then(|| IndexFlight(repo.to_owned()))
+        Self::flights().lock().unwrap_or_else(|e| e.into_inner()).insert(repo.to_owned()).then(|| IndexFlight(repo.to_owned()))
     }
 }
 
 impl Drop for IndexFlight {
     fn drop(&mut self) {
-        Self::flights()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.0);
+        Self::flights().lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
     }
 }
 
@@ -1112,22 +974,14 @@ pub fn handle(cfg: &Cfg, repo: &str, op: &str, body: &[u8]) -> (u16, Value) {
             // One build per repository at a time: another one asked meanwhile is answered at
             // once, not queued (the gateway retries it later, from the manifest this one leaves).
             let Some(_flight) = IndexFlight::take(repo) else {
-                return (
-                    409,
-                    json!({"error": "indexing", "message": "an index build for this repository is already running"}),
-                );
+                return (409, json!({"error": "indexing", "message": "an index build for this repository is already running"}));
             };
-            serde_json::from_slice(body)
-                .map_err(Into::into)
-                .and_then(|r| index_in_background(cfg, repo, r))
-                .map(|r| json!(r))
+            serde_json::from_slice(body).map_err(Into::into).and_then(|r| index_in_background(cfg, repo, r)).map(|r| json!(r))
         }
         "query" => match serde_json::from_slice(body) {
             Err(e) => return (422, json!({"error": e.to_string()})),
             Ok(r) => match crate::search_query::query(cfg, r) {
-                Err(crate::search_query::QueryError::Invalid(e)) => {
-                    return (422, json!({"error": e}));
-                }
+                Err(crate::search_query::QueryError::Invalid(e)) => return (422, json!({"error": e})),
                 Err(crate::search_query::QueryError::Failed(e)) => Err(e),
                 Ok(v) => Ok(v),
             },
@@ -1143,10 +997,7 @@ pub fn handle(cfg: &Cfg, repo: &str, op: &str, body: &[u8]) -> (u16, Value) {
         Err(e) => {
             eprintln!("search {op} {repo}: {e}");
             if e.is::<Broken>() {
-                return (
-                    410,
-                    json!({"error": format!("index broken: {e}"), "message": "This repository's code index is broken"}),
-                );
+                return (410, json!({"error": format!("index broken: {e}"), "message": "This repository's code index is broken"}));
             }
             (500, json!({"error": e.to_string()}))
         }
@@ -1175,12 +1026,8 @@ const COMMITS_OIDS: usize = 100;
 /// `{repos: {<repo>: [commit | null]}}`, each commit as the `commits` code action shapes it
 /// (`api::commit_json`), null for one that isn't there.
 fn commits(cfg: &Cfg, r: CommitsReq) -> Res<Value> {
-    if r.repos.len() > COMMITS_REPOS
-        || r.repos.iter().map(|x| x.oids.len()).sum::<usize>() > COMMITS_OIDS
-    {
-        return Err(
-            format!("at most {COMMITS_REPOS} repositories and {COMMITS_OIDS} commits").into(),
-        );
+    if r.repos.len() > COMMITS_REPOS || r.repos.iter().map(|x| x.oids.len()).sum::<usize>() > COMMITS_OIDS {
+        return Err(format!("at most {COMMITS_REPOS} repositories and {COMMITS_OIDS} commits").into());
     }
     let mut out = serde_json::Map::new();
     for x in &r.repos {
@@ -1239,10 +1086,7 @@ fn lower_thread_priority() {
 }
 
 fn thread_cpu() -> Duration {
-    let mut ts = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: writes into `ts`.
     unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
     Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
@@ -1266,41 +1110,35 @@ pub fn index_in_background(cfg: &Cfg, repo: &str, r: IndexReq) -> Res<IndexRes> 
     let _using = ensure_packs(cfg, repo, &r.packs)?;
     let (cfg, repo) = (cfg.clone(), repo.to_owned());
     let t0 = Instant::now();
-    let h = std::thread::Builder::new()
-        .name("search-index".into())
-        .spawn(move || -> Res<IndexRes> {
-            lower_thread_priority();
-            let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-            let wait = t0.elapsed();
-            let (started, active) = (GIT_STARTED.load(Relaxed), GIT_ACTIVE.load(Relaxed));
-            let cpu0 = thread_cpu();
-            let t1 = Instant::now();
-            let mut res = index(&cfg, &repo, r)?;
-            keep_only(&cfg, &repo, &res.segments);
-            let overlap =
-                active > 0 || GIT_STARTED.load(Relaxed) > started || GIT_ACTIVE.load(Relaxed) > 0;
-            let cpu = thread_cpu() - cpu0;
-            res.stats["wait_ms"] = json!(wait.as_millis() as u64);
-            res.stats["cpu_ms"] = json!(cpu.as_millis() as u64);
-            res.stats["git_overlap"] = json!(overlap);
-            timing!(
-                "search index {repo}: wall {:?}, cpu {:?}, waited {:?}, overlapped git: {overlap}",
-                t1.elapsed(),
-                cpu,
-                wait
-            );
-            Ok(res)
-        })?;
+    let h = std::thread::Builder::new().name("search-index".into()).spawn(move || -> Res<IndexRes> {
+        lower_thread_priority();
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let wait = t0.elapsed();
+        let (started, active) = (GIT_STARTED.load(Relaxed), GIT_ACTIVE.load(Relaxed));
+        let cpu0 = thread_cpu();
+        let t1 = Instant::now();
+        let mut res = index(&cfg, &repo, r)?;
+        keep_only(&cfg, &repo, &res.segments);
+        let overlap = active > 0 || GIT_STARTED.load(Relaxed) > started || GIT_ACTIVE.load(Relaxed) > 0;
+        let cpu = thread_cpu() - cpu0;
+        res.stats["wait_ms"] = json!(wait.as_millis() as u64);
+        res.stats["cpu_ms"] = json!(cpu.as_millis() as u64);
+        res.stats["git_overlap"] = json!(overlap);
+        timing!(
+            "search index {repo}: wall {:?}, cpu {:?}, waited {:?}, overlapped git: {overlap}",
+            t1.elapsed(),
+            cpu,
+            wait
+        );
+        Ok(res)
+    })?;
     h.join().map_err(|_| "index thread panicked")?
 }
 
 /// Whether `base` is `target` or one of its ancestors; false when either is missing.
 fn is_ancestor(db: &gix::odb::Handle, base: ObjectId, target: ObjectId) -> bool {
     let mut graph = gix::revwalk::Graph::new(db, None);
-    gix::revision::plumbing::merge_base(base, &[target], &mut graph)
-        .ok()
-        .flatten()
-        .is_some_and(|m| *m.first() == base)
+    gix::revision::plumbing::merge_base(base, &[target], &mut graph).ok().flatten().is_some_and(|m| *m.first() == base)
 }
 
 /// Index `target`: one new segment of the change since `base` (everything, without a base or
@@ -1310,11 +1148,7 @@ pub fn index(cfg: &Cfg, repo: &str, r: IndexReq) -> Res<IndexRes> {
     let key = format!("{}.seg", r.prefix);
     key_name(&key, repo).ok_or("invalid prefix")?;
     let target = ObjectId::from_hex(r.target.as_bytes())?;
-    let mut base = r
-        .base
-        .as_deref()
-        .map(|b| ObjectId::from_hex(b.as_bytes()))
-        .transpose()?;
+    let mut base = r.base.as_deref().map(|b| ObjectId::from_hex(b.as_bytes())).transpose()?;
     let mut old = r.segments.clone();
     let mut drop = Vec::new();
     if base.is_none() || old.is_empty() {
@@ -1322,12 +1156,7 @@ pub fn index(cfg: &Cfg, repo: &str, r: IndexReq) -> Res<IndexRes> {
         drop.extend(old.drain(..).map(|s| s.key));
     }
     if base == Some(target) {
-        return Ok(IndexRes {
-            indexed: r.target,
-            segments: old,
-            drop,
-            stats: json!({"docs": 0, "skipped": 0, "bytes": 0, "ms": 0}),
-        });
+        return Ok(IndexRes { indexed: r.target, segments: old, drop, stats: json!({"docs": 0, "skipped": 0, "bytes": 0, "ms": 0}) });
     }
     let _using = ensure_packs(cfg, repo, &r.packs)?;
     let db = odb(cfg, repo)?;
@@ -1373,24 +1202,14 @@ pub fn index(cfg: &Cfg, repo: &str, r: IndexReq) -> Res<IndexRes> {
     };
     let seg = save(cfg, repo, &key, file)?;
     let bytes = seg.bytes() as u64;
-    old.push(SegRef {
-        key,
-        docs: seg.docs.len() as u64,
-        bytes,
-    });
+    old.push(SegRef { key, docs: seg.docs.len() as u64, bytes });
     let ms = t0.elapsed().as_millis() as u64;
     let (ndocs, skipped) = (b.docs, b.skipped);
     timing!(
         "search index {repo}: {ndocs} docs ({skipped} path-only), {} deleted, built {:?}, segment {bytes} bytes (merged {merged}), {ms} ms",
-        b.deleted,
-        t_build
+        b.deleted, t_build
     );
-    Ok(IndexRes {
-        indexed: r.target,
-        segments: old,
-        drop,
-        stats: json!({"docs": ndocs, "skipped": skipped, "bytes": bytes, "ms": ms}),
-    })
+    Ok(IndexRes { indexed: r.target, segments: old, drop, stats: json!({"docs": ndocs, "skipped": skipped, "bytes": bytes, "ms": ms}) })
 }
 
 #[cfg(test)]
@@ -1398,24 +1217,12 @@ pub(crate) mod tests {
     use super::*;
 
     pub fn doc(path: &str, text: &str) -> DocIn {
-        DocIn {
-            path: path.into(),
-            oid: ObjectId::null(gix::hash::Kind::Sha1),
-            text: Some(text.as_bytes().to_vec()),
-        }
+        DocIn { path: path.into(), oid: ObjectId::null(gix::hash::Kind::Sha1), text: Some(text.as_bytes().to_vec()) }
     }
 
     #[test]
     fn segment_roundtrip_and_postings() {
-        let docs = vec![
-            doc("a.rs", "fn main() {}\n"),
-            DocIn {
-                path: "b.bin".into(),
-                oid: ObjectId::null(gix::hash::Kind::Sha1),
-                text: None,
-            },
-            doc("c.txt", "Main street"),
-        ];
+        let docs = vec![doc("a.rs", "fn main() {}\n"), DocIn { path: "b.bin".into(), oid: ObjectId::null(gix::hash::Kind::Sha1), text: None }, doc("c.txt", "Main street")];
         let data = write_segment(&docs, &["gone.txt".into()]);
         let s = Segment::parse(data).unwrap();
         assert_eq!(s.docs.len(), 3);
@@ -1431,31 +1238,14 @@ pub(crate) mod tests {
 
     #[test]
     fn postings_large_ids() {
-        let docs: Vec<DocIn> = (0..1000)
-            .map(|i| {
-                doc(
-                    &format!("f{i}"),
-                    if i % 333 == 0 { "needle" } else { "hay" },
-                )
-            })
-            .collect();
+        let docs: Vec<DocIn> = (0..1000).map(|i| doc(&format!("f{i}"), if i % 333 == 0 { "needle" } else { "hay" })).collect();
         let s = Segment::parse(write_segment(&docs, &[])).unwrap();
-        assert_eq!(
-            s.postings(trigram(b"eed")).collect::<Vec<_>>(),
-            vec![0, 333, 666, 999]
-        );
+        assert_eq!(s.postings(trigram(b"eed")).collect::<Vec<_>>(), vec![0, 333, 666, 999]);
     }
 
     #[test]
     fn spilled_runs_equal_in_memory_build() {
-        let docs: Vec<DocIn> = (0..300)
-            .map(|i| {
-                doc(
-                    &format!("d/{i:03}"),
-                    &format!("alpha{i} beta {} gamma{}", i * 7, i % 13),
-                )
-            })
-            .collect();
+        let docs: Vec<DocIn> = (0..300).map(|i| doc(&format!("d/{i:03}"), &format!("alpha{i} beta {} gamma{}", i * 7, i % 13))).collect();
         let scratch = std::env::temp_dir();
         let write = |run_pairs: usize| -> Vec<u8> {
             let mut w = SegmentWriter::with_runs(&scratch, run_pairs).unwrap();
@@ -1484,38 +1274,23 @@ pub(crate) mod tests {
         assert_eq!(s.postings(trigram(b"eed")).collect::<Vec<_>>(), vec![0]);
         std::fs::remove_file(&p).ok();
         let gone = Segment::open(&p).err().unwrap();
-        assert!(
-            !gone.is::<Broken>(),
-            "a file that can't be read says nothing of its bytes"
-        );
+        assert!(!gone.is::<Broken>(), "a file that can't be read says nothing of its bytes");
     }
 
     /// Any byte changed, and any end cut off, is Broken: never a panic, never a search that looks complete.
     #[test]
     fn a_changed_or_cut_segment_is_broken() {
-        let data = write_segment(
-            &[doc("a.rs", "needle"), doc("b.rs", "hay")],
-            &["gone".into()],
-        );
+        let data = write_segment(&[doc("a.rs", "needle"), doc("b.rs", "hay")], &["gone".into()]);
         assert!(Segment::parse(data.clone()).is_ok());
         for i in 0..data.len() {
             let mut d = data.clone();
             d[i] ^= 1;
-            assert!(
-                Segment::parse(d).is_err_and(|e| e.is::<Broken>()),
-                "byte {i}"
-            );
-            assert!(
-                Segment::parse(data[..i].to_vec()).is_err_and(|e| e.is::<Broken>()),
-                "cut at {i}"
-            );
+            assert!(Segment::parse(d).is_err_and(|e| e.is::<Broken>()), "byte {i}");
+            assert!(Segment::parse(data[..i].to_vec()).is_err_and(|e| e.is::<Broken>()), "cut at {i}");
         }
         let mut old = data.clone();
         old[8..12].copy_from_slice(&2u32.to_le_bytes());
-        assert!(
-            Segment::parse(old).is_err_and(|e| e.is::<Broken>()),
-            "another version"
-        );
+        assert!(Segment::parse(old).is_err_and(|e| e.is::<Broken>()), "another version");
     }
 
     /// What a search of one segment answers when storage has it, lost it, changed it, or failed.
@@ -1538,27 +1313,18 @@ pub(crate) mod tests {
                     "down.seg" => (500, Vec::new()),
                     _ => (404, Vec::new()),
                 };
-                req.respond(tiny_http::Response::from_data(body).with_status_code(status))
-                    .ok();
+                req.respond(tiny_http::Response::from_data(body).with_status_code(status)).ok();
             }
         });
-        let dir =
-            std::env::temp_dir().join(format!("githost-search-broken-{}", crate::unique_id()));
-        let cfg = Cfg {
-            data: dir.clone(),
-            ..crate::upload_tests::cfg(&url)
-        };
+        let dir = std::env::temp_dir().join(format!("githost-search-broken-{}", crate::unique_id()));
+        let cfg = Cfg { data: dir.clone(), ..crate::upload_tests::cfg(&url) };
         let search = |name: &str| {
             let body = json!({"repos": [{"repo": "r-broken", "commit": "0", "segments": [format!("search/r-broken/{name}.seg")]}], "q": "needle"});
             let before = gets.load(Relaxed);
             let (status, v) = handle(&cfg, "r-broken", "query", body.to_string().as_bytes());
             (status, v, gets.load(Relaxed) - before)
         };
-        let broken = |v: &Value| {
-            v["error"]
-                .as_str()
-                .is_some_and(|e| e.starts_with("index broken: "))
-        };
+        let broken = |v: &Value| v["error"].as_str().is_some_and(|e| e.starts_with("index broken: "));
 
         let (status, v, _) = search("good");
         assert_eq!((status, &v["total_count"]), (200, &json!(1)), "{v}");
@@ -1566,10 +1332,7 @@ pub(crate) mod tests {
         assert!(status == 410 && broken(&v), "{status} {v}");
         // Downloaded twice before it's given up, and not kept on disk.
         let (status, v, asked) = search("bad");
-        assert!(
-            status == 410 && broken(&v) && asked == 2,
-            "{status} {v} {asked}"
-        );
+        assert!(status == 410 && broken(&v) && asked == 2, "{status} {v} {asked}");
         assert!(!cache_path(&cfg, "r-broken", "bad").exists());
         let (status, v, _) = search("down");
         assert!(status == 500 && !broken(&v), "{status} {v}");
@@ -1593,15 +1356,8 @@ pub(crate) mod tests {
 
     #[test]
     fn shadowing_and_merge() {
-        let s1 = Arc::new(
-            Segment::parse(write_segment(
-                &[doc("a", "one"), doc("b", "two"), doc("c", "three")],
-                &[],
-            ))
-            .unwrap(),
-        );
-        let s2 =
-            Arc::new(Segment::parse(write_segment(&[doc("a", "uno")], &["b".into()])).unwrap());
+        let s1 = Arc::new(Segment::parse(write_segment(&[doc("a", "one"), doc("b", "two"), doc("c", "three")], &[])).unwrap());
+        let s2 = Arc::new(Segment::parse(write_segment(&[doc("a", "uno")], &["b".into()])).unwrap());
         let live = liveness(&[s1.clone(), s2.clone()]);
         assert_eq!(live, vec![vec![false, false, true], vec![true]]);
         // Merge the whole list: deletions vanish, a's newest content wins.
@@ -1630,20 +1386,7 @@ pub(crate) mod tests {
         assert_eq!(merge_count(&[1000, 100, 60, 25]), 1);
         assert_eq!(merge_count(&[1000, 300, 40, 20]), 1);
         // More than 8: merge until 8 remain.
-        assert_eq!(
-            merge_count(&[
-                1 << 20,
-                1 << 18,
-                1 << 16,
-                1 << 14,
-                1 << 12,
-                1 << 10,
-                1 << 8,
-                1 << 6,
-                1 << 4
-            ]),
-            2
-        );
+        assert_eq!(merge_count(&[1 << 20, 1 << 18, 1 << 16, 1 << 14, 1 << 12, 1 << 10, 1 << 8, 1 << 6, 1 << 4]), 2);
     }
 
     /// A git repository built with the git CLI, opened as an object database.
@@ -1653,8 +1396,7 @@ pub(crate) mod tests {
 
     impl TestRepo {
         pub fn new(name: &str) -> TestRepo {
-            let dir =
-                std::env::temp_dir().join(format!("githost-search-{name}-{}", crate::unique_id()));
+            let dir = std::env::temp_dir().join(format!("githost-search-{name}-{}", crate::unique_id()));
             std::fs::create_dir_all(&dir).unwrap();
             let t = TestRepo { dir };
             t.git(&["init", "-q", "-b", "main"]);
@@ -1662,23 +1404,12 @@ pub(crate) mod tests {
         }
         pub fn git(&self, args: &[&str]) -> String {
             let o = std::process::Command::new("git")
-                .args([
-                    "-c",
-                    "user.name=t",
-                    "-c",
-                    "user.email=t@example.com",
-                    "-c",
-                    "commit.gpgsign=false",
-                ])
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
                 .args(args)
                 .current_dir(&self.dir)
                 .output()
                 .unwrap();
-            assert!(
-                o.status.success(),
-                "git {args:?}: {}",
-                String::from_utf8_lossy(&o.stderr)
-            );
+            assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
             String::from_utf8(o.stdout).unwrap().trim().to_owned()
         }
         pub fn write(&self, path: &str, data: &[u8]) {
@@ -1701,11 +1432,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn build_seg(
-        db: &gix::odb::Handle,
-        base: Option<ObjectId>,
-        target: ObjectId,
-    ) -> (Arc<Segment>, usize) {
+    fn build_seg(db: &gix::odb::Handle, base: Option<ObjectId>, target: ObjectId) -> (Arc<Segment>, usize) {
         let scratch = std::env::temp_dir();
         let out = scratch.join(format!("t-{}.seg", crate::unique_id()));
         let b = build(db, base, target, &scratch, &out).unwrap();
@@ -1716,19 +1443,8 @@ pub(crate) mod tests {
     }
 
     /// Every trigram's postings as the set of paths it names.
-    fn index_map(
-        s: &Segment,
-    ) -> std::collections::BTreeMap<u32, std::collections::BTreeSet<String>> {
-        s.dictionary()
-            .map(|(t, r)| {
-                (
-                    t,
-                    s.decode(r)
-                        .map(|d| s.docs[d as usize].path.clone())
-                        .collect(),
-                )
-            })
-            .collect()
+    fn index_map(s: &Segment) -> std::collections::BTreeMap<u32, std::collections::BTreeSet<String>> {
+        s.dictionary().map(|(t, r)| (t, s.decode(r).map(|d| s.docs[d as usize].path.clone()).collect())).collect()
     }
 
     fn live_paths(segs: &[Arc<Segment>]) -> Vec<String> {
@@ -1736,14 +1452,7 @@ pub(crate) mod tests {
         let mut out: Vec<String> = segs
             .iter()
             .enumerate()
-            .flat_map(|(i, s)| {
-                s.docs
-                    .iter()
-                    .enumerate()
-                    .filter(|(j, _)| live[i][*j])
-                    .map(|(_, d)| d.path.clone())
-                    .collect::<Vec<_>>()
-            })
+            .flat_map(|(i, s)| s.docs.iter().enumerate().filter(|(j, _)| live[i][*j]).map(|(_, d)| d.path.clone()).collect::<Vec<_>>())
             .collect();
         out.sort();
         out
@@ -1762,22 +1471,8 @@ pub(crate) mod tests {
         let db = r.odb();
         let (s1, skipped) = build_seg(&db, None, c1);
         assert_eq!(skipped, 2);
-        assert_eq!(
-            live_paths(std::slice::from_ref(&s1)),
-            vec![
-                "README.md",
-                "big.txt",
-                "bin/blob.dat",
-                "dir2file/a.txt",
-                "src/main.rs",
-                "src/util/mod.rs"
-            ]
-        );
-        let i = s1
-            .docs
-            .iter()
-            .position(|d| d.path == "bin/blob.dat")
-            .unwrap();
+        assert_eq!(live_paths(std::slice::from_ref(&s1)), vec!["README.md", "big.txt", "bin/blob.dat", "dir2file/a.txt", "src/main.rs", "src/util/mod.rs"]);
+        let i = s1.docs.iter().position(|d| d.path == "bin/blob.dat").unwrap();
         assert!(!s1.docs[i].text);
 
         // Change one file, delete a directory, add one, and turn a directory into a file.
@@ -1792,33 +1487,15 @@ pub(crate) mod tests {
         let mut changed: Vec<&str> = s2.docs.iter().map(|d| d.path.as_str()).collect();
         changed.sort();
         assert_eq!(changed, vec!["NEW.md", "dir2file", "src/main.rs"]);
-        assert_eq!(
-            s2.deleted,
-            vec!["dir2file/a.txt".to_string(), "src/util/mod.rs".to_string()]
-        );
+        assert_eq!(s2.deleted, vec!["dir2file/a.txt".to_string(), "src/util/mod.rs".to_string()]);
         let segs = vec![s1.clone(), s2.clone()];
-        assert_eq!(
-            live_paths(&segs),
-            vec![
-                "NEW.md",
-                "README.md",
-                "big.txt",
-                "bin/blob.dat",
-                "dir2file",
-                "src/main.rs"
-            ]
-        );
+        assert_eq!(live_paths(&segs), vec!["NEW.md", "README.md", "big.txt", "bin/blob.dat", "dir2file", "src/main.rs"]);
 
         // The merged index equals a full build of c2.
         let merged = Segment::parse(merge(&segs, false)).unwrap();
         let (full, _) = build_seg(&db, None, c2);
         let docs = |s: &Segment| {
-            let mut v = s
-                .docs
-                .iter()
-                .enumerate()
-                .map(|(i, d)| (d.path.clone(), d.oid, s.content(i).to_vec()))
-                .collect::<Vec<_>>();
+            let mut v = s.docs.iter().enumerate().map(|(i, d)| (d.path.clone(), d.oid, s.content(i).to_vec())).collect::<Vec<_>>();
             v.sort();
             v
         };
@@ -1843,10 +1520,7 @@ pub(crate) mod tests {
         t.write("b.txt", b"b");
         let c3 = t.commit();
         let db = t.odb();
-        assert!(
-            is_ancestor(&db, c1, c2) && is_ancestor(&db, c1, c3),
-            "fast-forwards"
-        );
+        assert!(is_ancestor(&db, c1, c2) && is_ancestor(&db, c1, c3), "fast-forwards");
         assert!(!is_ancestor(&db, c2, c3), "a force-push away from c2");
         assert!(!is_ancestor(&db, c3, c1), "a rewind");
         let gone = ObjectId::from_hex(b"0123456789012345678901234567890123456789").unwrap();
@@ -1867,65 +1541,28 @@ pub(crate) mod tests {
     #[test]
     fn an_index_run_forgets_the_segments_it_dropped() {
         let dir = std::env::temp_dir().join(format!("githost-search-keep-{}", crate::unique_id()));
-        let cfg = Cfg {
-            data: dir.clone(),
-            ..crate::upload_tests::cfg("")
-        };
+        let cfg = Cfg { data: dir.clone(), ..crate::upload_tests::cfg("") };
         let (repo, other) = ("r-keep", "r-keep-other");
-        let seg = |key: &str| SegRef {
-            key: key.into(),
-            docs: 0,
-            bytes: 0,
-        };
+        let seg = |key: &str| SegRef { key: key.into(), docs: 0, bytes: 0 };
         let empty = || Arc::new(Segment::parse(write_segment(&[], &[])).unwrap());
-        for (r, name) in [
-            (repo, "old.seg"),
-            (repo, "live.seg"),
-            (repo, "live.tmp-1"),
-            (other, "x.seg"),
-        ] {
+        for (r, name) in [(repo, "old.seg"), (repo, "live.seg"), (repo, "live.tmp-1"), (other, "x.seg")] {
             let p = cfg.data.join(r).join("search");
             std::fs::create_dir_all(&p).unwrap();
             std::fs::write(p.join(name), b"").unwrap();
         }
-        for key in [
-            "search/r-keep/old.seg",
-            "search/r-keep/live.seg",
-            "search/r-keep-other/x.seg",
-        ] {
+        for key in ["search/r-keep/old.seg", "search/r-keep/live.seg", "search/r-keep-other/x.seg"] {
             remember(key, empty());
         }
-        let held = mem()
-            .lock()
-            .unwrap()
-            .map
-            .get("search/r-keep/old.seg")
-            .cloned()
-            .unwrap();
+        let held = mem().lock().unwrap().map.get("search/r-keep/old.seg").cloned().unwrap();
         keep_only(&cfg, repo, &[seg("search/r-keep/live.seg")]);
         let on_disk = |r: &str, n: &str| cfg.data.join(r).join("search").join(n).exists();
-        assert!(
-            !on_disk(repo, "old.seg"),
-            "the dropped segment's file is gone"
-        );
-        assert!(
-            on_disk(repo, "live.seg") && on_disk(repo, "live.tmp-1") && on_disk(other, "x.seg")
-        );
+        assert!(!on_disk(repo, "old.seg"), "the dropped segment's file is gone");
+        assert!(on_disk(repo, "live.seg") && on_disk(repo, "live.tmp-1") && on_disk(other, "x.seg"));
         let m = mem().lock().unwrap();
-        assert!(
-            !m.map.contains_key("search/r-keep/old.seg"),
-            "and its mapping"
-        );
-        assert!(
-            m.map.contains_key("search/r-keep/live.seg")
-                && m.map.contains_key("search/r-keep-other/x.seg")
-        );
+        assert!(!m.map.contains_key("search/r-keep/old.seg"), "and its mapping");
+        assert!(m.map.contains_key("search/r-keep/live.seg") && m.map.contains_key("search/r-keep-other/x.seg"));
         drop(m);
-        assert_eq!(
-            held.docs.len(),
-            0,
-            "a search holding the dropped segment still reads it"
-        );
+        assert_eq!(held.docs.len(), 0, "a search holding the dropped segment still reads it");
         std::fs::remove_dir_all(&dir).ok();
     }
 }
@@ -1939,18 +1576,12 @@ mod flight_tests {
     #[test]
     fn index_builds_are_single_flight_per_repository() {
         let first = IndexFlight::take("r-flight").expect("the first build");
-        assert!(
-            IndexFlight::take("r-flight").is_none(),
-            "a second build of the same repository waits for nothing"
-        );
+        assert!(IndexFlight::take("r-flight").is_none(), "a second build of the same repository waits for nothing");
         let other = IndexFlight::take("r-other").expect("another repository");
         let busy = handle(&crate::upload_tests::cfg(""), "r-flight", "index", b"{}");
         assert_eq!(busy.0, 409, "answered at once, busy: {:?}", busy.1);
         drop(first);
-        assert!(
-            IndexFlight::take("r-flight").is_some(),
-            "taken again once the first ends"
-        );
+        assert!(IndexFlight::take("r-flight").is_some(), "taken again once the first ends");
         drop(other);
     }
 }

@@ -39,11 +39,7 @@ pub(crate) fn hex(s: &str) -> Result<ObjectId, String> {
 }
 
 pub(crate) fn sig(s: &Sig) -> gix_actor::Signature {
-    gix_actor::Signature {
-        name: s.name.as_str().into(),
-        email: s.email.as_str().into(),
-        time: gix_date::Time::new(s.time, s.offset),
-    }
+    gix_actor::Signature { name: s.name.as_str().into(), email: s.email.as_str().into(), time: gix_date::Time::new(s.time, s.offset) }
 }
 
 pub(crate) fn parent_of(dir: &str) -> Option<(&str, &str)> {
@@ -72,14 +68,8 @@ fn tree_key_cmp(a: &[u8], a_tree: bool, b: &[u8], b_tree: bool) -> std::cmp::Ord
 /// A tree's bytes with `changes` (name → mode and oid) merged in: replaced where the name exists,
 /// inserted in order otherwise, removed where the mode is 0 (an error if the name isn't there).
 /// One pass over the old bytes.
-pub fn splice_tree(
-    old: &[u8],
-    changes: &BTreeMap<String, (u32, ObjectId)>,
-) -> Result<Vec<u8>, String> {
-    let mut ch: Vec<(&[u8], u32, ObjectId)> = changes
-        .iter()
-        .map(|(n, (m, o))| (n.as_bytes(), *m, *o))
-        .collect();
+pub fn splice_tree(old: &[u8], changes: &BTreeMap<String, (u32, ObjectId)>) -> Result<Vec<u8>, String> {
+    let mut ch: Vec<(&[u8], u32, ObjectId)> = changes.iter().map(|(n, (m, o))| (n.as_bytes(), *m, *o)).collect();
     ch.sort_by(|a, b| tree_key_cmp(a.0, a.1 == 0o40000, b.0, b.1 == 0o40000));
     let mut out = Vec::with_capacity(old.len() + ch.len() * 64);
     let emit = |out: &mut Vec<u8>, name: &[u8], mode: u32, oid: &ObjectId| {
@@ -91,11 +81,7 @@ pub fn splice_tree(
     let mut c = 0;
     let mut at = 0;
     while at < old.len() {
-        let sp = old[at..]
-            .iter()
-            .position(|&b| b == b' ')
-            .ok_or("bad tree")?
-            + at;
+        let sp = old[at..].iter().position(|&b| b == b' ').ok_or("bad tree")? + at;
         let nul = old[sp..].iter().position(|&b| b == 0).ok_or("bad tree")? + sp;
         let end = nul + 1 + 20;
         if end > old.len() {
@@ -103,15 +89,9 @@ pub fn splice_tree(
         }
         let name = &old[sp + 1..nul];
         let is_tree = &old[at..sp] == b"40000";
-        while c < ch.len()
-            && tree_key_cmp(ch[c].0, ch[c].1 == 0o40000, name, is_tree) == std::cmp::Ordering::Less
-            && ch[c].0 != name
-        {
+        while c < ch.len() && tree_key_cmp(ch[c].0, ch[c].1 == 0o40000, name, is_tree) == std::cmp::Ordering::Less && ch[c].0 != name {
             if ch[c].1 == 0 {
-                return Err(format!(
-                    "no entry {:?} to remove",
-                    String::from_utf8_lossy(ch[c].0)
-                ));
+                return Err(format!("no entry {:?} to remove", String::from_utf8_lossy(ch[c].0)));
             }
             emit(&mut out, ch[c].0, ch[c].1, &ch[c].2);
             c += 1;
@@ -128,10 +108,7 @@ pub fn splice_tree(
     }
     for x in &ch[c..] {
         if x.1 == 0 {
-            return Err(format!(
-                "no entry {:?} to remove",
-                String::from_utf8_lossy(x.0)
-            ));
+            return Err(format!("no entry {:?} to remove", String::from_utf8_lossy(x.0)));
         }
         emit(&mut out, x.0, x.1, &x.2);
     }
@@ -146,17 +123,11 @@ pub struct Obj {
 }
 
 /// A tree's canonical bytes from its entries (sorted here, in git's order).
-pub fn encode_tree<'a>(
-    entries: impl Iterator<Item = (&'a str, u32, ObjectId)>,
-) -> Result<Vec<u8>, String> {
+pub fn encode_tree<'a>(entries: impl Iterator<Item = (&'a str, u32, ObjectId)>) -> Result<Vec<u8>, String> {
     let mut t = gix_object::Tree::empty();
     for (name, mode, oid) in entries {
         let mode = tree::EntryMode::try_from(mode).map_err(|m| format!("bad mode {m:o}"))?;
-        t.entries.push(tree::Entry {
-            mode,
-            filename: name.into(),
-            oid,
-        });
+        t.entries.push(tree::Entry { mode, filename: name.into(), oid });
     }
     t.entries.sort();
     let mut data = Vec::with_capacity(t.entries.len() * 64);
@@ -173,10 +144,7 @@ pub fn pack(objects: &[Obj]) -> Result<(Vec<u8>, Vec<u8>), String> {
     for o in objects {
         let count = output::Count::from_data(o.id, None);
         let obj = gix_object::Data::new(&o.data, o.kind, HASH);
-        entries.push(
-            output::Entry::from_data(&count, &obj, gix_zlib::Compression::BEST_SPEED)
-                .map_err(err)?,
-        );
+        entries.push(output::Entry::from_data(&count, &obj, gix_zlib::Compression::BEST_SPEED).map_err(err)?);
     }
     let n = u32::try_from(entries.len()).map_err(err)?;
     let mut out = Vec::with_capacity(objects.iter().map(|o| o.data.len()).sum::<usize>() / 2 + 64);
@@ -184,13 +152,7 @@ pub fn pack(objects: &[Obj]) -> Result<(Vec<u8>, Vec<u8>), String> {
     // the last step's the trailer): where each starts, for the index.
     let mut steps = Vec::with_capacity(objects.len() + 1);
     {
-        let mut w = output::bytes::FromEntriesIter::new(
-            entries.into_iter().map(|e| Ok(vec![e])),
-            &mut out,
-            n,
-            gix_pack::data::Version::V2,
-            HASH,
-        );
+        let mut w = output::bytes::FromEntriesIter::new(entries.into_iter().map(|e| Ok(vec![e])), &mut out, n, gix_pack::data::Version::V2, HASH);
         for r in &mut w {
             steps.push(r.map_err(err)?);
         }
@@ -199,27 +161,13 @@ pub fn pack(objects: &[Obj]) -> Result<(Vec<u8>, Vec<u8>), String> {
     let mut at = 12u64;
     for (i, o) in objects.iter().enumerate() {
         let step = steps.get(i).copied().ok_or("a pack step short")?;
-        let len = if i == 0 {
-            step.checked_sub(12).ok_or("a pack step short")?
-        } else {
-            step
-        };
-        let (start, end) = (
-            usize::try_from(at).map_err(err)?,
-            usize::try_from(at + len).map_err(err)?,
-        );
+        let len = if i == 0 { step.checked_sub(12).ok_or("a pack step short")? } else { step };
+        let (start, end) = (usize::try_from(at).map_err(err)?, usize::try_from(at + len).map_err(err)?);
         let bytes = out.get(start..end).ok_or("a pack entry past the pack")?;
         indexed.push((o.id, crc32fast::hash(bytes), at));
         at += len;
     }
-    let checksum = ObjectId::from_bytes_or_panic(
-        out.get(
-            out.len()
-                .checked_sub(20)
-                .ok_or("a pack without its checksum")?..,
-        )
-        .ok_or("a pack without its checksum")?,
-    );
+    let checksum = ObjectId::from_bytes_or_panic(out.get(out.len().checked_sub(20).ok_or("a pack without its checksum")?..).ok_or("a pack without its checksum")?);
     let index = index(&mut indexed, &checksum)?;
     Ok((out, index))
 }
@@ -310,18 +258,14 @@ mod abi {
     /// `ptr`/`len` must be a buffer from `cg_alloc` holding commit::run's input.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn cg_commit(ptr: *const u8, len: usize) -> u64 {
-        ret(super::commit::run(unsafe {
-            std::slice::from_raw_parts(ptr, len)
-        }))
+        ret(super::commit::run(unsafe { std::slice::from_raw_parts(ptr, len) }))
     }
 
     /// # Safety
     /// `ptr`/`len` must be a buffer from `cg_alloc` holding JSON rows.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn cg_encode(ptr: *const u8, len: usize) -> u64 {
-        ret(super::encode_rows(unsafe {
-            std::slice::from_raw_parts(ptr, len)
-        }))
+        ret(super::encode_rows(unsafe { std::slice::from_raw_parts(ptr, len) }))
     }
 
     fn ret(mut v: Vec<u8>) -> u64 {
@@ -340,17 +284,10 @@ mod tests {
     /// the front, middle and end, a replacement, and a tree/blob name pair that sorts by git's rule.
     #[test]
     fn splice_equals_encode() {
-        let id =
-            |s: &str| gix_object::compute_hash(HASH, gix_object::Kind::Blob, s.as_bytes()).unwrap();
+        let id = |s: &str| gix_object::compute_hash(HASH, gix_object::Kind::Blob, s.as_bytes()).unwrap();
         let mut full: BTreeMap<String, (u32, ObjectId)> = BTreeMap::new();
         for i in (10..200).step_by(3) {
-            full.insert(
-                format!("item-{i}"),
-                (
-                    if i % 2 == 0 { 0o40000 } else { 0o100644 },
-                    id(&i.to_string()),
-                ),
-            );
+            full.insert(format!("item-{i}"), (if i % 2 == 0 { 0o40000 } else { 0o100644 }, id(&i.to_string())));
         }
         full.insert("a.b".into(), (0o100644, id("ab")));
         full.insert("a".into(), (0o40000, id("a")));

@@ -56,6 +56,34 @@ async function setRunnerCapacity(
   return response.json<Runner.View>();
 }
 
+/**
+ * `POST /runners/ended`: the token a person added computer `runnerId` with ends at `endsAt` (their own
+ * object's runners-end, `S(auth, runners-end)` acting for them).
+ */
+async function ended(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Runner.EndBody,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/runners/ended", {
+    json: body,
+  });
+}
+
+/**
+ * `POST /runners/adder-gone`, at an organization: the person auth acts for (`S(auth,
+ * runners-adder-gone)`) may no longer add a computer there, so those they added end.
+ */
+async function adderGone(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Runner.AdderGoneBody,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/runners/adder-gone", {
+    json: body,
+  });
+}
+
 /** `DELETE /runners/:id`: remove a runner. */
 async function removeRunner(
   access: Client.AccountAccess,
@@ -193,6 +221,8 @@ async function pickRunner(
 }
 
 export {
+  ended,
+  adderGone,
   changeAllowed,
   listAllowed,
   listRunners,

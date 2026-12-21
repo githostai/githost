@@ -9,10 +9,7 @@ use serde_json::{Value, json};
 use super::Res;
 
 pub fn tags(g: &gix::Repository, o: &Value) -> Res<Value> {
-    let list = o
-        .get("oids")
-        .and_then(Value::as_array)
-        .ok_or("missing oids")?;
+    let list = o.get("oids").and_then(Value::as_array).ok_or("missing oids")?;
     if list.len() > 100 {
         return Err("at most 100 oids".into());
     }
@@ -28,9 +25,7 @@ pub fn tags(g: &gix::Repository, o: &Value) -> Res<Value> {
 /// a code read checks every id its request names against its packs first, so "not here" is never
 /// one only a hidden pack holds). A failed read is an error.
 pub(crate) fn tag(g: &gix::Repository, id: ObjectId) -> Res<Option<Value>> {
-    let Some(obj) = g.try_find_object(id)? else {
-        return Ok(None);
-    };
+    let Some(obj) = g.try_find_object(id)? else { return Ok(None) };
     if obj.kind != Kind::Tag {
         return Ok(None);
     }

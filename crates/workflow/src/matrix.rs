@@ -10,12 +10,7 @@ pub const MAX_COMBINATIONS: usize = 256;
 /// Templates inside it are evaluated with `scope` (github, inputs, vars at dispatch time).
 pub fn expand(matrix: &Value, scope: &Scope) -> Result<Vec<Map<String, Value>>, String> {
     let m = expr::eval_deep(matrix, scope).map_err(|e| format!("strategy.matrix: {e}"))?;
-    let Value::Object(m) = m else {
-        return Err(format!(
-            "strategy.matrix must be a mapping, got {}",
-            expr::to_json(&m)
-        ));
-    };
+    let Value::Object(m) = m else { return Err(format!("strategy.matrix must be a mapping, got {}", expr::to_json(&m))) };
     let mut keys = Vec::new();
     let mut lists = Vec::new();
     let mut include = Vec::new();
@@ -23,12 +18,7 @@ pub fn expand(matrix: &Value, scope: &Scope) -> Result<Vec<Map<String, Value>>, 
     for (k, v) in &m {
         let list = match v {
             Value::Array(a) => a.clone(),
-            other => {
-                return Err(format!(
-                    "strategy.matrix.{k} must be a list, got {}",
-                    expr::to_json(other)
-                ));
-            }
+            other => return Err(format!("strategy.matrix.{k} must be a list, got {}", expr::to_json(other))),
         };
         match k.as_str() {
             "include" => include = objects(list, "include")?,
@@ -43,11 +33,7 @@ pub fn expand(matrix: &Value, scope: &Scope) -> Result<Vec<Map<String, Value>>, 
         }
     }
     // Cartesian product, first key varying slowest.
-    let mut combos: Vec<Map<String, Value>> = if keys.is_empty() {
-        Vec::new()
-    } else {
-        vec![Map::new()]
-    };
+    let mut combos: Vec<Map<String, Value>> = if keys.is_empty() { Vec::new() } else { vec![Map::new()] };
     for (k, list) in keys.iter().zip(&lists) {
         let mut next = Vec::with_capacity(combos.len() * list.len());
         for c in &combos {
@@ -57,9 +43,7 @@ pub fn expand(matrix: &Value, scope: &Scope) -> Result<Vec<Map<String, Value>>, 
                 next.push(c);
             }
             if next.len() > MAX_COMBINATIONS * 16 {
-                return Err(format!(
-                    "strategy.matrix has more than {MAX_COMBINATIONS} combinations"
-                ));
+                return Err(format!("strategy.matrix has more than {MAX_COMBINATIONS} combinations"));
             }
         }
         combos = next;
@@ -70,9 +54,7 @@ pub fn expand(matrix: &Value, scope: &Scope) -> Result<Vec<Map<String, Value>>, 
         let mut added = false;
         for c in combos.iter_mut().take(base) {
             // Applies where it agrees with every original matrix value it names.
-            let agrees = inc
-                .iter()
-                .all(|(k, v)| !keys.contains(k) || c.get(k).is_some_and(|cv| json_match(v, cv)));
+            let agrees = inc.iter().all(|(k, v)| !keys.contains(k) || c.get(k).is_some_and(|cv| json_match(v, cv)));
             if agrees {
                 for (k, v) in &inc {
                     if !keys.contains(k) {
@@ -87,15 +69,10 @@ pub fn expand(matrix: &Value, scope: &Scope) -> Result<Vec<Map<String, Value>>, 
         }
     }
     if combos.is_empty() {
-        return Err(
-            "strategy.matrix produces no jobs (everything was excluded, or it is empty)".into(),
-        );
+        return Err("strategy.matrix produces no jobs (everything was excluded, or it is empty)".into());
     }
     if combos.len() > MAX_COMBINATIONS {
-        return Err(format!(
-            "strategy.matrix produces {} jobs; the limit is {MAX_COMBINATIONS}",
-            combos.len()
-        ));
+        return Err(format!("strategy.matrix produces {} jobs; the limit is {MAX_COMBINATIONS}", combos.len()));
     }
     Ok(combos)
 }
@@ -104,19 +81,14 @@ fn objects(list: Vec<Value>, what: &str) -> Result<Vec<Map<String, Value>>, Stri
     list.into_iter()
         .map(|v| match v {
             Value::Object(o) => Ok(o),
-            other => Err(format!(
-                "strategy.matrix.{what} entries must be mappings, got {}",
-                expr::to_json(&other)
-            )),
+            other => Err(format!("strategy.matrix.{what} entries must be mappings, got {}", expr::to_json(&other))),
         })
         .collect()
 }
 
 /// An exclude entry matches when every key it names matches (objects match partially too).
 fn partial_match(pattern: &Map<String, Value>, c: &Map<String, Value>) -> bool {
-    pattern
-        .iter()
-        .all(|(k, v)| c.get(k).is_some_and(|cv| json_match(v, cv)))
+    pattern.iter().all(|(k, v)| c.get(k).is_some_and(|cv| json_match(v, cv)))
 }
 
 fn json_match(p: &Value, v: &Value) -> bool {
@@ -148,23 +120,14 @@ mod tests {
     use serde_json::json;
 
     fn ex(m: Value) -> Vec<Value> {
-        expand(&m, &Scope::default())
-            .unwrap()
-            .into_iter()
-            .map(Value::Object)
-            .collect()
+        expand(&m, &Scope::default()).unwrap().into_iter().map(Value::Object).collect()
     }
 
     #[test]
     fn product_order() {
         assert_eq!(
             ex(json!({"os": ["a", "b"], "v": [1, 2]})),
-            vec![
-                json!({"os": "a", "v": 1}),
-                json!({"os": "a", "v": 2}),
-                json!({"os": "b", "v": 1}),
-                json!({"os": "b", "v": 2})
-            ]
+            vec![json!({"os": "a", "v": 1}), json!({"os": "a", "v": 2}), json!({"os": "b", "v": 1}), json!({"os": "b", "v": 2})]
         );
     }
 

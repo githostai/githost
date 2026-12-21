@@ -96,7 +96,14 @@ void test("a conversation opened with /clear has its own run and transcript, the
       ) => {
         // As they are now: what the plugin holds may change after.
         calls.push({ tool, args: structuredClone(args) });
-        if (!reached) throw new Error("no connection");
+        // As a Claude Code session is answered when githost can't be reached: a result, never a throw.
+        if (!reached)
+          return {
+            content: [
+              { type: "text", text: "Error POSTing to endpoint: unavailable" },
+            ],
+            isError: true,
+          };
         return {
           content: [],
           isError: false,

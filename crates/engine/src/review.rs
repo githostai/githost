@@ -72,9 +72,7 @@ pub fn unified(old: &[u8], new: &[u8]) -> Option<String> {
     }
     // A comment's hunk is always from the ordinary diff, as GitHub keeps it, however the diff was
     // shown when it was written: a line's number is the same either way (linediff.rs).
-    crate::linediff::LineDiff::new(old, new, crate::linediff::Whitespace::Shown)
-        .hunks()
-        .ok()
+    crate::linediff::LineDiff::new(old, new, crate::linediff::Whitespace::Shown).hunks().ok()
 }
 
 /// GitHub's `diff_hunk` (the hunk header through the commented line) and `position` (lines below
@@ -518,8 +516,7 @@ mod tests {
         let topic = r.commit("a.txt", "1\n2\n3\nadded\n", "revert and add");
         r.git(&["checkout", "-q", "main"]);
         let main = r.commit("a.txt", "1\nMAIN\n3\n", "main edit");
-        let ask = |ours: ObjectId, theirs: ObjectId| match mergeability(
-            r.open(),
+        let ask = |ours: ObjectId, theirs: ObjectId| match mergeability(r.open(),
             &json!({"ours": ours.to_string(), "theirs": theirs.to_string()}),
             None,
         )
@@ -529,14 +526,8 @@ mod tests {
             o => panic!("{o:?}"),
         };
         let v = ask(main, topic);
-        assert_eq!(
-            v["merge"],
-            json!({"state": "clean", "conflicts": [], "conflictsTotal": 0})
-        );
-        assert_eq!(
-            v["squash"],
-            json!({"state": "clean", "conflicts": [], "conflictsTotal": 0})
-        );
+        assert_eq!(v["merge"], json!({"state": "clean", "conflicts": [], "conflictsTotal": 0}));
+        assert_eq!(v["squash"], json!({"state": "clean", "conflicts": [], "conflictsTotal": 0}));
         assert_eq!(
             v["rebase"],
             json!({"state": "conflict", "conflicts": ["a.txt"], "conflictsTotal": 1, "conflictCommit": first.to_string()})
@@ -562,10 +553,7 @@ mod tests {
             Out::Json(200, v) => v,
             o => panic!("{o:?}"),
         };
-        assert_eq!(
-            sized["size"],
-            json!({"commits": 2, "files": 1, "additions": 1, "deletions": 0, "base": base.to_string()})
-        );
+        assert_eq!(sized["size"], json!({"commits": 2, "files": 1, "additions": 1, "deletions": 0, "base": base.to_string()}));
         assert!(sized.get("rebase").is_none());
     }
 
