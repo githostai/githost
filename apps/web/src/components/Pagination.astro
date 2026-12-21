@@ -20,7 +20,7 @@
  * forgot to stack it (githost#388).
  *
  * @example <Pagination label="Activity pages" newest={before ? repoActivityPath(name, null) : undefined} older={next}><ActivityList events={events} /></Pagination>
- * @example <Pagination label="Member pages" page={p.page} last={p.last} next={p.next} href={(n) => withParam(Astro.url, "page", n)}><MemberList members={p.items} /></Pagination>
+ * @example <Pagination label="Member pages" page={p.page} last={p.last} next={p.next} href={(n) => withPage(Astro.url, "page", n)}><MemberList members={p.items} /></Pagination>
  */
 import Icon from "./Icon.astro";
 import { pageWindow } from "../lib/paging";

@@ -56,6 +56,7 @@ void describe("listReady", () => {
       },
       ready_since: "2026-01-02T00:00:00Z",
       mention: { author: "mona/helper", quote: "@mona went with one" },
+      said: { author: "mona/helper", quote: "@mona went with one" },
     });
     // Nothing is said of what couldn't be checked, what was written there included.
     assert.equal(ready.groups[4].asks[0].mention, null);
