@@ -4782,6 +4782,13 @@ async function portsOpen(
       type: typeof said.type === "string" ? said.type : "forbidden",
       message: said.message,
     });
+  console.error(
+    "session/ports: the machine's answer",
+    agent.accountId,
+    res.status,
+    typeof said.type === "string" ? said.type : typeof body,
+    typeof said.message === "string" ? said.message.slice(0, 200) : "",
+  );
   throw new HttpError({
     status: 502,
     type: "machine-unanswered",
