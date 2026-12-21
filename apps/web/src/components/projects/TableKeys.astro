@@ -122,6 +122,16 @@
     e.stopPropagation();
     handle.setPointerCapture(e.pointerId);
     fill = { from, lo: p.row, hi: p.row + from.length - 1, col: p.col, to: p.row };
+    // The marked cells outline the box the source's control draws, not the whole cell around it.
+    const box = (first?.querySelector<HTMLElement>(EDIT + ", [data-pj-multi]") ?? first)?.getBoundingClientRect();
+    const td = first?.getBoundingClientRect();
+    const board = boardOf();
+    if (box !== undefined && td !== undefined && board !== null) {
+      board.style.setProperty("--pj-fill-top", `${box.top - td.top}px`);
+      board.style.setProperty("--pj-fill-right", `${td.right - box.right}px`);
+      board.style.setProperty("--pj-fill-bottom", `${td.bottom - box.bottom}px`);
+      board.style.setProperty("--pj-fill-width", `${box.width}px`);
+    }
   });
   handle.addEventListener("pointermove", (e) => {
     if (fill === null) return;
@@ -141,6 +151,9 @@
     if (!commit || was === null || targets.length === 0) return;
     // Away from the chosen cells, the values repeat in their order going down, and in reverse going up.
     const from = was.to > was.hi ? was.from : [...was.from].reverse();
+    // The selection becomes what the fill covered, so the handle sits on its last cell.
+    anchor = { row: was.to > was.hi ? was.lo : was.hi, col: was.col };
+    go({ row: was.to, col: was.col }, true);
     post(targets, targets.map((_, n) => { const c = from[n % from.length]; return c === undefined ? "" : drawn(c); }));
   };
   handle.addEventListener("pointerup", () => endFill(true));
@@ -482,5 +495,6 @@
   [data-pj-board="table"] table[data-grid] td:has(> .pj-fill) { position: relative; }
   .pj-fill { position: absolute; right: -4px; bottom: -4px; z-index: 1; width: 8px; height: 8px; border: 1px solid var(--bg-default); background: var(--fg-accent); cursor: ns-resize; touch-action: none; }
   .pj-fill::before { content: ""; position: absolute; inset: -8px; }
-  [data-pj-board="table"] table[data-grid] [data-pj-filling] { box-shadow: inset 0 0 0 1px var(--fg-accent); outline: 1px dashed var(--fg-accent); outline-offset: -3px; }
+  [data-pj-board="table"] table[data-grid] [data-pj-filling] { position: relative; }
+  [data-pj-board="table"] table[data-grid] [data-pj-filling]::after { content: ""; position: absolute; top: var(--pj-fill-top, 0); right: var(--pj-fill-right, 0); bottom: var(--pj-fill-bottom, 0); width: var(--pj-fill-width, 100%); border: 1px dashed var(--fg-accent); border-radius: var(--radius-control); pointer-events: none; }
 </style>
