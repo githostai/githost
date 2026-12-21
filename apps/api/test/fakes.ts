@@ -3202,6 +3202,7 @@ const PLACES_STATE: Places.State = {
 /** What someone set at an account's home, as its Tenant answers a backup. */
 export const SETTINGS = {
   base: null,
+  codespaces: null,
   issueTypes: null,
   limits: { jobs: 40, sessions: null, machineMicros: null },
 };

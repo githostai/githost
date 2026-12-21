@@ -39,6 +39,16 @@ async function listForks(
   ).json<Forks.List>();
 }
 
+/** `GET /forks/original` in `repoId` (S(repo, codespace-use)): the repository its forks all come from; null for none. */
+async function original(
+  access: CollabAccess,
+  repoId: number,
+): Promise<{ readonly original: number | null }> {
+  return (await callRepo(access, repoId, "GET", "/forks/original")).json<{
+    original: number | null;
+  }>();
+}
+
 /**
  * `POST /forks/merge-upstream` in fork `repoId`: bring `branch` up to its parent's (GitHub's
  * merge-upstream). {mergeType: "none" | "fast-forward", branch, parentId}; 409 diverged, 422 not a
@@ -97,4 +107,4 @@ async function createFork(
 }
 
 export type { ForksServiceAccess };
-export { createFork, listForks, mergeUpstream, upstreamStanding };
+export { createFork, listForks, original, mergeUpstream, upstreamStanding };

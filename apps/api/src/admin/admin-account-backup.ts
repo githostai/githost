@@ -41,6 +41,7 @@ import {
   type AdminWho,
 } from "./admin-ops.ts";
 import { isExportCaller, ownSeal } from "./instance-export.ts";
+import { chunks } from "@githost/rest/names";
 import { adminPlanShape } from "@githost/rest/plans";
 
 const notFound = (): never => {
@@ -140,8 +141,9 @@ async function siteAdminOr404(call: AdminCall): Promise<AdminWho> {
 /**
  * What someone set for a person or an organization (#197): the limits a site administrator did, each
  * cap that isn't the default by name and the rest null while they are; and an organization's issue
- * types, null for a person. Its restore puts it back (admin-settings.ts). Its Account and its
- * Tenant (2), at once.
+ * types and who may use codespaces on its private repositories (the people chosen by login), each null
+ * for a person. Its restore puts it back (admin-settings.ts). Its Account and its Tenant (2), at
+ * once, then the directory for the people chosen (≤1: a batch).
  */
 async function settingsOf(
   call: AdminCall,
@@ -168,6 +170,16 @@ async function settingsOf(
       { tenantId: accountId },
     ),
   ]);
+  const chosen = kept.codespaces?.chosen ?? [];
+  const people =
+    chosen.length === 0
+      ? []
+      : (
+          await batch(
+            call.directory,
+            chunks(chosen).map((ids) => accountsByIdsQuery(ids)),
+          )
+        ).flat();
   return {
     // An organization's base role, which its restore sets as it makes it: "none" where it has none.
     // A person's line keeps null.
@@ -181,6 +193,17 @@ async function settingsOf(
       ...kept.limits,
     },
     issueTypes: kept.issueTypes,
+    // Someone who has gone has no login to be put back by, and no role there either.
+    codespaces:
+      kept.codespaces === null
+        ? null
+        : {
+            visibility: kept.codespaces.visibility,
+            chosen: people
+              .filter((a) => a.retired_at === null)
+              .map((a) => a.login)
+              .toSorted(),
+          },
   };
 }
 

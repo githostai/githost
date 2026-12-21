@@ -209,6 +209,8 @@ type AuditWhat =
   /** Who may use a key. */
   | "key-use"
   | "computer-use"
+  /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
+  | "codespaces"
   | "rule"
   /** A rule skipped: a push or merge the branch's rule would refuse, let through because whoever made it may bypass the rule. */
   | "bypass"

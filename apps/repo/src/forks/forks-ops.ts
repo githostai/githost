@@ -192,6 +192,10 @@ function withDefault(
     : { ...page, refs: [...missing, ...page.refs] };
 }
 
+/** `GET /forks/original`: a network is named by the repository it started from (snapshot). */
+const original = ({ sql }: Repo.Context): number | null =>
+  ForksSql.selectNetwork(sql) ?? null;
+
 /**
  * GET /forks/refs, in the parent, for one of its forks' copy steps: 404 for a repository it never
  * forked; 403 when the fork (`visibility`) is more widely read than this repository is now, which
@@ -1045,6 +1049,7 @@ export {
   initFork,
   lend,
   listForks,
+  original,
   readersOf,
   refsPage,
   snapshot,

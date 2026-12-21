@@ -1,25 +1,33 @@
 // What someone set for an account, put back from a backup (githost/githost#197):
 //
-//   POST /api/admin/accounts/:login/settings {limits, issueTypes}
+//   POST /api/admin/accounts/:login/settings {limits, issueTypes, codespaces}
 //
-// `limits` and `issueTypes` are the account's line of accounts.jsonl, as GET /api/admin/accounts/:name
-// answers it (admin-account-backup.ts): an organization's issue types, and the limits a site
-// administrator set. The instance's own restore alone: a person's token, a site administrator's
+// The body is from the account's line of accounts.jsonl, as GET /api/admin/accounts/:name answers it
+// (admin-account-backup.ts): the limits a site administrator set, and an organization's issue types and
+// who may use codespaces on its private repositories, the people chosen by login. One nobody here goes
+// by isn't chosen, and is answered in `notChosen`. The instance's own restore alone: a person's token, a site administrator's
 // included, changes each where it's changed (an organization's owner its types; the caps in a session
 // the administrator signed in to).
 //
-// Subrequests: the caller's (CALLER_CALLS), the directory (1), the Account when a cap was set (≤1),
-// the Tenant (1).
+// Subrequests: the caller's (CALLER_CALLS), the directory (1, and 1 more for people chosen), the
+// Account when a cap was set (≤1), the Tenant (1).
 import type * as Caps from "@githost/auth/caps";
 import * as CapsClient from "@githost/auth/caps-client";
-import { isAgentId, primary, repoByNameQuery } from "@githost/directory/read";
+import {
+  accountsByLoginsQuery,
+  isAgentId,
+  primary,
+  repoByNameQuery,
+} from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { INSTANCE_RESTORE } from "@githost/lib/restore-run";
 import * as TenantClient from "@githost/repo/tenant";
+import { chunks } from "@githost/rest/names";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { accountAccess, bodyOf, idOf } from "./admin-account-backup.ts";
 import { siteAdmin, type AdminCall, type AdminWho } from "./admin-ops.ts";
 import { isRestoreCaller } from "./instance-restore.ts";
+import { json } from "../rest/rest-http.ts";
 
 const invalid = (message: string): never => {
   throw new HttpError({ status: 422, type: "invalid", message });
@@ -50,13 +58,59 @@ function capsOf(v: unknown): Caps.Set["caps"] {
   return v;
 }
 
+/**
+ * Who may use codespaces, with the people chosen by their ids here: the directory's primary, since the
+ * restore may have made them a moment ago. The Tenant checks the setting itself.
+ */
+async function codespacesOf(
+  call: AdminCall,
+  v: unknown,
+): Promise<{
+  readonly codespaces: TenantClient.OrgCodespaces.Kept | null;
+  readonly notChosen: readonly string[];
+}> {
+  if (v === null || v === undefined) return { codespaces: null, notChosen: [] };
+  const { MAX_CHOSEN, isVisibility } = TenantClient.OrgCodespaces;
+  if (!isRecord(v)) return invalid("codespaces: {visibility, chosen}, or null");
+  const { visibility, chosen } = v;
+  if (
+    !isVisibility(visibility) ||
+    !Array.isArray(chosen) ||
+    chosen.length > MAX_CHOSEN ||
+    !chosen.every((l): l is string => typeof l === "string")
+  )
+    return invalid(
+      `codespaces: {visibility, chosen}, at most ${String(MAX_CHOSEN)} logins, or null`,
+    );
+  const found =
+    chosen.length === 0
+      ? []
+      : (
+          await primary(
+            call.directory,
+            chunks(chosen).map((some) => accountsByLoginsQuery(some)),
+          )
+        ).flat();
+  const ids = new Map(
+    found.flatMap((a) =>
+      a.type === "User" && a.retired_at === null
+        ? [[a.asked, a.id] as const]
+        : [],
+    ),
+  );
+  return {
+    codespaces: { visibility, chosen: [...new Set(ids.values())] },
+    notChosen: chosen.filter((l) => !ids.has(l.toLowerCase())),
+  };
+}
+
 /** @route POST /api/admin/accounts/:login/settings */
 async function postAdminSettings(
   call: AdminCall,
   login: string,
 ): Promise<Response> {
   const { caller, req } = await restoreCaller(call);
-  const { limits, issueTypes } = await bodyOf(call.request);
+  const { limits, issueTypes, codespaces: asked } = await bodyOf(call.request);
   if (!isRecord(limits))
     return invalid("limits: {caps, jobs, sessions, machineMicros}");
   const { caps: saved, ...here } = limits;
@@ -64,6 +118,7 @@ async function postAdminSettings(
   const accountId = await idOf(call, login);
   if (isAgentId(accountId))
     return invalid("an agent's limits are its owner's, and it has no others");
+  const { codespaces, notChosen } = await codespacesOf(call, asked);
   if (Object.keys(caps).length > 0)
     await CapsClient.setCaps(
       accountAccess(call, caller),
@@ -86,9 +141,9 @@ async function postAdminSettings(
       ),
     },
     { tenantId: accountId },
-    { issueTypes: issueTypes ?? null, limits: here },
+    { issueTypes: issueTypes ?? null, limits: here, codespaces },
   );
-  return new Response(null, { status: 204 });
+  return json({ notChosen });
 }
 
 /** The most repositories a restore names as having given one agent keys (the home's own cap). */

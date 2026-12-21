@@ -2,6 +2,7 @@
 // organization's issue types, and the limits a site administrator set. Small and bounded, so it's one
 // answer, on the account's line in accounts.jsonl.
 import type * as IssueTypes from "../issue-types/issue-types.ts";
+import type * as OrgCodespaces from "../org-codespaces/org-codespaces.ts";
 import type * as Reach from "../reach/reach.ts";
 
 /** An organization's issue types, with their numbers, which its issues carry. */
@@ -26,6 +27,8 @@ interface SavedSettings {
   /** Null for a person, who has none. */
   readonly issueTypes: SavedIssueTypes | null;
   readonly limits: SavedLimits;
+  /** Who may use codespaces on an organization's private repositories; null for a person, who has no say. */
+  readonly codespaces: OrgCodespaces.Kept | null;
 }
 
 /**

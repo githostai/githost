@@ -215,6 +215,8 @@ interface Account {
    */
   limits?: unknown;
   issueTypes?: unknown;
+  /** Who may use codespaces on an organization's private repositories, the people it chose by login; null for a person. */
+  codespaces?: unknown;
   /** When it was made, in ms. Absent: a backup from before it was put back, which can't say. */
   createdAt?: number;
   plan?: { plan: string } | null;
@@ -2033,17 +2035,29 @@ export async function restoreAccounts(
       // At once: its agents, then its repositories, are counted against its limits, and its issues
       // name its types by number (#197).
       if (ok !== null && a.limits !== undefined)
-        await step(a, "limits and issue types", () =>
-          c.req(
+        await step(a, "limits, issue types and codespaces", async () => {
+          const r = await c.req(
             "POST",
             `/api/admin/accounts/${encodeURIComponent(a.login)}/settings`,
             {
-              body: { limits: a.limits, issueTypes: a.issueTypes ?? null },
-              ok: [204],
+              body: {
+                limits: a.limits,
+                issueTypes: a.issueTypes ?? null,
+                codespaces: a.codespaces ?? null,
+              },
+              ok: [200],
               again: true,
             },
-          ),
-        );
+          );
+          const { notChosen } = (await r.json()) as { notChosen: string[] };
+          for (const login of notChosen)
+            failed.push({
+              login: a.login,
+              step: `codespaces for ${login}`,
+              error:
+                "nobody here goes by that name, so they aren't among the people chosen to use codespaces on its private repositories",
+            });
+        });
       // A backup from before stops were kept can't say whether one stood (#197): said, not guessed.
       if (ok !== null && a.type === "Bot" && !("stopped" in a))
         failed.push({

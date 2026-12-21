@@ -132,6 +132,9 @@ import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
+import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
+import * as OrgCodespacesOps from "./org-codespaces/org-codespaces-ops.ts";
+import * as OrgCodespacesSql from "./org-codespaces/org-codespaces-sql.ts";
 import * as WaitingBackupOps from "./reach/waiting-backup-ops.ts";
 import * as SettingsBackupOps from "./settings/settings-backup-ops.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
@@ -181,6 +184,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...PlacesSql.migrations,
   ...MachineTimeSql.migrations,
   ...IssueTypesSql.migrations,
+  // After reach's own: its trigger is on `logins`.
+  ...OrgCodespacesSql.migrations,
   ...StatusSql.migrations,
   ...WaitingSql.migrations,
   ...TimelineSql.migrations,
@@ -231,6 +236,15 @@ function oneOf<T extends string>(
   if (v === null || v === "") return values[0];
   const found = values.find((x) => x === v);
   return found ?? contract(name + " must be one of " + values.join(", "));
+}
+
+/** The people a codespaces access call names: at most MAX_NAMED account ids. */
+function namedOf(v: unknown): readonly number[] {
+  if (!isIds(v) || v.length > OrgCodespaces.MAX_NAMED)
+    return contract(
+      "at most " + String(OrgCodespaces.MAX_NAMED) + " account ids",
+    );
+  return v;
 }
 
 /** A page cursor from the query; null when absent or empty. */
@@ -955,6 +969,8 @@ class TenantDomain extends DurableObject<Env> {
         return this.places(access, key, request);
       case "issue-types":
         return this.issueTypes(access, key, params, request);
+      case "org-codespaces":
+        return this.orgCodespaces(access, key, url, request);
       case "settings":
         return json(
           key === "GET /settings/backup"
@@ -2369,6 +2385,55 @@ class TenantDomain extends DurableObject<Env> {
         return json(FeedOps.agents(context, agentIdsOf(url)));
       default:
         return notYet();
+    }
+  }
+
+  /** Who may use codespaces here: the rule's answer to a service, and the setting to its owners. */
+  private async orgCodespaces(
+    access: Tenant.ContextAccess,
+    key: string,
+    url: URL,
+    request: Request,
+  ): Promise<Response> {
+    switch (key) {
+      case "GET /codespaces/use":
+        return json(
+          await OrgCodespacesOps.use(access, requiredIntParam(url, "repoId")),
+        );
+      case "GET /codespaces/use/here":
+        return json(
+          OrgCodespacesOps.useOriginal(access, requiredIntParam(url, "repoId")),
+        );
+      case "GET /codespaces/access":
+        return json(
+          OrgCodespacesOps.read(
+            access,
+            intParam(url, "after", 0),
+            limitParam(url, PAGE),
+          ),
+        );
+      case "PUT /codespaces/access": {
+        const { visibility, chosen } = await readObject(request);
+        if (!OrgCodespaces.isVisibility(visibility))
+          return contract(
+            "visibility must be one of " +
+              OrgCodespaces.VISIBILITIES.join(", "),
+          );
+        OrgCodespacesOps.set(access, {
+          visibility,
+          chosen: chosen === undefined ? undefined : namedOf(chosen),
+        });
+        return noContent();
+      }
+      default: {
+        const { ids } = await readObject(request);
+        OrgCodespacesOps.change(
+          access,
+          request.method === "POST" ? "add" : "remove",
+          namedOf(ids),
+        );
+        return noContent();
+      }
     }
   }
 
