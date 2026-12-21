@@ -12,7 +12,7 @@ import { goOn, renamed, startedPage, tellLead } from "../../../lib/account/progr
 import { amountWords } from "../../../lib/amounts";
 import { agentPath, issuePath, repoPath, sessionPath, settingsPath } from "../../../lib/format";
 import { flash, load } from "../../../lib/page";
-import { startedPath, startProgramPath, titleFrom } from "../../../lib/start-program";
+import { anotherName, startedPath, startProgramPath, titleFrom } from "../../../lib/start-program";
 import { HttpError } from "@githost/lib/http-error";
 
 const { services, me } = Astro.locals;
@@ -65,11 +65,14 @@ const stopped = proposal.stopped;
 // It asks for itself until the start stops or the lead has said something back, and no longer.
 const moving = now === null ? stopped === null : !stands && !lastIsLead;
 const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
-// A name that's taken is changed here, beside the button that goes on.
+// A name that's taken is changed here, beside the button that goes on, and comes filled with another: the same one
+// would only stop it again.
 const naming =
-  stopped?.at === "lead" && proposal.made.agentId === undefined ? { label: "Your lead's name", was: lead, max: 39 }
-  : stopped?.at === "name" && proposal.made.repoId === undefined ? { label: "The repository's name", was: plan.repository.name, max: 100 }
+  stopped?.at === "lead" && proposal.made.agentId === undefined ? { label: "Your lead's name", free: anotherName(lead, plan.repository.name), max: 39 }
+  : stopped?.at === "name" && proposal.made.repoId === undefined ? { label: "The repository's name", free: `${plan.repository.name.slice(0, 98)}-2`, max: 100 }
   : null;
+// One the start hasn't made yet has no page to open.
+const there = proposal.made.repoId !== undefined || plan.repository.repoId !== null;
 const progress =
   proposal.made.agentId !== undefined ? "Your lead is made, and is being started."
   : proposal.made.repoId !== undefined ? (plan.repository.repoId === null ? `${full} is made. Your lead is next.` : `${full} has its files. Your lead is next.`)
@@ -79,7 +82,7 @@ const progress =
 <Layout title={title}>
   <div class="fm" data-live-page data-live={moving ? "" : undefined}>
     <PageHeader title={title}>
-      <Fragment slot="description"><a href={repoPath(full)}>{full}</a></Fragment>
+      <Fragment slot="description">{there ? <a href={repoPath(full)}>{full}</a> : full}</Fragment>
     </PageHeader>
     {said !== null && <Flash variant={said.kind === "ok" ? "success" : "danger"} focus>{said.text}</Flash>}
 
@@ -104,7 +107,7 @@ const progress =
               {naming !== null && (
                 <div class="field">
                   <label for="fm-name">{naming.label}</label>
-                  <input id="fm-name" name="name" type="text" value={typed ?? naming.was} maxlength={naming.max} required autocomplete="off" autocapitalize="none" spellcheck="false" />
+                  <input id="fm-name" name="name" type="text" value={typed ?? naming.free} maxlength={naming.max} required autocomplete="off" autocapitalize="none" spellcheck="false" />
                 </div>
               )}
               <p class="hint">It goes on from here and makes nothing twice. You can also <a href={startProgramPath(id)}>change how it starts</a>.</p>
@@ -163,7 +166,7 @@ const progress =
         {stopped === null
           ? <p><strong>You can close this.</strong> It goes on by itself, and it's here when you come back.</p>
           : <p><strong>What you asked for is kept.</strong> Nothing more happens until you go on.</p>}
-        <p class="hint">Your lead {proposal.made.agentId === undefined ? "will be" : "is"} {plan.repository.owner}/{lead}. It can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
+        <p class="hint">{stopped?.at === "lead" ? "Your lead" : `Your lead ${proposal.made.agentId === undefined ? "will be" : "is"} ${plan.repository.owner}/${lead}. It`} can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
       </div>
     ) : (
       <div class="fm-end">

@@ -8303,11 +8303,16 @@ void describe("server rendering", () => {
     for (const n of [1, 2, 3, 4]) {
       const page = await read(n);
       assert.match(page, /What you asked for/);
-      assert.match(page, /ada\/lead/);
       assert.match(page, /stops when \$20 is spent/);
     }
-    assert.match(await read(1), /ada\/valley-birds is being made\./);
-    assert.match(await read(2), /is made\. Your lead is next\./);
+    // Its repository is a link once there's one to open.
+    const making = await read(1);
+    assert.match(making, /ada\/valley-birds is being made\./);
+    assert.doesNotMatch(making, /href="\/ada\/valley-birds"/);
+    const made = await read(2);
+    assert.match(made, /is made\. Your lead is next\./);
+    assert.match(made, /href="\/ada\/valley-birds"/);
+    assert.match(made, /Your lead will be ada\/lead\./);
     // Stopped before anything was made: it says that once, which files, and where the branch is set.
     const files = await read(3);
     assert.match(files, /It stopped before anything was made\./);
@@ -8317,7 +8322,8 @@ void describe("server rendering", () => {
     // A taken name is changed here, and one that can't be a name says why and keeps what was typed.
     const lead = await read(4);
     assert.match(lead, /It stopped partway\./);
-    assert.match(lead, /<input[^>]*name="name"[^>]*value="lead"/);
+    assert.match(lead, /<input[^>]*name="name"[^>]*value="valley-birds-lead"/);
+    assert.doesNotMatch(lead, /Your lead will be/);
     const wrong = await send(4, "two words");
     assert.equal(wrong.status, 422);
     const says = await wrong.text();

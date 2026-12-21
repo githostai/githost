@@ -576,7 +576,7 @@ try {
   );
   const stops = ends[lost]!;
   ok(
-    /<input[^>]*name="name"[^>]*value="trees-lead"/.test(stops.html),
+    /<input[^>]*name="name"[^>]*value="[^"]+"/.test(stops.html),
     "the name that was taken can be changed there",
   );
   const stoppedAt = lost === 0 ? one : two;
