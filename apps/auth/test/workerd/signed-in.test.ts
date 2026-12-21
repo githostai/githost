@@ -235,55 +235,7 @@ describe("in a session they signed in to, and on nothing a token is or opened", 
     ]);
   });
 
-  /** The administrator's seal for a restore's run, as api gets it once the engine says it's going. */
-  async function restoreSealOf(who: Who): Promise<Answer> {
-    return await atService(
-      await serviceSeal("api", "instance-restore", { for: ACCOUNTS[who] }),
-      "POST",
-      "/service/restore-seal",
-      { restore: "11111111-2222-4333-8444-555555555555" },
-    );
-  }
-
-  it("an administrator links someone an identity, as the instance's restore does", async () => {
-    const link = (claim: string) =>
-      atService(claim, "POST", "/service/signin/accounts/mona/identities", {
-        provider: "github",
-        issuer: "https://github.com",
-        subject: "583231",
-        email: null,
-      });
-    for (const [what, claim] of await notSignedIn("admin", "api", "admin"))
-      expectRefused(await link(claim), what);
-    const none = await env.signin
-      .prepare("SELECT COUNT(*) AS n FROM identities WHERE subject = '583231'")
-      .first<{ n: number }>();
-    expect(none?.n).toBe(0);
-    expect((await link(await signedIn("admin", "api", "admin"))).status).toBe(
-      201,
-    );
-    await seedSignIn([
-      env.signin.prepare("DELETE FROM identities WHERE subject = '583231'"),
-    ]);
-    const restore = await restoreSealOf("admin");
-    expect(restore.status).toBe(200);
-    expect(
-      (
-        await link(
-          await serviceSeal("api", "admin", {
-            on: String(field(restore.body, "seal")),
-          }),
-        )
-      ).status,
-    ).toBe(201);
-    const other = await link(await signedIn("person", "api", "admin"));
-    expect([other.status, field(other.body, "message")]).toEqual([
-      403,
-      "Must be a site administrator",
-    ]);
-  });
-
-  it("an administrator makes and unmakes another, as the instance's restore and the first claim do", async () => {
+  it("an administrator makes and unmakes another, as the first claim does", async () => {
     const put = async (seal: string, siteAdmin: boolean): Promise<Answer> =>
       await answerOf(
         await account("person").fetch("https://auth/site-admin", {
@@ -327,13 +279,93 @@ describe("in a session they signed in to, and on nothing a token is or opened", 
     const own = await principalSeal("admin", "session");
     await made(own, true);
     await made(own, false);
-    const restore = await restoreSealOf("admin");
-    await made(String(field(restore.body, "seal")), true);
-    await made(own, false);
     await made(
       await serviceSeal("auth", "claim", { for: ACCOUNTS.person }),
       true,
     );
+  });
+});
+
+describe("another account's agent's token, to a site administrator", () => {
+  beforeEach(async () => {
+    await makeWorld(SERVICE_FIXTURES.signInLink);
+    for (const who of ["person", "admin", "agent"] as const)
+      expect([201, 409]).toContain((await construct(who)).status);
+  });
+
+  const FINE = {
+    name: "ci",
+    full: false,
+    permissions: { contents: "read" },
+    repositories: [],
+    refs: null,
+    paths: null,
+    agentsOrg: null,
+    expires: { kind: "default" },
+  };
+
+  const post = async (
+    seal: string,
+    path: string,
+    body: unknown,
+  ): Promise<Answer> =>
+    await answerOf(
+      await env.AccountDomain.getByName(
+        Account.objectName({ accountId: ACCOUNTS.agent }),
+      ).fetch("https://auth" + path, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + seal,
+          ...(body === null ? {} : { "Content-Type": "application/json" }),
+        },
+        ...(body === null ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
+
+  it("is made, rotated and restored only for one signed in; its owner keeps using a token", async () => {
+    const full = await rawToken("admin", "personal", "admin");
+    const opened = await atAccount("admin", full, "/sessions", null);
+    expect(opened.status).toBe(201);
+    const byToken = await sealFor("admin", full);
+    const byOpened = await sealFor(
+      "admin",
+      String(field(opened.body, "session")),
+    );
+    const own = await principalSeal("admin", "session");
+    const owner = await principalSeal("person", "full");
+
+    for (const refused of [byToken])
+      expectRefused(await post(refused, "/tokens", FINE), "a token made");
+    const made = await post(own, "/tokens", FINE);
+    expect(made.status).toBe(201);
+    expect((await post(owner, "/tokens", FINE)).status).toBe(201);
+
+    const rotate = (answer: Answer) =>
+      "/tokens/" +
+      String(field(field(answer.body, "view"), "tokenId")) +
+      "/rotate";
+    for (const refused of [byToken])
+      expectRefused(await post(refused, rotate(made), null), "a token rotated");
+    const rotated = await post(own, rotate(made), null);
+    expect(rotated.status).toBe(201);
+    expect((await post(owner, rotate(rotated), null)).status).toBe(201);
+
+    // Revoked by its owner: the owner restores it on a token, an administrator signed in.
+    const restoredBy = async (seal: string) => {
+      expect((await post(owner, "/revoke", null)).status).toBeLessThan(300);
+      for (const refused of [byToken, byOpened])
+        expectRefused(await post(refused, "/restore", null), "a restore");
+      expect((await post(seal, "/restore", null)).status).toBe(200);
+    };
+    await restoredBy(own);
+    await restoredBy(owner);
+    // Revoked by an administrator: as before, only one restores it, and signed in.
+    expect((await post(byToken, "/revoke", null)).status).toBeLessThan(300);
+    expectRefused(await post(byToken, "/restore", null), "a restore");
+    expect(field((await post(owner, "/restore", null)).body, "type")).toBe(
+      "outranked",
+    );
+    expect((await post(own, "/restore", null)).status).toBe(200);
   });
 });
 

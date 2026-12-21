@@ -2057,7 +2057,8 @@ function prepareRetryMs(attempt: number): number {
 /**
  * The session/prepare message: read the role's guide still to read, as whoever asked may (2), and
  * record it; then read a start's devcontainer.json from its goal's repository (withDevcontainer, 2) and
- * queue its job on its runner (1). A recast's guide is said to the agent
+ * queue its job on its runner (1); one back on githost because its computer was removed tells whoever
+ * answers for it so (1, githost#237). A recast's guide is said to the agent
  * (session/line) and wakes it if asleep (1), as setRole did when it read the guide itself. Tried
  * again with backoff; a refusal that will answer the same (no such role, a runner that refuses), or
  * PREPARE_MS gone by, fails the start (its session ends `failed: …`), or lets a recast go with the
@@ -2188,6 +2189,17 @@ async function tellPrepare(
       throw refusalOf(error);
     }
     context.storage.transactionSync(() => SessionSql.deletePrepare(sql, ref));
+    // Back on githost, its computer removed: whoever answers for it hears, once (githost#237).
+    if (ready.overflowed === "removed" && context.entity.type === "Bot")
+      await tellAbout(
+        access,
+        context.entity,
+        personOf(context, context.entity),
+        context.entity.login +
+          " runs on githost now, since the computer it ran on was removed. Choose a computer for it on its page to keep it on one.",
+        "removed-moved",
+        Date.now(),
+      );
     return;
   } catch (error) {
     why = error instanceof Error ? error.message : String(error);
@@ -3177,7 +3189,7 @@ async function pickRunner(
   readonly id: string;
   readonly container: Runner.Container | null;
   /** Why it's on githost rather than on the computer it runs on first, or on another computer than its conversation's. */
-  readonly overflowed?: Session.Short;
+  readonly overflowed?: Session.Overflow;
   /** Why the computer can't run it yet. */
   readonly waits?: Session.Short;
 }> {
@@ -3278,10 +3290,10 @@ async function pickRunner(
         "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or add a computer to run it on, at Settings → Runners → Add a computer",
     });
   const { id, container } = picked;
-  if (container !== null) return { id, container };
-  // On another computer than its conversation's, which is offline: said on the session as a start on
-  // githost for want of a computer is (githost#237).
+  // On another computer than its conversation's, which is offline, or back on githost, its computer
+  // removed: said on the session as a start on githost for want of a computer is (githost#237).
   const moved = picked.moved === undefined ? {} : { overflowed: picked.moved };
+  if (container !== null) return { id, container, ...moved };
   if (picked.overflows === true) {
     const short = await shortOf(access, id);
     if (short === undefined) return { id, container, ...moved };
@@ -4486,7 +4498,11 @@ async function openTunnel(
   const opened = await TunnelToken.verifyTunnelToken(
     context.env.SERVICE_KEYS,
     request.headers.get("x-githost-tunnel") ?? "",
-    { purpose: "connect", agentId: context.entity.accountId },
+    {
+      purpose: "connect",
+      accountId: context.entity.accountId,
+      codespace: undefined,
+    },
     now,
   );
   if (opened === undefined) throw notFound();
@@ -4764,12 +4780,12 @@ async function tunnelTokens(
   const keys = context.env.SERVICE_KEYS;
   const connect = await TunnelToken.mintTunnelToken(
     keys,
-    { purpose: "connect", agentId, by },
+    { purpose: "connect", accountId: agentId, codespace: undefined, by },
     now,
   );
   const ports = await TunnelToken.mintTunnelToken(
     keys,
-    { purpose: "ports", agentId, by },
+    { purpose: "ports", accountId: agentId, codespace: undefined, by },
     now,
   );
   return { connect: connect.token, ports: ports.token, expiresAt: connect.exp };
@@ -4790,7 +4806,11 @@ async function tunnelOf(
   const opened = await TunnelToken.verifyTunnelToken(
     context.env.SERVICE_KEYS,
     token,
-    { purpose: "ports", agentId: context.entity.accountId },
+    {
+      purpose: "ports",
+      accountId: context.entity.accountId,
+      codespace: undefined,
+    },
     Date.now(),
   );
   if (opened === undefined) throw notFound();
@@ -4829,6 +4849,18 @@ async function portsOpen(
     if (error instanceof HttpError && error.type === "not-running") return [];
     throw error;
   }
+  return await portsAnswered(res, agent.accountId);
+}
+
+/**
+ * What listens in a machine, from its door's answer to `ports` (an agent's or a person's own codespace's,
+ * `whose` its Account, for the log): none while it's starting or not running; a 403 passed on; anything else
+ * logged and 502.
+ */
+async function portsAnswered(
+  res: Response,
+  whose: number,
+): Promise<readonly Session.OpenPort[]> {
   const body: unknown = await res.json().catch(() => null);
   const said = Session.isRecord(body) ? body : {};
   if (res.ok && Array.isArray(said.ports))
@@ -4843,7 +4875,7 @@ async function portsOpen(
     });
   console.error(
     "session/ports: the machine's answer",
-    agent.accountId,
+    whose,
     res.status,
     typeof said.type === "string" ? said.type : typeof body,
     typeof said.message === "string" ? said.message.slice(0, 200) : "",
@@ -8054,6 +8086,7 @@ export {
   restop,
   openMachine,
   openTunnel,
+  portsAnswered,
   wakeMachine,
   codespaceOf,
   requireMachineOpenerFor,

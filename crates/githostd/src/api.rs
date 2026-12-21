@@ -147,6 +147,23 @@ pub struct Token {
     pub expires_at: i64,
 }
 
+/// The answer to `persons_credential`.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(untagged)]
+pub enum PersonsCredential {
+    Given {
+        token: String,
+        expires_at: i64,
+        login: String,
+    },
+    /// `why`: `no-repository`, `no-access` or `not-allowed`, with `by`, the organization that decided.
+    None {
+        why: String,
+        #[serde(default)]
+        by: Option<String>,
+    },
+}
+
 #[derive(Deserialize, Default, Debug)]
 pub struct ReportAnswer {
     /// Sessions githost has ended that the runner still holds live.
@@ -249,6 +266,14 @@ impl Client {
     /// The runner as githost has it: its sessions not ended.
     pub fn view(&self) -> Res<Vec<KnownSession>> {
         Ok(self.me()?.sessions)
+    }
+
+    /// What `git` and `gh` use in this codespace's person's own terminal (`POST /api/runner/credential`): their
+    /// own, for its one repository, about an hour; or why there's none. An error is githost not answering,
+    /// which says nothing about their access.
+    pub fn persons_credential(&self) -> Res<PersonsCredential> {
+        let v = self.post("/api/runner/credential", &serde_json::json!({}))?;
+        serde_json::from_value(v).map_err(|e| format!("credential: {e}"))
     }
 
     /// What this codespace is opened on (`GET /api/runner/codespace`). None where githost has no codespace for

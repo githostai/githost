@@ -476,12 +476,6 @@ class AccountDomain extends DurableObject<Env> {
         return await AgentsDomain.postStandingLost(access, request, "left");
       case "POST /agents/owner-demoted":
         return await AgentsDomain.postStandingLost(access, request, "demoted");
-      case "POST /tokens/:tokenId/exported":
-        return CredentialDomain.postTokenExported(
-          access,
-          params["tokenId"] ?? "",
-          await AccountOps.readJson(request),
-        );
       case "POST /tokens/:tokenId/rotate":
         return await CredentialDomain.postTokenRotate(
           access,
@@ -525,8 +519,8 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /agents":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.make);
         return await AgentsDomain.postAgents(access, request);
-      case "POST /agents/restore":
-        return await AgentsDomain.postAgentRestore(access, request);
+      case "POST /agents/by-admin":
+        return await AgentsDomain.postAgentByAdmin(access, request);
       case "POST /agents/placeholders":
         return await AgentsDomain.postPlaceholders(access, request);
       case "POST /acceptance/agents":
@@ -633,7 +627,15 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /codespaces/use":
         return await CodespaceDomain.use(access, new URL(request.url));
       case "GET /codespaces/:name":
-        return CodespaceDomain.get(access, params["name"] ?? "");
+        return await CodespaceDomain.get(
+          access,
+          params["name"] ?? "",
+          new URL(request.url),
+        );
+      case "POST /codespaces/tunnel":
+        return await CodespaceDomain.tunnel(access, request);
+      case "GET /codespaces/relay":
+        return await CodespaceDomain.relay(access, request);
       case "POST /codespaces":
         return await CodespaceDomain.make(access, request);
       case "PATCH /codespaces/:name":
@@ -1118,7 +1120,7 @@ class AccountDomain extends DurableObject<Env> {
         kind: entity.type,
         ownerId: entity.ownerId,
         name: entity.name,
-        // A restore's, or a placeholder's identity's: what its owner's lists show.
+        // A placeholder's identity's: what its owner's lists show.
         ...(entity.createdAt === now ? {} : { createdAt: entity.createdAt }),
       },
       now,
@@ -1126,9 +1128,8 @@ class AccountDomain extends DurableObject<Env> {
     // A payer's limits follow, so its Tenant admits against them from the first push.
     PlanOps.recordLimits(context, now);
     // A person's making begins their audit log, so whether they were ever used can be told from it
-    // (removal-ops.ts). One a restore makes was somebody's before, on the githost it was backed up
-    // from: nothing here says it began now, so it can't be told.
-    if (body.type === "User" && body.createdAt === undefined)
+    // (removal-ops.ts).
+    if (body.type === "User")
       AuditActs.act(
         context,
         {
@@ -1195,15 +1196,12 @@ class AccountDomain extends DurableObject<Env> {
                 : { placeholder: true, shownCreatedAt: entity.createdAt }),
             },
           });
-          // A restore's stop first, so the first grant its home hears carries it.
-          if (body.stop !== undefined) StopOps.construct(context, body.stop);
           AgentsOps.constructGrant(
             context,
             body.grant,
             body.chosen ?? null,
             body.mayStart,
             now,
-            body.endedAt,
           );
         },
       );
@@ -1246,8 +1244,7 @@ class AccountDomain extends DurableObject<Env> {
   }
 
   /**
-   * Everything to itself, its person owner and an administrator (S(api, instance-export) for one too:
-   * isSiteAdminReading); the public view to anyone else.
+   * Everything to itself, its person owner and an administrator; the public view to anyone else.
    */
   async getAccount(access: Account.ContextAccess): Promise<Response> {
     const full = await AccountOps.readsWhole(access);

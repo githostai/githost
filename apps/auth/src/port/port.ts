@@ -1,27 +1,29 @@
-// The port aspect of the Account Domain: a person's browser let into a port of an agent's machine, at that
-// port's own address (program#474; lib's app-address.ts). The address is on another domain, so githost's
-// session never reaches it. What does:
+// The port aspect of the Account Domain: a person's browser let into a port of a machine, an agent's or a
+// codespace of their own, at that port's own address (program#474; lib's app-address.ts). The address is on
+// another domain, so githost's session never reaches it. What does:
 //
 // 1. githost's page, where the person is signed in, has their Account mint a one-use code, bound to that
 //    machine, port and browser (POST /ports/code), and sends the browser to the address with it.
 // 2. The ports Worker there trades it for a pass (POST /ports/pass), which it keeps in a cookie of that
 //    address alone. A pass opens that one port, and nothing on githost.
-// 3. With the pass, the Worker asks the agent's Account for a grant (POST /ports/grant): that the pass
-//    still stands (POST /ports/check, at the person's Account) and that they may open the machine now, by
-//    the machine rule. A grant lives a minute (lib's port-grant.ts), and so does any change of either.
+// 3. With the pass, the Worker asks the machine's Account for a grant (POST /ports/grant): that the pass
+//    still stands and that they may open the machine now. For an agent's machine that's the agent's Account,
+//    which asks the person's for the pass (POST /ports/check) and decides by the machine rule. For a codespace
+//    of a person's own it's that person's, which holds both the pass and the codespace, and decides as its
+//    page does (codespace-open-ops.ts requireOpener): a pass of anyone else's finds no codespace of that name.
+//    A grant lives a minute (lib's port-grant.ts), and so does any change of either.
 
-/** One port of one agent's machine. */
-interface PortAt {
-  readonly agentId: number;
-  readonly port: number;
-}
+import type { AppAddress } from "@githost/lib/app-address";
+
+/** One port of one machine, as its address names it. */
+type PortAt = AppAddress;
 
 /** What a code is minted for: the port, the browser it's for and where in the app it was going. */
-interface PortAsk extends PortAt {
+type PortAsk = PortAt & {
   /** The SHA-256, hex, of the state in that browser's cookie. */
   readonly state: string;
   readonly path: string;
-}
+};
 
 /** A pass, given once, and where the browser goes with it. */
 interface PortPassed {

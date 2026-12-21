@@ -113,6 +113,30 @@ fn their_own_terminal_signs_in_as_nobody_yet() {
     fs::remove_dir_all(home).unwrap();
 }
 
+/// A person's own terminal whose credential githost-runner can't give hears why, in githost-runner's words.
+#[test]
+fn their_own_terminal_hears_why_it_has_no_credential() {
+    let home = home("why");
+    fs::write(
+        home.join("gitconfig"),
+        "[credential]\n\thelper = \"!echo 'githost-runner credential: you no longer have access' >&2; exit 1\"\n",
+    )
+    .unwrap();
+    let out = run_gh(&home, &["pr", "list"], &[OWN]);
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap().trim(),
+        "pr list | token=no-credential-from-githost host=none"
+    );
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "githost: you no longer have access\n"
+    );
+    // An agent's session isn't told githost-runner's words for its person.
+    let out = run_gh(&home, &["pr", "list"], &[]);
+    assert_eq!(out.stderr, b"");
+    fs::remove_dir_all(home).unwrap();
+}
+
 /// An agent's session, and a person's terminal in an agent's machine, which shares the agent's folders.
 #[test]
 fn without_the_mark_a_saved_sign_in_is_never_used_and_signing_in_is_refused() {

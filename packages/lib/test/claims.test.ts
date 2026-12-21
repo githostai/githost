@@ -444,6 +444,40 @@ void describe("the claims seal", () => {
     }
   });
 
+  void it("opens an ending session's seal as a stopped one, and says its session is ending, not who stopped it", async () => {
+    at(T0);
+    const ending: Principal = {
+      ...agent,
+      stopped: { at: T0 - 1_000, by: "githost", ending: true },
+    };
+    const seal = await sign(await principalKey(), ending, { aud: ["repo"] });
+    const ask = async (method: string, path: string) =>
+      await getAuthClaims(
+        new Request("https://repo" + path, {
+          method,
+          headers: { Authorization: "Bearer " + seal },
+        }),
+        {
+          keys: await keys(),
+          self: "repo",
+          whileStopped: (m, p) => m === "POST" && p === "/git/fetch",
+        },
+      );
+    const opened = (await ask("POST", "/git/fetch"))?.claims;
+    assert.ok(opened !== undefined && opened.kind === "agent");
+    assert.deepEqual(opened.stopped, ending.stopped);
+    await assert.rejects(
+      () => ask("POST", "/deliveries/take"),
+      (e) =>
+        e instanceof HttpError &&
+        e.status === 403 &&
+        e.type === "agent-stopped" &&
+        e.message.startsWith("This session has been ending since 20") &&
+        e.message.includes("ended/") &&
+        !e.message.includes("githost stopped you"),
+    );
+  });
+
   void it("refuses a principal whose stop can't be read, rather than reading it as not stopped", async () => {
     at(T0);
     const auth = await principalKey();
@@ -455,6 +489,8 @@ void describe("the claims seal", () => {
       { at: 1, by: "" },
       { at: "now", by: "mona" },
       { at: -1, by: "mona" },
+      { at: 1, by: "githost", ending: false },
+      { at: 1, by: "githost", ending: "yes" },
     ])
       assert.equal(
         (

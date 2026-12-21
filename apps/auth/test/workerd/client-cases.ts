@@ -586,14 +586,6 @@ const SERVICE_CASES: Readonly<Record<keyof typeof ServiceF, Case>> = {
     call: (sent) =>
       CALLS["GET /service/site-admin"](ServiceF.siteAdminRefused, sent),
   },
-  identityRestore: {
-    f: ServiceF.identityRestore,
-    call: (sent) =>
-      CALLS["POST /service/signin/accounts/:login/identities"](
-        ServiceF.identityRestore,
-        sent,
-      ),
-  },
   identities: {
     f: ServiceF.identities,
     call: (sent) =>
@@ -619,11 +611,6 @@ const SERVICE_CASES: Readonly<Record<keyof typeof ServiceF, Case>> = {
     f: ServiceF.createPersonRefused,
     call: (sent) =>
       CALLS["POST /service/accounts"](ServiceF.createPersonRefused, sent),
-  },
-  idsAboveRefused: {
-    f: ServiceF.idsAboveRefused,
-    call: (sent) =>
-      CALLS["POST /service/accounts/ids-above"](ServiceF.idsAboveRefused, sent),
   },
   consent: {
     f: ServiceF.consent,
@@ -692,10 +679,6 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
   createElsewhere: {
     f: AgentsF.createElsewhere,
     call: (sent) => CALLS["POST /agents"](AgentsF.createElsewhere, sent),
-  },
-  rebuild: {
-    f: AgentsF.rebuild,
-    call: (sent) => CALLS["POST /agents/restore"](AgentsF.rebuild, sent),
   },
   placeholder: {
     f: AgentsF.placeholder,
