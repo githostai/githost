@@ -66,6 +66,7 @@ async function world(repoId: number | null = REPO): Promise<void> {
                 devcontainerPath: null,
                 setupCommit: null,
                 image: null,
+                imageAsked: null,
               },
         size: "standard-1",
         idleMinutes: 30,
