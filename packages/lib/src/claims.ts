@@ -7,7 +7,7 @@
 //
 // Two kinds of key sign. auth's principal ring (PRINCIPAL_KEYS) signs the principal seal, auth's
 // statement of who a credential is, and a runner's. Each Worker's own service ring (SERVICE_KEYS)
-// signs its service claims, and repo's also signs job claims and pack grants. A verifier holds
+// signs its service claims, and repo's also signs job claims, a mod run's and pack grants. A verifier holds
 // public keys only: PRINCIPAL_PUBLIC_KEYS and SERVICE_PUBLIC_KEYS. Which kind comes from which ring
 // and which issuers is one table here (KIND_KEYS), read on every open and every signing, so a seal
 // can't pass for a service claim nor a service claim for a seal: they're under different keys.
@@ -154,6 +154,7 @@ type ClaimsKindRow =
   | "principal"
   | "runner"
   | "job"
+  | "mod"
   | "report"
   | "packs"
   | "service";
@@ -166,7 +167,7 @@ interface ClaimsKindKeys {
   readonly lifetime: number;
 }
 
-/** A seal's life: the request that signed it, and no longer. Principal, runner and service claims. */
+/** A seal's life: the request that signed it, and no longer. Principal, runner, mod and service claims. */
 const CLAIMS_MS = 60_000;
 /**
  * A job's claims live for the job, not a request: at most this long, whatever its timeout.
@@ -182,7 +183,7 @@ const CLAIMS_SKEW_MS = 5_000;
 
 /**
  * Which ring and issuers may state which claims: a
- * principal or a runner only auth's principal ring; a job or a pack grant only repo's service ring;
+ * principal or a runner only auth's principal ring; a job, a mod run or a pack grant only repo's service ring;
  * a job's report only the engine's service ring; a service claim any Worker's own service ring. The one table: opening and signing both read it.
  * (The engine's pack-job report goes unsigned by queue, so it has no kind here.)
  */
@@ -190,6 +191,7 @@ const KIND_KEYS: Readonly<Record<ClaimsKindRow, ClaimsKindKeys>> = {
   principal: { ring: "principal", iss: ["auth"], lifetime: CLAIMS_MS },
   runner: { ring: "principal", iss: ["auth"], lifetime: CLAIMS_MS },
   job: { ring: "service", iss: ["repo"], lifetime: MAX_JOB_CLAIMS_MS },
+  mod: { ring: "service", iss: ["repo"], lifetime: CLAIMS_MS },
   report: { ring: "service", iss: ["engine"], lifetime: MAX_JOB_CLAIMS_MS },
   packs: { ring: "service", iss: ["repo"], lifetime: MAX_PACKS_CLAIMS_MS },
   service: { ring: "service", iss: ISSUER_NAMES, lifetime: CLAIMS_MS },
@@ -607,6 +609,21 @@ interface ClaimsJob {
 }
 
 /**
+ * One run of a repository's mod (.githost/register.ts), calling githost as the repository's own bot.
+ * repo's to state. It says which run and nothing of what that may do: the run's row and the
+ * register.ts on the default branch now say so, at each call. `attempt` is the try it was made for, so
+ * one from a try that was given up doesn't act beside the next. A mod never holds it: whoever runs
+ * the hook does. A route takes it only by naming it (requireService refuses one on a front's claim).
+ */
+interface ClaimsMod {
+  readonly kind: "mod";
+  /** The repository's id. */
+  readonly repoId: number;
+  readonly run: number;
+  readonly attempt: number;
+}
+
+/**
  * A CI job's own calls home: its reports, log, artifacts and caches, and nothing else. The engine's
  * to state, for the Container it started for that job, as each call leaves it (a job never holds
  * one there); a native runner's is made once, with the job. It isn't what the job may do with the
@@ -655,10 +672,10 @@ interface ClaimsPacks {
 
 /**
  * What may ride in a service claim's `on`: auth's principal seal (a principal or a runner) or repo's
- * job claims. Each is verified by its own row of KIND_KEYS, so a job nested there is still repo's
- * service ring's alone and lives at most MAX_JOB_CLAIMS_MS.
+ * job or mod claims. Each is verified by its own row of KIND_KEYS, so a job nested there is still
+ * repo's service ring's alone and lives at most MAX_JOB_CLAIMS_MS.
  */
-type ClaimsSealed = ClaimsPrincipal | ClaimsRunner | ClaimsJob;
+type ClaimsSealed = ClaimsPrincipal | ClaimsRunner | ClaimsJob | ClaimsMod;
 
 /** The kinds of ClaimsSealed: what a service claim's `on` may be. */
 const SEALED_KINDS: readonly ClaimsSealed["kind"][] = [
@@ -667,9 +684,10 @@ const SEALED_KINDS: readonly ClaimsSealed["kind"][] = [
   "connector",
   "runner",
   "job",
+  "mod",
 ];
 
-/** A service claim acting on a principal's seal or a job's claims, as signed: verbatim. */
+/** A service claim acting on a principal's seal or a job's or a mod's claims, as signed: verbatim. */
 interface ClaimsServiceOnSub {
   readonly kind: "service";
   readonly purpose: string;
@@ -696,13 +714,13 @@ type ClaimsServiceSub =
   | ClaimsServiceAnonymousSub
   | ClaimsServiceForSub;
 
-/** Who a service claim acts for, opened: a principal or job by its verified seal, no one, or an id. */
+/** Who a service claim acts for, opened: a principal, a job or a mod by its verified seal, no one, or an id. */
 type ClaimsActing =
   | {
       readonly kind: "on";
       /**
        * The inner seal's claims, verified by its kind's row of KIND_KEYS: a principal or runner
-       * against auth's principal ring, a job against repo's service ring.
+       * against auth's principal ring, a job or a mod against repo's service ring.
        */
       readonly claims: ClaimsSealed;
       /** The seal, verbatim, so the callee can pass it on in its own service claims. */
@@ -726,6 +744,7 @@ interface ClaimsService {
 type ClaimsSub =
   | ClaimsPrincipal
   | ClaimsJob
+  | ClaimsMod
   | ClaimsReport
   | ClaimsRunner
   | ClaimsPacks
@@ -735,6 +754,7 @@ type ClaimsSub =
 type Claims =
   | ClaimsPrincipal
   | ClaimsJob
+  | ClaimsMod
   | ClaimsReport
   | ClaimsRunner
   | ClaimsPacks
@@ -893,6 +913,7 @@ function kindRow(kind: (ClaimsSub | Claims)["kind"]): ClaimsKindRow {
     case "connector":
       return "principal";
     case "job":
+    case "mod":
     case "report":
     case "runner":
     case "packs":
@@ -1033,6 +1054,7 @@ const PRINCIPAL_KEYS = [
   "stopped",
 ] as const;
 const JOB_KEYS = ["kind", "repoId", "run", "job", "attempt", "perms"] as const;
+const MOD_KEYS = ["kind", "repoId", "run", "attempt"] as const;
 const REPORT_KEYS = ["kind", "repoId", "job"] as const;
 const RUNNER_KEYS = ["kind", "runner", "owner", "queues"] as const;
 const PACKS_KEYS = [
@@ -1052,6 +1074,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set<string>([
   ...TOKEN_KEYS,
   ...PRINCIPAL_KEYS,
   ...JOB_KEYS,
+  ...MOD_KEYS,
   ...RUNNER_KEYS,
   ...PACKS_KEYS,
   ...SERVICE_KEYS,
@@ -1292,6 +1315,22 @@ function parseJob(value: Record<string, unknown>): ClaimsJob | undefined {
   };
 }
 
+function parseMod(value: Record<string, unknown>): ClaimsMod | undefined {
+  if (
+    !hasOnly(value, MOD_KEYS) ||
+    !isId(value.repoId) ||
+    !isId(value.run) ||
+    !isId(value.attempt)
+  )
+    return undefined;
+  return {
+    kind: "mod",
+    repoId: value.repoId,
+    run: value.run,
+    attempt: value.attempt,
+  };
+}
+
 function parseReport(value: Record<string, unknown>): ClaimsReport | undefined {
   if (!hasOnly(value, REPORT_KEYS) || !isId(value.repoId) || !isId(value.job))
     return undefined;
@@ -1387,6 +1426,8 @@ function parseSub(value: unknown): ClaimsSub | undefined {
       return parsePrincipal(value, value.kind);
     case "job":
       return parseJob(value);
+    case "mod":
+      return parseMod(value);
     case "report":
       return parseReport(value);
     case "runner":
@@ -1511,6 +1552,7 @@ function unverifiedKind(
     case "agent":
     case "connector":
     case "job":
+    case "mod":
     case "report":
     case "runner":
     case "packs":
@@ -1665,7 +1707,7 @@ async function verifyKnownSeal(
   if (nested && !SEALED_KINDS.some((k) => k === kind))
     throw refused(
       "claims-issuer",
-      "A service claim acts on a principal's, a runner's or a job's seal, not " +
+      "A service claim acts on a principal's, a runner's, a job's or a mod's seal, not " +
         kind +
         " claims",
     );
@@ -1729,11 +1771,12 @@ function sealedOf(sub: ClaimsSub): ClaimsSealed {
     case "connector":
     case "runner":
     case "job":
+    case "mod":
       return sub;
     default:
       throw refused(
         "claims-issuer",
-        "A service claim's seal isn't a principal's, a runner's or a job's",
+        "A service claim's seal isn't a principal's, a runner's, a job's or a mod's",
       );
   }
 }
@@ -1855,7 +1898,9 @@ function stoppedRefusal(login: string, stopped: ClaimsStopped): HttpError {
 /**
  * `opened`'s service claims, if an issuer in `accept.iss` stated them for `accept.purpose`. No
  * claims at all: HttpError 401 `claims-missing`. Other claims, issuer or purpose: 403
- * `service-refused`. The endpoint still checks who the claim acts for against its own rows.
+ * `service-refused`, and so is a claim acting on a mod's run: what a mod reaches is only what names
+ * it (route-table's `mod`), never what takes any caller a front carries. The endpoint still checks who
+ * the claim acts for against its own rows.
  */
 function requireService(
   opened: ClaimsOpened | undefined,
@@ -1877,6 +1922,12 @@ function requireService(
         accept.purpose +
         " from " +
         accept.iss.join(", "),
+    });
+  if (claims.acting.kind === "on" && claims.acting.claims.kind === "mod")
+    throw new HttpError({
+      status: 403,
+      type: "service-refused",
+      message: "A mod can't call this",
     });
   return claims;
 }
@@ -2139,6 +2190,7 @@ export type {
   ClaimsKey as Key,
   ClaimsKindKeys as KindKeys,
   ClaimsKindRow as KindRow,
+  ClaimsMod as Mod,
   ClaimsOpened as OpenedClaims,
   ClaimsOpenParams as OpenParams,
   ClaimsPacks as Packs,
