@@ -139,6 +139,7 @@ export async function agentsSaid(
   const led = ledOf(
     pages.flatMap((p) => p.page?.led ?? []),
     viewer,
+    s.viewerId,
   );
   // Those who spoke last, then whoever of the led ones spoke before them.
   const byId = new Map<number, AgentSaid>();

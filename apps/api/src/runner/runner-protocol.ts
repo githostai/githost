@@ -8,10 +8,12 @@
 //   DELETE /api/runner                       → 204: the computer removes itself (githostd's `leave`); then its credential is the one 401
 //   GET  /api/runner/channel (WebSocket)     → a computer's jobs pushed down it, {"kind":"job","job"}; "ping" → "pong"
 //   POST /api/runner/jobs/take {wait}        → {job} or {job: null} after waiting ≤ 50 s; leased (a container's)
+//                                                 a codespace's has standing_by {on, choice} too, and comes back when that changes
 //   POST /api/runner/jobs/:id/ack {ok, …}    → {job}
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?} → {stop, unknown}
+//        a codespace's: {standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
@@ -661,9 +663,20 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       typeof b["claude_signed_in"] === "boolean"
         ? b["claude_signed_in"]
         : undefined,
+    standing_by: chosenOf(b["standing_by"]),
     // How many it runs at once, from its own config file; its queue checks the range.
     capacity: typeof b["capacity"] === "number" ? b["capacity"] : undefined,
   };
+}
+
+/** What a codespace's person chose in its terminal, and the number of the choice it saw. */
+function chosenOf(value: unknown): RunnerQueue.Report["standing_by"] {
+  if (value === undefined) return undefined;
+  const o = fieldsOf(value);
+  const [on, saw] = [o["on"], o["saw"]];
+  if (typeof on !== "boolean" || typeof saw !== "number")
+    throw refuse(422, 'standing_by is {"on", "saw"}');
+  return { on, saw };
 }
 
 const queueAccess = (
@@ -806,12 +819,17 @@ async function take(call: ProtocolCall, who: Verified): Promise<Response> {
       if (left <= 0) break;
       if (!(await readyWithin(call, who, left, socket))) break;
       const next = await RunnerQueueClient.take(access, ref, size);
-      if (next.job !== null) return answer(next);
+      // Its page was pressed meanwhile: githostd hears it now, not at its next report.
+      if (
+        next.job !== null ||
+        next.standing_by?.choice !== first.standing_by?.choice
+      )
+        return answer(next);
     }
   } finally {
     socket.current?.close(1000, "taken");
   }
-  return answer({ job: null });
+  return answer({ ...first, job: null });
 }
 
 /**
@@ -911,7 +929,10 @@ async function state(
         until: to === "asleep" ? untilOf(b["until"]) : undefined,
         cut:
           to === "asleep" &&
-          (b["cause"] === "machine-stopped" || b["cause"] === "harness-failed")
+          (b["cause"] === "machine-stopped" ||
+            b["cause"] === "harness-failed" ||
+            // A codespace's wakes again once its person has signed in; anywhere else its queue goes by `why`.
+            b["cause"] === "credential")
             ? b["cause"]
             : undefined,
         after_turn:
@@ -955,7 +976,11 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
     { runnerId: who.runnerId },
     body,
   );
-  return answer({ stop: out.stop, unknown: out.unknown });
+  return answer({
+    stop: out.stop,
+    unknown: out.unknown,
+    ...(out.standing_by === undefined ? {} : { standing_by: out.standing_by }),
+  });
 }
 
 /** POST /api/runner/ended: the engine's word that a container is gone, on its claim and nothing else. */

@@ -50,6 +50,7 @@ import * as Collaborator from "../src/rest/collaborator-ops.ts";
 import * as Reach from "../src/rest/reach-ops.ts";
 import * as OrgPeople from "../src/rest/org-people-ops.ts";
 import * as AdminOwners from "../src/admin/admin-owners.ts";
+import * as OrgCodespacesList from "../src/rest/org-codespaces-list-ops.ts";
 import * as OrgCodespaces from "../src/rest/org-codespaces-ops.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
 import * as MachineTimeOps from "../src/rest/machine-time-ops.ts";
@@ -2159,6 +2160,20 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/issue-types/1",
       undefined,
       OrgV3.BOUNDS.deleteIssueType,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/codespaces",
+      "/api/v3/orgs/acceptance/codespaces",
+      undefined,
+      OrgCodespacesList.BOUNDS.list,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/members/:username/codespaces",
+      "/api/v3/orgs/acceptance/members/mona/codespaces",
+      undefined,
+      OrgCodespacesList.BOUNDS.list,
     ],
     [
       "GET",
@@ -4933,6 +4948,45 @@ const CASES: readonly Case[] = [
       return w;
     },
   },
+  {
+    method: "GET",
+    route: "/api/v3/orgs/:org/agents/now",
+    name: "what an organization's agents are doing, one copy for a stranger and someone signed in",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      const get = (auth?: string) =>
+        call(
+          w,
+          "GET",
+          "/api/v3/orgs/acceptance/agents/now",
+          auth === undefined ? {} : { auth },
+        );
+      const r = await get();
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body).toEqual([
+        {
+          id: 4,
+          at: "2026-12-03T00:00:00.000Z",
+          agent: { id: 2 ** 40 + 1025, login: "mona/scout" },
+          text: "On the carriers",
+          issue: { repository_id: 501, repo: "acceptance/pin", number: 7 },
+        },
+      ]);
+      expect(r.headers.get("cache-control")).toBe("private, no-cache");
+      expect(w.now.keys.length).toBe(1);
+      expect(w.anon.keys).toEqual([]);
+      expect((await get("Bearer " + w.accounts.person.token)).body).toEqual(
+        r.body,
+      );
+      expect(w.sent.filter((s) => s.path === "/statuses/shown").length).toBe(1);
+      // A person has no such list.
+      expect(
+        (await call(w, "GET", "/api/v3/orgs/mona/agents/now")).status,
+      ).toBe(404);
+      return w;
+    },
+  },
   ...(["person", null] as const).map((who): Case => ({
     method: "GET",
     route: "/api/v3/repos/:owner/:repo/agents/now",
@@ -5542,6 +5596,8 @@ describe("each route's subrequest bound", () => {
     ).toEqual({
       "/api/v3": CALLER,
       "/api/v3/orgs/:org/audit-log": CALLER + OrgPeople.ROUTE_CALLS.auditLog,
+      // The organization, the shared copy, and on a miss its Tenant, the names and keeping it.
+      "/api/v3/orgs/:org/agents/now": CALLER + 5,
       "/api/v3/user": CALLER + Users.BOUNDS.getViewer,
       "/api/v3/user/plan": CALLER + Plans.BOUNDS.viewerPlan,
       "/api/v3/users/:username": CALLER + Users.BOUNDS.getUser,

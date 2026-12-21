@@ -1422,13 +1422,10 @@ mod tests {
             .count()
     }
 
-    fn dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!(
-            "githostd-memory-{name}-{}",
-            crate::util::hex(&crate::util::rand_bytes::<6>())
-        ));
-        fs::create_dir_all(&d).unwrap();
-        d
+    use crate::util::TestDir as Dir;
+
+    fn dir(name: &str) -> Dir {
+        Dir::new(&format!("memory-{name}"))
     }
 
     fn mem(root: &Path, store: &Fake) -> Memory {
@@ -1798,7 +1795,7 @@ mod tests {
         for args in [&["init", "-q"][..], &["add", "-A"]] {
             let ok = std::process::Command::new("git")
                 .arg("-C")
-                .arg(&root)
+                .arg(&*root)
                 .args(args)
                 .status();
             assert!(ok.unwrap().success());
