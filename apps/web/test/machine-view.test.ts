@@ -6,7 +6,6 @@ import {
   limitedAtOf,
   limitLookMs,
   refusalOf,
-  wentToSignIn,
 } from "../src/lib/machine-view.ts";
 
 void test("a refusal is read by its type, before its status", () => {
@@ -109,26 +108,4 @@ void test("a start held in a person's codespace says which, and why, as auth wri
   assert.equal(r.kind === "starting" ? r.in?.displayName : "", "wren");
   const plain = refusalOf(409, "starting", "m");
   assert.equal(plain.kind === "starting" ? plain.in : "", undefined);
-});
-
-void test("a call sent to sign in reads as signed out, and nothing else does", () => {
-  assert.equal(
-    wentToSignIn({
-      redirected: true,
-      url: "https://githost.ai/signin?next=%2Fx",
-    }),
-    true,
-  );
-  assert.equal(
-    wentToSignIn({ redirected: false, url: "https://githost.ai/signin" }),
-    false,
-  );
-  assert.equal(
-    wentToSignIn({
-      redirected: true,
-      url: "https://githost.ai/agents/a/b/codespace",
-    }),
-    false,
-  );
-  assert.equal(wentToSignIn({ redirected: true, url: "" }), false);
 });

@@ -4,7 +4,12 @@
 import { DurableObject } from "cloudflare:workers";
 import { QuietDoor, QuietObject, QuietService } from "../../src/quiet.ts";
 
-export class LibTestObject extends DurableObject {}
+export class LibTestObject extends DurableObject {
+  /** An RPC method of its own, for what calls one through a wrapper (subrequest-budget). */
+  next(n: number): number {
+    return n + 1;
+  }
+}
 export class QuietTestObject extends QuietObject {}
 export { QuietDoor };
 export class QuietTestService extends QuietService {

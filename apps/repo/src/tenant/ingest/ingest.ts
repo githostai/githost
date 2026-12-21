@@ -266,6 +266,12 @@ interface AccountRunEvent extends StreamEventBase {
   readonly asksOn: string | null;
   readonly asksRepo: number | null;
   readonly asksThing: string | null;
+  /**
+   * The machine a start held on its person waits on (asksOn "codespace" or "computer", asksThing its
+   * reason): its name, for the link, and the name it shows. Null otherwise.
+   */
+  readonly asksMachine: string | null;
+  readonly asksMachineName: string | null;
   /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */

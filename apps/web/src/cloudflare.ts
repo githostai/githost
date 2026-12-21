@@ -4,7 +4,7 @@
 // auth's and repo's typed clients, carrying the viewer's seal or web's own service claim.
 
 import type { Fetcher } from "@cloudflare/workers-types";
-import type { AddressNamespace } from "@githost/auth/address";
+import type { LimitNamespace } from "@githost/lib/limits";
 import type { D1Like } from "@githost/directory/read";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type { AssetStore } from "./lib/image-proxy/serve";
@@ -53,8 +53,8 @@ export interface Env {
   readonly facts: D1Like;
   /** git's service: the entry hands it git's smart HTTP paths, unchanged (src/entry/worker.ts). */
   readonly GitService: Service;
-  /** auth's strangers' addresses: what each has spent of its limits this minute (@githost/auth/address). */
-  readonly AddressDomain: AddressNamespace;
+  /** auth's strangers' addresses: what each has spent of its limits this minute (@githost/lib/limits). */
+  readonly LimitDomain: LimitNamespace;
   /** The static assets; the runtime serves them before the Worker runs, and no code calls it. */
   readonly ASSETS: Service;
   /** KV `assets`: images and similar assets (the image proxy's cache). */

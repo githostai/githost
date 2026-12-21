@@ -1,0 +1,148 @@
+// The held aspect's DO SQL (migrations/runner-queue/held/): what holds this runner's starts on its person,
+// and each queued start told so to its agent's Account (program#474). Every statement reads by a key or an
+// index, and touches at most the runner's open jobs (MAX_OPEN_JOBS).
+import type { SqlStorage } from "@cloudflare/workers-types";
+import type { Migration } from "@githost/lib/migrate";
+import migration0001 from "../../../migrations/runner-queue/held/0001-tables.sql";
+
+const heldMigrations: readonly Migration[] = [
+  { aspect: "held", version: 1, name: "tables", sql: migration0001 },
+];
+
+/** What holds a start on the runner's person: a codespace's three reasons, or a computer that's offline. */
+type HeldReason = "sandbox" | "runner" | "sign-in" | "offline";
+
+const isReason = (v: unknown): v is HeldReason =>
+  v === "sandbox" || v === "runner" || v === "sign-in" || v === "offline";
+
+/** A start to tell its agent's Account of: `reason` null says it's no longer held. */
+interface HeldUntold {
+  readonly job: string;
+  readonly agentId: number;
+  readonly at: number;
+  readonly reason: HeldReason | null;
+}
+
+/** What holds the runner's starts, as last noted (1 R). */
+function selectState(sql: SqlStorage): HeldReason | null {
+  const reason = sql
+    .exec<{ reason: string | null }>(
+      "SELECT reason FROM held_state WHERE k = 1",
+    )
+    .toArray()[0]?.reason;
+  return isReason(reason) ? reason : null;
+}
+
+/** It holds them for `reason` now, or nothing does (1 W). */
+function setState(sql: SqlStorage, reason: HeldReason | null): void {
+  sql.exec("UPDATE held_state SET reason = ? WHERE k = 1", reason);
+}
+
+/** Whether any start's agent is still to be told how it stands, through held_untold (a row at most). */
+function anyUntold(sql: SqlStorage): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM held INDEXED BY held_untold WHERE reason IS NOT told LIMIT 1",
+      )
+      .toArray().length > 0
+  );
+}
+
+/**
+ * These queued starts are held for `reason`: each one new from `now`, each one already held keeping when
+ * it began. Only a new start or a changed reason writes a row; the rows written.
+ */
+function hold(
+  sql: SqlStorage,
+  starts: readonly { readonly id: string; readonly agentId: number }[],
+  reason: HeldReason,
+  now: number,
+): number {
+  let written = 0;
+  for (const s of starts)
+    written += sql.exec(
+      "INSERT INTO held (job, agent_id, at, reason, told) VALUES (?, ?, ?, ?, NULL) " +
+        "ON CONFLICT (job) DO UPDATE SET reason = excluded.reason WHERE reason IS NOT excluded.reason",
+      s.id,
+      s.agentId,
+      now,
+      reason,
+    ).rowsWritten;
+  return written;
+}
+
+/** The jobs held or told, by id (one read of the table, which holds at most the runner's open jobs). */
+function selectJobs(sql: SqlStorage): readonly string[] {
+  return sql
+    .exec<{ job: string }>("SELECT job FROM held")
+    .toArray()
+    .map((r) => r.job);
+}
+
+/**
+ * These are held no longer: each told before has its clear to tell, and each never told goes at once.
+ * One not held writes nothing; the rows written.
+ */
+function release(sql: SqlStorage, jobs: readonly string[]): number {
+  let written = 0;
+  for (const job of jobs) {
+    written += sql.exec(
+      "DELETE FROM held WHERE job = ? AND told IS NULL",
+      job,
+    ).rowsWritten;
+    written += sql.exec(
+      "UPDATE held SET reason = NULL WHERE job = ? AND reason IS NOT NULL",
+      job,
+    ).rowsWritten;
+  }
+  return written;
+}
+
+/** Up to `limit` starts whose agent hasn't been told how they stand now, through held_untold. */
+function selectUntold(sql: SqlStorage, limit: number): HeldUntold[] {
+  return sql
+    .exec<{ job: string; agentId: number; at: number; reason: string | null }>(
+      "SELECT job, agent_id AS agentId, at, reason FROM held INDEXED BY held_untold " +
+        "WHERE reason IS NOT told ORDER BY job LIMIT ?",
+      limit,
+    )
+    .toArray()
+    .map((r) => ({
+      job: r.job,
+      agentId: r.agentId,
+      at: r.at,
+      reason: isReason(r.reason) ? r.reason : null,
+    }));
+}
+
+/**
+ * These were told as they stood when read: each marked told, unless it changed meanwhile, and each clear
+ * told goes (2 W each).
+ */
+function told(sql: SqlStorage, sent: readonly HeldUntold[]): void {
+  for (const s of sent) {
+    sql.exec(
+      "UPDATE held SET told = reason WHERE job = ? AND reason IS ?",
+      s.job,
+      s.reason,
+    );
+    sql.exec(
+      "DELETE FROM held WHERE job = ? AND reason IS NULL AND told IS NULL",
+      s.job,
+    );
+  }
+}
+
+export type { HeldReason as Reason, HeldUntold as Untold };
+export {
+  anyUntold,
+  heldMigrations as migrations,
+  hold,
+  release,
+  selectJobs,
+  selectState,
+  selectUntold,
+  setState,
+  told,
+};

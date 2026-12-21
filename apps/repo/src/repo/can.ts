@@ -148,6 +148,11 @@ interface CanAnswer {
    * without a ref.
    */
   readonly skipped: readonly string[];
+  /**
+   * The caller may go past `ref`'s rule (listed, in a listed team, or an admin it doesn't enforce):
+   * the rule's required checks don't hold this write. False without a ref, or for a read.
+   */
+  readonly bypasser: boolean;
   /** The caller's path limits, for the write's changed paths. */
   readonly paths: PathGate;
   /**
@@ -1778,6 +1783,10 @@ async function canAs(
     bypass === null || params.ref === undefined || rule.ref !== "write"
       ? []
       : skippedAt(rules(), normalizePattern(params.ref), params);
+  const bypasser =
+    params.ref !== undefined &&
+    rule.ref === "write" &&
+    mergerBypass(rules(), f, role, normalizePattern(params.ref)) !== null;
   const push = ACTIONS["contents:write"];
   const holds = (asked: ActionRule): boolean =>
     [
@@ -1801,6 +1810,7 @@ async function canAs(
     subject,
     bypass,
     skipped,
+    bypasser,
     pushes,
     withheld,
     act: actOf(access, f, role),
