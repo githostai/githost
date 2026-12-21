@@ -1,0 +1,90 @@
+---
+/**
+ * Code ▾: how to work on this code, in one place at the right end of the code page's file toolbar
+ * (beside the branch picker): the HTTPS URL with its copy button, the one-line credentials hint
+ * (linking where a token is made), this ref's downloads as the menu's own rows, then a codespace, a
+ * computer on githost with this code in it. A Menu: a native popover, so it works without
+ * JavaScript, and Escape or a tap elsewhere closes it.
+ *
+ * The codespaces the viewer already has here are read when the menu is about to open
+ * (pages/[owner]/[repo]/codespaces/menu.astro), so a code page costs nothing more for them. They come
+ * last, so nothing moves under the pointer as they arrive.
+ *
+ * @example <CodeMenu repo={name} branch="main" url={cloneUrl(repo.url, Astro.url.origin)} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
+ */
+import { codespacesMenuPath, newCodespacePath, repoPath } from "../lib/format";
+import CloneUrl from "./CloneUrl.astro";
+import Icon from "./Icon.astro";
+import Menu from "./Menu.astro";
+interface Props {
+  /** The repository, `owner/name`. */
+  repo: string;
+  /** The branch shown, for a new codespace to open on; undefined on a tag, a commit or the default branch. */
+  branch?: string | undefined;
+  url: string;
+  tarGz: string;
+  zip: string;
+  open?: boolean;
+  class?: string;
+}
+const { repo, branch, url, tarGz, zip, open = false, class: cls } = Astro.props;
+const { me } = Astro.locals;
+// Only a person has codespaces; somebody signed out is asked to sign in on the way.
+const offered = me === null || me.kind === "user";
+---
+{/* The page's main action, as GitHub's Code button is: primary, with its icon, beside the picker. */}
+<Menu label="Code" caret align="end" summaryClass="btn btn-sm btn-primary" class:list={["code-menu", cls]} open={open}>
+  <Fragment slot="summary"><Icon name="code" />Code</Fragment>
+  <div class="clone-panel">
+    <p class="menu-title">Clone</p>
+    <CloneUrl id="clone-url" url={url} label="HTTPS" />
+    <p class="hint">Git asks for your name, and <a href="/settings/tokens">a token</a> as the password.</p>
+  </div>
+  <ul class="menu-list clone-dl" aria-label="Download this tree">
+    <li><a href={zip} download><Icon name="download" />Download ZIP</a></li>
+    <li><a href={tarGz} download><Icon name="download" />Download tar.gz</a></li>
+  </ul>
+  {offered && (
+    <div class="code-space">
+      <div class="code-space-h">
+        <p class="menu-title">Codespaces</p>
+        <p class="hint">A computer of yours on githost with this code on it, for you and your agents.</p>
+      </div>
+      <ul class="menu-list" aria-label="Codespaces">
+        <li><a href={newCodespacePath(repoPath(repo).slice(1), branch)}><Icon name="plus" />New codespace{branch !== undefined && <span class="code-space-on">on {branch}</span>}</a></li>
+      </ul>
+      {me !== null && <div data-codespaces-here={codespacesMenuPath(repo)} aria-live="polite" />}
+    </div>
+  )}
+</Menu>
+<script>
+  // The viewer's codespaces here, once, as the menu is about to open or does. A read that fails leaves
+  // the menu as it was: New codespace is there, and every codespace of theirs is on their own page.
+  for (const menu of document.querySelectorAll<HTMLElement>(".code-menu")) {
+    const place = menu.querySelector<HTMLElement>("[data-codespaces-here]");
+    const from = place?.dataset.codespacesHere;
+    if (place === null || from === undefined) continue;
+    let asked = false;
+    const fill = async (): Promise<void> => {
+      if (asked) return;
+      asked = true;
+      try {
+        const res = await fetch(from, { headers: { accept: "text/html" } });
+        if (res.ok) place.innerHTML = await res.text();
+      } catch {
+        asked = false;
+      }
+    };
+    const button = menu.querySelector("button");
+    button?.addEventListener("pointerenter", () => void fill());
+    button?.addEventListener("focus", () => void fill());
+    menu.querySelector("[popover]")?.addEventListener("beforetoggle", () => void fill());
+  }
+</script>
+<style>
+  .code-space { width: 22rem; max-width: 100%; margin-top: var(--space-inline); border-top: 1px solid var(--border-muted); padding-top: var(--space-inline); }
+  .code-space-h { display: flex; flex-direction: column; gap: var(--space-line); padding: 0 var(--gap-rows) var(--space-pair); }
+  .code-space-h p { margin: 0; }
+  .code-space :global(.code-mine-name) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* global: the fetched list */
+  .code-space-on { color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+</style>

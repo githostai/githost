@@ -7423,6 +7423,46 @@ void describe("server rendering", () => {
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
   });
 
+  void test("the Code menu clones, downloads and opens a codespace; the viewer's own here come as it opens", async () => {
+    const get = (path: string, session?: string) =>
+      fetch(base + path, {
+        headers:
+          session === undefined ? {} : { cookie: `githost_session=${session}` },
+        redirect: "manual",
+      });
+    const page = await (await get("/acceptance/atlas/tree", SESSION)).text();
+    assert.match(page, /aria-label="Code"/);
+    assert.match(page, /Download ZIP/);
+    // On the default branch the link leaves the branch to be found; another is named.
+    assert.match(page, /href="\/codespaces\/new\?repo=acceptance%2Fatlas"/);
+    assert.match(
+      page,
+      /data-codespaces-here="\/acceptance\/atlas\/codespaces\/menu"/,
+    );
+    const topic = await (
+      await get("/acceptance/atlas/tree?ref=refs/heads/topic/000", SESSION)
+    ).text();
+    assert.match(
+      topic,
+      /href="\/codespaces\/new\?repo=acceptance%2Fatlas&(?:amp;|#38;)?ref=topic%2F000"/,
+    );
+    const menu = "/acceptance/atlas/codespaces/menu";
+    const mine = await get(menu, SESSION);
+    assert.equal(mine.headers.get("cache-control"), "private, no-store");
+    const rows = await mine.text();
+    assert.match(rows, /harbor-2[\s\S]*Waiting for you to sign in/);
+    assert.match(rows, /href="\/codespaces\/week-numbers-3333333333333333"/);
+    assert.match(rows, /All your codespaces/);
+    assert.doesNotMatch(rows, /scratch|ledger|<html/);
+    // An agent has no codespaces of its own, and nobody signed out is answered.
+    assert.equal((await get(menu, AGENT_SESSION)).status, 404);
+    assert.equal((await get(menu)).status, 401);
+    const agents = await (
+      await get("/acceptance/atlas/tree", AGENT_SESSION)
+    ).text();
+    assert.doesNotMatch(agents, /New codespace/);
+  });
+
   void test("an administrator names an owner of an organization nobody can run", async () => {
     const page = `${base}/settings/instance/organizations`;
     const cookie = `githost_session=${SESSION}`;

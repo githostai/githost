@@ -3,7 +3,7 @@
 // viewer's seal; auth answers them to their person alone, so these are always the viewer's.
 //
 // Bounds, in subrequests: ownCodespaces 3 (the Account's page, then its repositories' names and which of
-// them the viewer still reads, together); ownCodespace 3, the same for one.
+// them the viewer still reads, together); ownCodespace 3, the same for one; codespacesOn 1.
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import type * as Codespace from "@githost/auth/codespace";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -137,6 +137,43 @@ export async function ownCodespaces(
       next: page.next,
       all: page.all,
       waiting: page.waiting,
+    };
+  });
+}
+
+/** Codespaces a repository's Code menu names. */
+const HERE = 3;
+
+/** One as the Code menu names it. */
+export interface CodespaceHere {
+  readonly name: string;
+  readonly displayName: string;
+  readonly standing: CodespaceStanding;
+}
+
+/** The viewer's codespaces on a repository they read, last used first, and whether there are more (1 call). */
+export async function codespacesOn(
+  s: Services,
+  repoId: number,
+): Promise<{
+  readonly rows: readonly CodespaceHere[];
+  readonly more: boolean;
+}> {
+  return s.withSeal(async (on) => {
+    s.budget.spend("auth codespaces");
+    const page = await CodespaceClient.list(await access(s, on), viewerRef(s), {
+      repoId,
+      waiting: false,
+      after: null,
+      limit: HERE,
+    });
+    return {
+      rows: page.codespaces.map((c) => ({
+        name: c.name,
+        displayName: c.displayName,
+        standing: codespaceStanding(c),
+      })),
+      more: page.next !== null,
     };
   });
 }

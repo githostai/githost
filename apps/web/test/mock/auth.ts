@@ -48,12 +48,16 @@ const json = (body: string, status = 200): Response =>
  * its sign-in, one up, one asleep with work never pushed, one that couldn't start, one asleep nobody has
  * looked in, near its deletion, on a repository she can't open any more, and one with no repository.
  */
-function ownCodespaces(path: string, none: boolean): Response | undefined {
+function ownCodespaces(url: URL, none: boolean): Response | undefined {
+  const path = url.pathname;
   if (path !== "/codespaces" && !path.startsWith("/codespaces/"))
     return undefined;
   const now = Date.now();
   const HOUR = 3_600_000;
-  const on = (repoId: number, ref: string) => ({
+  const on = (
+    repoId: number,
+    ref: string,
+  ): ({ readonly repoId: number } & Record<string, unknown>) | null => ({
     repoId,
     ownerId: repoId === 7 ? 1 : 101,
     ref,
@@ -142,16 +146,26 @@ function ownCodespaces(path: string, none: boolean): Response | undefined {
           everSignedIn: false,
         }),
       ];
-  if (path === "/codespaces")
+  if (path === "/codespaces") {
+    const repo = url.searchParams.get("repo");
+    const here = all.filter(
+      (c) => repo === null || (c.on !== null && String(c.on.repoId) === repo),
+    );
+    const limit = Number(url.searchParams.get("limit") ?? "30");
+    const last = here[limit - 1];
     return json(
       JSON.stringify({
-        codespaces: all,
-        next: null,
+        codespaces: here.slice(0, limit),
+        next:
+          here.length > limit && last !== undefined
+            ? `${String(last.lastUsedAt)}.${String(last.number)}`
+            : null,
         all: { count: all.length, more: false },
         waiting: { count: none ? 0 : 1, more: false },
         up: { count: none ? 0 : 2, more: false },
       }),
     );
+  }
   const name = decodeURIComponent(path.slice("/codespaces/".length));
   const found = all.find((c) => c.name === name);
   return found === undefined
@@ -187,7 +201,10 @@ export class AccountDomain {
         },
       );
     if (request.method === "GET" && this.name === "a101") {
-      const answer = ownCodespaces(path, this.env.CODESPACES === "none");
+      const answer = ownCodespaces(
+        new URL(request.url),
+        this.env.CODESPACES === "none",
+      );
       if (answer !== undefined) return answer;
     }
     // ada decides on her own secrets and the acceptance org's.
