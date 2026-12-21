@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { bytes, relative } from "../../lib/format";
 import {
+  folderOf,
   live,
   lookOf,
   splitPath,
@@ -34,13 +35,14 @@ export function Lately(p: {
       <h2 id="mc-lately-h">Lately</h2>
       {files.length === 0 ? (
         <p className="mc-lede">
-          Nothing in {p.short}'s folder changed in the last hour. The whole
-          folder is in the tree.
+          Nothing in {folderOf(p.whose, p.short)} changed in the last hour. The
+          whole folder is in the tree.
         </p>
       ) : (
         <>
           <p className="mc-lede">
-            What changed in {p.short}'s folder in the last hour, newest first.
+            What changed in {folderOf(p.whose, p.short)} in the last hour,
+            newest first.
           </p>
           <ul className="mc-sheet mc-changes">
             {files.map((c) => {

@@ -89,6 +89,14 @@ export type Whose =
   | { readonly agent: string; readonly codespace?: never }
   | { readonly codespace: string; readonly agent?: never };
 
+/** What a page calls the machine: an agent's is "tide's machine", and a person's own codespace is its name. */
+export const placeOf = (whose: Whose, short: string): string =>
+  whose.agent === undefined ? short : `${short}'s machine`;
+
+/** What a page calls the folder there: "tide's folder", or a person's own codespace by its name. */
+export const folderOf = (whose: Whose, short: string): string =>
+  whose.agent === undefined ? short : `${short}'s folder`;
+
 /** One string for each machine, for what a page keeps of it in the browser. */
 export const whoseKey = (whose: Whose): string =>
   whose.agent ?? `codespace:${whose.codespace}`;

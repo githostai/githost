@@ -21,6 +21,7 @@ import {
   type MachineChange,
   type MachineListing,
   type MachineRefusal,
+  placeOf,
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
@@ -187,7 +188,7 @@ export default function Machine(props: Props): ReactNode {
     return (
       <div className="mc-wait" role="status">
         {mark}
-        <p>Opening {short}'s machine…</p>
+        <p>Opening {placeOf(whose, short)}…</p>
       </div>
     );
   if (state.kind === "waking") {
@@ -195,7 +196,7 @@ export default function Machine(props: Props): ReactNode {
     return (
       <section className="mc-wait" aria-labelledby="mc-wake-h">
         {mark}
-        <h1 id="mc-wake-h">Waking {short}'s machine</h1>
+        <h1 id="mc-wake-h">Waking {placeOf(whose, short)}</h1>
         <p>
           This takes about a minute, and {short} itself stays asleep: you get
           its folder and a shell, and {short} doesn't start working.
@@ -371,7 +372,7 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "signed-out" && (
         <>
           <h1 id="mc-refused-h">You're signed out</h1>
-          <p>Sign in again to open {short}'s machine.</p>
+          <p>Sign in again to open {placeOf(whose, short)}.</p>
           <div className="mc-acts">
             <a
               className="btn btn-primary"
@@ -384,7 +385,7 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "unreachable" && (
         <>
-          <h1 id="mc-refused-h">{short}'s machine didn't answer</h1>
+          <h1 id="mc-refused-h">{placeOf(whose, short)} didn't answer</h1>
           <p>
             Nothing in its machine answered just now. Try again in a minute.
           </p>
@@ -517,7 +518,9 @@ function Open({
         <span className="mc-slash" aria-hidden="true">
           /
         </span>
-        <h1 className="mc-title">Its machine</h1>
+        <h1 className="mc-title">
+          {whose.agent === undefined ? "Your codespace" : "Its machine"}
+        </h1>
         <span className="mc-state">
           <span
             className={limit?.stopped === true ? "mc-dot off" : "mc-dot"}
