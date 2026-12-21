@@ -166,11 +166,8 @@ fn conversation(line: &Value) -> Option<Value> {
         } else if line["isMeta"] == true {
             // Claude Code's own words to the model, but for githost's own among them, which its page shows.
             parts.retain(|p| p["type"] == "text");
-            let githosts = parts
-                .first()
-                .and_then(|p| p["text"].as_str())
-                .is_some_and(|t| HOOK_SAID.is_match(t));
-            if line["hookText"] != true || !githosts {
+            let githosts = |p: &Value| p["text"].as_str().is_some_and(|t| HOOK_SAID.is_match(t));
+            if line["hookText"] != true || parts.is_empty() || !parts.iter().all(githosts) {
                 return None;
             }
             let mut out = when;

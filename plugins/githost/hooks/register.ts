@@ -4348,12 +4348,12 @@ function conversation(line: unknown): object | undefined {
     // Claude Code's own words to the model, but for githost's own among them, which the page shows.
     else if (line.isMeta === true) {
       content = parts.filter((p) => isObj(p) && p.type === "text");
-      const first = content.at(0);
       return line.hookText === true &&
-        first !== undefined &&
-        "text" in first &&
-        typeof first.text === "string" &&
-        HOOK_SAID.test(first.text)
+        content.length > 0 &&
+        content.every(
+          (p) =>
+            "text" in p && typeof p.text === "string" && HOOK_SAID.test(p.text),
+        )
         ? { ...when, isMeta: true, hookText: true, message: { content } }
         : undefined;
     } else if (line.isCompactSummary === true)
