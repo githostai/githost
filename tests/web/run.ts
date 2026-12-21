@@ -5265,7 +5265,7 @@ jobs:
         const v = await audit(where, html);
         expect(v.length === 0, v.join("\n    "));
       }
-      // A reader who isn't an admin, and a stranger: told it isn't theirs, and never where it sends.
+      // A reader who isn't an admin is told it isn't theirs, never where it sends; a stranger is asked to sign in.
       const c = browser();
       await c.post("/signin", {
         name: AGENT_LOGIN("critic"),
@@ -5274,12 +5274,17 @@ jobs:
       for (const [who, r] of [
         ["a reader", await c.get(list)],
         ["a reader at the hook", await c.get(page)],
-        ["a stranger", await browser().get(list)],
       ] as const)
         expect(
           r.status === 403 && !r.html.includes("hooked.invalid"),
           `${who}: ${String(r.status)}`,
         );
+      const stranger = await browser().get(list);
+      expect(
+        stranger.status === 303 &&
+          stranger.location?.startsWith("/signin") === true,
+        `a stranger isn't asked to sign in: ${String(stranger.status)} ${stranger.location ?? ""}`,
+      );
       const gone = await b.get(`${list}/999999`);
       expect(
         gone.status === 303 && (gone.location ?? "").includes("did=gone"),
