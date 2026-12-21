@@ -2122,7 +2122,10 @@ jobs:
             `${wiki}/Trail-Notes/_compare/${gone}?file=Trail-Notes.md` &&
           away.html.includes(
             `${wiki}/Trail-Notes/_history?file=Trail-Notes.md"`,
-          ),
+          ) &&
+          // Brought back from there too, by the edit that deleted it.
+          away.html.includes("Bring this page back") &&
+          away.html.includes(`value="${gone}"`),
         `a deletion found later: ${opened.status} ${opened.location ?? ""}, ${away.status}`,
       );
       const back = await b.post(`${wiki}/Trail-Notes/_edit`, {
@@ -2130,10 +2133,13 @@ jobs:
         edit: gone,
         file: "Trail-Notes.md",
       });
-      const again = await b.get(`${wiki}/Trail-Notes`);
+      const again = await b.get(back.location ?? wiki);
       expect(
-        back.status === 303 && again.html.includes("Kept words."),
-        `brought back: ${back.status}, ${again.status}`,
+        back.status === 303 &&
+          back.location === `${wiki}/Trail-Notes?back=Trail-Notes` &&
+          again.html.includes("Trail Notes is back.") &&
+          again.html.includes("Kept words."),
+        `brought back: ${back.status} ${back.location ?? ""}, ${again.status}`,
       );
     },
   );
