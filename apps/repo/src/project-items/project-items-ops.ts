@@ -17,8 +17,9 @@
 // Project is unreachable, as long as the queue's retries (Queue.QUEUE_RETRY, about a minute).
 // A label's or a milestone's change is sent to the Projects of every issue carrying it, a page a
 // message (project-items/carried), and a parent's new title to its sub-issues' Projects at once. A
-// person's new login reaches an item at the issue's next change. The repository's owner and name need no
-// telling: a Project puts the current ones on each item it answers (projects-ops.ts seen).
+// person's new login reaches an item at the issue's next change. A rename or a transfer tells every item
+// again the same way, and a Project's reads put the current owner and name on each item meanwhile
+// (projects-ops.ts seen).
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -46,12 +47,13 @@ interface ProjectItemsOfferMessage {
 }
 
 /**
- * A label or a milestone was renamed, recolored, moved, deleted or restored: tell the Projects of the
- * issues that carry it, a page a message, from issue `from` and its Projects after `projectId`.
+ * A label or a milestone was renamed, recolored, moved, deleted or restored, or the repository was
+ * renamed or moved to another owner: tell the Projects of the issues that carry it (for a repository,
+ * every issue that's an item), a page a message, from issue `from` and its Projects after `projectId`.
  */
 interface ProjectItemsCarriedMessage {
   readonly type: "project-items/carried";
-  readonly kind: "label" | "milestone";
+  readonly kind: "label" | "milestone" | "repository";
   readonly id: number;
   readonly from: number;
   readonly projectId: number;
@@ -231,6 +233,27 @@ function recorded(
   event: Events.Def,
   now: number,
 ): void {
+  // The repository's name or owner, which every item here copies: each told again, a page at a time.
+  if (
+    (event.type === "repo.transferred" ||
+      (event.type === "repo.edited" &&
+        event.payload["renamedFrom"] !== null &&
+        event.payload["renamedFrom"] !== undefined)) &&
+    ProjectItemsSql.anyMember(sql)
+  ) {
+    queueCarried(
+      sql,
+      {
+        type: "project-items/carried",
+        kind: "repository",
+        id: repoId,
+        from: 0,
+        projectId: 0,
+      },
+      now,
+    );
+    return;
+  }
   if (CHANGES_CARRIED.has(event.type)) {
     const { kind, id } = event.subject;
     // The issues are found when it runs, so the edit costs the same however many carry it.
@@ -319,6 +342,7 @@ async function factsStep(
   const told = await context.ports.projectFacts.tell(message.projectId, {
     repoId: entity.repoId,
     repo: entity.name,
+    ownerId: entity.ownerId,
     issue,
     extras: extrasOf(sql, entity.repoId, issue),
   });
@@ -404,6 +428,7 @@ async function offerStep(
   const answer = await context.ports.projectFacts.offer(projectId, {
     repoId: entity.repoId,
     repo: entity.name,
+    ownerId: entity.ownerId,
     issue,
     extras: extrasOf(sql, entity.repoId, issue),
   });
