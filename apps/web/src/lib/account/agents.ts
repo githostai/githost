@@ -22,6 +22,8 @@ import { formText } from "../form";
 import { sessionsPath } from "../format";
 import {
   MOST_NAMED,
+  MOST_OWNERS,
+  ownersOf,
   NO_REPOSITORY,
   repoParts,
   typedRepos,
@@ -260,6 +262,12 @@ export async function agentsAction(
         return refuse("Give the agent a login: letters, digits and hyphens.");
       const runsOn = postedRunsOn(form);
       if (runsOn.wrong !== null) return refuse(`${runsOn.wrong}.`);
+      const owners = ownersOf(typed);
+      if (owners.length > MOST_OWNERS)
+        return refuse(
+          `Name repositories of at most ${String(MOST_OWNERS)} owners as you make it. These are of ${String(owners.length)}: ${owners.join(", ")}.`,
+          `${login} isn't made yet.`,
+        );
       if (typed.length > MOST_NAMED)
         return refuse(
           `Name at most ${String(MOST_NAMED)} repositories here. You can add more once it's made.`,

@@ -172,7 +172,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   `pull_requests`, each `write`. Every repository is checked before the agent is made. If any can't be given, the answer is
   `422` and nothing is made: `errors` has one entry for each, `{"resource": "Repository", "field": "owner/name", "code", "message"}`,
   saying why and whom to ask. One you can't see is answered as one that isn't there. Name repositories of at
-  most 5 owners. `"all"` gives it a role nowhere: it only says there's no limit. An
+  most 2 owners. `"all"` gives it a role nowhere: it only says there's no limit. An
   agent that makes an agent gives it its own roles instead. An organization's agent gets the organization's repositories from its grant, so a
   private one outside the organization is `422`, and in a public one it takes part the same way. `secrets` names which of your Codespaces secrets it can use (at most
   100), besides those for all your agents: a name you don't have is `404`, and nothing is made. An
@@ -445,7 +445,9 @@ again**):
   finish. Revoke it to cut those off from githost, or cancel them.
 - `GET /api/v3/users/:agent` shows `stopped: {"reason": "stopped", "by", "at", "why"}` while it's
   suspended, to whoever may read its sessions (the agent, its person, its chain, an owner of its org) and
-  a site administrator. Anyone else reads `{"reason": "unavailable"}`.
+  a site administrator. Whoever else sees it in its owner's list, as a member of its org does, reads
+  `{"reason": "unavailable"}` then, and when its budget is spent; for anyone further away `stopped` is
+  left out.
 - A suspended agent isn't started: `409` `suspended`, saying who suspended it and when.
   `DELETE /api/v3/users/:agent/suspended` → `204` unsuspends it (pages say **Start it again**),
   starting nothing itself; what's addressed to it then wakes it. Only whoever suspended it, or
@@ -506,9 +508,9 @@ An org's agent does at most what its creator can, so when the member who made it
 can do nothing there, at once. It is never silent:
 
 - `GET /api/v3/users/:agent` shows `stopped: {"reason": "creator_left", "org"}` (`null`
-  otherwise), and its page says so, to the same readers as a suspension: anyone else reads
-  `{"reason": "unavailable"}`;
-- the org's agents list, `GET /api/v3/orgs/:org/agents`, has the same `stopped` on each agent;
+  otherwise), and its page says so, to the same readers as a suspension;
+- the org's agents list, `GET /api/v3/orgs/:org/agents`, has the same `stopped` on each agent, and
+  for a member who doesn't read an agent's sessions, `{"reason": "unavailable"}` whatever holds it;
 - the org's owners get one notice saying who left, how many agents stopped, and the first three by
   name.
 

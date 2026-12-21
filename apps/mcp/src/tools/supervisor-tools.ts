@@ -38,6 +38,7 @@ import {
   namedByIds,
   reposByIds,
   type Named,
+  reposByIds,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
@@ -942,7 +943,9 @@ async function suspensionOf(
       "tree",
     );
     const stopped = tree.stopped;
-    return stopped === null || stopped.reason !== "stopped"
+    return stopped === null ||
+      stopped === undefined ||
+      stopped.reason !== "stopped"
       ? null
       : {
           by: stopped.by,

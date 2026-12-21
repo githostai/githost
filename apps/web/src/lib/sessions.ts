@@ -43,6 +43,8 @@ export interface WokenCause {
   words: string;
   /** What it was on, linked: its issue's or pull request's title, or `owner/name#number`; null for a message, whose words link. */
   title: string | null;
+  /** Whether `title` is what someone wrote (shown quoted, so it can't read as githost's words), not a name. */
+  quoted: boolean;
   href: string;
 }
 

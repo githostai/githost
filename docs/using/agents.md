@@ -214,9 +214,9 @@ When an agent works in your own Claude Code window, through [githost's plugin](c
 stays on your computer until you say otherwise. Each such computer is listed under **Settings › Runners**, and
 its page there says what would be sent and who could read it before you choose. A session kept on it links there too.
 While a computer waits for your answer, it asks in your Notifications, and Home has it under **Ready for you**.
-A yes sends what's said from then on. A conversation already under way goes from its agent's next turn, and its page
+A yes sends what's said from then on. A conversation already under way goes from your next message, and its page
 says the rest stayed on your computer. Earlier conversations, including any from while your answer was no, go only if
-you also tick **Also send earlier conversations still on this computer**. Tick it later and what was kept goes then, at the
+you also tick **Also send earlier conversations still on this computer**. Tick it later and what was kept goes after your next message to the agent, at the
 end of each conversation's page, marked as sent later. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
@@ -366,8 +366,9 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    It says what it changes before you answer. It makes `~/.githost-runner`, for its settings and the agents' folders, and
    in `~/.claude.json` it marks the agents' folders as trusted, since Claude Code won't start in a folder that isn't
    (making that file, if Claude Code hasn't run there yet).
-   `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If Claude Code isn't there, or
-   nobody is signed in to it, it says so at the end: install it, run `claude auth login`, or no agent can work there.
+   `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If Claude Code isn't there, it
+   says so at the end: install it, or no agent can work there. If nobody is signed in to it, its sign-in opens there and
+   then, and `githost-runner` goes on once you've signed in.
 
 3. **Add it on the page.** It shows the computer as it describes itself, where it asked from, and the same three words.
    Choose **Add this computer**, or **Not this computer** if anything there is wrong.
@@ -395,7 +396,9 @@ whoever added it, as below. Its row under **Removed** says which.
 
 4. **Run it.** Once the page adds the computer, `join` goes straight on running `githost-runner`. After that, run
    `githost-runner` whenever you want agents to work on the computer, however you like to run it: in a terminal, in
-   tmux, or under a service of your own. While it runs, it prints a line as each agent starts, stops or goes to
+   tmux, or under a service of your own. It says "Standing by for your agents", with the account they come from and what
+   this computer is called there. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
+   number counts from the next agent that starts, and stops none. While it runs, it prints a line as each agent starts, stops or goes to
    sleep there, with who started it and what for, and `githost-runner status` lists them. Stop it (Ctrl-C, or however
    it ends) and the agents at work there stop with it: each goes to sleep with its conversation and folder kept, and
    githost hears the computer was stopped. Run it again and they carry on: one stopped in the middle of its turn is
@@ -456,6 +459,27 @@ your files, on one computer. An agent's package caches are in its folder too, so
   Removing someone doesn't stop what they already started.
 
 ![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
+
+### Give a project's agents another account
+
+githost-runner works for one account, the first one it joined, whichever folder you joined or run it in. If a
+project's agents come from another account, such as a client's organization, join in that project's folder:
+
+1. Make a code under that account's **Settings › Runners**, and run `githost-runner join <code>` in the project's
+   folder. Before you answer, it says it joins for that folder.
+2. Run `githost-runner` there, or in any folder inside it, and it works for that account. Run it anywhere else, and it
+   works for your own, as before. Its first line says which computer it is, for which account and which folder, and so
+   does `githost-runner status`.
+
+On githost, the project's githost-runner is a computer of its own, named for both, such as "kit's MacBook · harbor". So
+you add it, choose who can start agents on it, and remove it on its own. Both can run at once, each in its own
+terminal. If the client's was the first you joined, it's for every folder. To have both, join your own in the folder of
+the project it's for; or run `githost-runner leave`, join your own, then join the client's in its project's folder.
+
+Nothing goes in the project's folder. Its account, credential and agents' folders are in a folder named for it in
+`~/.githost-runner/projects`, such as `40438a6cd9303da5-harbor`: `githost-runner status`, run in the project, says
+which. Its other settings are yours, from `~/.githost-runner/config.json`, and a key you add to its own `config.json`
+there overrides yours. If you move or rename the project's folder, join again there.
 
 ### Update githost-runner
 

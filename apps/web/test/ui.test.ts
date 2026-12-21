@@ -741,7 +741,7 @@ void describe("server rendering", () => {
     // page opens, would only spend.
     assert.match(
       ledger,
-      /It has no role yet in <a href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<\/a>\. Someone who administers it can give it one\./,
+      /It has no role yet in <a href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<\/a>\. Whoever administers it can give it one: its <a href="\/acceptance\/atlas\/people"[^>]*>People<\/a> page says who\./,
     );
     assert.match(ledger, /<a [^>]*href="#write-text"[^>]*>[\s\S]*?Answer/);
     assert.match(ledger, /id="write-text"/);
@@ -1020,15 +1020,15 @@ void describe("server rendering", () => {
       /href="\/agents\/ada\/builder-1\?confirm=revoke#revoke"/,
     );
     assert.doesNotMatch(page, /name="action" value="(rotate|revoke)"/);
-    // The agents it started, whoever spoke last first: each with its words, or that they aren't
-    // ada's to read, its state, and what it spent.
+    // The agents it started, whoever spoke last first: each with its words, or that it has
+    // none, its state, and what it spent.
     const team = page.slice(page.indexOf('id="started-h"'));
     assert.ok(team.indexOf("ledger-bot") < team.indexOf("helper"));
     assert.match(team, /Adding up the month for/);
     assert.match(team, /\$4\.50<span class="muted"[^>]*> of \$20\.00/);
     assert.match(
       team,
-      /helper<\/a>[\s\S]*?You can(?:'|&#39;)t read its statuses or what it spends\.[\s\S]*?>Stopped</,
+      /helper<\/a>[\s\S]*?Hasn(?:'|&#39;)t said what it(?:'|&#39;)s on yet\.[\s\S]*?>Stopped</,
     );
     // What below it needs ada, above everything else it started: helper, stopped, in /agents' own row
     // (AgentStatus), and ledger-bot, which needs nothing, not at all.
@@ -1560,7 +1560,7 @@ void describe("server rendering", () => {
     assert.match(page, /Reading\./);
     assert.match(
       page,
-      />fold-diacritics-in-lookups<\/a>(?:(?!<\/li>)[\s\S])*You can(?:'|&#39;)t read its statuses or what it spends/,
+      />fold-diacritics-in-lookups<\/a>(?:(?!<\/li>)[\s\S])*>not available<(?:(?!<\/li>)[\s\S])*You can(?:'|&#39;)t read its statuses or what it spends/,
     );
     assert.match(page, /<h1[^>]*>Who started whom</);
     // Depth first, each under the one that started it: helper and ledger-bot in a list inside
@@ -2310,6 +2310,12 @@ void describe("server rendering", () => {
       /merged[\s\S]{0,400}?href="\/acceptance\/atlas\/pull\/2"[\s\S]{0,1200}?into[\s\S]{0,600}?main/,
     );
     assert.match(page, /squash as/);
+    // A merge past its branch's rule says what it skipped, the check by its name in code, as the pull
+    // request's page says it.
+    assert.match(
+      page,
+      /bypassing the branch(?:'|&#x27;|&#39;)s rule<\/strong>:(?:<!-- -->)? ?(?:<!-- -->)?failing check <code>test<\/code>(?:<!-- -->)?, (?:<!-- -->)?merge queue required/,
+    );
     // A push to a pull request names the revision it made.
     assert.match(
       page,
@@ -3759,8 +3765,13 @@ void describe("server rendering", () => {
       await r.body?.cancel();
       return `${r.status} ${r.headers.get("location")}`;
     };
-    const ours = (page: string, ref: string, path: string) =>
-      `302 /acceptance/atlas/${page}?${new URLSearchParams(path === "" ? { ref } : { ref, path })}`;
+    // The default branch goes unnamed: a file there has one address (format.ts linkRef).
+    const ours = (page: string, ref: string, path: string) => {
+      const q = new URLSearchParams();
+      if (ref !== "") q.set("ref", ref);
+      if (path !== "") q.set("path", path);
+      return `302 /acceptance/atlas/${page}${q.size > 0 ? `?${q}` : ""}`;
+    };
     const sha = "a1".repeat(20);
     assert.equal(
       await at("blob/agents/builder-1/csv/src/parse.ts"),
@@ -3768,7 +3779,7 @@ void describe("server rendering", () => {
     );
     assert.equal(
       await at("blob/main/README.md?plain=1"),
-      `${ours("blob", "refs/heads/main", "README.md")}&plain=1`,
+      `${ours("blob", "", "README.md")}&plain=1`,
     );
     assert.equal(
       await at(`blob/${sha}/README.md`),
@@ -3778,18 +3789,15 @@ void describe("server rendering", () => {
       await at("tree/v0.1/src"),
       ours("tree", "refs/tags/v0.1", "src"),
     );
-    assert.equal(await at("tree/main"), ours("tree", "refs/heads/main", ""));
+    assert.equal(await at("tree/main"), ours("tree", "", ""));
     assert.equal(
       await at("commits/agents/builder-1/csv/src"),
       ours("commits", "refs/heads/agents/builder-1/csv", "src"),
     );
-    assert.equal(
-      await at("commits/main"),
-      ours("commits", "refs/heads/main", ""),
-    );
+    assert.equal(await at("commits/main"), ours("commits", "", ""));
     assert.equal(
       await at("blame/main/README.md"),
-      ours("blame", "refs/heads/main", "README.md"),
+      ours("blame", "", "README.md"),
     );
     assert.equal(
       await at("blob/HEAD/a%20b%23.md"),
@@ -4580,6 +4588,11 @@ void describe("server rendering", () => {
       });
     const runnersPage = await get("/settings/runners");
     assert.match(runnersPage, /laptop/);
+    // What githost-runner there says (Claude Code not signed in) leads to the computer's page, which has its words.
+    assert.match(
+      runnersPage,
+      /githost-runner says<\/dt><dd[^>]*><a href="\/settings\/runners\/r1"[^>]*>one thing to look at</,
+    );
     // A computer that took itself off is still said, with who removed it.
     assert.match(runnersPage, /id="removed-h"[^>]*>Removed</);
     assert.match(runnersPage, /old laptop[\s\S]*Removed itself/);
@@ -4701,7 +4714,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       joining,
-      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, in Claude Code, as the person signed in to it\. They run commands without asking first\. On githost they work under their own names, not yours\./,
+      /While githost-runner is running there, agents you allow can work on it, in Claude Code, as the person signed in to it\. They run commands without asking first\. On githost they work under their own names, not yours\./,
     );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {
@@ -4980,7 +4993,7 @@ void describe("server rendering", () => {
     const page = pathsAsText(await get("/settings/tokens/ending"));
     // One group for each day they end on: yesterday's, paused, then the rest.
     assert.match(page, /x-sync(?:'|&#39;)s token ended on/);
-    assert.match(page, /The tokens of 10 agents end on/);
+    assert.match(page, /The tokens of 11 agents end on/);
     const row = (login: string): string => {
       const of = page.split("<li").find((x) => x.includes(login));
       assert.ok(of !== undefined, login);
@@ -4995,6 +5008,11 @@ void describe("server rendering", () => {
     assert.match(
       row("ada/y-sync"),
       /Made with a token you(&#39;|')ve since replaced or revoked\. Tick it only if you know it/,
+    );
+    assert.doesNotMatch(box("acceptance/relay"), /checked|disabled/);
+    assert.match(
+      row("acceptance/relay"),
+      /Given its token with another owner(&#39;|')s, since replaced or revoked\. Tick it only if you know it/,
     );
     // Those to think about, and three of the seven that start ticked; the rest folded, still sent.
     const fold = page.slice(page.indexOf("4 more, all ticked"));
@@ -7655,7 +7673,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       facts,
-      /Only with Keep them on githost\. That includes what was said before you answered, or while your answer was no\./,
+      /Only with Keep them on githost\. That includes what was said before you answered, or while your answer was no\. They(?:'|&#39;)re sent after your next message to the agent\./,
     );
     assert.match(
       facts,
@@ -7772,7 +7790,7 @@ void describe("server rendering", () => {
     // A yes for builder-1 alone, its earlier conversations too: said, and shown as chosen.
     assert.match(
       open,
-      /<input type="checkbox" name="earlier" value="1"[^>]*>\s*<span[^>]*>With that, also send its earlier conversations still on Ada(&#39;|')s laptop, including any from while your answer was no<\/span>/,
+      /<input type="checkbox" name="earlier" value="1"[^>]*>\s*<span[^>]*>With that, also send its earlier conversations still on Ada(&#39;|')s laptop, including any from while your answer was no\. They(?:'|&#39;)re sent after your next message to it\.<\/span>/,
     );
     const yes = await post({
       action: "transcripts",

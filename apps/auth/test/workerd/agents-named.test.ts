@@ -218,9 +218,9 @@ describe("the repositories a person names as they make an agent", () => {
     ]);
   });
 
-  it("are at most five owners', and none for a grant that lists none", async () => {
+  it("are at most two owners', and none for a grant that lists none", async () => {
     const owners = await env.directory.batch<{ readonly id: number }>(
-      [1, 2, 3, 4, 5, 6].map((i) =>
+      [1, 2, 3].map((i) =>
         env.directory
           .prepare(
             "INSERT INTO accounts (login, login_lc, type, created_at) VALUES (?1, ?1, 'User', 0) RETURNING id",
@@ -238,7 +238,7 @@ describe("the repositories a person names as they make an agent", () => {
       ),
     );
     const refused = await make("finder", {
-      repos: [700, 701, 702, 703, 704, 705],
+      repos: [700, 701, 702],
     });
     expect([refused.status, field(refused.body, "type")]).toEqual([
       422,

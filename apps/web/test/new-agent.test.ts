@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   NO_REPOSITORY,
+  ownersOf,
   repoParts,
   typedRepos,
   whyNotGiven,
@@ -75,4 +76,12 @@ void test("the reason is beside the repository it's about, and the others have n
       why: "Name it by its owner and its name, such as maya/field-notes.",
     },
   ]);
+});
+
+void test("the owners named are each counted once, whatever their case, and a name with no owner isn't one", () => {
+  assert.deepEqual(
+    ownersOf(["harbor/host", "Harbor/docs", "mara/garden", "nonsense"]),
+    ["harbor", "mara"],
+  );
+  assert.deepEqual(ownersOf([]), []);
 });

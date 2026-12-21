@@ -11,6 +11,20 @@ export interface NamedRepo {
 /** The most repositories one form names: more are added from each repository's settings. */
 export const MOST_NAMED = 10;
 
+/** The most owners whose repositories a making names (auth's `MAX_NAMED_OWNERS`); the rest are added once it's made. */
+export const MOST_OWNERS = 2;
+
+/** The owners of the repositories typed, each once, in the order first named; a name with no owner part is left out. */
+export function ownersOf(typed: readonly string[]): string[] {
+  const byLower = new Map<string, string>();
+  for (const name of typed) {
+    const owner = repoParts(name)?.owner;
+    if (owner !== undefined && !byLower.has(owner.toLowerCase()))
+      byLower.set(owner.toLowerCase(), owner);
+  }
+  return [...byLower.values()];
+}
+
 /**
  * The id sent for a name no repository has. No repository has this id either, so auth answers it as it
  * answers one the person can't see, and the form never tells the two apart.
