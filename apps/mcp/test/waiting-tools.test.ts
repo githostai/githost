@@ -167,7 +167,7 @@ describe("waiting_for_me", () => {
                 subject: {
                   type: "Issue",
                   title: "Which spelling?",
-                  url: "/r/8/issues/4",
+                  url: "/repos/8/issues/4",
                   number: 4,
                 },
                 reason: "mention",
