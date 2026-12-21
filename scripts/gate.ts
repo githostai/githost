@@ -481,25 +481,29 @@ async function slot(): Promise<() => void> {
  */
 if (args.includes("--plan")) {
   const names = new Set(chosen.map((s) => s.name));
+  // Longest first: a run gets 8 machines at a time (suites.yml), so what starts last should be short, and a
+  // full run ends with its longest suite. By main's own run of 2026-12-20: system 19 min, billing 17, api/3 13.
   const MACHINES: readonly (readonly string[])[] = [
-    ["tsc", "fmt", "lint", "paths", "plugin", "brand", "selfhost", "config"],
-    ["cargo", "clippy"],
-    ["api/1", "api"],
-    ["api/2"],
-    ["api/3"],
-    ["web", "battery", "gh"],
+    ["system"],
     ["billing", "backup", "backup-plain", "backup-scheduled", "rows"],
-    ["serve"],
+    ["cargo", "clippy"],
+    ["api/3"],
+    ["api/2"],
     ["ui", "signin"],
+    ["api/1", "api"],
+    ["web", "battery", "gh"],
+    ["serve"],
+    ["tsc", "fmt", "lint", "paths", "plugin", "brand", "selfhost", "config"],
   ];
   const plan: string[][] = [];
-  if (names.delete("unit")) plan.push(...unitParts.map((u) => [u.name]));
+  const unit = names.delete("unit");
   for (const m of MACHINES) {
     const here = m.filter((n) => names.delete(n));
     if (here.length > 0) plan.push(here);
   }
   // Anything named nowhere above (a suite added later) gets a machine of its own.
   for (const n of names) plan.push([n]);
+  if (unit) plan.push(...unitParts.map((u) => [u.name]));
   // Where the base isn't known to whoever runs it (away.ts's machines hold one commit), the files go along.
   const changed =
     onlyChange && process.env.GATE_BASE === undefined

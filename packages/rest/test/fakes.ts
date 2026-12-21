@@ -885,6 +885,8 @@ const review = (
   state: kind === "pull" ? "merged" : "open",
   title,
   authorId,
+  // Mona owns what she wrote; her agent's standing is one its repository hasn't said.
+  authorRelation: authorId === MONA ? "owner" : null,
   involved: [],
   labels: [{ name: "bug", color: "d73a4a" }],
   createdAt: Date.UTC(2026, 0, day),

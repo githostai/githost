@@ -1,5 +1,6 @@
 // The guide, followed by somebody who already uses Claude Code (docs/using/agents.md, "Set up a computer to
-// run agents"): install, join an organization at a terminal, start an agent, stop, leave, uninstall. Then
+// run agents"): install, join an organization at a terminal, which goes on running, start an agent, stop it
+// with Ctrl-C, run it again, leave, uninstall. Then
 // every difference in their home folder has to have a reason, and their own Claude Code has to be as it was.
 //
 //   GITHOST_PREBUILT=<dir> node tests/runner/guide.ts <folder for what was printed>
@@ -68,6 +69,11 @@ async function until(
   check(what, false, `not within ${String(secs)} s`);
   return false;
 }
+
+/** githost-runner going on at a terminal: what it has said so far, and Ctrl-C, which ends it. */
+type Running = { said: () => string; stop: () => Promise<string> };
+/** The last one started, for what explains a failure. */
+let last: Running | undefined;
 
 // ---- the guide's own words
 
@@ -706,21 +712,6 @@ async function walk(
   const hooksBefore = readFileSync(hooked, "utf8")
     .split("\n")
     .filter((l) => l.startsWith("/"));
-  // The sign-in is made up, in their shell alone. One saved by `claude` reaches what launchd and systemd
-  // start, so this one is put where those look, and config.json passes it on (below).
-  const [MADE, TO] = [
-    shell["CLAUDE_CODE_OAUTH_TOKEN"] ?? "",
-    shell["ANTHROPIC_BASE_URL"] ?? "",
-  ];
-  for (const [k, v] of [
-    ["CLAUDE_CODE_OAUTH_TOKEN", MADE],
-    ["ANTHROPIC_BASE_URL", TO],
-  ] as const)
-    spawnSync(
-      mac ? "launchctl" : "systemctl",
-      mac ? ["setenv", k, v] : ["--user", "set-environment", `${k}=${v}`],
-      { stdio: "inherit" },
-    );
   const [before, stateBefore, keysBefore] = [picture(), state(), keychain()];
   const unwatch = watchWhoMakes();
 
@@ -731,7 +722,8 @@ async function walk(
   says("**Make a code.**");
   const page = await makeCode(BASE, { session: ines.session, org: "quarry" });
   says("githost-runner join ");
-  const joined = await joins(page);
+  let running = await joins(page);
+  const joined = running.said();
   check(
     "join: the computer is on githost",
     joined.includes("This computer is on "),
@@ -743,23 +735,36 @@ async function walk(
       joined.indexOf(".claude.json") < joined.indexOf("[y/N]"),
     joined,
   );
-  // The one thing done that the guide doesn't say, because the sign-in is made up.
+  check(
+    "join goes straight on running",
+    joined.includes("githost-runner is running."),
+    joined,
+  );
+  // The one thing done that the guide doesn't say, because the sign-in is made up: config.json passes it
+  // on to the agents' sessions. githost-runner reads config.json as it starts, so it's stopped and run again.
   const config = join(runners, "config.json");
   const cfg = JSON.parse(readFileSync(config, "utf8")) as Record<
     string,
     unknown
   >;
-  // Where Claude Code's sandbox can't start (Ubuntu 24.04 and later as it comes), join says so and asks
-  // whether agents may work without it; everywhere else, they keep it.
+  // Where Claude Code's sandbox can't start (Ubuntu 24.04 and later as it comes), join says so, and what
+  // agents without it reach, and asks nothing more; everywhere else, they keep it and it says nothing of it.
   const withoutSandbox = process.env["GUIDE_WITHOUT_SANDBOX"] === "1";
   check(
     withoutSandbox
-      ? "join: it says Claude Code's sandbox can't start here, and asks to go on without it"
+      ? "join: it says Claude Code's sandbox can't run here, and what agents reach without it"
       : "join: agents keep Claude Code's sandbox here",
-    joined.includes("without Claude Code's sandbox? [y/N]") ===
-      withoutSandbox && (cfg["without_sandbox"] === true) === withoutSandbox,
+    joined
+      .replaceAll(/\s+/g, " ")
+      .includes("so agents here run without it.") === withoutSandbox &&
+      joined
+        .replaceAll(/\s+/g, " ")
+        .includes("so any agent here could act as any other") ===
+        withoutSandbox &&
+      joined.split("[y/N]").length === 2,
     joined,
   );
+  await running.stop();
   writeFileSync(
     config,
     JSON.stringify({
@@ -767,36 +772,9 @@ async function walk(
       pass_env: ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"],
     }),
   );
+  says("**Run it.**");
+  running = await runs("run it", says("githost-runner"));
 
-  r = await types("start", says("githost-runner start"));
-  check("start", r.code === 0, r.said);
-  // Run again, as the guide says to after an upgrade it doesn't switch to by itself: the service running is
-  // replaced by one started again from the path, and not left as it was.
-  const servicePid = (): number => {
-    const said = mac
-      ? spawnSync("launchctl", [
-          "print",
-          `gui/${process.getuid?.() ?? 0}/ai.githost.runner`,
-        ]).stdout.toString()
-      : spawnSync("systemctl", [
-          "--user",
-          "show",
-          "-p",
-          "MainPID",
-          "--value",
-          "githost-runner.service",
-        ]).stdout.toString();
-    const pid = mac ? /\bpid = (\d+)/.exec(said)?.[1] : said.trim();
-    return Number(pid ?? 0);
-  };
-  const first = servicePid();
-  r = await types("start, again", "githost-runner start");
-  const again = servicePid();
-  check(
-    "start again replaces the running service",
-    r.code === 0 && first > 0 && again > 0 && again !== first,
-    `${first} then ${again}: ${r.said}`,
-  );
   const sessions = async (): Promise<{ id: string; state: string }[]> =>
     (
       await ask<{ sessions: { id: string; state: string }[] }>(
@@ -817,9 +795,11 @@ async function walk(
     existsSync(join(folder, "made")),
   );
   await types("Claude Code's folders, once the agent has worked", theirs);
-  const stopAt = guide.indexOf("githost-runner stop", reached);
-  check("the guide says how to stop it", stopAt > 0);
-  says("githost-runner stop");
+  check(
+    "it says in a line that the agent started",
+    running.said().includes(`${agent} started`),
+    running.said(),
+  );
   const status = says("githost-runner status");
   r = await types("status", status);
   check(
@@ -832,18 +812,38 @@ async function walk(
     240,
     () => (asked[WORKS] ?? 0) >= 3,
   );
-  r = await types("stop", "githost-runner stop");
-  check("stop", r.code === 0, r.said);
+  says("Stop it (Ctrl-C");
+  let said = await running.stop();
+  check(
+    "Ctrl-C stops it, and it says so",
+    said.includes("githost-runner stopped."),
+    said,
+  );
+  check(
+    "and says the agent went to sleep",
+    said.includes(`${agent} is asleep`),
+    said,
+  );
+  await until("githost hears the agent is asleep", 60, async () =>
+    (await sessions()).some((s) => s.state === "asleep"),
+  );
   await types("Claude Code's folders, once stopped", theirs);
   r = await types("status, stopped", status);
-  r = await types("start again", "githost-runner start");
-  check("start again", r.code === 0, r.said);
+  says("Run it again");
+  running = await runs("run it again", "githost-runner");
   await until("githost still has its session", 60, async () =>
     (await sessions()).some((s) => s.state !== "ended"),
+  );
+  said = await running.stop();
+  check(
+    "Ctrl-C stops it again",
+    said.includes("githost-runner stopped."),
+    said,
   );
 
   await types("Claude Code's folders, before `leave`", theirs);
   r = await types("leave", says("githost-runner leave"));
+  says("If `githost-runner` is running, stop it");
   await types("Claude Code's folders, after `leave`", theirs);
   // What the agent's session said of githost's server, as `leave` ended it: whether it was refused,
   // and what it did then.
@@ -960,23 +960,50 @@ async function walk(
   );
 }
 
-/** The command the page shows, at a terminal: yes to the account, yes on the page, no to the background. */
+function keeps(
+  name: string,
+  command: string,
+  c: ChildProcess,
+): Running & { output: { said: string } } {
+  const output = { said: "" };
+  const closed = new Promise<number | null>((done) => c.on("close", done));
+  const run = {
+    output,
+    said: () => output.said,
+    stop: async (): Promise<string> => {
+      c.stdin?.write("\x03");
+      const late = setTimeout(() => c.kill("SIGKILL"), 120_000);
+      const code = await closed;
+      clearTimeout(late);
+      keep(name, command, output.said, code);
+      return output.said;
+    },
+  };
+  last = run;
+  return run;
+}
+
+/** The command the page shows, at a terminal: yes to the account, yes on the page, and it goes on running. */
 async function joins(
   page: Awaited<ReturnType<typeof makeCode>>,
-): Promise<string> {
+): Promise<Running> {
   const c = terminal(page.command);
-  let said = "";
-  let answered = 0;
+  const run = keeps("join", page.command, c);
+  let answered = false;
   let added = false;
   const read = (d: Buffer): void => {
-    said += d.toString().replaceAll("\r", "");
-    const asks = said.split("[y/N]").length - 1;
-    if (asks > answered) {
-      answered = asks;
-      if (asks === 1) setTimeout(() => c.stdin?.write("y\n"), 300);
-      else setTimeout(() => c.stdin?.end("\n"), 300);
+    run.output.said += stripVTControlCharacters(
+      d.toString().replaceAll("\r", ""),
+    );
+    const said = run.output.said;
+    if (!answered && said.includes("[y/N]")) {
+      answered = true;
+      setTimeout(() => c.stdin?.write("y\n"), 300);
     }
-    const words = /three words:\n\n\s+(\S+ \S+ \S+)\n/.exec(said)?.[1];
+    // The words come with the question; the page can add it once githost has the yes.
+    const words = said.includes("Waiting for the page")
+      ? /three words:\n\n\s+(\S+ \S+ \S+)\n/.exec(said)?.[1]
+      : undefined;
     if (words !== undefined && !added) {
       added = true;
       void page
@@ -986,11 +1013,31 @@ async function joins(
   };
   c.stdout?.on("data", read);
   c.stderr?.on("data", read);
-  const late = setTimeout(() => c.kill(), 120_000);
-  const code = await new Promise<number | null>((done) => c.on("close", done));
-  clearTimeout(late);
-  keep("join", page.command, said, code);
-  return said;
+  const ended = new Promise<void>((done) => c.on("close", () => done()));
+  await Promise.race([
+    until("join goes on running", 120, () =>
+      run.output.said.includes("githost-runner is running."),
+    ),
+    ended,
+  ]);
+  return run;
+}
+
+/** `command` at a terminal, which goes on running until it's stopped. */
+async function runs(name: string, command: string): Promise<Running> {
+  const c = terminal(command);
+  const run = keeps(name, command, c);
+  const read = (d: Buffer): void => {
+    run.output.said += stripVTControlCharacters(
+      d.toString().replaceAll("\r", ""),
+    );
+  };
+  c.stdout?.on("data", read);
+  c.stderr?.on("data", read);
+  await until(`${name}: it's running`, 60, () =>
+    run.output.said.includes("githost-runner is running."),
+  );
+  return run;
 }
 
 /** What explains a failure: Claude Code's sessions and logs, githost-runner's, the agent's conversation. */
@@ -1001,11 +1048,8 @@ async function explain(): Promise<void> {
   );
   for (const id of new Set(list.said.match(/\b[0-9a-f]{8}\b/g) ?? []))
     await types(`its log of ${id}`, `claude logs ${id} 2>&1 | tail -40`);
-  await types(
-    "githost-runner's log",
-    mac
-      ? `tail -80 '${join(runners, "service.log")}' 2>&1`
-      : "journalctl --user -u githost-runner --no-pager -n 80 2>&1",
+  console.log(
+    `--- what githost-runner said\n${last?.said().slice(-6000) ?? "(it wasn't run)"}\n`,
   );
   await types(
     "the conversations Claude Code kept",
