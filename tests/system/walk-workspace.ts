@@ -421,7 +421,7 @@ try {
     await step(
       `${name}: the same line changed by both asks which to keep, and keeping both saves both`,
       async () => {
-        if (phone) await side(/^Files/).click();
+        await side(/^Files/).click();
         // Back to the file the way a person would: by name again, which brings its tab forward.
         await p.getByRole("button", { name: /^Find a file/ }).click();
         await p.keyboard.type(`shop/look${String(i)}`);
