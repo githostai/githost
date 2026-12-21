@@ -156,7 +156,10 @@ function partway(older: string, newer: string): string {
   const first = order.slice(0, order.indexOf("auth"));
   if (!first.includes("repo"))
     throw new Error(`a deploy replaces auth before repo: ${order.join(", ")}`);
-  for (const w of WORKERS.filter((x) => first.includes(x.role))) {
+  // A Worker the older version hasn't got serves nothing of its data yet, and this checkout's serve needs it.
+  for (const w of WORKERS.filter(
+    (x) => first.includes(x.role) || !existsSync(join(older, x.dir)),
+  )) {
     rmSync(join(dir, w.dir), { recursive: true, force: true });
     cpSync(join(newer, w.dir), join(dir, w.dir), { recursive: true });
   }
