@@ -1,5 +1,6 @@
 // What takes the person signed in themselves, past a personal token (org-agents.test.ts): approving an
-// app, unlinking a sign-in method and making a sign-in link. Each is tried on the real seal of every
+// app, unlinking a sign-in method, making a sign-in link, linking an identity and making a site
+// administrator. Each is tried on the real seal of every
 // credential a leaked token is or can make, through the service route a front calls, then in a session
 // the person signed in to.
 import { SELF, env } from "cloudflare:test";
@@ -233,6 +234,107 @@ describe("in a session they signed in to, and on nothing a token is or opened", 
       "Must be a site administrator",
     ]);
   });
+
+  /** The administrator's seal for a restore's run, as api gets it once the engine says it's going. */
+  async function restoreSealOf(who: Who): Promise<Answer> {
+    return await atService(
+      await serviceSeal("api", "instance-restore", { for: ACCOUNTS[who] }),
+      "POST",
+      "/service/restore-seal",
+      { restore: "11111111-2222-4333-8444-555555555555" },
+    );
+  }
+
+  it("an administrator links someone an identity, as the instance's restore does", async () => {
+    const link = (claim: string) =>
+      atService(claim, "POST", "/service/signin/accounts/mona/identities", {
+        provider: "github",
+        issuer: "https://github.com",
+        subject: "583231",
+        email: null,
+      });
+    for (const [what, claim] of await notSignedIn("admin", "api", "admin"))
+      expectRefused(await link(claim), what);
+    const none = await env.signin
+      .prepare("SELECT COUNT(*) AS n FROM identities WHERE subject = '583231'")
+      .first<{ n: number }>();
+    expect(none?.n).toBe(0);
+    expect((await link(await signedIn("admin", "api", "admin"))).status).toBe(
+      201,
+    );
+    await seedSignIn([
+      env.signin.prepare("DELETE FROM identities WHERE subject = '583231'"),
+    ]);
+    const restore = await restoreSealOf("admin");
+    expect(restore.status).toBe(200);
+    expect(
+      (
+        await link(
+          await serviceSeal("api", "admin", {
+            on: String(field(restore.body, "seal")),
+          }),
+        )
+      ).status,
+    ).toBe(201);
+    const other = await link(await signedIn("person", "api", "admin"));
+    expect([other.status, field(other.body, "message")]).toEqual([
+      403,
+      "Must be a site administrator",
+    ]);
+  });
+
+  it("an administrator makes and unmakes another, as the instance's restore and the first claim do", async () => {
+    const put = async (seal: string, siteAdmin: boolean): Promise<Answer> =>
+      await answerOf(
+        await account("person").fetch("https://auth/site-admin", {
+          method: "PUT",
+          headers: {
+            Authorization: "Bearer " + seal,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ siteAdmin }),
+        }),
+      );
+    const made = async (seal: string, siteAdmin: boolean) => {
+      const answer = await put(seal, siteAdmin);
+      expect([answer.status, field(answer.body, "siteAdmin")]).toEqual([
+        200,
+        siteAdmin,
+      ]);
+    };
+    const full = await rawToken("admin", "personal", "admin");
+    const opened = await atAccount("admin", full, "/sessions", null);
+    expect(opened.status).toBe(201);
+    const byToken = await sealFor("admin", full);
+    const byOpened = await sealFor(
+      "admin",
+      String(field(opened.body, "session")),
+    );
+    for (const siteAdmin of [true, false]) {
+      expectRefused(await put(byToken, siteAdmin), "a full token");
+      expectRefused(await put(byOpened, siteAdmin), "a session it opened");
+      const app = await put(
+        await principalSeal("admin", "session", true),
+        siteAdmin,
+      );
+      expect(app.status, "a connected app").toBe(403);
+    }
+    // Signing in isn't enough: they must be an administrator.
+    expect(
+      (await put(await principalSeal("person", "session"), true)).status,
+    ).toBe(403);
+
+    const own = await principalSeal("admin", "session");
+    await made(own, true);
+    await made(own, false);
+    const restore = await restoreSealOf("admin");
+    await made(String(field(restore.body, "seal")), true);
+    await made(own, false);
+    await made(
+      await serviceSeal("auth", "claim", { for: ACCOUNTS.person }),
+      true,
+    );
+  });
 });
 
 describe("what a person does to an agent or their computers, never in a browser a token opened", () => {
@@ -302,11 +404,10 @@ describe("what a person does to an agent or their computers, never in a browser 
       expect(type(await at(id, signedInSeal, method, path)), what).not.toBe(
         "sign-in-required",
       );
-      // Adding a computer, or letting someone else use one, takes the person themselves; the rest, for
-      // now, a token too.
+      // Letting someone else use a computer takes the person themselves. The rest, for now, a full
+      // token too: a code to add a computer is made with one from githost-runner's terminal (#549).
       const byToken = await at(id, tokenSeal, method, path);
-      if (path.includes("/allowed/") || path === "/joins")
-        expectRefused(byToken, what);
+      if (path.includes("/allowed/")) expectRefused(byToken, what);
       else expect(type(byToken), what).not.toBe("sign-in-required");
     }
   });

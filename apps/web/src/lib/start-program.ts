@@ -1,26 +1,21 @@
 // Starting a program from one page (githost/program#191): what the form holds, the names it suggests, and the
 // words the start writes: AGENTS.md, the issue and the lead's first message. Pure, so the page's own
-// script suggests what the server would. The steps are lib/account/start-program.ts.
+// script suggests what the server would. The steps are lib/account/start-program.ts. What fills in a proposal
+// is @githost/auth/proposal-defaults, which a connected chat proposes with too.
+export {
+  AMOUNT,
+  LEAD,
+  leadFor,
+  nameFrom,
+  startProgramPath,
+  startedPath,
+} from "@githost/auth/proposal-defaults";
 
 /** The files a start writes where they aren't there already, and which role the lead starts in. */
 export const LEAD_ROLE = "program-lead";
 export const AGENTS_FILE = "AGENTS.md";
 export const ROLE_FILES = [LEAD_ROLE, "worker", "project-lead"] as const;
 export type RoleFile = (typeof ROLE_FILES)[number];
-/** What the lead may spend unless they say otherwise, in dollars: what the start form offers too. */
-export const AMOUNT = "20";
-export const LEAD = "lead";
-
-/** The page, for a proposal when there is one. */
-export const startProgramPath = (proposal?: string): string =>
-  proposal === undefined
-    ? "/new/program"
-    : `/new/program?${new URLSearchParams({ proposal }).toString()}`;
-
-/** A started program's first page. */
-export const startedPath = (id: string): string =>
-  `/new/program/${encodeURIComponent(id)}`;
-
 /** The form's fields as they're typed. */
 export interface Draft {
   readonly words: string;
@@ -37,34 +32,6 @@ export interface Draft {
   readonly amount: string;
   /** lib/where.ts's value; "" for not chosen. */
   readonly where: string;
-}
-
-/** Words that say somebody wants something made, and not what. */
-const FILLER = new Set(
-  (
-    "a able about all also an and any app application are around as at be better build but by can could create do does " +
-    "for from get give good had has have help helps her his how i idea if in into is it its just kind let like look looking make " +
-    "makes making maybe me my need needs new of off on or our out people person program project really service should show " +
-    "simple site so some somebody someone something that the their them then there these they thing this those to tool up us " +
-    "use used uses using want wants was way we web website what when where which who will with would you your"
-  ).split(" "),
-);
-
-/** A repository's name from what somebody wants made; "" where nothing in it makes one. */
-export function nameFrom(words: string): string {
-  const said = (words.split(/[.!?\n]/).find((s) => s.trim() !== "") ?? "")
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f'\u2019]/g, "")
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w !== "" && !FILLER.has(w));
-  let name = "";
-  for (const w of said.slice(0, 4)) {
-    const next = name === "" ? w : `${name}-${w}`;
-    if (next.length > 40) break;
-    name = next;
-  }
-  return name;
 }
 
 /** Why a repository can't have this name, in words; null when it can. */

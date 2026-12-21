@@ -10,7 +10,7 @@
 // directory batch), an agent's chain from its Account (1, for an agent only), the Tenant's roles (1).
 // The permission of an agent its chain limits also reads who they are (1, the directory).
 // The teams: the repository (1), then the Tenant's page (1), or for a repository no org owns, Repo's
-// GET / to say whether the caller reads it (1). A team's grant: the repository (1), the Tenant (1).
+// GET / to say whether the caller reads it (1). A team's grant: the repository, as the caller sees it (2), the Tenant (1).
 import { signInRefusal } from "@githost/rest/names";
 import { getReach as accountReach } from "@githost/auth/session-client";
 import { isAgentId, repoAndLogins, repoByName } from "@githost/directory/read";
@@ -31,7 +31,7 @@ import { cursorOf, keyOf, spanOf } from "@githost/rest/page";
 import { onlyFields } from "@githost/rest/body";
 import { json, linkedResponse, pageQueryOf } from "./rest-http.ts";
 import type { Deps } from "@githost/rest/deps";
-import { namesOf } from "@githost/rest/names";
+import { namesOf, seenRepo } from "@githost/rest/names";
 
 /** Each route's subrequests past the caller's. */
 const BOUNDS = {
@@ -39,7 +39,7 @@ const BOUNDS = {
   getCollaborator: 4,
   getCollaboratorPermission: 4,
   getRepoTeams: 2,
-  teamRepo: 2,
+  teamRepo: 3,
 } as const;
 
 /** GitHub's name for a role on a team's grant (`permission`). */
@@ -397,7 +397,7 @@ const ROLE_OF: Readonly<Record<string, Role>> = {
  * `GET`, `PUT {permission?}` and `DELETE /orgs/:org/teams/:team_slug/repos/:owner/:repo`: whether
  * the team has the repository (204, else 404), grant it (`push` unless asked; 204), withdraw it
  * (204). The org's Tenant decides who may: anyone inside the org reads, an org owner changes. The
- * repository must be the org's: 422 for a PUT, 404 otherwise.
+ * repository must be one the caller sees, and the org's: 422 for a PUT, 404 otherwise.
  * @route /api/v3/orgs/:org/teams/:team_slug/repos/:owner/:repo
  */
 async function teamRepo(
@@ -436,13 +436,13 @@ async function teamRepo(
   const seal = deps.auth.token;
   if (deps.viewer === undefined || seal === undefined)
     throw signInRefusal(deps);
-  const repo = await repoByName(deps.directory, owner, name);
+  // One the caller can't see is as a name nothing has, before anything here says whose it is.
+  const { repo } = await seenRepo(deps, owner, name);
   const orgs =
-    repo !== undefined &&
     repo.ownerType === "Organization" &&
     repo.owner.toLowerCase() === org.toLowerCase();
-  if (repo === undefined || !orgs) {
-    if (method === "PUT" && repo !== undefined)
+  if (!orgs) {
+    if (method === "PUT")
       throw new HttpError({
         status: 422,
         type: "validation",

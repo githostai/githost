@@ -12,6 +12,7 @@ import type * as RunnerQueue from "../runner-queue.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as LinkOps from "../link/link-ops.ts";
 import * as RunnerSql from "../runner-queue-sql.ts";
+import * as SaidActor from "../said/said-actor.ts";
 import * as SessionsSql from "./sessions-sql.ts";
 
 interface MoveOptions {
@@ -305,7 +306,7 @@ function moved(
  * started writes (the runner row and its folders), unless the computer's socket is open: between an idle
  * one's reports this object sleeps, so each is the first since it started, and it's held to what's
  * stored, written once that's SEEN_STEP_MS old. Past that only a change: whether it keeps
- * budgets, what stands on it (its conditions), what it runs (its versions; left out, none is known), its disk free by DISK_STEP, its folders' set or one's size by FOLDER_STEP. A report
+ * budgets, what stands on it (its conditions), what it runs (its versions; left out, none is known), whether Claude Code is signed in there, its disk free by DISK_STEP, its folders' set or one's size by FOLDER_STEP. A report
  * that changes nothing writes nothing.
  */
 function noteHeard(
@@ -318,6 +319,7 @@ function noteHeard(
   const diskFree = report.disk_free ?? null;
   const conditions = report.conditions ?? [];
   const versions = report.versions ?? {};
+  const signedIn = report.claude_signed_in ?? null;
   const folders = report.folders.map((f) => ({
     agent: f.agent.toLowerCase(),
     bytes: f.bytes,
@@ -335,6 +337,7 @@ function noteHeard(
     report.budgets !== context.entity.budgets ||
     !sameConditions(conditions, context.entity.conditions) ||
     !sameVersions(versions, context.entity) ||
+    signedIn !== context.entity.claudeSignedIn ||
     moved(storedDiskFree, diskFree, DISK_STEP)
   ) {
     const entity = RunnerSql.seen(
@@ -344,8 +347,10 @@ function noteHeard(
       report.budgets,
       conditions,
       versions,
+      signedIn,
     );
     if (entity !== undefined) context.entity = entity;
+    SaidActor.queueSaid(context, now);
     storedDiskFree = diskFree;
   }
   let storedFolders =

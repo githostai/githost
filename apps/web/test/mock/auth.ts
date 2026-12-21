@@ -124,6 +124,25 @@ export class AccountDomain {
             },
             met: null,
             mayCall: true,
+            // It wrote to ada, saying it can't go on without her answer (githost#653).
+            rest: {
+              as: "waiting",
+              on: ["message"],
+              at: Date.now() - 300_000,
+              wakeAt: null,
+              lookAt: null,
+              personOnly: true,
+              version: 2,
+              what: [
+                {
+                  on: "message",
+                  account: 101,
+                  repoId: null,
+                  thing: null,
+                  asks: true,
+                },
+              ],
+            },
           }),
         );
       const sent = (await request.json()) as {
@@ -247,6 +266,30 @@ export class AccountDomain {
           covers: grant,
           chosen: null,
           mayStart: true,
+        }),
+      );
+    }
+    // ledger-bot's: given one repository to change code in, where nobody has given it a role (githost#653).
+    if (
+      request.method === "GET" &&
+      path === "/grant" &&
+      this.name === `a${2 ** 40 + 5}`
+    ) {
+      const grant = {
+        scopes: { contents: "write", metadata: "read" },
+        repos: [7],
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+      };
+      return json(
+        JSON.stringify({
+          grant,
+          version: 1,
+          covers: grant,
+          chosen: null,
+          mayStart: false,
         }),
       );
     }

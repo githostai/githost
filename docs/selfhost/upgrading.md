@@ -19,7 +19,7 @@ each repository, account or database that was damaged [back to the time you note
 
 ## When an upgrade needs you
 
-Two things can:
+Three things can:
 
 - **Cloudflare refuses an upload.** It means the new version stops using a
   [Durable Object class](../contributing/storage.md#durable-object-classes) that the one you run
@@ -27,5 +27,7 @@ Two things can:
   the old. Deploy the versions between them in order.
 - **An account's home refused an event** the version before couldn't apply. Nothing is lost: once a
   deploy has fixed what refused it, [apply it again](../api/accounts.md#events-an-accounts-home-refused).
+- **Search learned a new field.** It's empty for an issue until the issue next changes, or until you
+  [make the search index again](data.md#make-the-search-index-again).
 
 **Next:** [Your data](data.md): what keeps it safe, taking a copy, and what to do on a bad day.

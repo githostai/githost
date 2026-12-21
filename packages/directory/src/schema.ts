@@ -14,5 +14,6 @@ export const DIRECTORY_MIGRATIONS = [
 export const FACTS_MIGRATIONS = [
   "0004-entry.sql",
   "0006-topics.sql",
+  "0007-epoch.sql",
   "0008-wiki-pages.sql",
 ] as const;
