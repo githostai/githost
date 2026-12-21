@@ -125,10 +125,19 @@ void describe("listDeletedRepos", () => {
       [["r" + String(DELETED.orgOld), "POST", "/restore"]],
     );
     assert.ok(total(named.counts) <= BOUNDS.restoreRepoNamed);
-    await assert.rejects(
-      restoreRepoNamed(world(mona).deps, "octo-org", "never"),
-      (e) => status(e) === 404,
-    );
+    // A live repository's name is a missing one's, and its Repo isn't asked.
+    for (const [owner, name] of [
+      ["octo-org", "never"],
+      ["octo-org", "docs"],
+      ["hubber", "secret"],
+    ] as const) {
+      const w = world(mona);
+      await assert.rejects(
+        restoreRepoNamed(w.deps, owner, name),
+        (e) => status(e) === 404,
+      );
+      assert.deepEqual(w.collabCalls, []);
+    }
     await assert.rejects(
       restoreRepoNamed(world().deps, "octo-org", "old"),
       (e) => status(e) === 401,

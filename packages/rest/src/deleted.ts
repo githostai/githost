@@ -172,8 +172,10 @@ export async function restoreDeletedRepo(
 }
 
 /**
- * restoreDeletedRepo by the name it was deleted under. A name nothing has is the 404 the Repo gives
- * whoever may not restore it. Calls: the directory's restorableRepoByName, then restoreDeletedRepo's (3).
+ * restoreDeletedRepo by the name it was deleted under. Only a deleted repository is asked: a live one
+ * answers the 404 a name nothing has does, as the Repo would answer anyone who can't see it, so
+ * nobody learns from here that a name they can't see is taken. Calls: the directory's
+ * restorableRepoByName, then restoreDeletedRepo's (3).
  */
 export async function restoreRepoNamed(
   deps: Deps,
@@ -182,7 +184,7 @@ export async function restoreRepoNamed(
 ): ReturnType<typeof restoreDeletedRepo> {
   signedIn(deps);
   const found = await restorableRepoByName(deps.directory, owner, name);
-  if (found === undefined) throw notFound();
+  if (found === undefined || !found.deleted) throw notFound();
   return await restoreDeletedRepo(deps, found.repo.id);
 }
 
