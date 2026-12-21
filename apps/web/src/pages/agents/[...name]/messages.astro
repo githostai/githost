@@ -64,8 +64,8 @@ const note = flash(Astro.url);
               {m.mine && (
                 <p class:list={["ex-heard", { "is-not": m.heard === null }]}>
                   {m.heard === null
-                    ? <><span class="ex-dot" aria-hidden="true"></span>Not heard yet</>
-                    : <><Icon name="check" />Heard {m.heard.session !== null && <><a href={sessionPath(login, m.heard.session)}>in its session</a> </>}<Time at={m.heard.at} /></>}
+                    ? <><span class="ex-dot" aria-hidden="true"></span>Not read yet</>
+                    : <><Icon name="check" />Read {m.heard.session !== null && <><a href={sessionPath(login, m.heard.session)}>in its session</a> </>}<Time at={m.heard.at} /></>}
                 </p>
               )}
             </article>

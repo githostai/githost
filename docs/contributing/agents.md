@@ -131,9 +131,11 @@ Spend is told to an agent's home at once when money moves, at the first spend, w
 
 Above every budget, whoever runs the instance and the account itself may each limit what the account's cloud machines cost in a month, and the lower holds. No agent may set the account's own, since it holds what agents use. The payer's Tenant keeps both, and **needs nothing from a running machine to know the figure:** a month's use is what was charged, plus each running machine's time since then at its size's rate. A charge moves money from one part to the other without changing the sum.
 
+**What runs now is kept as totals, a row a size** (`machine_running`): how many run, and the sum of the times each is charged up to. So the month, the limit and every check read a few rows however many machines run. The totals change with `machines` in the same statements (`putMachine` and `deleteMachine` are the only writes to either), and a row last written before the month began counts each of its machines from the month's start. A machine counts while its runner holds a place, so it leaves the totals when it ends, when it gives its place back, and when its place runs out with nobody heard from. Every place that goes passes through `PlacesOps.ask` or `PlacesOps.lapse`, which say whose it was. A route that reads the month first takes out up to `LAPSE` places that ran out, with their machines, and the queue takes the rest (`machines/lapsed`). A machine left counting after its place went would be counted for good, so a new way for a place to go must report it the same way.
+
 No alarm watches the limit. A container renews its place every few minutes, and the answer says when the limit will be reached. What runs then has `MACHINE_FINISH_MS` to save its work and sleep. A new start is refused, and a wake waits in the Tenant's list, which is told a few at a time when the limit rises or the month turns. So nothing polls, and no run's calls grow with how many wait.
 
-Who used the most comes from an index by amount, plus the machines running now, since one of those may have passed the others since its last charge. So the page and the 80% notice read the same number of rows however many agents an account has. A codespace of a person's own has no agent, so its use is kept under its name.
+Who used the most comes from an index by amount, as last charged. What runs now joins it at its next charge, within the hour, while the month's total counts it from the start. So the page and the 80% notice read the same number of rows however many agents an account has and however many machines run. A codespace of a person's own has no agent, so its use is kept under its name.
 
 ## The row every list reads
 
@@ -150,7 +152,9 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.
 
-**What's withheld is said, never left blank:** `status_withheld` and `goal_withheld`, as with spend. "Hasn't said anything" and "you can't read this" are different, and a page must say which.
+**What an agent last said is shown where its issue would show it.** A reader who doesn't answer for the agent gets its newest status in a list when they have a role in the repository it's about, read every other repository its words name, and hold a credential that covers them and their issues. One that names no repository is withheld, unless its scope says who it's for. A list asks only about this owner's repositories (`listing/words-ops.ts`, one call a page), so one that names another owner's has `status_elsewhere`: the agent's own page asks there.
+
+**What's withheld is said, never left blank:** `status_withheld`, `goal_withheld` and `spend_withheld`. "Hasn't said anything" and "you can't read this" are different, and a page must say which.
 
 ## How a message reaches a session
 
