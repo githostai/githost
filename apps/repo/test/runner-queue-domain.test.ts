@@ -3933,7 +3933,7 @@ describe("a person's own codespace", () => {
     expect(f.boots).toEqual([]);
     await putOk({ start: true });
     await later(0);
-    expect(f.boots).toEqual([ASKED]);
+    expect(f.boots).toEqual([{ ...ASKED, pressed: true }]);
     expect(f.machineAsked).toMatchObject(MACHINE);
     expect(states(f)).toEqual(["Starting"]);
     // Its githostd asks for work: it's up, so nothing asks again.
@@ -4022,7 +4022,7 @@ describe("a person's own codespace", () => {
     });
     await later(0);
     expect(f.boots).toEqual([
-      { ...ASKED, size: "standard-4", idleMinutes: 60 },
+      { ...ASKED, size: "standard-4", idleMinutes: 60, pressed: true },
     ]);
     expect(await ok(CS, "GET", "/", seal)).toMatchObject({
       runner: { capacity: 4 },
@@ -4293,6 +4293,20 @@ describe("a person's own codespace", () => {
     const asleep = { ...running, state: "asleep" };
     await report({ claude_signed_in: true, sessions: [asleep] });
     expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
+  });
+
+  it("a start that waits for a sign-in isn't work that keeps it awake", async () => {
+    await fresh(CS);
+    await ready();
+    const open = async (): Promise<unknown> =>
+      Reflect.get(Object(await ok(CS, "GET", "", seal)), "openJobs");
+    await putOk({ start: true });
+    await enqueue("a-1", 901);
+    expect(await open()).toBe(1);
+    await report({ claude_signed_in: false });
+    expect(await open()).toBe(0);
+    await report({ claude_signed_in: true });
+    expect(await open()).toBe(1);
   });
 
   it("a githostd waiting for work hears a press at once", async () => {

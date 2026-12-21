@@ -278,11 +278,21 @@ class ClashWidget extends WidgetType {
     const gone = this.clash.theirs === "";
     const cut = this.clash.mine === "";
     const words = document.createElement("p");
+    // One line is "this line": most clashes are one, and the plural reads as more than happened.
+    const lines = (text: string): number =>
+      text.replace(/\n$/, "").split("\n").length;
+    const one = lines(cut ? this.clash.theirs : this.clash.mine) === 1;
     words.textContent = gone
-      ? "These lines were taken out of the file while you were changing them."
+      ? one
+        ? "This line was taken out of the file while you were changing it."
+        : "These lines were taken out of the file while you were changing them."
       : cut
-        ? "Lines you took out here have changed in the file. There they say:"
-        : "These lines have changed in the file too. There they say:";
+        ? one
+          ? "A line you took out here changed in the file. It now says:"
+          : "Lines you took out here changed in the file. They now say:"
+        : one
+          ? "This line changed in the file too. It now says:"
+          : "These lines changed in the file too. They now say:";
     box.setAttribute("aria-label", words.textContent);
     box.append(words);
     if (!gone) {
