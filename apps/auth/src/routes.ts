@@ -469,6 +469,78 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 0 },
   },
   {
+    aspect: "deletion",
+    method: "GET",
+    path: "/deletion",
+    accepts: [principal, service(FRONTS, "profile")],
+    subrequests: 1,
+    summary:
+      "At an organization: `{deletion}`, the mark an owner's delete left (when, who, restorable until), or null while it stands. A deleted one's mark is its members' to read (its Tenant says, 1), and 404 to anyone else, as for an organization that isn't there (githost/githost#362).",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "deletion",
+    method: "PUT",
+    path: "/deletion",
+    accepts: [principal],
+    subrequests: 3,
+    summary:
+      "An owner of the organization, signed in themselves, deletes it (its Tenant says who owns it, 1): restorable for 90 days, and from now its login, repositories and pages are found by nobody but its owners' Restore. One act with its audit entry; the directory's copy (1) and the Tenant's `account/deletion` (1) on the request, and again from the queue until each holds. A repeat answers the mark that stands. 403 sign-in-required for a token, a token-opened session, an agent or a connector; 403 for a member; 404 for anyone else.",
+    rows: { read: 20, written: 12 },
+  },
+  {
+    aspect: "deletion",
+    method: "PUT",
+    path: "/agents-stopped",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "An owner of the organization, signed in themselves (its Tenant says, 1), stops each of its agents that has a session open, from its queue, as PUT /stop stops one: its runner pushes its work, and an owner starts it again. Offered before a delete, which loses work not pushed. 202. 403 as PUT /deletion; 404 while it's deleted; 409 `restoring` while a restore is giving its agents back.",
+    rows: { read: 20, written: 10 },
+  },
+  {
+    aspect: "deletion",
+    method: "PUT",
+    path: "/org-stopped",
+    accepts: [service(["auth"], "org-deleted")],
+    subrequests: 1,
+    summary:
+      "`{org}`, at an organization's agent, from the walk PUT /agents-stopped starts (S(auth, org-deleted) acting for the organization): with a session open, stopped as its owner stops it, its grant version reaching its home Tenant (1) and its runner told from its queue. Nothing without one. 204; 403 for another organization's agent.",
+    rows: { read: 80, written: 56 },
+  },
+  {
+    aspect: "deletion",
+    method: "PUT",
+    path: "/org-deleted",
+    accepts: [service(["auth"], "org-deleted")],
+    subrequests: 4,
+    summary:
+      "`{org, at}`, at an organization's agent, from its deletion's walk (S(auth, org-deleted) acting for the organization): stopped as its owner stops it, and revoked as POST /revoke revokes it, the same calls. `{revoked}`: whether the deletion revoked it (this call, or the cascade of an agent above it since `at`), which its restore gives back. 403 for another organization's agent.",
+    // POST /revoke's, and the stop's mark.
+    rows: { read: 46_100, written: 45_600 },
+  },
+  {
+    aspect: "deletion",
+    method: "DELETE",
+    path: "/org-deleted",
+    accepts: [service(["auth"], "org-deleted")],
+    subrequests: 2,
+    summary:
+      "At an organization's agent, from its restore's walk: un-revoked as POST /restore does, with no new token, and its stop standing, so it waits until someone starts it. Its grant version reaches its home Tenant (1), and the listing hears (1). One a site administrator revoked stays revoked. 204.",
+    // Measured as POST /restore's, without its token.
+    rows: { read: 80, written: 56 },
+  },
+  {
+    aspect: "deletion",
+    method: "DELETE",
+    path: "/deletion",
+    accepts: [principal],
+    subrequests: 3,
+    summary:
+      "An owner restores a deleted organization within its window, as it was: the mark cleared in one act, as PUT's, with its copies. 404 for one that isn't deleted, or whose window has ended.",
+    rows: { read: 20, written: 12 },
+  },
+  {
     aspect: "caps",
     method: "PUT",
     path: "/caps",
@@ -762,9 +834,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/agents",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 9,
+    subrequests: 10,
     summary:
-      "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then a grant that fits inside the token is required), or one an agent of this owner makes (its own Account checks the grant, the chain and the budget, POST /tree/making, 1), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the child record at a creator who isn't the owner; D1's takeIdBlock once per 1,024 agents; and a half-made agent's GET /grant and, for a person, GET /budget when a retry finishes it (422 when they aren't what's asked for).",
+      "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then a grant that fits inside the token is required), or one an agent of this owner makes (its own Account checks the grant, the chain and the budget, POST /tree/making, 1), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the child record at a creator who isn't the owner; D1's takeIdBlock once per 1,024 agents; the secrets it's given at its person's keys object, when any are named or a retry finishes it (1); and a half-made agent's GET /grant and, for a person, GET /budget when a retry finishes it (422 when they aren't what's asked for).",
     rows: { read: 20, written: 19 },
   },
   {
@@ -2435,6 +2507,8 @@ const NARROWING: readonly {
   { method: "POST", path: "/tokens/replace" },
   { method: "DELETE", path: "/session" },
   { method: "PUT", path: "/stop" },
+  { method: "PUT", path: "/org-stopped" },
+  { method: "PUT", path: "/org-deleted" },
   { method: "POST", path: "/revoke" },
   { method: "POST", path: "/retire" },
 ];

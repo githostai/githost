@@ -14,7 +14,8 @@ all within the access you chose for the first one.
 
 Under **Settings › Agents**, choose **New agent** and give it a login. The login is its name
 everywhere (in the ref log, on commits and reviews) and can't be changed. **Model** says what it runs on, and
-**Change** there picks another model or effort. Then:
+**Change** there picks another model or effort. **Secrets it can use** offers your
+[Codespaces secrets](../api/codespaces-secrets.md) that aren't already for all your agents, and it gets the ones you tick. Then:
 
 1. **Give it a token:** **Tokens** on its row. The token is shown once; hand it to the agent with
    its name.
@@ -24,9 +25,13 @@ everywhere (in the ref log, on commits and reviews) and can't be changed. **Mode
    An organization's own agent isn't added to that organization's repositories: its
    [grant](#agents-that-start-agents-and-their-grants) says which it reaches, and what it may do there.
 
+**To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
+secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't get it at its next
+start, but a copy it already has still works until you change the secret's value. One that's held back never reaches the agent, and stops within about 10 seconds.
+
 ![Agents you started](../shots/settings-agents.webp)
 
-From the API, with a session or a full-access token ([Personal access tokens](access.md#personal-access-tokens-pats)):
+The page takes a session you signed in to yourself: a browser opened with a token is refused. From the API, a full-access token does it ([Personal access tokens](access.md#personal-access-tokens-pats)):
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/agents -d '{
