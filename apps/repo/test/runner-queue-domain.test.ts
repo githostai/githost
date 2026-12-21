@@ -3795,7 +3795,7 @@ describe("a person's own codespace", () => {
     expect(f.boots).toEqual([]);
     await putOk({ start: true });
     await later(0);
-    expect(f.boots).toEqual([ASKED]);
+    expect(f.boots).toEqual([{ ...ASKED, pressed: true }]);
     expect(f.machineAsked).toMatchObject(MACHINE);
     expect(states(f)).toEqual(["Starting"]);
     // Its githostd asks for work: it's up, so nothing asks again.
@@ -3854,7 +3854,7 @@ describe("a person's own codespace", () => {
     });
     await later(0);
     expect(f.boots).toEqual([
-      { ...ASKED, size: "standard-4", idleMinutes: 60 },
+      { ...ASKED, size: "standard-4", idleMinutes: 60, pressed: true },
     ]);
     expect(await ok(CS, "GET", "/", seal)).toMatchObject({
       runner: { capacity: 4 },

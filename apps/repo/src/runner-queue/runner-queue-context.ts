@@ -32,6 +32,8 @@ type RunnerQueueBoot = RunnerQueueMachineUser & {
   readonly size?: AgentSize | undefined;
   /** A boot's: the image the container starts with next; absent, the engine keeps what it has. */
   readonly image?: AgentImage | undefined;
+  /** A codespace's boot: its person pressed start and waits for it, so a stop they asked for before is off. */
+  readonly pressed?: true | undefined;
 };
 
 /**

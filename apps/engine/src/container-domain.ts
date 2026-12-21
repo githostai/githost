@@ -6,8 +6,9 @@
 //
 //   POST /boot {kind: agent, runnerId, ownerId, agentId, size?, image?}   have it up (repo's RunnerQueue,
 //                  `container.boot`); `size` and `image` are kept, and the container's next start is them
-//        {kind: codespace, runnerId, ownerId, codespace, idleMinutes, size?, image?}   a person's own
-//                  codespace (githost/program#474), sealed for its person
+//        {kind: codespace, runnerId, ownerId, codespace, idleMinutes, pressed?, size?, image?}   a person's
+//                  own codespace (githost/program#474), sealed for its person; `pressed`: they wait for it,
+//                  so a stop they asked for before is called off if it can be
 //     200 {failed}   it's up or starting; how the one before it failed, or null
 //     422            it can't be started, and asking again won't help: why
 //     501            this githost runs no containers
@@ -763,6 +764,17 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         type: "contract",
         message: "A codespace's boot says its idleMinutes, 1 or more",
       });
+    const pressed: unknown = Reflect.get(Object(body), "pressed");
+    if (
+      pressed !== undefined &&
+      ("agentId" in of || typeof pressed !== "boolean")
+    )
+      throw new HttpError({
+        status: 400,
+        type: "contract",
+        message:
+          "Only a codespace's boot says whether its person pressed start",
+      });
     if (this.ctx.storage.kv.get(FORGOTTEN) !== undefined)
       throw new HttpError({
         status: 422,
@@ -783,7 +795,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     if (image !== undefined) this.ctx.storage.kv.put(IMAGE, image);
     // Taken at once: the next check goes by it.
     if (idle !== undefined) this.ctx.storage.kv.put(IDLE, idle);
-    const booted = await this.life.boot(of);
+    const booted = await this.life.boot(of, pressed === true);
     switch (booted.kind) {
       case "up":
         return Response.json({ failed: booted.failed });

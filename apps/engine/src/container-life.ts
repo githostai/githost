@@ -246,12 +246,31 @@ class ContainerLife {
     await this.#ports.container.setInactivityTimeout(INACTIVE_MS);
   }
 
-  /** Have the container up for `of`. One boot at a time: asks meanwhile share its answer. */
-  boot(of: AgentGithost.MachineOf): Promise<LifeBooted> {
+  /**
+   * Have the container up for `of`. One boot at a time: asks meanwhile share its answer. `pressed`: its person
+   * pressed start and still waits, which calls off a stop that hasn't been signaled yet.
+   */
+  async boot(of: AgentGithost.MachineOf, pressed = false): Promise<LifeBooted> {
+    if (pressed) await this.#callOff();
     this.#booting ??= this.#boot(of).finally(() => {
       this.#booting = null;
     });
     return this.#booting;
+  }
+
+  /** A codespace going to sleep stays up. One already signaled ends, and githost asks for it again. */
+  async #callOff(): Promise<void> {
+    const ports = this.#ports;
+    const record = ports.read();
+    if (
+      record?.up !== true ||
+      record.sleeping === undefined ||
+      record.stopping !== null
+    )
+      return;
+    ports.write({ ...record, sleeping: undefined });
+    // One under way sees it once its disk is saved (#restSaveStop).
+    if (this.#sleep === null) await ports.codespace?.rise();
   }
 
   async #boot(of: AgentGithost.MachineOf): Promise<LifeBooted> {
@@ -633,7 +652,9 @@ class ContainerLife {
     // Only what ends that wait: a page talking to itself is why one goes to sleep as unused.
     const wanted =
       (why === "idle" && last.signAt >= from) ||
-      (why === "unused" && last.actAt >= from);
+      (why === "unused" && last.actAt >= from) ||
+      // Its person pressed start (#callOff). A check clears the other two's itself.
+      (!CodespaceAwake.isAsleepWhy(why) && now.sleeping === undefined);
     // `sleeping` stays till the next check, which has it rise again in case this one isn't heard.
     if (wanted) ports.write({ ...now, used: last });
     if (wanted || !saved) await codespace?.rise();

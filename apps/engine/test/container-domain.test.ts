@@ -232,6 +232,8 @@ void describe("ContainerDomain", () => {
       [good, { ...OWN, runnerId: "runner-b" }, 400],
       [good, { ...OWN, idleMinutes: undefined }, 400],
       [good, { ...OWN, idleMinutes: 0 }, 400],
+      [good, { ...OWN, pressed: "yes" }, 400],
+      [good, { ...BODY, pressed: true }, 400],
       [good, { ...OWN, idleMinutes: 1.5 }, 400],
       // Whole, on a githost that runs no containers.
       [good, OWN, 501],

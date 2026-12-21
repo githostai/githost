@@ -922,7 +922,7 @@ void describe("an agent's container", () => {
     saved.resolve();
     await checked;
     assert.deepEqual(back.slept, ["rest", "save", "rise"]);
-    // Its person's own stop stands, whoever asks meanwhile.
+    // Its person's own stop stands, whatever else asks meanwhile.
     const told = await ownUp();
     const until = Promise.withResolvers<void>();
     told.saving = until.promise;
@@ -932,6 +932,39 @@ void describe("an agent's container", () => {
     until.resolve();
     await settle();
     assert.deepEqual(told.slept, ["rest", "save", "stop"]);
+  });
+
+  void it("goes by its person's last press, until a codespace has been told to stop", async () => {
+    // While its disk is saved.
+    const w = await ownUp();
+    const held = Promise.withResolvers<void>();
+    w.saving = held.promise;
+    await w.life.askStop("stopped");
+    await settle();
+    await w.tick();
+    assert.equal((await w.life.boot(OWN, true)).kind, "up");
+    held.resolve();
+    await settle();
+    await w.tick();
+    assert.deepEqual(w.slept, ["rest", "save", "rise"]);
+    // While it waits for what's under way there to end.
+    const busy = await ownUp();
+    busy.rests = "busy";
+    await busy.life.askStop("stopped");
+    await settle();
+    await busy.life.boot(OWN, true);
+    await busy.tick();
+    assert.deepEqual(busy.slept, ["rest", "rise"]);
+    // Told already: it ends, and the next ask starts it.
+    const late = await ownUp();
+    await late.life.askStop("stopped");
+    await settle();
+    await late.life.boot(OWN, true);
+    assert.deepEqual(late.slept, ["rest", "save", "stop"]);
+    late.exit();
+    await settle();
+    await late.life.boot(OWN, true);
+    assert.equal(late.starts, 2);
   });
 
   void it("saves a codespace's disk now and then while it's used, and not while nobody does", async () => {
