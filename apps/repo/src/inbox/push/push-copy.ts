@@ -113,6 +113,12 @@ function phraseOf(c: Inbox.Change, reason: string): string | undefined {
       return reason === "mention" ? undefined : "you were mentioned";
     case "referenced":
       return referencedWords(c);
+    case "unblocked":
+      return (
+        "Nothing blocks this now: #" +
+        String(c.number) +
+        (c.how === "closed" ? " closed" : " no longer blocks it")
+      );
     case "edited":
       return EDITED[c.field];
     case "state":
