@@ -9,7 +9,11 @@ import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isCodespaceName } from "@githost/lib/app-address";
 import type { GitIdentity } from "@githost/lib/git-identity";
-import type { JobDevcontainer } from "@githost/lib/devcontainer";
+import {
+  imageAskedOf,
+  type ImageAsked,
+  type JobDevcontainer,
+} from "@githost/lib/devcontainer";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import {
   machineUnpushedOf,
@@ -217,6 +221,8 @@ interface CodespaceOn {
   readonly setupCommit: string | null;
   /** The image that setup's devcontainer.json names, as githost has built it; null: none, so the standard one. */
   readonly image: AgentImage | null;
+  /** What that file asks to run in, whether or not githost has it; null: nothing. */
+  readonly imageAsked: ImageAsked | null;
 }
 
 /** What its person chooses, and can change. */
@@ -276,6 +282,11 @@ interface CodespaceVal extends CodespaceSettings {
   readonly orgSecrets: readonly string[];
   /** How its setup stands; null: its machine hasn't said. */
   readonly setup: MachineSetup | null;
+  /**
+   * The image its repository asked for when it was made, where it runs on githost's standard one instead: githost
+   * hasn't built it, or the deploy it was made on lacked it. Null: it runs what was asked, or nothing was.
+   */
+  readonly imageMissing: ImageAsked | null;
   /** Null: nobody has looked, so there may be work that was never pushed. */
   readonly git: CodespaceGit | null;
   /**
@@ -452,6 +463,7 @@ type CodespaceRow = {
   readonly devcontainerPath: string | null;
   readonly setupCommit: string | null;
   readonly image: string | null;
+  readonly imageAsked: string | null;
   readonly size: string;
   readonly idleMinutes: number;
   readonly retentionMinutes: number;
@@ -495,6 +507,10 @@ function onOfRow(row: CodespaceRow): CodespaceOn | null {
     devcontainerPath: row.devcontainerPath,
     setupCommit: row.setupCommit,
     image: row.image === null ? null : imageOfRow(row.image),
+    imageAsked:
+      row.imageAsked === null
+        ? null
+        : (imageAskedOf(JSON.parse(row.imageAsked)) ?? null),
   };
 }
 
@@ -508,12 +524,15 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
   if (!isAgentSize(row.size)) throw new Error("codespace row: malformed size");
   if (!isMachineState(row.state))
     throw new Error("codespace row: malformed state");
+  const on = onOfRow(row);
+  const setup =
+    row.setup === null ? null : (machineSetupOf(JSON.parse(row.setup)) ?? null);
   return {
     id: row.id,
     number: row.number,
     name: row.name,
     displayName: row.displayName,
-    on: onOfRow(row),
+    on,
     size: row.size,
     idleMinutes: row.idleMinutes,
     retentionMinutes: row.retentionMinutes,
@@ -538,10 +557,11 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
         ? null
         : { failed: row.keepFailed, unkept: unkeptOf(row.keepClones) },
     orgSecrets: JSON.parse(row.orgSecrets) as string[],
-    setup:
-      row.setup === null
-        ? null
-        : (machineSetupOf(JSON.parse(row.setup)) ?? null),
+    setup,
+    imageMissing:
+      on !== null && (on.image === null || setup?.imageMissing === true)
+        ? on.imageAsked
+        : null,
     git:
       row.gitAt === null
         ? null

@@ -2,6 +2,7 @@
 title: "Move a repository to another owner"
 date: "2026-12-20"
 order: 16
+added: "2026-12-21T19:07:43Z"
 docs:
   label: "Settings"
   href: "/docs/using/repositories#settings"
