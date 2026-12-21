@@ -29,6 +29,10 @@ void test("words go to the titles; nothing typed searches nothing", () => {
     milestone: null,
     noMilestone: false,
     parent: null,
+    blocked: false,
+    blocking: false,
+    blockedBy: null,
+    blockingOf: null,
     issueType: null,
     hasParent: undefined,
     typed: undefined,
@@ -213,6 +217,43 @@ void test("type: with any other name is an issue type, and parent-issue: names i
   assert.deepEqual(issueQuery("parent-issue:12", involved).ignored, [
     "parent-issue:12",
   ]);
+});
+
+void test("is:blocked, is:blocking, blocked-by: and blocking: narrow to issues, and name one by its repository", () => {
+  const q = issueQuery("is:blocked is:blocking crash", involved);
+  assert.deepEqual(
+    [q.blocked, q.blocking, q.kind, q.words, q.ignored],
+    [true, true, "issue", "crash", []],
+  );
+  const r = issueQuery("blocked-by:octo/app#12 blocking:Octo/web#3", involved);
+  assert.deepEqual(
+    [r.blockedBy, r.blockingOf, r.repo, r.kind, r.ignored],
+    [
+      { repo: "octo/app", number: 12 },
+      { repo: "Octo/web", number: 3 },
+      null,
+      "issue",
+      [],
+    ],
+  );
+  // A number alone is in the one repository searched: repo:'s, or the page's.
+  const here = { repo: "octo/app", number: 12 };
+  assert.deepEqual(
+    [
+      issueQuery("blocked-by:#12 repo:octo/app", involved).blockedBy,
+      issueQuery("blocked-by:12", { ...involved, within: "octo/app" })
+        .blockedBy,
+    ],
+    [here, here],
+  );
+  assert.deepEqual(
+    issueQuery("blocked-by:12 blocking:soon is:pr", involved).ignored,
+    ["blocking:soon", "is:pr", "blocked-by:12"],
+  );
+  assert.deepEqual(
+    issueQuery("blocked-by:a/b#1 blocked-by:a/b#2", involved).ignored,
+    ["blocked-by:a/b#2"],
+  );
 });
 
 void test("has: and no: parent-issue, type and sub-issues narrow to issues", () => {

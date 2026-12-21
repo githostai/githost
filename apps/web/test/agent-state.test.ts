@@ -212,6 +212,7 @@ void test("nothing taking its messages is said beside Working, not instead of it
   const row = stateWords("unheard", {
     exhausted: false,
     stopped: false,
+    unavailable: false,
     hadWork: true,
   });
   assert.equal(row.label, UNHEARD);
@@ -219,8 +220,12 @@ void test("nothing taking its messages is said beside Working, not instead of it
 
 void test("one waiting for a place says Waiting in a list, not Working", () => {
   assert.equal(
-    stateWords("waiting", { exhausted: false, stopped: false, hadWork: true })
-      .label,
+    stateWords("waiting", {
+      exhausted: false,
+      stopped: false,
+      unavailable: false,
+      hadWork: true,
+    }).label,
     "Waiting",
   );
 });

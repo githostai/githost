@@ -343,6 +343,15 @@ function requireOwner(
 }
 
 /**
+ * An owner's own act that no agent does for them, though it may act as an owner elsewhere
+ * (ownsAsAgent): one that holds what agents may use.
+ */
+function requireOwnerInPerson(access: Tenant.ContextAccess): void {
+  if (requireOwner(access, "write").kind === "agent")
+    forbidden("Only a person may do this, never an agent");
+}
+
+/**
  * Whether a principal maintains team `teamId` here: its own row on that same team says `maintainer`,
  * so a maintainer of one team has nothing over another. A person's row is enough (a row stands only
  * while they're the org's member). An agent holds no such row (putTeamMember refuses one: agents work
@@ -604,6 +613,7 @@ export {
   requireInsideOrAdmin,
   requireOwnCredential,
   requireOwner,
+  requireOwnerInPerson,
   requireOwnerOrAdmin,
   notAdministered,
   requireRepoAdmin,
