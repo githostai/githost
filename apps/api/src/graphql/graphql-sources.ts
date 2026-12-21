@@ -100,6 +100,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "repo's merged reviews, narrowed by the query: one read a search",
   ),
   S(
+    "searchLinked",
+    1,
+    "Repo GET /issues/:n/dependencies/:side, what blocked-by: or blocking: names: one a qualifier",
+  ),
+  S(
     "searchPulls",
     1,
     "Repo GET /pulls?numbers=, the pull requests every search in the request found there",
@@ -115,6 +120,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "the directory's names for what the request's searches found",
   ),
   S("forkRepo", 1, "a fork head's Repo GET / on the caller's seal"),
+  S(
+    "forkHeads",
+    2,
+    "repo's merged readable by id on the caller's seal and the directory's names, for a page's fork heads, read together",
+  ),
   S(
     "repoParent",
     2,

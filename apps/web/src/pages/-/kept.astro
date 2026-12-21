@@ -4,14 +4,17 @@
 // for directly it's not found.
 import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
-import { KEPT_AS } from "../../lib/kept-words";
+import { KEPT_AS, TYPED, typedAgain } from "../../lib/kept-words";
 import Layout from "../../layouts/Layout.astro";
 
 const { kept } = Astro.locals;
 if (kept === undefined) return Astro.rewrite("/404");
 Astro.response.status = kept.status;
 const prose = kept.fields.filter((f) => f.as === "prose" && f.value !== "");
+const typed = typedAgain(kept.fields);
 const sends = kept.sendAs !== null;
+/** As tall as what's in it, within reason: a pattern takes a few lines, a description a dozen. */
+const rowsFor = (v: string) => Math.min(Math.max(v.split("\n").length + 1, v.length > 200 ? 12 : 3), 20);
 /** A text area drops its first line break, so words that start with one get another. */
 const inArea = (v: string) => (/^\r?\n/.test(v) ? `\n${v}` : v);
 const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
@@ -25,10 +28,11 @@ const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
       : <p>What you wrote is below. Copy it, then {kept.signedOut ? <a href={signIn} target="_blank">sign in in a new tab</a> : <a href={kept.back} target="_blank">open the page in a new tab</a>} to use it there.{kept.secret && " The secret you typed isn't kept, so you'll need to type that again."}</p>}
     <form method="post" action={kept.action} class="stack">
       {sends && <input type="hidden" name={KEPT_AS} value={kept.sendAs} />}
+      {sends && typed.length > 0 && <input type="hidden" name={TYPED} value={JSON.stringify(typed)} />}
       {kept.fields.map((f, i) =>
-        f.as === "hidden" || f.value === "" && f.as === "prose" ? sends && <input type="hidden" name={f.name} value={f.value} />
-        : f.as === "title" ? <div class="field"><label for={`kept-${i}`}>Title</label><input id={`kept-${i}`} type="text" name={f.name} value={f.value} autocomplete="off" readonly={!sends} /></div>
-        : <div class="field"><label for={`kept-${i}`}>{prose.length > 1 ? `What you wrote (${f.name})` : "What you wrote"}</label><textarea id={`kept-${i}`} name={f.name} rows="12" readonly={!sends} set:text={inArea(f.value)} /></div>)}
+        f.as === "hidden" || f.value === "" ? sends && <input type="hidden" name={f.name} value={f.value} />
+        : f.as === "line" ? <div class="field"><label for={`kept-${i}`}>{f.label ?? "What you wrote"}</label><input id={`kept-${i}`} type={f.type ?? "text"} step={f.type === "number" ? "any" : undefined} name={f.name} value={f.value} autocomplete="off" readonly={!sends} /></div>
+        : <div class="field"><label for={`kept-${i}`}>{f.label ?? (prose.length > 1 ? `What you wrote (${f.name})` : "What you wrote")}</label><textarea id={`kept-${i}`} name={f.name} rows={rowsFor(f.value)} readonly={!sends} set:text={inArea(f.value)} /></div>)}
       <div class="btn-group">
         {sends && <Button type="submit" variant="primary">Send again</Button>}
         {!kept.signedOut && <Button href={kept.back}>Back without saving</Button>}

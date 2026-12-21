@@ -1262,6 +1262,7 @@ describe("an organization's agent", () => {
   it("lists what an agent spends only to whoever reads its words: an owner, not another member", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     expect((await construct("org")).status).toBe(201);
+    expect((await construct("stranger")).status).toBe(201);
     const made = await call(stubOf("org"), "person", "POST", "/agents", {
       name: "deployer",
       displayName: null,
@@ -1285,7 +1286,10 @@ describe("an organization's agent", () => {
             allotted: 0,
             exhaustedAt: 7,
           },
-          budgetSpentAt: 7,
+          stop: null,
+          incident: null,
+          creatorLeft: false,
+          headId: ACCOUNTS.person,
           retiredAt: null,
           revokedAt: null,
           readyForYou: true,
@@ -1299,13 +1303,56 @@ describe("an organization's agent", () => {
       {
         budget: { spent: 2_000_000, budget: 5_000_000 },
         spendWithheld: false,
-        budgetSpentAt: 7,
+        unavailable: false,
       },
     ]);
-    // Another member, not in its chain: withheld, never 0; that it ran out still shows.
-    expect(await listed("stranger")).toMatchObject([
-      { budget: null, spendWithheld: true, budgetSpentAt: 7 },
+    // Another member, not in its chain: only that it isn't available, the same for a spent budget as
+    // for a stop, and withheld, never 0.
+    const seen = await listed("stranger");
+    expect(seen).toMatchObject([
+      {
+        budget: null,
+        spendWithheld: true,
+        unavailable: true,
+        stop: null,
+        readyForYou: false,
+      },
     ]);
+    await runInDurableObject(org, async (_instance, state) => {
+      const rows = await state.storage.get<Record<string, object>>("listing");
+      await state.storage.put("listing", {
+        [String(id)]: {
+          ...rows?.[String(id)],
+          run: { state: "asleep", since: 6, session: "s1", resting: null },
+          spend: null,
+          stop: { at: 7, by: "mona", why: "on hold" },
+        },
+      });
+    });
+    expect(await listed("stranger")).toEqual(seen);
+    // Whoever heads its chain reads it still, once they're a member and no owner.
+    await runInDurableObject(org, async (_instance, state) => {
+      await state.storage.put("owners", []);
+      await state.storage.put("members", [ACCOUNTS.person, ACCOUNTS.stranger]);
+    });
+    expect(await listed("person")).toMatchObject([
+      { unavailable: false, stop: { by: "mona", why: "on hold" } },
+    ]);
+    // Its own answer says the same: here the row's word is all that holds it, as a spent budget is.
+    const stopped = async (who: "person" | "stranger"): Promise<unknown> =>
+      field((await call(agentStub(id), who, "GET", "/tree")).body, "stopped");
+    expect(await stopped("stranger")).toEqual({ reason: "unavailable" });
+    // Stopped, it says why to whoever heads its chain, and nothing to someone who left the organization.
+    expect(
+      (await call(agentStub(id), "person", "PUT", "/stop", { why: "on hold" }))
+        .status,
+    ).toBe(200);
+    expect(await stopped("person")).toMatchObject({ why: "on hold" });
+    expect(await stopped("stranger")).toEqual({ reason: "unavailable" });
+    await runInDurableObject(org, async (_instance, state) => {
+      await state.storage.put("members", [ACCOUNTS.person]);
+    });
+    expect(await stopped("stranger")).toBeUndefined();
   });
 
   it("answers its creator only while they're still a member of the organization", async () => {

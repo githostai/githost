@@ -212,6 +212,12 @@ function container(): string {
   return ids[0] ?? "";
 }
 
+/** The ids of the agent containers running now, one a line; empty when none is. */
+const containerIds = (): string =>
+  execFileSync("docker", ["ps", "-q", "--filter", "name=githost-ac-"], {
+    encoding: "utf8",
+  }).trim();
+
 /** The person's computer, with --native: githostd's home, and the environment its `claude` has. */
 let home = "";
 let runner: ChildProcess | undefined;
@@ -275,7 +281,7 @@ async function joinThisComputer(): Promise<void> {
     "/bin/sh",
     [
       "-c",
-      `exec "$0" run --home "$1" > "$2" 2>&1`,
+      `exec "$0" --home "$1" > "$2" 2>&1`,
       GITHOSTD,
       home,
       join(home, "githostd.log"),
@@ -464,10 +470,16 @@ try {
         `round 3: it reads Failed (after ${String(failed?.toFixed(1) ?? "more than " + String(BACK_SECS))} s)`,
         failed !== null,
       );
-      await sleep(5_000);
+      // A minute: Claude Code restarts a session whose process died by itself, within seconds, and
+      // githost's Failed has to hold against that until someone starts it again.
+      await sleep(60_000);
       check(
-        "and isn't started again by itself",
+        `and isn't started again by itself (${String(standIn.answers.length - calls)} calls to the model since)`,
         standIn.answers.length === calls,
+      );
+      check(
+        "and a minute later it still reads Failed",
+        (await word(login)) === "Failed",
       );
       const html = await page(login);
       check(`its page says "${KEPT}"`, html.includes(KEPT));
@@ -497,19 +509,40 @@ try {
         session: String(field(s, "id")),
         action: "wake",
       });
-      const res = await fetch(`${BASE}/agents/${login}/sessions`, {
-        method: "POST",
-        redirect: "manual",
-        headers: {
-          cookie: `githost_session=${session}`,
-          Origin: BASE,
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: form.toString(),
-      });
+      // As a person usually would: once its container has gone, when it goes within a minute (it does when nothing else runs).
+      if (!NATIVE) {
+        for (let i = 0; i < 150 && containerIds() !== ""; i++) await sleep(400);
+        console.log(
+          `${clock()}  its container ${containerIds() === "" ? "has gone" : "is still up, idle"} before the press`,
+        );
+      }
+      // Where the page's own form posts, so the walk presses what a person would.
+      const action =
+        /<form[^>]*action="([^"]+)"[^>]*>(?:(?!<\/form>)[\s\S])*?value="wake"/.exec(
+          html,
+        )?.[1];
       check(
-        `Start it again is taken (${String(res.status)})`,
-        res.status < 400,
+        `the button's form posts to ${String(action)}`,
+        action !== undefined,
+      );
+      const res = await fetch(
+        `${BASE}${(action ?? "").replaceAll("&amp;", "&")}`,
+        {
+          method: "POST",
+          redirect: "manual",
+          headers: {
+            cookie: `githost_session=${session}`,
+            Origin: BASE,
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: form.toString(),
+        },
+      );
+      // A refusal comes back as a 303 too, to the page with `failed`.
+      const back = res.headers.get("location") ?? "";
+      check(
+        `Start it again is taken (${String(res.status)} to ${back})`,
+        res.status === 303 && !back.includes("failed="),
       );
       const again = await until(
         login,

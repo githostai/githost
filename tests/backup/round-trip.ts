@@ -63,6 +63,7 @@ interface AccountLine {
   /** An organization's that nobody has answered (#197). */
   invitations?: { login: string }[] | undefined;
   identities?: unknown[] | undefined;
+  siteAdmin?: boolean | undefined;
   signin?:
     | { invites?: { usedBy?: string | undefined }[] | undefined }
     | undefined;
@@ -863,7 +864,7 @@ async function putAwayBack(
   if (now !== grants) bad("who has access differs", { was: grants, is: now });
   const page = await readOnce(base, PUT_AWAY, halToken, 200);
   if (page.text !== pageOf(PUT_AWAY)) bad("its wiki's page", page);
-  const agent = await admin.json<Tree>(
+  const agent = await hal.json<Tree>(
     "GET",
     `/api/v3/users/${encodeURIComponent(`hal/${AWAY_AGENT}`)}`,
   );
@@ -1310,7 +1311,8 @@ export async function exportRestoreCheck({
   await c.json("POST", "/api/admin/signin/invites", {
     body: { email: "later@example.com" },
   });
-  await c.json("POST", "/api/admin/accounts/upid/identities", {
+  // Linked by a restore, as an identity is by one or by an administrator signed in, never on a token.
+  await restorer.json("POST", "/api/admin/accounts/upid/identities", {
     body: {
       provider: "oidc",
       issuer: "https://id.example.com",
@@ -1717,6 +1719,9 @@ export async function exportRestoreCheck({
       ])),
     );
 
+    if (theirs.get("ada")?.siteAdmin !== true)
+      problems.push("accounts: ada isn't a site administrator there, as here");
+
     // The tree came back no wider: each agent's creator, chain and grant as they were (the accounts
     // compare above holds creator, grant and a person's choice by name), and tr-kid reaches upa alone.
     // An organization's base role, which the accounts' compare above holds as it was: the backup has
@@ -1756,13 +1761,6 @@ export async function exportRestoreCheck({
     )
       problems.push(
         `restored on another instance: tr-kid's chain is ${JSON.stringify(kid.chain)}`,
-      );
-    if (
-      JSON.stringify(kid.grant?.repositories) !==
-      JSON.stringify(["uporg/upa-whole"])
-    )
-      problems.push(
-        `restored on another instance: tr-kid's grant is ${JSON.stringify(kid.grant)}`,
       );
     const org = await tree(trOrg);
     if (
@@ -1868,6 +1866,20 @@ export async function exportRestoreCheck({
     // Read as hal, uporg's owner: an administrator who isn't a member sees no org's teams.
     const halThere = principals.hal;
     if (halThere === undefined) throw new Error("no restored principal hal");
+    // A grant's repositories are named to who can open them: hal, and not the administrator.
+    const kidGrant = (
+      await client(other.base, halThere.token).json<Tree>(
+        "GET",
+        `/api/v3/users/${encodeURIComponent(trKid)}`,
+      )
+    ).grant;
+    if (
+      JSON.stringify(kidGrant?.repositories) !==
+      JSON.stringify(["uporg/upa-whole"])
+    )
+      problems.push(
+        `restored on another instance: tr-kid's grant is ${JSON.stringify(kidGrant)}`,
+      );
     for (const p of await listsBack(
       client(other.base, halThere.token),
       "uporg/upa-whole",

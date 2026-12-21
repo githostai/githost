@@ -1363,7 +1363,7 @@ describe("restore", () => {
     await sql(src.repoId, (s) => {
       // What the source's payer was told its pushes stored: the copy counts its own.
       s.exec(
-        "UPDATE repo SET pushed_bytes = 5000, created_at = 1000, updated_at = 3000, pushed_at = 2000",
+        "UPDATE repo SET stored_bytes = 5000, created_at = 1000, updated_at = 3000, pushed_at = 2000",
       );
       s.exec(
         "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
@@ -1689,7 +1689,7 @@ describe("restore", () => {
         .toArray(),
       repo: s
         .exec(
-          "SELECT repo_id, name, description, default_branch, pushed_bytes, created_at, updated_at, pushed_at FROM repo",
+          "SELECT repo_id, name, description, default_branch, stored_bytes, created_at, updated_at, pushed_at FROM repo",
         )
         .toArray(),
       checks: s
@@ -1738,7 +1738,8 @@ describe("restore", () => {
           name: dst.name,
           description: "restored",
           default_branch: "trunk",
-          pushed_bytes: 0,
+          // Its one pack's, summed again from what came.
+          stored_bytes: 4,
           // Its dates are the backup's, not the restore's.
           created_at: 1000,
           updated_at: 3000,

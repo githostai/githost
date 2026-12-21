@@ -135,6 +135,8 @@ function tenantPort(env: Env): Tenant.Port {
             message: error.message,
             limit: error.planLimit,
           };
+        if (error instanceof HttpError && error.type === "org-deleted")
+          return { ok: false, reason: "org-deleted", message: error.message };
         throw error;
       }
     },

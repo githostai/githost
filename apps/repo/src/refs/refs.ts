@@ -143,8 +143,6 @@ interface RefWrite {
   readonly addsToHead?: true | undefined;
   /** The caller sends the repository's facts with the event it records for this write, not as a row of their own. */
   readonly factsWithEvent?: true | undefined;
-  /** What a push stored that nothing settles, for the repository's count (RepoSql.setPushedAt). */
-  readonly pushedBytes?: number | undefined;
 }
 
 /**

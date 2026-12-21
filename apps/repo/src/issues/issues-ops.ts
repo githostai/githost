@@ -270,6 +270,16 @@ function happened(
 
 // ---- labels and assignees on an issue ----
 
+/** A label's name as it's made by naming it on an issue: no longer than one made by itself. */
+function checkLabelName(name: string): void {
+  if (name.length > Issues.MAX_LABEL_NAME)
+    invalid(
+      "a label name is at most " +
+        String(Issues.MAX_LABEL_NAME) +
+        " characters",
+    );
+}
+
 /**
  * The live labels named, creating unknown names (as GitHub does, each with its own
  * issues.label_created), each once.
@@ -286,6 +296,7 @@ function labelsNamed(
     if (name.trim() === "") invalid("a label name is blank");
     let label = IssuesSql.selectLabelByName(sql, entity.repoId, name);
     if (label === undefined) {
+      checkLabelName(name);
       label = IssuesSql.insertLabel(
         sql,
         entity.repoId,
@@ -1145,6 +1156,11 @@ interface CommentPost {
   readonly now?: readonly Repo.AccountId[];
   /** The members of the teams the comment mentions (NotifyTeams.expand). */
   readonly teamMentions?: Notify.TeamMentions | undefined;
+  /**
+   * Its author can't go on until those it mentions answer: whoever waits on an agent reads it
+   * (tenant/waiting). Only the author knows a question from a report (githost/githost#653).
+   */
+  readonly asks?: true | undefined;
 }
 
 /** POST /issues/:n/comments. A locked conversation takes comments only from write access up. */
@@ -1205,6 +1221,7 @@ function commentOn(
       {
         issue: post.number,
         isPull: row.isPull !== 0,
+        ...(post.asks === true ? { asks: true } : {}),
         // How each mentioned agent hears it, for notify: {"<account id>": "now" | "send"}.
         // A mod's says how everyone else does too.
         ...(post.now !== undefined

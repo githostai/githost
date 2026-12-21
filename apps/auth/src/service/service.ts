@@ -7,6 +7,7 @@
 //   through auth's client with service claims naming the issuer, the purpose and the principal.
 //
 // This file holds the typed routes' wire types and the error codes the public ones redirect with.
+import type * as ConnectorOpen from "../connector/connector-open.ts";
 
 /** The sign-in providers auth may be configured with. */
 type ServiceProvider = "github" | "google" | "oidc";
@@ -216,6 +217,43 @@ interface ServiceInstanceName {
   readonly name: string;
 }
 
+/** A release this githost doesn't have. */
+interface ServiceNewerRelease {
+  readonly version: string;
+  /** The day it was published, "2027-01-31". */
+  readonly date: string;
+  /** What it changes for whoever runs a githost, in a sentence. Plain text. */
+  readonly changes: string;
+  /** What to do before updating to it, in a sentence, as plain text; null when nothing. */
+  readonly before: string | null;
+  /** The first release with the security fault it fixes ("" where that isn't known); null when it fixes none. */
+  readonly securitySince: string | null;
+  /** That fault is in the version this githost runs. */
+  readonly urgent: boolean;
+}
+
+/** GET /version: which version this githost runs, and what it has heard of newer ones. */
+interface ServiceInstanceVersion {
+  /** The commit it was deployed from; null where the upload doesn't say. */
+  readonly commit: string | null;
+  readonly deployedAt: number | null;
+  /** The newest release this build includes; null before the first. */
+  readonly release: string | null;
+  /** Whether it is that release, and not a later commit. */
+  readonly exact: boolean;
+  /** Whether it reads the list of releases from GitHub about once a day. */
+  readonly reading: boolean;
+  /** When it last read it; null: never. */
+  readonly heardAt: number | null;
+  /** Newest first. */
+  readonly newer: readonly ServiceNewerRelease[];
+}
+
+/** PUT /version. */
+interface ServiceInstanceVersionChange {
+  readonly reading: boolean;
+}
+
 /** A person's linked external identity. */
 interface ServiceIdentity {
   readonly provider: ServiceProvider;
@@ -303,6 +341,8 @@ interface ServiceOAuthConsent {
   /** The request, as /oauth/authorize handed it to the consent page. */
   readonly request: string;
   readonly approve: boolean;
+  /** What the page named that the app may do beyond every connection's (ConnectorOpen.ACTS). */
+  readonly acts: readonly string[];
 }
 
 /** POST /oauth/consent's answer: where to send the browser (the client's redirect, with a code or an error). */
@@ -318,6 +358,8 @@ interface ServiceConnection {
   /** Where the client's browser returns: "returning to <host>". */
   readonly redirectUri: string;
   readonly scopes: readonly string[];
+  /** What the person approved by name when they connected it (ConnectorOpen.ACTS). */
+  readonly acts: readonly ConnectorOpen.Act[];
   readonly createdAt: number;
   readonly lastUsedAt: number | null;
   /** When it ends unless used again first: the idle limit, or the grant's own end if sooner. */
@@ -350,6 +392,9 @@ export type {
   ServiceIdentityRestored as IdentityRestored,
   ServiceSignInLink as SignInLink,
   ServiceInstanceName as InstanceName,
+  ServiceInstanceVersion as InstanceVersion,
+  ServiceInstanceVersionChange as InstanceVersionChange,
+  ServiceNewerRelease as NewerRelease,
   ServiceIdentity as Identity,
   ServiceIdentityList as IdentityList,
   ServiceAccountCreateBody as AccountCreateBody,

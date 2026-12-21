@@ -298,11 +298,11 @@ void describe("a fork's pull request, once its fork is out of reach", () => {
     const at = await forked("restored");
     await kept(at, await push(at, "two"));
     const fork = await did(cal, "GET", `/api/v3/repos/${at.fork}`);
-    /** Wait until the pull request names its fork, or no longer does. */
+    /** Wait until the pull request names its fork to its author, who can open the fork, or no longer does. */
     const names = async (there: boolean): Promise<void> => {
       const end = Date.now() + 60_000;
       for (;;) {
-        const pull = await did(bob, "GET", at.pull);
+        const pull = await did(cal, "GET", at.pull);
         const repo = field(pull, "head", "repo") ?? null;
         if ((repo !== null) === there) return;
         ok(Date.now() < end, `the head's repository: ${JSON.stringify(repo)}`);

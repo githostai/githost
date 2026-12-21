@@ -18,6 +18,7 @@ const PAGES: Record<string, string> = {
   "/connect": "connecting an app",
   "/login/device": "approving a device",
   "/new": "a new repository",
+  "/new/program": "starting a program",
   "/notifications": "your notifications",
   "/organizations/new": "a new organization",
   "/orgs": "your organizations",

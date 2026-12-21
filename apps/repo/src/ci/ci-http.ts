@@ -681,10 +681,8 @@ async function routeCi(
       if (step === "part")
         return json(CiCachesOps.part(access.context, jobId, cacheId, body));
       if (step === "complete")
-        return json(
-          CiCachesOps.complete(access.context, jobId, cacheId, body, now),
-        );
-      return json(CiCachesOps.abort(access.context, jobId, cacheId, now));
+        return json(CiCachesOps.complete(access.context, jobId, cacheId, body));
+      return json(CiCachesOps.abort(access.context, jobId, cacheId));
     }
     case "GET /ci/caches": {
       await allows(access, "actions:read");
@@ -754,7 +752,7 @@ async function routeCi(
       await can(access, "secrets:write");
       const put = CiSecretsOps.parseSecretPut(await readBody(request));
       const { created } = await CiSecretsOps.putSecret(
-        access.context,
+        access,
         nameParam(params),
         put,
         now,
@@ -763,7 +761,7 @@ async function routeCi(
     }
     case "DELETE /ci/secrets/:name": {
       await can(access, "secrets:write");
-      CiSecretsOps.deleteSecret(access.context, nameParam(params));
+      CiSecretsOps.deleteSecret(access, nameParam(params), now);
       return new Response(null, { status: 204 });
     }
     case "GET /ci/variables": {

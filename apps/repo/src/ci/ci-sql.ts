@@ -12,6 +12,8 @@ import migration0032 from "../../migrations/ci/0032-statuses-by-commit.sql";
 import migration0033 from "../../migrations/ci/0033-dispatches-index.sql";
 import migration0034 from "../../migrations/ci/0034-cache-parts.sql";
 import migration0035 from "../../migrations/ci/0035-workflows-now.sql";
+import migration0036 from "../../migrations/ci/0036-secrets-audit.sql";
+import * as AuditStart from "../audit/audit-start.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
@@ -30,6 +32,13 @@ const ciMigrations: readonly Migration[] = [
   },
   { aspect: "ci", version: 34, name: "cache-parts", sql: migration0034 },
   { aspect: "ci", version: 35, name: "workflows-now", sql: migration0035 },
+  { aspect: "ci", version: 36, name: "secrets-audit", sql: migration0036 },
+  {
+    aspect: "ci",
+    version: 37,
+    name: "secrets-audit-start",
+    run: (storage) => AuditStart.secrets(storage),
+  },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */

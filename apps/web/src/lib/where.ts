@@ -13,6 +13,8 @@ export interface WhereRunner {
   readonly online: boolean;
   /** What stands on it, as githost-runner last said it, a sentence each (lib/sessions.ts Runner). */
   readonly conditions: readonly string[];
+  /** Whether Claude Code is signed in there, as githost-runner last said; null: it hasn't. */
+  readonly claudeSignedIn: boolean | null;
 }
 
 /**
@@ -40,8 +42,18 @@ export interface ClaudeHere {
 
 /** "githost": its owner's containers. Otherwise a computer's id, or EITHER. */
 export const ON_GITHOST = "githost";
+
+/** What a budget does, wherever the agent runs (githost and its computers alike). */
+export const STOPS =
+  "It stops once what it uses comes to this, at Anthropic's prices, with its work saved, and you can give it more.";
 /** A computer, and githost when it's off or full: this alone for any of the owner's, or with ":" and the computer's id. */
 const EITHER = "computer-or-githost";
+
+/** Whether a form's choice can run it on githost, so what githost needs (its Claude API key) is said beside it. */
+export const usesGithost = (value: string): boolean =>
+  value === ON_GITHOST || value === EITHER || value.startsWith(`${EITHER}:`);
+/** The same, as a choice names it. */
+export const EITHER_PLACE = EITHER;
 /** Any of the owner's computers: a line of its own when there are several. */
 const ANY = "computer";
 
@@ -98,9 +110,10 @@ export function whereChoices(of: {
         ? `${state.secret} is for it`
         : null;
   const githost = state !== null && (missing === null || of.maySet);
-  const credit = `At Anthropic's prices, billed to ${whose} Claude credential. It stops there with its work saved, and you can give it more.`;
-  const signedIn = (name: string) =>
-    `At Anthropic's prices, billed to whoever ${name}'s Claude is signed in as. It stops there with its work saved, and you can give it more.`;
+  // One budget, said the same wherever it runs: what githost stops it at. Who Anthropic bills is said only where it's
+  // githost's key and githost's start; on a computer, how its Claude is paid for is that computer's own.
+  const bills = ` Anthropic bills ${whose} Claude API key for what it uses.`;
+  const credit = STOPS + bills;
   const one = computers.length === 1 ? computers[0] : undefined;
   const on = one?.name ?? `any of ${whose} computers`;
   return [
@@ -111,8 +124,7 @@ export function whereChoices(of: {
             label: `On any of ${whose} computers`,
             detail:
               "The one its last conversation is on, else one that's standing by. With the Claude Code signed in there.",
-            spend:
-              "At Anthropic's prices, billed to whoever that computer's Claude is signed in as. It stops there with its work saved, and you can give it more.",
+            spend: STOPS,
           },
         ]
       : []),
@@ -123,8 +135,8 @@ export function whereChoices(of: {
             label: "On githost",
             detail:
               missing === null
-                ? `Billed to ${whose} saved Claude credential. No computer to keep on.`
-                : `Once ${missing}${below}. Billed to it. No computer to keep on.`,
+                ? `With ${whose} saved Claude credential. No computer to keep on.`
+                : `Once ${missing}${below}. No computer to keep on.`,
             spend: credit,
           },
         ]
@@ -134,8 +146,8 @@ export function whereChoices(of: {
           {
             value: one === undefined ? EITHER : `${EITHER}:${one.id}`,
             label: `On ${on}, or on githost when ${one === undefined ? "they're" : "it's"} off or full`,
-            detail: `Decided at each start. A start on githost is a new conversation, billed to ${whose} saved Claude credential${missing === null ? "" : `, once ${missing}${below}`}.`,
-            spend: `On ${on}, billed to whoever Claude is signed in as there. On githost, at Anthropic's prices to ${whose} Claude credential. It stops there with its work saved, and you can give it more.`,
+            detail: `Decided at each start. A start on githost is a new conversation${missing === null ? "" : `, once ${missing}${below}`}.`,
+            spend: `${STOPS} On githost,${bills}`,
           },
         ]
       : []),
@@ -143,15 +155,17 @@ export function whereChoices(of: {
       value: r.id,
       label: `On ${r.name}`,
       detail:
-        (r.online
-          ? `With the Claude Code signed in there. Standing by, up to ${r.capacity} at once.`
-          : starting
-            ? `Offline. It starts if ${r.name} connects within 15 minutes.`
-            : "Offline now.") +
+        (r.online && r.claudeSignedIn === false
+          ? `Standing by, up to ${r.capacity} at once. githost-runner couldn't find a Claude Code sign-in there: if agents don't work there, run \`claude auth login\` on it.`
+          : r.online
+            ? `With the Claude Code signed in there. Standing by, up to ${r.capacity} at once.`
+            : starting
+              ? `Offline. It starts if ${r.name} connects within 15 minutes.`
+              : "Offline now.") +
         (unsandboxed(r)
           ? " Without Claude Code's sandbox, which can't start there."
           : ""),
-      spend: signedIn(r.name),
+      spend: STOPS,
     })),
   ];
 }

@@ -25,11 +25,14 @@ import { KEY_REPOS } from "../tenant-routes.ts";
 import { contract } from "../tenant-parse.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import type * as Tenant from "../tenant.ts";
-import { isNoGrant, storedGrant } from "./reach-grant.ts";
+import { isNoGrant, served, storedGrant } from "./reach-grant.ts";
 import * as ReachSql from "./reach-sql.ts";
 import type * as Reach from "./reach.ts";
 
-/** Whether this agent's own grant, as its home keeps it, is live and names the repository. */
+/**
+ * Whether this agent's own grant, as its home keeps it, is live and names the repository. An organization's
+ * own agent's names none: its role there is the other half's (keyStanding).
+ */
 function grantStands(
   context: Tenant.Context,
   accountId: number,
@@ -42,8 +45,10 @@ function grantStands(
   if (grant === undefined) return "agent";
   if (grant === null) return null;
   if (grant.expiresAt !== null && grant.expiresAt <= now) return "agent";
-  if (grant.repos === "all") return null;
-  if (grant.repos.includes(repoId)) return null;
+  const { repos } =
+    served(context.entity.kind, grant, row?.early ?? false) ?? grant;
+  if (repos === "all" || repos === "roles") return null;
+  if (repos.includes(repoId)) return null;
   return isNoGrant(grant) ? "agent" : "repository";
 }
 

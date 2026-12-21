@@ -12,8 +12,8 @@
 //   its sessions were moved and their people told it went offline, so its Account has to hear it
 //   went, or it never hears it's back (githost#229's "back online" line).
 //
-// The message says how things stand when it's sent, TELL_MS after it was queued, so a githostd that
-// restarts tells nothing either. One that starts and shuts down within that time tells offline again.
+// The message says how things stand when it's sent, TELL_MS after a close, so a githostd that
+// restarts tells nothing either (an open is told at once, but only when the Account has it offline). One that starts and shuts down within that time tells offline again.
 //
 // - await ports.sendLink: one queue send.
 //
@@ -36,7 +36,11 @@ interface ToldMessage {
 
 const MESSAGE: ToldMessage = { type: "link/told" };
 const SILENT: ToldMessage = { type: "link/told", silent: true };
-/** How long after a socket opens or closes the Account is told. */
+/**
+ * How long after a socket closes the Account is told, so a githostd that restarts tells nothing. A
+ * socket that opens, when the Account doesn't have it online, is told at once: someone who just
+ * started githost-runner is looking at their list (githost#229).
+ */
 const TELL_MS = 2_000;
 const RETRY_MS = 30_000;
 
@@ -45,6 +49,14 @@ function queueTold(context: Ctx.Context, now: number, silent = false): void {
   QueueSql.ensure<ToldMessage>(context.sql, silent ? SILENT : MESSAGE, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled: now + TELL_MS,
+  });
+}
+
+/** In the caller's transaction: it connected, and its owner hasn't been told it's online. */
+function queueToldOnline(context: Ctx.Context, now: number): void {
+  QueueSql.ensure<ToldMessage>(context.sql, MESSAGE, {
+    priority: Queue.PRIORITY_BACKGROUND,
+    scheduled: now,
   });
 }
 
@@ -137,6 +149,7 @@ export {
   TELL_MS,
   toldPolicies as policies,
   queueTold,
+  queueToldOnline,
   queueToldLost,
   receiveToldMessage as receive,
 };

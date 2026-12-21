@@ -97,7 +97,6 @@ function noticeTo(
   said: readonly Said[],
   now: number,
 ): Inbox.Delivery {
-  const branch = landing.ref.slice("refs/heads/".length);
   return {
     ...noticeOf(
       context,
@@ -107,7 +106,8 @@ function noticeTo(
           // A thread for each landing: what an earlier one said may no longer be so.
           id: `register.ts|${landing.new}`,
           title: titleOf(said),
-          url: `/repos/${String(context.entity.repoId)}/blob?${new URLSearchParams({ ref: branch, path: ".githost/register.ts" }).toString()}`,
+          // The repository's mods page: each start as it stands now, for whoever opens it.
+          url: `/repos/${String(context.entity.repoId)}/mods`,
         },
         on:
           landing.pull === null

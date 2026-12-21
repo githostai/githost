@@ -17,6 +17,7 @@ import * as ForksSql from "../forks/forks-sql.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import type * as Jobs from "./jobs.ts";
@@ -29,6 +30,7 @@ import * as OrphansOps from "./orphans-ops.ts";
 import * as ReclaimOps from "./reclaim-ops.ts";
 import * as RemovalOps from "./removal-ops.ts";
 import * as CommitsOps from "../search/commits-ops.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import * as SearchOps from "../search/search-ops.ts";
 import type * as Mirror from "../mirror/mirror.ts";
 import * as MirrorOps from "../mirror/mirror-ops.ts";
@@ -38,14 +40,11 @@ interface PacksReceiveExpireMessage {
   readonly id: string;
 }
 
+/** A reservation settled: released, with the repository's stored total told in the same call. */
 interface PacksSettleMessage {
   readonly type: "packs/settle";
-  /** The settle's id at the Tenant, which makes a repeat a no-op: `receive:<id>`, `create:<repoId>`. */
-  readonly id: string;
-  /** Absent for a change nothing was held for: then `id` alone makes a repeat a no-op. */
+  /** Absent only from one queued before every settle had one: it tells the total. */
   readonly reservationId?: string | undefined;
-  /** What the push added to the repository; 0 releases the reservation. */
-  readonly bytes: number;
   /**
    * 1: a create's slot, counted however late this runs (the Tenant drops an expired reservation,
    * and with it the slot it held). Absent: the reservation's own.
@@ -63,6 +62,7 @@ type PacksMessage =
   | CoverOps.CoverSwapMessage
   | CoverOps.CoverReachMessage
   | RemovalOps.RemovalMessage
+  | RemovalOps.RemovalStartMessage
   | Mirror.MirrorMessage
   | CollectOps.CollectMessage
   | OrphansOps.OrphansMessage
@@ -75,42 +75,51 @@ type PacksMessage =
 const SETTLE_FIRST_MS = 2_000;
 const SETTLE_MAX_MS = 3_600_000;
 
-/** Settle a reservation, or a change that held none, by `id`: in the caller's transaction, beside the write that decided it. */
+/**
+ * Settle a reservation, in the caller's transaction, beside the write that stored what it was held for
+ * or decided against it: the payer lets it go and is told the repository's stored total, which has
+ * what was stored. Nothing for "", a hold the Tenant didn't need (Usage.ReserveBody.counted).
+ */
 function enqueueSettleOf(
   sql: SqlStorage,
-  id: string,
-  reservationId: string | undefined,
-  bytes: number,
+  reservationId: string,
   repos?: 1,
 ): void {
+  if (reservationId === "") return;
   QueueSql.enqueue<PacksSettleMessage>(
     sql,
-    { type: "packs/settle", id, reservationId, bytes, repos, failures: 0 },
+    { type: "packs/settle", reservationId, repos, failures: 0 },
     { priority: Queue.PRIORITY_BACKGROUND },
   );
 }
 
 /**
- * Whether what this receive stores goes in the repository's count of pushed bytes, which its facts
- * take to the Tenant, and isn't settled: the Tenant held no room for it (Usage.ReserveBody.counted).
+ * Count `delta` bytes in the repository's stored total, in the caller's transaction, settling the
+ * reservation that held room for them, if one did, which tells the payer; else it's told as any change is.
+ */
+function enqueueStored(
+  sql: SqlStorage,
+  delta: number,
+  reservationId: string,
+): void {
+  if (reservationId === "") {
+    StoredSql.addStoredBytes(sql, delta);
+    return;
+  }
+  RepoSql.addStored(sql, delta);
+  enqueueSettleOf(sql, reservationId);
+}
+
+/**
+ * Whether nothing was held for this receive (Usage.ReserveBody.counted): what it stores reaches the
+ * Tenant in the stored total its facts take there.
  */
 const countsPushed = (receive: PacksSql.Receive): boolean =>
   receive.reservation === "";
 
-/** Settle a receive: the bytes it added, or 0 to release what it reserved. */
-function enqueueSettle(
-  context: Repo.Context,
-  receive: PacksSql.Receive,
-  bytes: number,
-): void {
-  // Nothing held: a push whose bytes go in the repository's count (countsPushed).
-  if (countsPushed(receive)) return;
-  enqueueSettleOf(
-    context.sql,
-    "receive:" + receive.id,
-    receive.reservation,
-    bytes,
-  );
+/** Settle a receive, whether or not it stored anything. */
+function enqueueSettle(context: Repo.Context, receive: PacksSql.Receive): void {
+  enqueueSettleOf(context.sql, receive.reservation);
 }
 
 /** End a receive no commit applied: its reservation released, its pack (if stored) garbage. In the caller's transaction. */
@@ -121,7 +130,7 @@ function expireReceive(
   now: number,
 ): void {
   PacksSql.insertGarbage(context.sql, receive.packKey, reason, now);
-  enqueueSettle(context, receive, 0);
+  enqueueSettle(context, receive);
 }
 
 async function receiveExpire(
@@ -158,15 +167,14 @@ async function receiveSettle(
   try {
     await context.ports.tenant.settle(repo.tenantId, {
       repoId: repo.repoId,
-      id: message.id,
       reservationId: message.reservationId,
-      bytes: message.bytes,
+      stored: StoredSql.selectTold(context.sql),
       repos: message.repos,
     });
   } catch (error) {
     const failures = message.failures + 1;
     console.warn(
-      `packs/settle r${String(repo.repoId)} ${message.id}: ${error instanceof Error ? error.message : String(error)} (failure ${String(failures)})`,
+      `packs/settle r${String(repo.repoId)} ${message.reservationId ?? ""}: ${error instanceof Error ? error.message : String(error)} (failure ${String(failures)})`,
     );
     QueueSql.enqueue<PacksSettleMessage>(
       context.sql,
@@ -207,6 +215,8 @@ async function receivePacksMessage(
       return CoverOps.reach(access.context, message);
     case "packs/removal":
       return RemovalOps.look(access.context, message);
+    case "packs/removal-start":
+      return RemovalOps.start(access.context, message);
     case "packs/mirror":
       return MirrorOps.start(access.context);
     case "packs/commits":
@@ -389,8 +399,15 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "may-be-dropped",
     why: "A merge repackPlan says is due, marked by a pack insert: ordered against the swap that lists its output. Lost, the next insert marks it again, and only streaming efficiency waits. Its one call starts the Container job.",
     cost: 1,
-    // It lists the packs, a row each: 41 with a few.
-    rows: { read: 50, written: 16 },
+    // Its items are the packs it merges: about 4 rows a pack, to tell which side of a scan each is on
+    // (selectMergeSides), its row in the list, and while a removal waits its last scan's row (what
+    // reclaim owes, ReclaimOps.owed); at most JobsOps.MAX_MERGE (64). Measured with 5, 15 and 41
+    // packs and nobody waiting: 31, 81 and 211 rows read; 225 merging 34 while a removal waited.
+    rows: {
+      read: 50,
+      written: 16,
+      each: { read: 6, written: 0, most: JobsOps.MAX_MERGE },
+    },
   },
   "packs/reclaim": {
     kind: "must-not-be-lost",
@@ -461,9 +478,28 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
   },
   "packs/removal": {
     kind: "must-not-be-lost",
-    why: "A removal's look, which an administrator waits for: lost, the removal stays looking and no other can be asked. Two calls: the roots object's put, then the Container job's start; a failed start ends the removal failed, never thrown. Sent again when a pack job it waited for ends.",
+    why: "A removal's step, which an administrator waits for: its job reserved and a page of its roots copied, then sent again for the next page, or packs/removal-start once they're all copied. Lost, the removal stays where it is and no other can be asked. No calls. Sent again when a pack job it waited for ends.",
+    cost: 0,
+    // Its items are the roots it copies, at most a page a message (ReclaimOps.COPY_PAGE): a full page
+    // of 4,096 read 8,204 rows and wrote 12,301 (removal.test.ts).
+    rows: {
+      read: 120,
+      written: 27,
+      each: { read: 2, written: 3, most: ReclaimOps.COPY_PAGE },
+    },
+  },
+  "packs/removal-start": {
+    kind: "must-not-be-lost",
+    why: "A removal step's job started, its roots all copied. Lost, the job's row stays running until its deadline, and the removal with it. Two calls: the roots object's put, then the Container job's start; a failed start ends the removal failed, never thrown.",
     cost: 2,
-    rows: { read: 120, written: 27 },
+    // Its items are the roots it sends, up to ReclaimOps.MAX_ROOTS: each read to count it, to stream
+    // the list to the engine outside any transaction, and once more as the copy's last page is read.
+    // 4,106 roots read 12,363 rows and wrote 40 (removal.test.ts).
+    rows: {
+      read: 120,
+      written: 40,
+      each: { read: 3, written: 0, most: ReclaimOps.MAX_ROOTS },
+    },
   },
   "packs/commits": {
     kind: "may-be-dropped",
@@ -503,11 +539,13 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     why: "A job's end, on its report or at its deadline: only it lists the output or makes it garbage, and frees the repository for its next job. One transaction, no call; every failure is recorded as a refusal.",
     cost: 0,
     // Its items are the packs the job may retire (its inputs): each kept a week, then deleted
-    // through its pack_garbage row. A merge takes at most MAX_MERGE.
+    // through its pack_garbage row. A merge takes at most MAX_MERGE. Each input reads about 6: 4 to
+    // tell which side of a scan it's on (selectMergeJudged), its row out of the list, and its last
+    // scan, for whether reclaim owed it (ReclaimOps.noteMerged). A merge of 33 read 348 in all.
     rows: {
       read: 170,
       written: 21,
-      each: { read: 4, written: 3, most: JobsOps.MAX_MERGE },
+      each: { read: 6, written: 3, most: JobsOps.MAX_MERGE },
     },
   },
 };
@@ -521,6 +559,7 @@ export {
   countsPushed,
   enqueueSettle,
   enqueueSettleOf,
+  enqueueStored,
   expireReceive,
   isPacksMessage,
   packsPolicies as policies,

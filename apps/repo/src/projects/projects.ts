@@ -102,13 +102,41 @@ interface OwnersChecked {
  */
 type OwnersAsk = "read" | "inOrder" | "whole" | "check";
 
+/** A repository's address as it is now: its owner's login and its name. */
+interface RepoAddress {
+  readonly owner: string;
+  readonly repo: string;
+}
+
 /**
  * What a standing call says of its owners: how many other owners these repositories have (`owners`),
- * and how many of them it neither remembered nor had room to ask (`left`).
+ * and how many of them it neither remembered nor had room to ask (`left`). And each repository's
+ * address, by its id, from the directory rows that said whose it is.
  */
 interface OwnersAsked extends OwnersChecked {
   readonly owners: number;
+  readonly addresses: ReadonlyMap<number, RepoAddress>;
+  /** Each person asked about (PeopleAsk's `ids`), by id, to their login now. */
+  readonly named: ReadonlyMap<number, string>;
+  /** Each login asked about (PeopleAsk's `logins`), lowercased, to whose account it is now. */
+  readonly logins: ReadonlyMap<string, number>;
 }
+
+/**
+ * The people a standing call names in the same directory batch: those on the items about to be shown
+ * (`ids`, at most MAX_PEOPLE_NAMED), whose copies may have an old login, and the logins a filter
+ * names (`logins`, at most MAX_FILTER_LOGINS), which may be old ones.
+ */
+interface PeopleAsk {
+  readonly ids: readonly number[];
+  readonly logins: readonly string[];
+}
+
+/** The most people a standing call names: past it, the rest show the login their copy has. */
+const MAX_PEOPLE_NAMED = 2000;
+
+/** The most logins of a filter a standing call resolves: past it, the rest match by name. */
+const MAX_FILTER_LOGINS = 100;
 
 /**
  * The calls past one for each MAX_OWNERS_ASKED owners that a whole read goes on checking for: room
@@ -495,11 +523,16 @@ interface ItemValueSet {
   readonly was: ValueSet["value"];
   /** Undo of a write that closed the issue: as ItemPatch.reopen. */
   readonly reopen: number | null;
+  /**
+   * Where it goes too: just after this item, null for the top; undefined leaves its place. Items are
+   * placed in the order given, so several dropped together each name the one before.
+   */
+  readonly after: number | null | undefined;
 }
 
 /**
  * POST /items/values: one field's value on many items in one write, each its own (a table's paste,
- * its clear, its Undo). At most MAX_PASTE.
+ * its clear, several cards dragged together, and their Undo). At most MAX_PASTE.
  */
 interface ValuesSet {
   readonly fieldId: number;
@@ -549,8 +582,10 @@ interface ItemAdd {
  */
 interface FactsTold {
   readonly repoId: number;
-  /** The repository's name now: the item keeps its owner's login as it had it. */
+  /** The repository's name now. */
   readonly repo: string;
+  /** Its owner now, whose login the item keeps (named with the issue's people, in the same call). */
+  readonly ownerId: number;
   readonly issue: Issues.Val;
   readonly extras: ContentExtras;
 }
@@ -1942,6 +1977,11 @@ interface ItemValueWas {
   /** When this write closed its issue: its Undo's `reopen`. */
   readonly closedAt: number | null;
   readonly reopened: Reopened | null;
+  /**
+   * The item it came after when it was placed, null at the top: its Undo's `after`, once those placed
+   * later are back. Undefined when it wasn't placed.
+   */
+  readonly after: number | null | undefined;
 }
 
 /**
@@ -2021,7 +2061,14 @@ type Archived = "no" | "yes" | "all";
 interface ProjectAccess {
   readonly ProjectDomain: { getByName(name: string): DomainStub };
   readonly token: string | undefined;
+  /** The reader's zone, an IANA name, sent as ZONE_HEADER: a filter's `@today` and `@current` are their day. */
+  readonly zone?: string | undefined;
 }
+
+/** The header the reader's zone travels in, from githost's web to a Project. */
+const ZONE_HEADER = "githost-zone";
+
+export { ZONE_HEADER };
 
 export type {
   AutoClose,
@@ -2149,10 +2196,12 @@ export type {
   FramedViewItems,
   ItemAdd,
   ItemContent,
+  RepoAddress,
   StandingAnswer,
   OwnersChecked,
   OwnersAsk,
   OwnersAsked,
+  PeopleAsk,
   StoredContent,
   AssigneesChange,
   ItemBefore,
@@ -2221,6 +2270,8 @@ export {
   checkCursor,
   parseCheckCursor,
   SPARE_CHECKS,
+  MAX_PEOPLE_NAMED,
+  MAX_FILTER_LOGINS,
   START_CURSOR,
   MAX_DRAWN_COLUMNS,
   COLORS,

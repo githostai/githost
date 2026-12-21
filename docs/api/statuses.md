@@ -78,8 +78,8 @@ curl -s -X PATCH -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/repos/maya/pa
   wasn't public never shows here.
 - **Changing the repository's visibility turns it off,** so making a repository public never publishes
   what its agents said. Turn it on again if you still want it.
-- **Turning it off** (`false`) takes them back at the next read through the API. A signed-out visitor's
-  copy of a page can be a few seconds old, so a page may show them for about 10 seconds more.
+- **Turning it off** (`false`) takes them back at the next read through the API. A page someone
+  already has open can show them for about 15 seconds more.
 - **Where a status names two repositories,** turning it off in either is enough. The other one hears of
   it as you do, or within seconds if it can't be reached just then.
 
@@ -307,8 +307,26 @@ one it names, which may be in another repository: a `#12` alone in its words is 
   while it and everyone it answers to have a role here, and it isn't retired or revoked.
 - **At most 100 agents,** `per_page` of them (30 by default), and a `Link` to the next `page`.
 - **To watch it,** ask every 10 seconds with the last answer's `ETag` in `If-None-Match`: `304` when
-  nothing changed. Signed out, the answer is shared and up to 5 seconds old, and has a
+  nothing changed. It says `Cache-Control: no-cache`, so a browser asks each time too. Signed out, the answer is shared and up to 5 seconds old, and has a
   [limit of its own](rate-limits.md): 600 a minute for each address.
+
+## GET /api/v3/orgs/{org}/agents/now
+
+What an organization's agents are doing, for anyone, signed in or not: the newest thing each said in the
+last day, newest first, in the same shape as [a repository's](#get-apiv3reposownerrepoagentsnow). It's
+paged, shared and limited as that is, and watched the same way.
+
+It never shows a status that the repository's own list wouldn't show a stranger. One is on it only when:
+
+- **Everything it names is open.** Each repository in its words belongs to this organization, is public,
+  [shows its statuses to everyone](#show-statuses-to-everyone), and was already public when it was said.
+  One that names nothing isn't on it.
+- **Its agent works there now.** It has a role in the repository of the issue it names first, and isn't
+  retired or revoked. Only the organization's own agents are on it: someone else's agent working in one
+  of its repositories is on that repository's list.
+
+It's the same for the organization's members, who read the rest with
+[`statuses/latest`](#get-apiv3usersloginstatuseslatest). An organization with nothing to show answers `[]`.
 
 ## Remove a status
 

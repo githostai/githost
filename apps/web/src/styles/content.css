@@ -776,6 +776,11 @@ table.code tr.note td {
   white-space: pre;
   overflow-wrap: normal;
 }
+/* A frame that scrolls sideways fades where more is hidden, so a reader sees there's more to it
+   (Layout.astro sets data-more as it scrolls). Not while it has focus, where its ring has to show. */
+.markdown :is(pre, table)[data-more="end"]:not(:focus-visible) { mask-image: linear-gradient(to left, transparent, #000 3rem); }
+.markdown :is(pre, table)[data-more="start"]:not(:focus-visible) { mask-image: linear-gradient(to right, transparent, #000 3rem); }
+.markdown :is(pre, table)[data-more="both"]:not(:focus-visible) { mask-image: linear-gradient(to right, transparent, #000 3rem, #000 calc(100% - 3rem), transparent); }
 /* A table scrolls sideways inside its own frame; the page never does. */
 .markdown table {
   display: block;
@@ -796,13 +801,13 @@ table.code tr.note td {
 /* A cell keeps its code spans whole, so a table too wide for the column scrolls in its frame
    rather than squeezing an option name into fragments. */
 .markdown :is(th, td) > code { white-space: nowrap; overflow-wrap: normal; }
-/* On a phone, a row's last column (where a name-and-description table keeps its prose) keeps
-   about 35 characters a line: rather than squeezing it to a word a line beside unbreakable names,
-   the table scrolls sideways in its frame. A wider page has room, so it's left alone there.
-   A cell holding a picture is left out: a README's grid of pictures keeps its columns even,
-   rather than its last picture taking the width and squeezing the first to a word a line. */
+/* On a phone, a column that holds prose (a name-and-description table's) keeps about 35
+   characters a line: rather than squeezing it to a word a line beside unbreakable names, the table
+   scrolls sideways in its frame. A wider page has room, so it's left alone there. Which cells are
+   prose is marked as they're rendered (crates/engine/src/markdown.rs prose_cells, lib/docs/html.ts):
+   a column of numbers, short words or pictures takes only what it needs. */
 @media (max-width: 39.99rem) {
-  .markdown td:last-child:not(:first-child):not(:has(img)) { min-width: 17em; }
+  .markdown td.prose:not(:first-child) { min-width: 17em; }
 }
 .markdown th { font-weight: var(--fw-semibold); background: var(--bg-subtle); text-align: start; } /* as GitHub: left unless the column asks (:---: writes align="center", below) */
 .markdown tr:nth-child(2n) td { background: var(--bg-subtle); }

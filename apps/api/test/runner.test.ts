@@ -294,12 +294,18 @@ describe("the runner protocol's calls", () => {
         sessions: [],
         folders: [],
         versions: { running: "0.1.0", installed: "0.2.0", claude: "<b>" },
+        machine: { state: "ShuttingDown", since: 5, idle_timeout_minutes: 30 },
+        claude_signed_in: false,
+        disk_total: 9e9,
       },
     });
     expect(r.status).toBe(200);
     expect(w.sent.find((s) => s.path === "/report")?.body).toEqual(
       expect.objectContaining({
         versions: { running: "0.1.0", installed: "0.2.0" },
+        machine: { state: "ShuttingDown", idle_timeout_minutes: 30 },
+        claude_signed_in: false,
+        disk_total: 9e9,
       }),
     );
   });
@@ -739,5 +745,51 @@ describe("a computer removing itself", () => {
     });
     expect(r.status).toBe(404);
     expect(w.sent).toEqual([]);
+  });
+});
+
+describe("what a person's codespace is opened on", () => {
+  const opened = async (body: unknown, status = 200) => {
+    const w = fakeWorld({
+      account: account((s) =>
+        s.path === "/codespaces/opened" ? { status, body } : undefined,
+      ),
+    });
+    const r = await call(w, "GET", "/api/runner/codespace", { auth: AUTH });
+    // Its person's Account, then the repository's name, and no more.
+    expect(past(w.sent).slice(0, 1)).toEqual([
+      ["account", "POST", "/codespaces/opened", "Bearer " + SEAL],
+    ]);
+    expect(past(w.sent).length).toBeLessThanOrEqual(2);
+    return r;
+  };
+  const git = { name: "Mara", email: "7+mara@noreply.githost.example" };
+  const said = { name: "harbor", git, refused: null, devcontainer: null };
+
+  it("names its repository, and says when that's gone", async () => {
+    const fullName: unknown = expect.stringMatching(/^[^/]+\/[^/]+$/);
+    const anyString: unknown = expect.any(String);
+    const r = await opened({ ...said, on: { repoId: 501, ref: "weeks" } });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({
+      codespace: {
+        ...said,
+        repository: {
+          name: fullName,
+          ref: "weeks",
+        },
+      },
+    });
+    const gone = await opened({ ...said, on: { repoId: 9_999, ref: "main" } });
+    expect(gone.body).toMatchObject({
+      codespace: { repository: null, refused: anyString },
+    });
+    const none = await opened({ ...said, on: null });
+    expect(none.body).toEqual({ codespace: { ...said, repository: null } });
+  });
+
+  it("is a 404 for any other runner", async () => {
+    const r = await opened({ type: "not-found", message: "Not Found" }, 404);
+    expect(r.status).toBe(404);
   });
 });

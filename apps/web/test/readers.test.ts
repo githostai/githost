@@ -14,11 +14,21 @@ const line = (above: readonly string[] | null, writerAgent = false) =>
 
 void test("everyone who can read it is named, however many", () => {
   assert.equal(line([]), "Only you and maps can read this.");
-  assert.equal(line(["lead"]), "Only you, maps and lead can read this.");
+  assert.equal(
+    line(["lead"]),
+    "Only you, maps and those it answers to can read this: lead.",
+  );
+  assert.equal(
+    line(["storage-lead", "platform-head", "lead"]),
+    "Only you, maps and those it answers to can read this: storage-lead, platform-head and lead.",
+  );
   const eight = ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "ines"];
   for (const name of eight) assert.ok(line(eight).includes(name));
   assert.doesNotMatch(line(eight), /those above/);
-  assert.equal(line(null), "Only you, maps and those above it can read this.");
+  assert.equal(
+    line(null),
+    "Only you, maps and those it answers to can read this.",
+  );
   assert.equal(
     line(["ines"], true),
     "Only you, maps, ines and those above you can read this.",

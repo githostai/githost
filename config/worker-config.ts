@@ -24,6 +24,7 @@ import {
   edgesIn,
   serviceBinding,
   COMMIT_VAR,
+  RELEASE_VAR,
   VERSION_BINDING,
   WORKERS,
   workerSpec,
@@ -198,6 +199,9 @@ export function workerConfig(
     const commit = process.env[COMMIT_VAR];
     if (commit !== undefined && commit !== "")
       env[COMMIT_VAR] = bindings.text(commit);
+    const release = process.env[RELEASE_VAR];
+    if (role === "auth" && release !== undefined && release !== "")
+      env[RELEASE_VAR] = bindings.text(release);
   } else {
     // Locally a secret is a var serve fills in; empty, the code refuses at use.
     for (const s of own.secrets) env[s] = bindings.text("");

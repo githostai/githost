@@ -10,10 +10,9 @@
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
-import Label from "../Label.astro";
-import StateLabel from "../StateLabel.astro";
+import RunnerRows from "./RunnerRows.astro";
 import Time from "../Time.astro";
-import { RUNNER_KIND, type Runner } from "../../lib/sessions";
+import type { Runner } from "../../lib/sessions";
 import type { RemovedRunner } from "../../lib/account/runners";
 import { joinCommand, UNINSTALL, type JoinMade } from "../../lib/account/join";
 
@@ -32,9 +31,13 @@ interface Props {
   removed?: readonly RemovedRunner[];
 }
 const { runners, here, formError, made, host, whose, removed = [] } = Astro.props;
+const listFirst = runners.length > 0 && (made === null || made === undefined) && (formError === null || formError === undefined);
 ---
+{/* Once there's a computer, its list comes first: it's what somebody comes back for. A code just made, or one
+    refused, stays first, since that's what the page was asked for. */}
+{listFirst && <RunnerRows runners={runners} here={here} whose={whose} />}
 <section aria-labelledby="add-computer-h" class="set-sec" id="add-computer">
-  <h2 id="add-computer-h" class="sr-only">Add a computer</h2>
+  <h2 id="add-computer-h" class:list={[listFirst ? "rl-add-h" : "sr-only"]}>Add a computer</h2>
   {made ? (
     <div class="set-sheet" data-join-wait={`${here}/join/${encodeURIComponent(made.id)}`}>
       <div class="set-body rl-made">
@@ -68,42 +71,8 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
     </form>
   )}
 </section>
+{!listFirst && runners.length > 0 && <RunnerRows runners={runners} here={here} whose={whose} />}
 
-{runners.length > 0 && (
-<section aria-labelledby="runners-h" class="set-sec">
-  <div class="set-head">
-    <h2 id="runners-h">{whose === "you" ? "Computers that run your agents" : `Computers that run ${whose}'s agents`}</h2>
-    <div class="rl-head-end">
-      {runners.some((r) => r.online) && <p class="set-count">{runners.filter((r) => r.online).length} standing by</p>}
-    </div>
-  </div>
-  <div class="set-sheet">
-      <ul class="set-rows" aria-labelledby="runners-h">
-        {runners.map((r) => {
-          const on = r.online;
-          const last = r.seenAt ?? r.lastUsedAt;
-          return (
-            <li>
-              <div class="set-row">
-                <div class="set-who">
-                  <span class="set-icon" aria-hidden="true"><Icon name="device-desktop" /></span>
-                  <div class="set-row-main">
-                    <p class="set-row-h"><a href={`${here}/${encodeURIComponent(r.id)}`} class="rl-name">{r.name}</a>{r.kind !== "local" && <> <Label size="sm">{RUNNER_KIND[r.kind] ?? r.kind}</Label></>}</p>
-                    <dl class="set-facts">
-                      <div><dt>Status</dt><dd><StateLabel kind="runner" state={on ? "online" : "offline"} size="sm" /></dd></div>
-                      {!on && last !== null && <div><dt>Last heard from</dt><dd><Time at={last} /></dd></div>}
-                      <div><dt>Capacity</dt><dd>{r.capacity} {r.capacity === 1 ? "session" : "sessions"} at once</dd></div>
-                    </dl>
-                  </div>
-                </div>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-  </div>
-</section>
-)}
 {removed.length > 0 && (
   <section aria-labelledby="removed-h" class="set-sec">
     <div class="set-head">
@@ -117,7 +86,7 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
             <span class="set-icon" aria-hidden="true"><Icon name="device-desktop" /></span>
             <div class="set-row-main">
               <p class="set-row-h"><span class="rl-name rl-gone">{r.name}</span></p>
-              <p class="rl-why">{r.by === "self" ? "Removed itself" : whose === "you" ? "Removed by you" : `Removed by an owner of ${whose}`} <Time at={r.removedAt} />. Its credential no longer works. To use it again, add it again.</p>
+              <p class="rl-why">{r.by === "self" ? "Removed itself" : r.by === "token" ? "Ended with the token it was added with" : r.by === "adder" ? "Ended when whoever added it could no longer add one" : whose === "you" ? "Removed by you" : `Removed by an owner of ${whose}`} <Time at={r.removedAt} />. Its credential no longer works. To use it again, add it again.</p>
             </div>
           </div>
         </li>
@@ -150,7 +119,7 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
 <style>
   .rl-gone { color: var(--fg-muted); }
   .rl-why { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .rl-head-end { display: flex; align-items: center; gap: var(--space-parts); }
+  .rl-add-h { margin-bottom: var(--space-inline); }
   .rl-made p, .set-body > p { margin: 0; }
   .rl-made-h { margin: 0; font-size: var(--text-md); }
   /* The three things to do, numbered, each with room to read on a phone. */

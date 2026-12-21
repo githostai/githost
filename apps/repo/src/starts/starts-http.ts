@@ -88,6 +88,17 @@ async function routeStarts(
     return json(
       await StartsGuide.roles(access, await can(access, "contents:read")),
     );
+  if (route.path === "/starts/setup") {
+    const { subject } = await can(access, "contents:read");
+    return json(
+      await StartsDevcontainer.setup(
+        access,
+        subject.accountId,
+        url.searchParams.get("commit") ?? "",
+        url.searchParams.get("path"),
+      ),
+    );
+  }
   const reader =
     route.path === "/starts/guide/check"
       ? await can(access, "contents:read")

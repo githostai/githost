@@ -7,13 +7,14 @@
 //
 // The producers' contract: repo's Inbox puts `WakeMessage` and `TookMessage` on `githost-wake`,
 // repo's RunnerQueue puts `SessionMovedMessage` and its machine's messages (`runner/…`) on `githost-session-moved`, and repo's Tenant puts
-// `MemberLeftMessage` and `OwnerDemotedMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
+// `MemberLeftMessage`, `OwnerDemotedMessage` and `CodespaceLookMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
 // repo's push hooks put `ModStartMessage` on `githost-mod-start`, and auth answers each on the
 // repository's `POST /push-hooks/start-answer`; repo's issues put `AssignStartMessage` there too. repo's receive puts `CredentialLeakedMessage` on
 // `githost-credential-leaked` for the githost tokens a refused push held.
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
+import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
 import { ranOnOf, type RanOn } from "./agent-model.ts";
 import {
   remoteControlLinkOf,
@@ -281,6 +282,30 @@ interface InboundRunnerMachineMessage {
 }
 
 /**
+ * A person's own codespace changed: its machine's state, or whether Claude Code is signed in there
+ * (RunnerQueue's machine-ops.ts). To its person's Account, whose record of it takes the newest by `at`.
+ */
+interface InboundRunnerCodespaceMessage {
+  readonly kind: "runner/codespace";
+  readonly ownerId: number;
+  readonly runner: string;
+  readonly state: MachineState;
+  /** Why it failed, in words its person reads; null otherwise, or when nobody knows. */
+  readonly why: string | null;
+  /** Whether it went down at its account's limit for the month. */
+  readonly limited: boolean;
+  /** Null: its machine hasn't said. */
+  readonly signedIn: boolean | null;
+  /** How its setup stands; null: its machine hasn't said. */
+  readonly setup: MachineSetup | null;
+  /** Why Claude Code's sandbox can't start there, in the sandbox's own words; null: it started, or nothing said. */
+  readonly sandbox: string | null;
+  /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
+  readonly standing: { readonly on: boolean; readonly choice: number };
+  readonly at: number;
+}
+
+/**
  * A computer's socket to githost opened, or its last one closed (RunnerQueue's link/told-actor.ts): its
  * owner's Account keeps it, for the list of runners and the pick of one.
  */
@@ -290,6 +315,24 @@ interface InboundRunnerLinkMessage {
   readonly runner: string;
   readonly online: boolean;
   /** When it opened or closed, ms: an older word than the one kept changes nothing. */
+  readonly at: number;
+}
+
+/**
+ * What a computer says of itself changed (RunnerQueue's said/said-actor.ts): its owner's Account keeps it,
+ * for wherever a computer is picked.
+ */
+interface InboundRunnerSaidMessage {
+  readonly kind: "runner/said";
+  readonly ownerId: number;
+  readonly runner: string;
+  /** Whether Claude Code is signed in there; null: it hasn't said. */
+  readonly claudeSignedIn: boolean | null;
+  /** What stands on it, a sentence each. */
+  readonly conditions: readonly string[];
+  /** How many sessions it runs at once, as its own config file says. */
+  readonly capacity: number;
+  /** When it was told, ms: an older word than the one kept changes nothing. */
   readonly at: number;
 }
 
@@ -490,10 +533,31 @@ interface InboundOwnerDemotedMessage {
   readonly at: number;
 }
 
+/**
+ * Whether a person may still use codespaces on a repository may have changed: their Account asks the
+ * rule again for this one (GET /codespaces/use). It says nothing of the answer, so order doesn't matter.
+ */
+interface InboundCodespaceLookMessage {
+  readonly kind: "codespace-look";
+  readonly accountId: number;
+  readonly codespaceId: string;
+}
+
+const CODESPACE_ID = /^[0-9a-z-]{1,40}$/;
+
 /** Is `v` a message auth's `githost-member-left` consumer accepts? */
 function isMemberLeftMessage(
   v: unknown,
-): v is InboundMemberLeftMessage | InboundOwnerDemotedMessage {
+): v is
+  | InboundMemberLeftMessage
+  | InboundOwnerDemotedMessage
+  | InboundCodespaceLookMessage {
+  if (isRecord(v) && v["kind"] === "codespace-look")
+    return (
+      isId(v["accountId"]) &&
+      typeof v["codespaceId"] === "string" &&
+      CODESPACE_ID.test(v["codespaceId"])
+    );
   return (
     isRecord(v) &&
     (v["kind"] === "member-left" || v["kind"] === "owner-demoted") &&
@@ -503,15 +567,17 @@ function isMemberLeftMessage(
   );
 }
 
-/** An agent's share of the month's machine time, in micro-dollars. */
-interface InboundUsageAgent {
-  readonly id: number;
-  readonly micros: number;
-}
+/** A share of the month's machine time, in micro-dollars: an agent's, or a person's own codespace's. */
+type InboundUsageBy = { readonly micros: number } & (
+  | { readonly id: number }
+  | { readonly codespace: string }
+);
 
-const isUsageAgent = (v: unknown): v is InboundUsageAgent =>
+const isUsageBy = (v: unknown): v is InboundUsageBy =>
   isRecord(v) &&
-  isId(v["id"]) &&
+  (v["codespace"] === undefined
+    ? isId(v["id"])
+    : typeof v["codespace"] === "string") &&
   typeof v["micros"] === "number" &&
   Number.isSafeInteger(v["micros"]) &&
   v["micros"] >= 0;
@@ -531,8 +597,8 @@ interface InboundUsageNoticeMessage {
   /** Used and included, in the metric's unit (CI: minutes; storage: bytes; machine: micro-dollars). */
   readonly used: number;
   readonly included: number;
-  /** machine: the agents that used the most, most first, at most USAGE_AGENTS. */
-  readonly agents?: readonly InboundUsageAgent[] | undefined;
+  /** machine: the agents and codespaces that used the most, most first, at most USAGE_AGENTS. */
+  readonly agents?: readonly InboundUsageBy[] | undefined;
   /** The plan's label, as the payer's limits carry it. */
   readonly plan: string;
   readonly at: number;
@@ -557,7 +623,7 @@ function isUsageNoticeMessage(v: unknown): v is InboundUsageNoticeMessage {
     (v["agents"] === undefined ||
       (Array.isArray(v["agents"]) &&
         v["agents"].length <= USAGE_AGENTS &&
-        v["agents"].every(isUsageAgent))) &&
+        v["agents"].every(isUsageBy))) &&
     typeof v["plan"] === "string" &&
     v["plan"].length <= 100 &&
     isTime(v["at"])
@@ -688,6 +754,28 @@ function isRunnerMachineMessage(v: unknown): v is InboundRunnerMachineMessage {
   );
 }
 
+/** Is `v` a codespace's change, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerCodespaceMessage(
+  v: unknown,
+): v is InboundRunnerCodespaceMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/codespace" &&
+    isId(v["ownerId"]) &&
+    typeof v["runner"] === "string" &&
+    isMachineState(v["state"]) &&
+    (v["why"] === null || typeof v["why"] === "string") &&
+    typeof v["limited"] === "boolean" &&
+    (v["signedIn"] === null || typeof v["signedIn"] === "boolean") &&
+    (v["setup"] === null || machineSetupOf(v["setup"]) !== undefined) &&
+    (v["sandbox"] === null || typeof v["sandbox"] === "string") &&
+    isRecord(v["standing"]) &&
+    typeof v["standing"]["on"] === "boolean" &&
+    isBytes(v["standing"]["choice"]) &&
+    isBytes(v["at"])
+  );
+}
+
 /** Is `v` a computer's socket opening or closing, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerLinkMessage(v: unknown): v is InboundRunnerLinkMessage {
   return (
@@ -696,6 +784,22 @@ function isRunnerLinkMessage(v: unknown): v is InboundRunnerLinkMessage {
     isId(v["ownerId"]) &&
     typeof v["runner"] === "string" &&
     typeof v["online"] === "boolean" &&
+    isBytes(v["at"])
+  );
+}
+
+/** Is `v` what a computer says of itself, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerSaidMessage(v: unknown): v is InboundRunnerSaidMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/said" &&
+    isId(v["ownerId"]) &&
+    typeof v["runner"] === "string" &&
+    (v["claudeSignedIn"] === null ||
+      typeof v["claudeSignedIn"] === "boolean") &&
+    Array.isArray(v["conditions"]) &&
+    v["conditions"].every((c) => typeof c === "string") &&
+    isId(v["capacity"]) &&
     isBytes(v["at"])
   );
 }
@@ -825,13 +929,16 @@ export type {
   InboundKeptWork as KeptWork,
   InboundRunnerDiskMessage as RunnerDiskMessage,
   InboundRunnerMachineMessage as RunnerMachineMessage,
+  InboundRunnerCodespaceMessage as RunnerCodespaceMessage,
   InboundRunnerLinkMessage as RunnerLinkMessage,
+  InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
+  InboundCodespaceLookMessage as CodespaceLookMessage,
   InboundMemberLeftMessage as MemberLeftMessage,
   InboundOwnerDemotedMessage as OwnerDemotedMessage,
-  InboundUsageAgent as UsageAgent,
+  InboundUsageBy as UsageBy,
   InboundUsageMetric as UsageMetric,
   InboundUsageNoticeMessage as UsageNoticeMessage,
   InboundModStartMessage as ModStartMessage,
@@ -863,7 +970,9 @@ export {
   isWakeQueueMessage,
   isRunnerDiskMessage,
   isRunnerMachineMessage,
+  isRunnerCodespaceMessage,
   isRunnerLinkMessage,
+  isRunnerSaidMessage,
   isRunnerBackMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,

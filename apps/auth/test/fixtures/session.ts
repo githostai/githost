@@ -659,7 +659,7 @@ const budgetView = {
     ledger: [
       {
         id: "fund:1",
-        at: 0,
+        at: Date.UTC(2026, 11, 1),
         kind: "fund",
         amount: 5_000_000,
         by: ACCOUNTS.person,

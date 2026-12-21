@@ -388,6 +388,55 @@ async function scheduleNextAlarm(
 }
 
 /**
+ * Set the alarm for `at` alone, whatever the queue has due: for a Domain that holds its queue for a
+ * while. As scheduleNextAlarm, one that's due already is left as it is, and a run under way sets its
+ * own at its end.
+ */
+async function armFor(context: Queue.Context, at: number): Promise<void> {
+  const memory = QueueSql.memory(context.sql);
+  if (memory.draining) return;
+  if (memory.armed === undefined)
+    memory.armed = await context.storage.getAlarm();
+  const now = Date.now();
+  const set = memory.armed;
+  if (at <= now && set !== null && set <= now && now - set < ALARM_GRACE_MS)
+    return;
+  if (set !== at) {
+    await context.storage.setAlarm(at);
+    memory.armed = at;
+  }
+}
+
+/**
+ * An alarm that runs `message` alone, ahead of the queue, for a Domain that holds its queue
+ * (armFor); none: only the alarm is spent. Nothing is claimed or written: the message's own row, if
+ * it has one, runs in its turn and must find the work done. A throw is the caller's alarm's.
+ */
+async function runNow<C extends Queue.Context, M extends Queue.Message>(
+  context: C,
+  message: M | undefined,
+  policies: Queue.Policies<M>,
+  receive: (access: Queue.ReceiveAccess<C>, message: M) => Promise<void>,
+): Promise<void> {
+  const memory = QueueSql.memory(context.sql);
+  memory.armed = null;
+  if (message === undefined) return;
+  memory.draining = true;
+  context.activeStream = new AbortController();
+  try {
+    await meterPart(
+      "message " + message.type,
+      () => receive({ context }, message),
+      policies[message.type as M["type"]].rows,
+      { type: message.type, key: JSON.stringify(message) },
+    );
+  } finally {
+    context.activeStream = undefined;
+    memory.draining = false;
+  }
+}
+
+/**
  * One alarm's drain held to a fixed number of subrequests, `budget`: each message is charged its
  * type's declared cost and `perMessage` as it runs, and the drain stops before a message whose cost no longer fits
  * (the rest wait for the next alarm). The budget is the alarm's declared bound in its Worker's route
@@ -461,7 +510,9 @@ export {
   UNKNOWN_HOLD_MS,
   STUCK_HOLD_MS,
   forgetQueue as forget,
+  armFor,
   drainQueue as drain,
+  runNow,
   drainBudget,
   charged,
   maxCost,

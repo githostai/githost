@@ -1,0 +1,40 @@
+/* The propose_program view, after views.css (the views' design system). */
+.pg-words {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 9em;
+  overflow-y: auto;
+}
+.pg-under > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pg-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  padding: 8px 0;
+  border-block: 1px solid var(--line);
+}
+.pg-facts dt {
+  color: var(--muted);
+}
+.pg-facts dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pg-more {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.pg-go {
+  align-self: start;
+  padding: 8px 14px;
+  font-weight: 600;
+  text-decoration: none;
+}

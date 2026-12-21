@@ -4,7 +4,7 @@
 import { issueId } from "@githost/github-shapes/ids";
 import { describe, expect, it } from "vitest";
 import { fakeWorld } from "./fakes.ts";
-import { ORIGIN, call } from "./http.ts";
+import { askedOfRepo, ORIGIN, call } from "./http.ts";
 
 const PIN = "/api/v3/repos/acceptance/pin";
 /** The `id` of acceptance/pin's issue `n`: that repository is 501 (fakes.ts). */
@@ -22,7 +22,7 @@ describe("REST v3 issues", () => {
     expect(r.headers.get("location")).toBe(
       ORIGIN + PIN + "/issues/" + String(number),
     );
-    const [open] = w.sent.filter((s) => s.to === "repo");
+    const [open] = askedOfRepo(w);
     expect([open?.name, open?.method, open?.path]).toEqual([
       "r501",
       "POST",
@@ -91,7 +91,7 @@ describe("REST v3 issues", () => {
       body: { title: "t" },
     });
     expect(anon.status).toBe(401);
-    expect(w.sent.filter((s) => s.to === "repo")).toEqual([]);
+    expect(askedOfRepo(w)).toEqual([]);
     const auth = "Bearer " + w.accounts.person.token;
     expect((await call(w, "GET", PIN + "/issues/x1", { auth })).status).toBe(
       404,
@@ -108,7 +108,7 @@ describe("REST v3 issues", () => {
 
 /** The Repo calls a world made: method and path, in order. */
 const repoCalls = (w: ReturnType<typeof fakeWorld>): string[] =>
-  w.sent.filter((s) => s.to === "repo").map((s) => s.method + " " + s.path);
+  askedOfRepo(w).map((s) => s.method + " " + s.path);
 
 /** A field of a JSON answer, read without a cast. */
 function field(body: unknown, key: string): unknown {
@@ -236,7 +236,7 @@ describe("REST v3 issues: the rest of GitHub's surface", () => {
       "DELETE /issues/1/labels/good%20first",
       "PUT /issues/1/labels",
     ]);
-    const sent = w.sent.filter((s) => s.to === "repo");
+    const sent = askedOfRepo(w);
     expect(sent.map((s) => s.body)).toEqual([
       null,
       { labels: ["bug"] },

@@ -49,8 +49,8 @@ const NAME = "name";
 class KeysDomain extends DurableObject<Env> {
   private readonly standings = new Shared<Reach.KeyStanding>();
   /**
-   * The two schemas a keys object can hold (a repository's keys with their audit log; a level's
-   * codespace secrets), each checked once per wake (lib/migrate.ts Schema). A keys object has no
+   * The two schemas a keys object can hold (a repository's saved keys; a level's secrets), both with the
+   * object's one audit log, each checked once per wake (lib/migrate.ts Schema). A keys object has no
    * construction of its own yet: the first request its claims let in builds the one it uses.
    * Step 8 (secrets) replaces this store.
    */
@@ -70,7 +70,8 @@ class KeysDomain extends DurableObject<Env> {
     this.codespacesSchema = new Schema(
       ctx.storage,
       [
-        ...CodespacesSql.migrations,
+        ...AuditSql.migrations,
+        ...CodespacesSql.migrations(() => this.scope()),
         ...CodespacesClaudeSql.migrations,
         ...OrgVariablesSql.migrations,
       ],
@@ -104,6 +105,18 @@ class KeysDomain extends DurableObject<Env> {
     this.kept = true;
   }
 
+  /** The level this object's name says it keeps secrets for. */
+  private scope(): Codespaces.Scope {
+    const scope = Codespaces.scopeOf(this.name());
+    if (scope === undefined)
+      throw new HttpError({
+        status: 404,
+        type: "not-found",
+        message: "Not Found",
+      });
+    return scope;
+  }
+
   /** The repository this object's name says it's for. */
   private home(): Keys.Home {
     const repoId = Number(/^r([1-9]\d*)$/.exec(this.name())?.[1]);
@@ -130,8 +143,7 @@ class KeysDomain extends DurableObject<Env> {
       return await this.codespaces(request, url, opened);
     const matched = matchRoute(KEYS_ROUTES, request.method, url.pathname);
     requireAccepted(matched.route, opened);
-    this.keysSchema.build();
-    this.keepName();
+    this.build(true);
     const access: Keys.ContextAccess = {
       context: {
         env: this.env,
@@ -162,13 +174,7 @@ class KeysDomain extends DurableObject<Env> {
     url: URL,
     opened: Awaited<ReturnType<typeof getAuthClaims>>,
   ): Promise<Response> {
-    const scope = Codespaces.scopeOf(this.name());
-    if (scope === undefined)
-      throw new HttpError({
-        status: 404,
-        type: "not-found",
-        message: "Not Found",
-      });
+    const scope = this.scope();
     const claude = url.pathname.startsWith("/codespaces/claude/");
     const variables = url.pathname.startsWith("/org-variables/");
     // Only an organization's object for Actions has variables.
@@ -189,8 +195,7 @@ class KeysDomain extends DurableObject<Env> {
     );
     requireAccepted(matched.route, opened);
     CodespacesHttp.requireScope(scope, opened);
-    this.codespacesSchema.build();
-    this.keepName();
+    this.build(scope.kind === "repository");
     if (claude)
       return await CodespacesClaudeHttp.answer(
         { storage: this.ctx.storage, sql: this.ctx.storage.sql },
@@ -205,18 +210,32 @@ class KeysDomain extends DurableObject<Env> {
         url,
         matched,
       );
-    return await CodespacesHttp.answer(
-      {
-        env: this.env,
-        storage: this.ctx.storage,
-        sql: this.ctx.storage.sql,
-        scope,
-      },
-      request,
-      url,
-      matched,
-      opened,
-    );
+    try {
+      return await CodespacesHttp.answer(
+        {
+          env: this.env,
+          storage: this.ctx.storage,
+          sql: this.ctx.storage.sql,
+          scope,
+        },
+        request,
+        url,
+        matched,
+        opened,
+      );
+    } finally {
+      await KeysAudit.ensureSending(this.ctx.storage);
+    }
+  }
+
+  /**
+   * The schemas this object uses, and its name kept: a repository's has both, since its secrets go when it
+   * changes hands or is purged, with entries for the same owner's log; an account's keeps no saved keys.
+   */
+  private build(repository: boolean): void {
+    if (repository) this.keysSchema.build();
+    this.codespacesSchema.build();
+    this.keepName();
   }
 
   /** DELETE /: 204 once the object is empty; 409 `audit-not-sent` until the copies of its log have arrived. */
@@ -244,8 +263,8 @@ class KeysDomain extends DurableObject<Env> {
   /** Copies of the audit log, a page an alarm (keys-audit.ts). */
   override async alarm(): Promise<void> {
     const { storage } = this.ctx;
-    if (!this.keysSchema.built()) return;
-    await KeysAudit.sendCopies(this.env, storage);
+    if (!this.codespacesSchema.built()) return;
+    await KeysAudit.sendCopies(this.env, storage, this.name());
   }
 
   private async answer(

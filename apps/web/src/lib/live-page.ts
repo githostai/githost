@@ -3,22 +3,44 @@
 // page stays the one place that says how it's drawn; there's no second shape of it to keep.
 //
 // Only what differs is touched, so what the reader holds stays theirs: focus, a selection, where
-// a list was scrolled to. A control is never turned into another one: an element whose
-// `data-live-key` differs is replaced whole, so a click on "Cancel run" can't land on a "Re-run"
-// that took its place.
+// a list was scrolled to, a disclosure or menu they opened. A control is never turned into another
+// one: an element whose `data-live-key` differs is replaced whole, so a click on "Cancel run" can't
+// land on a "Re-run" that took its place. A list's rows are found by their `data-live-key` wherever
+// they've moved to. An element marked `data-live-keep` (a box somebody writes in) is never touched,
+// but for a part of its own inside it; and a part whose form the reader is filling in waits.
 
 /** How often an open page asks for itself, and how long after it was refused or unreachable. */
 export const LIVE_MS = 5_000;
 export const REFUSED_MS = 30_000;
 
-const key = (n: Node): string | null =>
-  n.nodeType === 1 ? (n as Element).getAttribute("data-live-key") : null;
+const attribute = (n: Node, name: string): string | null =>
+  n.nodeType === 1 ? (n as Element).getAttribute(name) : null;
+
+const keep = (n: Node): string | null => attribute(n, "data-live-keep");
+
+const key = (n: Node): string | null => {
+  const kept = keep(n);
+  return kept !== null ? `keep:${kept}` : attribute(n, "data-live-key");
+};
 
 /** Whether `now` can become `next` in place: the same kind of node, and the same control. */
 const alike = (now: Node, next: Node): boolean =>
   now.nodeType === next.nodeType &&
   now.nodeName === next.nodeName &&
   key(now) === key(next);
+
+/** A menu's panel the reader has open: what's under their pointer stays what it was. */
+const openPanel = (a: Element): boolean =>
+  a.hasAttribute("popover") && "showPopover" in a && a.matches(":popover-open");
+
+/**
+ * Attributes that aren't the page's to write again: a disclosure is open or shut by its reader, and a
+ * popover's address is made up at each render, the same thing by another name.
+ */
+const theirs = (a: Element, name: string): boolean =>
+  (name === "open" && a.nodeName === "DETAILS") ||
+  ((name === "id" || name === "popovertarget" || name === "style") &&
+    (a.hasAttribute("popover") || a.hasAttribute("popovertarget")));
 
 /** `now` made the same as `next`, keeping every node that can stay. */
 export function become(now: Node, next: Node): void {
@@ -28,19 +50,65 @@ export function become(now: Node, next: Node): void {
   }
   const a = now as Element;
   const b = next as Element;
+  if (keep(a) !== null || openPanel(a)) return;
   for (const { name } of [...a.attributes])
-    if (!b.hasAttribute(name)) a.removeAttribute(name);
+    if (!b.hasAttribute(name) && !theirs(a, name)) a.removeAttribute(name);
   for (const { name, value } of b.attributes)
-    if (a.getAttribute(name) !== value) a.setAttribute(name, value);
-  const olds = [...a.childNodes];
-  const news = [...b.childNodes];
-  news.forEach((n, i) => {
-    const o = olds[i];
-    if (o === undefined) a.append(a.ownerDocument.importNode(n, true));
-    else if (alike(o, n)) become(o, n);
-    else o.replaceWith(a.ownerDocument.importNode(n, true));
-  });
-  for (const o of olds.slice(news.length)) o.remove();
+    if (a.getAttribute(name) !== value && !theirs(a, name))
+      a.setAttribute(name, value);
+  children(a, [...b.childNodes]);
+}
+
+/** `a`'s children made the same as `news`, each keyed one found wherever it is among them. */
+function children(a: Element, news: readonly Node[]): void {
+  const coming = new Set(news.map(key));
+  for (const o of [...a.childNodes])
+    if (key(o) !== null && keep(o) === null && !coming.has(key(o))) o.remove();
+  // Everything before `at` is written; what's from it on is still the old page's.
+  let at: ChildNode | null = a.firstChild;
+  for (const n of news) {
+    const keyed = key(n) !== null;
+    let o: ChildNode | null = at;
+    while (keyed && o !== null && !alike(o, n)) o = o.nextSibling;
+    if (o === null || !alike(o, n)) {
+      const made = a.ownerDocument.importNode(n, true);
+      // One plain node gives way to another; a keyed one is still to be met.
+      if (at !== null && key(at) === null && !keyed) {
+        const after: ChildNode | null = at.nextSibling;
+        at.replaceWith(made);
+        at = after;
+      } else a.insertBefore(made, at);
+      continue;
+    }
+    // What stood between was plain, and the new page has moved past it.
+    while (at !== null && at !== o && key(at) === null) {
+      const after: ChildNode | null = at.nextSibling;
+      at.remove();
+      at = after;
+    }
+    if (at === o) at = o.nextSibling;
+    else a.insertBefore(o, at);
+    become(o, n);
+  }
+  while (at !== null) {
+    const after: ChildNode | null = at.nextSibling;
+    if (keep(at) === null) at.remove();
+    at = after;
+  }
+}
+
+/** Whether the reader is filling in a form in `part`: something typed or ticked, or a field with focus. */
+export function filling(part: Element): boolean {
+  const fields = part.querySelectorAll<
+    HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+  >("input:not([type=hidden]), textarea, select");
+  return [...fields].some(
+    (f) =>
+      f.closest("[data-live-keep]") === null &&
+      (f === part.ownerDocument.activeElement ||
+        ("defaultValue" in f && f.value !== f.defaultValue) ||
+        ("defaultChecked" in f && f.checked !== f.defaultChecked)),
+  );
 }
 
 /**
@@ -56,7 +124,7 @@ export function update(shown: Document, read: Document): boolean | null {
     const next = [...from.querySelectorAll("[data-live-part]")].find(
       (p) => p.getAttribute("data-live-part") === name,
     );
-    if (next !== undefined) become(part, next);
+    if (next !== undefined && !filling(part)) become(part, next);
   }
   return from.hasAttribute("data-live");
 }

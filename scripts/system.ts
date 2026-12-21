@@ -7,7 +7,15 @@
 // shared rings it holds, every verifier's public keys, and serve's own values
 // for vars it declares. An override for something a Worker doesn't declare is refused, naming it,
 // so the Workers' configs stay the one statement of what each holds.
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { join, relative } from "node:path";
 import { RESOURCES } from "../config/all-resources.ts";
 import { cfBuild } from "../config/cf-build.ts";
 import { keyFor, makeKeys, type KeySet } from "../config/keys.ts";
@@ -27,15 +35,66 @@ export function systemRoles(): Role[] {
   ];
 }
 
+/** What a Worker's build reads: every Worker imports most of the others' packages, so all of the workspace's sources. */
+const INPUTS = [
+  "apps",
+  "packages",
+  "config",
+  "docs",
+  "ARCHITECTURE.md",
+  "pnpm-lock.yaml",
+  "package.json",
+  "pnpm-workspace.yaml",
+];
+const SKIP = new Set([
+  "node_modules",
+  "dist",
+  ".cloudflare",
+  ".astro",
+  ".wrangler",
+  "test",
+  ".vitest-cache",
+]);
+/** A hash of INPUTS, as `cf build --mode local` would read them. */
+function sourcesHash(): string {
+  const h = createHash("sha256");
+  h.update(`v1 node ${process.version}\n`);
+  for (const k of Object.keys(process.env)
+    .filter(
+      (k) => /^(PUBLIC_|ASTRO_)/.test(k) && k !== "ASTRO_TELEMETRY_DISABLED",
+    )
+    .sort())
+    h.update(`env ${k}=${process.env[k] ?? ""}\n`);
+  const walk = (p: string): void => {
+    if (!existsSync(p)) return;
+    if (statSync(p).isDirectory()) {
+      for (const e of readdirSync(p).sort())
+        if (!SKIP.has(e) && !e.endsWith(".tsbuildinfo")) walk(join(p, e));
+    } else {
+      h.update(`file ${relative(ROOT, p)}\n`);
+      h.update(readFileSync(p));
+    }
+  };
+  for (const i of INPUTS) walk(join(ROOT, i));
+  return h.digest("hex");
+}
+
 /**
- * Build every system Worker's local Build Output, one after another. Hold the checkout's build
- * lock (scripts/build.ts `lock`) around it: web's Astro build writes one dist per checkout.
+ * Build every system Worker's local Build Output, one after another, skipping one built already from these sources.
+ * Hold the checkout's build lock (scripts/build.ts `lock`) around it: web's Astro build writes one dist per checkout.
+ * Without the stamp, every serve spent 4.5 to 5.5 minutes rebuilding all of them on the shared Mac (2026-12-20).
  */
 export function buildSystem(roles: readonly Role[] = systemRoles()): void {
+  const hash = sourcesHash();
   for (const r of roles) {
     const w = WORKERS.find((x) => x.role === r);
     if (w === undefined) throw new Error(`no Worker ${r}`);
-    cfBuild(r, join(ROOT, w.dir), "local");
+    const dir = join(ROOT, w.dir);
+    // Beside the output, which cf build empties: anything else that builds there leaves none.
+    const stamp = join(dir, ".cloudflare/output/.githost-local-build");
+    if (existsSync(stamp) && readFileSync(stamp, "utf8") === hash) continue;
+    cfBuild(r, dir, "local");
+    writeFileSync(stamp, hash);
   }
 }
 
@@ -51,9 +110,17 @@ export async function migrateSystem(
     const dir = WORKERS.find((w) => w.role === role)?.dir ?? "";
     for (const d of RESOURCES[role]("local").d1) {
       const db = await mf.getD1Database(d.binding, `githost-${role}`);
-      const applied = await applyD1Migrations(
-        db,
-        join(ROOT, dir, d.migrationsDir),
+      const from = join(ROOT, dir, d.migrationsDir);
+      // Under load miniflare has failed an assertion partway (1 serve in 3 on a busy Mac, githost#646),
+      // where the same SQL applies cleanly to plain SQLite. Each migration lands whole with its record,
+      // so asking again goes on from the first one missing; SQL that's truly wrong fails again.
+      const applied = await applyD1Migrations(db, from).catch(
+        async (error: unknown) => {
+          onApplied(
+            `${role}'s ${d.binding}: trying again after ${String(error).slice(0, 200)}`,
+          );
+          return await applyD1Migrations(db, from);
+        },
       );
       if (applied.length > 0)
         onApplied(`${role}'s ${d.binding}: applied ${applied.join(", ")}`);

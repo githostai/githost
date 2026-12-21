@@ -245,6 +245,11 @@ The removal then reads `clearing`, then `removing` while storage is rewritten wi
 `gone`: githost found it in none of the repository's stored packs. From then on nothing serves it
 by its SHA: not git, the API or the web.
 
+It finishes however often the repository is pushed to. Storage can only be swapped while no branch
+moves, so if pushes keep getting in first, writes that move one wait for the swap, 30 seconds at most.
+None is refused for it. If the swap doesn't fit in that time, the writes go on, the removal still reads
+`removing`, and it tries again later.
+
 Not wiped everywhere, though: clones made before keep it, and so does a fork that still shares the
 storage it was in. A commit a fork got from the repository it was forked from is in that
 repository's storage: remove it there.

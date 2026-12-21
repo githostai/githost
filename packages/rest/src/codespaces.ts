@@ -4,10 +4,12 @@
 // list|view|stop` and `gh api …/start` read them as they read GitHub's.
 //
 // - `GET /user/codespaces` and `GET /repos/{owner}/{repo}/codespaces`: the caller's agents' machines, from
-//   their home Tenant's listing (docs/contributing/runners.md), those last started for that repository for the
-//   second. A person's own agents, leaving out one on someone else's Claude login, as only that person
-//   may open it. An organization's agents whose chain the reader heads aren't listed yet (one call per
-//   organization); each opens by its name.
+//   their owners' Tenants' listings (docs/contributing/runners.md), those last started for that repository for
+//   the second. A person's own agents, and the agents of each organization they belong to whose chain they
+//   head, as requireMachineOpener lets them open those and no others; leaving out one on someone else's
+//   Claude login, as only that person may open it. At most MAX_OWNERS owners, their own first, as home
+//   reads them: an organization past the last is left out of the list, and each of its agents still opens by
+//   its name.
 // - `GET /user/codespaces/{name}`, `POST …/start`, `POST …/stop`, `GET …/machines`: one, by the agent's
 //   Account, which decides who may (requireMachineOpener: its person, a person in its chain, never a site
 //   administrator; only the login's person where it runs on a Claude login).
@@ -26,9 +28,10 @@
 // Tenant's listing (stateOf): no read asks a container, and a list says the same as one codespace's read.
 import { codespaceAct, getCodespace } from "@githost/auth/session-client";
 import type * as Session from "@githost/auth/session";
-import { isAgentId, repoByName, reposByIds } from "@githost/directory/read";
+import { isAgentId, reposByIds } from "@githost/directory/read";
 import type { AgentSize } from "@githost/lib/agent-size";
 import * as Tenant from "@githost/repo/tenant";
+import { viewSources } from "@githost/repo/tenant";
 import type { DirectoryRepo } from "@githost/directory/read";
 import { machineOf, CODESPACE_MACHINES } from "@githost/lib/codespace-machines";
 import { simpleUser, type Account } from "@githost/github-shapes/users";
@@ -38,6 +41,7 @@ import type { MachineState } from "@githost/lib/machine-state";
 import { iso } from "@githost/github-shapes/time";
 import { HttpError } from "@githost/lib/http-error";
 import type { Deps } from "./deps.ts";
+import { MAX_OWNERS } from "./owners.ts";
 import {
   cloneUrl,
   namesOf,
@@ -49,7 +53,8 @@ import { idKeyOf, cursorOf, spanOf, type PageQuery } from "./page.ts";
 
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {
-  listOwnCodespaces: 5,
+  // The repository by name (2), the person's organizations, each owner's listing, names, repositories (2).
+  listOwnCodespaces: 6 + MAX_OWNERS,
   getOwnCodespace: 4,
   actOnCodespace: 5,
   codespaceMachines: 4,
@@ -173,7 +178,7 @@ export function codespaceShape(
       encodeURIComponent(ownerLogin) +
       "/" +
       encodeURIComponent(agentName) +
-      "/machine",
+      "/codespace",
     machines_url: url + "/machines",
     start_url: url + "/start",
     stop_url: url + "/stop",
@@ -224,8 +229,10 @@ export interface CodespacesPage {
 /**
  * `GET /user/codespaces` (`?repository_id=`) and `GET /repos/{owner}/{repo}/codespaces`: a page of the
  * caller's agents' machines they may open, by agent id. An agent, or anyone but a person, has none: only
- * a person opens a machine. Calls: the repository by name when asked (1), the person's home Tenant's
- * listing (1: one index range), the person's name (1) and the repositories (2).
+ * a person opens a machine. Each owner's listing is in id order, so one cursor resumes them all: a page is
+ * the lowest ids of the owners' own pages. Calls: the repository by name when asked (1), the person's
+ * organizations (1), each owner's listing (≤ MAX_OWNERS, at once: one index range each), the owners' names
+ * (1) and the repositories (2).
  */
 export async function listOwnCodespaces(
   deps: Deps,
@@ -251,67 +258,106 @@ export async function listOwnCodespaces(
     });
   let repo: number | null = null;
   if (asked !== null && "id" in asked) repo = asked.id;
-  else if (asked !== null) {
-    const found = await repoByName(deps.directory, asked.owner, asked.name);
-    if (found === undefined) throw notFound();
-    repo = found.id;
-  }
-  const page = await Tenant.listing(
-    deps.tenant,
-    { tenantId: viewer.accountId },
-    {
-      sort: "machine",
-      incident: null,
-      below: null,
-      ready: false,
-      withMe: false,
-      creator: null,
-      repo,
-      after: String(idKeyOf(q)),
-      limit,
-    },
+  else if (asked !== null)
+    repo = (await readableRepo(deps, asked.owner, asked.name)).id;
+  const { sources } = await viewSources(deps.tenant, {
+    tenantId: viewer.accountId,
+  });
+  const owners = [
+    viewer.accountId,
+    ...sources
+      .filter((s) => s.role !== null && s.sourceId !== viewer.accountId)
+      .map((s) => s.sourceId)
+      .sort((a, b) => a - b),
+  ].slice(0, MAX_OWNERS);
+  const after = String(idKeyOf(q));
+  const answers = await Promise.allSettled(
+    owners.map((tenantId) =>
+      Tenant.listing(
+        deps.tenant,
+        { tenantId },
+        {
+          sort: "machine",
+          incident: null,
+          below: null,
+          ready: false,
+          withMe: false,
+          creator: null,
+          repo,
+          after,
+          limit,
+        },
+      ),
+    ),
   );
-  // Only the person whose Claude login one runs on may open it, so only they see it listed.
-  const rows = page.agents.flatMap((a) =>
-    a.machine === null || !a.machine.mayOpen
-      ? []
-      : [{ ...a, machine: a.machine }],
+  // The person's own must answer; an organization that doesn't is left out of this page.
+  const pages = answers.flatMap((r, i) => {
+    const tenantId = owners[i] ?? 0;
+    if (r.status === "fulfilled") return [{ tenantId, page: r.value }];
+    if (tenantId === viewer.accountId) throw r.reason;
+    console.error("codespaces: an organization's listing", tenantId, r.reason);
+    return [];
+  });
+  // Only the person whose Claude login one runs on may open it, and in an organization only the person
+  // its chain starts from (requireMachineOpener), so only they see it listed.
+  const all = pages
+    .flatMap(({ tenantId, page }) =>
+      page.agents.flatMap((a) =>
+        a.machine === null ||
+        !a.machine.mayOpen ||
+        (tenantId !== viewer.accountId && a.headId !== viewer.accountId)
+          ? []
+          : [{ ...a, tenantId, machine: a.machine }],
+      ),
+    )
+    .sort((x, y) => x.accountId - y.accountId);
+  // Past the last of any owner's page there may be rows of its next page with lower ids than another's.
+  const ends = pages.flatMap(({ page }) =>
+    page.next === null ? [] : [Number(page.next)],
   );
-  const next = page.next === null ? null : cursorOf("id", Number(page.next));
+  const upTo = ends.length === 0 ? Infinity : Math.min(...ends);
+  const within = all.filter((a) => a.accountId <= upTo);
+  const rows = within.slice(0, limit);
+  const next =
+    within.length > limit || ends.length > 0
+      ? cursorOf("id", rows.at(-1)?.accountId ?? upTo)
+      : null;
   if (rows.length === 0)
     return { body: { total_count: 0, codespaces: [] }, next };
   const [names, repos] = await Promise.all([
-    namesOf(deps, [], [viewer.accountId]),
+    namesOf(deps, [], [...new Set(rows.map((a) => a.tenantId))]),
     reposWith(
       deps,
       rows.map((a) => a.machine.repoId),
     ),
   ]);
-  const owner = names.accounts.get(viewer.accountId);
-  if (owner === undefined) return empty;
-  const codespaces = rows.map((a) =>
-    codespaceShape(
-      deps.origin,
-      {
-        agentId: a.accountId,
-        displayName: a.name,
-        createdAt: a.createdAt ?? 0,
-        session: a.run,
-        machine: a.machine,
-        activitySince: null,
-      },
-      {
-        agent: {
-          id: a.accountId,
-          login: owner.login + "/" + a.login,
-          type: "Bot",
+  const codespaces = rows.flatMap((a) => {
+    const owner = names.accounts.get(a.tenantId);
+    if (owner === undefined) return [];
+    return [
+      codespaceShape(
+        deps.origin,
+        {
+          agentId: a.accountId,
+          displayName: a.name,
+          createdAt: a.createdAt ?? 0,
+          session: a.run,
+          machine: a.machine,
+          activitySince: null,
         },
-        owner,
-        repo:
-          a.machine.repoId === null ? undefined : repos.get(a.machine.repoId),
-      },
-    ),
-  );
+        {
+          agent: {
+            id: a.accountId,
+            login: owner.login + "/" + a.login,
+            type: "Bot",
+          },
+          owner,
+          repo:
+            a.machine.repoId === null ? undefined : repos.get(a.machine.repoId),
+        },
+      ),
+    ];
+  });
   return {
     // GitHub's count of the whole list; a page that isn't the last says there's at least one more.
     body: {

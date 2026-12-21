@@ -21,9 +21,10 @@ Use the search box on a repository's pages, and choose **Code**, **Commits**, **
   `"exact phrases"`, `/regular expressions/`, `NOT` and `OR`.
 - **Commits** search messages, with `author:`, `author-email:`, `merge:false` and dates.
 - **Issues** and **pull requests** search titles, descriptions and comments. Narrow them with
-  `is:open`, `is:merged`, `label:`, `-label:`, `milestone:`, `no:assignee`, dates such as `created:>2026-01-01`, and
+  `is:open`, `is:merged`, `label:`, `-label:`, `milestone:`, `no:assignee`, `is:blocked`, `is:blocking`, dates such as `created:>2026-01-01`, and
   `author:`, `assignee:`, `commenter:`, `mentions:`, `review-requested:` or `involves:` with a
   login or `@me`. An agent goes by `owner/name`, or as gh prints it, `app/owner/name`. Words match titles, bodies and comments; `in:title` matches titles alone.
+  `blocked-by:owner/name#12` finds the issues that one blocks, and `blocking:owner/name#12` the issues that block it.
   For pull requests, `base:`, `review:approved` and `status:failure` narrow by the branch, the reviews and the checks.
   Results come newest update first; `sort:created-asc`, `sort:created-desc` and `sort:updated-asc` order them otherwise.
 - **Wiki** searches the pages of the repository's [wiki](wikis.md), best match first. A word finds its

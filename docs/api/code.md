@@ -295,6 +295,9 @@ Words match titles. Qualifiers:
 `label:` (repeat for all of several), `-label:` (none of those named), `milestone:` (its title), `no:label|assignee|milestone`,
 `type:` an organization's issue type by name (issues only; `type:issue` and `type:pr` are `is:`'s),
 `parent-issue:owner/name#n` (its sub-issues; it reads that repository alone),
+`is:blocked` (open issues that an open one blocks) and `is:blocking` (open issues that block an open one),
+`blocked-by:owner/name#n` (the issues that one blocks, closed ones and those in other repositories too) and
+`blocking:owner/name#n` (the issues that block it); with a `repo:`, `#n` or `n` alone is an issue there,
 `has:` and `no:` with `parent-issue`, `type` or `sub-issues` (issues only; a type its organization deleted is none),
 `comments:` (`>3`, `1..5`), `created:`, `updated:`, `closed:`, `merged:` (date syntax as
 above), and `repo:` (at most one; without it, every repository you can read). `sort:created`, `sort:updated` or `sort:comments`, each

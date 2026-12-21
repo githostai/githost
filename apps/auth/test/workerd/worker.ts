@@ -142,6 +142,15 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       await this.ctx.storage.put(key, last);
       return Response.json({ acked: last, refused: [] });
     }
+    // A codespace told, or gone, while a test has it down (`toldDown`).
+    if (
+      url.pathname.startsWith("/codespaces/list/") &&
+      (await this.ctx.storage.get<boolean>("toldDown")) === true
+    )
+      return Response.json(
+        { type: "unavailable", message: "The Tenant is down" },
+        { status: 503 },
+      );
     // What the person whose home this is holds at other Tenants (GET /views/held): what a test stored
     // (`held`), else nothing; 503 while `heldFails`.
     if (request.method === "GET" && url.pathname === "/views/held") {
@@ -331,6 +340,13 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         (await this.ctx.storage.get<unknown>("devcontainer")) ?? null,
       );
     }
+    // A codespace's setup at a commit: what a test stored (`setup`), which `setupAsked` says was asked for.
+    if (request.method === "GET" && url.pathname === "/starts/setup") {
+      await this.ctx.storage.put("setupAsked", url.search);
+      return Response.json(
+        (await this.ctx.storage.get<unknown>("setup")) ?? null,
+      );
+    }
     if (request.method === "GET" && url.pathname === "/starts/guide") {
       if ((await this.ctx.storage.get<boolean>("down")) === true) {
         await this.ctx.storage.delete("down");
@@ -489,14 +505,88 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           )
         : Response.json(view);
     }
+    // Whether somebody may use codespaces on a repository, as its owner's Tenant says it (`mayUse`; yes), or
+    // that it can't be reached (`useDown`).
+    if (request.method === "GET" && url.pathname === "/codespaces/use")
+      return (await this.ctx.storage.get<boolean>("useDown")) === true
+        ? Response.json(
+            { type: "unavailable", message: "The Tenant is down" },
+            { status: 503 },
+          )
+        : Response.json(
+            (await this.ctx.storage.get<boolean>("mayUse")) === false
+              ? { may: false, why: "off", canChange: false }
+              : { may: true },
+          );
     // Whether a computer can take a start now, as a test set (`placement`; connected, with room).
     if (request.method === "GET" && url.pathname === "/placement")
       return Response.json(
         (await this.ctx.storage.get("placement")) ?? { online: true, room: 4 },
       );
-    // A codespace's stop, as a container's queue answers it: asked down, so it's going.
+    // A codespace's stop, as a container's queue answers it: asked down, so it's going, or the answer a
+    // test set (`stopping`), or no such queue (`noQueue`).
     if (request.method === "POST" && url.pathname === "/machine/down")
-      return Response.json({ stopping: true });
+      return (await this.ctx.storage.get<boolean>("noQueue")) === true
+        ? Response.json(
+            { type: "not-found", message: "Not Found" },
+            { status: 404 },
+          )
+        : Response.json({
+            stopping: (await this.ctx.storage.get<boolean>("stopping")) ?? true,
+          });
+    // A person's codespace put on its queue: its choice as that queue counts it, unless a test has it down
+    // (`queueDown`), its codespace deleted (`revoked`) or its month's limit reached (`overLimit`).
+    if (request.method === "PUT" && url.pathname === "/codespace") {
+      const down = await this.ctx.storage.get<number>("queueDown");
+      if (down !== undefined && down > 0) {
+        await this.ctx.storage.put("queueDown", down - 1);
+        return Response.json(
+          { type: "unavailable", message: "The queue is down" },
+          { status: 503 },
+        );
+      }
+      if ((await this.ctx.storage.get<boolean>("revoked")) === true)
+        return Response.json(
+          { type: "revoked", message: "This codespace was deleted" },
+          { status: 409 },
+        );
+      const { press, start, standing } = sent.body as {
+        readonly press?: boolean;
+        readonly start: boolean;
+        readonly standing: { readonly on: boolean; readonly choice: number };
+      };
+      let now = (await this.ctx.storage.get<typeof standing>("stands")) ?? {
+        ...standing,
+      };
+      if (press !== undefined) now = { on: press, choice: now.choice + 1 };
+      await this.ctx.storage.put("stands", now);
+      return start && (await this.ctx.storage.get("overLimit")) === true
+        ? Response.json(
+            { type: "over-limit", message: "The month's limit is reached" },
+            { status: 403 },
+          )
+        : Response.json(now);
+    }
+    // One branch: its commit, as a test set the repository's (`branches`); 404 for any other.
+    if (request.method === "GET" && url.pathname === "/refs/branches") {
+      const name = url.searchParams.get("name") ?? "";
+      const oid = (
+        await this.ctx.storage.get<Readonly<Record<string, string>>>("branches")
+      )?.[name];
+      return oid === undefined
+        ? Response.json(
+            { type: "not-found", message: "Branch not found" },
+            { status: 404 },
+          )
+        : Response.json({ name, oid, protected: false });
+    }
+    // What the payer's cloud machines cost this month: a limit of $10, and what a test set used (`used`; $1).
+    if (request.method === "GET" && url.pathname === "/usage/machines")
+      return Response.json({
+        limitMicros: 10_000_000,
+        usedMicros: (await this.ctx.storage.get<number>("used")) ?? 1_000_000,
+        endsAt: Date.UTC(2027, 0, 1),
+      });
     // What listens in its machine, as the door says it, or the refusal a test set (`portsRefuse`, any status).
     if (request.method === "GET" && url.pathname === "/machine/ports") {
       const status = await this.ctx.storage.get<number>("portsRefuse");
@@ -520,18 +610,61 @@ class FakeRepoDomainBase extends DurableObject<Env> {
   }
 }
 
-class FakeTenantDomain extends FakeRepoDomainBase {}
+/**
+ * An owner's Tenant: which of the repositories a new agent's grant names it can't be given, as a test set
+ * (`refusedNamed`; none), or once the agent is there (`refusedLater`), or `namedDown` then; and which of them
+ * are public (`openNamed`; none).
+ */
+class FakeTenantDomain extends FakeRepoDomainBase {
+  override async fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname !== "/reach/named")
+      return super.fetch(request);
+    const body: unknown = await request.clone().json();
+    const asked: unknown = Reflect.get(Object(body), "repos");
+    // Kept as sent, like every call.
+    await super.fetch(request);
+    const giving =
+      typeof body === "object" &&
+      body !== null &&
+      Reflect.get(body, "agentId") !== null;
+    if (giving && (await this.ctx.storage.get<boolean>("namedDown")) === true)
+      return Response.json(
+        { type: "unavailable", message: "The Tenant is down" },
+        { status: 503 },
+      );
+    return Response.json({
+      refused:
+        (await this.ctx.storage.get(
+          giving ? "refusedLater" : "refusedNamed",
+        )) ?? [],
+      open: ((await this.ctx.storage.get<number[]>("openNamed")) ?? []).filter(
+        (id) => Array.isArray(asked) && asked.includes(id),
+      ),
+    });
+  }
+}
 class FakeInboxDomain extends FakeRepoDomainBase {}
 class FakeRepoDomain extends FakeRepoDomainBase {}
 class FakeRunnerQueueDomain extends FakeRepoDomainBase {}
 
-/** An account's keys object: whether it keeps a model credential, as a test set (`kept`; none), or `down`. */
+/**
+ * An account's keys object: whether it keeps a model credential, as a test set (`kept`; none), or `down`; and
+ * an agent given secrets as it's made, or refused them where a test set `refuseSecrets`.
+ */
 class FakeKeysDomain extends FakeRepoDomainBase {
   override async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (pathname === "/codespaces/claude/login/holder")
       return Response.json(
         (await this.ctx.storage.get("login")) ?? { kept: false, holder: null },
+      );
+    if (
+      pathname.endsWith("/select") &&
+      (await this.ctx.storage.get<boolean>("refuseSecrets")) === true
+    )
+      return Response.json(
+        { type: "secret-not-yours", message: "You don't use that secret" },
+        { status: 403 },
       );
     if (pathname !== "/codespaces/claude/kept") return super.fetch(request);
     if ((await this.ctx.storage.get<boolean>("down")) === true)

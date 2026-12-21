@@ -107,8 +107,12 @@ export async function listPushHooks(
         message: r.message,
         duration_ms: r.ms,
         register_sha: r.bundle,
-        pusher: { login: r.agent },
+        // Null, as ref and cause are, for a reader who can't write here.
+        pusher: r.agent === "" ? null : { login: r.agent },
         created_at: iso(r.at),
+        // A named agent's start was refused; why, only to a reader who could start that agent by hand.
+        start_refused: r.startRefused,
+        start_refusal: r.refusal === null ? null : r.refusal.why,
       })),
     },
     next:

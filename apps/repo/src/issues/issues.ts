@@ -22,6 +22,8 @@ type IssueReaction = (typeof REACTIONS)[number];
 
 /** GitHub's own caps: labels and assignees on one issue. They keep every write bounded. */
 const MAX_LABELS = 100;
+/** Longest label name, in characters, made by itself or by naming it on an issue. */
+const MAX_LABEL_NAME = 100;
 const MAX_ASSIGNEES = 10;
 /** Longest title and body (GitHub's 65536), in characters. */
 const MAX_TITLE = 1024;
@@ -966,9 +968,17 @@ interface IssueLinkFacts {
 interface IssueCounts {
   readonly open: number;
   readonly closed: number;
+  /**
+   * Which of them are at least that many: counted among that state's newest LIST_WALK alone, under a
+   * filter that more than LIST_WALK match. Absent when both are exact.
+   */
+  readonly atLeast?: readonly IssueState[];
 }
 
-/** A list answer: a page, and the tab counts under the same filters but state. */
+/**
+ * A list answer: a page, and the tab counts under the same filters but state. A page may be short, or
+ * empty, with a `next`: it looked through LIST_WALK for what matches, and there's more to look through.
+ */
 interface IssueList<T> extends Repo.Page<T> {
   readonly counts: IssueCounts;
 }
@@ -1152,6 +1162,7 @@ export {
   MAX_ITEM,
   MAX_FINISHED,
   MAX_LABELS,
+  MAX_LABEL_NAME,
   MAX_LINK_NUMBERS,
   MAX_TEXTS,
   MAX_SUB_DEPTH,

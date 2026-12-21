@@ -39,7 +39,7 @@ const kind = by === undefined ? undefined : kindOf(by) === "agent" ? "agent" : "
             <label for={`conflict-${f.name}`}>{f.label}</label>
             {/* A text area drops its first line break, so the text goes after one. */}
             {f.line
-              ? <input id={`conflict-${f.name}`} name={f.name} type="text" required value={f.value} maxlength="1024" />
+              ? <input id={`conflict-${f.name}`} name={f.name} type="text" required={f.required} value={f.value} maxlength="1024" />
               : <textarea id={`conflict-${f.name}`} name={f.name} rows="12" set:text={`\n${f.value}`} />}
           </div>
           {f.clash && (

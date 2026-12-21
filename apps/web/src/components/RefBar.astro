@@ -15,7 +15,7 @@ interface Props {
   repo: string;
   /** The ref shown, as BranchPicker takes it. */
   current: string;
-  /** The ref the path's links stay on (short or full name, or a commit id). */
+  /** The ref the path's links stay on (short or full name, or a commit id); "" on the default branch (format.ts linkRef). */
   ref: string;
   branches: string[];
   tags: string[];

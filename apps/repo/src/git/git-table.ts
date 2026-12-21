@@ -35,9 +35,9 @@ const GIT_SERVICE_ROUTES: readonly Route[] = [
     path: "/git/receive",
     whileStopped: true,
     accepts: [service(["git"], "push")],
-    subrequests: 31,
+    subrequests: 43,
     summary:
-      "A push (framed ReceiveHead, then the pack → one ReceiveLine): the directory D1 (1), RepoDomain /git/receive/start (1); a pack of at most 256 KiB is held, a larger one staged: RepoDomain /git/receive/stage (1), its 5 MiB parts to R2 (at most 20 under git's 100 MB body cap, MAX_PUSH_BODY) and the complete, or the abort (1); EngineDomain receive-pack, up to 3 times after a cut (3); push hooks, the leaf's /register and /push (≤ 2); RepoDomain /git/receive/commit (1). 31 at most, whatever the repository.",
+      "A push (framed ReceiveHead, then the pack → one ReceiveLine): the directory D1 (1), RepoDomain /git/receive/start (1); a pack of at most 256 KiB is held, a larger one staged: RepoDomain /git/receive/stage (1), its 5 MiB parts to R2 (at most 20 under git's 100 MB body cap, MAX_PUSH_BODY) and the complete, or the abort (1); EngineDomain receive-pack, up to 3 times after a cut (3); push hooks, the leaf's /register and /push (≤ 2); RepoDomain /git/receive/commit (1). When a pack it was checked against was rewritten meanwhile, the engine, the hooks and the commit again (6), at most twice (RECEIVE_CHECKS). 43 at most, whatever the repository.",
   },
 ];
 
@@ -108,11 +108,12 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     aspect: "git",
     method: "POST",
     path: "/git/receive/commit",
+    movesRoots: true,
     whileStopped: true,
     accepts: [service(["git"], "push")],
     subrequests: 7,
     summary:
-      "A push's commit (ReceiveCommit → {report}): when the engine found githost credentials, the owner's login (the directory, 1) and their hashes on githost-credential-leaked (one sendBatch, 1); the rest of the bytes reserved when the pack is bigger than its start reserved (the Tenant, ≤1); then the engine's answer checked, the refs applied with their CAS, the pack recorded and the settle enqueued, in one transaction. A push that put a register.ts in place whose hooks start named agents then asks whether each would start now (the directory 1, each owner's home ≤ 3), for a line on each that wouldn't. A refusal for githost tokens writes instead a placeholder for each (≤ 32, each with its 2 index entries: 96) and prunes expired ones (≤ 32, 96).",
+      "A push's commit (ReceiveCommit → {report}, or {again}: a pack it was checked against was rewritten, nothing applied, and a grant to check it once more): when the engine found githost credentials, the owner's login (the directory, 1) and their hashes on githost-credential-leaked (one sendBatch, 1); the rest of the bytes reserved when the pack is bigger than its start reserved (the Tenant, ≤1); then the engine's answer checked, the refs applied with their CAS, the pack recorded and the settle enqueued, in one transaction. A push that put a register.ts in place whose hooks start named agents then asks whether each would start now (the directory 1, each owner's home ≤ 3), for a line on each that wouldn't. A refusal for githost tokens writes instead a placeholder for each (≤ 32, each with its 2 index entries: 96) and prunes expired ones (≤ 32, 96).",
     // A push to a branch with an open pull request reads the most: the pull, its revision, its issue
     // event and who follows it, on top of a plain push's 100 or so; measured at 178, and 252 beside
     // 144 branches and 48 pull requests, where the packs table it reads whole is longer.

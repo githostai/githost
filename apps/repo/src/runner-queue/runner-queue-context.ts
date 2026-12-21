@@ -15,16 +15,24 @@ import type { Env } from "../cloudflare.ts";
 import type { OpenedClaims } from "@githost/lib/claims";
 import type * as RunnerQueue from "./runner-queue.ts";
 
+/** Whose a machine githost runs is: an agent's, or a person's own codespace, by its name. */
+type RunnerQueueMachineUser =
+  | { readonly agentId: number }
+  | {
+      readonly codespace: string;
+      /** Idle this long, it sleeps. */
+      readonly idleMinutes: number;
+    };
+
 /** The runner whose container is wanted, and whose it is. */
-interface RunnerQueueBoot {
+type RunnerQueueBoot = RunnerQueueMachineUser & {
   readonly runnerId: string;
   readonly ownerId: number;
-  readonly agentId: number;
   /** A boot's: the size the container starts at next; absent, the engine keeps what it has. */
   readonly size?: AgentSize | undefined;
   /** A boot's: the image the container starts with next; absent, the engine keeps what it has. */
   readonly image?: AgentImage | undefined;
-}
+};
 
 /**
  * How asking went: it's up or starting; not now, so ask again; or never, so don't. An `error` is
@@ -41,17 +49,17 @@ type RunnerQueueBooted =
  * (runner-queue-ports.ts); a test sets fakes before the first call.
  */
 interface RunnerQueuePorts {
-  /** Have this `container` runner's container up. It answers, and never throws. */
+  /** Have this runner's container up. It answers, and never throws. */
   boot(runner: RunnerQueueBoot): Promise<RunnerQueueBooted>;
   /** End its container for good and delete its saved folder; whether the engine took it. Never throws. */
   forget(runner: RunnerQueueBoot): Promise<boolean>;
   /**
-   * A person in this `container` runner's agent's machine (program#394): `request` carried to its
-   * ContainerDomain's `/machine/<op>` under repo's seal for the agent, its answer as it comes (a shell's
-   * is a WebSocket). auth decided who may before it asked. One call.
+   * A person in this runner's machine (program#394): `request` carried to its ContainerDomain's
+   * `/machine/<op>` under repo's seal for whose it is (`user`: the agent, or the codespace's person), its
+   * answer as it comes (a shell's is a WebSocket). auth decided who may before it asked. One call.
    */
   machine(
-    runner: { readonly runnerId: string; readonly agentId: number },
+    runner: { readonly runnerId: string; readonly user: number },
     op: string,
     request: Request,
   ): Promise<Response>;
@@ -60,9 +68,13 @@ interface RunnerQueuePorts {
   /** One send of a disk message to githost-session-moved. */
   sendDisk(message: Inbound.RunnerDiskMessage): Promise<void>;
   /** One send of its machine's transition to githost-session-moved. */
-  sendMachine(message: Inbound.RunnerMachineMessage): Promise<void>;
+  sendMachine(
+    message: Inbound.RunnerMachineMessage | Inbound.RunnerCodespaceMessage,
+  ): Promise<void>;
   /** One send of a computer's socket opening or closing to githost-session-moved. */
   sendLink(message: Inbound.RunnerLinkMessage): Promise<void>;
+  /** One send of what a computer says of itself to githost-session-moved. */
+  sendSaid(message: Inbound.RunnerSaidMessage): Promise<void>;
   /** One sendBatch to githost-session-moved of a lost computer's being back, to the agents it stopped (≤ 100). */
   sendBacks(messages: readonly Inbound.RunnerBackMessage[]): Promise<void>;
   /** One send of a remove job's answer to githost-session-moved. */
@@ -154,5 +166,6 @@ export type {
   RunnerQueueContextAccess as ContextAccess,
   RunnerQueueHeard as Heard,
   RunnerQueueReconciled as Reconciled,
+  RunnerQueueMachineUser as MachineUser,
   RunnerQueuePorts as Ports,
 };

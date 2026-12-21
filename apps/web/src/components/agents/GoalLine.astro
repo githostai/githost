@@ -67,24 +67,30 @@ const cut = sentence.length > CUT ? `${sentence.slice(0, CUT - 1).trimEnd()}…`
 const issueHref = issue === null ? null : issuePath(issue.repository, issue.number);
 const brief = goal === null || goal.body === null ? null : readmeHtml(goal.body);
 const claims = goal?.state === "says_done";
+// Who asked for it, as the person coming back reads it (githost#666): "You asked for", or whoever set it.
+const asked = goal === null ? "Asked for" : goal.setBy === viewer ? "You asked for" : `${goal.setBy} asked for`;
+// Where it stands, after what was asked: done (with who called it on the line below), or that it says so.
+const stop = (text: string): string => (/[.!?…]$/.test(text.trim()) ? "" : ".");
+const standsAfter = (text: string): string => (goal === null ? `${stop(text)} It's done.` : claims ? `${stop(text)} ${short} says it's done.` : "");
+const stands = standsAfter(sentence);
 ---
 {goal === null ? (
   of !== null && (cut === null
-    ? <p class="goal-line goal-plain"><span class="goal-label">Goal</span> <span><span class="goal-says">Done: </span>{issueHref === null ? sentence : <a href={issueHref}>{sentence}</a>}</span></p>
+    ? <p class="goal-line goal-plain"><span class="goal-label">{asked}</span> <span>{issueHref === null ? sentence : <a href={issueHref}>{sentence}</a>}<span class="goal-says">{stands}</span></span></p>
     : <details class="goal-line">
         <summary>
-          <span class="goal-label">Goal</span>
-          <span class="goal-sentence"><span class="goal-says">Done: </span>{cut}</span>
+          <span class="goal-label">{asked}</span>
+          <span class="goal-sentence">{cut}<span class="goal-says">{standsAfter(cut ?? "")}</span></span>
         </summary>
         <div class="goal-whole">
           <p class="goal-full">{sentence}</p>
           {issueHref !== null && <p class="goal-meta"><a href={issueHref}>{issueText}</a></p>}
         </div>
       </details>)
-) : plain ? <p class="goal-line goal-plain"><span class="goal-label">Goal</span> <span>{claims && <span class="goal-says">Says it's done: </span>}{sentence}</span></p> : <details class="goal-line">
+) : plain ? <p class="goal-line goal-plain"><span class="goal-label">{asked}</span> <span>{sentence}<span class="goal-says">{stands}</span></span></p> : <details class="goal-line">
   <summary>
-    <span class="goal-label">Goal</span>
-    <span class="goal-sentence">{claims && <span class="goal-says">Says it's done: </span>}{cut ?? sentence}</span>
+    <span class="goal-label">{asked}</span>
+    <span class="goal-sentence">{cut ?? sentence}<span class="goal-says">{standsAfter(cut ?? sentence)}</span></span>
   </summary>
   <div class="goal-whole">
     {cut !== null && <p class="goal-full">{sentence}</p>}

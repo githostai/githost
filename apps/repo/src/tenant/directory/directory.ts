@@ -61,7 +61,7 @@ type Reader =
       readonly kind: "account";
       /** The principal first, then each link of its chain. */
       readonly accounts: readonly number[];
-      readonly grant: Reach.AgentGrant | null;
+      readonly grant: Reach.ServedGrant | null;
       /** A fine-grained token's repositories (null: it names none, or there's no token). */
       readonly tokenRepos: readonly number[] | null;
       /** A fine-grained token's permissions, by GitHub's names (null: there's no token). */

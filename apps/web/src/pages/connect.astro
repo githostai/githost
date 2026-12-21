@@ -11,6 +11,7 @@
 // The form posts here (Astro's origin check guards it), and the answer is a redirect to the app. A
 // browser checks a form's redirect against the page's CSP form-action, so this page, and only this
 // page, allows the one origin the request returns to.
+import * as ConnectorOpen from "@githost/auth/connector-open";
 import * as ServiceClient from "@githost/auth/service-client";
 import type * as Service from "@githost/auth/service";
 import { HttpError } from "@githost/lib/http-error";
@@ -46,7 +47,12 @@ if (Astro.request.method === "POST") {
   const approve = String(form.get("action") ?? "") === "approve";
   try {
     services.budget.spend("auth consent");
-    const out = await ServiceClient.consentOAuth(await consent(), { request: sealed, approve });
+    const out = await ServiceClient.consentOAuth(await consent(), {
+      request: sealed,
+      approve,
+      // What the page they answered named, not what this one would.
+      acts: form.getAll("act").map(String),
+    });
     return Astro.redirect(out.location, 303);
   } catch (e) {
     error = said(e);
@@ -88,6 +94,11 @@ if (returnOrigin !== undefined) {
 }
 Astro.response.headers.set("cache-control", "no-store");
 const login = me?.name ?? "you";
+/** Each act its person approves by name, in the page's words: the form sends back the ones it showed. */
+const ACT_WORDS: Readonly<Record<ConnectorOpen.Act, string>> = {
+  goals: "Give your agents new goals, and answer them when they say one is done. A new goal can set an agent working, and that can cost money.",
+  stop: "Stop your agents. Only you can start a stopped one again, on githost.",
+};
 // An app acts as you after any token is revoked, so auth takes the approval only from a session you
 // signed in to yourself: someone a token signed in is told so, and can only go back.
 const mayConnect = me?.signedIn === true;
@@ -112,6 +123,8 @@ const mayConnect = me?.signedIn === true;
         <li>Comment on issues and pull requests as you.</li>
         <li>Send messages as you, to your agents and to anyone else. A message can wake an agent and set it working, and it can do anything you've allowed it, such as pushing code. That can cost money.</li>
         <li>Start your agents that aren't running, on their goal or a new one.</li>
+        {ConnectorOpen.ACTS.map((act) => <li>{ACT_WORDS[act]}<input type="hidden" name="act" value={act} /></li>)}
+        <li>Write down a program for you to start. Only you can start it, on githost.</li>
       </ul>
       <p>It can't use the API or git. You can end it any time in <a href={settingsPath("connections")}>Settings → Connections</a>.</p>
       {!mayConnect && <Flash variant="attention" title="You signed in with a token.">A token can't connect an app: the app would keep its access after the token is revoked. Sign out, sign in with a provider, then start connecting again from the app.</Flash>}

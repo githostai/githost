@@ -1,6 +1,6 @@
 ---
 title: How secrets and keys are kept
-description: "For contributors: where each kind of secret is sealed and who can open it, how an agent uses a key it never holds, and how a leaked githost token is ended."
+description: "For contributors: where each kind of secret is sealed and who can open it, how an agent uses a key it never holds, and what happens to a token or key that leaks."
 order: 22
 ---
 
@@ -60,6 +60,7 @@ It swaps only a whole credential in a header: a bearer token, a basic sign-in's 
 ## Taking a key back
 
 - **A saved key stops at the next request.** Every request asks, and nobody keeps the answer.
+- **A person's secret taken from an agent goes from those it passed it on to.** An agent gives what it makes only the secrets it uses itself, checked in the transaction that gives them (`selectAgent`). Each giving keeps who gave it, so taking one back follows it down, and an agent the person gave it to as well keeps it (`takeFrom`).
 - **A held-back secret stops within 10 seconds,** because the engine keeps each answer that long (`CACHE_MS` in `secret-use.ts`). Each call is still checked against the hosts and calls that answer named. Asking on every call would read the database at every model call an agent makes.
 - **Stopping an agent stops its keys, and starting it again brings them back.** Retiring it ends its uses for good. The agents below a stopped one carry on, but one whose maker's access has ended can't use a key.
 - **When the person who gave a key leaves, the uses they gave go on,** for agents that answer to somebody else. Quietly breaking an agent's work is worse than a use that someone can still see and take back. The agents that the person headed in that organization are stopped, so their keys stop too.
@@ -88,7 +89,18 @@ githost looks for its own tokens in everything a write would store, whether it's
 - **A write that holds more than `MAX_LEAKS` is refused whatever was allowed,** because a token that isn't named can't be ended.
 - **In a transcript, every token is written over before it's stored** (`apps/auth/src/transcript/transcript-leaks.ts`). The agent's own, and those of the people it answers to, go on working, since whoever reads the transcript already answers for the agent. Anyone else's is ended, and its holder is told. A token split across two appends is ended whoever's it is, because its first half is already stored.
 
-Only githost's own tokens are recognized. Test a change with a live token: it should work before the write, and answer 401 after.
+Test a change with a live token: it should work before the write, and answer 401 after.
+
+## Another service's key that leaks
+
+A push that holds another service's key is refused the same way, under the same bypass, and a transcript that prints one stores it starred out. githost can't end those, so it says where whoever holds the key can.
+
+- **The formats are one list,** `crates/engine/outside-tokens.json`, read by the engine's scan of a push (`outside.rs`) and lib's of a transcript (`outside-tokens.ts`).
+- **A wrong match refuses somebody's honest push,** so a format is listed only if it can hardly be anything else: a fixed start and an exact shape, with the service's own checksum where there is one, and otherwise enough different characters that a placeholder isn't taken for a key. A format that only looks random isn't listed. Neither is one that's meant to be public, such as a Google browser key.
+- **One already in that file where the push began isn't new,** so a made-up key in a test is allowed once and doesn't refuse every later edit beside it. The same key put in another file is new there.
+- **An import isn't refused for one.** Its history was published somewhere else already, and refusing it protects nothing.
+- **What's kept is a hash, a type and a place,** and only for a refusal's bypass. A key that was let through is recorded nowhere but in the audit log's entry for the bypass, which doesn't name it.
+- **Never write a whole made-up key in this repository.** Put it together as the test runs, or GitHub's push protection refuses the mirror.
 
 ## The instance's own keys
 

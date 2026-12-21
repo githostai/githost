@@ -2,15 +2,21 @@
 //! docs/contributing/runners.md for why.
 
 pub mod api;
+// The machine door's `/port`: only githost's containers serve it.
+#[cfg(unix)]
+mod app_port;
 pub mod cause;
 pub mod changes;
+pub mod choice;
 pub mod claude_login;
 pub mod cli;
 pub mod clones;
+pub mod commit;
 pub mod config;
 pub mod devcontainer;
 pub mod disk;
 pub mod ended;
+mod find;
 pub mod harness;
 pub mod helper;
 pub mod join;
@@ -27,6 +33,7 @@ pub mod runner;
 pub mod screen;
 pub mod secrets;
 pub mod session_env;
+pub mod sign_in;
 pub mod socket;
 #[cfg(unix)]
 pub mod standing_by;
@@ -42,6 +49,9 @@ pub mod tunnel;
 pub mod tunnel_grpc;
 #[cfg(unix)]
 pub mod tunnel_sshd;
+pub mod unpushed;
+pub mod unsaved;
 pub mod util;
 pub mod walls;
+pub mod watch;
 pub mod web_door;

@@ -7,6 +7,7 @@
 //
 // Names are lib's one rule (secret-names.ts), asked by the keys object as a value is set: the subscription's
 // two names are never kept at a repository.
+import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
@@ -125,6 +126,10 @@ async function routeCodespaces(
     }),
   };
   const scope: Codespaces.Scope = { kind: "repository", repoId: entity.repoId };
+  const write: Codespaces.Write = {
+    actor: Audit.actorOf(openedOf(access)),
+    home: { tenantId: entity.tenantId, generation: entity.generation },
+  };
   const name = (params["name"] ?? "").toUpperCase();
   const limit = Number(url.searchParams.get("limit") ?? "30");
   const offset = Number(url.searchParams.get("offset") ?? "0");
@@ -139,18 +144,23 @@ async function routeCodespaces(
       requireChosen(access);
       const body = await readObject(request);
       const value = valueOf(body);
-      const done = await CodespacesClient.put(keys, scope, name, {
-        by: subject.accountId,
-        ...(value === undefined ? {} : { value }),
-        ...(body["where"] === undefined
-          ? {}
-          : { place: CodespacesOps.placeIn(body["where"]) ?? null }),
-      });
+      const done = await CodespacesClient.put(
+        keys,
+        scope,
+        name,
+        {
+          ...(value === undefined ? {} : { value }),
+          ...(body["where"] === undefined
+            ? {}
+            : { place: CodespacesOps.placeIn(body["where"]) ?? null }),
+        },
+        write,
+      );
       return json(done, done.created ? 201 : 200);
     }
     case "DELETE /codespaces/secrets/:name":
       requireChosen(access);
-      await CodespacesClient.remove(keys, scope, name);
+      await CodespacesClient.remove(keys, scope, name, write);
       return new Response(null, { status: 204 });
     default:
       throw new HttpError({

@@ -20,8 +20,8 @@ import * as ObjectsSql from "../src/objects/objects-sql.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import { visibleAmong, visibleQueries } from "../src/packs/readable-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
-import type * as PacksActor from "../src/packs/packs-actor.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -182,7 +182,10 @@ function world(base: Repo.ContextAccess): World {
             ...context.ports.tenant,
             reserve: async (_: number, r: { bytes: number }) => {
               reserved.push(r.bytes);
-              return { ok: true as const, reservationId: "res-1" };
+              return {
+                ok: true as const,
+                reservationId: `res-${String(reserved.length)}`,
+              };
             },
           },
         },
@@ -235,10 +238,11 @@ const rows = (w: World) =>
     )
     .toArray();
 
+/** Each reservation waiting to be settled, as the total it will tell. */
 const settled = (w: World): number[] =>
   waitingIn(w.access.context.sql)
-    .filter((m): m is PacksActor.SettleMessage => m.type === "packs/settle")
-    .map((m) => m.bytes);
+    .filter((m) => m.type === "packs/settle")
+    .map(() => RepoSql.selectStored(w.access.context.sql).bytes);
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -541,7 +545,8 @@ describe("POST /objects", () => {
     // Until then no clone streams their packs; the commit's landing clears its tree's and blob's too.
     expect(out.unreached).toEqual([COMMIT, COMMIT, COMMIT]);
     expect(out.reached).toEqual([]);
-    expect(out.charged).toEqual([100, 100, 100]);
+    // Each make's reservation is settled by the repository's whole total: the pack before and the three.
+    expect(out.charged).toEqual([600, 600, 600]);
     expect(out.at).toEqual({
       ref: "refs/heads/topic",
       oid: COMMIT,
@@ -669,7 +674,8 @@ describe("POST /objects", () => {
         charged: settled(w),
       };
     });
-    expect(out).toEqual({ oid: BLOB, makes: 2, garbage: 1, charged: [100] });
+    // The rewritten pack (300) and the blob made again (100), told once.
+    expect(out).toEqual({ oid: BLOB, makes: 2, garbage: 1, charged: [400] });
   });
 
   it("forgets what nothing pointed at in 7 days, and has reclaim take it", async () => {
@@ -841,6 +847,45 @@ describe("POST /objects/ref", () => {
     });
   });
 
+  it("looks again when a pack is rewritten as it's checked", async () => {
+    await withCollab(async (base) => {
+      const w = world(base);
+      const { context } = w.access;
+      const { engine } = context.ports;
+      let checks = 0;
+      const rewritten: World = {
+        ...w,
+        access: {
+          ...w.access,
+          context: {
+            ...context,
+            ports: {
+              ...context.ports,
+              engine: {
+                ...engine,
+                receiveNothing: (head) => {
+                  checks++;
+                  if (checks === 1) {
+                    PacksSql.replaceInPlace(context.sql, "r1001/0.pack", {
+                      key: "r1001/1.pack",
+                      objects: 3,
+                      bytes: 300,
+                      deduplicated: 0,
+                    });
+                    PacksSql.addRewritten(context.sql, "r1001/0.pack");
+                  }
+                  return engine.receiveNothing(head);
+                },
+              },
+            },
+          },
+        },
+      };
+      expect((await point(rewritten, "refs/heads/new", MAIN)).oid).toBe(MAIN);
+      expect(checks).toBe(2);
+    });
+  });
+
   it("records no receive, and leaves no pack to clear when it's refused, since it stores none", async () => {
     const out = await withCollab(async (base) => {
       const w = world(base);
@@ -862,8 +907,9 @@ describe("POST /objects/ref", () => {
         why,
         receives: count("seen"),
         garbage: count("pack_garbage"),
-        // What each reserved is given back.
+        // What each reserved is given back, by telling a total nothing was added to.
         released: settled(w).slice(before),
+        total: RepoSql.selectStored(sql).bytes,
         ref: RefsSql.select(sql, "refs/heads/x")?.oid,
       };
     });
@@ -871,7 +917,8 @@ describe("POST /objects/ref", () => {
       why: "422 branch must point to a commit",
       receives: 0,
       garbage: 0,
-      released: [0, 0],
+      released: [out.total, out.total],
+      total: out.total,
       ref: COMMIT,
     });
   });

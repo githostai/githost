@@ -287,6 +287,17 @@ describe("stopping an agent with everyone under it", () => {
     expect(await isStopped(lead)).toBe(false);
   });
 
+  it("says there's nothing to start again when nobody stopped them all, one stopped alone included", async () => {
+    const { lead } = await team();
+    await as("person", lead, "PUT", "/stop");
+    expect(await as("person", lead, "DELETE", "/stop/tree")).toMatchObject({
+      status: 404,
+      body: { type: "not-stopped" },
+    });
+    expect((await as("person", lead, "GET", "/stop/tree")).status).toBe(404);
+    expect(await isStopped(lead)).toBe(true);
+  });
+
   it("starts one of them by itself, the others left stopped", async () => {
     const { lead, scout, relay, deep } = await team();
     await as("person", lead, "PUT", "/stop/tree");

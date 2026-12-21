@@ -9,7 +9,7 @@ order: 2
 `pnpm selfhost` deploys githost to a Cloudflare account of yours, as one instance under one
 hostname. It creates what the instance needs (D1 databases, R2 buckets, KV namespaces, queues, an
 API token for R2), builds and pushes the container images the account doesn't have yet, makes the
-instance's keys, and deploys the eight Workers.
+instance's keys, and deploys the nine Workers.
 
 This page is the steps, then reference: the command's flags, what to check before and
 after, what an instance runs, its limits and cost, and plans and billing.
@@ -310,7 +310,7 @@ changed.
 
 The deploy asks only whether [sign-in works](#sign-in-checked). Look at the rest yourself:
 
-- **The version:** `githost_version` at `/api/v3/meta`.
+- **The version:** Settings › Instance › Version, or `githost_version` at `/api/v3/meta`. The page also says [when there's a newer one](upgrading.md#hear-of-a-newer-version).
 - **A push to a new repository,** in the first five minutes and again once the objects have moved. Pushes have failed
   while the front page, clones and sign-in all worked.
 - **The site,** signed out and signed in, and a `git clone`.
@@ -321,12 +321,39 @@ The deploy asks only whether [sign-in works](#sign-in-checked). Look at the rest
 **How long it takes.** githost.ai's deploys on December 18, 2026 took about ten minutes to build and two and a half to
 upload. A first deploy from an ARM Mac took about 35 minutes, 30 of them building the images under emulation (three images then).
 
+## Recording each deploy
+
+A deploy can record itself as a deployment on a repository, a githost one or a GitHub one. It shows on
+that repository's **Deployments** page, from its start to how it ended
+([Deployments](../using/repositories.md#deployments)). It's off unless you give both of these in the
+deploy's environment:
+
+```sh
+export GITHOST_DEPLOYMENTS_REPO=https://githost.example.com/you/githost   # the repository's address
+export GITHOST_DEPLOYMENTS_TOKEN=…                                         # may write deployments there
+export GITHOST_DEPLOY_LABEL=12                                              # optional: what you call this deploy
+```
+
+Give it a token that may only write deployments on that one repository. On githost, that's an agent whose grant is
+`{"permissions": {"deployments": "write"}, "repositories": ["you/githost"]}`
+([grants](../using/agents.md#agents-that-start-agents-and-their-grants)).
+
+The deployment is of the checkout's full commit, in an environment named for the host, made once the deploy
+starts changing anything. It's `in_progress` while the deploy runs, then `success` once every Worker serves
+the new version (with how many images were new, kept and left out), or `failure` with the step it stopped at.
+A success marks the deploy before it inactive. Going back is a deploy of an earlier commit, recorded like any
+other. The commit has to be on that repository, so push what you deploy first.
+
+A deploy never fails or waits for long because of its record. Each call has a ten-second timeout, and a refusal
+or a failure is a warning in the deploy's output. If the deploy is stopped from outside (Ctrl-C, a closed
+terminal), its deployment stays `in_progress` until the next one marks it inactive.
+
 ## What runs
 
 Eight Workers, `<prefix>-web`, `-api`, `-mcp`, `-git`, `-auth`, `-repo`, `-hooks` and `-engine`.
 `web` answers at `<host>` and `www.<host>`, `api` at `api.<host>`, and `mcp` at `<host>/mcp`.
 `mcp.<host>/mcp` answers too, for clients set up with that address.
-[ARCHITECTURE.md](../../ARCHITECTURE.md#the-eight-workers) says what each does and who may call whom.
+[ARCHITECTURE.md](../../ARCHITECTURE.md#the-nine-workers) says what each does and who may call whom.
 Beside them:
 
 | What                                                             | Where it's kept                                                               |
@@ -487,6 +514,17 @@ in each Cloudflare location. It allows periods of 10 or 60 seconds only
 so the limit is 60 a minute rather than GitHub's 60 an hour. For GitHub's figure, add a WAF
 rate-limiting rule for `/api/v3/*` and `/api/graphql` requests without an `Authorization` header.
 
+### Web crawlers
+
+`/robots.txt` asks crawlers for what GitHub's does. They may read a public repository's front page, its
+files on the default branch, issues, pull requests, releases and wiki. They're asked to skip the pages
+that link on almost without end: the same file under another branch, tag or commit, history, blame,
+comparisons, raw files, search and project boards. They're also asked to wait a second between requests.
+
+Following it is up to the crawler. The limits above hold for those that don't. Cloudflare can also turn
+crawlers away before they reach githost, or add to `robots.txt`, from the zone's
+[bot settings](https://developers.cloudflare.com/bots/additional-configurations/managed-robots-txt/).
+
 ## Push hooks run in the Worker Loader
 
 A repository's [push hooks](../using/mods.md) run in a Dynamic Worker, with no network, no keys and
@@ -569,7 +607,8 @@ account. A site administrator changes either with
 
 **What cloud machines may cost** is separate too, and there's no limit until you set one. A site
 administrator sets the most an account's agents and codespaces may cost a month with
-`PUT /api/admin/accounts/<login>/machines {"limit_usd": 50}`. At the limit nothing new starts on a
+`PUT /api/admin/accounts/<login>/machines {"limit_usd": 50}`. An account can set a limit of its own, and
+the lower one applies. At the limit nothing new starts on a
 cloud machine. Their time is counted at an hourly rate for each size: Cloudflare's prices above with
 the CPU busy all the time, so the count runs a little ahead of your bill. To count at other rates, set
 `MACHINE_RATES` on the `repo` Worker, in dollars an hour:

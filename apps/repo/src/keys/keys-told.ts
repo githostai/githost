@@ -38,9 +38,16 @@ async function tellPurged(
   context: Repo.Context,
   cause: Audit.Cause | null,
 ): Promise<boolean> {
-  const { repoId } = context.entity;
+  const { repoId, tenantId } = context.entity;
   try {
-    await KeysClient.forget(await accessOf(context), { repoId }, cause);
+    await KeysClient.forget(
+      await accessOf(context),
+      { repoId },
+      {
+        tenantId,
+        cause,
+      },
+    );
     return true;
   } catch (error) {
     if (error instanceof HttpError && error.type === "audit-not-sent")

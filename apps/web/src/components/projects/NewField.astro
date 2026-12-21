@@ -14,7 +14,7 @@ import Flash from "../Flash.astro";
 import PageHeader from "../PageHeader.astro";
 import { KINDS, type FieldRefused, type NewFieldPage } from "../../lib/projects/project-fields";
 import { formText } from "../../lib/form";
-import { orgPath, profilePath } from "../../lib/format";
+import { dateValue, orgPath, profilePath } from "../../lib/format";
 
 interface Props {
   page: NewFieldPage;
@@ -28,7 +28,7 @@ const write = role === "write" || role === "admin";
 const typed = (key: string, else_: string): string => (refused === undefined ? else_ : formText(refused.typed, key));
 const asked = (url.searchParams.get("type") ?? "").toUpperCase();
 const kind = KINDS.find((k) => k.type === typed("type", asked))?.type ?? "TEXT";
-const today = new Date().toISOString().slice(0, 10);
+const today = dateValue(Date.now());
 const ownerHref = project.ownerType === "Organization" ? orgPath(project.ownerLogin) : profilePath(project.ownerLogin);
 ---
 <Layout title={`New field · ${project.title}`} crumbs={[{ label: project.ownerLogin, href: ownerHref }, { label: project.title, href: base }, { label: "Settings", href: `${base}/settings` }, { label: "New field" }]}>

@@ -1,21 +1,27 @@
 // The push hooks' tables (migrations/pushhooks): the registration a push judges by, its runs, and
 // the day's registrations. Synchronous, called inside RepoDomain's transactions.
+import type * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
+import * as AuditActs from "../audit/audit-acts.ts";
+import * as AuditStart from "../audit/audit-start.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import type {
-  ModsPermissions,
-  RegisteredHook,
-  Registration,
-  Run,
-  RunCause,
-  Schedule,
+import {
+  MODS_DEFAULT_PERMISSIONS,
+  type ModsPermissions,
+  type RegisteredHook,
+  type Registration,
+  type Run,
+  type RunCause,
+  type Schedule,
 } from "@githost/hooks/types";
 import migration0010 from "../../migrations/pushhooks/0010-tables.sql";
 import migration0011 from "../../migrations/pushhooks/0011-no-commits.sql";
 import migration0012 from "../../migrations/pushhooks/0012-no-comment-file.sql";
 import migration0013 from "../../migrations/pushhooks/0013-calls.sql";
+import migration0014 from "../../migrations/pushhooks/0014-start-refused.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -36,6 +42,21 @@ const pushhooksMigrations: readonly Migration[] = [
     sql: migration0012,
   },
   { aspect: "pushhooks", version: 13, name: "calls", sql: migration0013 },
+  {
+    aspect: "pushhooks",
+    version: 14,
+    name: "start-refused",
+    sql: migration0014,
+  },
+  {
+    aspect: "pushhooks",
+    version: 15,
+    name: "audit-start",
+    run: (storage) =>
+      AuditStart.alreadyThere(storage, (repoId) =>
+        audit(storage.sql, repoId, null),
+      ),
+  },
 ];
 
 const DAY_MS = 86_400_000;
@@ -85,6 +106,19 @@ function selectCode(sql: SqlStorage): string | null {
   );
 }
 
+/** Where the registered register.ts landed, without who; null when nothing is registered. */
+function selectLanded(sql: SqlStorage): Omit<Landing, "act"> | null {
+  const row = sql
+    .exec<{ landing: string }>(
+      "SELECT landing FROM push_hook_registration WHERE id = 1",
+    )
+    .toArray()[0];
+  // Written only by writeRegistration, from a typed value.
+  return row === undefined
+    ? null
+    : (JSON.parse(row.landing) as Omit<Landing, "act">);
+}
+
 /** How the registered register.ts landed, or null when nothing is registered. */
 function selectLanding(
   sql: SqlStorage,
@@ -103,11 +137,64 @@ function selectLanding(
 }
 
 /**
+ * What a log entry says of the mods registered now; null: none. What they may do is what they get, the default
+ * written out where register.ts declares nothing (`declared` false), so an entry goes on saying it if the
+ * default changes. `starts`: the agents its hooks name, each as it's written, or how an event picks one.
+ */
+function audited(sql: SqlStorage): Audit.State | null {
+  const r = selectRegistration(sql);
+  const landing = selectLanded(sql);
+  if (r === null || r.bundle === null || landing === null) return null;
+  const starts = new Set(
+    r.hooks.flatMap((h) =>
+      h.start === undefined ? [] : [JSON.stringify(h.start)],
+    ),
+  );
+  return {
+    file: r.bundle,
+    permissions: r.permissions ?? MODS_DEFAULT_PERMISSIONS,
+    declared: r.permissions !== null,
+    starts: [...starts].sort().map((s): unknown => JSON.parse(s)),
+    commit: landing.new,
+    pull: landing.pull,
+  };
+}
+
+/** Write the change of register.ts, if it's another one than `before` had, in the audit log. */
+function audit(
+  sql: SqlStorage,
+  repoId: number,
+  before: Audit.State | null,
+): void {
+  const after = audited(sql);
+  if (before?.["file"] === after?.["file"]) return;
+  AuditSql.entry(sql, {
+    what: "mods",
+    who: null,
+    on: { kind: "repository", id: repoId },
+    before,
+    after,
+  });
+}
+
+/**
  * Write (or, for `.githost/` removed, delete) the registration, in the update's transaction. A
  * register.ts the update didn't change keeps how it landed: whoever changed only the config answers
- * for none of it.
+ * for none of it. One it did change is in the audit log, by whoever landed it.
  */
-function writeRegistration(
+const writeRegistration = (
+  sql: SqlStorage,
+  w: RegistrationWrite,
+  landing: Landing,
+  now: number,
+): void =>
+  AuditActs.byAct(sql, landing.act, now, (repoId) => {
+    const before = audited(sql);
+    put(sql, w, landing, now);
+    audit(sql, repoId, before);
+  });
+
+function put(
   sql: SqlStorage,
   w: RegistrationWrite,
   landing: Landing,
@@ -230,6 +317,31 @@ function headRun(sql: SqlStorage, seq: number, said: string): void {
        message = substr(CASE WHEN message IS NULL THEN ?1 ELSE ?1 || '; ' || message END, 1, 2000)
      WHERE seq = ?2`,
     said,
+    seq,
+  );
+}
+
+/**
+ * A named agent's start that its directory or its owner's home refused, put first on the run as
+ * headRun does, by name only: why is kept apart (`refused_why`), since it can tell of the agent's
+ * state, and is shown only to a reader who could start that agent by hand (githost#680). A run
+ * starts one agent at most, so the first refusal stays.
+ */
+function refuseStart(
+  sql: SqlStorage,
+  seq: number,
+  agent: string,
+  why: string,
+): void {
+  sql.exec(
+    `UPDATE push_hook_runs SET
+       message = substr(CASE WHEN message IS NULL THEN ?1 ELSE ?1 || '; ' || message END, 1, 2000),
+       refused_agent = coalesce(refused_agent, ?2),
+       refused_why = coalesce(refused_why, substr(?3, 1, 2000))
+     WHERE seq = ?4`,
+    `didn't start ${agent}`,
+    agent,
+    why,
     seq,
   );
 }
@@ -360,7 +472,33 @@ type RunDbRow = {
   readonly bundle: string | null;
   readonly at: number;
   readonly cause: string | null;
+  readonly refused_agent: string | null;
+  readonly refused_why: string | null;
 };
+
+const RUN_COLUMNS =
+  "seq, agent, ref, old, new, hook, event, outcome, message, ms, bundle, at, cause, refused_agent, refused_why";
+
+function runOf({
+  cause,
+  refused_agent: refusedAgent,
+  refused_why: refusedWhy,
+  ...r
+}: RunDbRow): RunRow {
+  // Written only by insertRuns from typed runs.
+  const outcome = r.outcome as Run["outcome"];
+  return {
+    ...r,
+    ...(cause === null ? {} : { cause: JSON.parse(cause) as RunCause }),
+    event: r.event as Run["event"],
+    outcome,
+    startRefused: refusedAgent !== null,
+    refusal:
+      refusedAgent === null || refusedWhy === null
+        ? null
+        : { agent: refusedAgent, why: refusedWhy },
+  };
+}
 
 /**
  * The newest runs, newest first: at most `limit` + 1 (the one more says there are more), older
@@ -374,20 +512,14 @@ function selectRuns(
 ): RunRow[] {
   return sql
     .exec<RunDbRow>(
-      `SELECT seq, agent, ref, old, new, hook, event, outcome, message, ms, bundle, at, cause
+      `SELECT ${RUN_COLUMNS}
        FROM push_hook_runs WHERE seq < ? AND draft <= ? ORDER BY seq DESC LIMIT ?`,
       before ?? Number.MAX_SAFE_INTEGER,
       drafts ? 1 : 0,
       Math.max(1, Math.min(RUNS_PAGE_MAX, limit)) + 1,
     )
     .toArray()
-    .map(({ cause, ...r }) => ({
-      ...r,
-      ...(cause === null ? {} : { cause: JSON.parse(cause) as RunCause }),
-      // Written only by insertRuns from typed runs.
-      event: r.event as Run["event"],
-      outcome: r.outcome as Run["outcome"],
-    }));
+    .map(runOf);
 }
 
 function dayOf(now: number): number {
@@ -538,6 +670,7 @@ export {
   setStartAgent,
   noteRun,
   headRun,
+  refuseStart,
   startsSince,
   countRegistering,
   addSpent,

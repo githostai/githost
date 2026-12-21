@@ -73,6 +73,28 @@ async function createRelease(
   ).json<Releases.Val>();
 }
 
+/** `POST /releases/notes`: what a release's notes would cover. */
+async function releaseNotesSpan(
+  access: CollabAccess,
+  repoId: number,
+  ask: Releases.NotesAsk,
+): Promise<Releases.NotesSpan> {
+  return (
+    await callRepo(access, repoId, "POST", "/releases/notes", ask)
+  ).json<Releases.NotesSpan>();
+}
+
+/** `POST /releases/notes/pulls`: the pull requests that merged as one of `commits`. */
+async function releaseNotesPulls(
+  access: CollabAccess,
+  repoId: number,
+  commits: readonly string[],
+): Promise<Releases.NotedPulls> {
+  return (
+    await callRepo(access, repoId, "POST", "/releases/notes/pulls", { commits })
+  ).json<Releases.NotedPulls>();
+}
+
 /** `PATCH /releases/:id`. */
 async function updateRelease(
   access: CollabAccess,
@@ -248,6 +270,8 @@ export {
   getRelease,
   releasesOfTags,
   createRelease,
+  releaseNotesSpan,
+  releaseNotesPulls,
   updateRelease,
   deleteRelease,
   listAssets,

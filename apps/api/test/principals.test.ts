@@ -80,6 +80,84 @@ describe("agents", () => {
     expect(made?.authorization).toMatch(/^Bearer \S+$/);
   });
 
+  it("asks for the ordinary work where repositories are named and nothing else is, and for what's said where it is", async () => {
+    const w = fakeWorld();
+    const scopesOf = async (grant: unknown): Promise<unknown> => {
+      const r = await call(w, "POST", "/api/v3/user/agents", {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { name: "worker", grant },
+      });
+      if (r.status !== 201) return r.status;
+      expect(r.body).toMatchObject({ not_given: [] });
+      const made = w.sent.filter(
+        (s) => s.to === "account" && s.path === "/agents",
+      );
+      const asked: unknown = made.at(-1)?.body;
+      return Reflect.get(Object(Reflect.get(Object(asked), "grant")), "scopes");
+    };
+    const repositories = ["acceptance/pin"];
+    expect(await scopesOf({ repositories })).toEqual({
+      contents: "write",
+      issues: "write",
+      pull_requests: "write",
+    });
+    expect(
+      await scopesOf({ repositories, permissions: { issues: "read" } }),
+    ).toEqual({ issues: "read" });
+    // Every repository is a limit, so what it may do there has to be said.
+    expect(await scopesOf({ repositories: "all" })).toBe(422);
+  });
+
+  it("says each repository that can't be given by the name it was asked by, with why", async () => {
+    const ids: unknown[] = [];
+    const w = fakeWorld({
+      account: (s) => {
+        if (s.path !== "/agents" || s.method !== "POST") return undefined;
+        const grant: unknown = Reflect.get(Object(s.body), "grant");
+        const repos: unknown = Reflect.get(Object(grant), "repos");
+        const id: unknown = Array.isArray(repos) ? repos[0] : undefined;
+        ids.push(id);
+        const message =
+          "There's no repository " + String(id) + " that you can see";
+        return {
+          status: 422,
+          body: {
+            type: "repositories-not-given",
+            message: "The agent wasn't made. " + message,
+            errors: [
+              {
+                resource: "Repository",
+                field: String(id),
+                code: "missing",
+                message,
+              },
+            ],
+          },
+        };
+      },
+    });
+    const r = await call(w, "POST", "/api/v3/user/agents", {
+      auth: "Bearer " + w.accounts.person.token,
+      body: { name: "worker", grant: { repositories: ["acceptance/pin"] } },
+    });
+    expect(ids).toHaveLength(1);
+    const message = "There's no repository acceptance/pin that you can see";
+    expect([r.status, r.body]).toMatchObject([
+      422,
+      {
+        message: "The agent wasn't made. " + message,
+        errors: [
+          {
+            resource: "Repository",
+            field: "acceptance/pin",
+            code: "missing",
+            message,
+          },
+        ],
+      },
+    ]);
+  });
+
   it("makes an agent's agent at its owner, and answers its creator, chain, grant and budget", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.agent.token;
@@ -171,6 +249,7 @@ describe("agents", () => {
           makesRepos: false,
         },
         mayStart: true,
+        secrets: [],
       });
     }
   });
@@ -275,6 +354,7 @@ describe("managing an organization's agents", () => {
         makesRepos: false,
       },
       mayStart: true,
+      secrets: [],
     });
     // What it may start agents on goes as given, for auth to check the names.
     expect(
@@ -305,6 +385,21 @@ describe("managing an organization's agents", () => {
     expect(
       w.sent.filter((s) => s.to === "account" && s.path === "/agents").length,
     ).toBe(2);
+  });
+
+  it("makes one with no token where it's told to, and says so by leaving it out", async () => {
+    const w = fakeWorld();
+    const make = (token: unknown) =>
+      call(w, "POST", "/api/v3/user/agents", {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { name: "builder", token },
+      });
+    const made = await make(false);
+    expect(made.status).toBe(201);
+    expect(made.body).toMatchObject({ not_given: [], takes_part: [] });
+    expect(made.body).not.toHaveProperty("token");
+    expect(made.body).not.toHaveProperty("token_expires_at");
+    expect((await make("no")).status).toBe(422);
   });
 
   it("replaces an agent's token at its own object, the new one answered once", async () => {

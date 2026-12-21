@@ -58,7 +58,9 @@ async function postAdminSettings(
   const { caller, req } = await restoreCaller(call);
   const { limits, issueTypes } = await bodyOf(call.request);
   if (!isRecord(limits))
-    return invalid("limits: {caps, jobs, sessions, machineMicros}");
+    return invalid(
+      "limits: {caps, jobs, sessions, machineMicros, ownMachineMicros}",
+    );
   const { caps: saved, ...here } = limits;
   const caps = capsOf(saved);
   const accountId = await idOf(call, login);

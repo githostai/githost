@@ -1,5 +1,5 @@
 // Point-in-time recovery of one repository's or account's Durable Object
-// (docs/selfhost/backup.md, "On a bad day"):
+// (docs/selfhost/data.md, "On a bad day"):
 //
 //   POST /api/admin/pitr {object: "repo" | "account", name, at | bookmark}
 //     → 200 {object, name, bookmark, undo}
@@ -131,7 +131,7 @@ const notPutBack = (name: string, undo: string): HttpError =>
     status: 500,
     type: "pitr-not-undone",
     message:
-      "The repository had another owner at that moment, or wasn't there, and putting it back as it was failed twice. Until it's put back, that owner may be able to open it, and decide who else can. Put it back now: pnpm backup pitr repo " +
+      "The repository had another owner at that moment, or wasn't there, and putting it back as it was failed twice. Until it's put back, that owner may be able to open it, and decide who else can. Put it back now: pnpm data back repo " +
       name +
       " --bookmark " +
       undo,

@@ -1,7 +1,7 @@
 ---
 title: "Chart a Project over the days you choose"
 date: "2026-12-20"
-order: 4
+order: 7
 docs:
   label: "Insights"
   href: "/docs/using/projects#insights"

@@ -97,6 +97,36 @@ describe("making an agent", () => {
     expect(await placed("org", "ours")).toBeNull();
   });
 
+  it("makes it with no token where the caller asks for none, and answers none", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const made = await asPerson("POST", "/agents", {
+      name: "lead",
+      displayName: null,
+      budget: 20_000_000,
+      grant: null,
+      firstToken: false,
+    });
+    expect(made.status).toBe(201);
+    expect(field(made.body, "agent")).toBeDefined();
+    expect(field(made.body, "chain")).toBeDefined();
+    expect(made.body).not.toHaveProperty("token");
+    const id = Number(field(made.body, "agent", "accountId"));
+    const tokens = await runInDurableObject(
+      env.AccountDomain.get(
+        env.AccountDomain.idFromName(Account.objectName({ accountId: id })),
+      ),
+      (_i, state) =>
+        state.storage.sql
+          .exec<{ n: number }>("SELECT count(*) AS n FROM Token")
+          .one().n,
+    );
+    expect(tokens).toBe(0);
+    // Left out, it's made with one, as before.
+    expect(field((await create("other")).body, "token", "token")).toEqual(
+      expect.any(String),
+    );
+  });
+
   it("numbers it from the owner's block and makes it whole: row, grant, a first token that verifies", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     const grant = {
@@ -142,6 +172,8 @@ describe("making an agent", () => {
       body: JSON.stringify({ aud: ["repo"], rid: "test", meter: null }),
     });
     expect(verified.status).toBe(200);
+    // Beside its seal, what its grant lets it do.
+    expect(field(await verified.json(), "grantScopes")).toEqual(grant.scopes);
   });
 
   it("holds a name in any case, and the next agent takes the next id", async () => {

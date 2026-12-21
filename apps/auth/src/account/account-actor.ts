@@ -5,11 +5,13 @@ import * as AgentsActor from "../agents/agents-actor.ts";
 import * as AuditActor from "../audit/audit-actor.ts";
 import * as BillingActor from "../billing/billing-actor.ts";
 import * as BudgetActor from "../budget/budget-actor.ts";
+import * as CodespaceActor from "../codespace/codespace-actor.ts";
 import * as ConnectorActor from "../connector/connector-actor.ts";
 import * as GoalActor from "../goal/goal-actor.ts";
 import * as NoticeActor from "../notice/notice-actor.ts";
 import * as RunnerActor from "../runner/runner-actor.ts";
 import * as CredentialActor from "../credential/credential-actor.ts";
+import * as DeletionActor from "../deletion/deletion-actor.ts";
 import * as RemovalActor from "../removal/removal-actor.ts";
 import * as SessionActor from "../session/session-actor.ts";
 import * as StopActor from "../stop/stop-actor.ts";
@@ -24,11 +26,13 @@ type AccountMessage =
   | AuditActor.Message
   | BillingActor.Message
   | BudgetActor.Message
+  | CodespaceActor.Message
   | ConnectorActor.Message
   | GoalActor.Message
   | NoticeActor.Message
   | RunnerActor.Message
   | CredentialActor.Message
+  | DeletionActor.Message
   | RemovalActor.Message
   | SessionActor.Message
   | StopActor.Message
@@ -42,11 +46,13 @@ const accountPolicies: Queue.Policies<AccountMessage> = {
   ...AuditActor.policies,
   ...BillingActor.policies,
   ...BudgetActor.policies,
+  ...CodespaceActor.policies,
   ...ConnectorActor.policies,
   ...GoalActor.policies,
   ...NoticeActor.policies,
   ...RunnerActor.policies,
   ...CredentialActor.policies,
+  ...DeletionActor.policies,
   ...RemovalActor.policies,
   ...SessionActor.policies,
   ...StopActor.policies,
@@ -79,6 +85,10 @@ async function receiveAccountMessage(
     case "budget/tell":
     case "budget/told":
       return await BudgetActor.receive(access, message);
+    case "codespace/ask":
+    case "codespace/expire":
+    case "codespace/tell":
+      return await CodespaceActor.receive(access, message);
     case "connector/prune":
       return await ConnectorActor.receive(access, message);
     case "goal/message":
@@ -87,12 +97,20 @@ async function receiveAccountMessage(
     case "notice/page":
       return await NoticeActor.receive(access, message);
     case "runner/removed":
+    case "runner/ends":
+    case "runner/added-by":
+    case "runner/adder-gone":
+    case "runner/adder-gone-org":
       return await RunnerActor.receive(access, message);
+    case "credential/runners-end":
     case "credential/retention":
     case "credential/carry":
     case "credential/ending":
     case "credential/ending-notice":
       return await CredentialActor.receive(access, message);
+    case "deletion/told":
+    case "deletion/agents":
+      return await DeletionActor.receive(access, message);
     case "removal/step":
       return await RemovalActor.receive(access, message);
     case "session/resting":
@@ -100,6 +118,7 @@ async function receiveAccountMessage(
     case "session/unheard":
     case "session/listed":
     case "session/line":
+    case "session/asleep":
     case "session/stop":
     case "session/waited":
     case "session/cut":

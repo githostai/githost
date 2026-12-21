@@ -23,6 +23,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { LIST_ROWS } from "../issues/issues-routes.ts";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -47,9 +48,9 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: readMods,
     subrequests: 3,
     summary:
-      "A page of pull requests, with open and closed counts under the same filters (Issues.List): state, head (repoId and ref), base, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100). With `status=true`, at most 30 a page, each row's `status` too: the merge gate's state, its reviews' decision, auto-merge, checks as counts and each reviewer's standing review (whether they may still write, where a base's rule asks for reviews ≤1). Each row carries its head's checks (rolled up, and the failing ones, required first) to a caller with checks:read (1), else null.",
+      "A page of pull requests, with open and closed counts under the same filters (Issues.List): state, head (repoId and ref), base, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100). A base with more than LIST_WALK may answer a short page with a `next`, and counts that are lower bounds, as GET /issues. With `status=true`, at most 30 a page, each row's `status` too: the merge gate's state, its reviews' decision, auto-merge, checks as counts and each reviewer's standing review (whether they may still write, where a base's rule asks for reviews ≤1). Each row carries its head's checks (rolled up, and the failing ones, required first) to a caller with checks:read (1), else null.",
     // Rows: measured at most 269 R / 0 W past the floor (rows, system and api suites, 2026-12-20: api-1 6/0, api-2 269/0, system 37/0), and a quarter more.
-    rows: { read: 350, written: 0 },
+    rows: { read: 350, written: 0, each: LIST_ROWS },
   },
   {
     aspect: "pulls",
@@ -66,10 +67,11 @@ const PULLS_ROUTES: readonly Route[] = [
     aspect: "pulls",
     method: "POST",
     path: "/pulls",
+    movesRoots: true,
     accepts: write,
     subrequests: 3,
     summary:
-      "Open a pull request (pulls:write, 1): its issue part takes the next number. Refused for the same head and base twice, and past 100 open pulls per head branch. A head in another repository must be in this one's fork network and readable by the caller, its branch there existing at the oid given (taken from it when none is): its head says so (forks/lend, 1), else 422, or 409 when the branch moved. Teams it mentions are expanded (1). 201 with Pulls.Val.",
+      "Open a pull request (pulls:write, 1): its issue part takes the next number. Refused for a head the base's log shows it already holds (its tip now, or one it has only moved forward from), for the same head and base twice, and past 100 open pulls per head branch. A head in another repository must be in this one's fork network and readable by the caller, its branch there existing at the oid given (taken from it when none is): its head says so (forks/lend, 1), else 422, or 409 when the branch moved. Teams it mentions are expanded (1). 201 with Pulls.Val.",
     // Rows: measured at most 151 R / 42 W past the floor (rows, system and api suites, 2026-12-20: api-1 89/35, api-2 151/42, api-3 96/39, rows 86/35, system 85/35), and a quarter more.
     rows: { read: 200, written: 55 },
   },
@@ -113,6 +115,7 @@ const PULLS_ROUTES: readonly Route[] = [
     aspect: "pulls",
     method: "PATCH",
     path: "/pulls/:number(\\d+)",
+    movesRoots: true,
     accepts: writeMods,
     subrequests: 2,
     summary:
@@ -216,6 +219,7 @@ const PULLS_ROUTES: readonly Route[] = [
     aspect: "pulls",
     method: "POST",
     path: "/pulls/:number(\\d+)/suggestions",
+    movesRoots: true,
     accepts: [principal, COLLAB],
     subrequests: 14,
     summary:

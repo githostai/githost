@@ -63,9 +63,11 @@ const ITS_OWN: Readonly<Record<string, ReadonlySet<string>>> = {
     "wiki_of",
     "wiki_id",
     "wiki_synced",
-    // How often its row has changed here, and the bytes pushed here: a restore's own count from nothing.
+    // How often its row has changed here, and what it stores that its payer pays for:
+    // a restore's own row, and its own sum.
     "version",
-    "pushed_bytes",
+    "stored_bytes",
+    "stored_at",
   ]),
   // How often a pull request's row has changed here: reading it stores what it computes, which counts.
   pulls: new Set(["version"]),

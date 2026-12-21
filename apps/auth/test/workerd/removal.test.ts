@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { reads } from "@githost/directory/d1";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as RemovalOps from "../../src/removal/removal-ops.ts";
+import * as SignInChanges from "../../src/signin/signin-changes.ts";
 import * as RemovalSql from "../../src/removal/removal-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import {
@@ -22,6 +23,7 @@ import {
   makeWorld,
   principalSeal,
   rawToken,
+  seedSignIn,
   sentTo,
   serviceSeal,
   stubOf,
@@ -120,7 +122,7 @@ beforeEach(async () => {
     )
     .run();
   expect((await construct("stranger")).status).toBe(201);
-  await env.signin.batch([
+  await seedSignIn([
     env.signin.prepare("DELETE FROM links"),
     env.signin
       .prepare(
@@ -170,6 +172,37 @@ describe("removing a person nobody ever used", () => {
     expect(withdrawn.map((s) => s.path)).toEqual(["/reach/invitations/7"]);
     // It's gone: asked again, as for a login nobody has.
     expect((await removeAs("admin")).status).toBe(404);
+  });
+
+  it("says in the account's log that the administrator ended each way in", async () => {
+    await seedSignIn([
+      env.signin
+        .prepare(
+          "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) VALUES ('google', 'https://accounts.google.com', '9', ?, NULL, 0)",
+        )
+        .bind(ID),
+    ]);
+    expect((await removeAs("admin")).status).toBe(200);
+    await SignInChanges.deliverChanges(env, reads(env.signin), Date.now());
+    const [removal] = await logged("admin");
+    const ended = await runInDurableObject(
+      stubOf("stranger"),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ what: string; act: string; by: number; admin: number }>(
+            "SELECT json_extract(entry, '$.what') AS what, json_extract(entry, '$.act') AS act, " +
+              "json_extract(entry, '$.by.id') AS by, json_extract(entry, '$.admin') AS admin FROM audit_log " +
+              "WHERE json_extract(entry, '$.what') LIKE 'sign-in%' AND json_type(entry, '$.after') = 'null' ORDER BY what, seq",
+          )
+          .toArray(),
+    );
+    const by = { act: removal?.act, by: ACCOUNTS.admin, admin: 1 };
+    // Both identities and the link: one act ends them all, and none hides another.
+    expect(ended).toEqual([
+      { what: "sign-in", ...by },
+      { what: "sign-in-method", ...by },
+      { what: "sign-in-method", ...by },
+    ]);
   });
 
   it("is a site administrator's, and says nothing to anyone else", async () => {
@@ -240,12 +273,13 @@ describe("removing a person nobody ever used", () => {
 
   it("clears a sign-in linked while it was being removed", async () => {
     expect((await removeAs("admin")).status).toBe(200);
-    await env.signin
-      .prepare(
-        "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) VALUES ('github', 'https://github.com', '9', ?, NULL, 0)",
-      )
-      .bind(ID)
-      .run();
+    await seedSignIn([
+      env.signin
+        .prepare(
+          "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) VALUES ('github', 'https://github.com', '9', ?, NULL, 0)",
+        )
+        .bind(ID),
+    ]);
     await drain();
     expect(await waysIn()).toBe(0);
   });

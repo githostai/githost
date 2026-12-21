@@ -2,7 +2,8 @@
 // row the fan-out hasn't gone through. Older rows go to R2 as one immutable segment a page, indexed
 // in event_segments, and leave the table, so the log's rows grow with its last 90 days and not with
 // the repository's age. One page per retention step: a step that moved a full page is followed by
-// the next at once, and otherwise the next is due when the oldest row left leaves its window.
+// the next at once, and otherwise the next is due when the oldest row that may leave does.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Repo from "../repo/repo.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ReplicationSql from "../replication/replication-sql.ts";
@@ -12,6 +13,7 @@ import * as EventsSql from "./events-sql.ts";
 
 /** How long the log keeps a row: GitHub's events API's 90 days. */
 const EVENT_WINDOW_MS = 90 * 24 * 3600_000;
+const DAY_MS = 24 * 3600_000;
 
 /** Rows one segment holds at most: one page, one R2 put. */
 const SEGMENT_ROWS = 1000;
@@ -30,8 +32,20 @@ function segmentKey(repoId: number, first: number, last: number): string {
 }
 
 /**
+ * When the oldest row that may leave does, and undefined when none may: the newest always stays, so a
+ * repository that has gone quiet is left alone until something happens there. A row past its window that the
+ * fan-out hasn't gone through is looked at again in a day.
+ */
+function nextDue(sql: SqlStorage, now: number): number | undefined {
+  const oldest = EventsSql.selectOldestToLeaveAt(sql);
+  if (oldest === undefined) return undefined;
+  const at = oldest + EVENT_WINDOW_MS;
+  return at > now ? at : now + DAY_MS;
+}
+
+/**
  * Move one page of the log past its window to R2. When the next step is due: now when the page was
- * full, the oldest row's leaving otherwise, and undefined when the log is empty. One subrequest.
+ * full, nextDue otherwise. One subrequest.
  */
 async function moveExpired(
   context: Repo.Context,
@@ -51,10 +65,7 @@ async function moveExpired(
   );
   const first = rows[0];
   const last = rows.at(-1);
-  if (first === undefined || last === undefined) {
-    const oldest = EventsSql.selectOldestAt(sql);
-    return oldest === undefined ? undefined : oldest + EVENT_WINDOW_MS;
-  }
+  if (first === undefined || last === undefined) return nextDue(sql, now);
   // The stream's own puts are machinery, and were sent: they aren't kept.
   const kept = rows.filter((r) => r.type !== "stream.put");
   const key = segmentKey(context.entity.repoId, first.seq, last.seq);
@@ -89,9 +100,7 @@ async function moveExpired(
       people,
     });
   });
-  if (rows.length === SEGMENT_ROWS) return now;
-  const oldest = EventsSql.selectOldestAt(sql);
-  return oldest === undefined ? undefined : oldest + EVENT_WINDOW_MS;
+  return rows.length === SEGMENT_ROWS ? now : nextDue(sql, now);
 }
 
 export { EVENT_WINDOW_MS, SEGMENT_ROWS, moveExpired, segmentKey };

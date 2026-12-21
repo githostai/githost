@@ -8,7 +8,7 @@ import * as BootActor from "../boot/boot-actor.ts";
 import * as BootSql from "../boot/boot-sql.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import type * as Ctx from "../runner-queue-context.ts";
-import type * as RunnerQueue from "../runner-queue.ts";
+import * as RunnerQueue from "../runner-queue.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 
@@ -26,7 +26,8 @@ function stopped(
 ): RunnerQueue.QueueSession[] {
   const { sql } = context;
   const at = BootSql.selectLimitedAt(sql);
-  if (context.entity.kind !== "container" || at === null || at > now) return [];
+  if (!RunnerQueue.isCloud(context.entity.kind) || at === null || at > now)
+    return [];
   const moved: RunnerQueue.QueueSession[] = [];
   for (const s of SessionsSql.selectLive(sql)) {
     if (s.state !== "running" || JobsSql.inFlight(sql, s.id)) continue;

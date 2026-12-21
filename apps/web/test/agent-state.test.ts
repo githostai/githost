@@ -11,6 +11,7 @@ import {
   restingSince,
   stateWords,
   UNHEARD,
+  notHeard,
 } from "../src/lib/account/agent-state.ts";
 import type { AgentSession, AsleepWhy } from "../src/lib/sessions.ts";
 
@@ -212,6 +213,7 @@ void test("nothing taking its messages is said beside Working, not instead of it
   const row = stateWords("unheard", {
     exhausted: false,
     stopped: false,
+    unavailable: false,
     hadWork: true,
   });
   assert.equal(row.label, UNHEARD);
@@ -219,8 +221,12 @@ void test("nothing taking its messages is said beside Working, not instead of it
 
 void test("one waiting for a place says Waiting in a list, not Working", () => {
   assert.equal(
-    stateWords("waiting", { exhausted: false, stopped: false, hadWork: true })
-      .label,
+    stateWords("waiting", {
+      exhausted: false,
+      stopped: false,
+      unavailable: false,
+      hadWork: true,
+    }).label,
     "Waiting",
   );
 });
@@ -299,4 +305,26 @@ void test("another session's turn says nothing of this one", () => {
 void test("a conversation followed live turns from working to done for now and back", () => {
   assert.equal(agentWord("running", false).label, "Working");
   assert.equal(agentWord("running", true).state, "done");
+});
+
+void test("a message it hasn't heard says it's on its way while it wakes", () => {
+  const st = {
+    state: "starting",
+    label: "Waking",
+    at: 1,
+    live: true,
+    by: null,
+    why: null,
+    session: null,
+    next: "none",
+  } as const;
+  assert.equal(
+    notHeard(st),
+    "Not read yet. It's waking, and reads this as it starts.",
+  );
+  // Waiting for a place says why beside it, so the line doesn't promise a start.
+  assert.equal(
+    notHeard({ ...st, why: "As many are running as may" }),
+    "Not read yet",
+  );
 });

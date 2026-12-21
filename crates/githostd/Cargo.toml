@@ -18,6 +18,12 @@ path = "src/main.rs"
 gix = { version = "0.91", default-features = false, features = ["sha1", "index", "excludes", "revision"] }
 # git's own line diff, for how many lines a file changed by, and which (changes.rs). The one gix itself uses.
 gix-imara-diff = { version = "0.3", features = ["unified_diff"] }
+# Finding files and searching them (find.rs), with ripgrep's own parts: what a project ignores, read as git
+# reads it, and a search that holds little of a file at once.
+grep-matcher = "0.1.10"
+grep-regex = "0.1.15"
+grep-searcher = "0.1.18"
+ignore = "0.4.35"
 githost-commit = { path = "../commit" }
 githost-wire = { path = "../wire" }
 # rustls: githost.ai is https. Without it every call there fails ("TLS required").

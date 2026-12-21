@@ -21,7 +21,7 @@ const factsPolicies: Queue.Policies<FactsMessage> = {
       read: 14,
       written: 5,
       each: {
-        read: 5,
+        read: 6,
         written: 1,
         most:
           FactsOps.BACKFILL_PAGE +

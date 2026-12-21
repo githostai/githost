@@ -7,9 +7,10 @@
 //   reader's upload-pack, and its second choice when the first is busy (readers.ts); or, with no
 //   readers or a build too large for one, EngineDomain upload-pack). The pack never passes through
 //   a Domain: RepoService pipes the engine's stream into its answer.
-// - `POST /git/receive`: at most 6 (D1, RepoDomain's start, EngineDomain receive-pack with the
-//   pack piped, the hooks leaf's /register and /push, RepoDomain's commit). The leaf is called only
-//   when there's something to judge or register, once per route whatever the push carries. A push
+// - `POST /git/receive` (its calls, counted: git-table.ts): D1, RepoDomain's start, EngineDomain
+//   receive-pack with the pack, the hooks leaf's /register and /push, RepoDomain's commit, and from
+//   the engine on again when a pack it checked the push against was rewritten meanwhile. The leaf is
+//   called only when there's something to judge or register, whatever the push carries. A push
 //   that dies after start is released by the receive's expiry (packs-actor.ts).
 import {
   getAuthClaims,
@@ -43,6 +44,7 @@ import {
   GIT_PUSH,
   type ProposeOptions,
   type ReceiveCommit,
+  type ReceiveCommitted,
   type ReceiveOutcome,
   type ReceiveStage,
   type ReceiveStart,
@@ -58,6 +60,7 @@ import {
   READER_BUSY,
   MAX_STREAM_BYTES,
   type ReceiveAnswer,
+  type ReceiveHead as EngineReceiveHead,
   type TipPaths,
   type UploadPackHead,
   type UploadPackResult,
@@ -855,32 +858,44 @@ async function postReceive(
       throw new Error("repo's stage answered no upload");
     return { uploadId: id };
   };
-  const engineAnswer = await received(env, engine, s.engine, stage, rest);
-  const verdict =
-    engineAnswer === STALLED ? null : await judgePush(hooks, s, engineAnswer);
-  const committed = await (
-    await call("commit", {
-      id: s.id,
-      atomic,
-      commands: s.engine.commands,
-      refused: s.refused,
-      bypass: s.bypass,
-      scopes: s.scopes,
-      admin: s.admin,
-      choosesDefault: s.choosesDefault,
-      act: s.act,
-      outcome:
-        engineAnswer === STALLED
-          ? { kind: "stalled", error: PUSH_STALLED }
-          : outcomeOf(engineAnswer),
-      hooks: verdict,
-      session,
-      propose: proposeOptions(head.options.pushOptions),
-      repoPath: head.repo.owner + "/" + head.repo.name,
-      staged: engineAnswer !== STALLED && engineAnswer.staged,
-    })
-  ).json<{ report: Report }>();
-  const report = inOrder(head.commands, committed.report);
+  const pack = await heldPack(env, s.engine.key, stage, rest);
+  const checked = async (
+    given: EngineReceiveHead,
+    check: number,
+  ): Promise<Report> => {
+    const engineAnswer =
+      pack === STALLED ? STALLED : await received(env, engine, given, pack);
+    const verdict =
+      engineAnswer === STALLED ? null : await judgePush(hooks, s, engineAnswer);
+    const committed = await (
+      await call("commit", {
+        id: s.id,
+        atomic,
+        commands: s.engine.commands,
+        refused: s.refused,
+        bypass: s.bypass,
+        scopes: s.scopes,
+        admin: s.admin,
+        choosesDefault: s.choosesDefault,
+        act: s.act,
+        outcome:
+          engineAnswer === STALLED
+            ? { kind: "stalled", error: PUSH_STALLED }
+            : outcomeOf(engineAnswer),
+        hooks: verdict,
+        session,
+        propose: proposeOptions(head.options.pushOptions),
+        repoPath: head.repo.owner + "/" + head.repo.name,
+        staged: check > 1 || (pack !== STALLED && pack.staged),
+        check,
+      })
+    ).json<ReceiveCommitted>();
+    // RepoDomain answers `again` only before the last of its checks (RECEIVE_CHECKS).
+    return "report" in committed
+      ? committed.report
+      : checked({ ...given, ...committed.again }, check + 1);
+  };
+  const report = inOrder(head.commands, await checked(s.engine, 1));
   return answer([
     line({
       report:
@@ -895,23 +910,21 @@ async function postReceive(
 }
 
 /**
- * The engine's answer for a push's pack. One within MAX_DIRECT bytes is held here
- * and sent as it is; a larger one is written to R2 at the receive's key first, and the engine reads
- * it from there. Either way the call can be made again from what's held: a cut one (a deploy's
- * reset, a Container stopped, a connection lost) is, at most ENGINE_TRIES times, so once git has
- * sent its pack nothing short of losing R2 loses it. `staged`: the pack is in R2 whatever the
- * engine answered, which the commit garbages unless it lists it.
+ * A push's pack, read whole from git: within MAX_DIRECT bytes it's held here, and sent as it is; a
+ * larger one is `staged`, written to R2 at the receive's key, where the engine reads it. It's there
+ * then whatever the engine answers, and the commit garbages it unless it lists it.
  */
-/** Start's receive, open. */
-type Started = Extract<ReceiveStarted, { started: unknown }>["started"];
+interface HeldPack {
+  readonly held: Uint8Array;
+  readonly staged: boolean;
+}
 
-async function received(
-  env: Pick<Env, "packs" | "EngineDomain">,
-  engine: EnginePort,
-  head: Started["engine"],
+async function heldPack(
+  env: Pick<Env, "packs">,
+  key: string,
   stage: () => Promise<{ readonly uploadId: string }>,
   pack: ReadableStream<Uint8Array>,
-): Promise<(ReceiveAnswer & { staged: boolean }) | typeof STALLED> {
+): Promise<HeldPack | typeof STALLED> {
   // Held to progress, not to a total time (main's push-deadline.ts): each chunk re-arms the watch.
   // A client that stops sending ends the push, and no ref moves. What git declared isn't asked: at
   // githost.ai's edge a push comes with no length, so the pack itself says which way it goes.
@@ -921,24 +934,34 @@ async function received(
     ENGINE_STALL_MS,
   );
   if (read === STALLED) return STALLED;
-  let held: Uint8Array = new Uint8Array(0);
-  let staged = false;
-  if (read.ended) held = read.head;
-  else {
-    const staging = await stage();
-    const upload = env.packs.resumeMultipartUpload(
-      // Where the engine's egress reads it: a pack's R2 key is `packs/<key>` (engine packstore.ts).
-      `packs/${head.key}`,
-      staging.uploadId,
-    );
-    const written = await watched(
-      read.rest,
-      (body) => stagePack(upload, body, MAX_STAGED_BYTES),
-      ENGINE_STALL_MS,
-    );
-    if (written === STALLED) return STALLED;
-    staged = true;
-  }
+  if (read.ended) return { held: read.head, staged: false };
+  const staging = await stage();
+  const upload = env.packs.resumeMultipartUpload(
+    // Where the engine's egress reads it: a pack's R2 key is `packs/<key>` (engine packstore.ts).
+    `packs/${key}`,
+    staging.uploadId,
+  );
+  const written = await watched(
+    read.rest,
+    (body) => stagePack(upload, body, MAX_STAGED_BYTES),
+    ENGINE_STALL_MS,
+  );
+  return written === STALLED
+    ? STALLED
+    : { held: new Uint8Array(0), staged: true };
+}
+
+/**
+ * The engine's answer for a push's pack. The call can be made again from what's held: a cut one (a
+ * deploy's reset, a Container stopped, a connection lost) is, at most ENGINE_TRIES times, so once
+ * git has sent its pack nothing short of losing R2 loses it.
+ */
+async function received(
+  env: Pick<Env, "EngineDomain">,
+  engine: EnginePort,
+  head: EngineReceiveHead,
+  { held, staged }: HeldPack,
+): Promise<ReceiveAnswer | typeof STALLED> {
   const call = { ...head, stored: staged };
   for (let attempt = 1; ; attempt++) {
     try {
@@ -953,7 +976,7 @@ async function received(
         ENGINE_STALL_MS,
       );
       if (answer === STALLED && attempt < ENGINE_TRIES) continue;
-      return answer === STALLED ? STALLED : { ...answer, staged };
+      return answer;
     } catch (e) {
       // A refusal is the engine's answer, not a cut: 4xx goes to git as it did.
       if (attempt >= ENGINE_TRIES || (e instanceof HttpError && e.status < 500))
@@ -973,7 +996,7 @@ async function received(
 const MAX_DIRECT = 256 * 1024;
 /** The most a staged pack may be: above git's 100 MB body cap (serve.ts MAX_PUSH_BODY), never reached by one it let through. */
 const MAX_STAGED_BYTES = 128 * 1024 * 1024;
-/** Calls of the engine for one push's pack: the first, and two after a cut. */
+/** Calls of the engine for one check of a push's pack: the first, and two after a cut. */
 const ENGINE_TRIES = 3;
 
 /**
@@ -1130,6 +1153,8 @@ function outcomeOf(a: ReceiveAnswer): ReceiveOutcome {
     githost: a.hooks?.githost?.ref ?? null,
     tokens: a.tokens ?? [],
     tokensMore: a.tokens_more ?? false,
+    outsideKeys: a.outside_found ?? [],
+    outsideMore: a.outside_more ?? false,
   };
 }
 

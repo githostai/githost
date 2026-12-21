@@ -378,14 +378,13 @@ describe("a runner's credential", () => {
     expect(strangers).toEqual([]);
   });
 
-  it("is added, sized and removed by the person, never a connector acting for them", async () => {
+  it("is added and removed by the person, never a connector acting for them", async () => {
     await world();
     const connector = await principalSeal("person", "session", true);
     const made = await call("person", connector, "POST", "/joins", null);
     expect(made.status).toBe(403);
     const { id } = await register("person", "person");
     for (const [method, path, body] of [
-      ["PUT", "/runners/" + id + "/capacity", { capacity: 2 }],
       ["DELETE", "/runners/" + id, null],
     ] as const)
       expect((await call("person", connector, method, path, body)).status).toBe(
@@ -393,14 +392,13 @@ describe("a runner's credential", () => {
       );
   });
 
-  it("is added by the person signed in, and sized and removed by a full credential, never a fine-grained token", async () => {
+  it("is added by the person signed in, and removed by a full credential, never a fine-grained token", async () => {
     await world();
     const narrow = await principalSeal("person", "fine-grained");
     const made = await call("person", narrow, "POST", "/joins", null);
     expect(made.status).toBe(403);
     const { id } = await register("person", "person");
     for (const [method, path, body] of [
-      ["PUT", "/runners/" + id + "/capacity", { capacity: 2 }],
       ["DELETE", "/runners/" + id, null],
     ] as const)
       expect((await call("person", narrow, method, path, body)).status).toBe(
@@ -417,14 +415,14 @@ describe("a runner's credential", () => {
         retiredAt: Date.now(),
       });
     });
-    const sized = await call(
+    const removed = await call(
       "person",
       await seal("person"),
-      "PUT",
-      "/runners/" + id + "/capacity",
-      { capacity: 2 },
+      "DELETE",
+      "/runners/" + id,
+      null,
     );
-    expect(sized.status).toBe(403);
+    expect(removed.status).toBe(403);
   });
 
   for (const field of ["revokedAt", "retiredAt"] as const)
@@ -692,14 +690,6 @@ describe("an account's runners", () => {
       null,
     );
     expect(again.status).toBe(404);
-    const resize = await call(
-      "person",
-      person,
-      "PUT",
-      "/runners/" + gone.id + "/capacity",
-      { capacity: 2 },
-    );
-    expect(resize.status).toBe(404);
   });
 
   it("holds MAX_RUNNERS at most", async () => {
@@ -956,6 +946,55 @@ describe("pick", () => {
     expect((await pick(null)).body).toMatchObject({ id: connected.id });
     expect(await tell(false, 30)).toBe(204);
     expect((await pick(null)).body).toMatchObject({ id: called.id });
+  });
+
+  it("lists a computer with what it last said of itself, its capacity included, an older word changing nothing", async () => {
+    await world();
+    const { id } = await register("person", "person", "laptop");
+    const tell = async (
+      claudeSignedIn: boolean | null,
+      conditions: readonly string[],
+      at: number,
+      capacity = 4,
+    ): Promise<void> => {
+      const told = await call(
+        "person",
+        await serviceSeal("auth", "runner-queue/moved", {
+          for: ACCOUNTS.person,
+        }),
+        "POST",
+        "/runner/said",
+        {
+          kind: "runner/said",
+          ownerId: ACCOUNTS.person,
+          runner: id,
+          claudeSignedIn,
+          conditions,
+          capacity,
+          at,
+        },
+      );
+      expect(told.status).toBe(204);
+    };
+    const listed = async (): Promise<unknown> =>
+      (await call("person", await seal("person"), "GET", "/runners", null))
+        .body;
+    expect(await listed()).toMatchObject({
+      runners: [{ id, claudeSignedIn: null, conditions: [] }],
+    });
+    await tell(false, ["Nobody is signed in"], 20);
+    const out = {
+      runners: [
+        { id, claudeSignedIn: false, conditions: ["Nobody is signed in"] },
+      ],
+    };
+    expect(await listed()).toMatchObject(out);
+    await tell(true, [], 10);
+    expect(await listed()).toMatchObject(out);
+    await tell(true, [], 30, 9);
+    expect(await listed()).toMatchObject({
+      runners: [{ id, claudeSignedIn: true, conditions: [], capacity: 9 }],
+    });
   });
 
   it("answers a named runner as it stands, and none for one removed, listing those it may start on", async () => {
@@ -1389,10 +1428,6 @@ describe("each route's calls, within its row", () => {
       ["POST /joins", (a) => JoinOps.make(a, Date.now())],
       ["GET /runners", (a) => RunnerOps.listRunners(a, Date.now())],
       ["GET /runners/:id", (a) => RunnerOps.getRunner(a, id)],
-      [
-        "PUT /runners/:id/capacity",
-        (a) => RunnerOps.setRunnerCapacity(a, id, { capacity: 2 }),
-      ],
       ["DELETE /runners/:id", (a) => RunnerOps.removeRunner(a, id, Date.now())],
     ];
     for (const [key, run] of runs) {
@@ -1410,10 +1445,6 @@ describe("each route's calls, within its row", () => {
       ["POST /joins", (a) => JoinOps.make(a, Date.now())],
       ["GET /runners", (a) => RunnerOps.listRunners(a, Date.now())],
       ["GET /runners/:id", (a) => RunnerOps.getRunner(a, id)],
-      [
-        "PUT /runners/:id/capacity",
-        (a) => RunnerOps.setRunnerCapacity(a, id, { capacity: 2 }),
-      ],
       ["DELETE /runners/:id", (a) => RunnerOps.removeRunner(a, id, Date.now())],
     ];
     for (const [key, run] of runs) {

@@ -2654,5 +2654,9 @@ function tokensRuleOf(raw: unknown): TokensRule | undefined {
       status: 400,
       message: "A push's tokens rule is {allow: hashes (≤ 32), report}",
     });
-  return { allow: allow.map(String), report };
+  return {
+    allow: allow.map(String),
+    report,
+    outside: Reflect.get(Object(raw), "outside") === true,
+  };
 }

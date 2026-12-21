@@ -108,7 +108,12 @@ describe("an account's codespace secrets", () => {
       name: "deploy_token",
     });
     expect(answer.status).toBe(200);
-    expect(field(answer.body, "by")).toBe(ACCOUNTS.person);
+    // Who decided, as the audit entry written with each change says it: the person, signed in.
+    expect(field(answer.body, "actor")).toEqual({
+      by: { kind: "user", id: ACCOUNTS.person, owner: null, chain: [] },
+      through: { kind: "signed-in", id: null, session: null },
+      login: "mona",
+    });
     const opened = await getAuthClaims(
       new Request("https://repo", {
         headers: {

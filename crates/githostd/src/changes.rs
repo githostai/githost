@@ -460,7 +460,12 @@ fn one(root: &Path, dir: &Path, reader: &mut Reader) -> Res<serde_json::Value> {
         .collect();
     let rel = dir.strip_prefix(root).unwrap_or(dir);
     Ok(serde_json::json!({
-        "path": rel.to_string_lossy(),
+        // As githost writes a path, `/` between its folders, on Windows too.
+        "path": rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/"),
         "branch": c.repo.head_name().ok().flatten().map(|n| n.shorten().to_string()),
         "against": c.against,
         "files": files,

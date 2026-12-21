@@ -81,3 +81,7 @@ At your own account a secret also says which of your agents use it:
 - `selected_agent_ids`: the agents it's for.
 - `GET` and `PUT …/:name/agents`, and `PUT` and `DELETE …/:name/agents/:agent_id`, work as GitHub's
   `/repositories` routes do.
+- You can also choose an agent's secrets as you make it (`secrets`, [Agents](accounts.md#agents-that-make-agents)),
+  and an agent can pass on what it uses to those it makes. `DELETE …/agents/:agent_id` takes the secret from
+  that agent and from every one it passed it on to, but for those you gave it to yourself. A saved list
+  (`PUT …/agents`) is exact: whoever it names has the secret, and nobody else does.

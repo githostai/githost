@@ -5,17 +5,24 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/join/0001-initial.sql";
 import migration0002 from "../../migrations/join/0002-others.sql";
 import migration0003 from "../../migrations/join/0003-refused-by.sql";
+import migration0004 from "../../migrations/join/0004-added-through.sql";
 import type * as Join from "./join.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "join", version: 1, name: "initial", sql: migration0001 },
   { aspect: "join", version: 2, name: "others", sql: migration0002 },
   { aspect: "join", version: 3, name: "refused-by", sql: migration0003 },
+  {
+    aspect: "join",
+    version: 4,
+    name: "added-through",
+    sql: migration0004,
+  },
 ];
 
 const COLUMNS =
   "accountId, id, codeHash, madeBy, madeAt, expiresAt, secretHash, name, system, capacity, ip, place, words, " +
-  "answeredAt, allowedAt, addedBy, addedAt, runnerId, refusedAt, refusedBy, others";
+  "answeredAt, allowedAt, addedBy, addedAt, runnerId, refusedAt, refusedBy, others, addedThrough";
 
 /** Neither refused nor run out. */
 const STANDS = "refusedAt IS NULL AND expiresAt > ?";
@@ -139,11 +146,14 @@ function add(
     readonly now: number;
     readonly runnerId: string;
     readonly others: readonly number[];
+    /** The token it came on; null for a person signed in. */
+    readonly through: string | null;
   },
 ): Join.Row | undefined {
   return sql
     .exec<Join.Row>(
-      "UPDATE ComputerJoin SET addedBy = ?, addedAt = ?, runnerId = ?, others = ? WHERE accountId = ? AND id = ? " +
+      "UPDATE ComputerJoin SET addedBy = ?, addedAt = ?, runnerId = ?, others = ?, addedThrough = ? " +
+        "WHERE accountId = ? AND id = ? " +
         "AND allowedAt IS NOT NULL AND addedAt IS NULL AND " +
         STANDS +
         " RETURNING " +
@@ -152,6 +162,7 @@ function add(
       by.now,
       by.runnerId,
       JSON.stringify(by.others),
+      by.through,
       ref.accountId,
       ref.id,
       by.now,
@@ -184,6 +195,28 @@ function refuse(
     .toArray()[0];
 }
 
+/**
+ * Refuse the join `addedBy` said yes to that chose computer `runnerId`, said yes to or not: its token ended before the computer
+ * was made (githost#549), so the computer's collect finds it refused and makes nothing. Read by the
+ * account's key: its joins are few, swept as they run out.
+ */
+function refuseRunner(
+  sql: SqlStorage,
+  accountId: number,
+  addedBy: number,
+  runnerId: string,
+  now: number,
+): void {
+  sql.exec(
+    "UPDATE ComputerJoin SET refusedAt = ? WHERE accountId = ? AND runnerId = ? AND addedBy = ? AND " +
+      "refusedAt IS NULL",
+    now,
+    accountId,
+    runnerId,
+    addedBy,
+  );
+}
+
 export {
   add,
   allow,
@@ -192,6 +225,7 @@ export {
   insert,
   migrations,
   refuse,
+  refuseRunner,
   select,
   sweep,
 };

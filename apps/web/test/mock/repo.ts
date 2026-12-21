@@ -1435,6 +1435,7 @@ const started = (
   revokedAt: null,
   retiredAt: null,
   run: { state: "none", since: null, session: null, resting: null },
+  asks: null,
   goal: null,
   held: null,
   stop: null,
@@ -1446,7 +1447,9 @@ const started = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
-  budgetSpentAt: null,
+  statusElsewhere: false,
+  spendWithheld: false,
+  unavailable: false,
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,
@@ -1622,13 +1625,14 @@ const pulls = [
 
 /**
  * The agents builder-1 made, whoever spoke last first: ledger-bot, at work, on atlas#3; helper, which
- * ada stopped, its last words withheld. Its page reads them as those below it, in tree order.
+ * ada stopped before it said anything. Its page reads them as those below it, in tree order.
  */
 function builderMade(): Listing.Listed[] {
   const at = Date.now() - 3_600_000;
   return [
     started(BUILDER + 4, "ledger-bot", at, {
       run: { state: "running", since: at, session: "s9", resting: null },
+      asks: null,
       spend: {
         spent: 4_500_000,
         budget: 20_000_000,
@@ -1644,7 +1648,6 @@ function builderMade(): Listing.Listed[] {
     }),
     started(BUILDER + 3, "helper", at - 3_600_000, {
       stop: { at, by: "ada", why: "" },
-      statusWithheld: true,
     }),
   ];
 }
@@ -3704,6 +3707,32 @@ export class RepoDomain {
           commentsCleared: 1,
           commentsUnchecked: 0,
         });
+      if (request.method === "GET" && rest === "/8")
+        return json({
+          id: 8,
+          state: "failed",
+          error: "githost couldn't read the repository's storage",
+          commit: oid(0xa1),
+          confirmed: true,
+          letGo: 2,
+        });
+      if (request.method === "GET" && rest === "/6")
+        return json({
+          id: 6,
+          state: "removing",
+          commit: oid(0xa1),
+          letGo: 2,
+          commentsCleared: 1,
+          commentsUnchecked: 0,
+        });
+      if (request.method === "GET" && rest === "/7")
+        return json({
+          id: 7,
+          state: "stopped",
+          commit: oid(0xa1),
+          reason: "Somebody gave it to the branch main after this began",
+          letGo: 1,
+        });
       return json({ type: "not-found", message: "no such removal" }, 404);
     }
     // Its kept tips (refs-client listKept, listDeleted): ada deleted old-idea two days ago, and
@@ -3872,10 +3901,11 @@ const teamRow = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  budgetSpentAt: null,
+  unavailable: false,
   goalWithheld: false,
   mayCall: false,
   run: { state: "none", since: null, session: null, resting: null },
+  asks: null,
   goal: null,
   held: null,
   stop: null,
@@ -3887,6 +3917,8 @@ const teamRow = (
   saidAt: now - 90 * H,
   readyForYou: false,
   statusWithheld: false,
+  statusElsewhere: false,
+  spendWithheld: false,
   creatorLeft: false,
   ...rest,
 });
@@ -3900,6 +3932,7 @@ const TEAM: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
     created: 2,
     run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    asks: null,
     status: {
       id: 41,
       text: "Large files stream now.",
@@ -3920,6 +3953,9 @@ const TEAM: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 6, "fold-diacritics-in-lookups", 2, {
     creatorId: 2 ** 40 + 4,
     statusWithheld: true,
+    statusElsewhere: false,
+    spendWithheld: true,
+    unavailable: true,
   }),
   teamRow(LEDGER, "ledger-bot", 1, {
     creatorId: BUILDER,
@@ -3952,6 +3988,7 @@ const SPOKEN: readonly Listing.Listed[] = [
         text: "Understood: I'll start on acceptance/atlas#3 instead.",
         cut: false,
       },
+      asked: null,
     },
     saidAt: now - H,
     // It says its goal, ada's, is met: she answers on its row.
@@ -3967,6 +4004,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       version: 3,
     },
     run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    asks: null,
     status: {
       id: 41,
       text: "Large files stream now. I asked for more budget for ledger-bot. Next is acceptance/atlas#3.",
@@ -4018,6 +4056,7 @@ const SPOKEN: readonly Listing.Listed[] = [
         heardAt: null,
       },
       next: null,
+      asked: null,
     },
 
     stop: { at: now - 20 * H, by: "ada", why: "the ledger moved to books" },
@@ -4028,9 +4067,42 @@ const SPOKEN: readonly Listing.Listed[] = [
       at: now - 30 * H,
     },
   }),
+  // Asleep since it asked ada for a role, which it can't go on without (githost#653).
   teamRow(2 ** 40 + 7, "new-hand", 0, {
     saidAt: now - 90 * H,
     creatorId: BUILDER,
+    run: { state: "asleep", since: now - H, session: "s2", resting: null },
+    asks: {
+      account: 101,
+      at: now - H,
+      on: "message",
+      repoId: null,
+      thing: null,
+    },
+    // What it asked her: what it needs to go on.
+    withMe: {
+      chain: [BUILDER, 101],
+      last: null,
+      next: null,
+      asked: {
+        at: now - H,
+        text: "I can't push to acceptance/atlas: I have no role there. Could you give me one that can write?",
+        cut: false,
+      },
+    },
+  }),
+  // Asleep since it asked ada in a comment on atlas#3, as agents mostly ask (githost#653).
+  teamRow(2 ** 40 + 9, "scribe", 0, {
+    saidAt: now - 95 * H,
+    creatorId: BUILDER,
+    run: { state: "asleep", since: now - 3 * H, session: "s5", resting: null },
+    asks: {
+      account: 101,
+      at: now - 3 * H,
+      on: "mention",
+      repoId: 7,
+      thing: "issue/3",
+    },
   }),
 ];
 
@@ -4533,6 +4605,16 @@ const TENANTS: Record<
           },
           422,
         );
+      // scout works only where its grant says: asked for maintain, this repository isn't there.
+      if (method === "PUT" && Reflect.get(Object(body), "role") === "maintain")
+        return json(
+          {
+            type: "outside-grant",
+            message:
+              "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again",
+          },
+          422,
+        );
       // A PUT answers the grant as it now stands, with the limits it didn't name as they were.
       if (method === "PUT")
         return json({
@@ -4808,6 +4890,7 @@ const TENANTS: Record<
       });
     if (method === "GET" && url.pathname === "/views/sources")
       return json({
+        deleted: [],
         sources: [{ sourceId: 1, sig: null, epoch: 0, role: "owner" }],
       });
     // ada is invited to acceptance, as an owner, by grace.
@@ -4854,7 +4937,12 @@ const TENANTS: Record<
             started(BUILDER, "builder-1", at, { creatorId: 101, held }),
             started(BUILDER + 4, "ledger-bot", at - 1, {
               creatorId: 101,
-              budgetSpentAt: at,
+              spend: {
+                spent: 5_000_000,
+                budget: 5_000_000,
+                allotted: 0,
+                exhaustedAt: at,
+              },
               status: {
                 id: 91,
                 text: "Still counting the ledger",
@@ -4951,6 +5039,46 @@ const TENANTS: Record<
         unheard: null,
         latest: null,
         made: [],
+      });
+    }
+    // ledger-bot's: ada asked, and it answered with what it needs from her.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(LEDGER) &&
+      url.searchParams.get("with") === null
+    ) {
+      const one = (id: string, ago: number, sent: boolean, text: string) => ({
+        id,
+        at: Date.now() - ago * 60_000,
+        agentId: LEDGER,
+        kind: "message",
+        direction: sent ? "sent" : "received",
+        fromId: sent ? LEDGER : 101,
+        fromKind: sent ? "agent" : "user",
+        toId: sent ? 101 : LEDGER,
+        toKind: sent ? "user" : "agent",
+        text,
+        session: "s14",
+        via: null,
+        steering: !sent,
+        heard: sent ? null : { at: Date.now() - 9 * 60_000, session: "s14" },
+      });
+      return json({
+        latest: null,
+        made: [],
+        events: [
+          one(
+            "l2",
+            5,
+            true,
+            "The ledger is balanced, but I can't push it: **`acceptance/atlas` refuses my push**.\n\n**What I need from you:** a role there that can write, and one that can open pull requests.\n\n- `march.csv` is ready\n- its tests pass",
+          ),
+          one("l1", 10, false, "Balance March, then open a pull request."),
+        ],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
       });
     }
     if (
@@ -5128,6 +5256,13 @@ const TENANTS: Record<
         running: 1,
         runs: [{ repoId: 7, runId: 23, name: "ship" }],
       });
+    // ledger-bot has a role nowhere yet.
+    if (
+      method === "GET" &&
+      url.pathname === "/views/repos" &&
+      url.searchParams.get("accountId") === String(LEDGER)
+    )
+      return json({ repos: [], next: null });
     if (method === "GET" && url.pathname === "/views/repos")
       return url.searchParams.get("accountId") !== String(BUILDER)
         ? json({ type: "not-found", message: "No such agent here" }, 404)
@@ -5227,6 +5362,8 @@ const FAILING = new Map<string, number>();
 /**
  * `GET /agents/home?at=`: what stopped an owner's agents and what they spent (Home's totals). The org
  * has two agents on scout's spent budget; ada's own spent three times what they usually do today.
+ * And what a merge got done (githost#218): two of atlas's issues, and one in a repository nobody here
+ * reads, which Home leaves out.
  */
 function agentsHome(url: URL, org: boolean): Response {
   const at = (url.searchParams.get("at") ?? "").split(",").map(Number);
@@ -5234,6 +5371,34 @@ function agentsHome(url: URL, org: boolean): Response {
     .slice(1)
     .map((_, i, all) => (i === all.length - 1 ? 6_300_000 : 2_000_000));
   return json({
+    done: {
+      closed: org
+        ? [
+            {
+              repoId: 999,
+              issue: 4,
+              pull: 5,
+              title: "Rotate the signing keys",
+              closedAt: Date.now() - 600_000,
+            },
+            {
+              repoId: 7,
+              issue: 8,
+              pull: 9,
+              title: "Parse quoted newlines",
+              closedAt: Date.now() - 2 * 3_600_000,
+            },
+            {
+              repoId: 7,
+              issue: 6,
+              pull: 11,
+              title: "Read a header row",
+              closedAt: Date.now() - 26 * 3_600_000,
+            },
+          ]
+        : [],
+      more: false,
+    },
     incidents: {
       incidents: org
         ? [
@@ -5752,7 +5917,11 @@ function secretsAnswer(method: string, path: string): Response {
       ? json({ totalCount: 2, repoIds: [7, 9] })
       : json({ totalCount: 1, repoIds: [7] });
   if (rest === "agents")
-    return json({ totalCount: 1, agentIds: [2 ** 40 + 1] });
+    return json({
+      totalCount: 1,
+      agentIds: [2 ** 40 + 1],
+      passedOn: false,
+    });
   return json(secret);
 }
 
@@ -5814,19 +5983,7 @@ export class RunnerQueueDomain {
         201,
       );
     }
-    // The owner sizes its queue and revokes it (a removed runner takes nothing more).
-    if (own !== null && key === "PUT /capacity") {
-      const b = (await request.json()) as { capacity: number };
-      return json({
-        ...own,
-        kind: "local",
-        capacity: b.capacity,
-        createdAt: now - 900 * H,
-        revokedAt: null,
-        seenAt: now - H,
-        diskFree: 120e9,
-      });
-    }
+    // The owner revokes it (a removed runner takes nothing more).
     if (own !== null && key === "POST /revoke")
       return new Response(null, { status: 204 });
     // Its person stops every session on it (githost#245): the rack's two.
@@ -5845,6 +6002,7 @@ export class RunnerQueueDomain {
         seenAt: this.name === "rr2" ? Date.now() : now - H,
         diskFree: 120e9,
         conditions: [],
+        claudeSignedIn: null,
         // The laptop's githost-runner was upgraded but not started again, and its Claude Code is old; the
         // rack hasn't said what it runs.
         runnerVersion: this.name === "rr1" ? "0.1.0" : null,
@@ -5939,6 +6097,7 @@ function auditPage(now: number): Audit.Page {
   ): Audit.Listed => ({
     seq,
     origin: null,
+    signIn: null,
     names: [
       { id: 101, name: "ada" },
       { id: 103, name: "hopper" },

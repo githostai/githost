@@ -317,6 +317,18 @@ commit(
   {
     "README.md":
       "# atlas\n\nGeocoding service used by the routing agents.\n\n## Running\n\n```sh\npnpm dev\n```\n",
+    // Its mods, for the Mods page: neither acts on anything this seed does.
+    ".githost/register.ts": `export function register(on) {
+  // Each morning, whoever leads the routing work hears which map tiles are out of date.
+  on("schedule", { every: "day", at: "13:00" }, function staleTiles($, e) {
+    $.log("checked");
+  });
+  // A migration says how to undo it.
+  on("pre-receive", { paths: ["migrations/**"], content: true }, function undoable($, e, next) {
+    return next(e);
+  });
+}
+`,
     "package.json":
       JSON.stringify(
         {
@@ -2585,7 +2597,7 @@ async function failedRun(): Promise<
       "Test reverse lookups far from any named place\n\nAgent-Session: https://agents.ines.dev/runs/reverse-tests-0417",
       {
         ".github/workflows/ci.yml":
-          "name: CI\non:\n  push:\n    branches: ['agents/**']\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Lint\n        run: echo 'checked 14 files, no problems'\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Build\n        run: echo 'built dist/atlas.js (182 kB)'\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - name: Fixtures\n        run: echo 'loaded 2,431 places'\n      - name: Test\n        run: |\n          echo 'forward: 41 passed'\n          echo 'reverse: 11 passed, 1 failed'\n          echo 'FAIL reverse(0, -160): expected the nearest named place within 2 km, got coordinates'\n          exit 1\n  package:\n    needs: [lint, test]\n    runs-on: ubuntu-latest\n    steps:\n      - name: Package\n        run: echo 'atlas-linux-x64.tar.gz'\n",
+          "name: CI\non:\n  push:\n    branches: ['agents/**']\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Lint\n        run: echo 'checked 14 files, no problems'\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Build\n        run: echo 'built dist/atlas.js (182 kB)'\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - name: Fixtures\n        run: |\n          sleep 2\n          echo 'loaded 2,431 places'\n      - name: Test\n        run: |\n          sleep 4\n          echo 'forward: 41 passed'\n          echo 'reverse: 11 passed, 1 failed'\n          echo 'FAIL reverse(0, -160): no place in 2 km'\n          exit 1\n  package:\n    needs: [lint, test]\n    runs-on: ubuntu-latest\n    steps:\n      - name: Package\n        run: echo 'atlas-linux-x64.tar.gz'\n",
         "test/reverse.test.ts":
           'import { reverse } from "../src/reverse";\n\n// Out at sea, nothing is named within 2 km: the answer is the coordinates.\nexport const farFromAnyPlace = () => reverse(0, -160);\n',
       },

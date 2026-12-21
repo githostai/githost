@@ -168,6 +168,34 @@ export default async function walk(w: Walk): Promise<void> {
     above,
   );
 
+  /** Sent to a repository for one agent, as its start form does (`?add=1&login=`), and tries to add it. */
+  const addHere = async (repo: string, login: string): Promise<string> => {
+    await page.goto(
+      `${base}/harbor/${repo}/settings/access?add=1&login=${encodeURIComponent(login)}`,
+    );
+    check(
+      `${login} is in the form on ${repo}`,
+      (await page.getByLabel("Login").inputValue()) === login,
+    );
+    await Promise.all([
+      page.waitForEvent("load"),
+      page.locator("#grant button[type=submit]").click(),
+    ]);
+    check(
+      `and is still there once it's refused`,
+      (await page.getByLabel("Login").inputValue()) === login,
+    );
+    return page.locator("#grant").innerText();
+  };
+  const elsewhere = await addHere("charlie", "harbor/desk");
+  check(
+    "the page says it works only elsewhere, and what to do",
+    elsewhere.includes("harbor/desk can't be given access here yet.") &&
+      elsewhere.includes("Add it to those first"),
+    elsewhere.slice(0, 500),
+  );
+  await shots("access-elsewhere");
+
   const regrant = async (its: object): Promise<void> => {
     const at = "/api/v3/agents/harbor/desk/grant";
     const { version } = await must("GET", at, seed.token);
@@ -326,6 +354,26 @@ export default async function walk(w: Walk): Promise<void> {
     limited.slice(0, 1500),
   );
   await shots("access-limited");
+  // Someone who runs one repository and not the organization is told whom to ask.
+  await must("POST", "/api/v3/orgs/harbor/repos", seed.token, {
+    name: "delta",
+    private: true,
+    auto_init: true,
+  });
+  const runs = await set("ines", "delta", "admin");
+  check("ines administers delta", runs.status < 300, runs);
+  const cookies = await w.context.cookies();
+  const own = cookies.find((c) => c.name === "githost_session");
+  if (own === undefined) throw new Error("no session cookie");
+  await w.context.addCookies([{ ...own, value: ines.session }]);
+  const ask = await addHere("delta", "harbor/desk");
+  check(
+    "the page says whom to ask",
+    ask.includes("Ask an owner of harbor to add harbor/delta, then save this."),
+    ask.slice(0, 500),
+  );
+  await shots("access-ask");
+  await w.context.addCookies([own]);
   await must("DELETE", "/api/v3/orgs/harbor/members/ines", seed.token);
   check(
     "ines's agent has nothing in bravo at once",

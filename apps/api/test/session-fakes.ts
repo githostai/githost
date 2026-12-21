@@ -145,6 +145,11 @@ function sessionAccount(s: Sent): Answer | undefined {
         "x-githost-transcript-complete": "true",
       },
     };
+  if (path === "/transcripts/" + SESSION + "/changes")
+    return {
+      status: 200,
+      body: { at: null, clones: [] } satisfies Session.Changes,
+    };
   if (path === "/transcripts/" + SESSION)
     return {
       status: 200,

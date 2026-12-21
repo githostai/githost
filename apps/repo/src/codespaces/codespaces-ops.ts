@@ -8,6 +8,9 @@
 //   is kept; the clear value is never stored, logged or answered.
 // - The public key's private half is sealed under DATA_KEYS for this level and id alone (its own HKDF use), so
 //   a value sealed to one level's key never opens at another.
+import type * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
+import * as KeysOps from "../keys/keys-ops.ts";
 import { HttpError } from "@githost/lib/http-error";
 import * as KeyPlace from "@githost/lib/key-place";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -33,12 +36,15 @@ import * as CodespacesSql from "./codespaces-sql.ts";
 
 interface Context {
   readonly env: Pick<Env, "CLAUDE_API" | "DATA_KEYS" | "KEYS_PUBLIC_KEYS">;
-  readonly storage: Pick<DurableObjectStorage, "transactionSync">;
+  readonly storage: DurableObjectStorage;
   readonly sql: SqlStorage;
   readonly scope: Codespaces.Scope;
 }
 
 const encoder = new TextEncoder();
+
+/** Who gave a secret to an agent, where the person did (codespaces 0004). */
+const BY_PERSON = 0;
 
 const invalid = (message: string): never => {
   throw new HttpError({ status: 422, type: "validation", message });
@@ -53,6 +59,50 @@ const notFound = (what: string): never => {
 const unavailable = (message: string): never => {
   throw new HttpError({ status: 503, type: "unavailable", message });
 };
+
+/**
+ * A write of these secrets, or of who gets them, in one transaction with the entries that say who made it: the
+ * triggers write those (migrations/codespaces 0005), and refuse a change made outside one of these. A
+ * repository's settles whose it is first, as a key's write does (keys-ops.ts).
+ */
+function act<T>(
+  context: Context,
+  write: Codespaces.Write,
+  now: number,
+  change: () => T,
+  why: { readonly admin: boolean; readonly from: Audit.From } | null = null,
+): T {
+  const { scope, sql, storage } = context;
+  return storage.transactionSync(() => {
+    let home: number;
+    if (scope.kind === "account") home = scope.accountId;
+    else {
+      const owner = write.home;
+      if (owner === null)
+        throw new HttpError({
+          status: 400,
+          type: "contract",
+          message: "home must say whose the repository is",
+        });
+      KeysOps.settle(
+        { sql, storage, ref: { repoId: scope.repoId } },
+        owner,
+        now,
+      );
+      home = owner.tenantId;
+    }
+    return AuditSql.act(
+      storage,
+      {
+        actor: write.actor,
+        now,
+        homes: [home],
+        ...(why === null ? {} : why),
+      },
+      change,
+    );
+  });
+}
 
 const isActions = (scope: Codespaces.Scope): boolean =>
   scope.kind === "account" && scope.actions === true;
@@ -219,10 +269,18 @@ async function putSecret(
   context: Context,
   rawName: string,
   body: Codespaces.PutBody,
+  write: Codespaces.Write,
   now: number,
   personal = false,
 ): Promise<Codespaces.PutAnswer> {
   const { sql, env, scope } = context;
+  const by = write.actor.by?.id;
+  if (by === undefined)
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "actor must say who is acting",
+    });
   const name = nameOf(rawName);
   if (
     !personal &&
@@ -320,7 +378,7 @@ async function putSecret(
     );
   // The repositories and agents it's selected for, a batch priced per item (the route's `each`).
   countItems((body.selected?.length ?? 0) + (body.selectedAgents?.length ?? 0));
-  return context.storage.transactionSync(() => {
+  return act(context, write, now, () => {
     if (!settled())
       throw new HttpError({
         status: 409,
@@ -364,7 +422,7 @@ async function putSecret(
       visibility,
       agents,
       now,
-      by: body.by,
+      by,
     });
     if (scope.kind === "account" && body.selected !== undefined)
       CodespacesSql.setSelected(sql, name, body.selected);
@@ -394,9 +452,14 @@ function listSecrets(
   };
 }
 
-function deleteSecret(context: Context, rawName: string): void {
+function deleteSecret(
+  context: Context,
+  rawName: string,
+  write: Codespaces.Write,
+  now: number,
+): void {
   const name = nameOf(rawName);
-  const gone = context.storage.transactionSync(() => {
+  const gone = act(context, write, now, () => {
     // A login's lease goes with it: its holder hears `gone` at its next call.
     CodespacesClaudeOps.forget(context.sql, name);
     return CodespacesSql.deleteSecret(context.sql, name);
@@ -431,6 +494,8 @@ function setSelected(
   context: Context,
   rawName: string,
   repoIds: readonly number[],
+  write: Codespaces.Write,
+  now: number,
 ): void {
   if (repoIds.length > Codespaces.MAX_SELECTED)
     invalid(
@@ -440,14 +505,20 @@ function setSelected(
     );
   const name = accountSecret(context, rawName);
   countItems(repoIds.length);
-  context.storage.transactionSync(() =>
+  act(context, write, now, () =>
     CodespacesSql.setSelected(context.sql, name, repoIds),
   );
 }
 
-function addSelected(context: Context, rawName: string, repoId: number): void {
+function addSelected(
+  context: Context,
+  rawName: string,
+  repoId: number,
+  write: Codespaces.Write,
+  now: number,
+): void {
   const name = accountSecret(context, rawName);
-  context.storage.transactionSync(() => {
+  act(context, write, now, () => {
     if (
       CodespacesSql.countSelected(context.sql, name) >= Codespaces.MAX_SELECTED
     )
@@ -464,9 +535,13 @@ function removeSelected(
   context: Context,
   rawName: string,
   repoId: number,
+  write: Codespaces.Write,
+  now: number,
 ): void {
   const name = accountSecret(context, rawName);
-  CodespacesSql.removeSelected(context.sql, name, repoId);
+  act(context, write, now, () =>
+    CodespacesSql.removeSelected(context.sql, name, repoId),
+  );
 }
 
 /** What applies to a start in the query's repository, for its agent: boxes, or for a secret with a place, none. */
@@ -560,6 +635,7 @@ function listSelectedAgents(
       limit,
       offset,
     ),
+    passedOn: CodespacesSql.passedOn(context.sql, name),
   };
 }
 
@@ -569,12 +645,14 @@ function setSelectedAgents(
   rawName: string,
   personal: boolean,
   agentIds: readonly number[],
+  write: Codespaces.Write,
+  now: number,
 ): void {
   if (agentIds.length > Codespaces.MAX_SELECTED_AGENTS) tooManyAgents();
   const name = personalSecret(context, rawName, personal);
   chosenPerAgent(name);
   countItems(agentIds.length);
-  context.storage.transactionSync(() => {
+  act(context, write, now, () => {
     CodespacesSql.setSelectedAgents(context.sql, name, agentIds);
     CodespacesSql.useSelectedAgents(context.sql, name);
   });
@@ -585,52 +663,83 @@ function addSelectedAgent(
   rawName: string,
   personal: boolean,
   agentId: number,
+  write: Codespaces.Write,
+  now: number,
 ): void {
   const name = personalSecret(context, rawName, personal);
   chosenPerAgent(name);
-  context.storage.transactionSync(() => {
+  act(context, write, now, () => {
     if (
+      !CodespacesSql.isGiven(context.sql, name, agentId) &&
       CodespacesSql.countSelectedAgents(context.sql, name) >=
-      Codespaces.MAX_SELECTED_AGENTS
+        Codespaces.MAX_SELECTED_AGENTS
     )
       tooManyAgents();
-    CodespacesSql.addSelectedAgent(context.sql, name, agentId);
+    CodespacesSql.addSelectedAgent(context.sql, name, agentId, BY_PERSON);
   });
 }
 
+/** Take it from an agent, and from each it gave it to as it made them (takeFrom): refused from its next use. */
 function removeSelectedAgent(
   context: Context,
   rawName: string,
   personal: boolean,
   agentId: number,
+  write: Codespaces.Write,
+  now: number,
 ): void {
   const name = personalSecret(context, rawName, personal);
   chosenPerAgent(name);
-  CodespacesSql.removeSelectedAgent(context.sql, name, agentId);
+  act(context, write, now, () => {
+    countItems(CodespacesSql.takeFrom(context.sql, name, agentId));
+  });
 }
 
 /**
- * POST /codespaces/agents/:agentId/select: give a newly made agent each named secret of its person's
- * (access-set's one call at an agent's making, after "never more than it has" was checked against its
- * maker's forAgent). A secret already "all" needs nothing; one missing is 404, and nothing is given.
+ * POST /codespaces/agents/:agentId/select: give an agent being made each named secret of its person's
+ * (githost#159). `makerId`: the agent making it, which gives only what it uses itself, checked here in the
+ * transaction that gives, so it can't lose one in between; null for the person. A secret for all their agents
+ * needs nothing. If one is refused, none is given. They replace what it was given before: an earlier try at
+ * making it, that failed partway, may have named others.
  */
 function selectAgent(
   context: Context,
   personal: boolean,
   agentId: number,
   rawNames: readonly string[],
+  makerId: number | null,
+  write: Codespaces.Write,
+  now: number,
 ): void {
   if (!personal) notFound("secret");
   if (rawNames.length > Codespaces.MAX_SECRETS)
     invalid("at most " + String(Codespaces.MAX_SECRETS) + " names");
   const names = [...new Set(rawNames.map(nameOf))];
+  names.forEach(chosenPerAgent);
   countItems(names.length);
-  context.storage.transactionSync(() => {
+  const { sql } = context;
+  act(context, write, now, () => {
+    CodespacesSql.takeAll(sql, agentId);
     for (const name of names) {
-      const had = CodespacesSql.selectSecret(context.sql, name);
-      if (had === undefined) notFound("secret " + name);
-      if (had?.agents === "selected")
-        CodespacesSql.addSelectedAgent(context.sql, name, agentId);
+      // One it doesn't use and one that isn't there answer the same: it isn't told which names there are.
+      if (makerId !== null && !CodespacesSql.usesSecret(sql, name, makerId))
+        throw new HttpError({
+          status: 403,
+          type: "secret-not-yours",
+          message:
+            "You don't use a secret named " +
+            name +
+            ", so you can't give it to an agent you make",
+        });
+      const had = CodespacesSql.selectSecret(sql, name);
+      if (had === undefined) return notFound("secret " + name);
+      if (had.agents === "all") continue;
+      if (
+        CodespacesSql.countSelectedAgents(sql, name) >=
+        Codespaces.MAX_SELECTED_AGENTS
+      )
+        tooManyAgents();
+      CodespacesSql.addSelectedAgent(sql, name, agentId, makerId ?? BY_PERSON);
     }
   });
 }
@@ -644,6 +753,7 @@ function placeIn(raw: unknown): KeyPlace.Place | null | undefined {
 
 export type { Context };
 export {
+  act,
   addSelected,
   addSelectedAgent,
   forAgent,

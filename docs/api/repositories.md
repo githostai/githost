@@ -37,15 +37,16 @@ change it. Setting it is an administrator's, so it stays `main` when:
 A deleted repository is kept for 90 days. Until then it can be restored, its name stays held, and its
 storage [counts](billing.md#plan-and-usage-plans-a-githost-extension). Then it's deleted for good. These routes are githost's own:
 
-| Route                                                                   | Who, and what it does                                                                                                                                                                                                                                                                                    |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v3/user/deleted-repos`, `GET /api/v3/orgs/:org/deleted-repos` | You; an organization's owners. Newest deletion first: `{id, name, full_name, created_at, deleted_at, restorable_until}`. Not a fine-grained token                                                                                                                                                        |
-| `POST /api/v3/deleted-repos/:id/restore`                                | Its owner, or an owner of its organization (for an agent's repository, the agent's owner). A collaborator, even an administrator, can't, as on GitHub. `{id, name, full_name}`. 409 for the few seconds a delete takes to settle, 403 with `plan_limit` when the plan has no room for another repository |
-| `DELETE /api/v3/deleted-repos/:id`                                      | Its owner, or an owner of its organization (for an agent's repository, the agent's owner), **signed in**: 403 for an agent and for any token. 202, and nothing brings it back                                                                                                                            |
+| Route                                                                               | Who, and what it does                                                                                                                                                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/user/deleted-repos`, `GET /api/v3/orgs/:org/deleted-repos`             | You; an organization's owners. Newest deletion first: `{id, name, full_name, created_at, deleted_at, restorable_until}`. Not a fine-grained token                                                                                                                                                                                                                      |
+| `POST /api/v3/deleted-repos/:id/restore`, `POST /api/v3/repos/:owner/:repo/restore` | Its owner, an owner of its organization (for an agent's repository, the agent's owner), or whoever deleted it, an agent too, while they could still delete it. Anyone else gets 404, another administrator included. `{id, name, full_name}`. 409 for the few seconds a delete takes to settle, 403 with `plan_limit` when the plan has no room for another repository |
+| `DELETE /api/v3/deleted-repos/:id`                                                  | Its owner, or an owner of its organization (for an agent's repository, the agent's owner), **signed in**: 403 for an agent and for any token. 202, and nothing brings it back                                                                                                                                                                                          |
 
 Settings › Repositories, yours or an organization's, restores them and deletes them for good: Delete for good… asks for the name typed, and only its owner, or an owner of its organization, signed in, may.
 
-They go by `id`, from the list, because a deleted repository answers to no name. After it's deleted for
+They go by `id`, from the list, because a deleted repository answers to no name. Restoring one takes the
+name it was deleted under too, for whoever deleted a repository that isn't theirs, which no list shows them. After it's deleted for
 good, its storage stops counting and its name is free within moments.
 
 ### A team's role (the organization's owners)
@@ -71,9 +72,9 @@ Each protected pattern has a branch protection rule (below), written with
 
 ### Export: `/api/repos/:owner/:repo/export` (repository admins)
 
-A whole repository, out in bounded pieces. `pnpm backup export` drives these, and [Your data](../selfhost/data.md#whats-in-an-export) describes the format.
+A whole repository, out in bounded pieces. `pnpm data export` drives these, and [Your data](../selfhost/data.md#whats-in-an-export) describes the format.
 
-- `POST …/export` → `201` manifest: `{format, id, repo, deleted, exported_at, migrations, r2_layout, tables: [{name, columns, rows}], packs: [{key, r2, bytes, objects}], prefixes, not_exported}`. The repository's tables are snapshotted in one transaction, and the snapshot is kept for 30 minutes after its last read (of the manifest, a page or the keys), so a client that dies mid-export frees the repository by itself. `deleted` is `null`, except in a site administrator's export of a repository that was deleted and can still be undeleted: `{at, by, left_ms}`, when and by whom, and how long it had left. To anyone else that repository answers `404`.
+- `POST …/export` → `201` manifest: `{format, id, repo, deleted, exported_at, migrations, r2_layout, tables: [{name, columns, rows}], packs: [{key, r2, bytes, objects}], prefixes, not_exported}`. The repository's tables are snapshotted in one transaction, and the snapshot is kept for 30 minutes after its last read (of the manifest or a page), so a client that dies mid-export frees the repository by itself. `deleted` is `null`, except in a site administrator's export of a repository that was deleted and can still be undeleted: `{at, by, left_ms}`, when and by whom, and how long it had left. To anyone else that repository answers `404`.
 - `GET …/export/:id/tables/:table?after=<n>` → `{columns, rows, next}`, at most 4 MiB of rows. Pass `next` as `after` until it's `null`.
 - `GET …/export/:id/objects?prefix=<i>&cursor=` → `{objects: [{path, size}], cursor}`, the R2 objects under `prefixes[i]`, 1,000 at a time.
 - `GET …/export/:id/object?path=<path>` → the bytes of a pack (`packs/{key}/…`) or an object.
@@ -82,7 +83,7 @@ A whole repository, out in bounded pieces. `pnpm backup export` drives these, an
 - `GET …/export/:id/invitations?after=<n>` → `{invitations: [{login, role, refs, paths, by, createdAt, expiresAt}], unnamed, next}`: the invitations to the repository that nobody has answered and that haven't lapsed, with who each is from, paged the same way. One is in `unnamed`, by whom it's to, when either side has no account here any more.
 - `GET …/export/:id/makers` → `{agents: [login], unnamed}`: the owner's agents that made the repository, which reach it besides what their grants name.
 - `DELETE …/export/:id` → `204`.
-- Every JSON answer of an export carries `Content-Digest: sha-256=:<base64>:` ([RFC 9530](https://www.rfc-editor.org/rfc/rfc9530)), the SHA-256 of its body as sent, with `Cache-Control: no-transform` so nothing on the way recodes it. Check it before you parse: `pnpm backup export` does, and asks for a page once more when it doesn't match. An object's bytes carry none; a pack checks itself.
+- Every JSON answer of an export carries `Content-Digest: sha-256=:<base64>:` ([RFC 9530](https://www.rfc-editor.org/rfc/rfc9530)), the SHA-256 of its body as sent, with `Cache-Control: no-transform` so nothing on the way recodes it. Check it before you parse: `pnpm data export` does, and asks for a page once more when it doesn't match. An object's bytes carry none; a pack checks itself.
 
 ### Imports: `/api/repos/:owner/:repo/imports` (writers)
 

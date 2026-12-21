@@ -201,12 +201,7 @@ async function reserveImage(
     ImagesActor.enqueueExpireUpload(context, imageId, now);
     // Counted while its row exists.
     if (payerId === undefined)
-      PacksActor.enqueueSettleOf(
-        context.sql,
-        "image:" + String(repo.repoId) + ":" + imageId,
-        held.reservationId,
-        image.bytes,
-      );
+      PacksActor.enqueueStored(context.sql, image.bytes, held.reservationId);
     else {
       ImagesSql.addPayerBytes(context.sql, payerId, image.bytes);
       ImagesActor.enqueueCount(context, payerId, held.reservationId, now);

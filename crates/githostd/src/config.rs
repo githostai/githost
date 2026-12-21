@@ -1,6 +1,7 @@
 //! The runner's configuration: `<home>/config.json`, written by `githostd join` and edited by
 //! the person. Every field but `host` has a default.
 
+use crate::util::Real;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,14 @@ pub struct Config {
     /// Whether that account is an organization, whose computers are in its own settings.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub organization: bool,
+    /// The folder this computer is for, when it joined in one (`projects/` under the person's own
+    /// home): githost-runner run there, or in a folder inside it, is this computer. None: the
+    /// person's own, for anywhere without one of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<PathBuf>,
+    /// The computer's name on githost, as it joined, such as "kit's MacBook · harbor".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// Sessions running at once, at most. githost never sends more; the runner refuses past it too.
     pub capacity: usize,
     /// Where agents' folders live (one per agent, kept across its sessions). Default `<home>/agents`.
@@ -125,6 +134,8 @@ impl Default for Config {
             host: String::new(),
             account: None,
             organization: false,
+            project: None,
+            name: None,
             capacity: 4,
             root: None,
             helper: None,
@@ -169,12 +180,26 @@ pub fn windows_program(name: &str) -> String {
 }
 
 impl Config {
+    /// A project's own settings are over the person's, key by key, but for what makes it a
+    /// computer of its own (`OWN`).
     pub fn load(home: &Path) -> Result<Config, String> {
+        let read = |p: &Path| -> Result<serde_json::Map<String, serde_json::Value>, String> {
+            let raw = std::fs::read(p)
+                .map_err(|e| format!("{}: {e} (run `githost-runner join` first)", p.display()))?;
+            serde_json::from_slice(&raw).map_err(|e| format!("{}: {e}", p.display()))
+        };
         let p = home.join("config.json");
-        let raw = std::fs::read(&p)
-            .map_err(|e| format!("{}: {e} (run `githost-runner join` first)", p.display()))?;
-        let mut c: Config =
-            serde_json::from_slice(&raw).map_err(|e| format!("{}: {e}", p.display()))?;
+        let mut all = match person_of(home) {
+            Some(person) if person.join("config.json").exists() => {
+                let mut theirs = read(&person.join("config.json"))?;
+                theirs.retain(|k, _| !OWN.contains(&k.as_str()));
+                theirs
+            }
+            _ => serde_json::Map::new(),
+        };
+        all.extend(read(&p)?);
+        let mut c: Config = serde_json::from_value(serde_json::Value::Object(all))
+            .map_err(|e| format!("{}: {e}", p.display()))?;
         if c.host.is_empty() {
             return Err(format!("{}: `host` is required", p.display()));
         }
@@ -201,6 +226,16 @@ impl Config {
         self.helper.clone().unwrap_or_else(|| {
             if cfg!(windows) {
                 "tcp:127.0.0.1:0".into()
+            } else if let Some(person) = person_of(home) {
+                // A project's home can be too deep for a socket's path (104 bytes on a Mac).
+                let name = home.file_name().unwrap_or_default().to_string_lossy();
+                person
+                    .join(format!(
+                        "p-{}.sock",
+                        &crate::util::hex(&fnv(name.as_bytes()))[..8]
+                    ))
+                    .display()
+                    .to_string()
             } else {
                 home.join("githostd.sock").display().to_string()
             }
@@ -311,6 +346,124 @@ pub fn home(arg: Option<PathBuf>, container: bool) -> PathBuf {
         })
 }
 
+/// The home a person's command uses, run in `here`: `--home` or `$GITHOSTD_HOME` if given, else
+/// `found`'s. `joining`: `join`'s, which is `here`'s own (`joins_for`). `here` is a real path (`util::here`).
+pub fn chosen(arg: Option<PathBuf>, here: &Path, joining: bool) -> PathBuf {
+    arg.or_else(|| std::env::var_os("GITHOSTD_HOME").map(PathBuf::from))
+        .unwrap_or_else(|| {
+            let person = crate::util::person_home();
+            let own = default_home(&person, false);
+            if joining {
+                // Real, as `here` is: a home folder reached through a link is still theirs.
+                joins_for(&own, &person.real().unwrap_or(person.clone()), here)
+            } else {
+                found(&own, here)
+            }
+        })
+}
+
+/// What makes a project's githost-runner a computer of its own: never taken from the person's settings.
+pub const OWN: [&str; 7] = [
+    "host",
+    "account",
+    "organization",
+    "project",
+    "name",
+    "root",
+    "helper",
+];
+
+/// Where a project's own computer keeps its files: under the person's own home, by a hash of the folder's
+/// whole path, so no two folders share one (`harbor-web` and `harbor/web`), and its name, to be read. The
+/// hash is first since its letters are what tells one project's from another's in the rules that keep
+/// their agents apart (`walls::Walls::rules`). Short, since agents' folders are inside it and Windows'
+/// paths end at 260 characters.
+pub fn project_home(own: &Path, folder: &Path) -> PathBuf {
+    let name: String = folder
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .take(40)
+        .collect();
+    let whole = crate::util::hex(&fnv(folder.as_os_str().as_encoded_bytes()));
+    own.join("projects").join(format!("{whole}-{name}"))
+}
+
+/// The folder that holds everything githost-runner keeps here, for the person's own computer and every
+/// project's: the person's home, whichever `home` is.
+pub fn everyones(home: &Path) -> &Path {
+    person_of(home).unwrap_or(home)
+}
+
+/// The homes of the other computers here: the person's own, and each project's, but `home`.
+pub fn beside(home: &Path) -> Vec<PathBuf> {
+    let all = everyones(home);
+    let projects = std::fs::read_dir(all.join("projects"));
+    let projects = projects.into_iter().flatten().flatten().map(|d| d.path());
+    std::iter::once(all.to_path_buf())
+        .chain(projects)
+        .filter(|h| h != home && h.join("runner-token").exists())
+        .collect()
+}
+
+/// A session's temporary folder. All of them are in the person's home, a project's too, under a short
+/// name: Claude Code's sandbox puts its sockets there, and a socket's path has 107 characters at most on
+/// Linux, and 103 on a Mac. `key` is random, so its first letters are enough.
+pub fn session_tmp(home: &Path, key: &str) -> PathBuf {
+    let short: String = key.chars().take(12).collect();
+    everyones(home).join("tmp").join(short)
+}
+
+/// The person's own home, if `home` is a project's, named as `project_home` names one. A home can be set
+/// anywhere (`--home`), and one in some folder of theirs called `projects` is no project's: what's above
+/// it isn't githost-runner's to use, or to clear away.
+pub fn person_of(home: &Path) -> Option<&Path> {
+    let name = home.file_name()?.to_str()?;
+    let hash = name.split_once('-')?.0;
+    if hash.len() != 16 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let projects = home.parent()?;
+    (projects.file_name()? == "projects").then(|| projects.parent())?
+}
+
+/// The home githost-runner run in `here` uses: the nearest folder's, `here` or one above it, that
+/// joined on its own; else the person's own.
+pub fn found(own: &Path, here: &Path) -> PathBuf {
+    here.ancestors()
+        .map(|f| project_home(own, f))
+        .find(|h| h.join("config.json").exists())
+        .unwrap_or_else(|| own.to_path_buf())
+}
+
+/// The home `join` makes, run in `here`: in the person's home folder (or above it, as `/`), their own,
+/// for anywhere; in a folder of a project that has joined, that project's (which says it has); elsewhere,
+/// their own until that has joined, since a first command is often pasted into an editor's terminal, open
+/// in some project; then `here`'s own.
+pub fn joins_for(own: &Path, person: &Path, here: &Path) -> PathBuf {
+    if person.starts_with(here) {
+        return own.to_path_buf();
+    }
+    let found = found(own, here);
+    if found != own || !own.join("runner-token").exists() {
+        found
+    } else {
+        project_home(own, here)
+    }
+}
+
+/// FNV-1a: a short, stable name for a long one.
+fn fnv(b: &[u8]) -> [u8; 8] {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for x in b {
+        h ^= u64::from(*x);
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h.to_be_bytes()
+}
+
 /// `~/.githost-runner`; in a container, `~/.githostd`. What's saved of an agent there is put back by
 /// its path under the home (memory.rs), and Claude Code finds a conversation by its folder's path, so
 /// under another name every agent saved so far would wake without its work or its memory.
@@ -322,10 +475,13 @@ fn default_home(person: &Path, container: bool) -> PathBuf {
     })
 }
 
-/// The runner credential: `$GITHOSTD_TOKEN`, else `<home>/runner-token` (mode 0600).
+/// The runner credential: `<home>/runner-token` (mode 0600), or in a container githost started,
+/// `$GITHOSTD_TOKEN`. Only there: on a person's computer each home is a computer of its own, and one
+/// variable for them all would run a project's agents, or `leave`, as another computer.
 /// (The OS keychain is the better home for it; see the notebook.)
-pub fn runner_token(home: &Path) -> Result<String, String> {
-    if let Ok(t) = std::env::var("GITHOSTD_TOKEN")
+pub fn runner_token(home: &Path, container: bool) -> Result<String, String> {
+    if container
+        && let Ok(t) = std::env::var("GITHOSTD_TOKEN")
         && !t.is_empty()
     {
         return Ok(t);
@@ -427,5 +583,102 @@ mod tests {
             container(&[("GITHOST_PASS_ENV", " NPM_TOKEN  NODE_EXTRA_CA_CERTS ")]).pass_env,
             vec!["NPM_TOKEN".to_string(), "NODE_EXTRA_CA_CERTS".to_string()]
         );
+    }
+
+    /// A project's computer is found from the folder githost-runner runs in, or one above it; join
+    /// makes one for the folder it runs in, but in the person's home folder it's their own; and a
+    /// project's settings are the person's but for what makes it a computer of its own.
+    #[test]
+    fn a_project_is_found_from_its_folder_and_has_the_persons_settings_but_its_own_account() {
+        let base = std::env::temp_dir().join(format!(
+            "projects-{}",
+            crate::util::hex(&crate::util::rand_bytes::<4>())
+        ));
+        let (person, own) = (base.join("kit"), base.join("kit/.githost-runner"));
+        let harbor = person.join("code/harbor");
+        let home = project_home(&own, &harbor);
+        assert_eq!(home.parent().unwrap(), own.join("projects"));
+        assert!(home.to_string_lossy().ends_with("-harbor"));
+        // The longest socket Claude Code's sandbox makes there fits, with room for a long user name.
+        let deep = PathBuf::from("/home/a-long-name-of-somebody/.githost-runner"); // paths-ok: nobody's
+        let deep = project_home(&deep, &person.join("a-project-with-quite-a-long-name"));
+        let socket =
+            session_tmp(&deep, "0123456789abcdef0123").join("claude-socks-0123456789abcdef.sock");
+        assert!(socket.as_os_str().len() <= 103, "{socket:?}");
+        // Each folder's is its own, whatever its path would read as with its separators gone.
+        assert_ne!(
+            project_home(&own, &person.join("code/harbor-web")),
+            project_home(&own, &person.join("code/harbor/web"))
+        );
+        assert_ne!(
+            project_home(&own, &person.join("code/é")),
+            project_home(&own, &person.join("code/è"))
+        );
+        assert_eq!(person_of(&home), Some(own.as_path()));
+        assert_eq!(person_of(&own), None);
+        let set = person.join("projects/runner");
+        assert_eq!(person_of(&set), None);
+        assert_eq!(everyones(&set), set);
+
+        assert_eq!(joins_for(&own, &person, &person), own);
+        assert_eq!(joins_for(&own, &person, &base), own);
+        // Nothing has joined here: the first is the person's own, wherever it's run.
+        assert_eq!(joins_for(&own, &person, &harbor), own);
+
+        // Nothing joined for it: the person's own, from the project and from inside it.
+        let inside = harbor.join("src/deep");
+        assert_eq!(found(&own, &inside), own);
+        let write = |dir: &Path, v: serde_json::Value| {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("config.json"), v.to_string()).unwrap();
+        };
+        write(
+            &own,
+            serde_json::json!({ "host": "https://githost.ai", "account": "kit", "capacity": 7,
+                "claude": "/opt/claude", "name": "kit's MacBook", "root": "/elsewhere" }),
+        );
+        write(
+            &home,
+            serde_json::json!({ "host": "https://git.example.com", "account": "harbor-co",
+                "organization": true, "project": harbor, "name": "kit's MacBook · harbor" }),
+        );
+        assert_eq!(joins_for(&own, &person, &inside), home);
+        let other = person.join("code/other");
+        assert_eq!(joins_for(&own, &person, &other), own);
+        std::fs::write(own.join("runner-token"), "").unwrap();
+        assert_eq!(joins_for(&own, &person, &other), project_home(&own, &other));
+        assert_eq!(joins_for(&own, &person, &person), own);
+        assert_eq!(found(&own, &inside), home);
+        assert_eq!(found(&own, &person.join("code/other")), own);
+        // Whichever leaves last takes what they share.
+        assert_eq!(beside(&home), std::slice::from_ref(&own));
+        assert!(
+            beside(&own).is_empty(),
+            "the project hasn't its credential yet"
+        );
+        std::fs::write(home.join("runner-token"), "").unwrap();
+        assert_eq!(beside(&own), std::slice::from_ref(&home));
+
+        let c = Config::load(&home).unwrap();
+        assert_eq!(
+            (c.host(), c.account.as_deref()),
+            ("https://git.example.com", Some("harbor-co"))
+        );
+        assert!(c.organization);
+        assert_eq!(c.name.as_deref(), Some("kit's MacBook · harbor"));
+        assert_eq!((c.capacity, c.claude.as_str()), (7, "/opt/claude"));
+        // Its folders are its own, never the person's.
+        assert_eq!(c.root(&home), home.join("agents"));
+        if cfg!(unix) {
+            let sock = c.helper(&home);
+            assert!(
+                sock.starts_with(&own.display().to_string())
+                    && sock.len() < own.display().to_string().len() + 20,
+                "{sock}"
+            );
+        }
+        let theirs = Config::load(&own).unwrap();
+        assert_eq!(theirs.root(&own), PathBuf::from("/elsewhere"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -35,6 +35,7 @@ const repo = (
   owner: "octo",
   name,
   createdAt: 1,
+  epoch: 0,
   stateV: 1,
   visSeq: 1,
   public: true,
