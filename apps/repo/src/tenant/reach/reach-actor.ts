@@ -178,8 +178,9 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     kind: "must-not-be-lost",
     why: "Queued as an agent's retirement arrives, one page of its rows a message: they give it nothing, since it stays retired, but a repository would go on listing it as a collaborator. The rows and the next page are one transaction, so a step that throws runs again.",
     cost: 0,
-    // CASCADE_PAGE (50) rows a page, each with its indexes and audit entry.
-    rows: { read: 600, written: 450 },
+    // CASCADE_PAGE (50) rows a page, each with its indexes and audit entry, whose trigger first looks whether
+    // a withdrawal's page stands it aside (access-set 0004): measured 628 read for a full page (access-rows).
+    rows: { read: 680, written: 450 },
   },
   "reach/owners": {
     kind: "must-not-be-lost",
