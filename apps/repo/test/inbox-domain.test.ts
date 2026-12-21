@@ -8421,15 +8421,36 @@ describe("what's ready (GET /ready)", () => {
     await deliver(name, turn(12, "0"));
     expect(kinds(await ready(name))).toEqual([]);
     await settle(name);
-    expect(await threadsOf(name, "person", "?all=true")).toEqual(before);
+    // Its thread changes only in saying so, and isn't listed as ready.
+    expect(await threadsOf(name, "person", "?all=true")).toEqual({
+      ...before,
+      threads: before.threads.map((t) => ({ ...t, waits: true })),
+    });
+    expect((await threadsOf(name, "person", "?ready=true")).threads).toEqual(
+      [],
+    );
     // Asked again, whose move it was for the last request says nothing of this one.
     await deliver(name, ask(20));
     expect(kinds(await ready(name))).toEqual(["review:1"]);
     await deliver(name, turn(20, "0"));
     expect(kinds(await ready(name))).toEqual([]);
+    // Asked on a draft: they hear of it, and it isn't theirs to do until it's ready.
+    await settle(name);
+    expect(
+      (await threadsOf(name, "person", "")).threads.map((t) => [
+        t.reason,
+        t.unread,
+        t.waits,
+      ]),
+    ).toEqual([["review_requested", true, true]]);
     // Put away, the author's answer doesn't bring it back: only asking again does.
     await deliver(name, turn(21, "1"));
     expect(kinds(await ready(name))).toEqual(["review:1"]);
+    expect(
+      (await threadsOf(name, "person", "?ready=true")).threads.map(
+        (t) => t.waits,
+      ),
+    ).toEqual([undefined]);
     const id = (await threadsOf(name, "person", "?all=true")).threads[0]
       ?.threadId;
     await ok(name, "POST", "/threads/" + String(id) + "/done", as("person"));

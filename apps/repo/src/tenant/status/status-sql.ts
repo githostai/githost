@@ -336,6 +336,27 @@ function selectUser(sql: SqlStorage, id: number): Status.UserVal | undefined {
   return row === undefined ? undefined : { ...fromRow(row), user: userOf(row) };
 }
 
+/** Who the scope of each of `ids` shows it to, by id; one removed, cleared or expired by `now` is left out. A row each. */
+function selectScopes(
+  sql: SqlStorage,
+  ids: readonly number[],
+  now: number,
+): ReadonlyMap<number, Status.Scope | null> {
+  return new Map(
+    sql
+      .exec<{ id: number } & UserRow>(
+        "SELECT seq AS id, " +
+          USER_COLUMNS +
+          " FROM status WHERE seq IN (SELECT value FROM json_each(?)) AND removed_at IS NULL " +
+          "AND cleared_at IS NULL AND (expires_at IS NULL OR expires_at > ?)",
+        JSON.stringify(ids),
+        now,
+      )
+      .toArray()
+      .map((row) => [row.id, scopeOf(row)] as const),
+  );
+}
+
 /**
  * An account's newest status, unless it was removed, cleared, or has expired: where it stands now, and
  * its GitHub user status. One index seek.
@@ -402,6 +423,7 @@ export {
   selectMadeNow,
   selectRecent,
   selectSaidAt,
+  selectScopes,
   selectNow,
   selectUser,
   clearNow as clear,
