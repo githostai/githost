@@ -56,6 +56,7 @@ import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
+import * as StopWalkOps from "../stop/stop-walk-ops.ts";
 import * as TreeSql from "./tree-sql.ts";
 
 /** Children revoked per tree/step: with the listing's call, its cost fits any invocation's budget. */
@@ -1088,7 +1089,7 @@ function addChild(
   context.storage.transactionSync(() => {
     // Rechained, so it answers to this account now: what this told it before then, it refused.
     if (arrived === true) {
-      followChild(context, childId, now);
+      followChild(context, childId, now, true);
       queueNarrow(context, childId - 1, now);
       return;
     }
@@ -1120,13 +1121,17 @@ function recordChild(
 }
 
 /**
- * A child here follows what this account already did: retired, it moves on up; revoked, it's revoked.
+ * A child here follows what this account already did: retired, it moves on up; revoked, it's revoked;
+ * stopped with everyone under it, it's stopped too (StopWalkOps.childJoined). `arrived`: from another
+ * maker.
  */
 function followChild(
   context: Account.Context,
   childId: number,
   now: number,
+  arrived = false,
 ): void {
+  StopWalkOps.childJoined(context, childId, arrived, now);
   if (context.entity.retiredAt !== null) {
     TreeSql.rewindRetire(context.sql, childId);
     queueStep(context, now);

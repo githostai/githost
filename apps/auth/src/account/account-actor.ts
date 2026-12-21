@@ -12,6 +12,7 @@ import * as RunnerActor from "../runner/runner-actor.ts";
 import * as CredentialActor from "../credential/credential-actor.ts";
 import * as DeletionActor from "../deletion/deletion-actor.ts";
 import * as SessionActor from "../session/session-actor.ts";
+import * as StopActor from "../stop/stop-actor.ts";
 import * as StreamActor from "../stream/stream-actor.ts";
 import * as TranscriptActor from "../transcript/transcript-actor.ts";
 import * as TreeActor from "../tree/tree-actor.ts";
@@ -30,6 +31,7 @@ type AccountMessage =
   | CredentialActor.Message
   | DeletionActor.Message
   | SessionActor.Message
+  | StopActor.Message
   | StreamActor.Message
   | TranscriptActor.Message
   | TreeActor.Message
@@ -47,6 +49,7 @@ const accountPolicies: Queue.Policies<AccountMessage> = {
   ...CredentialActor.policies,
   ...DeletionActor.policies,
   ...SessionActor.policies,
+  ...StopActor.policies,
   ...StreamActor.policies,
   ...TranscriptActor.policies,
   ...TreeActor.policies,
@@ -104,6 +107,10 @@ async function receiveAccountMessage(
     case "session/rested":
     case "session/retire":
       return await SessionActor.receive(access, message);
+    case "stop/step":
+    case "stop/told":
+    case "stop/resume":
+      return await StopActor.receive(access, message);
     case "stream/deliver":
     case "stream/start-over":
       return await StreamActor.receive(access, message);

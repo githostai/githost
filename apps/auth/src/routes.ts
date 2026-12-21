@@ -756,10 +756,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       service(FRONTS, "tree"),
       // A mod's start: whether the agent that picked the one it starts is below it.
       service(["auth"], "mod-start"),
+      service(["api"], "instance-export"),
     ],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "The agent's place in its tree, by id: its creator, its chain, its owner, retirement, a cascade under way, and a stop (an organization's agent whose chain starts from someone who left: its Tenant, 1). Its grant and the roles its chain narrowed only to the near (itself, its chain, 1 for an organization's, its person owner, a site administrator, 1).",
+      "The agent's place in its tree, by id: its creator, its chain, its owner, retirement, a cascade under way, and a stop (an organization's agent whose chain starts from someone who left: its Tenant, 1). Its grant and the roles its chain narrowed only to the near (itself, its chain, 1 for an organization's, its person owner, a site administrator, 1, or api's S(api, instance-export) acting for one: the scheduled backup's read). Who stopped it, when and why to the near and to an owner of its organization (its Tenant, 1, only for a stopped agent); to anyone else a stop is `{reason: unavailable}`.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -1122,6 +1123,27 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. 204.",
   },
   {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces",
+    accepts: [principal],
+    subrequests: 0,
+    // A page of at most 100 and one past it by an index, and three counts that stop at 101 each.
+    rows: { read: 420, written: 0 },
+    summary:
+      "A page of this person's own codespaces, last used first (?repo=, ?waiting=1, ?after=, ?limit= to 100), each as GET /codespaces/:name, with how many there are, stand by with nobody signed in to Claude (`waiting`) and are up, counted to 100. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/:name",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "One of this person's own codespaces: its settings, repository, state, sign-in and what git last said of its clone. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
+  },
+  {
     aspect: "place",
     method: "GET",
     path: "/places/:agentId",
@@ -1204,6 +1226,71 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 60, written: 25 },
     summary:
       "Lift the agent's suspension, starting no session: whoever suspended it, or someone level with them or above (403 stopped), as StopOps.requireMayLift judges it (2). It reaches its home Tenant (1) before this answers.",
+  },
+  {
+    aspect: "stop",
+    method: "PUT",
+    path: "/stop/tree",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 4,
+    // One read for each agent it made itself, and for each it knew of from the last such stop.
+    rows: {
+      read: 120,
+      written: 60,
+      each: { read: 12, written: 5, most: 1000 },
+    },
+    summary:
+      "Stop this agent and everyone under it (githost#428), {why}: whoever may suspend it alone (2). At a person's account, all of theirs, by that person. The agent itself is stopped and its home hears (1) before this answers 202 with how far it has got (GET); the rest are asked from its queue, eight a step (stop/step). Each is put under this stop beside any of its own. Pressed again, everyone is asked again; one by someone who outranks the caller stands as it is.",
+  },
+  {
+    aspect: "stop",
+    method: "DELETE",
+    path: "/stop/tree",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 4,
+    rows: { read: 120, written: 60, each: { read: 6, written: 3, most: 1000 } },
+    summary:
+      "Start again exactly those PUT stopped: whoever made it, or someone level with them or above (403 stopped, StopOps.requireMayLift, 2). 404 not-stopped when there's no such stop. Each one's own stop, or another above it, stays; those that were working carry on (stop/resume). The agent itself first, and its home hears (1); the rest from its queue. 202, as PUT.",
+  },
+  {
+    aspect: "stop",
+    method: "GET",
+    path: "/stop/tree",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 2,
+    rows: { read: 120, written: 0, each: { read: 2, written: 0, most: 1000 } },
+    summary:
+      "How far that stop, or starting them again, has got, from this object's own rows: counts, and a page of its agents (?which=open: those not reached, still stopping, working outside githost, with a stop of their own, spared, or that couldn't carry on; all: everyone), past ?after. To whoever may make one (2). 404 when there's none.",
+  },
+  {
+    aspect: "stop",
+    method: "POST",
+    path: "/stop/tree",
+    accepts: [service(["auth"], "stop-tree")],
+    subrequests: 2,
+    rows: { read: 160, written: 40 },
+    summary:
+      "At an agent, auth acting for the one above it that's stopped with everyone under it: it's stopped too, and names a page of the agents it made (Walk.ReachBody). 404 unless that one is above it still or has stopped it already. With another owner than the top's, it judges whoever asked itself (its organization's Tenant, 1), and is spared if they may not stop it. Its home hears before this answers (1); its session's runner from its queue (session/stop).",
+  },
+  {
+    aspect: "stop",
+    method: "POST",
+    path: "/stop/tree/lift",
+    accepts: [service(["auth"], "stop-tree")],
+    subrequests: 2,
+    rows: { read: 100, written: 30 },
+    summary:
+      "At an agent, the same being started again: that stop is taken off, wherever the agent has moved since, and its home hears (1). A stop of its own stays. With another owner than the top's, it judges whoever asked itself (1).",
+  },
+  {
+    aspect: "stop",
+    method: "POST",
+    path: "/stop/told",
+    accepts: [service(["auth"], "stop-tree")],
+    subrequests: 0,
+    rows: { read: 30, written: 6, each: { read: 2, written: 0, most: 1000 } },
+    summary:
+      "At the top, from an agent under it: how it stands now, kept for GET /stop/tree, or an agent it made since, which is asked too while the stop is going through. 204.",
   },
   {
     aspect: "stop",
