@@ -1,0 +1,229 @@
+// Deleting an organization, and restoring it (githost/githost#362): an owner signed in themselves sets
+// the mark at the organization's Account, which tells the directory and the organization's Tenant;
+// while it stands nobody but its members' "is it deleted" and its owners' Restore reaches the
+// Account, and no agent of its is made. The organization's owners are its fake Tenant's (worker.ts).
+import { reads } from "@githost/directory/d1";
+import { deletedOrgByLogin } from "@githost/directory/read";
+import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
+import { env } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
+import { ACCOUNTS } from "../fixtures/fixture.ts";
+import {
+  construct,
+  makeWorld,
+  sentTo,
+  serviceSeal,
+  setMembers,
+} from "./replay.ts";
+import * as Account from "../../src/account/account.ts";
+
+const stubOfId = (id: number) =>
+  env.AccountDomain.getByName(Account.objectName({ accountId: id }));
+
+interface Answer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+async function call(
+  id: number,
+  bearer: string,
+  method: string,
+  path: string,
+  body: unknown = null,
+): Promise<Answer> {
+  const response = await stubOfId(id).fetch("https://auth" + path, {
+    method,
+    headers: {
+      Authorization: "Bearer " + bearer,
+      ...(body === null ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(body === null ? {} : { body: JSON.stringify(body) }),
+  });
+  const raw = await response.text();
+  return { status: response.status, body: raw === "" ? null : JSON.parse(raw) };
+}
+
+const text = (v: unknown, ...path: string[]): string => {
+  let at: unknown = v;
+  for (const p of path)
+    at = typeof at === "object" && at !== null ? Reflect.get(at, p) : undefined;
+  if (typeof at !== "string") throw new Error("no " + path.join("."));
+  return at;
+};
+
+/** The seal a front acts on for `credential`. */
+async function sealFor(id: number, credential: string): Promise<string> {
+  const { status, body } = await call(id, credential, "POST", "/verify", {
+    aud: ["api", "auth", "repo"],
+    rid: "test",
+    meter: null,
+  });
+  expect(status).toBe(200);
+  return text(body, "seal");
+}
+
+/** A seal for a session `as` signed in to with an identity provider. */
+async function signedIn(as: "person" | "stranger" | "admin"): Promise<string> {
+  const id = ACCOUNTS[as];
+  const opened = await call(
+    id,
+    await serviceSeal("auth", "sign-in", { for: id }),
+    "POST",
+    "/sessions/oidc",
+  );
+  expect(opened.status).toBe(201);
+  return await sealFor(id, text(opened.body, "session"));
+}
+
+/** A seal for the person's full token, which they made signed in. */
+async function fullTokenSeal(): Promise<string> {
+  const person = ACCOUNTS.person;
+  const opened = await call(
+    person,
+    await serviceSeal("auth", "sign-in", { for: person }),
+    "POST",
+    "/sessions/oidc",
+  );
+  const made = await call(
+    person,
+    text(opened.body, "session"),
+    "POST",
+    "/tokens/full",
+    { name: "full", expires: { kind: "default" } },
+  );
+  expect(made.status).toBe(201);
+  return await sealFor(person, text(made.body, "token"));
+}
+
+/** The `account/deletion` events the organization's Tenant was sent, in order. */
+async function deletionEvents(): Promise<unknown[]> {
+  const sent = await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.org));
+  return sent
+    .filter((s) => s.path === "/replication/deliver")
+    .flatMap((s) => {
+      const list: unknown =
+        typeof s.body === "object" && s.body !== null
+          ? Reflect.get(s.body, "events")
+          : undefined;
+      return Array.isArray(list) ? (list as unknown[]) : [];
+    })
+    .filter(
+      (e: unknown) =>
+        typeof e === "object" &&
+        e !== null &&
+        Reflect.get(e, "type") === "account/deletion",
+    );
+}
+
+const org = ACCOUNTS.org;
+const agentBody = {
+  name: "deployer",
+  displayName: null,
+  budget: null,
+  grant: {
+    scopes: { contents: "write" },
+    repos: [7],
+    refs: null,
+    paths: null,
+    expiresAt: null,
+  },
+};
+
+beforeEach(async () => {
+  await makeWorld(AGENTS_FIXTURES.create);
+  for (const account of ["org", "stranger"] as const)
+    expect((await construct(account)).status).toBe(201);
+  await setMembers("org", ["person"], ["stranger"]);
+});
+
+describe("deleting an organization", () => {
+  it("is an owner's, signed in themselves: never a token, a member or anyone else", async () => {
+    const full = await fullTokenSeal();
+    const refused = await call(org, full, "PUT", "/deletion");
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ type: "sign-in-required" });
+    expect(
+      (await call(org, await signedIn("stranger"), "PUT", "/deletion")).status,
+    ).toBe(403);
+    expect(
+      (await call(org, await signedIn("admin"), "PUT", "/deletion")).status,
+    ).toBe(404);
+    expect(await deletionEvents()).toEqual([]);
+  });
+
+  it("marks it for its window, tells the directory and its Tenant, and finds it for nobody but its members' question and its owners' Restore", async () => {
+    const owner = await signedIn("person");
+    const member = await signedIn("stranger");
+    const before = Date.now();
+    const deleted = await call(org, owner, "PUT", "/deletion");
+    expect(deleted.status).toBe(200);
+    expect(deleted.body).toMatchObject({
+      deletion: { byId: ACCOUNTS.person },
+    });
+    const at = Number(
+      Reflect.get(Object(Reflect.get(Object(deleted.body), "deletion")), "at"),
+    );
+    expect(at).toBeGreaterThanOrEqual(before);
+    expect(deleted.body).toMatchObject({
+      deletion: { until: at + RESTORE_WINDOW_MS },
+    });
+    // A repeat keeps the first mark.
+    expect((await call(org, owner, "PUT", "/deletion")).body).toEqual(
+      deleted.body,
+    );
+    // The directory holds it, so its login resolves to nothing.
+    expect(
+      await deletedOrgByLogin(reads(env.directory), "octo-org"),
+    ).toMatchObject({ id: org, deletedBy: ACCOUNTS.person, deletedAt: at });
+    // Its Tenant was told once.
+    expect(await deletionEvents()).toMatchObject([
+      {
+        accountId: org,
+        deletion: { at, by: ACCOUNTS.person, until: at + RESTORE_WINDOW_MS },
+      },
+    ]);
+    // A member reads why it's gone; everything else is 404, for its owner too.
+    expect((await call(org, member, "GET", "/deletion")).status).toBe(200);
+    expect(
+      (await call(org, await signedIn("admin"), "GET", "/deletion")).status,
+    ).toBe(404);
+    expect((await call(org, owner, "GET", "/")).status).toBe(404);
+    expect((await call(org, owner, "GET", "/agents")).status).toBe(404);
+  });
+
+  it("makes no agent of it, even one githost itself asks for", async () => {
+    const owner = await signedIn("person");
+    expect((await call(org, owner, "PUT", "/deletion")).status).toBe(200);
+    expect((await call(org, owner, "POST", "/agents", agentBody)).status).toBe(
+      404,
+    );
+  });
+});
+
+describe("restoring an organization", () => {
+  it("is an owner's within the window, clears every copy, and finds it again as it was", async () => {
+    const owner = await signedIn("person");
+    expect((await call(org, owner, "PUT", "/deletion")).status).toBe(200);
+    expect(
+      (await call(org, await signedIn("stranger"), "DELETE", "/deletion"))
+        .status,
+    ).toBe(403);
+    const restored = await call(org, owner, "DELETE", "/deletion");
+    expect(restored).toMatchObject({ status: 200, body: { deletion: null } });
+    expect(
+      await deletedOrgByLogin(reads(env.directory), "octo-org"),
+    ).toBeUndefined();
+    expect((await deletionEvents()).at(-1)).toMatchObject({
+      accountId: org,
+      deletion: null,
+    });
+    expect((await call(org, owner, "GET", "/")).status).toBe(200);
+    expect((await call(org, owner, "POST", "/agents", agentBody)).status).toBe(
+      201,
+    );
+    // Nothing to restore now.
+    expect((await call(org, owner, "DELETE", "/deletion")).status).toBe(404);
+  });
+});

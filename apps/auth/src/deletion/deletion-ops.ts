@@ -19,9 +19,10 @@ import * as StreamOps from "../stream/stream-ops.ts";
 import type * as Deletion from "./deletion.ts";
 import * as DeletionSql from "./deletion-sql.ts";
 
-/** What a principal may still ask of a deleted organization's Account: whether it's deleted, and Restore. */
+/** What a principal may still ask of a deleted organization's Account: whether it's deleted, its delete again (answered as it stands), and Restore. */
 const OPEN_WHILE_DELETED: ReadonlySet<string> = new Set([
   "GET /deletion",
+  "PUT /deletion",
   "DELETE /deletion",
 ]);
 
