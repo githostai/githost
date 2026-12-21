@@ -228,6 +228,7 @@ const outdated = versionNotices(r);
               )}
               <span class="rv-left">Its credential stops working at once, so it takes no more jobs.{affected === null && " The agents' folders stay on its disk, and work they haven't pushed is only there."}</span>
               {unsaved.length > 0 && <span class="rv-left"><strong>Some work couldn't be pushed when a session ended:</strong> {names(unsaved)}. Copy it from the computer if you still want it.</span>}
+              <span class="rv-left">On the computer, githost-runner stays installed, and the agents' folders stay marked as trusted in Claude Code's settings there (<code>~/.claude.json</code>), until you run <code>githost-runner leave</code> there. It still works after this.{affected === null && <> If you can get to the computer, run it instead of removing it here: it saves the agents' unpushed work first, then takes the computer off here too.</>}</span>
               <span class="rv-left">To use the computer again, add it again with a new code.</span>
             </Confirm>
           )}
