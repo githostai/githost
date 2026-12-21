@@ -1,7 +1,7 @@
 // The pulls aspect's typed client (backend-client): one function per route in pulls-routes.ts, each
 // one call to `r<repoId>`, on issues-client.ts's callRepo. A pull's title, body, labels and
 // conversation go through the issues client with its number.
-import type { VersionSummary } from "@githost/lib/versions";
+import type { VersionListed } from "@githost/lib/versions";
 import {
   pageQuery,
   pathSegment as seg,
@@ -665,7 +665,7 @@ async function listVersions(
   repoId: number,
   thing: string,
   page: { readonly before?: number; readonly limit?: number } = {},
-): Promise<{ readonly items: readonly VersionSummary[] }> {
+): Promise<{ readonly items: readonly VersionListed[] }> {
   return (
     await callRepo(
       access,
@@ -678,7 +678,7 @@ async function listVersions(
           limit: page.limit ?? null,
         }),
     )
-  ).json<{ readonly items: readonly VersionSummary[] }>();
+  ).json<{ readonly items: readonly VersionListed[] }>();
 }
 
 /** `POST /pulls/versions/restore`. */
@@ -690,8 +690,18 @@ async function restoreVersion(
   await callRepo(access, repoId, "POST", "/pulls/versions/restore", restore);
 }
 
+/** `POST /pulls/versions/delete`: one version out of a thing's history. */
+async function deleteRevision(
+  access: CollabAccess,
+  repoId: number,
+  revision: Issues.Restore,
+): Promise<void> {
+  await callRepo(access, repoId, "POST", "/pulls/versions/delete", revision);
+}
+
 export type { WireReach, WireLineComment, WireReview };
 export {
+  deleteRevision,
   listPulls as list,
   openPull as open,
   getPull as get,
