@@ -355,7 +355,9 @@ function selectLapsed(sql: SqlStorage, now: number): JobRow[] {
 function renewHeld(sql: SqlStorage, now: number, until: number): JobRow[] {
   return sql
     .exec<JobRow>(
-      "UPDATE jobs INDEXED BY jobs_leased SET lease_until = ? WHERE state = 'leased' RETURNING " +
+      "UPDATE jobs INDEXED BY jobs_leased" +
+        " SET lease_until = CASE WHEN kind = 'workflow' THEN lease_until ELSE ? END" +
+        " WHERE state = 'leased' AND (kind != 'workflow' OR lease_until > ?) RETURNING " +
         COLUMNS,
       until,
       now,
