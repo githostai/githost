@@ -32,7 +32,7 @@ export interface List {
   gone(id: string): Promise<void>;
 }
 
-/** A disk that stays for now, and why. `on` is what's built on it that githost hasn't listed. */
+/** A disk that stays for now, and why. `on` is what's built on it that this run isn't removing: not listed, or listed under SETTLE_MS ago. */
 export interface Held {
   id: string;
   why: string;
@@ -265,7 +265,9 @@ async function main(): Promise<void> {
   for (const { id, why, on } of held) {
     console.log(`left ${id}: ${why}`);
     for (const c of on)
-      console.log(`  ${c} is built on it, and githost hasn't listed that one`);
+      console.log(
+        `  ${c} is built on it, and isn't ready to remove, or githost hasn't listed it`,
+      );
   }
 }
 
