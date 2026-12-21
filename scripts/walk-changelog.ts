@@ -293,6 +293,30 @@ export default async function walk(w: Walk): Promise<void> {
     await cut("wiki", "/harbor/host/wiki/Release-process", {
       el: "article.docs-main > :not(footer)",
     });
+    // A second repository's wiki, so the Wikis tab answers from two at once.
+    const t = await context.request.post(`${base}/harbor/trials/wiki/_new`, {
+      headers: { origin: base },
+      form: {
+        name: "Releasing a trial",
+        content:
+          "A trial's release waits for its own sign-off. Run it after the host's weekday release, never before.\n",
+        base: "",
+        message: "",
+        action: "save",
+      },
+    });
+    if (!t.ok()) throw new Error(`the trials wiki page: ${String(t.status())}`);
+    // A page saved is found a few seconds later: wait until both are.
+    const found = `${base}/search?q=release&type=wikis`;
+    for (let i = 0; ; i++) {
+      const html = await (await context.request.get(found)).text();
+      if ((html.match(/class="sr-hit"/g) ?? []).length >= 2) break;
+      if (i === 30) throw new Error("the Wikis tab never found both pages");
+      await page.waitForTimeout(1000);
+    }
+    await cut("wiki-search", "/search?q=release&type=wikis", {
+      el: ".sr-count, ol.sr-rows",
+    });
   });
 
   await part("a Project", async () => {
