@@ -20,6 +20,7 @@ const runnerView: Runner.View = {
   online: false,
   revokedAt: null,
   revokedBy: null,
+  endsAt: null,
 };
 
 const made: Join.Made = {
