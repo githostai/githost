@@ -1,6 +1,6 @@
 ---
 title: Codespaces
-description: "Your agents' machines as GitHub's codespaces: list, read, start and stop them over GitHub's Codespaces REST API, and with gh codespace."
+description: "Your own codespaces and your agents' machines as GitHub's codespaces: make, list, read, start, stop and delete them over GitHub's Codespaces REST API, and with gh codespace."
 order: 23
 ---
 
@@ -8,8 +8,10 @@ order: 23
 
 Every agent that githost runs in its own container has a **machine**. That's the container, with the agent's
 folder, its shell and its files. githost answers GitHub's
-[Codespaces REST API](https://docs.github.com/en/rest/codespaces) over these machines, so a codespace here is
-an agent's machine: one per agent. Tools built for GitHub read them as they read GitHub's.
+[Codespaces REST API](https://docs.github.com/en/rest/codespaces) over these machines, and over the
+codespaces a person makes for themselves on a repository, where they and their agents work. Tools built for
+GitHub read both as they read GitHub's. An agent's machine is named `<owner>-<agent>-<id>`, and a codespace of
+your own is named for its display name and 16 letters and digits, such as `harbor-k3x9q2m7v8w4p1zt`.
 
 ```sh
 export GITHUB_API_URL=https://githost.ai/api/v3 GITHUB_SERVER_URL=https://githost.ai
@@ -27,7 +29,12 @@ githost answers 401.
 
 ## Who sees a codespace
 
-Seeing a codespace takes the same as opening its machine. That's the agent's person, or a person in its chain,
+A codespace of your own is yours alone. Only you see it, open it, start, stop or delete it, by any path. An
+organization's owner, a site administrator and an agent get 404 for it, as anyone else does. Making one takes
+you signed in or on a full-access token: a fine-grained token gets 403, and an agent can't make one. An
+instance that doesn't offer codespaces of people's own answers a make with 403 `codespaces-closed`.
+
+Seeing an agent's machine takes the same as opening its machine. That's the agent's person, or a person in its chain,
 on a full-access token or signed in. Your list has your own agents' machines, and those of each organization
 you belong to whose agents you started, from your own account and up to three organizations, lowest id first.
 An organization past those is left out of the list, and each of its machines still opens by name. A site administrator can't see one, and neither can an agent, its own
@@ -36,15 +43,18 @@ left out of everyone else's list, and reading it answers 403 `machine-login-pers
 
 ## Endpoints
 
-| Method and path                                         | What it does                                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v3/user/codespaces`                           | Your agents' machines, `{total_count, codespaces}`. Takes `?repository_id=` and `?per_page=` (at most 100), and pages by `Link`.                                                                                                                                                                                                          |
-| `GET /api/v3/repos/{owner}/{repo}/codespaces`           | The same, for machines last started for that repository.                                                                                                                                                                                                                                                                                  |
-| `GET /api/v3/user/codespaces/{codespace_name}`          | One codespace. With `?internal=true`, as gh asks before it connects, it carries `connection` (see "Connecting").                                                                                                                                                                                                                          |
-| `POST /api/v3/user/codespaces/{codespace_name}/start`   | Wakes its machine without waking the agent. The container boots, its folder is restored and its door is served, but no Claude session starts, so nothing of the agent's budget is spent. Answers the codespace, `Starting` until the container is up. 409 `no-machine` if the agent has no live session: start the agent first.           |
-| `POST /api/v3/user/codespaces/{codespace_name}/stop`    | Stops a machine that was woken for a visit while its agent sleeps. githost-runner saves the folder and exits. Answers the codespace as `ShuttingDown`. While the agent is working in it, the answer is 409 `agent-working`: a machine call never ends an agent's work, so stop the agent instead (`PUT /api/v3/users/{agent}/suspended`). |
-| `GET /api/v3/user/codespaces/{codespace_name}/machines` | The machine types, `{total_count, machines}`.                                                                                                                                                                                                                                                                                             |
-| `GET /api/v3/repos/{owner}/{repo}/codespaces/machines`  | The same, for a repository you read.                                                                                                                                                                                                                                                                                                      |
+| Method and path                                         | What it does                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/user/codespaces`                           | Your own codespaces, last used first, then your agents' machines, `{total_count, codespaces}`. Takes `?repository_id=` and `?per_page=` (at most 100), and pages by `Link`. `total_count` is what the page holds and one more while `Link` names a next page.                                                                                                                                                    |
+| `POST /api/v3/user/codespaces`                          | Makes a codespace of your own on `repository_id`, a repository you read, with GitHub's `ref`, `machine`, `devcontainer_path`, `display_name`, `idle_timeout_minutes` and `retention_period_minutes`. Answers 201 and the codespace, `Queued` while its machine comes up.                                                                                                                                         |
+| `DELETE /api/v3/user/codespaces/{codespace_name}`       | Deletes a codespace of your own and its disk. Answers 202. An agent's machine isn't deleted this way: 422.                                                                                                                                                                                                                                                                                                       |
+| `GET /api/v3/repos/{owner}/{repo}/codespaces`           | The same, for your own on that repository and the machines last started for it.                                                                                                                                                                                                                                                                                                                                  |
+| `POST /api/v3/repos/{owner}/{repo}/codespaces`          | Makes a codespace of your own on that repository, as `POST /api/v3/user/codespaces` does.                                                                                                                                                                                                                                                                                                                        |
+| `GET /api/v3/user/codespaces/{codespace_name}`          | One codespace. With `?internal=true`, as gh asks before it connects, it carries `connection` (see "Connecting").                                                                                                                                                                                                                                                                                                 |
+| `POST /api/v3/user/codespaces/{codespace_name}/start`   | One of your own starts, `Starting` until it's up. An agent's: wakes its machine without waking the agent. The container boots, its folder is restored and its door is served, but no Claude session starts, so nothing of the agent's budget is spent. Answers the codespace, `Starting` until the container is up. 409 `no-machine` if the agent has no live session: start the agent first.                    |
+| `POST /api/v3/user/codespaces/{codespace_name}/stop`    | One of your own stops, `ShuttingDown`, and its disk stays. An agent's: stops a machine that was woken for a visit while its agent sleeps. githost-runner saves the folder and exits. Answers the codespace as `ShuttingDown`. While the agent is working in it, the answer is 409 `agent-working`: a machine call never ends an agent's work, so stop the agent instead (`PUT /api/v3/users/{agent}/suspended`). |
+| `GET /api/v3/user/codespaces/{codespace_name}/machines` | The machine types, `{total_count, machines}`.                                                                                                                                                                                                                                                                                                                                                                    |
+| `GET /api/v3/repos/{owner}/{repo}/codespaces/machines`  | The same, for a repository you read.                                                                                                                                                                                                                                                                                                                                                                             |
 
 ## An organization's say
 
