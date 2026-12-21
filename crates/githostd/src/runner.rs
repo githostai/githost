@@ -706,6 +706,9 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
     v
 }
 
+/// Most clones a keep's answer names (auth's codespace-keep-ops.ts MAX_CLONES).
+const KEEP_CLONES: usize = 64;
+
 /// Where a person's codespace clones its repository as it opens, as in Codespaces.
 pub const WORKSPACES: &str = "/workspaces";
 
@@ -6493,10 +6496,31 @@ impl Runner {
         let folders = self.work_folders();
         let mut clones = Vec::new();
         for (folder, except) in &folders {
-            for repo in ended::find_repos_except(folder, except) {
-                let k = ended::keep(folder, &repo, &ctx, &self.git_http);
-                clones.push(keep_answer(self.cfg.host(), own.as_deref(), &repo, &k));
+            let found = ended::search(folder, except, ended::Reach::FAR);
+            for repo in &found.repos {
+                let k = ended::keep(folder, repo, &ctx, &self.git_http);
+                clones.push(keep_answer(self.cfg.host(), own.as_deref(), repo, &k));
             }
+            // What wasn't looked in may hold work: the disk stays, and its person hears.
+            if !found.whole {
+                clones.push(json!({
+                    "path": folder.display().to_string(),
+                    "failed": ended::TOO_MANY,
+                }));
+            }
+        }
+        // githost takes so many: a clone with nothing to say, such as a package manager's, needn't be one.
+        if clones.len() > KEEP_CLONES {
+            clones.retain(|c| c["nothing"].is_null());
+        }
+        if clones.len() > KEEP_CLONES {
+            let more = clones.len() - KEEP_CLONES + 1;
+            clones.sort_by_key(|c| c["failed"].is_null());
+            clones.truncate(KEEP_CLONES - 1);
+            clones.push(json!({
+                "path": person.display().to_string(),
+                "failed": format!("{more} more clones than an answer can name"),
+            }));
         }
         Ok(clones)
     }
@@ -6600,26 +6624,23 @@ impl Runner {
                         json!({ "session": session, "ending_with_clones_waiting": waiting }),
                     );
                 }
-                for repo in ended::find_repos(&s.workdir) {
-                    let k = ended::keep(&s.workdir, &repo, &ctx, &self.git_http);
+                let found = ended::search(&s.workdir, &[], ended::Reach::FAR);
+                for repo in &found.repos {
+                    let k = ended::keep(&s.workdir, repo, &ctx, &self.git_http);
                     all_kept &= k.result == "kept" || k.result == "nothing";
                     kept.push(k);
+                }
+                // What wasn't looked in may hold work: the folder stays, and its person hears.
+                if !found.whole {
+                    all_kept = false;
+                    kept.push(ended::Kept::folder_failed(ended::TOO_MANY.into()));
                 }
             }
             Err(e) => {
                 all_kept = false;
-                kept.push(ended::Kept {
-                    repo: ".".into(),
-                    url: None,
-                    result: "failed",
-                    ref_name: None,
-                    sha: None,
-                    notes: vec![format!("no token to push with: {e}")],
-                    bundle: None,
-                    bundle_bytes: None,
-                    elsewhere: false,
-                    remote: None,
-                });
+                kept.push(ended::Kept::folder_failed(format!(
+                    "no token to push with: {e}"
+                )));
             }
         }
         if s.agent.remote_control {
