@@ -56,7 +56,7 @@ const failed = of((a) => a.state === "waiting" && a.failed !== null);
 // left is its session ending where it runs, and a computer that hasn't answered for a while is said apart.
 const QUIET_MS = 2 * 60_000;
 const ending = of((a) => a.state === "suspending");
-const isSilent = (a: Agent) => a.ending?.place === "computer" && Date.now() - Date.parse(a.ending.since) >= QUIET_MS;
+const isSilent = (a: Agent) => a.ending?.place === "computer" && Date.now() - (at_(a.ending.since) ?? Date.now()) >= QUIET_MS;
 const silent = ending.filter(isSilent);
 const saving = ending.filter((a) => !isSilent(a));
 const outside = of((a) => a.outside && a.state !== "waiting" && stop);
