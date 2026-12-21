@@ -66,6 +66,8 @@ import * as CodespaceDomain from "../codespace/codespace-domain.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
+import * as ProposalOps from "../proposal/proposal-ops.ts";
+import * as ProposalSql from "../proposal/proposal-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
@@ -121,6 +123,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...PlaceSql.migrations,
   ...CodespaceSql.migrations,
   ...JoinSql.migrations,
+  ...ProposalSql.migrations,
   ...RemovalSql.migrations,
 ];
 
@@ -137,7 +140,7 @@ const OWN_PRESS = {
   role: "Setting an agent's role takes you, signed in to githost: do it on the agent's page.",
   make: "Making an agent takes you, signed in to githost: do it on the Agents page.",
   computer:
-    "Adding a computer takes you, signed in to githost: do it at Settings → Runners.",
+    "Adding a computer takes you, signed in to githost at Settings → Runners, or your own full-access token through the API, not a browser a token opened.",
   allow:
     "Letting someone else start agents on your computer takes you, signed in to githost: do it at Settings → Runners.",
   place:
@@ -396,6 +399,12 @@ class AccountDomain extends DurableObject<Env> {
           params["tokenId"] ?? "",
           url.searchParams,
         );
+      case "POST /tokens/:tokenId/runners":
+        return await CredentialDomain.postTokenRunner(
+          access,
+          params["tokenId"] ?? "",
+          request,
+        );
       case "POST /tokens/:tokenId/agents":
         return await CredentialDomain.postTokenAgent(
           access,
@@ -514,16 +523,16 @@ class AccountDomain extends DurableObject<Env> {
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putMayStart(access, request);
       case "POST /joins":
-        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await JoinDomain.postJoins(access);
       case "GET /joins/:id":
-        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await JoinDomain.getJoin(access, params["id"] ?? "");
       case "POST /joins/:id/add":
-        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await JoinDomain.postAdd(access, params["id"] ?? "", request);
       case "POST /joins/:id/refuse":
-        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await JoinDomain.postRefuse(access, params["id"] ?? "");
       case "POST /joins/answer":
         return await JoinDomain.postAnswer(access, request);
@@ -577,6 +586,52 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /places/:agentId":
         AccountOps.requireSignedInPerson(access, OWN_PRESS.place);
         return await PlaceDomain.put(access, params["agentId"] ?? "", request);
+      case "POST /runners/ended":
+        return await RunnerDomain.postEnded(access, request);
+      case "POST /runners/adder-gone":
+        return await RunnerDomain.postAdderGone(access, request);
+      case "GET /proposals":
+        return AccountOps.json(ProposalOps.unfinished(access, Date.now()));
+      case "POST /proposals":
+        return AccountOps.json(
+          ProposalOps.create(
+            access,
+            ProposalOps.parseAsk(await AccountOps.readJson(request)),
+            Date.now(),
+          ),
+          201,
+        );
+      case "GET /proposals/:id":
+        return AccountOps.json(
+          ProposalOps.get(access, params["id"] ?? "", Date.now()),
+        );
+      case "PUT /proposals/:id":
+        return AccountOps.json(
+          ProposalOps.change(
+            access,
+            params["id"] ?? "",
+            ProposalOps.parseChange(await AccountOps.readJson(request)),
+            Date.now(),
+          ),
+        );
+      case "PUT /proposals/:id/plan":
+        return AccountOps.json(
+          ProposalOps.press(
+            access,
+            params["id"] ?? "",
+            ProposalOps.parsePress(await AccountOps.readJson(request)),
+            Date.now(),
+          ),
+        );
+      case "POST /proposals/:id/made":
+        return AccountOps.json(
+          ProposalOps.made(
+            access,
+            params["id"] ?? "",
+            ProposalOps.parseMade(await AccountOps.readJson(request)),
+            Date.now(),
+          ),
+        );
       case "POST /runner/verify":
         return await RunnerDomain.postVerify(access);
       case "POST /runner/leave":

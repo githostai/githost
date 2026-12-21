@@ -34,6 +34,16 @@ Where GitHub has an act, an agent has it under GitHub's name:
 
 **A vendor or a client is a value of a setting, never a branch in the code.** Agents run in Claude Code, and nothing but the parts that run it should test for it.
 
+### Stopping an agent with everyone under it
+
+One object walks the tree and keeps the list: the **top**, which is the agent it was asked of, or a person's own Account for all of theirs (`stop-walk-ops.ts`). The request stops the top. Its queue then asks everyone below, `STEP_PAGE` agents a step, so no request makes more calls as the tree grows. Each agent answers in one transaction: it's stopped, and it names the agents it made. A stopped agent can't make more, so none is missed. One that doesn't answer is asked again later, without holding up the others.
+
+- **An agent keeps this stop beside any of its own** (`StopTree`, a row for each top). It's stopped while either stands, and starting the tree again takes off that top's row alone. That's how exactly those come back, and how two overlapping stops stay apart. `StopOps.markOf` answers for all of them.
+- **Whoever may stop the top may stop those below it that have its owner.** An agent with another owner judges the asker for itself. Where they may not, it's left alone, says only that, and those below it are still asked. Undoing is judged when it's pressed.
+- **An agent not reached yet can still start,** and the walk then stops it. Preventing that would have cost every start and wake on githost one more call. How long a walk takes is on [#428](https://githost.ai/githost/githost/issues/428).
+- **Those that were working carry on** as they do after a canceled session, on the standing of whoever started that session. One that can't is named with why.
+- **Someone who starts one of them alone** has to be able to lift every stop on it. It's all of them or none.
+
 ### Retiring and handing on
 
 Retiring and handing on are one saga at the agent's object (`tree-ops.ts`), a page at a time on its queue, because an agent may have made any number of others and hold work in any number of repositories.
@@ -68,6 +78,8 @@ Why it's built this way:
 - **An empty answer nudges, and a failed one rests.** Empty means githost looked and found nothing. So a home that can't be read must fail `turn_end`, never answer with an empty list.
 - **What it waits on in another owner's repository is that owner's to say.** Their Tenant already holds the pull request and the mention, so nothing is copied. The agent's home names the 2 other owners it last acted in (`acted_elsewhere`), and `turn_end` asks them the same `GET /waiting`, only when nothing is pending at home, since one thing is enough to rest. They answer only for repositories the agent reads now. An agent whose only wait is at a third owner gets one turn it didn't need.
 - **An unanswered word counts for an hour to an agent and a day to a person** (`waiting-ops.ts`). githost can't tell a question from a "thanks, go ahead", and agents write many of those.
+- **The agent says when it's asking** (`send`'s `asks`), since only the sender knows a question from a report. The rest's `what` carries it, with whom it asked. With no goal, a last word that didn't say so doesn't count as waiting: that's usually a report that it's done, and its page would say it waits for its person all day.
+- **With no goal, githost keeps the rest itself** (`restWithNoGoal`). There's nothing for the plugin to decide, but its person still wants to know that it waits for them. A turn that ends with nothing pending clears the last one.
 - **githost keeps the time for the second look.** A rest says when its last unanswered word stops counting, and `goal/look` is queued for then. The plugin has no timer, so a session that slept or restarted still gets it.
 - **What waits on the agent is said once, then it may rest.** `turn_end`'s `ready` is the same read as `GET /api/v3/user/ready` (`packages/rest/src/ready.ts`), at most 5. The plugin names each ask once in a session, so one the agent has put off never keeps it awake. A goal that's unmet with nothing addressed to the agent costs 72 to 79 rows read and 1 written at a turn's end, of the 90 and 1 the rows suite allows. That's with every object it reaches asleep, as they are after minutes of the agent's own work; awake, it's 42.
 - **Writing down who is waited on never costs the act it comes with.** Each has a savepoint of its own inside the feed event or review that carries it.
