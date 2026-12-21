@@ -317,16 +317,26 @@ function unknownArgument(key: string, known: readonly string[]): string {
     : `no argument ${key}: this tool takes ${known.join(", ")}`;
 }
 
-/** Whether `schema` is a whole number's, and nothing a text could be. */
-const takesWhole = (schema: Readonly<Record<string, unknown>>): boolean => {
+/** Whether `schema` takes `kind`, and nothing a text could be. */
+const takesOnly = (
+  schema: Readonly<Record<string, unknown>>,
+  kind: "integer" | "boolean",
+): boolean => {
   const { type } = schema;
   return (
-    type === "integer" ||
-    (Array.isArray(type) &&
-      type.includes("integer") &&
-      !type.includes("string"))
+    type === kind ||
+    (Array.isArray(type) && type.includes(kind) && !type.includes("string"))
   );
 };
+
+/** A whole number's digits, or `true` or `false`, as what `schema` takes; else the text. */
+function scalar(schema: Readonly<Record<string, unknown>>, v: string): unknown {
+  if (takesOnly(schema, "boolean") && (v === "true" || v === "false"))
+    return v === "true";
+  const n =
+    takesOnly(schema, "integer") && /^-?\d+$/.test(v) ? Number(v) : undefined;
+  return Number.isSafeInteger(n) ? n : v;
+}
 
 /** The list or object `text` holds as JSON, where `schema` takes that and no text; else the text. */
 function parsed(
@@ -344,15 +354,13 @@ function parsed(
 }
 
 /**
- * `v` with each whole number `schema` asks for read from its digits too, at any depth: "111" is 111.
- * A client that doesn't know an argument (a session that began before it did) sends it as text.
+ * `v` with each whole number or boolean `schema` asks for read from its text too, at any depth:
+ * "111" is 111, "true" is true. A client that doesn't know an argument (a session that began before
+ * it did, githost#710) sends it as text.
  */
 function numbered(schema: unknown, v: unknown): unknown {
   if (!isObject(schema)) return v;
-  if (typeof v === "string") {
-    const n = takesWhole(schema) && /^-?\d+$/.test(v) ? Number(v) : undefined;
-    return Number.isSafeInteger(n) ? n : v;
-  }
+  if (typeof v === "string") return scalar(schema, v);
   if (Array.isArray(v)) return v.map((x) => numbered(schema["items"], x));
   const { properties } = schema;
   if (!isObject(v) || !isObject(properties)) return v;

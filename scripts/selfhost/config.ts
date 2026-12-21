@@ -29,7 +29,6 @@ export interface Config {
    * say. Upstream's when absent (apps/web/src/lib/docs/sections.ts).
    */
   sourceRepo?: string;
-  rateLimitNamespace?: string | number;
   /** false keeps the directory's databases on their primary alone (docs/selfhost/deploy.md). */
   readReplicas?: boolean;
   /**

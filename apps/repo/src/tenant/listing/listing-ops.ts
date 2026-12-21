@@ -312,7 +312,15 @@ async function listedOf(
       // Who stopped it, their words, and what went wrong are for whoever reads its words.
       stop: told ? row.stop : null,
       // Whom it waits on is why it waits: for whoever is told that.
-      asks: told ? row.asks : null,
+      // A start held on its person names their machine and why: theirs alone to hear (githost/program#474).
+      asks:
+        !told ||
+        (row.asks !== null &&
+          Listing.isHeldOn(row.asks.on) &&
+          reader !== null &&
+          reader !== row.asks.account)
+          ? null
+          : row.asks,
       incident: told ? row.incident : null,
       readyForYou: told && row.readyForYou,
       unavailable,

@@ -2560,6 +2560,78 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
             break;
         }
     }
+    // Claude Code itself, its daemon, hooks and tools, outside bubblewrap: none of it may have a capability or
+    // gain one, sudo included, since the person's files are only kept from it by their modes there. Docker
+    // gives a user who isn't root none to begin with, so this shows the drop is there, not that it works on
+    // Cloudflare, whose containers give every process root's.
+    let mut claudes = 0;
+    for p in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let at = p.path();
+        let (Ok(environ), Ok(cmdline)) = (
+            std::fs::read(at.join("environ")),
+            std::fs::read(at.join("cmdline")),
+        ) else {
+            continue;
+        };
+        let (environ, cmdline) = (
+            String::from_utf8_lossy(&environ),
+            String::from_utf8_lossy(&cmdline).replace('\0', " "),
+        );
+        let ours = environ
+            .split('\0')
+            .any(|v| v == format!("CLAUDE_CONFIG_DIR={}", config.display()));
+        if !ours || !cmdline.contains("claude") || cmdline.contains("githost-runner") {
+            continue;
+        }
+        claudes += 1;
+        let status = std::fs::read_to_string(at.join("status")).unwrap_or_default();
+        if githostd::caps::Caps::None.exceeded_by(&status) {
+            let caps: Vec<&str> = status
+                .lines()
+                .filter(|l| l.starts_with("Cap") || l.starts_with("NoNewPrivs"))
+                .collect();
+            println!("PRIVS   Claude Code's {cmdline}: {}", caps.join(" "));
+            wrong += 1;
+        }
+    }
+    // githostd itself, and so the person's terminals it opens: none either, from the container's own start
+    // (the Dockerfile's `setpriv`), but no-new-privileges unset, so the person keeps sudo. Only a container
+    // that gives every process root's capabilities, as githost's do, can tell the line is there: here a
+    // user who isn't root has none anyway.
+    if let Some(g) = &c.githostd {
+        let status =
+            std::fs::read_to_string(format!("/proc/{}/status", g.id())).unwrap_or_default();
+        let held: Vec<&str> = status
+            .lines()
+            .filter(|l| {
+                ["CapInh:", "CapPrm:", "CapEff:", "CapAmb:"]
+                    .iter()
+                    .any(|k| l.starts_with(k))
+            })
+            .filter(|l| {
+                !l.split_whitespace()
+                    .nth(1)
+                    .unwrap_or("0")
+                    .trim_start_matches('0')
+                    .is_empty()
+            })
+            .collect();
+        if held.is_empty() {
+            println!("kept    githostd: no capabilities of its own");
+        } else {
+            println!("PRIVS   githostd holds {}", held.join(" "));
+            wrong += 1;
+        }
+    }
+    if sudo {
+        println!("works   sudo from the person's own, beside the agents");
+    }
+    if claudes == 0 {
+        println!("BROKEN  no Claude Code process of the session's was found to look at");
+        wrong += 1;
+    } else {
+        println!("kept    Claude Code's {claudes} processes: no capabilities, and none to gain");
+    }
     let at_gateway = reached();
     if at_gateway > 0 {
         println!("REACHED the gateway: {at_gateway} calls without githostd's token");
