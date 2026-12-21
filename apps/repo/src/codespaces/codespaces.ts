@@ -95,9 +95,14 @@ interface SecretVal {
   readonly agents: Agents;
 }
 
+/** A secret as GET /secrets lists it: with whether it's selected for no agent, one, or several. */
+interface SecretListed extends SecretVal {
+  readonly selectedAgents: 0 | 1 | "several";
+}
+
 interface Secrets {
   readonly totalCount: number;
-  readonly secrets: readonly SecretVal[];
+  readonly secrets: readonly SecretListed[];
 }
 
 /** GitHub's `public-key`. */
@@ -218,6 +223,7 @@ export type {
   AgentSecrets,
   Agents,
   SelectedAgents,
+  SecretListed,
   StandInShape,
   UseAnswer,
   UseQuery,

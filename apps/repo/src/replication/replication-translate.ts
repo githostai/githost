@@ -165,18 +165,28 @@ const SEARCH_COMMENTS = 100;
 
 /**
  * What the Tenant's search finds words in: the body, then the comments oldest first, to SEARCH_TEXT
- * characters (never half a surrogate pair).
+ * characters together (never half a surrogate pair).
  */
-function searchText(sql: SqlStorage, number: number, body: string): string {
-  let text = body;
+function searchText(
+  sql: SqlStorage,
+  number: number,
+  body: string,
+): Reviews.Text {
+  const kept = cut(body, SEARCH_TEXT);
+  let comments = "";
   for (const c of IssuesSql.selectCommentBodies(sql, number, SEARCH_COMMENTS)) {
-    if (text.length >= SEARCH_TEXT) break;
-    text += "\n" + c;
+    if (kept.length + comments.length >= SEARCH_TEXT) break;
+    comments += (comments === "" ? "" : "\n") + c;
   }
-  if (text.length <= SEARCH_TEXT) return text;
-  const cut = text.slice(0, SEARCH_TEXT);
-  const last = cut.charCodeAt(cut.length - 1);
-  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+  return { body: kept, comments: cut(comments, SEARCH_TEXT - kept.length) };
+}
+
+/** `text`'s first `n` characters at most, never ending in half a surrogate pair. */
+function cut(text: string, n: number): string {
+  if (text.length <= n) return text;
+  const head = text.slice(0, n);
+  const last = head.charCodeAt(head.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? head.slice(0, -1) : head;
 }
 
 /** A pull's merge queue entry as the Tenant keeps it: its base and seq place it, at read. */

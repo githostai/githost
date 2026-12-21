@@ -73,6 +73,29 @@ void test("asleep with nothing against it is done for now", () => {
   assert.equal(s.next, "none");
 });
 
+void test("woken, its session running while the listing still says asleep, it's working, not done for now", () => {
+  const woken = Object.assign(session(null), {
+    state: "running" as const,
+    since: 9,
+    usage: { activity: "idle", activitySince: 3 },
+  });
+  const s = agentState({
+    compact: { state: "asleep", since: 5, session: "s1" },
+    newest: woken,
+    budget: null,
+    gone: null,
+  });
+  assert.deepEqual([s.state, s.label], ["running", "Working"]);
+  // A session older than the listing's word is the listing's to say.
+  const stale = agentState({
+    compact: { state: "asleep", since: 10, session: "s1" },
+    newest: woken,
+    budget: null,
+    gone: null,
+  });
+  assert.equal(stale.state, "done");
+});
+
 void test("asleep on a computer that's off, it says so and what starts it again, never done for now", () => {
   const on = (why: AsleepWhy | null, online: boolean) =>
     agentState({
@@ -247,11 +270,21 @@ const up = (
   activity: "working" | "idle" | null,
   activitySince: number,
   state: AgentSession["state"] = "running",
+  waits: { waits: "started" | null; wakeAt: number | null } = {
+    waits: null,
+    wakeAt: null,
+  },
 ): AgentSession =>
   Object.assign(session(null), {
     state,
     since: 100,
-    usage: { activity, activitySince, reportedAt: activitySince, models: [] },
+    usage: {
+      activity,
+      activitySince,
+      reportedAt: activitySince,
+      ...waits,
+      models: [],
+    },
   });
 
 const stateOf = (newest: AgentSession, state: "running" | "unheard") =>
@@ -268,6 +301,31 @@ void test("its turn over and its session still up, it's done for now, since the 
   assert.equal(s.label, undefined);
   assert.equal(s.at, 160);
   assert.equal(s.live, true);
+});
+
+void test("its turn over with something it started still going, it's waiting, not done for now (githost#470)", () => {
+  const s = stateOf(
+    up("idle", 160, "running", { waits: "started", wakeAt: null }),
+    "running",
+  );
+  assert.equal(s.state, "done");
+  assert.equal(s.label, "Waiting");
+  assert.equal(s.why, "It's waiting for something it started");
+  assert.equal(s.at, 160);
+  assert.equal(s.until, null);
+  const woken = stateOf(
+    up("idle", 160, "running", { waits: "started", wakeAt: 900 }),
+    "running",
+  );
+  assert.equal(woken.until, 900);
+  // An ended session reads ended, never waiting: auth clears it, and an ended one isn't resting.
+  assert.equal(
+    stateOf(
+      up("idle", 160, "ended", { waits: "started", wakeAt: null }),
+      "running",
+    ).label,
+    "Working",
+  );
 });
 
 void test("in a turn, or with nothing said of one, it's working", () => {

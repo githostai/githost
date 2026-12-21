@@ -196,6 +196,7 @@ export async function recentRepos(
 }
 
 export {
+  involvingYou,
   issueQuery,
   leftOut,
   repoQuery,
@@ -276,7 +277,7 @@ export async function searchIssues(
       status: q.status,
       // GitHub's search includes archived repositories unless archived: says otherwise.
       archived: q.archived ?? "any",
-      inTitle: q.inTitle ? true : undefined,
+      in: q.in.length === 0 ? undefined : q.in,
       comments: q.comments,
       updated: q.updated,
       created: q.created,

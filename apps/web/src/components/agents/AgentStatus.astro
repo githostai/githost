@@ -17,7 +17,7 @@
 import { causeWords } from "@githost/auth/cause-words";
 import { actOf, asksYou, heldAsk, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { gist } from "../../lib/feedrows";
-import { askedHref } from "../../lib/account/asked-in";
+import { askedHref, askShown, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
 import StateLabel from "../StateLabel.astro";
 import type { Writing } from "../../lib/account/steer-row";
 import { foldedWords, statusInTwo } from "../../lib/status-html";
@@ -38,7 +38,7 @@ interface Props {
   /** The reader's account id, so an agent asking them reads "waiting for you"; null or absent where every reader gets the same page. */
   selfId?: number | null | undefined;
   /** Where a row waiting for the viewer asked them in a comment: repositories by id, as they read them. */
-  askedIn?: ReadonlyMap<number, string> | undefined;
+  askedIn?: AskedIn | undefined;
   agent: Spoke;
   /** What the page's statuses point to, read once for the page (lib/status-links.ts). */
   links: RefsNow;
@@ -68,7 +68,7 @@ interface Props {
     | { readonly viewer: string; readonly writerAgent: boolean; readonly action: string; readonly href: string; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: boolean }
     | undefined;
 }
-const { agent: a, viewer, selfId = null, askedIn = new Map<number, string>(), links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
+const { agent: a, viewer, selfId = null, askedIn = NONE_ASKED, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
 const owner = a.login.slice(0, a.login.indexOf("/"));
 const shown = agentShown(a.login, owner);
 const { said, trouble } = a;
@@ -93,8 +93,9 @@ const asksMe = asksYou(a, selfId);
 const held = asksMe ? heldAsk(a.asks) : null;
 const asked = asksMe ? (a.withMe?.asked ?? null) : null;
 // Asked in a comment: where, when the viewer reads its repository.
-const askedRepo = asksMe && a.asks !== null && a.asks.repoId !== null ? (askedIn.get(a.asks.repoId) ?? null) : null;
+const askedRepo = asksMe && a.asks !== null && a.asks.repoId !== null ? (askedIn.names.get(a.asks.repoId) ?? null) : null;
 const askedAt = askedRepo === null ? null : askedHref(askedRepo, a.asks?.thing ?? null);
+const askedWords = asksMe ? askedIn.words.get(a.login.toLowerCase()) : undefined;
 const askedOn = askedAt === null ? null : `${askedRepo}#${(a.asks?.thing ?? "").split("/")[1] ?? ""}`;
 // Asked about by someone it isn't waiting for you on: the words alone; for you with nothing to answer yet, nothing.
 const asksOther = a.asks !== null && a.asks.id !== selfId;
@@ -158,7 +159,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     )}
     {asksMe && (
       <div class="sr-asked">
-        <p class="ink-links">{held !== null ? <>{held.line}</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />.</> : <>Asked you in a comment <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
+        <p class="ink-links">{held !== null ? <>{held.line}</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{askShown(askedWords)}</q></> : "."}</> : <>Asked you in a comment <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
         {writable && box === null && held === null && asked !== null && <a class="sr-act" href={steer.href}>Answer<span class="sr-only"> {shown}</span></a>}
         {held !== null && <a class="sr-act" href={held.href}>Open {held.place}<span class="sr-only"> for {shown}</span></a>}
         {askedAt !== null && <a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a>}
@@ -222,6 +223,8 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   .sr-chosen { margin-top: var(--space-inline) !important; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .sr-fault { display: flex; gap: var(--space-inline); align-items: flex-start; max-width: 40rem; margin-top: var(--space-parts); padding: var(--space-inline) var(--space-parts); border-radius: var(--radius-control); background: var(--bg-danger-subtle); font-size: var(--text-sm); line-height: var(--lh-normal); }
   .sr-fault > :global(.octicon) { flex: none; margin-top: 3px; color: var(--fg-danger); } /* spacing: sets it on the line beside it by eye */
+  /* Its control on the first line's baseline: half what its height passes the line's, above and below. */
+  .sr-fault > .sr-act { margin-block: calc((1lh - 32px) / 2); }
   .sr-wait { background: var(--bg-attention-subtle); }
   .sr-wait > :global(.octicon) { color: var(--fg-attention); }
   .sr-why { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -251,6 +254,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     .sr-fault { flex-wrap: wrap; }
     .sr-why { flex-basis: calc(100% - 1.625rem); }
     .sr-act { margin-left: 1.625rem; min-height: 40px; } /* spacing: in line with the words after the mark above */
+    .sr-fault > .sr-act { margin-block: 0; } /* on a line of its own here */
   }
 </style>
 <style is:global>

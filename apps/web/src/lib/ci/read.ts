@@ -154,6 +154,7 @@ export function jobOf(c: Ci.CheckVal): CiJob {
     workflow_name: c.workflowName,
     summary_bytes: c.summaryBytes,
     waits_for: c.waitsFor,
+    ran_on: c.ranOn?.name ?? null,
     ended:
       c.status === "completed" && c.output.title !== null
         ? {

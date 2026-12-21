@@ -133,6 +133,7 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
         {started && <div><dt>Started</dt><dd><Time at={started} /></dd></div>}
         <div><dt>Commit</dt><dd class="row"><Oid oid={job.head_sha} href={commitPath(name, job.head_sha)} />{job.head_branch && <Ref name={job.head_branch} />}</dd></div>
         {job.waits_for && <div><dt>Waiting for</dt><dd>{waitWhy(job.waits_for)}</dd></div>}
+        {job.ran_on !== null && job.status !== "queued" && <div><dt>{job.status === "completed" ? "Ran on" : "Running on"}</dt><dd>{job.ran_on}</dd></div>}
         {job.needs.length > 0 && <div><dt>After</dt><dd>{job.needs.join(", ")}</dd></div>}
         <div><dt>Log</dt><dd>{job.log.expired_at ? <span class="muted">expired <Time at={ms(job.log.expired_at)!} /></span> : live ? <span class="muted">{done ? "being stored" : "still being written"}</span> : cut ? <span class="muted">ends early</span> : range !== null ? <Fragment><a class="link" href={raw}>View the raw log</a>{endAt !== null && <Fragment> · <a class="link" href={`${Astro.url.pathname}?log=${endAt}&log_end=1#log-chunk`}>Go to the end</a></Fragment>}</Fragment> : <span class="muted">{read.state === "expired" ? "expired" : done ? "none stored" : "stored when it ends"}</span>}</dd></div>
       </dl>
