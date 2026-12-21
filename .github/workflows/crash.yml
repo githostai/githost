@@ -72,6 +72,10 @@ jobs:
           $bin = Join-Path $env:USERPROFILE ".local\bin"
           Add-Content $env:GITHUB_PATH $bin
           & (Join-Path $bin claude.exe) --version
+      # package.json's scripts are written for a POSIX shell, which pnpm doesn't use on Windows by itself.
+      - name: Scripts in Git Bash (Windows)
+        if: runner.os == 'Windows'
+        run: echo "npm_config_script_shell=$(cygpath -w "$(command -v bash)")" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - run: cargo fetch --locked
       - name: githost and githost-runner, built
