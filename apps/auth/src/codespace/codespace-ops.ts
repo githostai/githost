@@ -187,6 +187,7 @@ export {
   askRepo,
   list,
   personSeal,
+  livePerson,
   requireLivePerson,
   requireOwn,
   requirePerson,
