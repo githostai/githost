@@ -75,20 +75,27 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
 
   {editing && draft !== undefined ? (
     <>
+      <Body text={draft.body} html={readmeHtml(draft.body)} empty="No description." />
       <form method="post" action={action} class="pj-pane-form stack" data-pj-draft data-unsaved={unsaved ? "" : undefined}>
         <input type="hidden" name="back" value={back} />
         <input type="hidden" name="was" value={was} />
         <input type="hidden" name="expect" value={item.updatedAt} />
-        <div class="field">
-          <label for="pj-pane-title">Title</label>
-          <input id="pj-pane-title" name="title" type="text" required maxlength="256" value={typed?.title ?? draft.title} autocomplete="off" />
-        </div>
-        <div class="field">
-          <label for="pj-pane-body">Body</label>
-          <textarea id="pj-pane-body" name="body" rows="8" aria-describedby="pj-pane-body-hint" set:text={"\n" + (typed?.body ?? draft.body)} />
-          <span class="hint" id="pj-pane-body-hint">Markdown. A draft lives in this Project alone until it's converted.</span>
-        </div>
-        {can.write && <div><Button type="submit" name="op" value="draft" variant="primary">Save</Button></div>}
+        {/* Read as it reads, like an issue's description here; typed, in place, behind Edit. */}
+        <details class="pj-pane-edit" open={refused !== undefined || !can.write}>
+          <summary class="small">Edit title and body</summary>
+          <div class="stack">
+            <div class="field">
+              <label for="pj-pane-title">Title</label>
+              <input id="pj-pane-title" name="title" type="text" required maxlength="256" value={typed?.title ?? draft.title} autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="pj-pane-body">Body</label>
+              <textarea id="pj-pane-body" name="body" rows="8" aria-describedby="pj-pane-body-hint" set:text={"\n" + (typed?.body ?? draft.body)} />
+              <span class="hint" id="pj-pane-body-hint">Markdown. A draft lives in this Project alone until it's converted.</span>
+            </div>
+            {can.write && <div><Button type="submit" name="op" value="draft" variant="primary">Save</Button></div>}
+          </div>
+        </details>
         {refused?.conflict === true && (
           <section class="pj-pane-sec" aria-labelledby="pj-pane-theirs-h">
             <h3 id="pj-pane-theirs-h" class="pj-pane-sub">The draft as it is now</h3>

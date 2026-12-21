@@ -3934,14 +3934,27 @@ try {
       read,
     );
     await page.goto(BASE + panel);
+    const mine = page.locator("#pj-pane");
+    const closed =
+      (await mine.locator("strong", { hasText: "winter" }).count()) === 1 &&
+      !(await page.locator("#pj-pane-body").isVisible());
+    await mine.locator(".pj-pane-edit > summary").click();
     check(
-      "a writer edits the body as typed",
-      (await page.locator("#pj-pane-body").inputValue()).includes("**winter**"),
+      "a writer reads the body formatted too, and edits it as typed behind Edit",
+      closed &&
+        (await page.locator("#pj-pane-body").isVisible()) &&
+        (await page.locator("#pj-pane-body").inputValue()).includes(
+          "**winter**",
+        ),
+      closed,
     );
     await reader.ctx.close();
     for (const [where, path] of places)
       await four(`draft-reader-${where}`, path, ines.session);
     await four("draft-writer-panel", panel);
+    await four("draft-writer-edit", panel, session, async (p) => {
+      await p.locator(".pj-pane-edit > summary").click();
+    });
   });
 
   // Last, since a run of refused sign-ins slows every request after it (429).
