@@ -13243,6 +13243,54 @@ jobs:
           r.html.includes("ls docs"),
         `${page}: the transcript isn't on the page`,
       );
+      expect(
+        !r.html.includes('class="not-pushed"'),
+        `${page} says something isn't pushed before its runner has looked`,
+      );
+      // What it changed and hasn't pushed, by name, as its runner last saw it (#709).
+      await runner("PUT", `/sessions/${sid}/changes`, {
+        clones: [
+          {
+            path: "notes",
+            branch: "main",
+            commits: 0,
+            total: 2,
+            unsure: false,
+            files: [
+              {
+                path: "README.md",
+                added: 1,
+                deleted: 0,
+                new: false,
+                gone: false,
+                was: null,
+              },
+              {
+                path: "docs/index.md",
+                added: 3,
+                deleted: 0,
+                new: true,
+                gone: false,
+                was: null,
+              },
+            ],
+          },
+        ],
+      });
+      r = await b.get(page);
+      const unpushed = (
+        /class="not-pushed"[\s\S]*?<\/details>/.exec(r.html)?.[0] ?? ""
+      ).replace(/<[^>]+>/g, "");
+      expect(
+        unpushed.includes("2 files on its computer weren't pushed") ||
+          unpushed.includes("2 files on its computer weren&#39;t pushed"),
+        `${page} doesn't count what it hasn't pushed: ${unpushed}`,
+      );
+      expect(
+        unpushed.includes("notes/README.md") &&
+          unpushed.includes("notes/docs/index.md"),
+        `${page} doesn't name what it hasn't pushed: ${unpushed}`,
+      );
       let v = await audit(page, r.html);
       expect(v.length === 0, `${page}: ${v.join("\n    ")}`);
       r = await b.get(tab);
