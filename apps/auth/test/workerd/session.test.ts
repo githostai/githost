@@ -5070,6 +5070,36 @@ describe("a session's moments, for its supervisors", () => {
     ]);
   });
 
+  it("tell its home the run waits on the usage limit while it does, and that a start githost gave up on failed", async () => {
+    const runs = (): Promise<unknown[]> =>
+      inAccount(AGENT, (c) =>
+        c.sql
+          .exec<{ event: string }>("SELECT event FROM StreamEvent ORDER BY seq")
+          .toArray()
+          .map((r): unknown => JSON.parse(r.event))
+          .filter((e) => field(e, "type") === "account/run")
+          .map((e) => [field(e, "state"), field(e, "cause")]),
+      );
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep", { until: Date.now() + 60_000 }));
+    expect((await runs()).at(-1)).toEqual(["asleep", "limit"]);
+    await move(moveOf(id, 3, "running"));
+    expect((await runs()).at(-1)).toEqual(["running", null]);
+    await move(moveOf(id, 4, "ended", { why: "stopped", cause: "stopped" }));
+    const second = await started();
+    const undone = await call(
+      AGENT,
+      await serviceSeal("auth", "session", { for: AGENT }),
+      "POST",
+      "/session/undo",
+      { session: second, why: "failed: The queue is down" },
+    );
+    expect(undone.status, JSON.stringify(undone.body)).toBe(204);
+    expect((await runs()).at(-1)).toEqual(["none", "start-failed"]);
+  });
+
   it("say a session the home was never told of is at work, once, at its next move", async () => {
     await world();
     const id = await started();

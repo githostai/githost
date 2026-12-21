@@ -149,7 +149,8 @@ Where githost differs:
   kept in memory. Auto-archive stands paused, saying so on the project's Workflows page. Views in the
   project's own order work at any size, and so does a board in that order whose columns are a
   single-select or iteration field, for someone who can read every repository with an item on the
-  project. For anyone else, that board answers 422 too.
+  project. For anyone else, that board answers 422 too. A view with a filter and no sort still lists its items
+  (`GET …/views/:n/items`) at any size, a page at a time.
 - An issue's or pull request's `projectItems` (what `gh issue view` and `gh pr view` show) comes from
   its repository, which keeps the projects it's in and each item's Status. So it answers each item's
   `id`, its `project` (as a list shows one) and `fieldValueByName(name: "Status")`. The rest of an item

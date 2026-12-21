@@ -520,21 +520,21 @@ fn an_agent_whose_commands_cant_run_is_stopped_and_says_so() {
     turn_the_sandbox_on(&own.base);
     {
         let mut m = own.seen.lock().unwrap();
+        // As an agent that keeps trying does.
         let echo = json!({ "command": "echo it ran", "description": "x" });
-        m.steps = vec![("Bash".to_string(), echo); 3];
-        // One that waits, so its turn is still going when it's looked at.
-        let wait = json!({ "command": "sleep 60", "description": "x" });
-        m.steps.extend(vec![("Bash".to_string(), wait); 40]);
-        m.answers = vec![None; 43];
+        m.steps = vec![("Bash".to_string(), echo); 20];
+        m.answers = vec![None; 20];
     }
     start(&fake, "works", TRIES, json!([]));
-    let (_, _, said) = fake.wait_call(180, |c| {
-        c.1 == "/api/runner/sessions/s-works/state" && c.2["state"] == "asleep"
-    });
-    println!(
-        "  its first command: {:?}",
-        own.seen.lock().unwrap().answers[0]
-    );
+    let asleep = || {
+        let calls = fake.calls("/api/runner/sessions/s-works/state");
+        calls.into_iter().find(|c| c.2["state"] == "asleep")
+    };
+    within(120, || asleep().is_some());
+    for (n, said) in own.seen.lock().unwrap().answers.iter().enumerate() {
+        println!("  command {n}: {said:?}");
+    }
+    let (_, _, said) = asleep().expect("the agent was stopped");
     println!("  githost heard: {said}");
     assert_eq!(said["cause"], "sandbox-failed", "{said}");
 }
