@@ -5574,7 +5574,7 @@ void describe("server rendering", () => {
     assert.match(live, /Anyone who can see [\w-]+\/atlas can read this\./);
     // One that couldn't start: named by what it was started with, over, and its computer's words whole (#630).
     const failed = await (
-      await get("/agents/ada/builder-1/sessions/s9")
+      await get("/agents/ada/builder-1/sessions/s13")
     ).text();
     assert.match(failed, /<h1[^>]*><q[^>]*>Say hello, then wait\.<\/q>/);
     assert.match(failed, /accept the trust prompt, then start it again\./);

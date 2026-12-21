@@ -350,7 +350,7 @@ function sessions(): Record<
     waitsUntil: null,
   });
   // Couldn't start, set on nothing but its first words; its computer says why, and what to do.
-  const s9 = waiting("s9", {
+  const s13 = waiting("s13", {
     state: "ended",
     goal: null,
     message: "Say hello, then wait.\nNothing else.",
@@ -392,7 +392,7 @@ function sessions(): Record<
   const budget = SESSION_FIXTURES.budgetView.answer.state;
   return {
     [`a${String(AGENT + 1)}`]: {
-      byId: { s1, s2, s3, s4, s6, s7, s8, s9, s10, s11, s12 },
+      byId: { s1, s2, s3, s4, s6, s7, s8, s10, s11, s12, s13 },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
     // scout's one session waits for budget: its $5 spent.
