@@ -14,7 +14,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { runnersPath, sessionsPath } from "../lib/format";
+import { ownCodespacePath, runnersPath, sessionsPath } from "../lib/format";
 import { heldWords } from "../lib/where";
 import {
   limitedAtOf,
@@ -459,6 +459,25 @@ export default function Machine(props: Props): ReactNode {
             work or stop it from its page.
           </p>
           <div className="mc-acts">
+            <a className="btn" href={back}>
+              Back to {backTo}
+            </a>
+          </div>
+        </>
+      )}
+      {r.kind === "in-codespace" && (
+        <>
+          <h1 id="mc-refused-h">
+            {short} works in your codespace {r.in.displayName}
+          </h1>
+          <p>
+            Its files and terminals are there, with yours and those of any other
+            agent you let work in it.
+          </p>
+          <div className="mc-acts">
+            <a className="btn btn-primary" href={ownCodespacePath(r.in.name)}>
+              Open {r.in.displayName}
+            </a>
             <a className="btn" href={back}>
               Back to {backTo}
             </a>

@@ -226,6 +226,8 @@ type User implements Node & Actor & RepositoryOwner & ProjectV2Owner {
   projectsV2(first: Int, after: String, last: Int, before: String, query: String, orderBy: ProjectV2Order, minPermissionLevel: ProjectV2PermissionLevel = READ): ProjectV2Connection!
   "What it says it's on, as the viewer may read it: a person's or an agent's."
   status: UserStatus
+  "The viewer's own, by when each was made: anyone else's are refused. An agent is a member of none."
+  organizations(first: Int, after: String, last: Int, before: String): OrganizationConnection!
 }
 
 type Bot implements Node & Actor & RepositoryOwner {
@@ -258,6 +260,9 @@ type Organization implements Node & Actor & RepositoryOwner & ProjectV2Owner {
   "githost: whether the viewer may make Projects here (an org's members may)."
   viewerCanCreateProjects: Boolean!
 }
+
+type OrganizationEdge { cursor: String!, node: Organization }
+type OrganizationConnection { nodes: [Organization], edges: [OrganizationEdge], totalCount: Int!, pageInfo: PageInfo! }
 
 type Team implements Node {
   id: ID!

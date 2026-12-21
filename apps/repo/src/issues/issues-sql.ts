@@ -3236,6 +3236,31 @@ function selectAuthorHistory(
     .one();
 }
 
+/**
+ * The issue `author` opened since a moment with this very title and body, the newest: what a program's
+ * start whose answer was lost made. Looks through at most their newest 20 here.
+ */
+function selectOpenedSince(
+  sql: SqlStorage,
+  asked: {
+    readonly author: Repo.AccountId;
+    readonly title: string;
+    readonly body: string;
+    readonly since: number;
+  },
+): number | undefined {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM (SELECT number, is_pull, title, body, created_at FROM issues WHERE author_id = ? " +
+        "ORDER BY number DESC LIMIT 20) WHERE is_pull = 0 AND created_at >= ? AND title = ? AND body = ? LIMIT 1",
+      asked.author,
+      asked.since,
+      asked.title,
+      asked.body,
+    )
+    .toArray()[0]?.number;
+}
+
 // ---- reactions ----
 
 function selectReactionCounts(
@@ -3973,6 +3998,18 @@ function selectHidden(sql: SqlStorage, number: number): HiddenRow | undefined {
     .toArray()[0];
 }
 
+/** The parent a deleted issue had, from the row kept for a restore; null when it had none, or is purged. */
+function selectHiddenParent(sql: SqlStorage, number: number): number | null {
+  return (
+    sql
+      .exec<{ parent: number | null }>(
+        "SELECT json_extract(row, '$.parent') AS parent FROM issues_hidden WHERE number = ?",
+        number,
+      )
+      .toArray()[0]?.parent ?? null
+  );
+}
+
 /**
  * Hide issue `number`: its row moves to issues_hidden (the count triggers take it off), and a parent
  * stops counting it among its sub-issues. Whether it was there to hide.
@@ -4560,6 +4597,7 @@ function withMentionedPage<
 export type { FinishedRow, LabelOrder, MentionHeard };
 export {
   selectHidden,
+  selectHiddenParent,
   hideIssue,
   restoreIssue,
   purgeSoon,
@@ -4690,6 +4728,7 @@ export {
   purgeReactions,
   selectLastCommentAt,
   selectAuthorHistory,
+  selectOpenedSince,
   selectCommenters,
   selectLabelIdsAfter,
   selectMilestoneNumbersAfter,

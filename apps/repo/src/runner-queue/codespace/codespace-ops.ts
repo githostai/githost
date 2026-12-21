@@ -157,4 +157,40 @@ function isItsPerson(
   );
 }
 
-export { again, ended, isItsPerson, letGo, press, start, stopping };
+/**
+ * Before a new idle limit is kept: a machine that's up goes by it from now on. Whether there's nothing to
+ * tell, or it was told. One that's down, or never started, hears it at
+ * its start (wanted.ts, userOf).
+ */
+async function idleTold(
+  context: Ctx.Context,
+  to: { readonly idleMinutes: number },
+): Promise<boolean> {
+  const { runnerId, ownerId, name, machineState, revokedAt } = context.entity;
+  const kept = CodespaceSql.select(context.sql);
+  if (
+    kept === undefined ||
+    kept.idleMinutes === to.idleMinutes ||
+    revokedAt !== null ||
+    machineState === null ||
+    MachineOps.isDown(machineState)
+  )
+    return true;
+  return await context.ports.idle({
+    runnerId,
+    ownerId,
+    codespace: name,
+    idleMinutes: to.idleMinutes,
+  });
+}
+
+export {
+  again,
+  ended,
+  idleTold,
+  isItsPerson,
+  letGo,
+  press,
+  start,
+  stopping,
+};

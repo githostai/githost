@@ -576,9 +576,10 @@ void describe("access taken away holds on the next request", () => {
     strictEqual(await answers(made), 200);
 
     await did(bob, "DELETE", `/api/v3/orgs/${ORG}/members/${OWNER}`);
-    const again = await call(ada, "POST", tokens, asked);
-    const refusal = await again.text();
-    ok(!again.ok, refusal);
+    // cal, neither an owner nor an administrator, may give it none (ada, an administrator, still may).
+    const refused = await call(cal, "POST", tokens, asked);
+    const refusal = await refused.text();
+    ok(!refused.ok, refusal);
     // The organization's Account ends what they made on its queue, a moment after they leave.
     const until = Date.now() + 60_000;
     while ((await answers(made)) !== 401 && Date.now() < until)

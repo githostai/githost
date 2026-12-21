@@ -18,7 +18,11 @@ import * as IngestSql from "../src/tenant/ingest/ingest-sql.ts";
 import * as ReachToldOps from "../src/tenant/reach/reach-told-ops.ts";
 import * as Acts from "../src/acts/acts.ts";
 import * as OwnersOps from "../src/tenant/reach/owners-ops.ts";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { reads as directoryReads } from "@githost/directory/d1";
 import type {
@@ -414,7 +418,14 @@ async function buildWorld(): Promise<void> {
   // AGENT_GRANT, personRepo.
   await deliver(t101, { kind: "account", id: A.person }, [
     created("person", "User", null),
-    { type: "account/plan", seq: 2, at: 0, accountId: A.person, limits },
+    {
+      type: "account/plan",
+      seq: 2,
+      at: 0,
+      accountId: A.person,
+      assigned: "free",
+      limits,
+    },
   ]);
   await deliver(t101, { kind: "account", id: A.agent }, [
     created("agent", "Bot", A.person),
@@ -2419,6 +2430,63 @@ describe("usage notices", () => {
     for (let i = 0; i < 4; i++)
       await runDurableObjectAlarm(env.TenantDomain.getByName(t()));
     expect(await noticesQueued()).toEqual([]);
+  });
+
+  it("is held to the default plan as it wakes with no limits kept, as an account from before plans is", async () => {
+    const stub = () => env.TenantDomain.getByName(t());
+    await runInDurableObject(stub(), (_i: unknown, state: DurableObjectState) =>
+      state.storage.sql.exec("DELETE FROM limits RETURNING id").toArray(),
+    );
+    await evictDurableObject(stub());
+    expect(await ok(t(), "GET", "/usage", repoSvc("usage"))).toMatchObject({
+      limits: {
+        unlimited: false,
+        plan: "open",
+        label: "Open",
+        repoCount: 100_000,
+      },
+    });
+  });
+
+  it("refuses in the numbers and the name its account has now, whatever it kept", async () => {
+    const stub = () => env.TenantDomain.getByName(t());
+    // As it was left by code that never named the account, under numbers PLANS has since raised.
+    await runInDurableObject(stub(), (_i: unknown, state: DurableObjectState) =>
+      state.storage.sql
+        .exec(
+          "UPDATE limits SET label = '', account = '', page = '', storage_bytes = 1, ci_seconds = 1 RETURNING id",
+        )
+        .toArray(),
+    );
+    await evictDurableObject(stub());
+    const reserve = (bytes: number): Promise<Response> =>
+      call(t(), "POST", "/usage/reserve", repoSvc("admit"), {
+        repoId: REPOS.personRepo,
+        bytes,
+        use: "push",
+      });
+    const held = await reserve(1_000);
+    expect(held.status).toBe(200);
+    await held.text();
+    const said = async (): Promise<unknown> => {
+      const refused = await reserve(2_000_000_000);
+      expect(refused.status).toBe(403);
+      return refused.json();
+    };
+    const page = "http://127.0.0.1:8787/settings/billing";
+    expect(await said()).toMatchObject({
+      planLimit: { account: "mona", plan: "free", included: 1e9, page },
+    });
+    await deliver(t(), { kind: "account", id: A.person }, [
+      {
+        type: "account/renamed",
+        seq: 3,
+        at: 0,
+        accountId: A.person,
+        login: "mona-lisa",
+      },
+    ]);
+    expect(await said()).toMatchObject({ planLimit: { account: "mona-lisa" } });
   });
 
   it("lets a push that only deletes through past the storage limit, and no other", async () => {
@@ -15219,6 +15287,80 @@ describe("the feed and reviews, as a reader sees them", () => {
         t1 !== t2 ? t2 - t1 : r1 !== r2 ? r2 - r1 : n2 - n1,
       );
     for (const listed of pages) expect(listed).toEqual(expected);
+  });
+
+  it("takes a removed issue's words out of the search index itself, those of its earlier texts too (#551)", async () => {
+    const t = tenantName("org");
+    const told = (
+      seq: number,
+      number: number,
+      title: string,
+      body: string,
+    ): Ingest.StreamEvent => {
+      const e = review(seq, number, { title });
+      if (e.type !== "review/upsert") throw new Error("not a review");
+      return { ...e, text: { body, comments: "" } };
+    };
+    const inOrg = <T>(
+      run: (sql: SqlStorage, instance: TenantDomain) => T | Promise<T>,
+    ): Promise<T> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (instance: TenantDomain, state: DurableObjectState) =>
+          run(state.storage.sql, instance),
+      );
+    // The words FTS5's own pages hold, which no query of the index shows. A word's start may be
+    // left out where it's the one before's, so each is looked for by its end.
+    const kept = () =>
+      inOrg((sql) =>
+        ["quagmire", "wolframite", "juxtapose"].filter(
+          (w) =>
+            sql
+              .exec<{ n: number }>(
+                "SELECT count(*) AS n FROM reviews_words_data WHERE instr(block, CAST(? AS BLOB)) > 0",
+                w.slice(2),
+              )
+              .one().n > 0,
+        ),
+      );
+    // Each delivery is its own transaction, so its own segment.
+    await deliver(t, orgStream, [told(2, 1, "First", "quagmire")]);
+    await deliver(t, orgStream, [told(3, 2, "Another", "juxtapose")]);
+    await deliver(t, orgStream, [told(4, 1, "First", "wolframite")]);
+    await deliver(t, orgStream, [
+      {
+        type: "review/removed",
+        seq: 5,
+        at: T0 + 5,
+        repoId: REPOS.orgRepo,
+        number: 1,
+      },
+    ]);
+    expect(await kept()).toContain("wolframite");
+    // Its merge, as the alarm runs it: a step at a time, until one finds nothing more to do. What waits
+    // for later is left waiting: brought forward, it would take each alarm's calls, and a merge is idle work.
+    for (let step = 0; step < 10; step += 1)
+      await inOrg((_sql, instance) => instance.alarm());
+    expect(await kept()).toEqual(["juxtapose"]);
+    expect(
+      await inOrg((sql) =>
+        sql
+          .exec(
+            "SELECT 1 FROM actor_queue WHERE type = 'reviews/merge' OR payload LIKE '%reviews/merge%'",
+          )
+          .toArray(),
+      ),
+    ).toEqual([]);
+    expect(
+      reviewsOf(
+        await ok(
+          t,
+          "GET",
+          "/reviews?filter=all&state=all&q=juxtapose",
+          as("member"),
+        ),
+      ).reviews.map((r) => r.number),
+    ).toEqual([2]);
   });
 
   it("searches bodies and comments too, as each update carries them, up to 16,000 characters", async () => {

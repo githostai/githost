@@ -590,6 +590,19 @@ interface FactsTold {
   readonly ownerId: number;
   readonly issue: Issues.Val;
   readonly extras: ContentExtras;
+  /** When the Repo read it: one read before the issue was deleted brings nothing back (DeletedTold). */
+  readonly readAt: number;
+}
+
+/**
+ * PUT /items/deleted: an item's issue was deleted in its repository (githost#551), on the same claim.
+ * It's restorable until it's `purged`, so its item is kept out of sight till then.
+ */
+interface DeletedTold {
+  readonly repoId: number;
+  readonly number: number;
+  readonly deletedAt: number;
+  readonly purged: boolean;
 }
 
 /** The most linked pull requests, and the most reviewers, an item keeps. */
@@ -2183,6 +2196,7 @@ export type {
   ContentFacts,
   FactsAnswer,
   FactsTold,
+  DeletedTold,
   ItemStatus,
   CustomFieldType,
   ItemsQuery,

@@ -2,6 +2,7 @@
 // runners, what they used, and what they said. A session's job queue is its runner's RunnerQueue,
 // in repo; its record is here, at the agent.
 
+import type * as Audit from "@githost/lib/audit";
 import * as Started from "./started.ts";
 import {
   remoteControlLinkOf,
@@ -127,6 +128,18 @@ interface SessionAssignmentCause {
   /** It's a pull request. Absent: an issue. */
   readonly pull?: true;
   readonly by: { readonly accountId: number; readonly login: string };
+}
+
+/** POST /session/program: a program's lead started for the person who pressed Start (proposal-steps.ts). */
+interface SessionProgramStart {
+  /** The start's id: asked again, it answers the session it began. */
+  readonly id: string;
+  /** The person's login, for who the session says started it. */
+  readonly login: string;
+  readonly goal: SessionGoal;
+  readonly message: string;
+  readonly role: NonNullable<SessionStartBody["role"]>;
+  readonly cause: Audit.Cause;
 }
 
 /**
@@ -290,7 +303,7 @@ interface SessionView {
   readonly place: Place | null;
 }
 
-/** Why a session can't go on by itself, as its supervisors read it (the home's session moments). */
+/** Why a session can't go on by itself, in the word its page and REST say. */
 type SessionFailedWhy = "turn" | "wake-refused" | "start";
 
 interface SessionFailed {
@@ -506,6 +519,20 @@ interface SessionStarted extends SessionView {
   readonly again: boolean;
   /** Why it isn't running yet: the computer it's on is offline or full, and has it when it isn't. */
   readonly waits?: SessionShort;
+  /** The place it went, to whoever started it just now; absent for a start asked again. */
+  readonly on?: SessionOn;
+}
+
+/** Where a start went, in what a person calls it (githost#583). */
+interface SessionOn {
+  readonly kind: "computer" | "codespace" | "githost";
+  /** Null for githost's container, and for a codespace to anyone but its person. */
+  readonly name: string | null;
+  /** While it waits: where else its starter could start it now. */
+  readonly others: readonly {
+    readonly name: string;
+    readonly kind: "computer" | "codespace";
+  }[];
 }
 
 /** PUT /session/goal. */
@@ -1141,7 +1168,6 @@ type SessionRow = {
   readonly overflowed: string | null;
   readonly kept: string | null;
   readonly lastMoveSeq: number;
-  readonly momentToldAt: number | null;
   readonly stopCause: string | null;
   readonly wakeRefused: string | null;
   readonly cause: string | null;
@@ -1178,8 +1204,6 @@ interface SessionVal extends SessionView {
   /** Its Remote Control link as kept, whoever reads: the view's is only for the login's person. */
   readonly link: string | null;
   readonly lastMoveSeq: number;
-  /** Its home has been told a moment of it (SessionSql.markMomentTold). */
-  readonly momentTold: boolean;
   /** Stopping: when it ends if its runner has not stopped it; null, an hour after it began. */
   readonly stopsBy: number | null;
   /** What it's doing, as last heard; null: nothing heard yet. */
@@ -1408,7 +1432,6 @@ function fromSessionRow(row: SessionRow): SessionVal {
     kept: row.kept === null ? null : decodeKept(row.kept),
     guide: guideOfRow(row),
     lastMoveSeq: row.lastMoveSeq,
-    momentTold: row.momentToldAt !== null,
     stopsBy: row.stopsBy,
     doing:
       (row.activity === "working" || row.activity === "idle") &&
@@ -1686,6 +1709,13 @@ function mayBrowse(
 const UNHEARD_TOLD_MS = 10 * 60_000;
 
 /**
+ * How long a session has from coming up until nothing taking its messages counts against it: its plugin
+ * is still starting, and a mark in that time offers a restart to someone who only has to wait. As long as
+ * a page gives an agent to answer (apps/web agent-state.ts REACH.worstMs).
+ */
+const COMING_UP_MS = 60_000;
+
+/**
  * How long a running session is between turns before its home is told (session/resting), so lists say
  * it's done for now: the short gaps of a conversation tell nobody, and the turn after one told is told
  * at once. Its own page says it as the turn ends, from the session itself.
@@ -1736,6 +1766,7 @@ export type {
   SessionModCause as ModCause,
   SessionAssignmentCause as AssignmentCause,
   SessionModStart as ModStart,
+  SessionProgramStart as ProgramStart,
   SessionGuide as Guide,
   SessionStopped as Stopped,
   SessionView as View,
@@ -1745,6 +1776,7 @@ export type {
   SessionStartBody as StartBody,
   SessionStarted as Started,
   SessionShort as Short,
+  SessionOn as On,
   SessionOverflow as Overflow,
   SessionPending as Pending,
   SessionGoalBody as GoalBody,
@@ -1841,6 +1873,7 @@ export {
   isSessionState as isState,
   toldOf,
   listedRetryMs,
+  COMING_UP_MS,
   UNHEARD_TOLD_MS,
   RESTING_TOLD_MS,
   readGoal,

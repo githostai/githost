@@ -1074,6 +1074,12 @@ class ProjectDomain extends DurableObject<Env> {
             ProjectsParse.parseFactsTold(await readObject(request)),
           ),
         );
+      case "PUT /items/deleted":
+        await ProjectsOps.contentDeleted(
+          ctx,
+          ProjectsParse.parseDeletedTold(await readObject(request)),
+        );
+        return new Response(null, { status: 204 });
       default:
         throw new HttpError({
           status: 404,

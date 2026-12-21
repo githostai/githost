@@ -431,6 +431,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   ci_registrations: "CI work in flight",
   ci_plans:
     "CI work in flight: what an unfinished run goes on with; a restore must not start its jobs",
+  ci_plan_calls:
+    "CI work in flight: the reusable workflows an unfinished run calls",
   ci_job_plans:
     "CI work in flight: where each job of an unfinished run is, its container included",
   ci_pump: "CI work in flight: the one queued pump's mark",

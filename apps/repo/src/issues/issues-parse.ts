@@ -570,6 +570,18 @@ function parseReaction(body: unknown): Issues.Reaction {
   return oneOf(Issues.REACTIONS, record(body)["content"], "content");
 }
 
+/** POST /issues from a program's start: {since}, when it first asked, in epoch ms. */
+function parseSince(body: unknown): number {
+  const { since } = record(body);
+  if (typeof since !== "number" || !Number.isSafeInteger(since) || since <= 0)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "since: when the start first asked, in epoch ms",
+    });
+  return since;
+}
+
 /** POST /issues/:number/picked-up: {ownerId}, the owner of the agent that picked it up. */
 function parsePickedUp(body: unknown): number {
   const { ownerId } = record(body);
@@ -785,6 +797,7 @@ export {
   parseBlockedByChange,
   parseReaction,
   parsePickedUp,
+  parseSince,
   reactionParam,
   parseLabelSave,
   parseMilestoneSave,
