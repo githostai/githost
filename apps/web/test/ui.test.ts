@@ -739,6 +739,7 @@ void describe("server rendering", () => {
     const drawn = await fundForm();
     assert.match(drawn ?? "", /^[0-9a-f-]{36}$/);
     assert.notEqual(await fundForm(), drawn);
+    let flashed = "";
     const fund = async (once: string, amount: string) => {
       const r = await fetch(`${base}/agents/ada/builder-1?tab=sessions`, {
         method: "POST",
@@ -751,6 +752,9 @@ void describe("server rendering", () => {
         redirect: "manual",
       });
       assert.equal(r.status, 303);
+      flashed =
+        /githost_flash=[^;]*/.exec(r.headers.get("set-cookie") ?? "")?.[0] ??
+        "";
       return new URL(r.headers.get("location") ?? "", base).searchParams;
     };
     assert.match(
@@ -767,6 +771,21 @@ void describe("server rendering", () => {
       /^That form had already added its money/,
     );
     assert.equal(other.get("fund"), "1");
+    // The refusal is in the fresh form, with what's left, once, and takes the focus.
+    const fresh = await fetch(
+      `${base}/agents/ada/builder-1?${other.toString()}`,
+      {
+        headers: { cookie: `${as(SESSION).cookie}; ${flashed}` },
+        redirect: "manual",
+      },
+    );
+    assert.equal(fresh.status, 200);
+    const again = await fresh.text();
+    assert.match(
+      again,
+      /id="fund"[\s\S]*?data-focus-on-load[\s\S]*?nothing more was added\. ada\/builder-1 has \$5\.00 left\. To add more, say how much below\./,
+    );
+    assert.equal(again.split("nothing more was added").length, 2);
     // One that has a budget isn't offered another: Fund… adds to it.
     assert.doesNotMatch(without, /Give it a budget…/);
     // What it's for, above its goal and apart from it; its form says who can read it.
