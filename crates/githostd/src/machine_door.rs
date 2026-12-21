@@ -2308,11 +2308,8 @@ fn shell(
 mod tests {
     use super::*;
 
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("githostd-door-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d.canonicalize().unwrap()
+    fn tmp(name: &str) -> crate::util::TestDir {
+        crate::util::TestDir::new(&format!("door-{name}"))
     }
 
     struct Here(PathBuf);
@@ -2429,7 +2426,7 @@ mod tests {
         let d = tmp("machine");
         let (_, agents) = door_on(&d);
         assert_eq!(get(agents, "/machine").0, 404);
-        let door = Door::new("k3y", Busy(d.clone())).unwrap();
+        let door = Door::new("k3y", Busy(d.to_path_buf())).unwrap();
         let port = serve(door.clone(), 0).unwrap();
         let before = door.last_activity();
         let (status, _, body) = get(port, "/machine");
@@ -2887,7 +2884,7 @@ mod tests {
         let d = tmp("draft");
         std::fs::create_dir(d.join("work")).unwrap();
         std::fs::write(d.join("work/a.txt"), "one").unwrap();
-        let door = Door::new("k3y", Keeping(d.clone())).unwrap();
+        let door = Door::new("k3y", Keeping(d.to_path_buf())).unwrap();
         let port = serve(door.clone(), 0).unwrap();
         let call = |method: &str, target: &str, by: &str, extra: &str, body: &str| {
             let (s, _, b) = ask(
