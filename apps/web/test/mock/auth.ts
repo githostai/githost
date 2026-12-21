@@ -1448,7 +1448,6 @@ const CONNECTION = {
   clientName: "Notes app",
   redirectUri: "https://app.example/callback",
   scopes: ["mcp"],
-  acts: ["goals", "stop"],
   createdAt: Date.UTC(2026, 11, 1),
   lastUsedAt: null,
   endsAt: Date.UTC(2026, 11, 31),
