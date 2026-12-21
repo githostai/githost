@@ -65,13 +65,13 @@ async function changeProposal(
   return response.json<Proposal.View>();
 }
 
-/** `PUT /proposals/:id/plan`: the press, or pressing again. */
+/** `PUT /proposals/:id/plan`: the press, or pressing again. Its steps go on from the person's own queue. */
 async function pressProposal(
   access: Client.AccountAccess,
   person: Account.Ref,
   id: string,
   body: Proposal.PressBody,
-): Promise<Proposal.Pressed> {
+): Promise<Proposal.View> {
   const response = await Client.callAccount(
     access,
     person,
@@ -79,31 +79,30 @@ async function pressProposal(
     at(id) + "/plan",
     { json: body },
   );
-  return response.json<Proposal.Pressed>();
+  return response.json<Proposal.View>();
 }
 
-/** `POST /proposals/:id/made`: what the request holding the start just made. */
-async function madeProposal(
+/** `POST /proposals/lead` on S(auth, program): at the repository's owner, a start's lead. */
+async function makeLead(
   access: Client.AccountAccess,
-  person: Account.Ref,
-  id: string,
-  body: Proposal.MadeBody,
-): Promise<Proposal.View> {
+  owner: Account.Ref,
+  body: Proposal.LeadBody,
+): Promise<Proposal.LeadMade> {
   const response = await Client.callAccount(
     access,
-    person,
+    owner,
     "POST",
-    at(id) + "/made",
+    "/proposals/lead",
     { json: body },
   );
-  return response.json<Proposal.View>();
+  return response.json<Proposal.LeadMade>();
 }
 
 export {
   changeProposal,
   createProposal,
   getProposal,
-  madeProposal,
+  makeLead,
   pressProposal,
   unfinishedProposals,
 };
