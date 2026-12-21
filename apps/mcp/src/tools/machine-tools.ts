@@ -80,7 +80,7 @@ const comeBack: Tool = {
   name: "come_back",
   title: "Come back to this window",
   description:
-    "For githost's plugin, at a turn's end in a window you were moved from: your run here begins again, as `begin_session` begins it, only where nothing else holds you. That's when no session of yours is live, or the live one is asleep on a machine with its plugin gone. Another window still heard, or a session on a runner, keeps you there: `back` false, with `held` saying where (`place` codespace or computer, its `state`, and `since`, milliseconds), and nothing changes. With `back` true, the rest is begin_session's answer.",
+    "For githost's plugin, at a turn's end in a window you were moved from: your run here begins again, as `begin_session` begins it, only where nothing else holds you. That's when no session of yours is live, or the live one is another window of yours gone quiet (asleep on a machine): windows settle among themselves. Another window still heard, or a session on a runner, keeps you there: `back` false, with `held` saying where (`place` codespace or computer, its `state`, and `since`, milliseconds), and nothing changes. With `back` true, the rest is begin_session's answer.",
   inputSchema: object(
     {
       native_id: { type: "string", description: "Claude Code's session id." },
