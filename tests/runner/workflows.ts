@@ -4,6 +4,8 @@
 //
 //   GITHOST_PREBUILT=<dir> GITHOSTD=<githost-runner> node tests/runner/workflows.ts
 //
+// With WALK_SHOTS=<dir>, its pages are pictured there as they stood, wide and at a phone's width.
+//
 // The computer is added and offered through githost's own pages, as a person signed in. A job there runs as
 // whoever runs this and writes to their home folder, so it runs only on GitHub's machines (computers.yml).
 import {
@@ -27,6 +29,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { joinComputer, writeRunnerHome } from "./join.ts";
@@ -90,6 +93,14 @@ jobs:
           f=$(find build/Build/Products -name walk -type f -perm +111 | head -1)
           codesign --force --sign - "$f" && codesign --verify --verbose "$f" && "$f"
 `;
+/** What a fork's pull request starts: it asks for the computer, and never gets it. */
+const PULL = `name: Pull
+on: pull_request
+jobs:
+  build:
+    runs-on: self-hosted
+    steps: [{run: "echo from a fork"}]
+`;
 const LONG = `name: Long
 on: workflow_dispatch
 jobs:
@@ -115,6 +126,7 @@ fn it_serializes() { assert_eq!(serde_json::to_string(&Built { by: "x" }).unwrap
 `,
   ".github/workflows/rust.yml": RUST,
   ".github/workflows/long.yml": LONG,
+  ".github/workflows/pull.yml": PULL,
   ...(mac
     ? {
         ".github/workflows/xcode.yml": XCODE,
@@ -219,7 +231,38 @@ async function walk(): Promise<void> {
       headers: { cookie: `githost_session=${session}`, origin: BASE },
       body: form === undefined ? null : new URLSearchParams(form),
     });
+    if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
     return r.text();
+  };
+  const shots = process.env["WALK_SHOTS"];
+  /** The page as it stands, in WALK_SHOTS: wide, at a phone's width, and dark. */
+  const picture = async (name: string, path: string): Promise<void> => {
+    if (shots === undefined) return;
+    mkdirSync(shots, { recursive: true });
+    const chrome = await chromium.launch({ channel: "chrome" });
+    try {
+      for (const [as, width, colorScheme] of [
+        ["wide", 1280, "light"],
+        ["phone", 390, "light"],
+        ["dark", 1280, "dark"],
+      ] as const) {
+        const context = await chrome.newContext({
+          viewport: { width, height: 900 },
+          colorScheme,
+        });
+        await context.addCookies([
+          { name: "githost_session", value: session, url: BASE },
+        ]);
+        const p = await context.newPage();
+        await p.goto(`${BASE}${path}`);
+        await p.screenshot({
+          path: join(shots, `${name}-${as}.png`),
+          fullPage: true,
+        });
+      }
+    } finally {
+      await chrome.close();
+    }
   };
 
   const repo = async (name: string): Promise<string> => {
@@ -289,6 +332,7 @@ async function walk(): Promise<void> {
       words,
     ),
   );
+  await picture("computer-offering", `${computer}?offer=${app}`);
   await page(computer, {
     action: "workflows-offer",
     id: joined.id,
@@ -298,6 +342,9 @@ async function walk(): Promise<void> {
     "the computer's page says it beside the repository afterward",
     (await page(computer)).includes(words),
   );
+
+  await picture("computer-offered", computer);
+  await picture("repository", `/${app}/settings/actions`);
 
   // Started again, it says whose jobs it takes.
   runner.kill("SIGINT");
@@ -448,6 +495,39 @@ async function walk(): Promise<void> {
       said.join("\n"),
     );
 
+  // A pull request from a fork, of the person's own even.
+  const fork = String(
+    field(
+      JSON.parse(await api("POST", `/repos/${app}/forks`, { name: "fork" })),
+      "full_name",
+    ),
+  );
+  const contents = `/repos/${fork}/contents/OUTSIDE.md`;
+  await until("the fork is made", 60, () =>
+    api("PUT", contents, {
+      message: "From a fork",
+      content: Buffer.from("From a fork\n").toString("base64"),
+      branch: "main",
+    }).then(
+      () => true,
+      () => false,
+    ),
+  );
+  await api("POST", `/repos/${app}/pulls`, {
+    title: "From a fork",
+    base: "main",
+    head: `${PERSON}:main`,
+    head_repo: fork,
+  });
+  const pulled = await ended(app, "Pull", 120);
+  if (pulled !== undefined)
+    check(
+      "a fork's pull request never reaches it",
+      pulled.conclusion !== "success" &&
+        !said.some((l) => l.includes("pull.yml")),
+      said.join("\n"),
+    );
+
   // Taken off while a job runs there.
   const long = async (): Promise<void> => {
     await api("POST", `/repos/${app}/actions/workflows/long.yml/dispatches`, {
@@ -474,10 +554,19 @@ async function walk(): Promise<void> {
     `${String(stopped?.conclusion)}; githost-runner exited ${String(code)}`,
   );
 
-  runner = start();
-  from = said.length;
-  await sleep(5000);
+  // Asked for while it's offline: the job's page says so, and it runs once the computer is back.
   await long();
+  let queued = "";
+  const waits = await until("the job waits for its computer", 60, async () => {
+    const at = await latest(app, "Long");
+    if (field(at?.job, "status") !== "queued") return false;
+    queued = `/${app}/actions/runs/${String(field(at?.run, "id"))}/job/${String(field(at?.job, "id"))}`;
+    return (await page(queued)).includes(`${COMPUTER} is offline`);
+  });
+  check("its page says the computer is offline", waits, queued);
+  if (waits) await picture("job-waiting", queued);
+  from = said.length;
+  runner = start();
   await running(from);
   const repoId = /name="repoId" value="(\d+)"/.exec(
     await page(

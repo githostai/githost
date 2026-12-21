@@ -55,4 +55,11 @@ jobs:
           node scripts/prebuild.ts "$RUNNER_TEMP/githost"
           cargo build --locked -p githostd
       - name: The walk
-        run: GITHOST_PREBUILT="$RUNNER_TEMP/githost" GITHOSTD="$PWD/target/debug/githost-runner" node tests/runner/workflows.ts
+        run: GITHOST_PREBUILT="$RUNNER_TEMP/githost" GITHOSTD="$PWD/target/debug/githost-runner" WALK_SHOTS="$RUNNER_TEMP/shots" node tests/runner/workflows.ts
+      - name: Its pages, as they stood
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pages-${{ matrix.os }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
