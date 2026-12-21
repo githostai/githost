@@ -160,17 +160,6 @@ function issueSays(repo: string, taken: Taken): string {
   );
 }
 
-/** `POST /statuses/names` (S(api, instance-restore)): which repository here each one restored statuses name is. */
-async function nameRestored(
-  access: CollabAccess,
-  repoId: number,
-  names: Said.RestoredNames,
-): Promise<{ readonly named: number }> {
-  return (
-    await callRepo(access, repoId, "POST", "/statuses/names", names)
-  ).json<{ readonly named: number }>();
-}
-
 /** `GET /statuses`: newest first. */
 async function listSaid(
   access: CollabAccess,
@@ -263,7 +252,6 @@ async function removeSaidFromHome(
   who: {
     readonly by: number;
     readonly agentId: number;
-    readonly saidAt: number;
   },
 ): Promise<void> {
   await callRepo(
@@ -337,7 +325,6 @@ export {
   issuesSaid as issues,
   keepSaid as keep,
   listSaid as list,
-  nameRestored,
   newestSaid as newest,
   nowSaid as now,
   removeSaid as remove,

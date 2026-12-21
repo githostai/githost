@@ -45,6 +45,23 @@ describe("wiki links (program#395)", () => {
     ]);
   });
 
+  it("reads a page in any of GitHub's Markdown endings, and `.md` first where two share a name", () => {
+    for (const ending of ["md", "MD", "markdown", "mdown", "mkdn", "mkd"])
+      expect(nameOfFile("docs/Guide." + ending)).toBe("Guide");
+    expect(nameOfFile("Guide.textile")).toBeUndefined();
+    expect(nameOfFile(".markdown")).toBeUndefined();
+    expect(nameOfTitle("Guide.markdown")).toBe("Guide");
+    const mixed = new WikiIndex([
+      "Both.markdown",
+      "Both.md",
+      "Old.markdown",
+      "_Sidebar.markdown",
+    ]);
+    expect(mixed.fileOf("Both")).toBe("Both.md");
+    expect(mixed.fileOf("Old")).toBe("Old.markdown");
+    expect(mixed.own.get("_Sidebar")).toBe("_Sidebar.markdown");
+  });
+
   it("resolves [[links]] by name as GitHub's do: exactly, then any case with spaces as hyphens", () => {
     expect(resolveLink("Product Status", index)).toEqual({
       name: "Product-Status",

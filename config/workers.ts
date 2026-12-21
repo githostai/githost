@@ -39,7 +39,7 @@ export interface Edge {
    * ([10143]). So on a fresh instance this Worker goes up once without the edge, `to` after it, and
    * this one again with the edge after `to` (scripts/selfhost/order.ts). Removing the instance puts this
    * Worker up without the edge first, since Cloudflare refuses to delete either of two Workers bound to
-   * each other ([10142]). Only engine → api and hooks → api are (config/check.ts holds it to those).
+   * each other ([10142]). Only hooks → api is (config/check.ts holds it to that).
    */
   readonly against?: true | undefined;
 }
@@ -96,7 +96,7 @@ export const VERSION_BINDING = "VERSION";
  * The commit a deploy uploaded from, as a plain var on every Worker it deploys. It says the same as
  * VERSION's tag, and outlives it: a version made by setting a secret (`wrangler secret put`, the
  * dashboard) carries the previous version's bindings, plain vars included, but no tag. So a reader of
- * the deployed commit (the backup, /api/instance) takes the tag, then this. The deploy sets it from the
+ * the deployed commit (/api/instance) takes the tag, then this. The deploy sets it from the
  * environment of `cf build` and `cf deploy` (scripts/selfhost/cf.ts deployArgs), never from what's live.
  */
 export const COMMIT_VAR = "GITHOST_COMMIT";
@@ -122,17 +122,12 @@ const edge = (
   mode?: Mode,
 ): Edge => ({ to, classes, mode });
 
-/** The edges a deploy orders by: every one but an edge against the graph's order. */
-export function orderedEdges(spec: WorkerSpec, mode: Mode): readonly Edge[] {
-  return edgesIn(spec, mode).filter((e) => e.against !== true);
-}
-
 /**
  * The DAG: web → git; {web, api, mcp, git} → {auth, repo};
  * ports → {auth, engine} (apps in agents' machines);
- * api → engine (the scheduled backup, for a site administrator);
- * auth → repo; repo → {hooks, engine}; and engine → api and hooks → api, the two edges against the
- * order (Edge.against). web receives the
+ * api → engine (its version, for a site administrator);
+ * auth → repo; repo → {hooks, engine}; engine → nothing in the platform; and hooks → api, the one edge
+ * against the order (Edge.against). web receives the
  * instance's host and hands git's infix paths to git unchanged; no Worker binds anything only
  * locally.
  */
@@ -166,8 +161,7 @@ export const WORKERS: readonly WorkerSpec[] = [
     // The acceptance interface is the local serve's alone.
     local: ["/acceptance/agents", "/acceptance/repos", "/acceptance/repos/*"],
     // KeysDomain: the engine's questions about saved keys come in here (/api/runner/keys, …/keys/use).
-    // engine: a site administrator's look at the scheduled backup, and its start (GET and POST
-    // /api/admin/backup → EngineService /backup).
+    // engine: which version it runs, for a site administrator (GET /api/admin/instance → EngineService /instance).
     binds: [
       edge("auth", ["AccountDomain", "LimitDomain"]),
       edge("repo", [...REPO_DOMAINS, "KeysDomain"]),
@@ -244,20 +238,12 @@ export const WORKERS: readonly WorkerSpec[] = [
     role: "engine",
     dir: "apps/engine",
     // EngineReader: the pool of read-only engines that build fetches (engine-reader.ts).
-    defines: [
-      "EngineDomain",
-      "EngineReader",
-      "JobDomain",
-      "ContainerDomain",
-      "BackupDomain",
-      "RestoreDomain",
-    ],
-    // A scheduled backup names the commit it was taken on (backup-domain.ts).
+    defines: ["EngineDomain", "EngineReader", "JobDomain", "ContainerDomain"],
+    // The whole-site backup and restore, gone (githost#172): each held only its latest run's record.
+    deletes: ["BackupDomain", "RestoreDomain"],
+    // Its /instance answers the version it runs, for a site administrator.
     version: true,
-    // api: the Containers that act for the instance (a scheduled backup, a restore) call it through
-    // the engine (src/api-egress.ts), never through the instance's public origin. Every path back to
-    // engine (api's, repo's) makes it a cycle, so it's against the graph's order.
-    binds: [{ to: "api", classes: [], against: true }],
+    binds: [],
   },
   {
     // Apps running in agents' machines, on a domain of their own (program#474): their pages are other people's
@@ -297,6 +283,11 @@ export function serviceBinding(role: Role): string {
 /** The edges a build in `mode` has. */
 export function edgesIn(spec: WorkerSpec, mode: Mode): readonly Edge[] {
   return spec.binds.filter((e) => e.mode === undefined || e.mode === mode);
+}
+
+/** The edges a deploy orders by: every one but an edge against the graph's order. */
+export function orderedEdges(spec: WorkerSpec, mode: Mode): readonly Edge[] {
+  return edgesIn(spec, mode).filter((e) => e.against !== true);
 }
 
 /**

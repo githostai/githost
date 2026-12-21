@@ -11,7 +11,7 @@ import {
 
 /** The fronts' writes on the caller's seal. */
 const COLLAB = service(FRONTS, "collab");
-/** api for a site administrator restoring a backup (export.ts API_ADMIN). */
+/** api for a site administrator (export.ts API_ADMIN). */
 const ADMIN = service(["api"], "admin");
 /** A parent telling its wiki what changed (wiki/sync), and a wiki asking (wiki/state). */
 const SYNC = service(["repo"], "wiki");
@@ -29,7 +29,7 @@ const WIKI_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB, ADMIN],
     subrequests: 6,
     summary:
-      "In a repository: its wiki ({} → Wiki.Made {wikiId, name, created}), made now if it has none, by a writer (contents:write), or by a site administrator restoring a backup (S(api, admin)), archived or turned off too. can() ≤2, then only when it's made: the directory's claim 1 (2 when another made it meanwhile), the wiki's construct 1, the directory's settle 1. 422 in a wiki; 409 while the repository, or another make of its wiki, isn't finished.",
+      "In a repository: its wiki ({} → Wiki.Made {wikiId, name, created}), made now if it has none, by a writer (contents:write), or by a site administrator (S(api, admin)), archived or turned off too. can() ≤2, then only when it's made: the directory's claim 1 (2 when another made it meanwhile), the wiki's construct 1, the directory's settle 1. 422 in a wiki; 409 while the repository, or another make of its wiki, isn't finished.",
     // Made once in a repository's life: its id on the repository's row, and the wiki/sync it queues
     // (a row and its index entry).
     rows: { read: 10, written: 3 },
@@ -41,7 +41,7 @@ const WIKI_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB],
     subrequests: 72,
     summary:
-      "In a wiki: one page saved as one commit by the caller ({page, content, base, message?} → Wiki.Saved), on its default branch, through the commits path (commits-routes.ts's ≤32 a try). `page` is a name, found among the files (the engine's tree 1) or a new `<Name>.md` at the root, or a path ending `.md`. A page that moved since `base` is merged three ways with the edit that landed (contents 1, merge3 1, `base` listed for its read-by-id check) and committed once more; overlapping lines, or a page that moved again, answer saved: false with the page now, the draft and the passages. At most two tries: its repository asked 1 + can() ≤2 + tree 1 + 2 × (commit ≤32 + contents 1 + merge3 1). 422 a page that can't be one (`*.md`, no `..`; a name without `/`), content over 1 MiB, or a repository that isn't a wiki.",
+      "In a wiki: one page saved as one commit by the caller ({page, content, base, message?} → Wiki.Saved), on its default branch, through the commits path (commits-routes.ts's ≤32 a try). `page` is a name, found among the files (the engine's tree 1) or a new `<Name>.md` at the root, or a Markdown file's path. A page that moved since `base` is merged three ways with the edit that landed (contents 1, merge3 1, `base` listed for its read-by-id check) and committed once more; overlapping lines, or a page that moved again, answer saved: false with the page now, the draft and the passages. At most two tries: its repository asked 1 + can() ≤2 + tree 1 + 2 × (commit ≤32 + contents 1 + merge3 1). 422 a page that can't be one (a Markdown file, no `..`; a name without `/`), content over 1 MiB, or a repository that isn't a wiki.",
     rows: { read: 150, written: 74 },
   },
   {
