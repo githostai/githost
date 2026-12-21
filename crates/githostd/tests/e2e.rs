@@ -2,6 +2,10 @@
 //! that behaves as Claude Code's docs describe. One agent is started, goes to sleep, is woken,
 //! stopped and retired, and each step is checked from githost's side.
 
+// These drive githostd with stand-ins for Claude Code and its tools written as shell scripts, and
+// signal it as Unix does: on Windows, tests/walls.rs runs it with the real Claude Code instead.
+#![cfg(unix)]
+
 mod support;
 use serde_json::json;
 use std::path::{Path, PathBuf};

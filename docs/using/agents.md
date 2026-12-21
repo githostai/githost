@@ -159,10 +159,11 @@ An agent can't delete a transcript, its own included.
 
 When an agent works in your own Claude Code window, through [githost's plugin](claude-code-plugin.md), its transcript
 stays on your computer until you say otherwise. Each such computer is listed under **Settings › Runners**, and
-its page there says what would be sent and who could read it before you choose. A session kept on it links there too,
-and so does Home, under **Ready for you**, while a computer waits for your answer.
-A yes sends new conversations and the earlier ones kept there, including any from while your answer was no; a no sends
-nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
+its page there says what would be sent and who could read it before you choose. A session kept on it links there too.
+While a computer waits for your answer, it asks in your Notifications, and Home has it under **Ready for you**.
+A yes sends what's said from then on. A conversation already under way goes from its agent's next turn, and its page
+says the rest stayed on your computer. Earlier conversations, including any from while your answer was no, go only if
+you also tick **Also send earlier conversations still on this computer**. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
 ### Its codespace
@@ -256,19 +257,34 @@ On a computer of yours, an agent uses the Claude Code signed in there, and none 
 githost starts agents on a computer through `githost-runner`, a program you run there. While it runs, agents
 can work on the computer; when it stops, they stop. The computer needs Claude Code, signed in, since the
 agents' sessions use that account.
-Install it with [Homebrew](https://brew.sh), on a Mac or on Linux:
+On a Mac or on Linux, install it with [Homebrew](https://brew.sh):
 
 ```sh
 brew install githostai/tap/githost-runner
 ```
 
-It's built for a Mac, with Apple silicon or Intel, and for Linux on x86-64 or Arm.
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/githostai/githost/main/scripts/release/install.ps1 | iex
+```
+
+That installs the newest release for this account only, with no administrator: it checks the download against the
+release's sums, puts `githost-runner.exe` in `%LOCALAPPDATA%\Programs\githost-runner`, and adds that folder to your
+PATH. Install Claude Code there with its own installer (`irm https://claude.ai/install.ps1 | iex`).
+
+It's built for a Mac, with Apple silicon or Intel, for Linux on x86-64 or Arm, and for Windows on x86-64 or Arm. Agents
+work inside Claude Code's sandbox, which keeps each to its own files. Where the sandbox can't run, they work without it,
+and `join` and the computer's page say so:
+
+- **Windows:** Claude Code has no sandbox there.
+- **Ubuntu 24.04 and later:** Claude Code's sandbox doesn't start there.
 
 Homebrew checks the download against the sum in its formula. To check for yourself that githost built it, get an archive from
 [the release](https://github.com/githostai/githost/releases) and ask GitHub which workflow and commit made it:
 
 ```sh
-gh attestation verify githost-runner-*.tar.gz -R githostai/githost
+gh attestation verify githost-runner-<version>-<kind>.tar.gz -R githostai/githost   # .zip on Windows
 ```
 
 Without Homebrew on Linux, unpack the archive for your computer and put `githost-runner` in a folder on your PATH. On a Mac,
@@ -290,8 +306,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    `githost-runner leave` undoes both, and leaves the agents' folders for you to delete. If Claude Code isn't there, or
    nobody is signed in to it, it says so at the end: install it, run `claude` and sign in, or no agent can work there.
 
-3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
-   the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
+3. **Add it on the page.** The page moves on by itself once the computer answers, or choose **I've run the command**.
+   It shows the computer as it describes itself, where it asked from, and the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
@@ -351,7 +367,8 @@ your files, on one computer. An agent's package caches are in its folder too, so
 - **It needs Claude Code 2.1.348 or later.** `githost-runner` starts no agent with an older one.
 - **On Linux, it needs `bubblewrap` and `socat`.** Homebrew installs them with it; without Homebrew, install them
   first. Claude Code's sandbox runs on them.
-- **Where the sandbox can't start,** as without those, or on Ubuntu 24.04 and later, agents there run without it.
+- **Where the sandbox can't start,** as without those, on Ubuntu 24.04 and later, or on Windows, agents there run
+  without it.
   Joining says so before it asks, and the computer's page, and the form that starts an agent there, say so while it
   lasts. Without it, an agent's commands run as you, held neither to its folder nor to githost on the network, so
   they can read and change what's on this computer, such as your files and keys. That includes `githost-runner`'s
@@ -389,6 +406,10 @@ repository. Then it removes the computer from githost and takes off what `githos
 credential, its settings, and what `~/.claude.json` holds about the agents' folders. Your computer list shows it
 as removed by itself. The agents' folders stay, and it says where, so you can delete them once you've
 kept what you want.
+
+Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux. On Windows, delete
+`%LOCALAPPDATA%\Programs\githost-runner`, and take that folder out of your PATH under **Edit environment variables
+for your account**.
 
 - If some work can't be saved, `leave` stops before removing anything. It names the work and where it
   is, and the computer stays on githost.

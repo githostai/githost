@@ -13,7 +13,7 @@ import {
   type OpenedClaims,
 } from "@githost/lib/claims";
 import type { DomainStub } from "@githost/lib/domain-fetch";
-import { query } from "@githost/directory/d1";
+import { query, reads } from "@githost/directory/d1";
 import * as DirectoryRead from "@githost/directory/read";
 import {
   MAX_RESULTS,
@@ -24,6 +24,7 @@ import {
   type RankQuery,
   type RankSort,
 } from "@githost/directory/rank";
+import { searchWikiPages, sumWikiStats } from "@githost/directory/wiki-pages";
 import { HttpError } from "@githost/lib/http-error";
 import {
   MAX_MERGED_SKIP,
@@ -41,18 +42,22 @@ import type * as Reviews from "../tenant/reviews/reviews.ts";
 import * as DirectoryCursor from "../tenant/directory/directory-cursor.ts";
 import * as DirectoryNarrow from "../tenant/directory/directory-narrow.ts";
 import * as ReviewsNarrow from "../tenant/reviews/reviews-narrow.ts";
+import * as WikiTextQuery from "../tenant/wiki-text/wiki-text-query.ts";
+import type * as WikiText from "../tenant/wiki-text/wiki-text.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import * as SaidClient from "../said/said-client.ts";
 import * as RankClient from "../rank/rank-client.ts";
 import type { FactStores } from "../fact-stores.ts";
 import * as ReadsClient from "./reads-client.ts";
 import * as Merge from "./reads-merge.ts";
+import * as Wikis from "./reads-wikis.ts";
 import type * as Reads from "./reads.ts";
 import {
   MAX_CHILD_SOURCES,
   MAX_NAMED,
   MAX_NAMED_REPOS,
   MAX_READABLE,
+  MAX_WIKI_PAGES,
   MAX_WAIT_S,
   PROBE_EVERY_S,
 } from "./reads.ts";
@@ -1256,12 +1261,21 @@ async function childPages(
                 repoId: body.repoId,
                 actorId: body.actorId,
                 narrow:
-                  body.narrow === null || body.kind === "search"
+                  body.narrow === null ||
+                  body.kind === "search" ||
+                  body.kind === "wikis"
                     ? null
                     : ReviewsNarrow.narrowOf(new URLSearchParams(body.narrow)),
                 ...(body.narrow !== null && body.kind === "search"
                   ? {
                       search: DirectoryNarrow.searchNarrowOf(
+                        new URLSearchParams(body.narrow),
+                      ),
+                    }
+                  : {}),
+                ...(body.narrow !== null && body.kind === "wikis"
+                  ? {
+                      wikis: WikiTextQuery.narrowOf(
                         new URLSearchParams(body.narrow),
                       ),
                     }
@@ -1299,9 +1313,12 @@ function sourcesBodyOf(v: unknown): Reads.SourcesBody {
     kind !== "reviews" &&
     kind !== "waiting" &&
     kind !== "events" &&
-    kind !== "search"
+    kind !== "search" &&
+    kind !== "wikis"
   )
-    return contract("kind must be repos, reviews, waiting, events or search");
+    return contract(
+      "kind must be repos, reviews, waiting, events, search or wikis",
+    );
   const q: unknown = Reflect.get(v, "q");
   if (!(q === null || (typeof q === "string" && q.length <= MAX_QUERY)))
     return contract(
@@ -1380,9 +1397,10 @@ function sourcesBodyOf(v: unknown): Reads.SourcesBody {
     narrow !== null &&
     kind !== "reviews" &&
     kind !== "waiting" &&
-    kind !== "search"
+    kind !== "search" &&
+    kind !== "wikis"
   )
-    return contract("narrow narrows reviews and search only");
+    return contract("narrow narrows reviews, search and wikis only");
   const order = bodyOrderOf(Reflect.get(v, "order"));
   if (order !== undefined && kind !== "repos")
     return contract("order orders repositories only");
@@ -1570,6 +1588,142 @@ async function rankedSearch(
       : {}),
     ...omittedOf(mine.omitted),
   };
+}
+
+/** The reader's pages that aren't public, from each owner's Tenant (2 calls). */
+async function ownWikis(
+  env: Env,
+  ports: ReadsPorts,
+  reader: Reader,
+  q: string,
+  narrow: WikiText.Narrow,
+): Promise<{
+  readonly found: readonly WikiText.Found[];
+  readonly failed: boolean;
+  readonly said: Pick<Reads.WikisAnswer, "withheld" | "omitted">;
+}> {
+  const { ids, omitted, sigs } = await sourcesOf(env, reader);
+  const { pages } = await ReadsClient.sources(
+    { RepoService: ports.self, token: await onSeal(env, reader, "sources") },
+    {
+      mode: "page",
+      kind: "wikis",
+      limit: MAX_WIKI_PAGES,
+      filter: null,
+      state: null,
+      q,
+      reviewKind: null,
+      repoId: null,
+      actorId: null,
+      narrow: WikiTextQuery.narrowText(narrow),
+      sources: ids.map((tenantId) => ({
+        tenantId,
+        sig: sigs.get(tenantId)?.sig ?? null,
+        epoch: sigs.get(tenantId)?.epoch ?? 0,
+        cursor: null,
+      })),
+    },
+  );
+  return {
+    found: pages.flatMap((p) => p.page?.wikis ?? []),
+    failed: pages.some((p) => p.page === null),
+    said: { ...withheldOf(pages.map((p) => p.page)), ...omittedOf(omitted) },
+  };
+}
+
+/**
+ * `GET /reads/wikis` (githost/githost#385): the pages that say `q` in every wiki the reader reads, best
+ * first. Two sources, which never overlap:
+ *
+ * - Public repositories' pages, from the fact stores (one call each; past a few stores this wants
+ *   a tree, as rank-service.ts). A store can be behind, so none is shown until its owner's Tenant
+ *   says, as it would to a stranger, that the repository is public now and its wiki on. That
+ *   doesn't depend on the reader, so nothing about them decides it.
+ * - The others, from the reader's own sources, each Tenant ranking them for the reader as they are.
+ *
+ * Every request reads and checks the same MAX_WIKI_PAGES, so a later page costs what the first does,
+ * and `more` is said only of pages that passed.
+ */
+async function searchWikis(
+  env: Env,
+  directory: DirectoryRead.Reads,
+  ports: ReadsPorts,
+  reader: Reader | null,
+  asked: Reads.WikisQuery,
+): Promise<Reads.WikisAnswer> {
+  const { q, page, perPage, ...narrow } = asked;
+  const { match, terms } = WikiTextQuery.wordsOf(q, narrow.in);
+  const [stores, own] = await Promise.all([
+    Promise.allSettled(
+      Array.from({ length: ports.stores.count }, async (_, i) =>
+        searchWikiPages(reads(ports.stores.store(i)), {
+          match,
+          terms,
+          owner: narrow.owner,
+          limit: MAX_WIKI_PAGES,
+        }),
+      ),
+    ),
+    reader === null ? null : ownWikis(env, ports, reader, q, narrow),
+  ]);
+  for (const s of stores)
+    if (s.status === "rejected") console.error("reads: wikis", s.reason);
+  const answers = stores.flatMap((s) =>
+    s.status === "fulfilled" ? [s.value] : [],
+  );
+  const stats = sumWikiStats(answers.map((a) => a.stats));
+  const matches = answers
+    .flatMap((a) => a.matches)
+    .toSorted((a, b) => b.score - a.score)
+    .slice(0, MAX_WIKI_PAGES);
+  const open = await readable(env, directory, ports, null, {
+    names: [],
+    ids: matches.map((m) => m.repoId),
+  });
+  const repos = new Map(open.found.map(({ repo }) => [repo.repoId, repo]));
+  const pages = Wikis.inOrder([
+    ...matches.flatMap((m) => {
+      const repo = repos.get(m.repoId);
+      return repo?.visibility === "public" && repo.hasWiki
+        ? [Wikis.publicPage(m, repo)]
+        : [];
+    }),
+    ...(own?.found ?? []).map((f) => Wikis.ownPage(f, stats, terms)),
+  ]).slice(0, MAX_WIKI_PAGES);
+  const end = page * perPage;
+  const incomplete =
+    answers.length < stores.length ||
+    own?.failed === true ||
+    open.unread.ids.length > 0;
+  return {
+    pages: pages.slice(end - perPage, end),
+    more: end < pages.length,
+    ...own?.said,
+    ...(incomplete ? { incomplete } : {}),
+  };
+}
+
+/** `page` and `perPage`, from 1, within the pages a search across wikis reaches; 422 past them. */
+function wikisPageOf(url: URL): Pick<Reads.WikisQuery, "page" | "perPage"> {
+  const given = (name: string, none: number): number => {
+    const v = url.searchParams.get(name);
+    const n = v === null || v === "" ? none : Number(v);
+    return Number.isSafeInteger(n) && n >= 1
+      ? n
+      : contract(name + " must be a positive integer");
+  };
+  const page = given("page", 1);
+  const perPage = given("perPage", 10);
+  if (page * perPage > MAX_WIKI_PAGES)
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message:
+        "Only the first " +
+        String(MAX_WIKI_PAGES) +
+        " results of this search are available: say more of what the page says",
+    });
+  return { page, perPage };
 }
 
 /** How many terms `q` has as the stores index them; 400 contract past their limit. */
@@ -1787,6 +1941,16 @@ async function routeReadsService(
         ...omittedOf(page.omitted),
       };
       return json(answer);
+    }
+    case "wikis": {
+      const reader = readerOrStranger(opened, FRONTS, "reads");
+      return json(
+        await searchWikis(env, directory, ports, reader, {
+          q: optionalSearch(url) ?? "",
+          ...WikiTextQuery.narrowOf(url.searchParams),
+          ...wikisPageOf(url),
+        }),
+      );
     }
     case "assignable": {
       const reader = readerOf(opened, FRONTS, "reads");

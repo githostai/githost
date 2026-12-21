@@ -9,16 +9,19 @@
 # (`runner-v<version>`): `v*` are the releases of githost's server.
 #
 # What's in a release:
-# - an archive for each kind of computer, with the program and its license;
+# - an archive for each kind of computer, with the program and its license: a .tar.gz for a Mac and
+#   Linux, a .zip for Windows;
+# - install.ps1, which installs the newest release on Windows (scripts/release/install.ps1);
 # - SHA256SUMS, and the Homebrew formula, which names each archive's sum;
 # - GitHub's signed record that this workflow built each archive from that commit, which anyone can check:
 #     gh attestation verify <archive> -R githostai/githost
 #
 # The Linux programs are linked to no library of the system's, so one runs on any distribution.
 #
-# Beside the draft, `try` installs the packed program with Homebrew on a Mac and a Linux with no Rust,
-# joins a githost served there, and runs agents under it: a stand-in's, then a real Claude Code's, which
-# has to be kept to its own files, and `walk` follows the guide. Every credential, githost and the model
+# Beside the draft, `try` installs the packed program with Homebrew on each kind of Mac and Linux it's built
+# for, with no Rust, joins a githost served there, and runs agents under it: a stand-in's, then a real
+# Claude Code's, which has to be kept to its own files. `try-windows` installs it with install.ps1 on both
+# kinds of Windows and runs a real Claude Code's agent there, and `walk` follows the guide. Every credential, githost and the model
 # are made up. The draft doesn't wait for them: while githost is in development a release is for using,
 # and what they find goes into the next one, so whoever publishes reads them as they come.
 name: release
@@ -58,10 +61,15 @@ jobs:
     strategy:
       matrix:
         include:
-          # One Mac builds for both kinds.
-          - name: mac
+          # Each kind built on its own kind of machine, so each is started where it was built, and its
+          # trials (`try`) run there too.
+          - name: mac, arm64
             os: macos-latest
-            targets: aarch64-apple-darwin x86_64-apple-darwin
+            targets: aarch64-apple-darwin
+            trials: true
+          - name: mac, x86-64
+            os: macos-15-intel
+            targets: x86_64-apple-darwin
             trials: true
           - name: linux, x86-64
             os: ubuntu-latest
@@ -70,8 +78,21 @@ jobs:
           - name: linux, arm64
             os: ubuntu-24.04-arm
             targets: aarch64-unknown-linux-musl
+            trials: true
+          - name: windows, x86-64
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc
+            windows-trials: true
+          - name: windows, arm64
+            os: windows-11-arm
+            targets: aarch64-pc-windows-msvc
+            windows-trials: true
     env:
       TARGETS: ${{ matrix.targets }}
+    defaults:
+      run:
+        # Git Bash on Windows.
+        shell: bash
     steps:
       - uses: actions/checkout@v7
         with:
@@ -93,6 +114,13 @@ jobs:
             # What makes it say a plain version: it doesn't compile if this isn't Cargo.toml's.
             GITHOSTD_RELEASE="$VERSION" cargo build --release --locked -p githostd --target "$target"
             d="$RUNNER_TEMP/$target"; mkdir -p "$d"
+            if [ "$RUNNER_OS" = Windows ]; then
+              # MSVC's release build carries no symbols (they're in the .pdb, left behind). A zip, which
+              # Windows opens by itself.
+              cp "target/$target/release/$PROGRAM.exe" LICENSE "$d/"
+              (cd "$d" && 7z a -tzip -bso0 "$GITHUB_WORKSPACE/dist/$PROGRAM-$VERSION-$target.zip" "$PROGRAM.exe" LICENSE)
+              continue
+            fi
             cp "target/$target/release/$PROGRAM" "$d/"
             strip "$d/$PROGRAM"
             # Apple's chips run no program without a signature, and strip undoes the linker's.
@@ -104,9 +132,16 @@ jobs:
       - name: Each starts, unpacked
         run: |
           for target in $TARGETS; do
-            t="$(mktemp -d)"; tar -C "$t" -xzf "dist/$PROGRAM-$VERSION-$target.tar.gz"
+            t="$(mktemp -d)"
+            if [ "$RUNNER_OS" = Windows ]; then
+              7z x -bso0 -o"$t" "dist/$PROGRAM-$VERSION-$target.zip"
+              said="$("$t/$PROGRAM.exe" --version | tr -d '\r')"
+              echo "$target: $said"
+              [ "$said" = "$PROGRAM $VERSION" ] || { echo "::error::it says $said"; exit 1; }
+              continue
+            fi
+            tar -C "$t" -xzf "dist/$PROGRAM-$VERSION-$target.tar.gz"
             case "$target" in
-              x86_64-apple-darwin) arch -x86_64 /usr/bin/true 2> /dev/null || { echo "no Rosetta here: $target isn't tried"; continue; } ;;
               *-linux-musl) if ldd "$t/$PROGRAM" 2>&1 | grep '=>'; then echo "::error::it needs the system's libraries"; exit 1; fi ;;
             esac
             said="$("$t/$PROGRAM" --version)"
@@ -117,6 +152,38 @@ jobs:
         with:
           name: dist-${{ strategy.job-index }}
           path: dist
+          retention-days: 1
+
+      # What try-windows needs and can't build, having no Rust: the walls test.
+      - name: What tries it on Windows, built
+        if: matrix.windows-trials
+        env:
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          mkdir -p "$RUNNER_TEMP/trials"
+          cargo test --locked -p githostd --test walls --no-run --message-format=json \
+            | jq -r 'select(.executable != null and .target.name == "walls") | .executable' \
+            | tr -d '\r' | while read -r at; do cp "$at" "$RUNNER_TEMP/trials/walls.exe"; done
+          ls -l "$RUNNER_TEMP/trials/walls.exe"
+          # A next version to upgrade to while the installed one runs (WALLS_NEXT): Windows can't run
+          # a new program in a running one's place, so the switch to it is the trial's to show. Built
+          # last, from this checkout stamped another version, and nothing else uses the checkout after.
+          next=0.1.1-next
+          # No end anchors: a Windows checkout may end its lines with \r.
+          sed -i "0,/^version = \"$VERSION\"/s//version = \"$next\"/" crates/githostd/Cargo.toml
+          sed -i "/^name = \"githostd\"/{n;s/^version = \"$VERSION\"/version = \"$next\"/}" Cargo.lock
+          GITHOSTD_RELEASE="$next" cargo build --release --locked -p githostd
+          cp "target/release/$PROGRAM.exe" "$RUNNER_TEMP/trials/next.exe"
+          said="$("$RUNNER_TEMP/trials/next.exe" --version | tr -d '\r')"
+          [ "$said" = "$PROGRAM $next" ] || { echo "::error::the next version says $said"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        if: matrix.windows-trials
+        with:
+          name: trials-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            ${{ runner.temp }}/trials/walls.exe
+            ${{ runner.temp }}/trials/next.exe
           retention-days: 1
 
       # What `try` needs and can't build, having no Rust: the tests of the program, and a githost to serve.
@@ -146,9 +213,63 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: matrix.trials
         with:
-          name: trials-${{ runner.os }}
+          name: trials-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/trials.tar.gz
           retention-days: 1
+
+  # Windows has no Homebrew, and Claude Code no sandbox there: githost-runner is installed by install.ps1
+  # from the zip just built, and an agent's session started, stopped, resumed and stopped by a real
+  # Claude Code, working without a sandbox (githost#542).
+  try-windows:
+    name: try (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: trials-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.temp }}/trials
+      - name: Install it with install.ps1, from the zip just built
+        run: |
+          Push-Location dist
+          Get-ChildItem -Filter *.zip | ForEach-Object { $h = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower(); "$h  $($_.Name)" } | Set-Content -Encoding ascii SHA256SUMS
+          Pop-Location
+          $env:GITHOST_RUNNER_FROM = (Resolve-Path dist).Path
+          $env:GITHOST_RUNNER_VERSION = $env:VERSION
+          Get-Content -Raw scripts/release/install.ps1 | Invoke-Expression
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\githost-runner\githost-runner.exe'
+          $said = & $exe --version
+          if ($said -ne "githost-runner $env:VERSION") { throw "it says $said" }
+          "GITHOSTD=$exe" | Add-Content $env:GITHUB_ENV
+      - name: Claude Code, by its own installer
+        run: |
+          $v = (Select-String -Path crates/githostd/Dockerfile -Pattern '^ARG CLAUDE_CODE=([0-9.]+)$').Matches[0].Groups[1].Value
+          & ([scriptblock]::Create((irm https://claude.ai/install.ps1))) $v
+          $bin = Join-Path $env:USERPROFILE '.local\bin'
+          Add-Content $env:GITHUB_PATH $bin
+      - name: A real Claude Code under it, with no sandbox, and an upgrade while it runs
+        env:
+          WALLS_NEXT: ${{ runner.temp }}/trials/next.exe
+        run: |
+          Set-Location crates/githostd
+          & "$env:RUNNER_TEMP/trials/walls.exe" --ignored --nocapture --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   try:
     name: try (${{ matrix.os }})
@@ -158,7 +279,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        # Every kind of computer it's built for (githost#559).
+        os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm]
     env:
       GITHOST_SKIP_PREBUILD: "1"
       HOMEBREW_NO_ENV_HINTS: "1"
@@ -186,8 +308,15 @@ jobs:
           merge-multiple: true
       - uses: actions/download-artifact@v8
         with:
-          name: trials-${{ runner.os }}
+          name: trials-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/in
+      - name: Homebrew, where GitHub's image has none
+        if: runner.os == 'Linux'
+        run: |
+          [ -x "$LINUXBREW" ] && exit 0
+          curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$RUNNER_TEMP/brew-install.sh"
+          NONINTERACTIVE=1 /bin/bash "$RUNNER_TEMP/brew-install.sh"
+          "$LINUXBREW" --version
       - name: Install it with Homebrew, from a tap on this machine
         run: |
           mkdir -p "$RUNNER_TEMP/trials" && tar -C "$RUNNER_TEMP/trials" -xzf "$RUNNER_TEMP/in/trials.tar.gz"
@@ -284,7 +413,7 @@ jobs:
           merge-multiple: true
       - uses: actions/download-artifact@v8
         with:
-          name: trials-${{ runner.os }}
+          name: trials-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/in
       - name: A tap on this machine, with the formula to publish
         run: |
@@ -354,13 +483,16 @@ jobs:
           merge-multiple: true
       - name: Sums and formula
         run: |
-          (cd dist && sha256sum *.tar.gz | tee SHA256SUMS)
+          (cd dist && sha256sum *.tar.gz *.zip | tee SHA256SUMS)
+          cp scripts/release/install.ps1 dist/
           node scripts/release/formula.ts "$PROGRAM" "$VERSION" dist | tee "dist/$PROGRAM.rb"
       - name: The record of what built them
         if: inputs.draft
         uses: actions/attest-build-provenance@v4
         with:
-          subject-path: dist/*.tar.gz
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
       - name: Draft the release
         if: inputs.draft
         env:

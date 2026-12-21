@@ -249,6 +249,14 @@ async function searchRepositories(call: RestCall): Promise<Response> {
   );
 }
 
+/** @route GET /api/v3/search/wikis */
+async function searchWikis(call: RestCall): Promise<Response> {
+  const deps = await depsOf(call, READ_METER);
+  const found = await Search.searchWikis(deps, metaQuery(call));
+  const link = linkHeader(call.url, deps.origin, found, found.more);
+  return json(found.body, 200, link === undefined ? {} : { link });
+}
+
 /** The Accept header asks for GitHub's raw media type (`application/vnd.github.raw`). */
 const wantsRaw = (request: Request): boolean =>
   /application\/vnd\.github(\.v3)?\.raw/.test(
@@ -573,4 +581,5 @@ export {
   searchCommits,
   searchIssues,
   searchRepositories,
+  searchWikis,
 };

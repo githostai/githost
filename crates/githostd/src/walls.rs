@@ -26,6 +26,7 @@
 //!
 //! In a container there's one agent, and the container is the wall (runner.rs `files`).
 
+use crate::util::Real;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
@@ -122,7 +123,7 @@ impl Walls {
         let [home, root, projects, claudes @ ..] = &self.hidden[..] else {
             return Vec::new();
         };
-        let at = |p: &Path| literal(&p.display().to_string());
+        let at = |p: &Path| literal(&rule_path(p));
         let mut out: Vec<String> = KEPT_FILES.iter().map(|n| at(&home.join(n))).collect();
         out.extend(claudes.iter().map(|p| at(p)));
         // The session's own, as `new` has them: its folder, its temporary one, its files, and the
@@ -192,7 +193,7 @@ impl Walls {
     fn refuse_path(&self, p: &str, cwd: &Path, writes: bool) -> Option<&'static str> {
         let p = p.strip_prefix("file://").unwrap_or(p);
         let p = match p.strip_prefix("~/") {
-            Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
+            Some(rest) => crate::util::person_home().join(rest),
             None => PathBuf::from(p),
         };
         let Some(at) = resolve(cwd, &p) else {
@@ -300,7 +301,7 @@ const KEPT_FILES: [&str; 5] = [
 /// githostd's, or in the temporary folder Claude Code lets every session's shell write
 /// (`/tmp/claude`, or `/tmp/claude-<uid>`). By the path's own words, or where its folder leads.
 pub fn agents_can_write(path: &Path, home: &Path, root: &Path) -> bool {
-    let real = path.parent().and_then(|d| d.canonicalize().ok());
+    let real = path.parent().and_then(|d| d.real().ok());
     [Some(path), real.as_deref()]
         .into_iter()
         .flatten()
@@ -315,7 +316,7 @@ pub fn agents_can_write(path: &Path, home: &Path, root: &Path) -> bool {
             shared
                 || [home, root]
                     .iter()
-                    .any(|d| p.starts_with(d) || d.canonicalize().is_ok_and(|d| p.starts_with(d)))
+                    .any(|d| p.starts_with(d) || d.real().is_ok_and(|d| p.starts_with(d)))
         })
 }
 
@@ -344,7 +345,11 @@ pub fn shared_tmp() -> Vec<String> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }
+    #[cfg(unix)]
+    // SAFETY: getuid has no preconditions.
     let uid = unsafe { libc::getuid() };
+    #[cfg(not(unix))]
+    let uid = 0;
     vec!["/tmp/claude".to_string(), format!("/tmp/claude-{uid}")]
 }
 
@@ -599,7 +604,7 @@ fn bwraps(env: &[(String, String)]) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     for dir in dirs {
         let p = dir.join("bwrap");
-        if let Ok(real) = p.canonicalize()
+        if let Ok(real) = p.real()
             && real.is_file()
             && !found.contains(&real)
         {
@@ -610,9 +615,19 @@ fn bwraps(env: &[(String, String)]) -> Vec<PathBuf> {
 }
 
 /// On a Mac the sandbox is the system's own, always there.
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub fn sandbox_runs(_env: &[(String, String)]) -> Result<(), NoSandbox> {
     Ok(())
+}
+
+/// Claude Code has no sandbox on Windows: asked for one, it runs every command without it, and says
+/// nothing (tried with 2.1.348, githost#542).
+#[cfg(windows)]
+pub fn sandbox_runs(_env: &[(String, String)]) -> Result<(), NoSandbox> {
+    Err(NoSandbox::Fails(
+        "Claude Code has no sandbox on Windows, so an agent's commands can reach everything you can"
+            .into(),
+    ))
 }
 
 /// `githostd guard --rules <file>`: the call Claude Code is about to make, on stdin. 0 lets it
@@ -661,7 +676,7 @@ fn resolve(cwd: &Path, p: &Path) -> Option<PathBuf> {
     let mut at = cwd.join(p);
     let mut rest = Vec::new();
     loop {
-        match at.canonicalize() {
+        match at.real() {
             Ok(real) => return Some(rest.iter().rev().fold(real, |a, c| a.join(c))),
             // There, but not followed: a link to nowhere, or a folder that can't be entered.
             Err(_) if at.symlink_metadata().is_ok() => return None,
@@ -676,9 +691,10 @@ fn resolve(cwd: &Path, p: &Path) -> Option<PathBuf> {
     }
 }
 
-/// `p` is `base` or in it. A Mac's disk takes `A` and `a` for one name, so there they are one.
+/// `p` is `base` or in it. A Mac's and Windows' disks take `A` and `a` for one name, so there they
+/// are one.
 fn under(p: &Path, base: &Path) -> bool {
-    if cfg!(target_os = "macos") {
+    if cfg!(any(target_os = "macos", windows)) {
         let low = |x: &Path| PathBuf::from(x.to_string_lossy().to_lowercase());
         low(p).starts_with(low(base))
     } else {
@@ -688,6 +704,32 @@ fn under(p: &Path, base: &Path) -> bool {
 
 fn is_git(c: Component) -> bool {
     c.as_os_str().eq_ignore_ascii_case(".git")
+}
+
+/// An absolute path as Claude Code's `Read` and `Edit` rules match it, without the rule's own `/`
+/// before it: as it is on a Mac and Linux; on Windows in POSIX form, as Claude Code turns every path
+/// before matching (`C:\Data\a` is `/c/Data/a`, so its rule is `Read(//c/Data/a)`).
+///
+/// On Windows these rules are a soft wall, so nothing should lean on them. Windows has no sandbox
+/// for Claude Code, so an agent's commands read everything the person can, whatever the rules say.
+/// The rules also match by case and by long name, which Windows' disk doesn't: `C:\USERS\A` or a
+/// short `8.3` name reaches the same file and may slip past a deny rule.
+pub fn rule_path(p: &Path) -> String {
+    let s = p.display().to_string();
+    if !cfg!(windows) {
+        return s;
+    }
+    let s = s.replace('\\', "/");
+    match s.as_bytes() {
+        [d, b':', rest @ ..] if d.is_ascii_alphabetic() => {
+            format!(
+                "/{}{}",
+                (*d as char).to_ascii_lowercase(),
+                String::from_utf8_lossy(rest)
+            )
+        }
+        _ => s,
+    }
 }
 
 /// The name of Claude Code's folder for the sessions that work in `workdir`.
@@ -744,6 +786,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_can_write_its_folders_and_claude_codes_temporary_one() {
         let top = std::env::temp_dir().join(format!("githostd-writes-{}", crate::util::uuid()));
@@ -798,7 +841,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("githostd-walls-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        let d = d.canonicalize().unwrap();
+        let d = d.real().unwrap();
         for x in [
             "g/agents/o/me/work/.git",
             "g/agents/o/sib",
@@ -865,6 +908,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_tool_reads_nothing_of_githostds_or_another_agents() {
         let c = computer("others");
@@ -930,6 +974,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_sandbox_gives_back_the_sessions_own_with_its_gits_way_to_githostd() {
         let c = computer("sandbox");
@@ -1009,7 +1054,7 @@ mod tests {
         let c = computer("rules");
         let rules = c.walls.rules();
         let covered = |p: &str| {
-            let p = c.at(p);
+            let p = rule_path(Path::new(&c.at(p)));
             rules.iter().any(|r| {
                 let r = r.strip_prefix("Read(/").unwrap().strip_suffix(')').unwrap();
                 // A rule covers what it names and all beneath it.

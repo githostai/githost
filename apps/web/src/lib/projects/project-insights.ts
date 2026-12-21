@@ -18,8 +18,10 @@ import {
   type BurnupQuery,
   type BurnupRange,
   CHART_LAYOUTS,
+  CHART_MEASURES,
   type ChartDrawn,
   type ChartLayout,
+  type ChartMeasure,
   type ChartVal,
   type Insights,
   type InsightsQuery,
@@ -44,6 +46,17 @@ const ID = /^[1-9]\d{0,9}$/;
 const isLayout = (v: string): v is ChartLayout =>
   (CHART_LAYOUTS as readonly string[]).includes(v);
 
+const measureOf = (v: string): ChartMeasure | undefined =>
+  CHART_MEASURES.find((m) => m === v);
+
+/** The Y-axis's words for each measure, as GitHub's menu has them. */
+export const MEASURE_NAMES: Readonly<Record<ChartMeasure, string>> = {
+  sum: "Sum",
+  average: "Average",
+  min: "Minimum",
+  max: "Maximum",
+};
+
 /** The page's query: what it doesn't understand it leaves out, so a stale link still draws a chart. */
 export function insightsQuery(url: URL): InsightsQuery {
   const p = url.searchParams;
@@ -65,6 +78,7 @@ export function insightsQuery(url: URL): InsightsQuery {
     xField: num("xField"),
     groupField: clearable("groupField"),
     sumField: clearable("sumField"),
+    measure: measureOf(p.get("measure") ?? "") ?? null,
     filter: filter === null ? null : filter.slice(0, 1024),
   };
 }
@@ -77,9 +91,14 @@ export function isBurnup(url: URL): boolean {
   const x = p.get("xField");
   if (x !== null && x !== "time") return false;
   if (x === "time" || p.has("range")) return true;
-  return !["chart", "layout", "xField", "groupField", "sumField"].some((k) =>
-    p.has(k),
-  );
+  return ![
+    "chart",
+    "layout",
+    "xField",
+    "groupField",
+    "sumField",
+    "measure",
+  ].some((k) => p.has(k));
 }
 
 export interface BurnupPage {
@@ -182,7 +201,8 @@ function sameChart(a: ChartDrawn, b: ChartDrawn): boolean {
     b.kind === "field" &&
     a.layout === b.layout &&
     a.xField === b.xField &&
-    a.groupField === b.groupField
+    a.groupField === b.groupField &&
+    (a.sumField === null || a.measure === b.measure)
   );
 }
 
@@ -249,6 +269,7 @@ const EMPTY: InsightsQuery = {
   xField: null,
   groupField: null,
   sumField: null,
+  measure: null,
   filter: null,
 };
 
@@ -307,6 +328,7 @@ export async function insightsWrite(
         layout: isLayout(layout) ? layout : "column",
         xField: idOrNull("xField") ?? 0,
         groupField: idOrNull("groupField"),
+        measure: measureOf(str("measure")) ?? "sum",
         ...both,
       };
     const range = str("range");

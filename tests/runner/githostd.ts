@@ -518,17 +518,18 @@ async function main(): Promise<void> {
   const ranAs = join(tmp, "bin", "githost-runner");
   mkdirSync(dirname(ranAs), { recursive: true });
   symlinkSync(githostd, ranAs);
-  const startGithostd = (): ChildProcess => {
-    const proc = spawn(ranAs, ["--home", home], {
+  // On `at` (its home), through `port`: the computer's network, which can be cut, unless another's.
+  const startGithostd = (at = home, port = net.port): ChildProcess => {
+    const proc = spawn(ranAs, ["--home", at], {
       env: {
         ...process.env,
         PATH: `${stand}:${process.env.PATH ?? ""}`,
         // The sandbox check looks only at these stand-ins, never at the machine's own bubblewrap.
         GITHOSTD_BWRAP_PATH: stand,
-        CLAUDE_CONFIG_DIR: join(home, "claude"),
+        CLAUDE_CONFIG_DIR: join(at, "claude"),
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_CONFIG_GLOBAL: "/dev/null",
-        GITHOSTD_CHANNEL: `ws://127.0.0.1:${net.port}/api/runner/channel`,
+        GITHOSTD_CHANNEL: `ws://127.0.0.1:${port}/api/runner/channel`,
       },
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
@@ -872,11 +873,40 @@ async function main(): Promise<void> {
     },
   );
 
-  // Six minutes of waiting, so only with --lost (githost#229).
+  // Six minutes of waiting, so only with --lost (githost#229, githost#237).
   if (LOST)
     await check(
-      "away past the grace with a session running: one line naming the computer, which says when it's back",
+      "away past the grace with sessions running: one line naming the computer, which says when it's back; one woken meanwhile starts on another of the person's computers, and says why",
       async () => {
+        // A second agent at work on it too, which is woken while it's away (githost#237). The first
+        // stays asleep there, as the steps after this one need it.
+        const { login: mover } = await ok<{ login: string }>(
+          "POST",
+          "/api/v3/user/agents",
+          person.token,
+          {
+            name: `mover-${R}`,
+            grant: {
+              permissions: { metadata: "read" },
+              repositories: [repo.full_name],
+            },
+          },
+        );
+        const moverPath = `/api/v3/users/${mover}/sessions`;
+        const busyHere = join(home, "agents", mover);
+        mkdirSync(busyHere, { recursive: true });
+        writeFileSync(
+          join(busyHere, ".fake-claude.json"),
+          JSON.stringify({
+            sh: ["true"],
+            busyMs: 600_000,
+            leave: ["sleep", "600"],
+            idleMs: 600_000,
+          }),
+        );
+        const moverSessions = async (): Promise<
+          (Session & { overflowed?: string | null; runner?: string | null })[]
+        > => (await ok<Sessions>("GET", moverPath, person.token)).sessions;
         const script = join(folder, ".fake-claude.json");
         const was = readFileSync(script, "utf8");
         const busy = JSON.parse(was) as Record<string, unknown>;
@@ -899,6 +929,22 @@ async function main(): Promise<void> {
         // Its runner's word, not only the wake's: a report of it running.
         await sleep(5_000);
         must((await mine())?.state === "running", "not running after the wake");
+        const { id: moving } = await ok<Session>(
+          "POST",
+          moverPath,
+          person.token,
+          {
+            runner: runner.id,
+            message: "Keep at it.",
+          },
+        );
+        await until("the second agent running", 120, async () =>
+          (await moverSessions()).find((x) => x.id === moving)?.state ===
+          "running"
+            ? true
+            : undefined,
+        );
+        await sleep(5_000);
         type Notice = {
           unread: boolean;
           subject: { title: string; html_url: string };
@@ -919,16 +965,167 @@ async function main(): Promise<void> {
         const goneIn = Math.round((Date.now() - cutAt) / 1000);
         must(
           gone.subject.title ===
-            `${name} went offline: ${agent.login} stopped with it`,
+            `${name} went offline: 2 of your agents stopped with it`,
           `the line says ${JSON.stringify(gone)}`,
         );
         must(gone.unread, "the line is read already");
         console.log(
           `  said, ${String(goneIn)} s after it went: ${gone.subject.title}`,
         );
-        writeFileSync(script, was);
-        process.kill(-pid, "SIGCONT");
-        await connected(before);
+        // Another of the person's computers, online on its own network: woken now, the second agent
+        // starts there, in a new conversation, and says why (githost#237).
+        const home2 = mkdtempSync(join(shortBase, "gd2-"));
+        mkdirSync(join(home2, "claude"), { recursive: true });
+        writeFileSync(
+          join(home2, "claude", ".claude.json"),
+          '{"numStartups": 1}',
+        );
+        const other = await joinComputer(BASE, {
+          session: webSession,
+          name: `other-${R}`,
+          capacity: 2,
+        });
+        writeRunnerHome(home2, {
+          host: BASE,
+          token: other.token,
+          account: other.account,
+          capacity: 2,
+        });
+        execFileSync(githostd, ["trust", "--home", home2], {
+          env: { ...process.env, CLAUDE_CONFIG_DIR: join(home2, "claude") },
+          stdio: "inherit",
+        });
+        writeFileSync(
+          join(home2, "config.json"),
+          JSON.stringify(
+            {
+              ...(JSON.parse(
+                readFileSync(join(home2, "config.json"), "utf8"),
+              ) as Record<string, unknown>),
+              ...ours,
+            },
+            null,
+            2,
+          ),
+        );
+        const there = join(home2, "agents", mover);
+        mkdirSync(there, { recursive: true });
+        writeFileSync(
+          join(there, ".fake-claude.json"),
+          JSON.stringify({
+            sh: ["true"],
+            leave: ["sleep", "600"],
+            idleMs: 600_000,
+          }),
+        );
+        const proc2 = startGithostd(home2, PORT);
+        let otherId = "";
+        try {
+          await until("the other computer online", 120, async () => {
+            const v = await call<{ online: boolean }>(
+              "GET",
+              "/api/runner",
+              other.token,
+            );
+            return v.json.online ? true : undefined;
+          });
+          const { runners: listed } = await ok<{ runners: Runner[] }>(
+            "GET",
+            "/api/v3/user/runners",
+            person.token,
+          );
+          otherId = must1(
+            listed.find((x) => x.name === `other-${R}`)?.id,
+            "the other computer isn't listed",
+          );
+          const woke = await call(
+            "POST",
+            `${moverPath}/${moving}/wake`,
+            person.token,
+          );
+          must(
+            woke.status >= 200 && woke.status < 300,
+            `the second agent's wake → ${woke.status} ${woke.text}`,
+          );
+          await sleep(3_000);
+          console.log(
+            `  after the wake: ${JSON.stringify(
+              (await moverSessions()).map((x) => [
+                x.id,
+                x.state,
+                x.runner,
+                x.resumes,
+                x.overflowed,
+              ]),
+            )}`,
+          );
+          const moved = await until(
+            "started on the other computer",
+            120,
+            async () =>
+              (await moverSessions()).find(
+                // A new conversation, so it resumes nothing: the one marked as moved off an offline computer.
+                (x) =>
+                  x.id !== moving &&
+                  x.overflowed === "offline" &&
+                  x.state === "running",
+              ),
+          );
+          const left = (await moverSessions()).find((x) => x.id === moving);
+          must(
+            moved.runner === otherId && moved.overflowed === "offline",
+            `the new session: runner ${String(moved.runner)} (the other is ${otherId}), overflowed ${String(moved.overflowed)}`,
+          );
+          must(
+            left?.state === "stopping",
+            `the one left on the computer that's away is ${String(left?.state)}`,
+          );
+          const page = await fetch(
+            new URL(`/agents/${mover}?tab=sessions`, BASE),
+            {
+              headers: { cookie: `githost_session=${webSession}` },
+              redirect: "manual",
+            },
+          );
+          const words = (await page.text())
+            .replaceAll(/<[^>]+>/g, " ")
+            .replaceAll(/&#x27;|&#39;|&apos;|&rsquo;|\u2019/g, "'")
+            .replaceAll(/\s+/g, " ");
+          const why =
+            /[^.]{0,80}because the computer its last one is on was offline[^.]{0,40}/i.exec(
+              words,
+            )?.[0];
+          must(why !== undefined, "the agent's page doesn't say why it moved");
+          console.log(`  moved: ${String(why).trim()}`);
+          writeFileSync(script, was);
+          process.kill(-pid, "SIGCONT");
+          await connected(before);
+          // Back, the computer is told to stop what was left on it.
+          const ended = await until(
+            "the one left there ended",
+            120,
+            async () => {
+              const x = (await moverSessions()).find((y) => y.id === moving);
+              return x?.state === "ended" ? x : undefined;
+            },
+          );
+          console.log(
+            `  the one left there: ended, ${String(ended.ended_why)}`,
+          );
+          await ok("POST", `${moverPath}/${moved.id}/cancel`, person.token);
+        } finally {
+          // Whatever happened: the first computer goes on, and the other goes, so no later start is
+          // placed on it.
+          writeFileSync(script, was);
+          process.kill(-pid, "SIGCONT");
+          await stopGroup(proc2);
+          if (otherId !== "")
+            await call(
+              "DELETE",
+              `/api/v3/user/runners/${otherId}`,
+              person.token,
+            );
+        }
         const backAt = Date.now();
         const back = await until("back online", 300, async () => {
           const n = await line();
