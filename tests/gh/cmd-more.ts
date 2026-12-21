@@ -163,17 +163,17 @@ export default async function more(t: GhCtx) {
     expect(await gone(`repos/${full}/releases/tags/v1`), "still there");
   });
   await check("gh release create --generate-notes", async () => {
-    await me.gh(["release", "create", "v2", ...at, "--generate-notes"]);
+    await me.gh(["release", "create", "v1", ...at, "--generate-notes"]);
     const made = await rest<{ name: string; body: string }>(
-      `repos/${full}/releases/tags/v2`,
+      `repos/${full}/releases/tags/v1`,
     );
-    eq(made.name, "v2", "its name");
+    eq(made.name, "v1", "its name");
     expect(
       made.body.includes("**Full Changelog**: ") &&
-        made.body.includes(`/${full}/commits/v2`),
+        made.body.includes(`/${full}/commits/v1`),
       `notes:\n${made.body}`,
     );
-    await me.gh(["release", "delete", "v2", ...at, "--yes"]);
+    await me.gh(["release", "delete", "v1", ...at, "--yes"]);
   });
   await check("gh ruleset list, view, check", async () => {
     const r = await me.gh(
