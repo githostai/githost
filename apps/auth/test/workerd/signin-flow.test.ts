@@ -2,6 +2,7 @@
 // flow and sends the browser to the provider; the callback signs a known person in, sends someone
 // new to /join or refuses them, and links an identity for someone signed in; a join makes the
 // account and signs in, and finishes one that stopped; sign-out ends the session.
+import * as AuditSql from "@githost/lib/audit-sql";
 import {
   SELF,
   createScheduledController,
@@ -476,6 +477,23 @@ describe("claiming the first administrator", () => {
       .first<{ account_id: number }>();
     const accountId = row?.account_id ?? 0;
     expect(await isAdmin(accountId)).toBe(true);
+    // Their log says the instance was claimed, and that nobody signed in as an administrator gave it.
+    const recorded = await runInDurableObject(
+      env.AccountDomain.getByName(Account.objectName({ accountId })),
+      (_instance, state) =>
+        AuditSql.selectAfter(state.storage.sql, 0, 100)
+          .map((r) => r.entry)
+          .filter((e) => e.what === "site-admin"),
+    );
+    expect(recorded).toMatchObject([
+      {
+        by: null,
+        admin: false,
+        from: { act: null, why: "instance-claimed" },
+        before: null,
+        after: { siteAdmin: true },
+      },
+    ]);
     const listed = await env.signin
       .prepare("SELECT account_id FROM admins WHERE account_id = ?")
       .bind(accountId)

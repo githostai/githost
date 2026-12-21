@@ -50,7 +50,7 @@ Everything else is built as it's asked for: fetches, shallow and partial clones.
 
 ## Repacking
 
-A repack joins small packs and removes duplicates. It never drops an object, even one nothing reaches, so a push in progress can rely on what it saw. Two limits keep its cost down:
+A repack joins small packs and removes duplicates. It never drops an object, even one nothing reaches, so a push in progress can rely on what it saw. Nor does it change what can be read by its id: a pack pushed since the last scan vouches for what it holds, so it's merged only with others that do, and an object stays in the merge when the only other copy is one nobody may be given, such as one the scan found unreachable. The next scan settles those copies. Two limits keep a repack's cost down:
 
 - **It copies entries and doesn't search for new deltas,** and reads at most 4 GiB. A pack over half of that is **frozen** and isn't merged again, so any two others always fit in one merge.
 - **Packs that only kept history needs are hidden from clones,** and are merged only with each other. So a merge never widens what a clone may be sent.
