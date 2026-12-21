@@ -40,6 +40,7 @@
 //! default, agents/<login>/.
 
 use githostd::cli::{self, Asked, INTERNAL};
+use githostd::util::Real;
 use githostd::{api, config, helper, runner};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -204,7 +205,7 @@ fn die(m: impl std::fmt::Display) -> ! {
 /// githost can't be reached, saying that githost still lists the computer.
 fn leave(home: &std::path::Path, without_saving: bool) {
     let cfg = joined(home);
-    let token = config::runner_token(home).unwrap_or_else(|e| die(e));
+    let token = config::runner_token(home, false).unwrap_or_else(|e| die(e));
     let lock = match githostd::util::lock_home(home) {
         Ok(Some(l)) => l,
         Ok(None) => die(format!(
@@ -324,8 +325,13 @@ fn leave(home: &std::path::Path, without_saving: bool) {
     ] {
         let _ = std::fs::remove_file(home.join(f));
     }
-    for d in ["sessions", "plugin", "tmp"] {
+    for d in ["sessions", "plugin"] {
         let _ = std::fs::remove_dir_all(home.join(d));
+    }
+    // Every computer's sessions here have their temporary folders in one place, so the last to leave
+    // takes it.
+    if config::beside(home).is_empty() {
+        let _ = std::fs::remove_dir_all(config::everyones(home).join("tmp"));
     }
     println!(
         "removed this computer's githost credential and settings from {}",
@@ -345,6 +351,49 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         root.display(),
         home.display()
     );
+}
+
+/// What githost-runner says as it starts. The first line is the same on every computer, a codespace too.
+/// Under it, which computer this is on githost, for which account, and for which folder, so whoever has
+/// several knows which one runs; how many agents it takes, and where to change that; and, run in a folder
+/// of no computer of its own while there are some, how to give it one.
+fn running_as(home: &std::path::Path, cfg: &config::Config) -> String {
+    let site = cfg
+        .host()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://");
+    let account = cfg.account.as_deref().unwrap_or("its account");
+    let computer = cfg
+        .name
+        .as_deref()
+        .map(|n| format!(", and this computer is {n}"))
+        .unwrap_or_default();
+    let whose = if cfg.organization {
+        format!("They're {account}'s, on {site}")
+    } else {
+        format!("You're {account} on {site}")
+    };
+    // Someone with one account never sees a project.
+    let projects = std::fs::read_dir(home.join("projects")).is_ok_and(|mut d| d.next().is_some());
+    let for_where = match &cfg.project {
+        Some(p) => format!(" It's for {}.", githostd::trust::shown(p)),
+        None if projects => " It's for anywhere without a computer of its own.".to_string(),
+        None => String::new(),
+    };
+    let mut said = format!(
+        "{}\n{whose}{computer}.{for_where}\nUp to {} at once: \
+         change `capacity` in {} for more or fewer.",
+        githostd::sign_in::STANDS_BY,
+        cfg.capacity,
+        githostd::trust::shown(&home.join("config.json"))
+    );
+    let person = githostd::util::person_home();
+    let at_home = githostd::util::here() == person.real().unwrap_or(person);
+    if cfg.project.is_none() && projects && !at_home {
+        said += "\nThis folder has no computer of its own. `githost-runner join <code>` here makes \
+                 one, for the account the code is from.";
+    }
+    said
 }
 
 /// This computer's settings, if it has joined: said plainly if it hasn't.
@@ -376,6 +425,34 @@ fn say_whats_left(left: &[String]) {
     }
 }
 
+/// Begins as the computer's page does. It isn't sure: `claude auth status` can be wrong, such as on a Mac
+/// reached over SSH.
+const NO_SIGN_IN_FOUND: &str = "Couldn't find a Claude Code sign-in on this computer. If agents don't work \
+                                here, run `claude auth login`. A key set only in your shell doesn't count, \
+                                since agents don't get it.";
+
+fn signed_out(cfg: &config::Config) -> bool {
+    githostd::walls::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env))
+}
+
+/// Nobody is signed in to Claude Code: its own sign-in, opened here at the person's terminal, and then
+/// githost-runner goes on. Skipped (Ctrl-C), not finished, or with no terminal to open it at, it says it
+/// found none and goes on all the same: they may sign in while it runs.
+fn sign_in(cfg: &config::Config) {
+    use std::io::IsTerminal;
+    if !signed_out(cfg) {
+        return;
+    }
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        match githostd::sign_in::open(&cfg.claude) {
+            Err(e) => eprintln!("githost-runner: running {}: {e}", cfg.claude),
+            Ok(()) if !signed_out(cfg) => return,
+            Ok(()) => {}
+        }
+    }
+    println!("{NO_SIGN_IN_FOUND}\n");
+}
+
 /// `githostd run`, and `githostd container` in the container githost started for one agent.
 fn run(home: PathBuf, in_container: bool) {
     // Before the lock, which makes the folder.
@@ -389,7 +466,11 @@ fn run(home: PathBuf, in_container: bool) {
         )),
         Err(e) => die(format!("{}: {e}", home.join("githostd.lock").display())),
     };
-    let token = config::runner_token(&home).unwrap_or_else(|e| die(e));
+    let token = config::runner_token(&home, in_container).unwrap_or_else(|e| die(e));
+    let said_as = joined.clone();
+    if let Some(cfg) = &joined {
+        sign_in(cfg);
+    }
     let (cfg, memory) = if let Some(mut cfg) = joined {
         if let Some(dir) = &cfg.plugin_dir {
             // Someone who set it before githostd carried a plugin would go on with an old one.
@@ -418,11 +499,8 @@ fn run(home: PathBuf, in_container: bool) {
     let r = runner::Runner::new(home.clone(), cfg, &token, memory);
     r.restore_behind();
     on_stop();
-    if !in_container {
-        println!(
-            "githost-runner is running. While it runs, agents from githost can work on this computer. \
-             Stop it (Ctrl-C) to stop them too."
-        );
+    if let Some(cfg) = &said_as {
+        println!("{}", running_as(&home, cfg));
     }
     let r2 = r.clone();
     std::thread::spawn(move || {
@@ -530,7 +608,13 @@ fn whole(home: PathBuf) -> PathBuf {
     std::path::absolute(&home).unwrap_or(home)
 }
 
-fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trust: bool) {
+fn join(
+    home: &std::path::Path,
+    here: &std::path::Path,
+    code: Option<String>,
+    host: Option<String>,
+    trust: bool,
+) {
     let Some(code) = code else {
         die(format!("join needs a code from githost. {HOW_TO_JOIN}"))
     };
@@ -544,8 +628,32 @@ fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trus
     let no_sandbox = githostd::walls::sandbox_runs(&env)
         .err()
         .map(|n| n.why().to_string());
-    let cfg = githostd::join::join(home, &host, &code, trust, no_sandbox.as_deref())
-        .unwrap_or_else(|e| die(e));
+    // A project's own home is for the folder it was joined in, which may be above this one
+    // (config::joins_for).
+    let project = config::person_of(home).map(|_| {
+        config::Config::load(home)
+            .ok()
+            .and_then(|c| c.project)
+            .unwrap_or_else(|| here.to_path_buf())
+    });
+    // The person's own, which has joined, or this would be theirs.
+    let theirs = config::person_of(home).and_then(|own| config::Config::load(own).ok());
+    let project = project.as_ref().map(|folder| githostd::join::Project {
+        folder,
+        theirs: theirs.as_ref(),
+    });
+    let joined = githostd::join::join(
+        home,
+        &host,
+        &code,
+        trust,
+        no_sandbox.as_deref(),
+        project.as_ref(),
+    )
+    .unwrap_or_else(|e| die(e));
+    let Some(cfg) = joined else {
+        return;
+    };
     let mut left = Vec::new();
     if !trust {
         left.push(format!(
@@ -557,18 +665,13 @@ fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trus
             "Claude Code has to trust the agents' folder, which didn't work ({e}): run `githost-runner trust` once that's put right"
         ));
     }
-    match ready {
-        Err(why) => left.push(why),
-        Ok(()) if githostd::walls::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env)) => {
-            left.push(
-                "nobody is signed in to Claude Code on this computer: run `claude auth login`. A key \
-                 set only in your shell doesn't count, since agents don't get it"
-                    .into(),
-            )
-        }
-        Ok(()) => {}
-    }
+    let checked = ready.is_ok();
+    left.extend(ready.err());
     say_whats_left(&left);
+    // Going on running, below, opens Claude's sign-in itself.
+    if checked && !trust && signed_out(&cfg) {
+        println!("\n{NO_SIGN_IN_FOUND}");
+    }
     if trust {
         println!();
         run(home.to_path_buf(), false);
@@ -581,6 +684,23 @@ fn status(home: &std::path::Path) {
     let cfg = joined(home);
     let st = runner::State::saved(home);
     let root = cfg.root(home);
+    let account = cfg.account.as_deref().unwrap_or("its account");
+    let name = cfg
+        .name
+        .as_deref()
+        .map(|n| format!("{n}, "))
+        .unwrap_or_default();
+    match &cfg.project {
+        Some(p) => println!(
+            "{name}for {account}, for {} · its settings in {}",
+            githostd::trust::shown(p),
+            githostd::trust::shown(home)
+        ),
+        None => println!(
+            "{name}for {account} · its settings in {}",
+            githostd::trust::shown(home)
+        ),
+    }
     println!(
         "githost {} · capacity {} · {} free under {}",
         cfg.host(),
@@ -641,11 +761,13 @@ fn main() {
     let typed = cli::read(&args).unwrap_or_else(|e| die(e));
     // A person's terminal: what githost-runner does goes to records.jsonl, not among their lines.
     githostd::util::echo_records(false);
-    let home = whole(config::home(typed.home, false));
+    let here = githostd::util::here();
+    let joining = matches!(typed.asked, Asked::Join { .. });
+    let home = whole(config::chosen(typed.home, &here, joining));
     match typed.asked {
         Asked::Help(text) => println!("{text}"),
         Asked::Version => println!("{}", githostd::util::USER_AGENT.replace('/', " ")),
-        Asked::Join { code, host, trust } => join(&home, code, host, trust),
+        Asked::Join { code, host, trust } => join(&home, &here, code, host, trust),
         Asked::Run => {
             // In a codespace one is running already: this one stands by in front of it.
             #[cfg(unix)]
