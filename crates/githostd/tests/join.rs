@@ -2,7 +2,7 @@
 //! made up. What matters most is when it doesn't join.
 
 // On Windows, only what needs no terminal and no stand-in for Claude Code (shell scripts here):
-// tests/walls.rs runs it there with the real one.
+// tests/claude.rs runs it there with the real one.
 #![cfg_attr(windows, allow(dead_code, unused_imports))]
 
 use serde_json::{Value, json};
@@ -92,7 +92,7 @@ impl Githost {
     }
 }
 
-/// A computer that can run agents: Claude Code and its sandbox are stand-ins.
+/// A computer that can run agents: Claude Code is a stand-in.
 struct Computer(PathBuf);
 
 impl Computer {
@@ -104,8 +104,6 @@ impl Computer {
         std::fs::write(d.join("claude/.claude.json"), r#"{"numStartups": 1}"#).unwrap();
         for (name, says) in [
             ("claude", "echo '2.9999.0 (Claude Code)'"),
-            ("bwrap", "exit 0"),
-            ("socat", "exit 0"),
             // The question about running in the background is the trial's (tests/runner/service.ts).
             ("systemctl", "exit 1"),
             ("launchctl", "exit 1"),
@@ -546,45 +544,3 @@ fn its_yes_joins_and_it_goes_on_running_until_ctrl_c() {
     assert_eq!(g.calls.lock().unwrap().len(), before);
 }
 
-/// Where Claude Code's sandbox is installed and can't start, join says so before its one question, and
-/// what agents without it can reach: a fact about the computer, with nothing more asked. A no leaves the
-/// computer as it was. Where it isn't installed, join says what to install too.
-#[cfg(target_os = "linux")]
-#[test]
-fn where_the_sandbox_cant_run_join_says_so_and_asks_nothing_more() {
-    if no_terminals_here() {
-        return;
-    }
-    let (g, c) = (Githost::start(Page::Adds), Computer::new("no-sandbox"));
-    std::fs::write(
-        c.0.join("bin/bwrap"),
-        "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n",
-    )
-    .unwrap();
-    let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "n");
-    assert!(!ok, "{said}");
-    let plain = unwrapped(&said);
-    for told in [
-        "uid map",
-        "Claude Code's sandbox can't start on this computer, so agents here run without it.",
-        "Once it can, they use it",
-        "work on this computer (",
-        " while githost-runner runs? [y/N]",
-    ] {
-        assert!(plain.contains(told), "{told}: {said}");
-    }
-    nothing_changed(&c);
-
-    let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
-    assert!(ok, "{said}");
-    assert_eq!(said.matches("[y/N]").count(), 1, "{said}");
-
-    let other = Computer::new("no-bwrap");
-    std::fs::remove_file(other.0.join("bin/bwrap")).unwrap();
-    let (ok, said) = at_a_terminal(other.join(&g.url, "7QK2-M4XD-9TWH"), "y");
-    assert!(ok, "{said}");
-    assert!(
-        unwrapped(&said).contains("Install the packages `bubblewrap` and `socat`"),
-        "{said}"
-    );
-}

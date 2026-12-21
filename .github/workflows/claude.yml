@@ -1,16 +1,16 @@
-# What keeps agents on a person's own computer to their own files (crates/githostd/src/walls.rs), tried
-# by a real Claude Code in its real sandbox, on Linux and on a Mac; and on Windows, where Claude Code has
-# no sandbox, an agent working without one. No other suite can: the sandbox
-# doesn't start inside the ones our tests run in, and it differs between the two systems.
+# githost-runner with a real Claude Code on a person's computer, on Linux, a Mac and Windows: an agent
+# working with nobody there, a person's own Claude Code left as theirs, an upgrade while an agent works,
+# and two githost-runners at once. No other suite can: Claude Code's sandbox doesn't start inside the
+# ones our tests run in, and it differs between the systems.
 #
-# It runs when main gains a change to these files. If you change walls.rs, how githostd starts a session, or
-# the plugin's hooks, start it on your own branch before you merge:
-#   gh workflow run walls.yml --ref <branch on GitHub>
+# It runs when main gains a change to these files. If you change how githostd starts a session, or the
+# plugin's hooks, start it on your own branch before you merge:
+#   gh workflow run claude.yml --ref <branch on GitHub>
 # It doesn't run on every push to every branch, because each run takes two of the few machines everyone's
 # tests share, one of them a Mac.
 #
-# It uses no secret. The credentials, githost and the model are all made up (tests/walls.rs).
-name: walls
+# It uses no secret. The credentials, githost and the model are all made up (tests/claude.rs).
+name: claude
 
 on:
   push:
@@ -18,19 +18,19 @@ on:
     paths:
       - crates/githostd/**
       - plugins/githost/**
-      - .github/workflows/walls.yml
+      - .github/workflows/claude.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: walls-${{ github.ref }}
+  group: claude-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  walls:
-    name: walls (${{ matrix.os }})
+  claude:
+    name: claude (${{ matrix.os }})
     # GitHub's machines only: githost has no Mac, and its own are containers.
     if: github.server_url == 'https://github.com'
     runs-on: ${{ matrix.os }}
@@ -82,7 +82,7 @@ jobs:
           # is the one Claude Code's documentation gives, in its place. Only because this machine is thrown away
           # with the job: on a computer that lasts, it weakens Ubuntu's protection for every program (#332).
           ls /etc/apparmor.d | grep -i -e bwrap -e userns || true
-          # Ubuntu's own, kept for the sandbox check below, which puts it back.
+          # Ubuntu's own, kept for the last step, which puts it back.
           [ -e /etc/apparmor.d/bwrap-userns-restrict ] && cp /etc/apparmor.d/bwrap-userns-restrict "$RUNNER_TEMP/"
           for p in /etc/apparmor.d/*bwrap*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap
@@ -96,8 +96,8 @@ jobs:
               for (const [a, b] of [[c, d], [d, c]]) a.on("error", () => b.destroy()).pipe(b);
             }).listen(7979);'
           echo "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' relay) githost.test" | sudo tee -a /etc/hosts
-          echo "WALLS_GITHOST=http://githost.test:7979" >> "$GITHUB_ENV"
-      # Another version, for the upgrade walked on Windows (WALLS_NEXT): a release's build of the same code
+          echo "WALK_GITHOST=http://githost.test:7979" >> "$GITHUB_ENV"
+      # Another version, for the upgrade walked on Windows (WALK_NEXT): a release's build of the same code
       # says a plain version, where the one the tests build says -dev after it.
       - name: A next version (Windows)
         if: runner.os == 'Windows'
@@ -106,41 +106,22 @@ jobs:
           GITHOSTD_RELEASE="$v" cargo build --locked -p githostd
           cp target/debug/githost-runner.exe "$RUNNER_TEMP/next.exe"
           "$RUNNER_TEMP/next.exe" --version
-          echo "WALLS_NEXT=$(cygpath -m "$RUNNER_TEMP/next.exe")" >> "$GITHUB_ENV"
-      - name: Walls
+          echo "WALK_NEXT=$(cygpath -m "$RUNNER_TEMP/next.exe")" >> "$GITHUB_ENV"
+      - name: Claude Code on a person's computer
         if: "!cancelled()"
-        run: cargo test --locked -p githostd --test walls -- --ignored --nocapture --test-threads=1
-      # Windows has no sandbox: an agent's session started, stopped, resumed and stopped, working
-      # without one, as the person said yes to at join (githost#542).
+        run: cargo test --locked -p githostd --test claude -- --ignored --nocapture --test-threads=1
       - name: Tests
         if: "!cancelled()"
         run: cargo test --locked -p githostd
       - name: Clippy
         if: "!cancelled()"
         run: cargo clippy --locked -p githostd --all-targets -- -D warnings
-      # githost-runner's own check of the sandbox against the sandbox itself (srt), each having to say what
-      # the other does: with the profile above, where it runs, and then with Ubuntu's own profile back in
-      # its place, as a person's Ubuntu has it. That one lets bubblewrap start but takes the capabilities
-      # Claude Code's helper needs inside it, so every command fails.
-      - name: Sandbox check
+      # With Ubuntu's own profile back in place of the one above, as a person's Ubuntu has it: Claude
+      # Code's sandbox can't start, and an agent works without it, with nothing waiting on a prompt (#332).
+      - name: Where the sandbox can't start
         if: "!cancelled() && runner.os == 'Linux'"
         run: |
-          sudo apt-get install -y --no-install-recommends ripgrep
-          npm install -g @anthropic-ai/sandbox-runtime
-          echo "restricted: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)"
-          cargo test --locked -p githostd --test walls the_sandbox_check_agrees -- --ignored --nocapture
-          # An agent's commands in Claude Code's own sandbox: they run, and nothing stops it (githost#485).
-          cargo test --locked -p githostd --test e2e a_session_in_claude_codes_own_sandbox -- --ignored --nocapture
           sudo apparmor_parser -R /etc/apparmor.d/bwrap && sudo rm /etc/apparmor.d/bwrap
           sudo cp "$RUNNER_TEMP/bwrap-userns-restrict" /etc/apparmor.d/
           sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
-          WALLS_SANDBOX=restricted cargo test --locked -p githostd --test walls the_sandbox_check_agrees -- --ignored --nocapture
-          # Every command fails there in Claude Code's words, and githost-runner stops the session (githost#485).
-          WALLS_SANDBOX=restricted cargo test --locked -p githostd --test e2e a_session_in_claude_codes_own_sandbox -- --ignored --nocapture
-          # There, where the person said yes at join, an agent works without it, and nothing waits on a prompt (#332).
-          WALLS_SANDBOX=restricted cargo test --locked -p githostd --test walls where_the_sandbox_cant_start -- --ignored --nocapture
-          # A copy of bubblewrap first on PATH, which Ubuntu's profile doesn't name, with the restriction off:
-          # that one runs, and the system's still can't.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          mkdir -p "$RUNNER_TEMP/first" && cp /usr/bin/bwrap "$RUNNER_TEMP/first/"
-          PATH="$RUNNER_TEMP/first:$PATH" WALLS_SANDBOX=shadowed cargo test --locked -p githostd --test walls the_sandbox_check_agrees -- --ignored --nocapture
+          WALK_SANDBOX=restricted cargo test --locked -p githostd --test claude an_agent_works_unattended -- --ignored --nocapture

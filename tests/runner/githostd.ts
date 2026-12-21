@@ -466,8 +466,6 @@ async function main(): Promise<void> {
     // Long enough for a slow machine to begin, and short enough to see one that never does.
     begin_secs: 30,
     pass_env: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"],
-    // A mode githostd replaces on a person's computer: the computer's page says so while it stands.
-    permission_mode: "auto",
   };
   Object.assign(cfg, ours);
   writeFileSync(join(home, "config.json"), JSON.stringify(cfg, null, 2));
@@ -598,7 +596,6 @@ async function main(): Promise<void> {
     must(r.status === 200, `the computer's page → ${r.status}`);
     return text;
   };
-  const SAYS = "githost-runner on this computer says";
 
   let session = "";
   const state = async (): Promise<Sessions> =>
@@ -678,19 +675,6 @@ async function main(): Promise<void> {
         runners: readonly { readonly id: string; readonly online: boolean }[];
       }>("GET", "/api/v3/user/runners", person.token)
     ).runners.find((r) => r.id === runner.id)?.online;
-
-  await check(
-    "conditions: the computer's page says githostd uses acceptEdits in place of the auto it was set to",
-    async () => {
-      await until("the condition on the page", 30, async () => {
-        const page = await computerPage();
-        return page.includes(SAYS) &&
-          page.includes("acceptEdits, not the auto this computer was set to")
-          ? true
-          : undefined;
-      });
-    },
-  );
 
   await check(
     "socket: the computer took its start down its socket, online, and never asked for work over HTTP",
@@ -1769,19 +1753,11 @@ async function main(): Promise<void> {
   );
 
   await check(
-    "conditions: with the mode taken out and githostd started again, the page no longer says it",
+    "started again, githostd is back online",
     async () => {
-      const cfgNow = JSON.parse(
-        readFileSync(join(home, "config.json"), "utf8"),
-      ) as Record<string, unknown>;
-      delete cfgNow.permission_mode;
-      writeFileSync(join(home, "config.json"), JSON.stringify(cfgNow, null, 2));
       current = startGithostd();
       await until("back online", 60, async () =>
         (await runnerView()).online ? true : undefined,
-      );
-      await until("the condition gone from the page", 30, async () =>
-        (await computerPage()).includes(SAYS) ? undefined : true,
       );
     },
   );

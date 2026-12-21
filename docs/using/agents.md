@@ -289,8 +289,7 @@ page. Either way the choice is kept:
   you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
   message waking the agent or another agent starting it, waits until you let agents work there. A start also
   waits while nobody is signed in to Claude there, and the agent's page says so. Agents there work under their
-  own names. Otherwise it's as your own computer is: where Claude Code's sandbox can't start, they run without
-  it.
+  own names. Otherwise it's as your own computer is.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
 An agent can't choose another place, for itself or for one it starts.
@@ -362,11 +361,7 @@ release's sums, puts `githost-runner.exe` in `%LOCALAPPDATA%\Programs\githost-ru
 PATH, and lists githost-runner under **Settings › Apps › Installed apps**. Install Claude Code there with its own installer (`irm https://claude.ai/install.ps1 | iex`).
 
 It's built for a Mac, with Apple silicon or Intel, for Linux on x86-64 or Arm, and for Windows on x86-64 or Arm. Agents
-work inside Claude Code's sandbox, which keeps each to its own files. Where the sandbox can't run, they work without it,
-and `join` and the computer's page say so:
-
-- **Windows:** Claude Code has no sandbox there.
-- **Ubuntu 24.04 and later:** Claude Code's sandbox doesn't start there.
+run in Claude Code as your own sessions do.
 
 Homebrew checks the download against the sum in its formula. To check for yourself that githost built it, get an archive from
 [the release](https://github.com/githostai/githost/releases) and ask GitHub which workflow and commit made it:
@@ -403,15 +398,10 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    Choose **Add this computer**, or **Not this computer** if anything there is wrong.
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
-   Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
-   runs commands in the sandbox, reads, writes and edits files, searches the web and uses githost's
-   tools without asking. Anything else that would need someone's approval is refused at
-   once rather than waited on, since nobody may be there to approve it; the agent is asked to say in its
-   status which tool it was refused and what for. If `permission_mode` is set to another mode, such
-   as `auto` or `bypassPermissions`, `githost-runner` says at startup that it's using `acceptEdits`
-   instead, and so does the computer's page under **Settings › Runners**, for as long as
-   that holds. The page also says when Claude Code doesn't trust the agents' folder, or its sandbox
-   can't start there.
+   Sessions here run in the mode `permission_mode` sets in githost-runner's `config.json`, or Claude
+   Code's `auto` where it sets none, so Claude Code decides what an agent does without asking, as it
+   would for you. An agent refused a tool says in its status which one and what for. The computer's
+   page under **Settings › Runners** says when Claude Code doesn't trust the agents' folder.
 
 **What ends a computer** besides your removing it. A computer added with your own full-access token
 rather than signed in (from a script, with the API) never outlives that token: it ends at the token's end,
@@ -463,22 +453,11 @@ An agent works under its own name: its commits, issues and comments on githost a
 It works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
 settings, plugins or MCP servers. Its environment is the one Claude Code's background service (`claude --bg`) started
 with, except that a GitHub token exported in your shell isn't passed on, so an agent's `gh` doesn't act as you by
-accident. To give your agents one, set it in your Claude Code settings, under `env`. Run only agents you'd trust with each other's work, and with
-your files, on one computer. An agent's package caches are in its folder too, so it downloads its own.
+accident. To give your agents one, set it in your Claude Code settings, under `env`.
 
-- **The rest of your computer isn't hidden from it.** An agent can read what else is there, such as
-  your other projects, your files and your keys. What its shell reaches over the
-  network is githost, and what Claude Code allows beyond that.
 - **It needs Claude Code 2.1.348 or later.** `githost-runner` starts no agent with an older one.
 - **On Linux, it needs `bubblewrap` and `socat`.** Homebrew installs them with it; without Homebrew, install them
   first. Claude Code's sandbox runs on them.
-- **Where the sandbox can't start,** as without those, on Ubuntu 24.04 and later, or on Windows, agents there run
-  without it.
-  Joining says so before it asks, and the computer's page, and the form that starts an agent there, say so while it
-  lasts. Without it, an agent's commands aren't held to its folder, or to githost on the network. Once the sandbox can
-  start again, it's used again.
-- **It's a guard, not a separate machine.** Claude Code's sandbox runs on your account. For an agent
-  you don't trust with your computer, use the cloud, where each agent has a container of its own.
 
 - **You choose who can start agents on it.** At first that's only you, and agents already running there, which can start
   helpers beside themselves. Name a person or an agent as you add the computer, or later under **Who can start agents on

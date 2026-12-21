@@ -154,7 +154,7 @@ jobs:
           path: dist
           retention-days: 1
 
-      # What try-windows needs and can't build, having no Rust: the walls test.
+      # What try-windows needs and can't build, having no Rust: the walk with a real Claude Code (tests/claude.rs).
       - name: What tries it on Windows, built
         if: matrix.windows-trials
         env:
@@ -162,11 +162,11 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           mkdir -p "$RUNNER_TEMP/trials"
-          cargo test --locked -p githostd --test walls --no-run --message-format=json \
-            | jq -r 'select(.executable != null and .target.name == "walls") | .executable' \
-            | tr -d '\r' | while read -r at; do cp "$at" "$RUNNER_TEMP/trials/walls.exe"; done
-          ls -l "$RUNNER_TEMP/trials/walls.exe"
-          # A next version to upgrade to while the installed one runs (WALLS_NEXT): Windows can't run
+          cargo test --locked -p githostd --test claude --no-run --message-format=json \
+            | jq -r 'select(.executable != null and .target.name == "claude") | .executable' \
+            | tr -d '\r' | while read -r at; do cp "$at" "$RUNNER_TEMP/trials/claude.exe"; done
+          ls -l "$RUNNER_TEMP/trials/claude.exe"
+          # A next version to upgrade to while the installed one runs (WALK_NEXT): Windows can't run
           # a new program in a running one's place, so the switch to it is the trial's to show. Built
           # last, from this checkout stamped another version, and nothing else uses the checkout after.
           next=0.1.1-next
@@ -182,7 +182,7 @@ jobs:
         with:
           name: trials-${{ runner.os }}-${{ runner.arch }}
           path: |
-            ${{ runner.temp }}/trials/walls.exe
+            ${{ runner.temp }}/trials/claude.exe
             ${{ runner.temp }}/trials/next.exe
           retention-days: 1
 
@@ -202,10 +202,10 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           mkdir -p "$RUNNER_TEMP/trials"
-          cargo test --locked -p githostd --test walls --test e2e --no-run --message-format=json \
-            | jq -r 'select(.executable != null and (.target.name == "walls" or .target.name == "e2e")) | "\(.executable) \(.target.name)"' \
+          cargo test --locked -p githostd --test claude --test e2e --no-run --message-format=json \
+            | jq -r 'select(.executable != null and (.target.name == "claude" or .target.name == "e2e")) | "\(.executable) \(.target.name)"' \
             | while read -r at name; do cp "$at" "$RUNNER_TEMP/trials/$name"; done
-          ls -l "$RUNNER_TEMP/trials/walls" "$RUNNER_TEMP/trials/e2e"
+          ls -l "$RUNNER_TEMP/trials/claude" "$RUNNER_TEMP/trials/e2e"
           pnpm install --frozen-lockfile
           cargo fetch --locked # the build asks nothing of the network
           node scripts/prebuild.ts "$RUNNER_TEMP/trials/githost"
@@ -265,10 +265,10 @@ jobs:
           Add-Content $env:GITHUB_PATH $bin
       - name: A real Claude Code under it, with no sandbox, and an upgrade while it runs
         env:
-          WALLS_NEXT: ${{ runner.temp }}/trials/next.exe
+          WALK_NEXT: ${{ runner.temp }}/trials/next.exe
         run: |
           Set-Location crates/githostd
-          & "$env:RUNNER_TEMP/trials/walls.exe" --ignored --nocapture --test-threads=1
+          & "$env:RUNNER_TEMP/trials/claude.exe" --ignored --nocapture --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Uninstalled as Installed apps does
         timeout-minutes: 5
@@ -356,7 +356,7 @@ jobs:
           test -n "$v" || { echo "no ARG CLAUDE_CODE=<version> in crates/githostd/Dockerfile" >&2; exit 1; }
           npm install -g "@anthropic-ai/claude-code@$v"
           claude --version
-      - name: The sandbox, as walls.yml allows it
+      - name: The sandbox, as claude.yml allows it
         if: "!cancelled() && runner.os == 'Linux'"
         run: |
           eval "$($LINUXBREW shellenv)"
@@ -368,9 +368,8 @@ jobs:
           # weaken Ubuntu's protection for every program on it, which is why the guide doesn't give them (#332).
           for p in /etc/apparmor.d/*bwrap*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile bwrap $(brew --prefix)/Cellar/bubblewrap/*/bin/bwrap flags=(unconfined) {" '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap
-          # GitHub's image has Ubuntu's own bubblewrap too, whose profile went above. githost-runner checks
-          # every bubblewrap an agent could reach, so it's let run the same way: this is a computer where
-          # the sandbox works, as walls.yml's is.
+          # GitHub's image has Ubuntu's own bubblewrap too, whose profile went above: let run the same way,
+          # so this is a computer where the sandbox works, as claude.yml's is.
           if [ -x /usr/bin/bwrap ]; then
             printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile bwrap-system /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap-system
           fi
@@ -382,12 +381,12 @@ jobs:
               for (const [a, b] of [[c, d], [d, c]]) a.on("error", () => b.destroy()).pipe(b);
             }).listen(7979);'
           echo "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' relay) githost.test" | sudo tee -a /etc/hosts
-          echo "WALLS_GITHOST=http://githost.test:7979" >> "$GITHUB_ENV"
-      - name: A real Claude Code under it, kept to its own files, and the person's `claude` left as it was
+          echo "WALK_GITHOST=http://githost.test:7979" >> "$GITHUB_ENV"
+      - name: A real Claude Code under it, working unattended, and the person's `claude` left as it was
         if: "!cancelled()"
         run: |
           [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
-          cd crates/githostd && "$RUNNER_TEMP/trials/walls" --ignored --nocapture --test-threads=1
+          cd crates/githostd && "$RUNNER_TEMP/trials/claude" --ignored --nocapture --test-threads=1
 
   # The guide, followed on a machine nothing else here has touched, by somebody who already uses Claude
   # Code: every difference left in their home folder has to have a reason (tests/runner/guide.ts).

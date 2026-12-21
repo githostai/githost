@@ -307,8 +307,6 @@ impl Config {
             pass_env: env("GITHOST_PASS_ENV")
                 .unwrap_or_default()
                 .split_whitespace()
-                // Claude Code would use one of these in place of the person's sign-in, unasked.
-                .filter(|k| !codespace || !crate::runner::CLAUDE_SIGN_IN.contains(k))
                 .map(String::from)
                 .collect(),
             ..everyone
@@ -322,10 +320,9 @@ impl Config {
         self.container.as_ref().filter(|c| !c.codespace)
     }
 
-    /// Whether its agents are walled (walls.rs), from each other and from its person: on a person's
-    /// computer and in their codespace, where several sessions and the person share one user. Not in an
-    /// agent's own machine, where it's alone and the container is its wall.
-    pub fn walled(&self) -> bool {
+    /// Whether it's a person's: their computer or their codespace, where several sessions and the person
+    /// share one user. Not an agent's own machine, where it's alone.
+    pub fn persons(&self) -> bool {
         self.agents_machine().is_none()
     }
 
@@ -390,8 +387,7 @@ pub const OWN: [&str; 7] = [
 
 /// Where a project's own computer keeps its files: under the person's own home, by a hash of the folder's
 /// whole path, so no two folders share one (`harbor-web` and `harbor/web`), and its name, to be read. The
-/// hash is first since its letters are what tells one project's from another's in the rules that keep
-/// their agents apart (`walls::Walls::rules`). Short, since agents' folders are inside it and Windows'
+/// hash is first, so its letters tell one project's from another's. Short, since agents' folders are inside it and Windows'
 /// paths end at 260 characters.
 pub fn project_home(own: &Path, folder: &Path) -> PathBuf {
     let name: String = folder
@@ -577,8 +573,11 @@ mod tests {
         assert!(c.codespace() && c.agents_machine().is_none());
         assert_eq!(c.capacity, Config::default().capacity);
         assert_eq!((c.model, c.effort), (None, None));
-        // Nothing that Claude Code would use in place of the person's sign-in.
-        assert_eq!(c.pass_env, vec!["NPM_TOKEN".to_string()]);
+        // Their Codespaces secrets, every one, as their own computer would have them.
+        assert_eq!(
+            c.pass_env,
+            ["NPM_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]
+        );
         assert!(container(&[]).agents_machine().is_some() && !container(&[]).codespace());
         // A name this one doesn't know is no reason to treat the machine as an agent's.
         let unknown = Config::in_container(|k| {

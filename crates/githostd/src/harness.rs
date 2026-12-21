@@ -126,10 +126,6 @@ pub struct Claude {
     /// Claude Code's daemon, which starts the background sessions, then starts it without them,
     /// so a session's sandbox can start. Other agents' sessions keep what the container gives.
     pub no_caps: std::sync::atomic::AtomicBool,
-    /// A person's codespace: every claude command, Claude Code's daemon and so each session there starts
-    /// with no capabilities at all, and can't gain any (caps.rs). An agent's session is walled from its
-    /// person there, and a file's mode keeps nothing from a process that has root's capabilities.
-    pub bare: bool,
 }
 
 /// The last Remote Control link in a session's terminal output, as githost takes one:
@@ -416,13 +412,11 @@ impl Claude {
         a
     }
 
-    /// What a claude command may keep of githostd's capabilities: none in a person's codespace, none of
-    /// the ambient ones once a session runs under Remote Control (`no_caps`), or a session's that does.
+    /// What a claude command may keep of githostd's capabilities: none of the ambient ones once a session
+    /// runs under Remote Control (`no_caps`), or a session's that does.
     pub fn caps(&self, remote_control: bool) -> crate::caps::Caps {
         use crate::caps::Caps;
-        if self.bare {
-            Caps::None
-        } else if remote_control || self.no_caps.load(std::sync::atomic::Ordering::Relaxed) {
+        if remote_control || self.no_caps.load(std::sync::atomic::Ordering::Relaxed) {
             Caps::NoAmbient
         } else {
             Caps::Kept
