@@ -103,7 +103,7 @@ async function setPlace(
   const { context } = access;
   requireOwned(context, agentId);
   if (choice !== null && choice.runner !== null)
-    RunnerOps.requireComputer(context, choice.runner);
+    RunnerOps.requirePlaceable(context, choice.runner, by);
   context.storage.transactionSync(() =>
     PlaceSql.set(context.sql, agentId, choice, { id: by, at: now }),
   );

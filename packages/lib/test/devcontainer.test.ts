@@ -143,9 +143,9 @@ void test("a broken file is a recovery: nothing applied, and why", async () => {
     strictEqual(s.size, undefined);
     deepStrictEqual(s.devcontainer.features, {});
     strictEqual(s.devcontainer.postCreateCommand, undefined);
-    const note = s.devcontainer.notes[0] ?? "";
+    const [note = "", recovery = ""] = s.devcontainer.notes;
     ok(note.includes(why), note);
-    ok(note.includes("recovery"), note);
+    ok(recovery.includes("recovery"), recovery);
   }
   const tooLarge = await start(null);
   strictEqual(tooLarge.devcontainer.recovery, true);
