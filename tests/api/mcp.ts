@@ -132,6 +132,7 @@ const WRITES = [
   "commit_files",
   "save_wiki_page",
   "remove_archived",
+  "ask_for_key",
   "promote",
   "project_add_field",
   "project_change_field",
