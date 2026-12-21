@@ -4476,9 +4476,9 @@ describe("push hooks on a push", () => {
         .toArray()
         .map((e): unknown => JSON.parse(e.entry)),
     );
-    expect(logged).toEqual([
-      expect.objectContaining({
-        by: expect.objectContaining({ id: OWNER.id }),
+    expect(logged).toMatchObject([
+      {
+        by: { id: OWNER.id },
         on: { kind: "repository", id: r.repoId },
         before: null,
         after: {
@@ -4489,7 +4489,7 @@ describe("push hooks on a push", () => {
           commit: A,
           pull: null,
         },
-      }),
+      },
     ]);
   });
 

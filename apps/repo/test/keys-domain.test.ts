@@ -1002,12 +1002,12 @@ describe("the next use is refused once", () => {
         (await copiesAt(owner, repoId)).filter(
           (e) => e.what === "secret" && e.after === null,
         ),
-      ).toEqual([
-        expect.objectContaining({
-          before: expect.objectContaining({ name: "MY_TOKEN" }),
-          by: expect.objectContaining({ id: OWNER }),
-          from: expect.objectContaining({ why: "repository-transferred" }),
-        }),
+      ).toMatchObject([
+        {
+          before: { name: "MY_TOKEN" },
+          by: { id: OWNER },
+          from: { why: "repository-transferred" },
+        },
       ]);
     // What its new owner sets stays, when the same move is heard again.
     await put("THEIR_TOKEN");
