@@ -266,8 +266,7 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
         const center = () =>
           cur === null ? nav.scrollLeft : landOnTab(nav, cur, { edge: 2.5 * rem, clear: 5.5 * rem });
-        // Center again whenever a tab's width changes (the typeface arrives after the page says its
-        // fonts are ready, a count comes in), and as the window narrows or widens, unless the reader
+        // Center again whenever a tab's width changes (the typeface arrives, a count comes in), and as the window narrows or widens, unless the reader
         // has scrolled the strip themselves.
         let placed = center();
         const again = () => { if (nav.scrollLeft === placed) placed = center(); mark(); };

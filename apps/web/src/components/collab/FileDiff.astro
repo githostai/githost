@@ -134,10 +134,11 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
             if (l === null) return null;
             const side = l.t === "del" ? "LEFT" : "RIGHT";
             const num = side === "LEFT" ? l.old! : l.new!;
-            // A line's number: a link that opens a comment form under it, for whoever may comment.
+            // A line's number: a link that opens a comment form under it, for whoever may comment. Its
+            // name is short, since it's read on every line, and the table around it names the file.
             const numLink = (c: Code, s: "LEFT" | "RIGHT") => {
               const n = s === "LEFT" ? c.old! : c.new!;
-              return can.can_comment.ok ? <a href={link(s, n)} aria-label={`Comment on ${s === "LEFT" ? "old" : "new"} line ${n} of ${f.filename}`}><span aria-hidden="true" class="plus">+</span>{n}</a> : n;
+              return can.can_comment.ok ? <a href={link(s, n)} aria-label={`Comment on ${s === "LEFT" ? "old " : ""}line ${n}`}><span aria-hidden="true" class="plus">+</span>{n}</a> : n;
             };
             const kind = (c: Code | null) => (c === null ? "none" : c.t);
             return (
