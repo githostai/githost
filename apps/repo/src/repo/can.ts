@@ -11,6 +11,7 @@
 import {
   stoppedRefusal,
   type Claims,
+  type Mod as ClaimsMod,
   type Principal as ClaimsPrincipal,
   type Stopped as ClaimsStopped,
   type Token as ClaimsToken,
@@ -31,9 +32,12 @@ import {
 } from "@githost/lib/http-error";
 import { ENDED, isEnded } from "../refs/refs.ts";
 import * as Acts from "../acts/acts.ts";
+import * as ActsSql from "../acts/acts-sql.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
+import * as PushHooksCallsSql from "../pushhooks/pushhooks-calls-sql.ts";
+import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
 import type * as Protection from "../protection/protection.ts";
 import {
   summary as protectionSummary,
@@ -304,6 +308,8 @@ function subjectOf(access: Pick<Repo.ContextAccess, "claims">): CanSubject {
         : { ...NO_ONE, kind: "service" };
     case "job":
       return { ...NO_ONE, kind: "job" };
+    case "mod":
+      return { ...NO_ONE, login: MODS_LOGIN, kind: "mods" };
     case "runner":
     case "report":
     case "packs":
@@ -1533,6 +1539,58 @@ function canMods(
   );
 }
 
+/**
+ * can() for a mod's run calling in (the `mod` claims): on its own repository, as canMods, by the run's
+ * row and the permissions register.ts declares now, so a run that ended does nothing and a permission
+ * taken out holds at once. A register.ts that declares none lets its hooks call for nothing: the
+ * default is for what a hook returns, and whoever landed such a file never agreed to more. On any
+ * other repository it's a visitor, who reads what's public. No call.
+ */
+async function canModCall(
+  access: Repo.ContextAccess,
+  c: ClaimsMod,
+  action: Action,
+  params: CanParams,
+  exact: boolean,
+): Promise<CanAnswer> {
+  const { entity, sql } = access.context;
+  if (c.repoId !== entity.repoId) {
+    if (entity.visibility === "public" && !action.endsWith(":read"))
+      refuse(403, "forbidden", "a mod acts on its own repository only");
+    return {
+      ...(await canAs(
+        { ...access, claims: undefined, iss: undefined },
+        NO_ONE,
+        action,
+        params,
+        exact,
+      )),
+      visitor: true,
+    };
+  }
+  const run = PushHooksCallsSql.select(sql, c.run, c.attempt);
+  if (run === undefined)
+    return refuse(401, "unauthenticated", "this mod's run has ended");
+  const landing = ActsSql.select(sql, run.landing);
+  if (landing.accountId === null)
+    return refuse(
+      403,
+      "forbidden",
+      "githost doesn't know who put register.ts in place, so no one answers for what it does",
+    );
+  return canMods(
+    access,
+    {
+      perms: PushHooksSql.selectRegistration(sql)?.permissions ?? {},
+      landing,
+      hook: run.hook,
+      cause: run.cause,
+    },
+    action,
+    params,
+  );
+}
+
 /** `exact`: the answer's role is the caller's own; else only the yes is (allows()). */
 async function canAs(
   access: Repo.ContextAccess,
@@ -1549,6 +1607,10 @@ async function canAs(
     : undefined;
   if (rule === undefined)
     return refuse(403, "forbidden", `unknown action ${action}`);
+  // canMods and canStill carry no claims, so this is only a run's own call.
+  const calling = decidingClaims(access.claims);
+  if (calling?.kind === "mod")
+    return canModCall(access, calling, action, params, exact);
   const repo = access.context.entity;
   if (
     repo.state !== "live" &&

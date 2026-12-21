@@ -2,6 +2,8 @@
 // payer's Tenant (`account/plan`), which admits and counts; Account reads usage back from the
 // Tenant for display and billing, and keeps the agents limit itself.
 
+import type * as PlanConfig from "./plan-config.ts";
+
 /** A change of plan: billing's (Stripe's events) or an administrator's. */
 interface PlanChange {
   readonly plan: string;
@@ -84,6 +86,8 @@ interface BillingView {
     readonly label: string;
     readonly price: string | null;
     readonly description: string | null;
+    /** What it includes, so an offer says what the money buys. */
+    readonly limits: PlanConfig.PlanLimits;
     readonly purchasable: boolean;
   }[];
   readonly hasCustomer: boolean;

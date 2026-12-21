@@ -847,7 +847,7 @@ function requireNotRetired(context: Account.Context): void {
       type: "retired",
       message:
         entity.login +
-        " is a placeholder for an imported identity: it never acts here",
+        " is only a name, for what was done before it was here: it never acts here",
     });
   if (entity.retiredAt !== null)
     throw new HttpError({
@@ -1101,7 +1101,11 @@ async function stoppedOf(
     // The stop its creator's leaving put says so, as the organization's agents list does.
     return StopOps.isCreatorLeft(access.context)
       ? { reason: "creator_left", orgId: ownerId, stop }
-      : { reason: "stopped", ...stop };
+      : {
+          reason: "stopped",
+          ...stop,
+          stops: StopOps.standingStops(access.context),
+        };
   }
   const head = chain.at(-1);
   // A person's agent is headed by its owner; an organization's, by the person who made the first.
@@ -1115,8 +1119,10 @@ async function stoppedOf(
 /**
  * GET /tree: the agent's place in its tree, by id, and whether it's stopped (stoppedOf, 1). Its grant
  * and narrowings go only to the near: itself, an account in its chain (an organization's Tenant, 1),
- * its person owner, or a site administrator (the caller's own Account, 1), each asked only when
- * nothing nearer settles it.
+ * its person owner, or a site administrator (their Account, 1), as whom the scheduled backup reads too
+ * (isSiteAdminReading), each asked only when nothing nearer settles it. Who stopped it and why go to
+ * the near and to an owner of its organization (1, only for a stopped agent), who are whoever may read its
+ * sessions (SessionOps.isReader) and an administrator; anyone else reads only that it's unavailable.
  */
 async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
   const { context } = access;
@@ -1124,6 +1130,14 @@ async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
   if (entity.type !== "Bot") throw notAnAgent();
   const tree = AgentsSql.selectTree(context.sql, entity.accountId);
   if (tree === undefined) throw notAnAgent();
+  const stopped = await stoppedOf(access, entity.ownerId, tree.chain);
+  const near =
+    AccountOps.isSelf(access) ||
+    AccountOps.isPersonOwner(access) ||
+    (await AccountOps.isChainMember(access, tree.chain)) ||
+    (await AccountOps.isSiteAdminReading(access));
+  const hearsWhy =
+    stopped === null || near || (await AccountOps.isOrgOwner(access));
   const far: Agents.Tree = {
     accountId: entity.accountId,
     creatorId: tree.creatorId,
@@ -1139,13 +1153,8 @@ async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
           },
     // A revocation running through its children; retirement's and stops come with their sagas.
     cascade: cascadeOf(context.sql, entity.retiredAt),
-    stopped: await stoppedOf(access, entity.ownerId, tree.chain),
+    stopped: hearsWhy ? stopped : { reason: "unavailable" },
   };
-  const near =
-    AccountOps.isSelf(access) ||
-    AccountOps.isPersonOwner(access) ||
-    (await AccountOps.isChainMember(access, tree.chain)) ||
-    (await AccountOps.isSiteAdmin(access));
   if (!near) return far;
   // After the await: read the grant as it stands now.
   const grant = AgentsSql.selectGrant(context.sql, entity.accountId);
@@ -2215,7 +2224,7 @@ function parsePlaceholderBody(
   now: number,
 ): Agents.PlaceholderBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, createdAt } = body;
+  const { name, createdAt, formerIds } = body;
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -2226,25 +2235,41 @@ function parsePlaceholderBody(
     throw invalid(
       "created_at: null, or a time in the past (shown as when it was made)",
     );
-  return { name, createdAt };
+  if (
+    formerIds !== undefined &&
+    !(
+      Array.isArray(formerIds) &&
+      formerIds.length <= 100 &&
+      formerIds.every((x) => isId(x))
+    )
+  )
+    throw invalid("formerIds: at most 100 agent ids");
+  return {
+    name,
+    createdAt,
+    formerIds: Array.isArray(formerIds) ? formerIds.filter(isId) : [],
+  };
 }
 
 /**
  * Who may make a placeholder here: an owner of the organization (its Tenant says, 1) on a
  * full credential or their token that manages its agents, never a session's; or one of its agents
  * rooted in an owner: its person still an owner (1), and it may start agents, its grant not ended
- * (its Account, 1). Or a site administrator restoring a backup (S(api, admin), whom api
- * asked auth about), for a retired agent its history names. Who it is, for the audit log.
+ * (its Account, 1). Or, at a person's Account too, a site administrator restoring a backup
+ * (S(api, admin), whom api asked auth about), for a retired agent its history names; only that one
+ * says what ids it had. Who it is, for the audit log.
  */
 async function requirePlaceholderMaker(
   access: Account.ContextAccess,
+  body: Agents.PlaceholderBody,
   now: number,
 ): Promise<number> {
   const { context } = access;
   const org = context.entity;
   const principal = AccountOps.principalOf(access);
-  if (org.type !== "Organization")
-    throw invalid("Placeholders are an organization's");
+  // An agent owns no agents, whoever asks.
+  if (org.type === "Bot")
+    throw invalid("Placeholders are a person's or an organization's");
   const { caller } = access;
   if (
     caller.kind === "claims" &&
@@ -2254,6 +2279,14 @@ async function requirePlaceholderMaker(
     caller.opened.claims.acting.kind === "for"
   )
     return caller.opened.claims.acting.id;
+  if (org.type !== "Organization")
+    throw invalid("Placeholders are an organization's");
+  if ((body.formerIds ?? []).length > 0)
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "Only a restore says what ids an agent had before",
+    });
   const refused = new HttpError({
     status: 403,
     type: "forbidden",
@@ -2295,14 +2328,15 @@ async function requirePlaceholderMaker(
 }
 
 /**
- * POST /agents/placeholders, at an organization: an
- * agent `org/name` for an identity from before githost, made already retired, so history can name
+ * POST /agents/placeholders: at an organization, an agent `org/name` for an identity from before
+ * githost, or at a person or an organization, one a restored backup's history names that was retired
+ * before it (githost#596). Made already retired, so history can name
  * it. It has no credential, no session, no budget and the empty grant, and every path that could
  * revive or empower an agent refuses it, as it does any retired agent. A name a real agent has or
  * had (live or retired) is 409, naming it, so an importer maps to that one and no twin is made; a
- * placeholder there already is answered again (200, `created: false`). Its organization is its
+ * placeholder there already is answered again (200, `created: false`). Its owner is its
  * creator and the root of its chain; who made it, and when, is in its audit log. Calls: the
- * maker's (1–2), the team names (1), an id block (≤1), its construction (1), the directory's index
+ * maker's (1–2), an organization's team names (1), an id block (≤1), its construction (1), the directory's index
  * and its retirement there (2).
  */
 async function makePlaceholder(
@@ -2313,7 +2347,7 @@ async function makePlaceholder(
   const { context } = access;
   const org = context.entity;
   const body = parsePlaceholderBody(raw, now);
-  const by = await requirePlaceholderMaker(access, now);
+  const by = await requirePlaceholderMaker(access, body, now);
   const login = org.login + "/" + body.name;
   const taken = (agent: AgentsSql.Owned, live: boolean): HttpError =>
     new HttpError({
@@ -2335,7 +2369,7 @@ async function makePlaceholder(
   // Live: a real agent (409), or a placeholder a call that stopped partway left, finished here.
   if (held !== undefined && !held.placeholder) throw taken(held, true);
   if (held === undefined) {
-    await requireNoTeam(access, body.name);
+    if (org.type === "Organization") await requireNoTeam(access, body.name);
     const accountId = await nextId(context);
     // After the awaits: the name may have been taken meanwhile.
     const live = AgentsSql.selectLiveByName(context.sql, body.name);
@@ -2402,6 +2436,9 @@ async function makePlaceholder(
       name: body.name,
       makerId: org.accountId,
       placeholder: true,
+      ...(body.formerIds === undefined || body.formerIds.length === 0
+        ? {}
+        : { formerIds: body.formerIds }),
     },
     body.createdAt ?? now,
   );

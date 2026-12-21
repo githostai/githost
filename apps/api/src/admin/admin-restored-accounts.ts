@@ -19,9 +19,9 @@
 //   which its home keeps instead of taking the restore as an end (#188). Its
 //   first token is answered once, unless `token: false` or the caller is the instance's restore
 //   (instance-restore.ts), which never gets one.
-// - With `placeholder: true`, a retired agent of an organization that a backup's history names and its
-//   accounts don't carry: made already retired, with no token, grant or budget, so the restored rows
-//   still say who acted (its Account's POST /agents/placeholders with S(api, admin)). 200 when it's
+// - With `placeholder: true`, a retired agent of a person or an organization that a backup's history
+//   names and its accounts don't carry: made already retired, with no token, grant or budget, so the
+//   restored rows and its commits (`formerIds`, a restore's alone) still say who acted (its Account's POST /agents/placeholders with S(api, admin)). 200 when it's
 //   there already; 409 when a real agent has or had the name, which names them already.
 // 409 for a name taken.
 //
@@ -256,15 +256,13 @@ async function restoreAccount(
   if (o === undefined || o.retired_at !== null)
     return fail(422, "owner must be a user or organization");
   if (v["placeholder"] === true) {
-    if (o.type !== "Organization")
-      return fail(422, "a placeholder is an organization's");
     const held = await makePlaceholder(
       {
         AccountDomain: call.env.AccountDomain,
         token: (await adminAccess(call.env, caller, req)).token,
       },
       { accountId: o.id },
-      { name: own, createdAt: createdAt ?? null },
+      { name: own, createdAt: createdAt ?? null, formerIds },
     ).catch(takenAs409);
     return json(
       {
