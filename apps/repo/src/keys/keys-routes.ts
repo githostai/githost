@@ -1,8 +1,15 @@
 // The keys Domain's routes, within its object `r<repoId>`, and Repo's at `/keys`, which decide who may and
 // pass the call on.
-import { principal, service, type Route } from "@githost/lib/route-table";
+import {
+  FRONTS,
+  principal,
+  service,
+  type Route,
+} from "@githost/lib/route-table";
 
 const MANAGE = service(["repo"], "keys");
+/** A front asking for its caller (mcp's ask_for_key): what may be done is the caller's, as on a principal's seal. */
+const COLLAB = service(FRONTS, "collab");
 /** Repo's export, for the administrator taking it (export-ops.ts): the only reads that carry boxes out. */
 const EXPORT = service(["repo"], "keys-export");
 /** Repo's restore, for the administrator restoring (restore-ops.ts): the only writes of `sealed_as`. */
@@ -367,7 +374,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     aspect: "keys",
     method: "POST",
     path: "/keys/asks",
-    accepts: [principal],
+    accepts: [principal, COLLAB],
     subrequests: 9,
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },

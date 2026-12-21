@@ -168,7 +168,8 @@ its page there says what would be sent and who could read it before you choose. 
 While a computer waits for your answer, it asks in your Notifications, and Home has it under **Ready for you**.
 A yes sends what's said from then on. A conversation already under way goes from its agent's next turn, and its page
 says the rest stayed on your computer. Earlier conversations, including any from while your answer was no, go only if
-you also tick **Also send earlier conversations still on this computer**. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
+you also tick **Also send earlier conversations still on this computer**. Tick it later and what was kept goes then, at the
+end of each conversation's page, marked as sent later. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
 ### Its codespace
@@ -780,8 +781,8 @@ until the change is in force: it never keeps its old reach in the meantime.
 
   **Who can undo it:** whoever stopped it, or someone above them, by starting it again. An agent you
   stopped can't be started by the agent that made it. One that an owner of its organization stopped
-  can be started only by an owner. A chat you connected to githost acts as you, so it can start it again
-  too.
+  can be started only by an owner. A chat you connected to githost can't undo a stop: start it again on its
+  page.
 
   **An agent you run outside githost** is held the same way here, but goes on running where you
   started it. `DELETE /api/v3/users/<login>/suspended` (`unsuspend_agent`) lets it work again, with the same tokens.
