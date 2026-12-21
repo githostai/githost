@@ -246,8 +246,8 @@ function personActedFor(caller: Caller): number | undefined {
 
 /**
  * What takes the person themselves (lib's actsAsPerson): signed in, on a full-access token of theirs,
- * or in a browser such a token opened. 403 `sign-in-required` for anything less: a fine-grained
- * token, a connected app, or anything an agent holds. `what` says what it takes the person for, as
+ * in a browser such a token opened, or an app they connected. 403 `sign-in-required` for anything
+ * less: a fine-grained token, or anything an agent holds. `what` says what it takes the person for, as
  * a sentence.
  */
 const signInRequired = (what: string): HttpError =>
@@ -256,7 +256,7 @@ const signInRequired = (what: string): HttpError =>
     type: "sign-in-required",
     message:
       what +
-      " A fine-grained token, a connected app or an agent can't: sign in, or use a full-access token.",
+      " A fine-grained token or an agent can't: sign in, or use a full-access token.",
   });
 
 /**
@@ -271,7 +271,7 @@ function requirePersonFor(caller: Caller, what: string): number {
       : undefined;
   if (
     acting?.kind !== "on" ||
-    acting.claims.kind !== "user" ||
+    (acting.claims.kind !== "user" && acting.claims.kind !== "connector") ||
     !actsAsPerson(acting.claims)
   )
     throw signInRequired(what);

@@ -389,6 +389,43 @@ describe("a member who leaves", () => {
       ),
     ).toBe(0);
   });
+  it("has their own roles deleted by the cascade, a short page a step, each audited (githost#686)", async () => {
+    const repos = Array.from({ length: 120 }, (_, i) => 70_000 + i);
+    await put(
+      `INSERT INTO access (repo_id, account_id, role, creator_path, given_at) VALUES ${repos.map((r) => `(${String(r)}, ${String(MEMBER)}, 'write', NULL, 1)`).join(", ")}`,
+      // And as many invitations to other repositories, which go in the same steps.
+      `INSERT INTO invitations (kind, repo_id, invitee_id, role, invited_by, created_at, expires_at) VALUES ${repos.map((r) => `('repo', ${String(r + 1000)}, ${String(MEMBER)}, 'write', ${String(PERSON)}, 1, ${String(Date.now() + 86_400_000)})`).join(", ")}`,
+    );
+    await ok(await owner(), "DELETE", `/reach/members/${String(MEMBER)}`);
+    const own = (): Promise<number> =>
+      count(
+        `SELECT COUNT(*) AS n FROM access WHERE account_id = ${String(MEMBER)}`,
+      );
+    const counts: number[] = [await own()];
+    let written = 0;
+    let read = 0;
+    for (;;) {
+      // Held on an object: set inside the callback, which a plain `let` hides from the lint.
+      const step = { stepped: false };
+      const rows = await ownRowsOf(stub(), async () => {
+        step.stepped = await stepOnce();
+      });
+      if (!step.stepped) break;
+      written = Math.max(written, rows.written);
+      read = Math.max(read, rows.read);
+      counts.push(await own());
+    }
+    const invites = await count(
+      `SELECT COUNT(*) AS n FROM invitations WHERE invitee_id = ${String(MEMBER)}`,
+    );
+    console.log(
+      `own rows: ${JSON.stringify(counts)}, at most ${String(read)} read and ${String(written)} written a step`,
+    );
+    // A page of their rows, each with its own audit entry, then a page of invitations, never both in a
+    // step: 507 written for a full page of rows, 908 when a step took both (2026-12-21).
+    expect([counts.slice(0, 4), invites]).toEqual([[120, 70, 20, 0], 0]);
+    expect(written).toBeLessThanOrEqual(560);
+  });
 });
 
 describe("a role taken from an agent with agents below it", () => {
@@ -521,10 +558,14 @@ describe("a role taken from an agent with agents below it", () => {
     console.log(
       `withdrawn step: ${String(few.read)}/${String(few.written)} at 5, ${String(many.read)}/${String(many.written)} at 50, a full page: ${String(each)} written an agent`,
     );
-    // MECHANISMS.md §2 designs ≤ 4 written an agent below. Measured 19 with an audit entry for each row
-    // and each agent kept out, 7 with one a page, 5 with its telling one message a page too (2026-12-21):
-    // its row's delete with its logins count, and the shut_out that keeps it out (githost#686).
+    // The bound for an agent below: ≤ 6 written and ≤ 20 read, held here (the wiki's What githost may cost
+    // says why). Measured 19 written with an audit entry for each row and each agent kept out, 7 with one a
+    // page, 5 with its telling one message a page too (2026-12-21): its row's delete with its logins count,
+    // and the shut_out that keeps it out (githost#686).
     expect(each).toBeLessThanOrEqual(6);
+    // Reads, about 18 an agent, stay: its rows' triggers keep logins, reach marks and codespaces due right
+    // for every write, which is worth more than the reads they cost.
+    expect((many.read - few.read) / 45).toBeLessThanOrEqual(20);
   });
 });
 

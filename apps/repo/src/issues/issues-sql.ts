@@ -4177,15 +4177,16 @@ interface FinishedRow {
   readonly closedAt: number | null;
   readonly closedById: number | null;
   readonly stateReason: string | null;
+  readonly typeId: number | null;
 }
 
 /** The closed among the `among` issues and pull requests changed last. */
 function selectLastClosed(sql: SqlStorage, among: number): FinishedRow[] {
   return sql
     .exec<FinishedRow & Record<string, number | string | null>>(
-      "SELECT number, isPull, title, authorId, createdAt, mergedAt, closedAt, closedById, stateReason FROM (" +
+      "SELECT number, isPull, title, authorId, createdAt, mergedAt, closedAt, closedById, stateReason, typeId FROM (" +
         "SELECT number, is_pull AS isPull, title, author_id AS authorId, created_at AS createdAt, merged_at AS mergedAt, " +
-        "closed_at AS closedAt, closed_by_id AS closedById, state_reason AS stateReason, state " +
+        "closed_at AS closedAt, closed_by_id AS closedById, state_reason AS stateReason, type_id AS typeId, state " +
         "FROM issues ORDER BY updated_at DESC LIMIT ?) WHERE state = 'closed'",
       among,
     )

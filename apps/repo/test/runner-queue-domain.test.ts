@@ -2444,6 +2444,141 @@ describe("the channel", () => {
   });
 });
 
+describe("a person's own computer's machine door, through its runner's own connection (link/computer-door.ts)", () => {
+  const visitor: Sealed = {
+    kind: "claims",
+    claims: { kind: "service", purpose: "machine", for: 901 },
+  };
+  const by = (id: number): Record<string, string> => ({
+    "x-githost-by": String(id),
+  });
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 50));
+  /** The runner's socket, and each `door` frame it's sent. */
+  async function runner(): Promise<{
+    readonly ws: WebSocket;
+    readonly doors: { id: string; head: unknown }[];
+  }> {
+    const res = await call(RN1, "GET", "/socket", runnerSeal, null, {
+      Upgrade: "websocket",
+    });
+    const ws = res.webSocket;
+    if (ws === null) throw new Error("no socket");
+    const doors: { id: string; head: unknown }[] = [];
+    ws.addEventListener("message", (e) => {
+      const frame: unknown = JSON.parse(
+        typeof e.data === "string" ? e.data : "null",
+      );
+      if (Reflect.get(Object(frame), "kind") === "door")
+        doors.push({
+          id: String(Reflect.get(Object(frame), "id")),
+          head: Reflect.get(Object(frame), "head"),
+        });
+    });
+    ws.accept();
+    await settle();
+    return { ws, doors };
+  }
+  /** githost-runner dialing back for `id`, as door_bridge.rs does. */
+  const dialBack = (id: string): Promise<Response> =>
+    call(RN1, "GET", "/door/" + id, runnerSeal, null, { Upgrade: "websocket" });
+
+  it("asks who first: anyone but its person learns nothing of it, not even whether it's connected", async () => {
+    await fresh(RN1);
+    await register(RN1, 1);
+    const typeOf = async (res: Response): Promise<[number, unknown]> => [
+      res.status,
+      Reflect.get(Object(await res.json()), "type"),
+    ];
+    const ask = (headers: Record<string, string>): Promise<Response> =>
+      call(RN1, "GET", "/machine/ls?path=", visitor, null, headers);
+    // Not connected: its person hears it's offline, and which computer; anyone else, only no.
+    expect(await typeOf(await ask(by(A.org)))).toEqual([
+      403,
+      "machine-person-only",
+    ]);
+    const offline = await ask(by(A.person));
+    expect(offline.status).toBe(409);
+    expect(await offline.json()).toMatchObject({
+      type: "offline",
+      computer: { id: "rn1" },
+    });
+    const { ws } = await runner();
+    expect(await typeOf(await ask(by(A.org)))).toEqual([
+      403,
+      "machine-person-only",
+    ]);
+    expect(await typeOf(await ask({}))).toEqual([403, "machine-person-only"]);
+    ws.close();
+  });
+
+  it("carries a call to the door and its answer back, on a dial-back taken once", async () => {
+    await fresh(RN1);
+    await register(RN1, 1);
+    const { ws, doors } = await runner();
+    const answer = call(
+      RN1,
+      "GET",
+      "/machine/ls?path=src&cookie=no",
+      visitor,
+      null,
+      { ...by(A.person), Authorization: "x", cookie: "githost_session=s" },
+    );
+    await settle();
+    expect(doors).toHaveLength(1);
+    const [door] = doors;
+    if (door === undefined) throw new Error("no door frame");
+    expect(door.id).toMatch(/^[0-9a-f]{64}$/);
+    // The door's own path, from the engine's allow-list, and none of the page's credentials.
+    expect(door.head).toMatchObject({
+      method: "GET",
+      path: "/ls?path=src",
+      upgrade: false,
+      body: false,
+    });
+    expect(JSON.stringify(door.head)).not.toMatch(
+      /cookie|authorization|githost_session/i,
+    );
+    const back = await dialBack(door.id);
+    expect(back.status).toBe(101);
+    const bridge = back.webSocket;
+    if (bridge === null) throw new Error("no dial-back");
+    bridge.accept();
+    bridge.send(
+      JSON.stringify({
+        status: 200,
+        headers: [["content-type", "application/json"]],
+      }),
+    );
+    bridge.send(new TextEncoder().encode('{"entries":'));
+    bridge.send(new TextEncoder().encode("[]}"));
+    bridge.send(JSON.stringify({ end: true }));
+    const res = await answer;
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ entries: [] });
+    // Taken once: the same id again, or one nobody asked for, is refused.
+    expect((await dialBack(door.id)).status).toBe(404);
+    expect((await dialBack("0".repeat(64))).status).toBe(404);
+    ws.close();
+  });
+
+  it("says its person's computer is offline when it doesn't dial back", async () => {
+    await fresh(RN1);
+    await register(RN1, 1);
+    const { ws } = await runner();
+    const res = await call(
+      RN1,
+      "GET",
+      "/machine/ls?path=",
+      visitor,
+      null,
+      by(A.person),
+    );
+    expect(res.status).toBe(409);
+    expect(Reflect.get(Object(await res.json()), "type")).toBe("offline");
+    ws.close();
+  });
+});
+
 describe("a computer's socket (docs/contributing/runners.md)", () => {
   /** A socket opened as the runner, with each frame it's sent, parsed. */
   async function connect(): Promise<{
@@ -6434,7 +6569,8 @@ describe("a container runner", () => {
     }
     expect(answers).toEqual([
       [404, "not-found"],
-      [409, "own-computer"],
+      // A person's own computer opens for that person alone (computer-door.ts), and auth named nobody here.
+      [403, "machine-person-only"],
       [401, "unauthenticated"],
     ]);
   });

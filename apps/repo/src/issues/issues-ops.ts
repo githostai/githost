@@ -1425,6 +1425,17 @@ function deleteComment(
       now,
       acting.actor.accountId,
     );
+    IssuesSql.insertEvent(
+      context.sql,
+      row.number,
+      acting.actor,
+      {
+        event: "comment_deleted",
+        comment: commentId,
+        commentAuthor: row.authorId,
+      },
+      now,
+    );
     const issue = IssuesSql.selectRow(context.sql, row.number);
     if (issue !== undefined)
       IssuesXref.rewritten(
