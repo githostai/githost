@@ -85,6 +85,7 @@
     "RunnerQueueDomain scan: SELECT seq, session, agent_id AS agentId, state, why, cause, native_id AS nativeId, workdir, kept, until, remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, incident, cut, by_id AS by FROM outbox ORDER BY seq LIMIT ?": "to sweep",
     "TenantDomain scan: DELETE FROM facts_out WHERE repo_id IN (SELECT c.value->>0 FROM json_each(?) c WHERE c.value->>1 >= facts_out.version AND c.value->>2 >= facts_out.rewrite) RETURNING repo_id": "to sweep",
     "TenantDomain scan: SELECT 1 FROM agent_reach_marks LIMIT 1": "reads one row: the first, in key order",
+    "TenantDomain scan: SELECT 1 FROM blocks LIMIT 1": "reads one row: the first, in key order",
     "TenantDomain scan: SELECT 1 FROM team_ranks_due LIMIT 1": "reads one row: the first, in key order",
     "TenantDomain scan: SELECT webhook_id AS webhookId, active, events, url, content_type AS contentType, insecure_ssl AS insecureSsl, secret, last_code AS lastCode, last_status AS lastStatus, last_message AS lastMessage, version, created_at AS createdAt, updated_at AS updatedAt FROM webhooks ORDER BY webhook_id LIMIT ?": "an organization's webhooks, 20 at most (MAX_HOOKS), and none for a person",
     "TenantDomain scan: SELECT what, id, after, mark FROM org_codespaces_due LIMIT 1": "reads one row: the first, in key order",

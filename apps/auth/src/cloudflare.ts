@@ -66,7 +66,7 @@ interface AuthEnv {
   readonly STRIPE_API_BASE: string;
   /** A customer portal configuration (bpc_…); "" is the Stripe account's default. */
   readonly STRIPE_PORTAL_CONFIGURATION: string;
-  /** The operator's plans, JSON (plan/plan-config.ts); "" is off: nothing is limited. */
+  /** The operator's plans, JSON (@githost/lib/plan-config); "" is off: nothing is limited. */
   readonly PLANS: string;
   /** The instance's public origin. */
   readonly PUBLIC_ORIGIN: string;
