@@ -12,6 +12,7 @@ import type {
   DurableObjectStub,
 } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
+import { reads } from "@githost/directory/d1";
 import { AGENT_IDS } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
 import * as StreamOps from "../src/inbox/stream/stream-ops.ts";
@@ -2476,7 +2477,7 @@ describe("what a repository's mods may send, over HTTP", () => {
       ),
     );
     await runInDurableObject(stub, async (instance: RepoDomain) => {
-      const { context } = instance;
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       await CiSecretsOps.putSecret(
         { context, claims: undefined, iss: undefined },
