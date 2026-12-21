@@ -470,7 +470,7 @@ function list(
   }
   // Short with more to walk, for author: or involves:: the person's own entries, when they're few, say
   // the rest at once (#580).
-  if (out.length < q.limit && person === null) {
+  if (out.length < q.limit) {
     const own = namedFrom(true);
     if (own !== undefined) return fromNamed(own);
   }
