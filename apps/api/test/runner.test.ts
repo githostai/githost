@@ -358,6 +358,61 @@ describe("the runner protocol's calls", () => {
     ]);
   });
 
+  it("passes on the cause a runner names, where the causes table has it, with a state, a report and a job's answer", async () => {
+    const w = fakeWorld({
+      account: account(),
+      runnerQueue: (s) =>
+        s.path === "/report"
+          ? { status: 200, body: { stop: [], unknown: [] } }
+          : s.path === "/sessions/s-1/state"
+            ? { status: 204, body: null }
+            : undefined,
+    });
+    const why =
+      "its last turn failed: It hasn't answered since it was last started";
+    await call(w, "POST", "/api/runner/sessions/s-1/state", {
+      auth: AUTH,
+      body: { state: "asleep", why, status: "waiting", cause: "unanswered" },
+    });
+    expect(w.sent.at(-1)).toMatchObject({
+      path: "/sessions/s-1/state",
+      body: { state: "asleep", why, cause: "unanswered" },
+    });
+    // A machine stopped under its turn: its cut, and its cause.
+    await call(w, "POST", "/api/runner/sessions/s-1/state", {
+      auth: AUTH,
+      body: { state: "asleep", cause: "machine-stopped" },
+    });
+    expect(w.sent.at(-1)).toMatchObject({
+      body: { cut: "machine-stopped", cause: "machine-stopped" },
+    });
+    // One the table doesn't have is no cause.
+    await call(w, "POST", "/api/runner/sessions/s-1/state", {
+      auth: AUTH,
+      body: { state: "asleep", why, cause: "no-such-cause" },
+    });
+    expect(Reflect.get(Object(w.sent.at(-1)?.body), "cause")).toBeUndefined();
+    await call(w, "POST", "/api/runner/report", {
+      auth: AUTH,
+      body: {
+        sessions: [
+          {
+            session: "s-1",
+            agent: "o/a",
+            state: "ended",
+            why: "every command it ran failed",
+            cause: "sandbox-failed",
+          },
+        ],
+        folders: [],
+      },
+    });
+    expect(w.sent.at(-1)).toMatchObject({
+      path: "/report",
+      body: { sessions: [{ session: "s-1", cause: "sandbox-failed" }] },
+    });
+  });
+
   it("refuses a report past its caps before the queue, and a session's state but running or asleep", async () => {
     const w = fakeWorld({
       account: account(),

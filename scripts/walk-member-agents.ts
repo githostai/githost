@@ -136,7 +136,7 @@ export default async function walk(w: Walk): Promise<void> {
     "turning it off first says what it ends, and whose",
     asking.includes(
       "1 person has brought 1 agent to its private repositories. Turning this off removes their roles there now",
-    ) && asking.includes("ines (1)"),
+    ) && asking.includes("Removed: ines/ledger's role (brought by ines)"),
     asking.slice(0, 700),
   );
   await shots("member-agents-confirm");

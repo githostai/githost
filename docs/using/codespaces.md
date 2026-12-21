@@ -23,7 +23,7 @@ The form asks for:
   until you tick it.
 - **Size.** Each size says what an hour of it costs while it's awake. The form says how long this month's
   machine time lasts at that size. Asleep, it costs nothing. The time comes out of your monthly machine time
-  (see [Limits](limits.md)), not your card.
+  (see [Limits](limits.md)).
 - **How many.** Up to 20 in one go. Each gets a number after its name: `harbor-1` to `harbor-10`.
 - **Let agents work here.** It opens at Claude's sign-in, and once you've signed in, it stands by for your
   agents. You can do this later too.
