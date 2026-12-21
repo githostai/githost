@@ -1047,6 +1047,27 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. 204.",
   },
   {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces",
+    accepts: [principal],
+    subrequests: 0,
+    // A page of at most 100 and one past it by an index, and three counts that stop at 101 each.
+    rows: { read: 420, written: 0 },
+    summary:
+      "A page of this person's own codespaces, last used first (?repo=, ?waiting=1, ?after=, ?limit= to 100), each as GET /codespaces/:name, with how many there are, wait for a sign-in and are up, counted to 100. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/:name",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "One of this person's own codespaces: its settings, repository, state, sign-in and what git last said of its clone. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
+  },
+  {
     aspect: "place",
     method: "GET",
     path: "/places/:agentId",

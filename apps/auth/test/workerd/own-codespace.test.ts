@@ -1,0 +1,257 @@
+// A codespace of a person's own: who may read it, at its person's object, and whether it opens as its
+// person's access to its repository stands now.
+import { reads } from "@githost/directory/d1";
+import { env, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import * as Account from "../../src/account/account.ts";
+import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as CodespaceOps from "../../src/codespace/codespace-ops.ts";
+import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
+import * as Codespace from "../../src/codespace/codespace.ts";
+import { SESSION_FIXTURES } from "../fixtures/session.ts";
+import { ACCOUNTS } from "../fixtures/fixture.ts";
+import {
+  construct,
+  makeWorld,
+  principalSeal,
+  sentTo,
+  serviceSeal,
+  stubOf,
+} from "./replay.ts";
+
+const REPO = 31;
+
+async function world(): Promise<void> {
+  await makeWorld(SESSION_FIXTURES.start);
+  for (const other of ["stranger", "admin", "org"] as const) {
+    const made = await construct(other);
+    if (made.status !== 201 && made.status !== 409)
+      throw new Error(await made.text());
+  }
+}
+
+function inPerson<R>(
+  run: (context: Account.Context) => R | Promise<R>,
+): Promise<R> {
+  return runInDurableObject(stubOf("person"), async (instance) => {
+    if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
+    const context = instance.initContext(
+      reads(env.directory),
+      reads(env.signin),
+    );
+    if (context === undefined) throw new Error("not constructed");
+    return await run(context);
+  });
+}
+
+/** One of the person's, on REPO unless `repoId` says none; answers its name. */
+async function made(
+  displayName = "harbor",
+  repoId: number | null = REPO,
+  at = 1000,
+): Promise<string> {
+  const name = Codespace.nameOf(displayName);
+  await inPerson((context) => {
+    CodespaceSql.insert(
+      context.sql,
+      {
+        id: "r" + name.slice(-15),
+        number: Codespace.newNumber(),
+        name,
+        displayName,
+        on:
+          repoId === null
+            ? null
+            : {
+                repoId,
+                ownerId: ACCOUNTS.org,
+                ref: "main",
+                devcontainerPath: null,
+              },
+        setup: true,
+        size: "standard-1",
+        idleMinutes: 30,
+        retentionMinutes: 60,
+        shared: false,
+        key: null,
+      },
+      at,
+    );
+  });
+  return name;
+}
+
+async function get(
+  bearer: string | null,
+  path: string,
+): Promise<{ status: number; body: unknown }> {
+  const response = await stubOf("person").fetch("https://auth" + path, {
+    headers: bearer === null ? {} : { Authorization: "Bearer " + bearer },
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: text === "" ? null : JSON.parse(text),
+  };
+}
+
+const field = (value: unknown, name: string): unknown =>
+  Reflect.get(Object(value), name);
+
+/** What REPO's own object answers the person: null, they can't read it. */
+async function repoIs(
+  view: { readonly visibility: string; readonly tenantId: number } | null,
+  down = false,
+): Promise<void> {
+  await runInDurableObject(
+    env.RepoDomain.getByName("r" + String(REPO)),
+    async (_i, state) => {
+      if (view === null) await state.storage.delete("repoView");
+      else await state.storage.put("repoView", { repo: view });
+      await state.storage.put("repoDown", down);
+    },
+  );
+}
+
+/** What the person may read of REPO now: its visibility, "nothing", or the failure's type. */
+const asked = async (): Promise<string> =>
+  await inPerson(async (context) => {
+    try {
+      const repo = await CodespaceOps.askRepo({ context, rid: "test" }, REPO);
+      return repo?.visibility ?? "nothing";
+    } catch (error) {
+      return String(field(error, "type"));
+    }
+  });
+
+describe("whose a codespace is", () => {
+  it("is its person's to read, on a session or a full token", async () => {
+    await world();
+    const name = await made();
+    for (const token of ["session", "full"] as const) {
+      const one = await get(
+        await principalSeal("person", token),
+        "/codespaces/" + name,
+      );
+      expect(one.status).toBe(200);
+      expect(one.body).toMatchObject({ name, displayName: "harbor" });
+    }
+  });
+
+  it("answers everyone else as one that doesn't exist", async () => {
+    await world();
+    const name = await made();
+    const none = Codespace.nameOf("harbor");
+    const seals: Record<string, string> = {
+      "someone else": await principalSeal("stranger", "full"),
+      "a site administrator": await principalSeal("admin", "session"),
+      "their own agent": await principalSeal("agent", "session"),
+      "a connector acting for them": await principalSeal(
+        "person",
+        "session",
+        true,
+      ),
+    };
+    for (const [who, bearer] of Object.entries(seals)) {
+      for (const path of ["/codespaces/" + name, "/codespaces"]) {
+        const refused = await get(bearer, path);
+        expect(refused.status, who + " " + path).toBe(404);
+      }
+      expect(await get(bearer, "/codespaces/" + name), who).toEqual(
+        await get(bearer, "/codespaces/" + none),
+      );
+    }
+    // No service claim reads it either, whatever it's for and whoever it acts for.
+    for (const purpose of ["session", "codespace", "admin"])
+      expect(
+        (
+          await get(
+            await serviceSeal("auth", purpose, { for: ACCOUNTS.person }),
+            "/codespaces/" + name,
+          )
+        ).status,
+      ).toBeGreaterThanOrEqual(400);
+    expect(
+      (await get(null, "/codespaces/" + name)).status,
+    ).toBeGreaterThanOrEqual(400);
+    // Nor a token of theirs that's limited to some repositories.
+    expect(
+      (
+        await get(
+          await principalSeal("person", "fine-grained"),
+          "/codespaces/" + name,
+        )
+      ).status,
+    ).toBe(403);
+  });
+
+  it("lists them last used first, a page at a time, with counts of all", async () => {
+    await world();
+    const names: string[] = [];
+    for (const [i, repoId] of [REPO, null, REPO].entries())
+      names.unshift(await made("c" + String(i), repoId, 1000 + i));
+    const bearer = await principalSeal("person", "session");
+    const first = (await get(bearer, "/codespaces?limit=2")).body;
+    const listed = (page: unknown): unknown[] => {
+      const rows = field(page, "codespaces");
+      return Array.isArray(rows) ? rows.map((r) => field(r, "name")) : [];
+    };
+    expect(listed(first)).toEqual(names.slice(0, 2));
+    expect(field(first, "all")).toEqual({ count: 3, more: false });
+    expect(field(first, "up")).toEqual({ count: 3, more: false });
+    expect(field(first, "waiting")).toEqual({ count: 0, more: false });
+    const second = await get(
+      bearer,
+      "/codespaces?limit=2&after=" + String(field(first, "next")),
+    );
+    expect(listed(second.body)).toEqual(names.slice(2));
+    expect(field(second.body, "next")).toBeNull();
+    const ofRepo = await get(bearer, "/codespaces?repo=" + String(REPO));
+    expect(listed(ofRepo.body)).toEqual([names[0], names[2]]);
+    expect((await get(bearer, "/codespaces?after=x")).status).toBe(422);
+  });
+});
+
+describe("what a codespace's person may do in its repository", () => {
+  it("is asked of the repository, as them, each time", async () => {
+    await world();
+    const before = (await sentTo(env.RepoDomain, "r" + String(REPO))).length;
+    await repoIs({ visibility: "private", tenantId: ACCOUNTS.org });
+    expect(await asked()).toBe("private");
+    await repoIs(null);
+    expect(await asked()).toBe("nothing");
+    const sent = (await sentTo(env.RepoDomain, "r" + String(REPO))).slice(
+      before,
+    );
+    expect(sent.map((s) => s.method + " " + s.path)).toEqual([
+      "GET /",
+      "GET /",
+    ]);
+  });
+
+  it("isn't taken for a yes when the repository can't be asked", async () => {
+    await world();
+    await repoIs({ visibility: "public", tenantId: ACCOUNTS.org }, true);
+    expect(await asked()).toBe("unavailable");
+  });
+
+  it("is nothing once their account is revoked", async () => {
+    await world();
+    await repoIs({ visibility: "public", tenantId: ACCOUNTS.org });
+    await inPerson((context) => {
+      context.sql.exec("UPDATE Account SET revokedAt = 5");
+    });
+    expect(await asked()).toBe("not-found");
+  });
+
+  it("changes nothing about who reads the codespace", async () => {
+    await world();
+    const name = await made();
+    await repoIs(null);
+    const one = await get(
+      await principalSeal("person", "session"),
+      "/codespaces/" + name,
+    );
+    expect(one.status).toBe(200);
+  });
+});
