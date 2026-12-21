@@ -63,6 +63,10 @@ SQLite can't make a column `NOT NULL`, or drop one that's `UNIQUE`. A migration 
 
 Tests usually start from an empty object, or from old rows written by hand, which hold only what their author thinks the old version stored. So run the live version and use it: open issues, push, merge, run CI. Stop it, start yours on the same storage, read everything, and carry on working, since some faults show only on the next write.
 
+`node tests/upgrade/run.ts --from <commit>` does this, from the version an instance runs (`/api/v3/meta` says which) to your checkout. It fills an instance on the older one, and yours has to answer the same on what it stored and take new work, both once the deploy is done and while it's partway. Every object used since has to have the tables and columns of a new one.
+
+What it stores is made up, small and new. It shows nothing about how long a migration takes on a large repository, about an object whose recorded migrations aren't the ones the code lists, or about a kind of data it doesn't make, so when you add one, add it to `tests/upgrade/seed-more.ts`.
+
 Ask someone else to read a migration that drops or rebuilds a table. Can a row be lost? Does a trigger or a reference go? What happens to a message waiting in the queue, or to an object that slept through ten releases?
 
 ### Checked once per wake

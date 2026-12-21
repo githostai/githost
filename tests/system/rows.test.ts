@@ -48,6 +48,7 @@ import {
   type ActionCost,
   actionsAboveDesign,
   actionsOver,
+  wokeIn,
   actionsDrained,
   DRAIN_MS,
   declaredRoutes,
@@ -276,6 +277,7 @@ void describe("rows read and written per use", () => {
       // Warm first, as rows-actions.ts does: the design's figure is a use's, not a machine's start.
       await act();
       const runs: Share[][] = [];
+      const woke: string[][] = [];
       const lefts: Record<string, number>[] = [];
       const background: Share[] = [];
       // Drained once here and then after each run, which is also the next run's before: draining on both
@@ -296,11 +298,13 @@ void describe("rows read and written per use", () => {
         actionUses.push(...uses);
         const caused = causedUses(uses);
         runs.push(wholeShares(caused, apart));
+        // After a pause of its own, a wake is what the action costs, not news.
+        woke.push(idle === true ? [] : wokeIn(caused));
         background.push(...wholeShares(notCaused(uses, caused), apart));
         lefts.push(leftQueued(before, caused));
       }
       leftBy.set(name, lefts);
-      costs.push({ name, ...mostOf(runs), rows, design });
+      costs.push({ name, ...mostOf(runs), rows, design, woke });
       if (background.length > 0)
         notEvery.push(
           `${name}: ${background.map((s) => `${s.key} ${String(s.read)} R ${String(s.written)} W`).join("; ")}`,
