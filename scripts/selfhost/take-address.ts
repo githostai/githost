@@ -1,5 +1,5 @@
-// Giving an instance another's address: a restored instance takes the place of the one it was restored from
-// (docs/selfhost/backup.md).
+// Giving an instance another's address: a new instance takes the place of an old one
+// (docs/selfhost/deploy.md).
 //
 //   pnpm selfhost --host <the address> --prefix <new> --take-address-from <old> [--confirm <old>] [--undo]
 //

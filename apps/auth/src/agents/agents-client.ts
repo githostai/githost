@@ -129,7 +129,7 @@ async function createAgentWithoutToken(
 
 /**
  * `POST /agents/placeholders`: at an organization, a placeholder agent for an identity from before
- * githost, or at any owner a restored backup's retired agent, made already retired (201), or the one there already (200). 409 names a real agent of
+ * githost, made already retired (201), or the one there already (200). 409 names a real agent of
  * that name.
  */
 async function makePlaceholder(
@@ -221,20 +221,20 @@ async function revokeAccount(
   return response.json<Agents.Revoked>();
 }
 
-/** `POST /agents/restore`: at the owner, an agent rebuilt from a backup (S(api, admin)). */
-async function restoreOwnedAgent(
+/** `POST /agents/by-admin`: at the owner, an agent a site administrator makes for them (S(api, admin)). */
+async function makeAgentByAdmin(
   access: Client.AccountAccess,
   ref: Account.Ref,
-  body: Agents.RebuildBody,
-): Promise<Agents.Rebuilt> {
+  body: Agents.AdminCreateBody,
+): Promise<Agents.AdminMade> {
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
-    "/agents/restore",
+    "/agents/by-admin",
     { json: body },
   );
-  return response.json<Agents.Rebuilt>();
+  return response.json<Agents.AdminMade>();
 }
 
 /** `POST /restore`: restore a revoked agent, with a new token shown once. */
@@ -417,7 +417,7 @@ async function memberLeft(
 
 export {
   reassignAgent,
-  restoreOwnedAgent,
+  makeAgentByAdmin,
   memberLeft,
   getTree,
   resolveAgent,

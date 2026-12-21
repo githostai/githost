@@ -50,7 +50,7 @@ import { overLimit } from "./over-limit.ts";
 const CREATE = { iss: ["api", "mcp", "web"], purpose: "create" } as const;
 /** The acceptance battery's administrator, through api: under any owner (the built-in org, id 1). */
 const ACCEPTANCE = { iss: ["api"], purpose: "acceptance" } as const;
-/** A site administrator restoring a backup, whom api has asked auth about: under any owner. */
+/** A site administrator, whom api has asked auth about: under any owner. */
 const ADMIN = { iss: ["api"], purpose: "admin" } as const;
 
 const json = (body: unknown, status: number): Response =>

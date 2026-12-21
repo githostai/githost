@@ -3593,7 +3593,7 @@ fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_el
     // The keep's credential doesn't reach `theirs`.
     fake.only_repos("mara", &["work", "other", "clean"]);
     // Opened on `work`; refused, so its setup clones nothing here.
-    fake.state.0.lock().unwrap().opened = Some(
+    fake.state.0.lock().unwrap().codespace = Some(
         json!({ "name": "cs1", "repository": { "name": "work", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
     );
     let _c = Contained::start_as(&fake, &person, &[("GITHOST_MACHINE", "codespace")]);

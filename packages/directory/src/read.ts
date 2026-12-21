@@ -57,8 +57,6 @@ export interface DirectoryAccount {
   readonly retiredAt: number | undefined;
   /** Bumped by each rename. */
   readonly loginV: number;
-  /** Its ids on the instances it was restored from, oldest first (formerIdsOf). */
-  readonly formerIds: readonly number[];
   /** When an owner deleted this organization and until when it can be restored; undefined while it stands. */
   readonly deletion:
     | { readonly at: number; readonly restorableUntil: number }
@@ -74,30 +72,12 @@ interface AccountRow {
   revoked: number;
   retired_at: number | null;
   login_v: number;
-  former_ids: string | null;
   deleted_at: number | null;
   restorable_until: number | null;
 }
 
 const ACCOUNT_COLUMNS =
-  "a.id, a.login, a.type, a.created_at, a.creator_id, a.revoked, a.retired_at, a.login_v, a.former_ids, a.deleted_at, a.restorable_until";
-
-/**
- * A row's former_ids (migrations/directory/0022): the ids it had on the instances it was restored from.
- * Only an instance's restore writes them; anything but an array of whole numbers is none.
- */
-export function formerIdsOf(text: string | null): readonly number[] {
-  if (text === null) return [];
-  let v: unknown;
-  try {
-    v = JSON.parse(text);
-  } catch {
-    return [];
-  }
-  return Array.isArray(v)
-    ? v.filter((x): x is number => Number.isSafeInteger(x) && Number(x) > 0)
-    : [];
-}
+  "a.id, a.login, a.type, a.created_at, a.creator_id, a.revoked, a.retired_at, a.login_v, a.deleted_at, a.restorable_until";
 
 const account = (r: AccountRow): DirectoryAccount => ({
   id: r.id,
@@ -108,7 +88,6 @@ const account = (r: AccountRow): DirectoryAccount => ({
   revoked: r.revoked === 1,
   retiredAt: r.retired_at ?? undefined,
   loginV: r.login_v,
-  formerIds: formerIdsOf(r.former_ids),
   deletion:
     r.deleted_at === null || r.restorable_until === null
       ? undefined
@@ -317,8 +296,7 @@ const REPO_COLUMNS =
  * `owner/name`, any case, to a ready repository: the owner by login or an old login, then the
  * name or an old name. One statement, every step indexed. Pending and deleting rows aren't found, nor
  * a deleted one, which is hidden from everyone but its owner, nor any of a deleted organization's:
- * only a backup asks for those too (`deleted`), since what can still be undeleted has to come back
- * able to be.
+ * only a site administrator's export asks for those too (`deleted`).
  */
 export function repoByNameQuery(
   owner: string,
@@ -392,7 +370,7 @@ export async function repoByName(
 }
 
 /**
- * `owner/name` for a backup or a restore alone: a ready repository, or one deleted and still restorable,
+ * `owner/name` for a site administrator's export alone: a ready repository, or one deleted and still restorable,
  * and which. One batch, one subrequest.
  */
 export async function restorableRepoByName(
@@ -517,8 +495,7 @@ export function reposByIdsQuery(ids: readonly number[]): Query<RepoRow[]> {
 }
 
 /**
- * reposByIdsQuery, and those deleted and still restorable: for a backup's grants alone, which name them
- * again once they're undeleted. A function of its own, so no ordinary list asks for them by a slip.
+ * reposByIdsQuery, and those deleted and still restorable: for a site administrator's export alone. A function of its own, so no ordinary list asks for them by a slip.
  */
 export function restorableReposByIdsQuery(
   ids: readonly number[],
@@ -791,7 +768,7 @@ export function agentsPageQuery(
   const name = slash === -1 ? "" : key.slice(slash + 1);
   return {
     sql:
-      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, g.former_ids, r.repos " +
+      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, r.repos " +
       "FROM accounts a JOIN agents g ON g.owner_id = a.id LEFT JOIN agent_reach r ON r.id = g.id AND r.owner_id = g.owner_id " +
       // A range on login_lc (its index walks the owners in order), then past the key's name.
       "WHERE a.login_lc >= ? AND (a.login_lc > ? OR g.name_lc > ?) AND g.retired_at IS NULL " +
@@ -950,8 +927,6 @@ export interface DirectoryAgent {
    * never an agent that acted here. Bylines read it as "imported".
    */
   readonly placeholder: boolean;
-  /** Its ids on the instances it was restored from, oldest first (formerIdsOf). */
-  readonly formerIds: readonly number[];
 }
 
 interface AgentRow {
@@ -964,7 +939,6 @@ interface AgentRow {
   revoked: number;
   created_at: number | null;
   placeholder: number;
-  former_ids: string | null;
   /** When its owner, an organization, was deleted; null while it stands (agentsIn alone reads it). */
   owner_deleted_at?: number | null;
   /** How many repositories it reaches, as its home last counted (null until counted). */
@@ -982,7 +956,6 @@ const agent = (x: AgentRow): DirectoryAgent => ({
   revoked: x.revoked === 1,
   createdAt: x.created_at ?? undefined,
   placeholder: x.placeholder === 1,
-  formerIds: formerIdsOf(x.former_ids),
 });
 
 /**
@@ -1038,7 +1011,7 @@ export async function agentsByIdsNow(
 function agentsIn(ids: readonly number[]): Query<AgentRow[]> {
   return {
     sql:
-      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, g.former_ids, a.deleted_at AS owner_deleted_at " +
+      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, a.deleted_at AS owner_deleted_at " +
       "FROM agents g JOIN accounts a ON a.id = g.owner_id " +
       "WHERE g.id IN (SELECT value FROM json_each(?))",
     params: [JSON.stringify(ids)],
@@ -1082,7 +1055,6 @@ const jobAccount: NamedAccount = {
   revoked: false,
   retiredAt: undefined,
   loginV: 0,
-  formerIds: [],
   deletion: undefined,
 };
 
@@ -1526,7 +1498,7 @@ export function agentsByLoginsQuery(
   });
   return {
     sql:
-      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, g.former_ids, " +
+      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, " +
       "p.value ->> 0 || '/' || (p.value ->> 1) AS asked " +
       "FROM json_each(?) p " +
       "JOIN accounts a ON a.id = coalesce(" +
@@ -1689,7 +1661,7 @@ export async function reposAndLogins(
   };
 }
 
-/** The most repositories one page of the instance's list holds (an administrator's, for backups). */
+/** The most repositories one page of the instance's list holds (an administrator's). */
 export const INSTANCE_REPOS_PAGE = 500;
 
 /**
@@ -1705,8 +1677,8 @@ export interface InstanceRepo {
 
 /**
  * Every repository on the instance, one deleted and still restorable included, by id after `afterId` (exclusive), at most
- * INSTANCE_REPOS_PAGE: an administrator's list (scripts/backup.ts pages it). By id, the primary
- * key, so a page is an index range whatever the instance's size; on the primary, so a backup misses
+ * INSTANCE_REPOS_PAGE: an administrator's list. By id, the primary
+ * key, so a page is an index range whatever the instance's size; on the primary, so a list misses
  * nothing just made. One subrequest. `next` is the id the next page starts after, if there is one.
  */
 export async function instanceRepos(
@@ -1757,7 +1729,6 @@ interface ExportRow {
   revoked: number;
   retired_at: number | null;
   login_v: number;
-  former_ids: string | null;
 }
 
 /** An account as the accounts export lists it: a person, an organization, or an owned agent. */
@@ -1771,10 +1742,8 @@ export interface ExportedAccount extends Omit<
 
 /**
  * Accounts and live owned agents by login_lc after `after` (exclusive), at most `limit`. An agent is
- * "owner/name" from the `agents` table, since `accounts` holds none: without them a backup lost
- * every agent, and with it every agent's grant and every repository's record of what agents did
- * (sh-sysdog's drill, githost/program#366). A retired agent isn't listed: nothing can recreate it,
- * and GET /api/admin/accounts/:name doesn't serve it. Nor is one whose owner is retired.
+ * "owner/name" from the `agents` table, since `accounts` holds none. A retired agent isn't listed, since
+ * GET /api/admin/accounts/:name doesn't serve it. Nor is one whose owner is retired.
  *
  * A deleted organization isn't listed, nor are its agents, here or in instanceRepos and
  * instanceProjects: every read of it by name is a 404 until an owner restores it, so one listed
@@ -1784,18 +1753,18 @@ export interface ExportedAccount extends Omit<
  * and its login from anyone else. There's an account behind it only once the acceptance interface
  * makes its first agent, and auth claims `acceptance-agents` in the directory just before that
  * (agents-service.ts). Most instances never serve the interface, so until that login is there the
- * row isn't listed: GET /api/admin/accounts/acceptance is a 404, which would fail the whole backup.
+ * row isn't listed: GET /api/admin/accounts/acceptance is a 404.
  */
 function exportQuery(after: string, limit: number): Query<ExportRow[]> {
   return {
     sql:
-      "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v, former_ids FROM (" +
-      "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v, former_ids " +
+      "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v FROM (" +
+      "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v " +
       "FROM accounts WHERE login_lc > ?1 AND deleted_at IS NULL AND (id != 1 OR EXISTS " +
       "(SELECT 1 FROM accounts WHERE login_lc = 'acceptance-agents'))" +
       " UNION ALL " +
       "SELECT g.id, a.login || '/' || g.name, a.login_lc || '/' || g.name_lc, 'Bot', " +
-      "COALESCE(g.created_at, 0), g.maker_id, g.revoked, NULL, 0, g.former_ids " +
+      "COALESCE(g.created_at, 0), g.maker_id, g.revoked, NULL, 0 " +
       "FROM agents g JOIN accounts a ON a.id = g.owner_id " +
       "WHERE g.retired_at IS NULL AND a.retired_at IS NULL AND a.deleted_at IS NULL AND a.login_lc || '/' || g.name_lc > ?1" +
       ") ORDER BY login_lc, id LIMIT ?2",
@@ -1819,7 +1788,7 @@ export async function answeringTo(
 
 /**
  * Every account, and every live owned agent, by login_lc after `after` (exclusive), at most
- * EXPORT_PAGE, for the accounts export (docs/selfhost/backup.md): on the primary, so the export
+ * EXPORT_PAGE, for the accounts export (GET /api/admin/export/accounts): on the primary, so the export
  * misses nothing a write just made. One subrequest. `next` is the key the next page starts after,
  * if there is one.
  */
@@ -1841,7 +1810,6 @@ export async function exportAccounts(
       revoked: x.revoked === 1,
       retiredAt: x.retired_at ?? undefined,
       loginV: x.login_v,
-      formerIds: formerIdsOf(x.former_ids),
     })),
     next: rows.length > n ? page.at(-1)?.login_lc : undefined,
   };

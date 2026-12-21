@@ -507,39 +507,6 @@ const ownerDemoted = {
   path: "/agents/owner-demoted",
 } satisfies Fixture<Agents.MemberLeftBody, null>;
 
-const rebuild = {
-  name: "a site administrator restores a person's agent from a backup, its grant to come",
-  method: "POST",
-  route: "/agents/restore",
-  path: "/agents/restore",
-  account: "person",
-  caller: { kind: "service", iss: "api", purpose: "admin", for: "admin" },
-  body: {
-    name: "builder",
-    displayName: "Builder",
-    creator: "mona",
-    grant: "pending",
-    token: false,
-    stopped: null,
-    mayStart: true,
-    // When it was made on the instance the backup came from: what its page and lists show.
-    createdAt: 1_700_000_000_000,
-  },
-  status: 201,
-  answer: {
-    agent: {
-      accountId: ACCOUNTS.agent + 1,
-      ownerId: ACCOUNTS.person,
-      name: "builder",
-      login: "mona/builder",
-      revoked: false,
-    },
-    token: null,
-    report: { creator: "ok", grant: "pending" },
-  },
-  match: ["token", "report"],
-} satisfies Fixture<Agents.RebuildBody, Agents.Rebuilt>;
-
 const placeholder = {
   name: "an owner makes a placeholder for an identity from before githost",
   method: "POST",
@@ -576,7 +543,6 @@ const AGENTS_FIXTURES = {
   create,
   createTaken,
   createElsewhere,
-  rebuild,
   placeholder,
   list,
   tree,

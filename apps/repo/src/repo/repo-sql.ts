@@ -332,7 +332,7 @@ function selectRepoWikiSynced(sql: SqlStorage): number | null {
  * newer than the last it applied; or, when the wiki `asked`, also when that's still the one it had
  * applied as it asked, whatever the version. Two asks can be out at once, so the older answer landing
  * first doesn't keep out the newer. Its last change is its parent's (`sync.updatedAt`), or its own if
- * later: a restored repository's wiki keeps the backup's time. Whether it changed.
+ * later. Whether it changed.
  */
 function syncRepoWiki(
   sql: SqlStorage,
