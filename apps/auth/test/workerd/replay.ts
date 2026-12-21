@@ -107,14 +107,9 @@ const WORLD: Readonly<Record<FixtureAccount, Account.CreateBody>> = {
     name: "scout",
     ownerId: ACCOUNTS.person,
     mayStart: true,
-    grant: {
-      scopes: { contents: "read" },
-      repos: "all",
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: false,
-    },
+    given: null,
+    models: null,
+    effort: null,
     creatorId: ACCOUNTS.person,
     chain: [ACCOUNTS.person],
   },
@@ -508,7 +503,7 @@ async function seedDirectory(): Promise<void> {
         )
         .bind(def.accountId, def.login, def.login.toLowerCase(), def.type)
         .all();
-  // The ones the tests' grants name: a person gives an agent only what's there (githost#648).
+  // The ones the tests name: a person gives an agent only what's there (githost#648).
   await ownsRepos("person", [7, 8, 501, 502, 503]);
 }
 

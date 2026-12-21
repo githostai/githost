@@ -808,30 +808,37 @@ describe("can: an agent's ended work", () => {
   const scoped = agentOn({ refs: ["refs/heads/b7/*"] });
   const reach = { ...writer, version: 1 };
   it("creates its own ended ref outside its ref scope, never updates or another's", async () => {
+    // The branches its role here is kept to.
+    const kept = {
+      ...reach,
+      refs: [
+        { accountId: AGENT, login: "builder-7", patterns: ["refs/heads/b7/*"] },
+      ],
+    };
     expect(
       await decide({
-        claims: scoped,
+        claims: agent(),
         action: "contents:write",
         params: push("refs/heads/ended/builder-7/20261213T2315Z", {
           create: true,
         }),
-        reach,
+        reach: kept,
       }),
     ).toMatchObject({ ok: true });
     expect(
       await decide({
-        claims: scoped,
+        claims: agent(),
         action: "contents:write",
         params: push("refs/heads/ended/builder-7/20261213T2315Z"),
-        reach,
+        reach: kept,
       }),
     ).toEqual(refused(403, "forbidden"));
     expect(
       await decide({
-        claims: scoped,
+        claims: agent(),
         action: "contents:write",
         params: push("refs/heads/ended/other/20261213T2315Z", { create: true }),
-        reach,
+        reach: kept,
       }),
     ).toEqual(refused(403, "forbidden"));
   });
@@ -1693,7 +1700,7 @@ describe("can: an agent works where it has a role, whoever made it (githost#609,
       }
   });
 
-  it("asks its home alone for a public read, and the owner's Tenant too for the rest", async () => {
+  it("asks its home alone for a public read, and the owner's Tenant alone for the rest", async () => {
     expect(await act("contents:read", holds, "public", "allows")).toMatchObject(
       { role: 0, standings: [AGENT_OWNER] },
     );
@@ -1702,7 +1709,7 @@ describe("can: an agent works where it has a role, whoever made it (githost#609,
     ).toMatchObject({
       outcome: { ok: true },
       role: 1,
-      standings: [AGENT_OWNER],
+      standings: [],
     });
   });
 
@@ -1780,20 +1787,20 @@ describe("can: who may act at all", () => {
   // An agent a person made counts as itself in a required review (Reach.RoleAnswer.countsAs), role
   // or none: so one nobody gave a role reviews as a reader, whose approval counts for nothing
   // (reader-verdicts.test.ts), or a person's own agent could approve for them.
-  it("takes a review by an agent that only reads a public repository as a reader's", async () => {
-    expect(
-      await decide({ claims: agent(), action: "pulls:judge" }),
-    ).toMatchObject({ ok: true, role: "read" });
-    expect(
-      await decide({ claims: agent(), action: "pulls:review" }),
-    ).toMatchObject({ ok: false, status: 403 });
-    expect(
-      await decide({
-        claims: agent(),
-        action: "pulls:judge",
-        reach: { role: "write", inside: true, version: 1 },
-      }),
-    ).toMatchObject({ ok: true, role: "write" });
+  it("takes a judgment from an agent given read, and no review from one with no role on a public repository", async () => {
+    for (const [reach, judges, reviews] of [
+      [{ version: 1 }, false, false],
+      [{ role: "read", inside: true, version: 1 }, true, false],
+      [{ role: "write", inside: true, version: 1 }, true, true],
+    ] as const)
+      for (const [action, ok] of [
+        ["pulls:judge", judges],
+        ["pulls:review", reviews],
+      ] as const)
+        expect(
+          await decide({ claims: agent(), action, reach }),
+          action,
+        ).toMatchObject(ok ? { ok } : { ok, status: 403 });
   });
 
   it("lets anyone read a public repository, and asks a signed-out writer to sign in", async () => {

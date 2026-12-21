@@ -289,36 +289,6 @@ const AGENT: Principal = {
   grantVersion: 0,
 };
 
-/** PUT /grant's grant, as auth stores it: null is none; anything else is read field by field. */
-function grantOf(v: unknown): Agents.Grant | null {
-  if (typeof v !== "object" || v === null) return null;
-  const list = <T>(x: unknown, each: (e: unknown) => e is T): T[] | null =>
-    Array.isArray(x) && x.every(each) ? x : null;
-  const isNumber = (e: unknown): e is number => typeof e === "number";
-  const isString = (e: unknown): e is string => typeof e === "string";
-  const scopes = field(v, "scopes");
-  const expiresAt = field(v, "expiresAt");
-  return {
-    scopes:
-      typeof scopes === "object" && scopes !== null
-        ? Object.fromEntries(
-            Object.entries(scopes).filter(
-              (e): e is [string, "read" | "write"] =>
-                e[1] === "read" || e[1] === "write",
-            ),
-          )
-        : {},
-    repos:
-      field(v, "repos") === "all"
-        ? "all"
-        : (list(field(v, "repos"), isNumber) ?? []),
-    refs: list(field(v, "refs"), isString),
-    paths: list(field(v, "paths"), isString),
-    expiresAt: typeof expiresAt === "number" ? expiresAt : null,
-    makesRepos: field(v, "makesRepos") === true,
-  };
-}
-
 /** The site administrators auth's fake knows. */
 const SITE_ADMINS: ReadonlySet<number> = new Set([101]);
 
@@ -338,8 +308,6 @@ interface FakeAccount {
   readonly token: string;
   readonly principal: Principal;
   readonly kind: Verified["kind"];
-  /** An agent's: what its grant gives it, as auth says beside its seal. */
-  readonly grantScopes?: Verified["grantScopes"];
 }
 
 type AccountName =
@@ -347,8 +315,7 @@ type AccountName =
   | "adminToken"
   | "person"
   | "agent"
-  | "granted"
-  | "grantedToken"
+  | "agentToken"
   | "connector"
   | "narrow"
   | "adminNarrow"
@@ -370,19 +337,13 @@ function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
     },
     person: { token: newToken("p", 102), principal: PERSON, kind: "p" },
     agent: { token: newToken("a", AGENT.id), principal: AGENT, kind: "a" },
-    // The same agent under a grant, on a full token and on a fine-grained one.
-    granted: {
-      token: newToken("a", AGENT.id) + "g",
-      principal: AGENT,
-      kind: "a",
-      grantScopes: { contents: "write", issues: "read" },
-    },
-    grantedToken: {
+    // The same agent on a fine-grained token.
+    agentToken: {
       token: newToken("a", AGENT.id) + "t",
       principal: {
         ...AGENT,
         token: {
-          id: "t-granted",
+          id: "t-agent",
           scopes: { contents: "read", issues: "write", actions: "write" },
           repos: [501],
           refs: null,
@@ -392,7 +353,6 @@ function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
         },
       },
       kind: "p",
-      grantScopes: { contents: "write", issues: "read" },
     },
     connector: {
       token: newToken("u", 101),
@@ -655,7 +615,6 @@ async function fakeVerify(
     expiresAt: null,
     rate: rateState(null, resourceOf(s.body)),
     viewer: null,
-    grantScopes: account.grantScopes,
   };
   return { status: 200, body: verified };
 }
@@ -1102,7 +1061,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
         account,
         session: agent ? { ...SESSION_FIXTURES.start.answer, id: "s-1" } : null,
         budget: null,
-        grant: null,
+        starts: null,
       } satisfies Account.WhoAmI,
     };
   if (s.method === "GET" && s.path === "/")
@@ -1165,42 +1124,26 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
         stopped: null,
       } satisfies Agents.Tree,
     };
-  if (s.method === "GET" && s.path === "/grant")
+  if (s.path === "/starts" && (s.method === "GET" || s.method === "PUT")) {
+    const asked = (key: string): unknown =>
+      s.method === "PUT" ? field(s.body, key) : undefined;
+    const models = asked("models");
+    const effort = asked("effort");
     return {
       status: 200,
       body: {
-        grant: {
-          scopes: { contents: "write" },
-          repos: [501, 777],
-          refs: null,
-          paths: null,
-          expiresAt: null,
-          makesRepos: false,
-        },
-        version: 3,
-        covers: {
-          scopes: { contents: "write" },
-          repos: [501, 777],
-          refs: null,
-          paths: null,
-          expiresAt: null,
-          makesRepos: false,
-        },
-        // mona (101) chose it narrower than it holds, on one repository and a time limit.
-        chosen: {
-          by: 101,
-          at: Date.UTC(2026, 11, 16, 9),
-          grant: {
-            scopes: { contents: "read" },
-            repos: [501],
-            refs: null,
-            paths: null,
-            expiresAt: Date.UTC(2027, 0, 1),
-            makesRepos: false,
-          },
-        },
-        mayStart: true,
-      } satisfies Agents.GrantAnswer,
+        mayStart: asked("mayStart") !== false,
+        models: Array.isArray(models)
+          ? models.map((m: unknown) => String(m))
+          : null,
+        effort: typeof effort === "string" ? effort : null,
+      } satisfies Agents.Starts,
+    };
+  }
+  if (s.method === "POST" && s.path === "/repositories")
+    return {
+      status: 200,
+      body: { notGiven: [] } satisfies Agents.NamedView,
     };
   if (s.method === "GET" && s.path === "/plan/usage")
     return {
@@ -1311,7 +1254,6 @@ function fakeAccount(s: Sent): Answer {
         chain: [101],
         ...(field(s.body, "firstToken") === false ? {} : { token }),
         notGiven: [],
-        takesPart: [],
       } satisfies Agents.CreatedWithoutToken & Partial<Agents.Created>,
     };
   // The owner's agents, a page by name: scout, made by its owner (an agent asks by creator).
@@ -1397,13 +1339,6 @@ function fakeAccount(s: Sent): Answer {
         },
       } satisfies Credential.TokenCreated,
     };
-  // An agent's grant, set by its owner.
-  if (s.method === "PUT" && s.path === "/grant") {
-    return {
-      status: 200,
-      body: { version: 1, grant: grantOf(field(s.body, "grant")) },
-    };
-  }
   // An account nobody used, removed.
   if (s.method === "DELETE" && s.path === "/")
     return { status: 200, body: { removed: true } };
@@ -2219,9 +2154,9 @@ function fakeOrgPeople(s: Sent): Answer | undefined {
           {
             stream: { kind: "account", id: 9 },
             seq: 3,
-            type: "account/grant",
+            type: "account/standing",
             refused_at: "2026-12-17T10:00:00.000Z",
-            event: { type: "account/grant", seq: 3 },
+            event: { type: "account/standing", seq: 3 },
           },
         ],
         next: null,
@@ -5422,14 +5357,6 @@ interface FakeReach {
   readonly open?: boolean | undefined;
   /** The branches a direct grant keeps an account's writes to; one not named has no limit. */
   readonly refs?: Readonly<Record<number, readonly string[]>> | undefined;
-  /** What scout's own grant limits it to; undefined: nothing. */
-  readonly grant?:
-    | {
-        readonly repos: readonly number[] | "all";
-        readonly refs: readonly string[] | null;
-        readonly paths: readonly string[] | null;
-      }
-    | undefined;
 }
 
 const REACH_DEFAULT: FakeReach = {
@@ -5460,7 +5387,6 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
       ownerId: 101,
       creatorId: reach.above?.[0] ?? 101,
       chain: [...(reach.above ?? []), 101],
-      grant: reach.grant ?? null,
       session: reach.session,
       exhausted: reach.exhausted,
       manage: viewer === 101,

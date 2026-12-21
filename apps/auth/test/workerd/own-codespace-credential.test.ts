@@ -202,7 +202,7 @@ describe("a codespace's credential", () => {
       [
         "POST",
         "/agents",
-        { name: "helper", displayName: null, budget: null, grant: null },
+        { name: "helper", displayName: null, budget: null, given: null },
       ],
     ] as const) {
       const refused = await at("person", seal, method, path, body);

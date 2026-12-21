@@ -973,6 +973,118 @@ const put = (query: string, on = stub()): Promise<void> =>
 /** A path, the owner first (creator-path.ts). */
 const path = (...ids: readonly number[]): string => ids.map(segment).join("");
 
+describe("a role an agent hands one below it", () => {
+  const AGENT = ["refs/heads/agent/*"];
+  /** The agent `id` sets one's role itself, as MCP's set_access does: its status, and the row then. */
+  const hands = async (
+    id: number,
+    to: number,
+    change: object,
+    repoId: number = R1,
+  ): Promise<readonly unknown[]> => {
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        kind: "agent",
+        id,
+        login: "octo-org/a" + String(id),
+        owner: ORG,
+        chain: [...(CHAINS.get(id) ?? [])],
+        token: null,
+        credential: { kind: "signed-in" },
+        session: null,
+        grantVersion: at.get(id) ?? 0,
+      },
+    });
+    const res = await stub().fetch(
+      `https://tenant.local/reach/access/${String(repoId)}/${String(to)}`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(change),
+      },
+    );
+    await res.text();
+    const row = await rows(
+      `SELECT role, refs FROM access WHERE account_id = ${String(to)} AND repo_id = ${String(repoId)}`,
+    );
+    return [res.status, row[0] ?? null];
+  };
+
+  it("is at most its own here, never admin, and never to one beside it", async () => {
+    await made(MAKER, givenOn([R1]));
+    await made(CHILD, givenOn([R2]));
+    await made(TWIN, givenOn([R2]));
+    expect(await hands(MAKER, CHILD, { role: "maintain" })).toEqual([
+      403,
+      null,
+    ]);
+    expect(await hands(MAKER, CHILD, { role: "admin" })).toEqual([403, null]);
+    expect(await hands(MAKER, CHILD, { role: "write" }, R3)).toEqual([
+      expect.any(Number),
+      null,
+    ]);
+    expect(await hands(MAKER, TWIN, { role: "read" })).toEqual([403, null]);
+    expect(await hands(MAKER, CHILD, { role: "write" })).toEqual([
+      200,
+      { role: "write", refs: null },
+    ]);
+  });
+
+  it("lowers one, and neither raises it nor gives back one taken away", async () => {
+    await made(MAKER, givenOn([R1]));
+    await made(CHILD, givenOn([R1]));
+    expect(await hands(MAKER, CHILD, { role: "read" })).toMatchObject([
+      200,
+      { role: "read" },
+    ]);
+    expect(await hands(MAKER, CHILD, { role: "write" })).toMatchObject([
+      403,
+      { role: "read" },
+    ]);
+    await takeOff(CHILD, R1);
+    expect(await hands(MAKER, CHILD, { role: "read" })).toEqual([403, null]);
+  });
+
+  it("keeps the branches an administrator kept it to, and never lifts or widens them", async () => {
+    await made(MAKER, givenOn([R1]));
+    await made(CHILD, givenOn([R1]));
+    await give(CHILD, R1, "write", AGENT);
+    const kept = JSON.stringify(AGENT);
+    for (const role of ["write", "triage"] as const)
+      expect(await hands(MAKER, CHILD, { role })).toEqual([
+        200,
+        { role, refs: kept },
+      ]);
+    for (const refs of [null, [...AGENT, "refs/heads/main"]])
+      expect(await hands(MAKER, CHILD, { role: "triage", refs })).toEqual([
+        403,
+        { role: "triage", refs: kept },
+      ]);
+  });
+
+  it("where it's kept to some branches itself, keeps a narrower limit, and gives its own where there's none", async () => {
+    const both = [...AGENT, "refs/heads/docs/*"];
+    await made(MAKER, givenOn([R1]));
+    await made(CHILD, givenOn([R1]));
+    await give(CHILD, R1, "write", AGENT);
+    await give(MAKER, R1, "write", both);
+    expect(await hands(MAKER, CHILD, { role: "write" })).toEqual([
+      200,
+      { role: "write", refs: JSON.stringify(AGENT) },
+    ]);
+    await made(THIRD, givenOn([R2]));
+    expect(await hands(MAKER, THIRD, { role: "write" })).toEqual([
+      200,
+      { role: "write", refs: JSON.stringify(both) },
+    ]);
+  });
+});
+
 describe("leaving the organization", () => {
   /** A member, the agent they made, the one that made, and another of theirs. */
   const MEMBER = 7102;

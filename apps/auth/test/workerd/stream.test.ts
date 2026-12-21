@@ -1,4 +1,4 @@
-// The Account stream and an agent's grant, beyond their fixtures: what reaches the home Tenant (the
+// The Account stream and how an agent stands, beyond their fixtures: what reaches the home Tenant (the
 // fake records it), in order, and what the agent's next seal says.
 import { reads } from "@githost/directory/d1";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
@@ -10,7 +10,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as StreamOps from "../../src/stream/stream-ops.ts";
-import { GRANT_RETRY_CAP_MS } from "../../src/stream/stream-ops.ts";
+import { STANDING_RETRY_CAP_MS } from "../../src/stream/stream-ops.ts";
 import * as StreamSql from "../../src/stream/stream-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
@@ -18,11 +18,16 @@ import {
   makeWorld,
   principalSeal,
   rawToken,
-  send,
   sentTo,
   serviceSeal,
+  storeToken,
   stubOf,
 } from "./replay.ts";
+
+interface Answered {
+  readonly status: number;
+  readonly body: unknown;
+}
 
 /** The events the owner's Tenant was delivered on `accountId`'s stream, in order. */
 async function delivered(accountId: number): Promise<unknown[]> {
@@ -81,6 +86,28 @@ async function queuedDue(): Promise<number> {
   );
 }
 
+/** Something is taken from the agent, which moves its version on: its person revokes a token of its own. */
+async function take(): Promise<Answered> {
+  const tokenId = "t-" + crypto.randomUUID();
+  await storeToken("agent", "p", { full: true, revoked: false, tokenId });
+  const response = await stubOf("agent").fetch(
+    "https://auth/tokens/" + tokenId,
+    {
+      method: "DELETE",
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("person", "session")),
+      },
+    },
+  );
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: text === "" ? null : JSON.parse(text),
+  };
+}
+
+const took = async (): Promise<number> => (await take()).status;
+
 async function heldEvents(): Promise<number> {
   return await runInDurableObject(
     stubOf("agent"),
@@ -92,8 +119,8 @@ async function heldEvents(): Promise<number> {
 }
 
 describe("the Account stream", () => {
-  it("delivers an agent's creation and its grant at version 0 to its owner's Tenant, then prunes them", async () => {
-    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+  it("delivers an agent's creation and how it stands at version 0 to its owner's Tenant, then prunes them", async () => {
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     const events = await delivered(ACCOUNTS.agent);
     expect(events).toMatchObject([
       {
@@ -104,10 +131,11 @@ describe("the Account stream", () => {
       },
       {
         seq: 2,
-        type: "account/grant",
+        type: "account/standing",
         accountId: ACCOUNTS.agent,
         version: 0,
-        grant: { scopes: { contents: "read" }, repos: "all" },
+        state: "live",
+        given: null,
       },
       // Its chain, which its home keeps: who may read the agent's pages there.
       { seq: 3, type: "account/chain", accountId: ACCOUNTS.agent },
@@ -116,7 +144,7 @@ describe("the Account stream", () => {
   });
 
   it("never gives a number out twice, once what had it is gone", async () => {
-    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     const seen = await runInDurableObject(stubOf("agent"), (instance) => {
       const context =
         instance instanceof AccountDomain
@@ -153,7 +181,7 @@ describe("the Account stream", () => {
   });
 
   it("writes one row for an event it records, and the queue's for the first while none waits (#373)", async () => {
-    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     const written = await runInDurableObject(stubOf("agent"), (instance) => {
       const context =
         instance instanceof AccountDomain
@@ -188,7 +216,7 @@ describe("the Account stream", () => {
   });
 
   it("queues one delivery for all that's recorded while it waits", async () => {
-    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     await runInDurableObject(stubOf("agent"), (instance) => {
       const context =
         instance instanceof AccountDomain
@@ -214,15 +242,15 @@ describe("the Account stream", () => {
     expect(await heldEvents()).toBe(0);
   });
 
-  it("delivers a narrowed grant before answering, and the agent's next seal carries its version", async () => {
-    const f = AGENTS_FIXTURES.narrowGrant;
-    await makeWorld(f);
-    expect((await send(f)).status).toBe(200);
+  it("delivers a token's end before answering, and the agent's next seal carries its version", async () => {
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
+    expect((await take()).status).toBe(204);
     expect((await delivered(ACCOUNTS.agent)).at(-1)).toMatchObject({
       seq: 4,
-      type: "account/grant",
+      type: "account/standing",
       version: 1,
-      grant: { repos: [7] },
+      state: "live",
+      given: null,
     });
 
     const token = await rawToken("agent", "personal", "agent");
@@ -253,18 +281,10 @@ describe("the Account stream", () => {
     expect(opened?.claims).toMatchObject({ kind: "agent", grantVersion: 1 });
   });
 
-  it("refuses a person's account a grant", async () => {
-    const f = AGENTS_FIXTURES.narrowGrant;
-    await makeWorld(f);
-    const { status } = await send({ ...f, account: "person" });
-    expect(status).toBe(404);
-  });
-
-  it("answers 503 when the home doesn't take a narrowing, and the queued delivery finishes it", async () => {
-    const f = AGENTS_FIXTURES.narrowGrant;
-    await makeWorld(f);
+  it("answers 503 when the home doesn't take it, and the queued delivery finishes it", async () => {
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     await onTenant("deliverFails", true);
-    const { status, body } = await send(f);
+    const { status, body } = await take();
     expect(status).toBe(503);
     expect(body).toMatchObject({ type: "grant-undelivered" });
     expect(await heldEvents()).toBe(1);
@@ -276,12 +296,11 @@ describe("the Account stream", () => {
     });
   });
 
-  it("tries a grant still on its way home at least every 30 seconds, and never sooner than the home asks", async () => {
-    const f = AGENTS_FIXTURES.narrowGrant;
-    await makeWorld(f);
+  it("tries a standing still on its way home at least every 30 seconds, and never sooner than the home asks", async () => {
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     // The home refuses for a while, as one did while a deploy changed over (githost#77).
     await onTenant("deliverFails", 12);
-    expect((await send(f)).status).toBe(503);
+    expect((await take()).status).toBe(503);
     const waits: number[] = [];
     for (let i = 0; i < 10; i++) {
       const before = Date.now();
@@ -289,8 +308,8 @@ describe("the Account stream", () => {
       await runQueuedDelivery();
     }
     // Doubling from 2 s, held at 30 s: never the 10 minutes other deliveries back off to.
-    expect(Math.max(...waits)).toBeLessThanOrEqual(GRANT_RETRY_CAP_MS);
-    expect(waits.at(-1)).toBeGreaterThan(GRANT_RETRY_CAP_MS - 1000);
+    expect(Math.max(...waits)).toBeLessThanOrEqual(STANDING_RETRY_CAP_MS);
+    expect(waits.at(-1)).toBeGreaterThan(STANDING_RETRY_CAP_MS - 1000);
     // A home that asks for longer is given it, up to the general cap.
     await onTenant("deliverRetryAfter", 90);
     await runQueuedDelivery();
@@ -300,23 +319,22 @@ describe("the Account stream", () => {
     expect(await heldEvents()).toBe(0);
   });
 
-  it("backs off from a home stuck at an event, and carries the newest grant past a backlog", async () => {
-    const f = AGENTS_FIXTURES.narrowGrant;
-    await makeWorld(f);
+  it("backs off from a home stuck at an event, and carries the newest standing past a backlog", async () => {
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     await onTenant("stuckAt", 4);
-    // It answers, and takes nothing: the narrowing didn't reach it, so it isn't said to have.
-    expect((await send(f)).status).toBe(503);
+    // It answers, and takes nothing: the token's end didn't reach it, so it isn't said to have.
+    expect((await take()).status).toBe(503);
     expect(await heldEvents()).toBe(1);
     const before = Date.now();
     await runQueuedDelivery();
     expect((await queuedDue()) - before).toBeGreaterThan(1_000);
-    // The grant is in the delivery itself, so nothing goes besides.
+    // The standing is in the delivery itself, so nothing goes besides.
     const last = async (): Promise<unknown> =>
       (await sentTo(env.TenantDomain, "t" + ACCOUNTS.person))
         .filter((s) => s.path === "/replication/deliver")
         .at(-1)?.body;
     expect(await last()).not.toHaveProperty("ahead");
-    // 120 events on, with the newest grant the last of them: one delivery takes 100.
+    // 120 events on, with the newest standing the last of them: one delivery takes 100.
     await runInDurableObject(stubOf("agent"), (_instance, state) => {
       const { sql } = state.storage;
       for (let i = 0; i < 119; i++)
@@ -328,10 +346,11 @@ describe("the Account stream", () => {
       StreamSql.appendEvent(
         sql,
         {
-          type: "account/grant",
+          type: "account/standing",
           accountId: ACCOUNTS.agent,
           version: 2,
-          grant: null,
+          state: "live",
+          given: null,
           stopped: { at: 1, by: "mona" },
         },
         0,
@@ -351,10 +370,9 @@ describe("the Account stream", () => {
   });
 
   it("catches up when the home asks to resend from past what it holds", async () => {
-    const f = AGENTS_FIXTURES.narrowGrant;
-    await makeWorld(f);
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     await onTenant("deliverFails", true);
-    expect((await send(f)).status).toBe(503);
+    expect((await take()).status).toBe(503);
     // Meanwhile another delivery got seq 4 through: the home answers resendFrom 5.
     await onTenant("ack:" + String(ACCOUNTS.agent), 4);
     await runQueuedDelivery();
@@ -362,17 +380,16 @@ describe("the Account stream", () => {
   });
 
   it("fails closed when the home asks for an event already pruned", async () => {
-    const f = AGENTS_FIXTURES.narrowGrant;
-    await makeWorld(f);
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     // The home lost seq 2, which this account pruned when it was acked.
     await onTenant("ack:" + String(ACCOUNTS.agent), 1);
-    const { status } = await send(f);
+    const { status } = await take();
     expect(status).toBe(503);
     expect(await heldEvents()).toBe(1);
   });
 
-  it("bumps an agent's grant version when its token is revoked or rotated, and delivers it", async () => {
-    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+  it("bumps an agent's version when its token is revoked or rotated, and delivers it", async () => {
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     // An owner rotates its agent's fine-grained token; a full-access one is the agent's own to
     // rotate, or an administrator's (credential-ops.ts rotateToken).
     await rawToken("agent", "fine-grained", "agent");
@@ -387,7 +404,7 @@ describe("the Account stream", () => {
       (await asOwner("POST", "/tokens/t-fine-grained/rotate")).status,
     ).toBe(201);
     expect((await delivered(ACCOUNTS.agent)).at(-1)).toMatchObject({
-      type: "account/grant",
+      type: "account/standing",
       version: 1,
     });
     const fresh = await runInDurableObject(
@@ -401,16 +418,16 @@ describe("the Account stream", () => {
     );
     expect((await asOwner("DELETE", "/tokens/" + fresh)).status).toBe(204);
     expect((await delivered(ACCOUNTS.agent)).at(-1)).toMatchObject({
-      type: "account/grant",
+      type: "account/standing",
       version: 2,
     });
   });
 });
 
 describe("the Account stream, started over", () => {
-  const f = AGENTS_FIXTURES.narrowGrant;
+  const f = AGENTS_FIXTURES.mayStartOff;
 
-  /** What a recovery puts back, of what these tests change: the stream's cursor and the grant. */
+  /** What a recovery puts back, of what these tests change: the stream's cursor and the version. */
   const moment = async (): Promise<() => Promise<void>> => {
     const kept = await runInDurableObject(stubOf("agent"), (_i, state) => {
       const { sql } = state.storage;
@@ -420,29 +437,23 @@ describe("the Account stream, started over", () => {
             "SELECT lastSeq, acked, epoch FROM StreamCursor",
           )
           .one(),
-        grant: sql
-          .exec<{ version: number; limits: string | null }>(
-            "SELECT version, limits FROM AgentGrant",
-          )
+        standing: sql
+          .exec<{ version: number }>("SELECT version FROM AgentStanding")
           .one(),
       };
     });
     return async () => {
       await runInDurableObject(stubOf("agent"), (_i, state) => {
         const { sql } = state.storage;
-        const { cursor, grant } = kept;
+        const { cursor, standing } = kept;
         sql.exec("DELETE FROM StreamEvent");
         sql.exec(
-          "UPDATE StreamCursor SET lastSeq = ?, acked = ?, epoch = ?, grantSeq = NULL",
+          "UPDATE StreamCursor SET lastSeq = ?, acked = ?, epoch = ?, standingSeq = NULL",
           cursor.lastSeq,
           cursor.acked,
           cursor.epoch,
         );
-        sql.exec(
-          "UPDATE AgentGrant SET version = ?, limits = ?",
-          grant.version,
-          grant.limits,
-        );
+        sql.exec("UPDATE AgentStanding SET version = ?", standing.version);
       });
     };
   };
@@ -460,13 +471,6 @@ describe("the Account stream, started over", () => {
     await response.text();
     return response.status;
   };
-  const narrow = async (version: number, repos = [7]): Promise<number> =>
-    (
-      await send({
-        ...f,
-        body: { grant: { ...f.body.grant, repos }, version },
-      })
-    ).status;
   /** Each delivery to the agent's home: its epoch, and its events. */
   const deliveries = async (): Promise<
     { readonly epoch: number; readonly events: readonly unknown[] }[]
@@ -500,12 +504,12 @@ describe("the Account stream, started over", () => {
   it("tells the home what the account is after a recovery, once for each, and what changes next arrives", async () => {
     await makeWorld(f);
     const back = await moment();
-    expect(await narrow(0)).toBe(200);
-    await onTenant("grantVersion", 1);
+    expect(await took()).toBe(204);
+    await onTenant("version", 1);
     let epoch = 0;
     for (const held of [1, 3]) {
       await back();
-      await onTenant("grantVersion", held);
+      await onTenant("version", held);
       const before = (await deliveries()).length;
       const at = Date.now();
       // Again, as after an answer that was lost.
@@ -521,10 +525,10 @@ describe("the Account stream, started over", () => {
         { seq: 2, type: "account/chain" },
         {
           seq: 3,
-          type: "account/grant",
-          // Past the home's, with what it allowed at that moment.
+          type: "account/standing",
+          // Past the home's.
           version: held + 1,
-          grant: { scopes: { contents: "read" }, repos: "all" },
+          state: "live",
         },
       ]);
       expect(
@@ -532,13 +536,12 @@ describe("the Account stream, started over", () => {
           (e) => Reflect.get(Object(e) as object, "type") === "account/created",
         ),
       ).toHaveLength(1);
-      // A grant narrowed after it reaches the home.
-      expect(await narrow(held + 1)).toBe(200);
+      // What's taken from it after that reaches the home.
+      expect(await took()).toBe(204);
       expect((await deliveries()).at(-1)).toMatchObject({ epoch });
       expect((await deliveries()).at(-1)?.events.at(-1)).toMatchObject({
-        type: "account/grant",
+        type: "account/standing",
         version: held + 2,
-        grant: { repos: [7] },
       });
     }
   });
@@ -546,28 +549,27 @@ describe("the Account stream, started over", () => {
   it("finds by itself that it went back, from a home that has applied more than it ever sent", async () => {
     await makeWorld(f);
     const back = await moment();
-    expect(await narrow(0)).toBe(200);
-    expect(await narrow(1, [8])).toBe(200);
+    expect(await took()).toBe(204);
+    expect(await took()).toBe(204);
     await back();
-    await onTenant("grantVersion", 2);
+    await onTenant("version", 2);
     // The home takes it for one it has, so it isn't said to have arrived.
-    expect(await narrow(0)).toBe(503);
+    expect(await took()).toBe(503);
     await startOverNow();
     const last = (await deliveries()).findLast((d) =>
       d.events.some(
-        (e) => Reflect.get(Object(e) as object, "type") === "account/grant",
+        (e) => Reflect.get(Object(e) as object, "type") === "account/standing",
       ),
     );
     expect(last?.epoch).toBeGreaterThan(0);
     expect(last?.events[2]).toMatchObject({
-      type: "account/grant",
+      type: "account/standing",
       version: 3,
-      grant: { repos: [7] },
     });
     // And when the home is on a later run than the one it went back to.
     await back();
-    await onTenant("grantVersion", 3);
-    expect(await narrow(0)).toBe(503);
+    await onTenant("version", 3);
+    expect(await took()).toBe(503);
     await startOverNow();
     expect((await deliveries()).at(-1)?.epoch).toBeGreaterThan(
       last?.epoch ?? 0,
@@ -577,7 +579,7 @@ describe("the Account stream, started over", () => {
   it("says so while the home can't be reached, and carries on", async () => {
     await makeWorld(f);
     const back = await moment();
-    expect(await narrow(0)).toBe(200);
+    expect(await took()).toBe(204);
     await back();
     await onTenant("deliverFails", true);
     const at = Date.now();
@@ -586,13 +588,13 @@ describe("the Account stream, started over", () => {
     expect(await heldEvents()).toBe(0);
   });
 
-  it("asks again when a grant sent before the recovery reaches the home after it was asked", async () => {
+  it("asks again when a version sent before the recovery reaches the home after it was asked", async () => {
     await makeWorld(f);
     const back = await moment();
-    expect(await narrow(0)).toBe(200);
+    expect(await took()).toBe(204);
     await back();
-    await onTenant("grantVersion", 0);
-    await onTenant("lateGrant", 1);
+    await onTenant("version", 0);
+    await onTenant("lateVersion", 1);
     expect(await ended(Date.now())).toBe(503);
     const first = (await deliveries()).at(-1);
     expect(first?.events[2]).toMatchObject({ version: 1 });
@@ -600,9 +602,8 @@ describe("the Account stream, started over", () => {
     const last = (await deliveries()).at(-1);
     expect(last?.epoch).toBeGreaterThan(first?.epoch ?? 0);
     expect(last?.events[2]).toMatchObject({
-      type: "account/grant",
+      type: "account/standing",
       version: 2,
-      grant: { repos: "all" },
     });
     expect(await heldEvents()).toBe(0);
   });

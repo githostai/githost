@@ -269,7 +269,7 @@ function isExpired(error: unknown): boolean {
  */
 const FRESH_MS = 30_000;
 
-/** A Domain's 503 that says the agent's newer grant hasn't reached its home yet: wait, don't re-verify. */
+/** A Domain's 503 that says the agent's newer version hasn't reached its home yet: wait, don't re-verify. */
 function grantPendingOf(error: unknown): HttpError | undefined {
   const refusal = refusalOf(error);
   return refusal?.status === 503 && refusal.type === "grant-pending"

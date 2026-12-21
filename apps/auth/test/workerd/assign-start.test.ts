@@ -9,8 +9,6 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
-import type * as Agents from "../../src/agents/agents.ts";
-import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as ModStartQueue from "../../src/session/mod-start-queue.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
@@ -27,16 +25,6 @@ import {
 
 const AGENT = ACCOUNTS.agent;
 const REPO = 978;
-/** A lead's: it may start agents. */
-const GRANT: Agents.Grant = {
-  scopes: { contents: "read" },
-  repos: "all",
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: false,
-};
-
 async function world(): Promise<void> {
   await makeWorld(SESSION_FIXTURES.start);
   await storeRunner("person", false);
@@ -332,7 +320,9 @@ describe("an assignment's start", () => {
           name: "lead",
           ownerId: ACCOUNTS.person,
           mayStart: false,
-          grant: GRANT,
+          given: null,
+          models: null,
+          effort: null,
           creatorId: ACCOUNTS.person,
           chain: [ACCOUNTS.person],
         },
@@ -365,24 +355,9 @@ describe("an assignment's start", () => {
     expect(await jobs()).toEqual([]);
     // Turned on, it may, and what it may start them on goes with the start.
     expect(
-      await send(
-        "PUT",
-        "/may-start",
-        await principalSeal("person", "session"),
-        {
-          mayStart: true,
-        },
-      ),
-    ).toBe(200);
-    const { version } = await Money.inAccount(LEAD, (context) => {
-      const held = AgentsSql.selectGrant(context.sql, LEAD);
-      if (held === undefined) throw new Error("no grant");
-      return held;
-    });
-    expect(
-      await send("PUT", "/grant", await principalSeal("person", "session"), {
-        grant: { ...GRANT, models: ["claude-sonnet-5-5"] },
-        version,
+      await send("PUT", "/starts", await principalSeal("person", "session"), {
+        mayStart: true,
+        models: ["claude-sonnet-5-5"],
       }),
     ).toBe(200);
     await ModStartQueue.assignStartOne(env, byLead("a978.21"));

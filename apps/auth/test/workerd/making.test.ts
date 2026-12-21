@@ -1,5 +1,5 @@
 // POST /tree/making in workerd: what an agent's own Account decides when it makes another agent
-// (tree-ops startMaking): its grant, the chain's depth and its budget, judged and settled together.
+// (tree-ops startMaking): what it may start agents on, the chain's depth and its budget, judged and settled together.
 import { reads } from "@githost/directory/d1";
 import {
   env,
@@ -20,26 +20,13 @@ import { makeWorld, principalSeal, serviceSeal } from "./replay.ts";
 
 const CHILD = ACCOUNTS.agent + 100;
 
-const OWN: Agents.Grant = {
-  scopes: { contents: "write", issues: "read" },
-  repos: [501, 502],
-  refs: ["refs/heads/work/*"],
-  paths: ["src/"],
-  expiresAt: Date.UTC(2100, 0, 1),
-  makesRepos: false,
+/** What the maker may start agents on, and less. */
+const OWN: Agents.Limits = {
+  models: ["claude-sonnet-5-5", "claude-haiku-5-5"],
+  effort: "high",
 };
-const NARROWER: Agents.Grant = {
-  ...OWN,
-  scopes: { contents: "read" },
-  repos: [501],
-};
-
-/** A person's choice of OWN for the maker. */
-const CHOSEN: Agents.Chosen = {
-  by: ACCOUNTS.person,
-  at: Date.UTC(2026, 0, 1),
-  grant: OWN,
-};
+const NARROWER: Agents.Limits = { models: ["claude-haiku-5-5"], effort: "low" };
+const ANY: Agents.Limits = { models: null, effort: null };
 
 const stub = () =>
   env.AccountDomain.getByName(
@@ -58,19 +45,17 @@ function inMaker<R>(run: (context: Account.Context) => R): Promise<R> {
   });
 }
 
-/**
- * The maker (the fixtures' agent), with `grant`, the choice a person made for it (`chosen`, none by
- * default), and a budget of `budget` when one is given.
- */
+/** The maker (the fixtures' agent), which may start agents on `limits`, with a budget of `budget` when one is given. */
 async function maker(
-  grant: Agents.Grant | null,
+  limits: Agents.Limits,
   budget: number | null = null,
-  chosen: Agents.Chosen | null = null,
 ): Promise<void> {
   await makeWorld(AGENTS_FIXTURES.retire);
   await inMaker((context) => {
-    AgentsSql.upsertGrant(context.sql, ACCOUNTS.agent, { version: 3, grant });
-    AgentsSql.setChosen(context.sql, ACCOUNTS.agent, chosen);
+    AgentsSql.setStarts(context.sql, ACCOUNTS.agent, {
+      mayStart: true,
+      ...limits,
+    });
   });
   if (budget === null) return;
   const funded = await send(
@@ -106,13 +91,13 @@ async function send(
 const asMaker = () => serviceSeal("auth", "tree", { for: ACCOUNTS.agent });
 
 const making = async (
-  grant: Agents.Grant | null,
+  limits: Agents.Limits,
   budget: number | null = null,
   childId = CHILD,
 ) =>
   await send(await asMaker(), "POST", "/tree/making", {
     childId,
-    grant,
+    ...limits,
     budget,
     tokenId: null,
   });
@@ -130,7 +115,7 @@ const state = () =>
   }));
 
 describe("POST /tree/making", () => {
-  it("records the child and answers its chain, the maker first, its grant and its maker's choice", async () => {
+  it("records the child and answers its chain, the maker first, and what it may start agents on", async () => {
     await maker(OWN);
     expect(await making(NARROWER)).toEqual({
       status: 200,
@@ -138,9 +123,7 @@ describe("POST /tree/making", () => {
         chain: [ACCOUNTS.agent, ACCOUNTS.person],
         budgetId: ACCOUNTS.agent,
         origin: null,
-        grantVersion: 3,
-        grant: NARROWER,
-        chosen: null,
+        ...NARROWER,
       },
     });
     expect(await state()).toEqual({
@@ -150,116 +133,41 @@ describe("POST /tree/making", () => {
     });
   });
 
-  it("gives the child its maker's grant as it stands when none is asked, null staying null (#105)", async () => {
-    await maker(OWN, null, CHOSEN);
-    expect(await making(null)).toEqual({
-      status: 200,
-      body: {
-        chain: [ACCOUNTS.agent, ACCOUNTS.person],
-        budgetId: ACCOUNTS.agent,
-        origin: null,
-        grantVersion: 3,
-        grant: OWN,
-        chosen: CHOSEN,
-      },
-    });
-    await maker(null);
-    expect(await making(null)).toEqual({
-      status: 200,
-      body: {
-        chain: [ACCOUNTS.agent, ACCOUNTS.person],
-        budgetId: ACCOUNTS.agent,
-        origin: null,
-        grantVersion: 3,
-        grant: null,
-        chosen: null,
-      },
-    });
+  it("gives the child its maker's own models and effort where none is asked", async () => {
+    for (const own of [OWN, ANY]) {
+      await maker(own);
+      expect(await making(ANY)).toMatchObject({ status: 200, body: own });
+    }
   });
 
-  it("gives past its own grant: grants don't nest (#105)", async () => {
-    // Its own grant narrowed by an agent since its person chose OWN: the choice is what holds.
-    const narrowed: Agents.Grant = {
-      ...NARROWER,
-      scopes: { contents: "read" },
-    };
-    await maker(narrowed, null, CHOSEN);
-    expect(await making(OWN)).toMatchObject({
-      status: 200,
-      body: { grant: OWN, chosen: CHOSEN },
-    });
-    // No choice made for it: nothing holds what it gives, here wider than its own in every field.
-    await maker(narrowed);
-    expect(
-      (
-        await making(
-          {
-            ...OWN,
-            scopes: { administration: "write" },
-            repos: "all",
-            refs: null,
-            paths: null,
-            expiresAt: null,
-            makesRepos: true,
-          },
-          null,
-          CHILD + 1,
-        )
-      ).status,
-    ).toBe(200);
-  });
-
-  it("refuses a grant beyond its maker's choice in any field, naming it, and records nothing", async () => {
-    await maker(OWN, null, CHOSEN);
-    const wider: [Partial<Agents.Grant>, string][] = [
-      [{ scopes: { issues: "write" } }, "issues: write (yours: read)"],
-      [
-        { scopes: { administration: "read" } },
-        "administration: read (yours: none)",
-      ],
-      [{ repos: [501, 999] }, "repos: 999"],
-      [{ repos: "all" }, "repos: all"],
-      [{ refs: null }, "refs: every ref (yours: refs/heads/work/*)"],
-      [
-        { refs: ["refs/heads/main"] },
-        "refs: refs/heads/main (yours: refs/heads/work/*)",
-      ],
-      [{ paths: null }, "paths: every path (yours: src/)"],
-      [{ paths: ["docs/"] }, "paths: docs/ (yours: src/)"],
-      [
-        { expiresAt: null },
-        "expires_at: never (yours: 2100-01-01T00:00:00.000Z)",
-      ],
-      [{ makesRepos: true }, "makesRepos: true"],
-    ];
-    for (const [change, excess] of wider) {
+  it("refuses a model or effort beyond its maker's, naming it, and records nothing", async () => {
+    await maker(OWN);
+    for (const [change, excess] of [
+      [{ models: ["claude-opus-5-5"] }, "model: claude-opus-5-5"],
+      [{ effort: "max" }, "effort: max"],
+    ] as const) {
       const answer = await making({ ...NARROWER, ...change });
-      expect([
-        answer.status,
-        Reflect.get(Object(answer.body), "type"),
-        Reflect.get(Object(answer.body), "code"),
-      ]).toEqual([403, "chosen", "agent_grant"]);
-      expect(String(message(answer))).toContain("(" + excess + ")");
+      expect([answer.status, Reflect.get(Object(answer.body), "type")]).toEqual(
+        [403, "forbidden"],
+      );
+      expect(String(message(answer))).toContain(excess);
     }
     expect((await state()).children).toEqual([]);
-    // A folder inside one of its choice's is within it.
-    expect((await making({ ...NARROWER, paths: ["src/api/"] })).status).toBe(
-      200,
-    );
+    // A maker with no limits bounds nothing.
+    await maker(ANY);
+    expect((await making({ ...OWN, effort: "max" })).status).toBe(200);
   });
 
-  it("bounds nothing for a maker with no grant, and refuses one whose grant has ended", async () => {
-    await maker(null);
-    expect((await making({ ...OWN, repos: "all" })).status).toBe(200);
+  it("refuses a maker that may not start agents", async () => {
+    await maker(OWN);
     await inMaker((context) => {
-      AgentsSql.upsertGrant(context.sql, ACCOUNTS.agent, {
-        version: 4,
-        grant: { ...OWN, expiresAt: 1 },
+      AgentsSql.setStarts(context.sql, ACCOUNTS.agent, {
+        mayStart: false,
+        ...OWN,
       });
     });
-    const ended = await making({ ...NARROWER, expiresAt: 1 }, null, CHILD + 1);
-    expect(ended.status).toBe(403);
-    expect((await state()).children).toEqual([CHILD]);
+    expect((await making(NARROWER)).status).toBe(403);
+    expect((await state()).children).toEqual([]);
   });
 
   it("makes an eighth level and refuses a ninth", async () => {
@@ -346,7 +254,7 @@ describe("POST /tree/making", () => {
     await maker(OWN);
     const answer = await send(await asMaker(), "POST", "/tree/making", {
       childId: CHILD,
-      grant: NARROWER,
+      ...NARROWER,
       budget: null,
     });
     expect(answer.status).toBe(503);
@@ -357,7 +265,7 @@ describe("POST /tree/making", () => {
     await maker(OWN);
     const body = {
       childId: CHILD,
-      grant: NARROWER,
+      ...NARROWER,
       budget: null,
       tokenId: null,
     };

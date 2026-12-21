@@ -93,7 +93,6 @@ describe("GET /session/reach", () => {
         exhausted: false,
         manage: true,
         sees: true,
-        grant: { repos: "all", refs: null, paths: null },
       } satisfies Session.Reach,
     });
     expect((await reach("stranger")).body).toMatchObject({

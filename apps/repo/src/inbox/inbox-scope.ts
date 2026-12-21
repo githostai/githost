@@ -1,9 +1,9 @@
-// What a narrowed credential sees of an Inbox, as one SQL term every read and write of its lines
-// takes, so a list, a count, a take and an acknowledgment can't disagree. A fine-grained token narrows,
-// by its repositories and permissions; an agent's roles are asked as each line is read (readable-ops.ts). A
-// line asks for the permission its subject's own page asks for (events/event-permissions.ts, shared
-// with the event feed). On a public repository permissions don't matter,
-// as any visitor reads it.
+// What a fine-grained token sees of an Inbox: the lines of its repositories that its permissions allow, and
+// never one with no repository (a notice, a message, a goal). It's one SQL term every read and write of the
+// lines takes, so a list, a count, a take and an acknowledgment can't disagree. An agent's roles are asked as
+// each line is read instead (readable-ops.ts). A line asks for the permission its subject's own page asks for
+// (events/event-permissions.ts, shared with the event feed). On a public repository permissions don't matter, as
+// any visitor reads it.
 import { needed } from "../events/event-permissions.ts";
 import type { Principal } from "@githost/lib/claims";
 import { isInt, isObject, isStrs } from "../tenant/tenant-parse.ts";
@@ -49,7 +49,6 @@ const ACCOUNT = "account";
 const NOTHING: Inbox.Scope = {
   repos: [],
   lacks: PERMISSIONS,
-  own: false,
 };
 
 /**
@@ -62,7 +61,6 @@ function scopeOf(principal: Principal | undefined): Inbox.Scope | null {
   return {
     repos: token.repos === "all" ? null : token.repos,
     lacks: PERMISSIONS.filter((p) => token.scopes[p] === undefined),
-    own: false,
   };
 }
 
@@ -77,9 +75,9 @@ function parseScope(v: unknown): Inbox.Scope | null | undefined {
         ? x.filter((n) => isInt(n))
         : undefined;
   const repos = ids(v.repos);
-  return repos === undefined || !isStrs(v.lacks) || typeof v.own !== "boolean"
+  return repos === undefined || !isStrs(v.lacks)
     ? undefined
-    : { repos, lacks: v.lacks, own: v.own };
+    : { repos, lacks: v.lacks };
 }
 
 /** A SQL term and its arguments. */
@@ -131,9 +129,7 @@ function scopeTerm(
     sql:
       "CASE WHEN " +
       c +
-      "repo_id IS NULL THEN " +
-      (scope.own ? "1" : "0") +
-      " ELSE " +
+      "repo_id IS NULL THEN 0 ELSE " +
       (and.length === 0 ? "1" : "(" + and.join(" AND ") + ")") +
       " END",
     args,
@@ -143,7 +139,7 @@ function scopeTerm(
 /** Whether the scope reaches a repository at all, where a row says no more than its id. */
 function reaches(scope: Inbox.Scope | null, repoId: number | null): boolean {
   if (scope === null) return true;
-  if (repoId === null) return scope.own;
+  if (repoId === null) return false;
   return scope.repos === null || scope.repos.includes(repoId);
 }
 
@@ -155,18 +151,16 @@ function keyInScope(scope: Inbox.Scope | null, key: string): boolean {
   if (scope === null) return true;
   const [repo = "", type = ""] = key.split("|", 2);
   const repoId = Number(repo);
-  if (!Number.isSafeInteger(repoId) || repoId <= 0) return scope.own;
+  if (!Number.isSafeInteger(repoId) || repoId <= 0) return false;
   return (
     reaches(scope, repoId) &&
     !hiddenTypes(scope).includes(type === "Watch" ? "Commit" : type)
   );
 }
 
-/** What the scope holds back, for an answer to say; absent when that's nothing. */
+/** What the scope holds back, for an answer to say; absent when nothing narrows the caller. */
 function withheldBy(scope: Inbox.Scope | null): Inbox.Withheld {
-  if (scope === null) return {};
-  const out = [...scope.lacks, ...(scope.own ? [] : [ACCOUNT])];
-  return out.length === 0 ? {} : { withheld: out };
+  return scope === null ? {} : { withheld: [ACCOUNT, ...scope.lacks] };
 }
 
 export type { ScopeTerm };

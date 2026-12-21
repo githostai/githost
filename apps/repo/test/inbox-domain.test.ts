@@ -1976,7 +1976,7 @@ describe("the Inbox's edge", () => {
       expect([from, await send(bot, from)]).toEqual([from, 201]);
     const person = await fresh("person");
     expect(await send(person, "orgAgent")).toBe(201);
-    expect(fake.calls.filter((c) => c !== "grant")).toEqual([]);
+    expect(fake.calls.filter((c) => c !== "standing")).toEqual([]);
     // The organization itself hears no message: there's no one there.
     const org = await fresh("org");
     expect(await send(org, "person")).toBe(404);
@@ -2046,7 +2046,7 @@ describe("the Inbox's edge", () => {
     // Nothing in common, in no repository and no organization: taken, and no Tenant is asked.
     await ok(inbox, "POST", "/deliveries/take", as("agent"));
     expect(await send("Are you on the kiosk too?")).toBe(201);
-    expect(fake.calls.filter((c) => c !== "grant")).toEqual([]);
+    expect(fake.calls.filter((c) => c !== "standing")).toEqual([]);
     await settle(inbox);
     // It wakes the agent, and names its sender.
     const w = fake.wakes.find((m) => m.kind === "wake");
@@ -2077,7 +2077,7 @@ describe("the Inbox's edge", () => {
       text: "Next session: the parser's half done; pick up at its tests.",
       repoId: null,
     });
-    expect(fake.calls.filter((c) => c !== "grant")).toEqual([]);
+    expect(fake.calls.filter((c) => c !== "standing")).toEqual([]);
     await settle(inbox, 2 * 60_000);
     // Kept at its home as a note that steers it, as its person's would.
     expect(
@@ -8314,7 +8314,7 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
         fake.unknown = true;
       },
       refused: { status: 403, type: "no-grant" },
-      why: "its grant hasn't reached its home",
+      why: "whether it may act hasn't reached its home",
     },
     {
       state: "grant-not-home",
@@ -8323,7 +8323,7 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
         fake.version = AGENT_VERSION - 1;
       },
       refused: { status: 503, type: "grant-pending" },
-      why: "its grant hasn't reached its home",
+      why: "whether it may act hasn't reached its home",
     },
     {
       state: "narrowed",

@@ -1,9 +1,13 @@
 // The repositories a person names as they make an agent (agents-named-ops.ts, githost#648): checked at each
 // owner's Tenant before anything is made, and given there once it is, on the person's own seal.
-import { env, runInDurableObject } from "cloudflare:test";
+import type { Given } from "@githost/lib/agent-roles";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
-import type * as Agents from "../../src/agents/agents.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import {
@@ -16,15 +20,6 @@ import {
   setMembers,
   stubOf,
 } from "./replay.ts";
-
-const GRANT: Agents.Grant = {
-  scopes: { contents: "write", issues: "write" },
-  repos: [501, 502],
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: false,
-};
 
 function field(value: unknown, ...path: string[]): unknown {
   let at: unknown = value;
@@ -46,9 +41,32 @@ async function named(id: number): Promise<unknown[]> {
     .map((s) => s.body);
 }
 
+/** What the organization's new agent `name` was said, to its home, to be given. */
+async function rolesTold(name: string): Promise<unknown> {
+  const { accountId } = await runInDurableObject(stubOf("org"), (_, state) =>
+    state.storage.sql
+      .exec<{ accountId: number }>(
+        "SELECT accountId FROM OwnedAgent WHERE name = ?",
+        name,
+      )
+      .one(),
+  );
+  await runDurableObjectAlarm(
+    env.AccountDomain.getByName(Account.objectName({ accountId })),
+  );
+  return (await sentTo(env.TenantDomain, tenant(ACCOUNTS.org)))
+    .flatMap((s) => [field(s.body, "events") ?? []].flat())
+    .filter(
+      (e) =>
+        field(e, "type") === "account/standing" &&
+        field(e, "accountId") === accountId,
+    )
+    .map((e) => field(e, "given"))[0];
+}
+
 async function make(
   name: string,
-  grant: Partial<Agents.Grant> | null,
+  given: Partial<Given> | null,
   owner: "person" | "org" = "person",
   firstToken = true,
   bearer?: string,
@@ -64,7 +82,8 @@ async function make(
       name,
       displayName: null,
       budget: null,
-      grant: grant === null ? null : { ...GRANT, ...grant },
+      given:
+        given === null ? null : { role: "write", repos: [501, 502], ...given },
       mayStart: true,
       secrets: [],
       ...(firstToken ? {} : { firstToken }),
@@ -88,13 +107,12 @@ beforeEach(async () => {
   await ownsRepos("org", [601, 602]);
   // The Tenants outlive a test: what an earlier one set goes.
   for (const id of [ACCOUNTS.person, ACCOUNTS.org])
-    for (const key of ["refusedNamed", "refusedLater", "openNamed"])
-      await set(id, key, []);
+    for (const key of ["refusedNamed", "refusedLater"]) await set(id, key, []);
   await set(ACCOUNTS.org, "namedDown", false);
 });
 
 describe("the repositories a person names as they make an agent", () => {
-  it("are checked, then given, once at each owner's Tenant, at the most its permissions come to", async () => {
+  it("are checked, then given, once at each owner's Tenant, at the role given", async () => {
     const [person, org] = [
       (await named(ACCOUNTS.person)).length,
       (await named(ACCOUNTS.org)).length,
@@ -111,11 +129,8 @@ describe("the repositories a person names as they make an agent", () => {
       asked([501, 502]),
     );
     expect((await named(ACCOUNTS.org)).slice(org)).toEqual(asked([601]));
-    for (const [scopes, role] of [
-      [{ contents: "read" }, "read"],
-      [{ contents: "write", administration: "write" }, "admin"],
-    ] as const) {
-      expect((await make(role + "er", { scopes })).status).toBe(201);
+    for (const role of ["read", "admin"] as const) {
+      expect((await make(role + "er", { role })).status).toBe(201);
       expect((await named(ACCOUNTS.person)).at(-1)).toMatchObject({ role });
     }
   });
@@ -186,38 +201,19 @@ describe("the repositories a person names as they make an agent", () => {
     expect(await there("finder")).toBe(true);
   });
 
-  it("don't stop it where they're public: it's made with no role there, whatever it may do elsewhere", async () => {
+  it("stop it where they're public too: with no role there it would only read, as it could anyway (#734)", async () => {
+    await env.directory
+      .prepare("UPDATE repos SET visibility = 'public' WHERE id = 601")
+      .run();
     await set(ACCOUNTS.org, "refusedNamed", [
       { repoId: 601, why: "not-admin" },
     ]);
-    await set(ACCOUNTS.org, "openNamed", [601, 602]);
-    const before = (await named(ACCOUNTS.org)).length;
-    const made = await make("finder", { repos: [501, 601, 602] });
-    expect([
-      made.status,
-      field(made.body, "notGiven"),
-      field(made.body, "takesPart"),
-    ]).toEqual([201, [], [601]]);
-    const agentId = field(made.body, "agent", "accountId");
-    // The one it may be given is; the other is never asked for again.
-    expect((await named(ACCOUNTS.org)).slice(before)).toEqual([
-      { repos: [601, 602], role: "write", agentId: null },
-      { repos: [602], role: "write", agentId },
+    const refused = await make("finder", { repos: [501, 601] });
+    expect([refused.status, field(refused.body, "errors")]).toMatchObject([
+      422,
+      [{ field: "601", code: "custom" }],
     ]);
-    // Taken from its person between the two asks: it takes part there too, with nothing to try again.
-    await set(ACCOUNTS.org, "refusedLater", [
-      { repoId: 602, why: "not-admin" },
-    ]);
-    const later = await make("finder-2", { repos: [602] });
-    expect([
-      field(later.body, "notGiven"),
-      field(later.body, "takesPart"),
-    ]).toEqual([[], [602]]);
-    // A private one beside a public one still stops it.
-    await set(ACCOUNTS.org, "openNamed", [602]);
-    const refused = await make("finder-3", { repos: [601, 602] });
-    expect(field(refused.body, "errors")).toMatchObject([{ field: "601" }]);
-    expect(await there("finder-3")).toBe(false);
+    expect(await there("finder")).toBe(false);
   });
 
   it("are given again by the try that finishes a half-made one, each checked again first", async () => {
@@ -248,7 +244,7 @@ describe("the repositories a person names as they make an agent", () => {
     ]);
   });
 
-  it("are at most two owners', and none for a grant that lists none", async () => {
+  it("are at most two owners', and none where none is named", async () => {
     const owners = await env.directory.batch<{ readonly id: number }>(
       [1, 2, 3].map((i) =>
         env.directory
@@ -275,16 +271,22 @@ describe("the repositories a person names as they make an agent", () => {
       "too-many-owners",
     ]);
     const before = (await named(ACCOUNTS.person)).length;
-    for (const [name, grant] of [
+    for (const [name, given] of [
       ["free", null],
-      ["wide", { repos: "all" }],
       ["bare", { repos: [] }],
     ] as const)
-      expect((await make(name, grant)).status).toBe(201);
+      expect((await make(name, given)).status).toBe(201);
     expect((await named(ACCOUNTS.person)).slice(before)).toEqual([]);
+    // All of them is one ask, of its person's own.
+    const wide = await make("wide", { repos: "all" });
+    const agentId = field(wide.body, "agent", "accountId");
+    expect((await named(ACCOUNTS.person)).slice(before)).toEqual([
+      { repos: "all", role: "write", agentId: null },
+      { repos: "all", role: "write", agentId },
+    ]);
   });
 
-  it("are an organization's own for its agent, whose grant gives them", async () => {
+  it("are an organization's own for its agent, given at its own Tenant as it's made", async () => {
     expect((await construct("org")).status).toBe(201);
     await setMembers("org", ["person"], []);
     const before = (await named(ACCOUNTS.org)).length;
@@ -296,65 +298,59 @@ describe("the repositories a person names as they make an agent", () => {
       { field: "999", code: "missing" },
     ]);
     expect((await make("finder", { repos: [601] }, "org")).status).toBe(201);
-    // Somebody else's public one, which its maker may even administer: it takes part, and is given nothing.
-    await set(ACCOUNTS.person, "openNamed", [501]);
-    const asked = (await named(ACCOUNTS.person)).length;
-    const outside = await make("helper", { repos: [601, 501] }, "org");
-    expect([outside.status, field(outside.body, "takesPart")]).toEqual([
-      201,
-      [501],
-    ]);
-    expect((await named(ACCOUNTS.person)).slice(asked)).toEqual([
-      { repos: [501], role: "write", agentId: null },
-    ]);
+    expect(await rolesTold("finder")).toEqual({ role: "write", repos: [601] });
     expect((await named(ACCOUNTS.org)).slice(before)).toEqual([]);
   });
 });
 
 describe("the repositories a person names for an agent that's made", () => {
-  /** POST /grant/named at the agent's own Account, on its person's seal. */
+  /** POST /repositories at the agent's own Account, on its person's seal. */
   const nameFor = async (
     agentId: number,
-    repos: readonly number[],
+    repos: Given["repos"],
   ): Promise<{ readonly status: number; readonly body: unknown }> => {
     const response = await env.AccountDomain.getByName(
       Account.objectName({ accountId: agentId }),
-    ).fetch("https://auth/grant/named", {
+    ).fetch("https://auth/repositories", {
       method: "POST",
       headers: {
         Authorization: "Bearer " + (await principalSeal("person", "session")),
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ repos }),
+      body: JSON.stringify({ role: "triage", repos }),
     });
     return { status: response.status, body: await response.json() };
   };
 
-  it("are checked, added to its grant and given, one owner's a request, as a making names them (githost#648)", async () => {
+  it("are checked, then given at the role asked, one owner's a request, as a making names them (githost#648)", async () => {
     const made = await make("finder", { repos: [501] });
     expect(made.status).toBe(201);
     const agentId = Number(field(made.body, "agent", "accountId"));
     const before = (await named(ACCOUNTS.org)).length;
-    // Twice: the second finds them named, and gives them again, which changes nothing there.
-    for (const _ of [1, 2]) {
-      const answer = await nameFor(agentId, [601, 602]);
-      expect([answer.status, field(answer.body, "grant", "repos")]).toEqual([
-        200,
-        [501, 601, 602],
-      ]);
-      expect(field(answer.body, "notGiven")).toEqual([]);
-      expect(field(answer.body, "takesPart")).toEqual([]);
-    }
+    // Twice: the second gives them again, which changes nothing there.
+    for (const _ of [1, 2])
+      expect(await nameFor(agentId, [601, 602])).toEqual({
+        status: 200,
+        body: { notGiven: [] },
+      });
     expect((await named(ACCOUNTS.org)).slice(before, before + 2)).toEqual([
-      { repos: [601, 602], role: "write", agentId: null },
-      { repos: [601, 602], role: "write", agentId },
+      { repos: [601, 602], role: "triage", agentId: null },
+      { repos: [601, 602], role: "triage", agentId },
     ]);
-    // Two owners at once is two requests.
+    // All is every one of its owner's, at the owner's own Tenant.
+    const own = (await named(ACCOUNTS.person)).length;
+    expect((await nameFor(agentId, "all")).status).toBe(200);
+    expect((await named(ACCOUNTS.person)).slice(own)).toEqual([
+      { repos: "all", role: "triage", agentId: null },
+      { repos: "all", role: "triage", agentId },
+    ]);
+    // Two owners at once is two requests, and none at all is no request.
     const both = await nameFor(agentId, [502, 601]);
     expect([both.status, field(both.body, "type")]).toEqual([
       422,
       "too-many-owners",
     ]);
+    expect((await nameFor(agentId, [])).status).toBe(422);
   });
 
   it("change nothing when one can't be given, and say each with why", async () => {
@@ -371,14 +367,11 @@ describe("the repositories a person names for an agent that's made", () => {
     expect(field(refused.body, "errors")).toMatchObject([
       { field: "602", code: "custom" },
     ]);
-    const grant = await env.AccountDomain.getByName(
-      Account.objectName({ accountId: agentId }),
-    ).fetch("https://auth/grant", {
-      headers: {
-        Authorization: "Bearer " + (await principalSeal("person", "session")),
-      },
+    expect((await named(ACCOUNTS.org)).at(-1)).toEqual({
+      repos: [601, 602],
+      role: "triage",
+      agentId: null,
     });
-    expect(field(await grant.json(), "grant", "repos")).toEqual([501]);
   });
 });
 

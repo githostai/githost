@@ -399,7 +399,9 @@ async function child(
     name: "child",
     ownerId: ACCOUNTS.person,
     mayStart: true,
-    grant: null,
+    given: null,
+    models: null,
+    effort: null,
     creatorId,
     chain:
       creatorId === ACCOUNTS.person

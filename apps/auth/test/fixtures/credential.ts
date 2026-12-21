@@ -211,21 +211,6 @@ const CREDENTIAL_FIXTURES = {
     },
     match: ["kind", "viewer"],
   } satisfies Fixture<Credential.VerifyBody, Credential.Verified>,
-  anAgentWhoseGrantHasExpiredIsRefusedAtVerifyNeverSealedWithoutOne: {
-    name: "an agent whose grant has expired is refused at verify, never sealed without one",
-    method: "POST",
-    route: "/verify",
-    path: "/verify",
-    account: "agent",
-    caller: { kind: "raw", as: "agent", token: "personal" },
-    body: { aud: ["repo"], rid: "req-9", meter: null },
-    status: 401,
-    answer: {
-      type: "grant-expired",
-      message: "This agent's grant has expired",
-    },
-    match: ["type"],
-  } satisfies Fixture<Credential.VerifyBody, Credential.Verified>,
   gitVerifiesATokenForRepoTheSealNamesTheWorkerNotAnObject: {
     name: "git verifies a token for repo: the seal names the Worker, not an object",
     method: "POST",
