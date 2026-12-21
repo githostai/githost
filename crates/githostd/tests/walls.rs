@@ -1490,10 +1490,6 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
 /// without the sandbox.
 struct Bare {
     c: Computer,
-    #[cfg_attr(
-        not(windows),
-        expect(dead_code, reason = "only the Windows upgrade test reads it")
-    )]
     base: PathBuf,
     home: PathBuf,
     seen: Arc<Mutex<Model>>,
