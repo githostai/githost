@@ -25,10 +25,12 @@ import {
   type HeldIn,
   type MachineRefusal,
   placeOf,
+  type StandIn,
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
 import { useFollowing } from "./Following.tsx";
+import StandingIn from "./workspace/Starting.tsx";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
 interface Props {
@@ -46,6 +48,8 @@ interface Props {
   mark: { day: string; night: string };
   /** A commit goes out from here as this person: their own codespace, never an agent's machine. */
   pushes?: boolean | undefined;
+  /** A codespace of one's own that isn't running: its files from its repository, shown while it starts. */
+  standIn?: StandIn | undefined;
 }
 
 /** The machine as read on arriving: its folder and what changed in the last hour. */
@@ -207,6 +211,55 @@ export default function Machine(props: Props): ReactNode {
       dangerouslySetInnerHTML={{ __html: props.mark.day + props.mark.night }}
     />
   );
+  // One's own, not running, with a repository to read: the workspace's layout at once, its files from the
+  // repository, filling in as it starts; and if it doesn't come up, the same, offering to start it again.
+  const standIn = props.standIn;
+  if (
+    standIn !== undefined &&
+    (state.kind === "arriving" ||
+      state.kind === "waking" ||
+      down(state.refusal))
+  )
+    return (
+      <div className="mc">
+        <div className="mc-strip">
+          <a className="mc-back" href={back} aria-label={`Back to ${backTo}`}>
+            <span
+              className="mark critter square"
+              style={{ "--size": "28px" } as React.CSSProperties}
+              aria-hidden="true"
+              dangerouslySetInnerHTML={{
+                __html: props.mark.day + props.mark.night,
+              }}
+            />
+            <span className="mc-name">{short}</span>
+          </a>
+          <span className="mc-slash" aria-hidden="true">
+            /
+          </span>
+          <h1 className="mc-title">Your codespace</h1>
+          <span className="mc-state">
+            <span className="mc-dot off" aria-hidden="true" />
+            {state.kind === "refused" ? "not running" : "starting"}
+          </span>
+        </div>
+        <div className="mc-with">
+          <StandingIn
+            whose={whose}
+            short={short}
+            login={props.login}
+            standIn={standIn}
+            secs={
+              state.kind === "waking"
+                ? Math.round((Date.now() - state.since) / 1000)
+                : 0
+            }
+            down={state.kind === "refused"}
+            onStart={() => void wake()}
+          />
+        </div>
+      </div>
+    );
   if (state.kind === "arriving")
     return (
       <div className="mc-wait" role="status">
