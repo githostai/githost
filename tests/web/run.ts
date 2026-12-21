@@ -4955,7 +4955,7 @@ jobs:
   );
 
   await check(
-    "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; the Overview opens the page; axe-clean",
+    "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; only who can write there reads why one failed; the Overview opens the page; axe-clean",
     async () => {
       const M = "/acceptance/modded";
       const V = `/api/v3/repos${M}`;
@@ -4991,6 +4991,7 @@ jobs:
         `export function register(on) {
   // Each day, whoever watches the tables hears what's late.
   on("schedule", { every: "day", at: "07:00" }, function lateTables($, e) {});
+  on("issues.opened", function whichTable($, e) { throw new Error("no table named"); });
   on("pre-receive", { paths: ["data/**"] }, function wholeRows($, e, next) { return next(e); });
 }
 `,
@@ -5016,6 +5017,27 @@ jobs:
       const r = await c.get(`${M}/mods`);
       shown(r.html, "a reader");
       expect(r.html.includes(AGENT_LOGIN("builder")), "who landed it");
+      // A run that failed: whoever can write there reads why, and any other reader that it failed.
+      await api("POST", `${V}/issues`, {
+        auth: `Bearer ${builder.token}`,
+        body: { title: "A table is wrong" },
+      });
+      const w = browser();
+      await w.post("/signin", {
+        name: AGENT_LOGIN("builder"),
+        token: builder.token,
+      });
+      let seen = "";
+      for (let i = 0; i < 40 && !seen.includes("last failed"); i++) {
+        if (i > 0) await new Promise((done) => setTimeout(done, 500));
+        seen = (await w.get(`${M}/mods`)).html;
+      }
+      expect(seen.includes("no table named"), "a writer isn't told why");
+      const told = (await c.get(`${M}/mods`)).html;
+      expect(
+        told.includes("last failed") && !told.includes("no table named"),
+        "a reader is told more than that it failed",
+      );
       const v = await audit(`${M}/mods`, r.html);
       expect(v.length === 0, v.join("\n    "));
       const out = await browser().get(`${M}/mods`);

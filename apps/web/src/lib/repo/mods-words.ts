@@ -232,13 +232,27 @@ const failure = (message: string | null): string | null => {
   return said === "" ? null : said.replace(/^threw: /, "");
 };
 
-function lastOf(outcome: string, at: number, message: string | null): LastRun {
+/**
+ * How a run went. Its message is for whoever looks after the mod, so a reader who can write here gets it (`words`);
+ * any other gets how it came out, and whom it didn't start.
+ */
+function lastOf(
+  outcome: string,
+  at: number,
+  message: string | null,
+  words: boolean,
+): LastRun {
   const well = outcome === "pass" || outcome === "refuse";
+  const said = undone(message);
   return {
     at,
     word: WORDS[outcome] ?? "failed",
-    trouble: !well || undone(message) !== null,
-    why: well ? undone(message) : failure(message),
+    trouble: !well || said !== null,
+    why: words
+      ? well
+        ? said
+        : failure(message)
+      : (/^didn't (?:start|wake) [^:;]+/.exec(said ?? "")?.[0] ?? null),
   };
 }
 
@@ -256,11 +270,12 @@ export function canOf(
   return "It can notify people, and can't comment here.";
 }
 
-/** The mods a repository's register.ts registered, in its order. */
+/** The mods a repository's register.ts registered, in its order; `words` as lastOf has it. */
 export function modsOf(
   listing: Listing | null,
   lines: readonly RuleLine[],
   source: string | null,
+  words: boolean,
 ): Mods {
   const hooks = listing?.registration?.hooks ?? [];
   if (listing === null || hooks.length === 0)
@@ -282,10 +297,10 @@ export function modsOf(
     const own = plan?.last ?? null;
     const last =
       run !== undefined && (own === null || run.seq >= own.run)
-        ? lastOf(run.outcome, run.at, run.message)
+        ? lastOf(run.outcome, run.at, run.message, words)
         : own === null
           ? null
-          : lastOf(own.outcome, own.at, null);
+          : lastOf(own.outcome, own.at, null, words);
     return {
       name: h.name,
       ...said,

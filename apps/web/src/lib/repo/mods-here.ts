@@ -23,15 +23,19 @@ export async function modsShort(
   repoId: number,
 ): Promise<ModsHere> {
   const { listing, lines } = await rulesHere(s, repoId, 1);
-  return { listing, ...modsOf(listing, lines, null) };
+  return { listing, ...modsOf(listing, lines, null, false) };
 }
 
-/** The mods in repository `repoId`, each with what the comment above it in `ref`'s register.ts says. */
+/**
+ * The mods in repository `repoId`, each with what the comment above it in `ref`'s register.ts says. `words`: the
+ * reader can write here, so may read what a run said.
+ */
 export async function modsHere(
   s: Services,
   repoId: number,
   name: string,
   ref: string,
+  words: boolean,
 ): Promise<ModsHere> {
   const code = await s.code();
   const [{ listing, lines }, source] = await Promise.all([
@@ -42,5 +46,5 @@ export async function modsHere(
       .then((b) => b.content)
       .catch(() => null),
   ]);
-  return { listing, ...modsOf(listing, lines, source) };
+  return { listing, ...modsOf(listing, lines, source, words) };
 }

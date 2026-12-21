@@ -22,6 +22,7 @@ interface Props {
 }
 const { mod: m, allRuns, file } = Astro.props;
 const now = Date.now();
+const whom = m.starts !== null && "agent" in m.starts ? m.starts.agent : "an agent";
 const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 ---
 <li class="mod" id={m.name}>
@@ -36,7 +37,7 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
       {m.last !== null ? <span>last {m.last.word} <Time at={m.last.at} /></span> : allRuns && <span>hasn't run yet</span>}
     </div>
     {m.last !== null && m.last.trouble && m.last.why !== null && <p class="mod-why"><Icon name="alert" /> <span>Last time: {m.last.why}</span></p>}
-    {m.wontStart !== null && <p class="mod-why"><Icon name="alert" /> <span>It would start nothing now: {m.wontStart}</span></p>}
+    {m.wontStart !== null && <p class="mod-why"><Icon name="alert" /> <span>It won't start {whom}: {m.wontStart}</span></p>}
   </div>
   {m.next !== null && (
     <div class="mod-next">

@@ -174,6 +174,7 @@ void test("a schedule carries when it next runs, soonest first, and its last run
     ),
     [],
     null,
+    true,
   );
   assert.deepEqual(
     scheduledOf(mods).map((m) => [m.name, m.next]),
@@ -209,6 +210,7 @@ void test("a run that passed but started nobody says so, and a push's hook never
     ),
     [],
     null,
+    true,
   );
   assert.deepEqual(mods[0]?.last, {
     at: 3000,
@@ -233,6 +235,7 @@ void test("a run that failed says what went wrong, not what it logged first, and
       ]),
       [],
       null,
+      true,
     ).mods[0]?.last;
   assert.equal(why("threw: no station named")?.why, "no station named");
   assert.equal(
@@ -246,6 +249,28 @@ void test("a run that failed says what went wrong, not what it logged first, and
     trouble: true,
     why: null,
   });
+});
+
+void test("a reader who can't write sees how a run came out and whom it didn't start, not its words", () => {
+  const last = (outcome: Run["outcome"], message: string) =>
+    modsOf(
+      listing({ runs: [run(1, "a", { outcome, message })] }, [
+        hook("a", { event: "issues.opened" }),
+      ]),
+      [],
+      null,
+      false,
+    ).mods[0]?.last;
+  assert.equal(last("threw", "threw: no station named")?.why, null);
+  assert.equal(last("threw", "threw: no station named")?.word, "failed");
+  assert.equal(
+    last("threw", "a: found one; couldn't comment on #4")?.why,
+    null,
+  );
+  assert.equal(
+    last("pass", "didn't start acme/fixer: it has no budget; a: looked")?.why,
+    "didn't start acme/fixer",
+  );
 });
 
 void test("a start that would be refused now says why, and only on the mod it's about", () => {
@@ -271,6 +296,7 @@ void test("a start that would be refused now says why, and only on the mod it's 
       ),
       [],
       null,
+      true,
     ).mods.map((m) => m.wontStart);
   assert.deepEqual(of(null), ["acme/a has no budget", null, null]);
   assert.deepEqual(of("landed with a connector"), [

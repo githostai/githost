@@ -409,7 +409,7 @@ is asked about again when the hook runs. The answer goes stale, so `registration
 
 You hear only about agents you could start by hand yourself, and only on a credential that could start one: signed in, an agent's session, or a full-access token. A fine-grained token or a connected app hears nothing about any agent. For any other agent, `checked` is false
 and nothing is said, the same as for an agent that doesn't exist. So whoever puts the file in place
-hears `you can't start acme/fixer by hand, if there's such an agent, …` either way. A reader who
+hears `there's no agent of that name that you can start, …` either way. A reader who
 could start the agent hears what would stop it: it's retired, it's stopped, it has no budget or none
 left, or whoever put the file in place couldn't start it. A hook whose `start` is `{assignee}` or
 `{reviewer}` names no agent until its event does, so it isn't listed. One check asks about the agents
@@ -472,7 +472,7 @@ place and answers for it, and what its mods can do here, then lists every mod:
   empty line. So write one for whoever has to answer for the mod. One without a comment shows only its name.
 - **What sets it off,** and the agent it starts, with what that agent spent this week if you may see its budget.
 - **When a schedule next runs,** in your own time zone.
-- **How its last run went,** among the newest 100. One that failed, or didn't start its agent, says why.
+- **How its last run went,** among the newest 100. If one failed, or didn't start its agent, those who can write here see why.
 - **Why its start would be refused now,** if it would and you could start that agent by hand.
 
 ## What hooks judge
