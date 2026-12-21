@@ -7,6 +7,7 @@ import { makeKeys, x25519Ring } from "../../../config/keys.ts";
 import type * as AgentGithost from "../src/agent-githost.ts";
 import { agentStart } from "../src/agent-start.ts";
 import * as CodespaceSecrets from "../src/codespace-secrets.ts";
+import * as ContainerLife from "../src/container-life.ts";
 
 const keys = makeKeys();
 const ring = x25519Ring("k1");
@@ -245,19 +246,24 @@ void describe("CodespaceSecrets.forStart", () => {
     assert.doesNotMatch(all, /made-up/);
   });
 
-  void it("starts without secrets when api doesn't answer, and logs no value", async () => {
+  void it("doesn't start without them when they can't be read, and logs no value (githost#712)", async () => {
     const secrets = [await entry("API_TOKEN", "r12", "made-up-secret-value")];
-    for (const answer of [
-      () => new Response("no", { status: 502 }),
-      () => Response.json({ nothing: true }),
-    ]) {
-      const got = await CodespaceSecrets.forStart(
-        githostWith(answer).githost,
-        OF,
-        OPENS,
+    // Refused: asked again it would be refused again. Not answered: asked again, it may be.
+    for (const [status, final] of [
+      [404, true],
+      [502, false],
+    ] as const)
+      await assert.rejects(
+        CodespaceSecrets.forStart(
+          githostWith(() => new Response("no", { status })).githost,
+          OF,
+          OPENS,
+        ),
+        (error: unknown) =>
+          error instanceof ContainerLife.StartRefused &&
+          error.reason === "secrets-unread" &&
+          error.final === final,
       );
-      assert.deepEqual(got.env, {});
-    }
     // And a start that leaves secrets out names them, never their values.
     const { githost } = githostWith(() =>
       answered([{ ...secrets[0], scope: "r99" }], true),
