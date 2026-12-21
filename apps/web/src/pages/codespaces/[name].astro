@@ -3,7 +3,7 @@
 // workspace as an agent's machine (islands/Machine.tsx). Every call goes through `/-/machine/<op>?codespace=`,
 // which auth lets through only for its person; this page is a 404 to anyone else, as the codespace is.
 // Commit and push, as its person: the door's commit runs git in the person's own terminal environment, whose
-// credential helper is githostd's (program#474, 1416), given only once agents there are walled off.
+// credential helper is githostd's (program#474, 1416).
 //
 // Calls: 1 (lib/own-codespace.ts), beyond the page's own.
 import Machine from "../../islands/Machine.tsx";
