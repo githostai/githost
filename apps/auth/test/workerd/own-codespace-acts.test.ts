@@ -7,8 +7,13 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import {
+  codespaceStopPurpose,
+  type CodespaceStop,
+} from "@githost/lib/codespace-stop";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import type * as Codespace from "../../src/codespace/codespace.ts";
+import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import { moveOne } from "../../src/session/session-queue.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -423,6 +428,99 @@ describe("starting and stopping", () => {
     await settle();
     expect(await heard(one.id)).toEqual(["PUT /codespace", "PUT /codespace"]);
     expect(await sql((s) => CodespaceSql.selectAsk(s, one.id))).toBeUndefined();
+  });
+});
+
+describe("an organization's owner stopping one", () => {
+  const claimFor = (stop: CodespaceStop, iss: "repo" | "auth" = "repo") =>
+    serviceSeal(iss, codespaceStopPurpose(stop), { for: ACCOUNTS.stranger });
+  const ownerStop = async (bearer: string): Promise<Answer> =>
+    await send("POST", "/codespaces/owner-stop", {}, bearer);
+  /** One on the organization's repository, up. */
+  async function up(): Promise<Codespace.Val> {
+    const c = await makeOne(ON_REPO);
+    await settle();
+    await machineSays(c.id, { state: "Available" });
+    return c;
+  }
+
+  it("saves and shuts the one its claim names, and says who in its person's log", async () => {
+    await world();
+    const c = await up();
+    const seal = await claimFor({ orgId: ACCOUNTS.org, codespaceId: c.id });
+    const { status, body } = await ownerStop(seal);
+    expect([status, body]).toEqual([
+      200,
+      { state: "ShuttingDown", stateAt: expect.any(Number) },
+    ]);
+    expect(await read(c.id)).toMatchObject({
+      ...(body as object),
+      stoppedBy: ACCOUNTS.stranger,
+    });
+    expect((await logged(c.id)).at(-1)).toMatchObject({
+      what: "codespace",
+      by: { id: ACCOUNTS.stranger },
+      who: { kind: "account", id: ACCOUNTS.person },
+      on: { kind: "computer", id: c.id },
+      after: { op: "stop", org: ACCOUNTS.org },
+    });
+    await settle();
+    expect((await heard(c.id)).at(-1)).toBe("POST /machine/down");
+    await machineSays(c.id, { state: "Shutdown" });
+    const entries = (await logged(c.id)).length;
+    expect((await ownerStop(seal)).body).toMatchObject({ state: "Shutdown" });
+    expect((await logged(c.id)).length).toBe(entries);
+  });
+
+  it("is one answer for another organization's, another codespace and one on no repository of theirs", async () => {
+    await world();
+    const c = await up();
+    const plain = await makeOne();
+    const before = [await read(c.id), await read(plain.id)];
+    const answers = [];
+    for (const stop of [
+      { orgId: ACCOUNTS.stranger, codespaceId: c.id },
+      { orgId: ACCOUNTS.org, codespaceId: "r-none" },
+      { orgId: ACCOUNTS.org, codespaceId: plain.id },
+    ])
+      answers.push(await ownerStop(await claimFor(stop)));
+    expect(answers.map((a) => a.status)).toEqual([404, 404, 404]);
+    expect(new Set(answers.map((a) => JSON.stringify(a.body))).size).toBe(1);
+    // Signed by anyone but repo, or for nothing by name, it's no claim to stop one.
+    for (const seal of [
+      await claimFor({ orgId: ACCOUNTS.org, codespaceId: c.id }, "auth"),
+      await serviceSeal("repo", "codespace-stop", { for: ACCOUNTS.stranger }),
+      await serviceSeal("repo", "codespace-stop/", { for: ACCOUNTS.stranger }),
+      await principalSeal("person", "session"),
+    ])
+      expect((await ownerStop(seal)).status).toBe(403);
+    expect([await read(c.id), await read(plain.id)]).toEqual(before);
+  });
+
+  it("opens no other route of the person's Account", async () => {
+    await world();
+    const c = await up();
+    const before = await read(c.id);
+    const seal = await claimFor({ orgId: ACCOUNTS.org, codespaceId: c.id });
+    for (const route of ACCOUNT_ROUTES.filter(
+      (r) => r.path !== "/codespaces/owner-stop",
+    )) {
+      const open = route.accepts.some((a) => a.kind === "anonymous");
+      const path = route.path
+        .replace(":name", c.name)
+        .replace(/:[a-zA-Z_]+/g, c.id);
+      const response = await stubOf("person").fetch("https://auth" + path, {
+        method: route.method,
+        headers: { Authorization: "Bearer " + seal },
+        ...(route.method === "GET" ? {} : { body: "{}" }),
+      });
+      await response.body?.cancel();
+      if (!open)
+        expect([401, 403], route.method + " " + route.path).toContain(
+          response.status,
+        );
+    }
+    expect(await read(c.id)).toEqual(before);
   });
 });
 

@@ -151,6 +151,15 @@ async function readCaller(
     : { kind: "claims", opened, seal: bearer };
 }
 
+/**
+ * A route takes one purpose, exactly. One that ends in `/` takes any under it, each naming the one thing
+ * its claim is for, and that route's handler reads which.
+ */
+const takesPurpose = (taken: string, purpose: string): boolean =>
+  taken.endsWith("/")
+    ? purpose.length > taken.length && purpose.startsWith(taken)
+    : purpose === taken;
+
 function accepted(a: Accepts, caller: Caller): boolean {
   switch (a.kind) {
     case "anonymous":
@@ -181,7 +190,7 @@ function accepted(a: Accepts, caller: Caller): boolean {
         caller.kind === "claims" &&
         caller.opened.claims.kind === "service" &&
         a.iss.includes(caller.opened.iss) &&
-        caller.opened.claims.purpose === a.purpose
+        takesPurpose(a.purpose, caller.opened.claims.purpose)
       );
   }
 }

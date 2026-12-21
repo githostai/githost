@@ -4,6 +4,7 @@
 //
 //   GET /orgs/:org/codespaces                      → {total_count, codespaces}, last used first
 //   GET /orgs/:org/members/:username/codespaces    → the same, of one person
+//   POST /orgs/:org/members/:username/codespaces/:codespace_name/stop    → the one stopped
 //
 // Each is GitHub's codespace object under a name of its own here, `codespace-<number>`: what its person
 // calls it is theirs. githost adds `secrets`, the names of the organization's secrets it was given, and
@@ -20,29 +21,40 @@ import { iso } from "@githost/github-shapes/time";
 import { simpleUser, type Account } from "@githost/github-shapes/users";
 import { machineOf } from "@githost/lib/codespace-machines";
 import { HttpError } from "@githost/lib/http-error";
+import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as TenantClient from "@githost/repo/tenant";
 import type { Deps } from "@githost/rest/deps";
 import { cloneUrl, notFound } from "@githost/rest/names";
-import { READ_METER, depsOf, type RestCall } from "./rest-ops.ts";
+import {
+  READ_METER,
+  WRITE_METER,
+  credentialed,
+  depsOf,
+  type RestCall,
+} from "./rest-ops.ts";
 import { linkedResponse, pageQueryOf } from "./rest-http.ts";
 
 /** Each route's subrequests beyond the caller's. */
 const BOUNDS = {
   // The org and the person in one batch, its Tenant, then the page's people and repositories.
   list: 4,
+  // The org and the person in one batch, its Tenant, the person's Account, then the repository.
+  stop: 4,
 } as const;
 
 /** GitHub's page, when none is asked. */
 const PER_PAGE = 30;
 /** The longest login asked for. */
 const MAX_LOGIN = 100;
+/** What one is called here: its number on the organization's list. */
+const NAME = /^codespace-([1-9][0-9]{0,14})$/;
 
-/** The organization's id, and the person's where one is named: 404 for either that isn't one. */
+/** The organization's id, and the person where one is named: 404 for either that isn't one. */
 async function orgAndPerson(
   deps: Deps,
   orgLogin: string,
   username: string | null,
-): Promise<{ readonly orgId: number; readonly personId: number | null }> {
+): Promise<{ readonly orgId: number; readonly person: Account | null }> {
   const asked = [orgLogin, ...(username === null ? [] : [username])];
   if (asked.some((l) => l === "" || l.length > MAX_LOGIN)) throw notFound();
   const [rows] = await batch(deps.directory, [
@@ -53,7 +65,7 @@ async function orgAndPerson(
   const org = named(orgLogin, "Organization");
   const person = username === null ? null : named(username, "User");
   if (org === undefined || person === undefined) throw notFound();
-  return { orgId: org.id, personId: person?.id ?? null };
+  return { orgId: org.id, person };
 }
 
 /** GitHub's codespace object, as an owner may read it. What would open it, or say what's in it, is null. */
@@ -132,12 +144,12 @@ async function getOrgCodespaces(
       type: "validation",
       message: "page past the first: follow the Link header's next",
     });
-  const { orgId, personId } = await orgAndPerson(deps, orgLogin, username);
+  const { orgId, person } = await orgAndPerson(deps, orgLogin, username);
   const page = await TenantClient.codespacesList(
     deps.tenant,
     { tenantId: orgId },
     {
-      accountId: personId,
+      accountId: person?.id ?? null,
       cursor: "cursor" in q ? (q.cursor ?? null) : null,
       limit: q.limit ?? PER_PAGE,
     },
@@ -177,4 +189,46 @@ async function getOrgCodespaces(
   );
 }
 
-export { BOUNDS, getOrgCodespaces };
+/**
+ * An owner stops one: the Tenant checks them and signs a claim for this one alone, which its person's
+ * Account takes. The claim goes nowhere else.
+ *
+ * @route POST /api/v3/orgs/:org/members/:username/codespaces/:codespace_name/stop
+ */
+async function postStop(
+  call: RestCall,
+  orgLogin: string,
+  username: string,
+  name: string,
+): Promise<Response> {
+  const deps = await depsOf(call, WRITE_METER);
+  credentialed(deps);
+  const id = Number(NAME.exec(name)?.[1]);
+  if (!Number.isSafeInteger(id)) throw notFound();
+  const { orgId, person } = await orgAndPerson(deps, orgLogin, username);
+  if (person === null) throw notFound();
+  const stop = await TenantClient.codespaceStop(
+    deps.tenant,
+    { tenantId: orgId },
+    id,
+    person.id,
+  );
+  const now = await CodespaceClient.ownerStop(
+    { AccountDomain: call.env.AccountDomain, token: stop.claim },
+    { accountId: stop.accountId },
+  );
+  const { repoId } = stop.codespace;
+  const repos = await reposByIds(
+    deps.directory,
+    repoId === null ? [] : [repoId],
+  );
+  return Response.json(
+    shape(
+      deps.origin,
+      { ...stop.codespace, ...now },
+      { owner: person, repo: repoId === null ? undefined : repos.get(repoId) },
+    ),
+  );
+}
+
+export { BOUNDS, getOrgCodespaces, postStop };

@@ -76,16 +76,19 @@ gh api -X PUT orgs/harbor/codespaces/access -f visibility=selected_members -f 's
 
 ## What an organization's owners see
 
-| Method and path                                        | What it does                                                                                                                                                                                        |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v3/orgs/{org}/codespaces`                    | `{total_count, codespaces}`: people's own codespaces on the organization's private and internal repositories, and any that was given one of its secrets. Last used first, by `per_page` and `Link`. |
-| `GET /api/v3/orgs/{org}/members/{username}/codespaces` | The same, for one person, a member or not.                                                                                                                                                          |
+| Method and path                                                               | What it does                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/orgs/{org}/codespaces`                                           | `{total_count, codespaces}`: people's own codespaces on the organization's private and internal repositories, and any that was given one of its secrets. Last used first, by `per_page` and `Link`. |
+| `GET /api/v3/orgs/{org}/members/{username}/codespaces`                        | The same, for one person, a member or not.                                                                                                                                                          |
+| `POST /api/v3/orgs/{org}/members/{username}/codespaces/{codespace_name}/stop` | Stops one, by its name on this list: it saves its disk and shuts. Answers the codespace as it then is, `ShuttingDown` while it saves.                                                               |
 
 For the organization's owners. Each is GitHub's codespace object, with whose it is, its repository, machine,
 state and last use, which as on GitHub is when it was last started. `git_status` says whether there's work that was never pushed, and is empty when nobody has
 looked yet. githost adds `state_at`, since when it's been in its state, so when one that's asleep went to sleep;
 `secrets`, the names of the organization's secrets it was given; and `access`,
 whether its person may use codespaces on that repository now.
+
+A stop is in the organization's audit log and in the person's own, as `codespace`, with who did it.
 
 An owner can't open one. Its name here, `codespace-12`, is only for this list: what its person calls it, its
 branch and its address are theirs, so those fields are null.

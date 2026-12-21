@@ -84,3 +84,80 @@ describe("the codespaces an organization's owners see", () => {
     }
   });
 });
+
+describe("an owner's Stop", () => {
+  const CLAIM = "the-claim";
+  const stop = async (
+    path: string,
+    { tenantStatus = 200, accountStatus = 200 } = {},
+  ) => {
+    const refused = (status: number): Answer => ({
+      status,
+      body: { message: "No such codespace" },
+    });
+    const w = fakeWorld({
+      tenant: (s) =>
+        s.path === "/codespaces/list/12/stop"
+          ? tenantStatus === 200
+            ? {
+                status: 200,
+                body: {
+                  accountId: 101,
+                  codespaceId: "r-abc",
+                  claim: CLAIM,
+                  codespace: { ...ONE, state: "Available" },
+                },
+              }
+            : refused(tenantStatus)
+          : undefined,
+      account: (s) =>
+        s.path === "/codespaces/owner-stop"
+          ? accountStatus === 200
+            ? { status: 200, body: { state: "ShuttingDown", stateAt: 11_000 } }
+            : refused(accountStatus)
+          : undefined,
+    });
+    const answer = await call(w, "POST", path, {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    return {
+      answer,
+      stops: w.sent
+        .filter((s) => s.path.endsWith("stop"))
+        .map((s) => [s.to, s.path]),
+    };
+  };
+  const PATH =
+    "/api/v3/orgs/acceptance/members/mona/codespaces/codespace-12/stop";
+
+  it("takes its Tenant's claim to the person's Account, and answers what it then is, never the claim", async () => {
+    const { answer, stops } = await stop(PATH);
+    expect(answer.status).toBe(200);
+    expect(answer.body).toMatchObject({
+      name: "codespace-12",
+      owner: { login: "mona" },
+      repository: { full_name: "acceptance/pin" },
+      state: "ShuttingDown",
+      state_at: "1970-01-01T00:00:11Z",
+    });
+    expect(JSON.stringify(answer)).not.toContain(CLAIM);
+    expect(JSON.stringify(answer)).not.toContain("r-abc");
+    expect(stops).toEqual([
+      ["tenant", "/codespaces/list/12/stop"],
+      ["account", "/codespaces/owner-stop"],
+    ]);
+  });
+
+  it("is the same 404 from either, and asks nobody about a name that isn't one", async () => {
+    const no = await stop(PATH, { tenantStatus: 404 });
+    expect([no.answer.status, no.stops.length]).toEqual([404, 1]);
+    const gone = await stop(PATH, { accountStatus: 404 });
+    expect(gone.answer.status).toBe(404);
+    expect(gone.answer.body).toEqual(no.answer.body);
+    expect(JSON.stringify(gone.answer)).not.toContain(CLAIM);
+    for (const name of ["codespace-0", "codespace-12x", "harbor-1", "12"]) {
+      const { answer, stops } = await stop(PATH.replace("codespace-12", name));
+      expect([answer.status, stops], name).toEqual([404, []]);
+    }
+  });
+});

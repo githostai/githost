@@ -380,3 +380,26 @@ void test("a moment in a change is kept as a moment, for the page to write in it
     at: 5_000,
   });
 });
+
+void test("a codespace an owner stopped is said whose, in the organization's log and in its person's", () => {
+  const stop = (l: Partial<Audit.Entry>, viewer: string | null = null) =>
+    rowOf(
+      "geo",
+      listed(
+        { what: "codespace", who: { kind: "account", id: AGENT }, ...l },
+        { repository: "orbit" },
+      ),
+      false,
+      viewer,
+    );
+  const org = stop({ ...ORBIT, after: { op: "stop", codespace: 12 } });
+  strictEqual(org.sentence, "mona stopped geo/atlas's codespace on geo/orbit");
+  deepStrictEqual(org.changes, []);
+  strictEqual(
+    stop(
+      { on: { kind: "computer", id: "r1" }, after: { op: "stop", org: 104 } },
+      "geo/atlas",
+    ).sentence,
+    "mona stopped your codespace",
+  );
+});

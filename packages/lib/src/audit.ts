@@ -225,7 +225,10 @@ type AuditWhat =
   | "computer-use"
   /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
   | "codespaces"
-  /** A person's codespace on an organization's repository, `on` the repository: `{op: "stop"}`, by one of its owners, and which, by the number they know it by. */
+  /**
+   * A person's codespace on an organization's repository, stopped by one of its owners. In the organization's log, `on` the
+   * repository: `{op: "stop", codespace}`, the number they know it by. In the person's, `on` the computer: `{op: "stop", org}`.
+   */
   | "codespace"
   /**
    * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own
