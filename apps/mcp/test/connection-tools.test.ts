@@ -84,7 +84,8 @@ describe("what a person's connection says of stopping, in their words", () => {
       /^Stopped\. scout can change nothing on githost until you start it again from its page: \S+\/agents\/mona\/scout/,
     );
     expect(text).toContain("What it was doing ends shortly.");
-    expect(text).not.toMatch(/suspend|runner/i);
+    // The words before the data, which keeps the wire's names.
+    expect(text.split("\n{")[0]).not.toMatch(/suspend|runner/i);
   });
 
   it("answers a start of a stopped one with who stopped it, when, and the page, not a status", async () => {
@@ -109,7 +110,7 @@ describe("what a person's connection says of stopping, in their words", () => {
     expect(at(r.body, "result", "isError")).toBe(true);
     const text = String(at(r.body, "result", "content", 0, "text"));
     expect(text).toMatch(
-      /^You stopped scout 3 minutes ago\. Start it again from its page: \S+\/agents\/mona\/scout$/,
+      /^You stopped scout 3 minutes ago\. Start it again from its page: \S+\/agents\/mona\/scout\n/,
     );
     expect(text).not.toMatch(/409|lift|Z:/);
   });

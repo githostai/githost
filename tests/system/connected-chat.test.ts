@@ -417,7 +417,7 @@ void describe("a connected chat on serve:system", () => {
       until(
         "what waits for the person",
         () => words(chat, "waiting_for_me", {}),
-        (r) => r.text.includes("ines/scout says its goal is done") === shown,
+        (r) => r.text.includes("scout says its goal is done") === shown,
       );
     await claims();
     // The chat has no views: it's all in the words.

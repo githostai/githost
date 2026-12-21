@@ -91,7 +91,7 @@ const restartAgent: Tool = {
         throw error;
       const login = loginOf(ctx, str(a, "agent") ?? "");
       const by = /^Suspended by (\S+) at /.exec(error.message)?.[1];
-      const at = Date.parse(/ at (\S+?):/.exec(error.message)?.[1] ?? "");
+      const at = Date.parse(/ at (\S+): /.exec(error.message)?.[1] ?? "");
       const who = by === undefined || by === ctx.principal.login ? "You" : by;
       return toolResult(
         true,
