@@ -1096,13 +1096,12 @@ const haltRunner = live === undefined ? null : (() => {
       )}
     </section>
   )}
-  {/* Before its first start, the form's own "The most it may spend" is the limit there is: a section saying
+  {/* Before its first start, the form's own Budget is the limit there is: a section saying
       nothing limits it would argue with the form. One given a budget as it was made still shows it. */}
   {tab === "sessions" && budget !== null && (limited || tookAway || (maySetBudget && (first === null || giveForm))) && (
     <section aria-labelledby="ledger-h" class="pf-sec ledger-sec">
       <div class="pf-head">
         <h2 id="ledger-h">Budget</h2>
-        <span class="pf-sub">in notional dollars, at list prices</span>
         {canFund && limited && !fundForm && <Button size="sm" variant={budget.exhausted ? "primary" : "default"} href={`${sessionsPath(name, { fund: "1" })}#fund`}>Fund…</Button>}
         {maySetBudget && limited && !fundForm && !unbudget && <Button size="sm" href={`${sessionsPath(name, { confirm: "unbudget" })}#unbudget`}>Remove its budget…</Button>}
         {maySetBudget && !limited && !giveForm && <Button size="sm" href={`${sessionsPath(name, { give: "1" })}#give`}>Give it a budget…</Button>}
@@ -1208,7 +1207,7 @@ const haltRunner = live === undefined ? null : (() => {
   {/* With a budget or without one: what it spent is always for something. */}
   {tab === "sessions" && spentOn !== null && (spentOn.goals.length > 0 || spentOn.others > 0 || spentOn.notSaid > 0) && (
     <section aria-labelledby="bought-h" class="pf-sec ledger-sec">
-      <div class="pf-head"><h2 id="bought-h">What it was set on</h2><span class="pf-sub">what each cost, in notional dollars</span></div>
+      <div class="pf-head"><h2 id="bought-h">What it was set on</h2><span class="pf-sub">what each cost</span></div>
       <ul class="sheet sheet-rows ledger" aria-labelledby="bought-h">
         {spentOn.goals.map((g) => (
           <li class="item-row ledger-row">

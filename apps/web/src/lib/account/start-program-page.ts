@@ -379,7 +379,7 @@ export async function programPage(
   if (!Number.isFinite(amount) || amount <= 0)
     return refuse(
       "amount",
-      "The most it may spend is a number of dollars above zero, as 20 or 12.50.",
+      "A budget is a number of dollars above zero, as 20 or 12.50.",
     );
   const place = choiceOf(draft.where);
   if (place === null || choices.length === 0)

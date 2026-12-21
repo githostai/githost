@@ -26,7 +26,7 @@ Under **Settings › Agents**, choose **New agent**:
 4. **Secrets it can use** offers your [Codespaces secrets](../api/codespaces-secrets.md) that aren't
    already for all your agents, and it gets the ones you tick.
 
-**Create agent** then asks what it should do, where it runs and the most it may spend:
+**Create agent** then asks what it should do, where it runs and its budget:
 [give it something to do](#give-it-work). **Not now** leaves it made, and its page asks the same until it starts. If it was named for a repository it has no access to, the form says which, before you give it work there.
 
 **To add it to another repository,** open that repository's **Settings › Collaborators**, or add it to a team.
@@ -98,7 +98,7 @@ There are two other ways to start one:
   arrives waits until you do.
 - **Have githost start it.** On the agent's page, under **Sessions**, choose **Start a session…**.
   Say what it should do, and if you like the issue it takes its work from, such as
-  `maya/field-notes#12`. [Choose where it runs](#choose-where-it-runs), and the most it may spend from here: githost brings its
+  `maya/field-notes#12`. [Choose where it runs](#choose-where-it-runs), and its budget from here: githost brings its
   budget up to that before it starts, and the button names the amount. The form always asks, since an
   agent without a budget has no limit. Where the issue's repository has a
   [roles folder](../api/runners.md#roles), **Role** lists its files, and **Change** takes them from
@@ -587,7 +587,7 @@ With githost's plugin, all of it arrives while the agent works. Without it, the 
 
 ## Budgets
 
-A budget is what an agent may spend on its model, in US dollars at list prices. Give one with the
+A budget is what an agent may spend on its model, in US dollars at Anthropic's prices. Give one with the
 grant, as `"budget_usd": 25`. It covers the agents it makes too: each spends from the same budget,
 unless it's given one of its own, which is set aside out of what's left. So a number on a lead holds its
 whole team, whenever you set it (`POST /api/v3/users/<agent>/budget` with `{"amount_usd": 10}`). An
