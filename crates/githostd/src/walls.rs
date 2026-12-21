@@ -439,7 +439,7 @@ impl NoSandbox {
 /// its sandbox runs in `env`. If not, why.
 pub fn agents_can_start(claude: &str, env: &[(String, String)]) -> Result<(), String> {
     claude_ready(claude, env)?;
-    sandbox_runs(env).map_err(|n| n.why().to_string())
+    sandbox_runs(env, crate::caps::Caps::Kept).map_err(|n| n.why().to_string())
 }
 
 /// Whether `claude` is here and new enough for the walls to hold. If not, what to do about it.
@@ -492,7 +492,9 @@ pub fn signed_out(claude: &str, env: &[(String, String)]) -> bool {
 pub fn signed_in(claude: &str, env: &[(String, String)]) -> Option<bool> {
     let args = ["auth", "status"].map(str::to_string);
     let wait = std::time::Duration::from_secs(20);
-    let Ok((code, out, _)) = crate::harness::run_as(claude, &args, None, env, wait, false) else {
+    let Ok((code, out, _)) =
+        crate::harness::run_as(claude, &args, None, env, wait, crate::caps::Caps::Kept)
+    else {
         return None;
     };
     let said: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
@@ -532,14 +534,16 @@ fn new_enough(version: &str) -> Result<(), String> {
 /// takes those capabilities away, so making it alone passes where every command then fails
 /// (@anthropic-ai/sandbox-runtime 0.0.84, linux-sandbox-utils.ts and its README).
 #[cfg(target_os = "linux")]
-pub fn sandbox_runs(env: &[(String, String)]) -> Result<(), NoSandbox> {
+pub fn sandbox_runs(env: &[(String, String)], caps: crate::caps::Caps) -> Result<(), NoSandbox> {
+    // With what a session's Claude Code will have: bubblewrap refuses capabilities it didn't expect.
     let run = |program: &str, args: &[&str]| {
-        std::process::Command::new(program)
-            .args(args)
+        let mut c = std::process::Command::new(program);
+        c.args(args)
             .env_clear()
             .envs(env.iter().map(|(k, v)| (k, v)))
-            .stdin(std::process::Stdio::null())
-            .output()
+            .stdin(std::process::Stdio::null());
+        crate::caps::limit(&mut c, caps);
+        c.output()
     };
     // Claude Code names no bubblewrap: each command line says `bwrap`, found by the agent's shell on a
     // PATH of its own, which the person's shell files may order differently from the session's, and the
@@ -669,14 +673,14 @@ fn bwraps(env: &[(String, String)]) -> Vec<PathBuf> {
 
 /// On a Mac the sandbox is the system's own, always there.
 #[cfg(target_os = "macos")]
-pub fn sandbox_runs(_env: &[(String, String)]) -> Result<(), NoSandbox> {
+pub fn sandbox_runs(_env: &[(String, String)], _caps: crate::caps::Caps) -> Result<(), NoSandbox> {
     Ok(())
 }
 
 /// Claude Code has no sandbox on Windows: asked for one, it runs every command without it, and says
 /// nothing (tried with 2.1.348, githost#542).
 #[cfg(windows)]
-pub fn sandbox_runs(_env: &[(String, String)]) -> Result<(), NoSandbox> {
+pub fn sandbox_runs(_env: &[(String, String)], _caps: crate::caps::Caps) -> Result<(), NoSandbox> {
     Err(NoSandbox::Fails(
         "Claude Code has no sandbox on Windows, so an agent's commands can reach everything you can"
             .into(),
