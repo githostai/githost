@@ -336,6 +336,7 @@ async function hour(repoId: number, shape: typeof SHAPE): Promise<Hour> {
                   reachable: roots,
                   missing: 0,
                   reach: req.job.reach,
+                  reachSha256: "c".repeat(64),
                 },
               }
             : req.job.kind === "rewrite"

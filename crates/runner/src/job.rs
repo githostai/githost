@@ -26,7 +26,8 @@ mod docker;
 pub struct Config {
     pub data: PathBuf,
     pub sandbox: Sandbox,
-    pub limits: Limits,
+    /// What each step's processes may use; none on a person's own computer.
+    pub limits: Option<Limits>,
     /// Where published actions come from: GitHub, whose archives' addresses it answers.
     pub actions_url: String,
     /// PATH jobs start with.
@@ -161,6 +162,9 @@ impl Reports {
                 let mut l = last.lock().unwrap_or_else(|e| e.into_inner());
                 if l.over {
                     return;
+                }
+                if gw.over() {
+                    cancel.store(true, Ordering::Relaxed);
                 }
                 if !l.canceled && cancel.load(Ordering::Relaxed) {
                     l.canceled = true;
@@ -901,6 +905,14 @@ impl Runner<'_> {
         matches!(self.env.cfg.sandbox.kind, exec::Kind::Own)
     }
 
+    /// The steps' HOME: the person's on their own computer, and elsewhere a folder of the job's own.
+    fn home(&self) -> PathBuf {
+        match &self.env.cfg.sandbox.kind {
+            exec::Kind::Person(home) => home.clone(),
+            _ => self.root.join("home"),
+        }
+    }
+
     fn kill_all(&mut self) {
         for pg in self.pgids.drain(..) {
             exec::signal_group(pg, libc::SIGKILL);
@@ -929,11 +941,11 @@ impl Runner<'_> {
         let files = self.root.join("files");
         let mut path = self.added_path.clone();
         // Where `cargo install` and `pip install --user` put programs, as GitHub has it.
-        path.extend([".local/bin", ".cargo/bin"].map(|d| self.root.join("home").join(d).to_string_lossy().into_owned()));
+        path.extend([".local/bin", ".cargo/bin"].map(|d| self.home().join(d).to_string_lossy().into_owned()));
         path.push(self.env.cfg.path.clone());
         let mut v: Vec<(String, String)> = vec![
             ("PATH".into(), path.join(":")),
-            ("HOME".into(), self.root.join("home").to_string_lossy().into()),
+            ("HOME".into(), self.home().to_string_lossy().into()),
             ("TMPDIR".into(), self.root.join("tmp").to_string_lossy().into()),
             ("LANG".into(), "C.UTF-8".into()),
             ("CI".into(), "true".into()),
@@ -1162,7 +1174,7 @@ impl Runner<'_> {
             return Ok(Proc::Cancelled);
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
-        let limits = Limits { cpu_secs: remaining.as_secs().max(1) + 60, ..self.env.cfg.limits };
+        let limits = self.env.cfg.limits.map(|l| Limits { cpu_secs: remaining.as_secs().max(1) + 60, ..l });
         let mut child = exec::spawn(argv, cwd, env, limits, self.uid).map_err(|e| format!("could not start {}: {e}", argv[0]))?;
         self.pgids.push(child.id());
         let (tx, rx) = mpsc::channel::<(usize, Option<Vec<u8>>)>();

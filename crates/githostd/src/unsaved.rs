@@ -274,11 +274,9 @@ fn write<T: Serialize>(at: &Path, v: &T) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    fn root(name: &str) -> PathBuf {
-        let d =
-            std::env::temp_dir().join(format!("githostd-unsaved-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        d
+    /// Gone when the test ends.
+    fn root(name: &str) -> crate::util::TestDir {
+        crate::util::TestDir::new(&format!("unsaved-{name}"))
     }
 
     fn sent(base: Option<&str>, etag_of: &str, text: &str) -> Sent {
@@ -291,7 +289,8 @@ mod tests {
 
     #[test]
     fn each_tabs_words_come_back_as_they_were_typed() {
-        let k = Kept::of(&root("tabs"), "7").unwrap();
+        let r = root("tabs");
+        let k = Kept::of(&r, "7").unwrap();
         let base = "\u{feff}one\r\ntwo\r\n";
         let e = k
             .keep("a.txt", "laptop", sent(None, base, "x"))
@@ -344,7 +343,8 @@ mod tests {
 
     #[test]
     fn the_last_save_is_kept_with_what_it_was_over() {
-        let k = Kept::of(&root("saved"), "7").unwrap();
+        let r = root("saved");
+        let k = Kept::of(&r, "7").unwrap();
         k.save("f", b"one".to_vec(), b"two".to_vec()).unwrap();
         let s = k.saved("f").unwrap();
         assert_eq!(
@@ -364,7 +364,8 @@ mod tests {
 
     #[test]
     fn no_more_than_so_many_and_none_dropped_for_one_more() {
-        let k = Kept::of(&root("many"), "7").unwrap();
+        let r = root("many");
+        let k = Kept::of(&r, "7").unwrap();
         for i in 0..MAX_UNSAVED {
             k.keep(&format!("f{i}"), "t", sent(Some(""), "", "x"))
                 .unwrap();
