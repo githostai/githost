@@ -16,7 +16,6 @@ import { signedIn } from "./names.ts";
 import { MAX_OWNERS } from "./owners.ts";
 import { cursorOf, keyOf, limitOf, type PageQuery } from "./page.ts";
 
-
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {
   // The person's organizations (1), each owner's Tenant (MAX_OWNERS), the owners' names (1).
