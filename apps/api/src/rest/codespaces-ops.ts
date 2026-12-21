@@ -96,12 +96,11 @@ async function getRepoCodespaces(
 
 /** @route POST /api/v3/user/codespaces */
 async function postUserCodespace(call: RestCall): Promise<Response> {
-  const body = await bodyOf(call.request);
   return json(
     await OwnCodespaces.createOwnCodespace(
       await depsOf(call, WRITE_METER),
-      { id: OwnCodespaces.repositoryIdOf(body) },
-      OwnCodespaces.ownCreateOf(body),
+      undefined,
+      await bodyOf(call.request),
     ),
     201,
   );
@@ -113,12 +112,11 @@ async function postRepoCodespace(
   owner: string,
   repo: string,
 ): Promise<Response> {
-  const body = await bodyOf(call.request);
   return json(
     await OwnCodespaces.createOwnCodespace(
       await depsOf(call, WRITE_METER),
       { owner, name: repo },
-      OwnCodespaces.ownCreateOf(body),
+      await bodyOf(call.request),
     ),
     201,
   );
