@@ -19,7 +19,7 @@ import MaySentence from "../agents/MaySentence.astro";
 import RunsOnFields from "../agents/RunsOnFields.astro";
 import { repoPath, repoSettingsPath } from "../../lib/format";
 import WhereFields from "../agents/WhereFields.astro";
-import { markedIn, ON_GITHOST, STOPS, noComputerWords, whereChoices, type ClaudeHere } from "../../lib/where";
+import { markedIn, ON_GITHOST, STOPS, noComputerWords, whereChoices, type ClaudeHere, type WhereCodespace } from "../../lib/where";
 import type { FirstStart } from "../../lib/first-start";
 import type { RolesHere } from "../../lib/roles";
 import { withRole, type NextRunsOn } from "../../lib/runs-on";
@@ -33,6 +33,8 @@ interface Props {
   owner: { login: string; org: boolean; mine: boolean };
   /** The owner's computers, as the page read them. */
   runners: readonly Runner[];
+  /** The viewer's own codespaces, where it's their own agent (program#474). */
+  codespaces: readonly WhereCodespace[];
   /** Whether it could run in githost's containers now; null where that can't be read here. */
   claude: ClaudeHere | null;
   /** Whether the viewer may set the owner's secrets: the person themselves, or an org's owner, signed in. */
@@ -60,7 +62,7 @@ interface Props {
   action: string;
   cancel: string;
 }
-const { short, owner, runners, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, cancel } = Astro.props;
+const { short, owner, runners, codespaces, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -69,7 +71,7 @@ const unset = containers && state === "none";
 const notFor = containers && claude?.credential?.state === "not-chosen" ? claude.credential.secret : null;
 const githost = containers && (state === "kept" || state === "unsure" || ((unset || notFor !== null) && maySet));
 const whose = owner.mine ? "your" : `${owner.login}'s`;
-const choices = whereChoices({ runners, claude, maySet, whose, starting: true });
+const choices = whereChoices({ runners, codespaces, claude, maySet, whose, starting: true });
 const valid = (v: string | null | undefined) => v !== null && v !== undefined && choices.some((c) => c.value === v);
 // What was sent; else where its next start goes, as its page says it, and nothing in its stead where that can't be had.
 const chosen = valid(values?.where) ? values!.where : markedIn(choices, place);

@@ -67,7 +67,8 @@ import type {
 import type { Services } from "../services/request";
 import type { AccountRepo } from "../users";
 import { orgRepos } from "./orgs";
-import { listRunners } from "./runners";
+import { listPlaces } from "./runners";
+import type { WhereCodespace } from "../where";
 import { goalOfKey } from "../sessions";
 import type { WriteTo } from "./write-to";
 import {
@@ -543,6 +544,8 @@ export interface AgentProfile {
   readonly sessions: ProfileSessions | null;
   /** Its owner's runners, where the page names one or offers a start. */
   readonly runners: readonly Runner[];
+  /** The viewer's own codespaces, where it's the viewer's own agent: a start can go to one (program#474). */
+  readonly codespaces: readonly WhereCodespace[];
   /** Its live tokens, where the viewer may manage them; null otherwise. */
   readonly tokens: readonly ShownCredential[] | null;
   /** When its last token ended, if it's paused for that (on the overview, to who sees its tokens). */
@@ -972,7 +975,7 @@ async function profileOf(
   };
   const [
     page,
-    runners,
+    { runners, codespaces },
     repos,
     feedRead,
     belowRead,
@@ -990,12 +993,17 @@ async function profileOf(
         tokens: tab === "overview",
       }),
     ),
-    listRunners(s, { id: agent.ownerId, login: agent.owner }).catch(
-      (e: unknown): Runner[] => {
+    listPlaces(s, { id: agent.ownerId, login: agent.owner }).catch(
+      (
+        e: unknown,
+      ): {
+        readonly runners: Runner[];
+        readonly codespaces: readonly WhereCodespace[];
+      } => {
         // Another owner's runners aren't the viewer's to list: the page names a runner by id.
         // Only a refusal (403, 404): a seal refused at a changeover (401) is the page's error.
         if (e instanceof HttpError && (e.status === 403 || e.status === 404))
-          return [];
+          return { runners: [], codespaces: [] };
         throw e;
       },
     ),
@@ -1530,6 +1538,7 @@ async function profileOf(
             ),
           },
     runners,
+    codespaces,
     tokens: tokens === null ? null : liveTokens(tokens, Date.now()),
     pausedSince:
       tokens === null || account.revokedAt !== null

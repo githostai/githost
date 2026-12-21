@@ -3,6 +3,7 @@
 // agent's Sessions tab offer the same choices. Reading and keeping one: lib/account/place.ts.
 
 import type * as Place from "@githost/auth/place";
+import type { MachineState } from "@githost/lib/machine-state";
 
 /** A computer, as far as this needs it (lib/sessions.ts Runner). */
 export interface WhereRunner {
@@ -172,9 +173,52 @@ export interface WhereChoice {
   readonly spend: string;
 }
 
-/** What a form offers: any of several computers, githost, the one and then the other, then each computer, one that's on first. */
+/**
+ * A person's own codespace, as a start can go to it (auth's Runner.CodespaceEntry). Auth lists them only to their own
+ * person, so a form that shows one is always its person's.
+ */
+export interface WhereCodespace {
+  readonly id: string;
+  readonly displayName: string;
+  readonly capacity: number;
+  readonly standingBy: boolean;
+  readonly state: MachineState;
+  /** Whether Claude is signed in there, as it last said; null: it hasn't said. */
+  readonly signedIn: boolean | null;
+  /** Why Claude Code's sandbox can't start there; null: it can. */
+  readonly sandboxRefused: string | null;
+}
+
+/** What the walls give in a person's own codespace (docs/contributing/runners.md, "A person's own codespace"). */
+export const CODESPACE_WALLS =
+  "Agents there work under their own names, and can't see your sign-ins or your home folder.";
+
+/**
+ * A codespace's line on a form: what a start there does now, in the order a held start's words are (heldWords), then
+ * its walls. A start that names one brings it up and runs githost-runner there (auth's askUp), so not standing by
+ * isn't a wait.
+ */
+export function codespaceChoice(c: WhereCodespace): WhereChoice {
+  const now =
+    c.sandboxRefused !== null
+      ? `Claude Code's sandbox can't start there (${c.sandboxRefused.replace(/\.$/, "")}), so a start waits until it can.`
+      : !c.standingBy
+        ? `A start ${c.state === "Available" ? "" : "brings it up and "}runs githost-runner there${c.signedIn === false ? ", then waits for you to sign in to Claude" : ""}.`
+        : c.signedIn === false
+          ? "Nobody is signed in to Claude there, so a start waits for you to sign in from its terminal."
+          : `With the Claude signed in there. Standing by, up to ${String(c.capacity)} at once.`;
+  return {
+    value: c.id,
+    label: `On ${c.displayName}, your codespace`,
+    detail: `${now} ${CODESPACE_WALLS}`,
+    spend: STOPS,
+  };
+}
+
+/** What a form offers: any of several computers, githost, the one and then the other, then each computer, one that's on first, then the viewer's own codespaces. */
 export function whereChoices(of: {
   readonly runners: readonly WhereRunner[];
+  readonly codespaces: readonly WhereCodespace[];
   /** Whether it could run on githost; null where the viewer can't read that. */
   readonly claude: ClaudeHere | null;
   /** Whether the viewer may set the owner's Claude credential. */
@@ -256,6 +300,7 @@ export function whereChoices(of: {
           : ""),
       spend: STOPS,
     })),
+    ...of.codespaces.map(codespaceChoice),
   ];
 }
 
@@ -298,9 +343,14 @@ export const noComputerWords = (view: Place.View): string =>
 export function placeWords(
   choice: Place.Choice,
   runners: readonly WhereRunner[],
+  /** The viewer's own codespaces, which a choice may name as it names a computer. */
+  codespaces: readonly WhereCodespace[],
   /** "your", or "ada's". */
   whose: string,
 ): string {
+  const codespace = codespaces.find((c) => c.id === choice.runner);
+  if (codespace !== undefined && choice.place === "computer")
+    return `on ${codespace.displayName}, your codespace`;
   const computers = runners.filter((r) => r.kind !== "container");
   const only = computers.length === 1 ? computers[0] : undefined;
   const name = (computers.find((r) => r.id === choice.runner) ?? only)?.name;
